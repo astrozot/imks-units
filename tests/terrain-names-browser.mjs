@@ -32,7 +32,7 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const browser = await browserType.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
-  const context = await browser.newContext({ viewport: { width: 900, height: 600 }, hasTouch: true });
+  const context = await browser.newContext({ viewport: process.env.TERRAIN_MOBILE ? { width: 390, height: 844 } : { width: 900, height: 600 }, hasTouch: true });
   await context.route('https://**', route => route.abort());
   const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -143,6 +143,23 @@ try {
   assert.equal(await page.locator('.coelum-explorer').getAttribute('data-mode'), 'sky');
   assert.ok(await page.locator('.coelum-explorer').evaluate(el => el.classList.contains('coelum-show-detail')));
   assert.match(await page.locator('.coelum-detail').innerText(), /400/);
+  const goWithoutScrolling = await page.locator('.coelum-detail').evaluate(panel => {
+    panel.scrollTop = 0;
+    const link = panel.querySelector('[data-terrain-go]'), box = link.getBoundingClientRect(), clip = panel.getBoundingClientRect();
+    return !!link.closest('.coelum-object-head') && box.top >= clip.top && box.bottom <= clip.bottom && box.left >= clip.left && box.right <= clip.right;
+  });
+  assert.ok(goWithoutScrolling,'Go there is visible beside the heading without scrolling the detail panel');
+  await page.evaluate(() => {
+    window.peakCopies = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { peakCopies.push(text); } } });
+  });
+  const coordinateButtons = page.locator('.coelum-detail [data-copy-coordinates]');
+  assert.equal(await coordinateButtons.count(), 2, 'Both peak coordinates are tappable');
+  const peakCoordinates = await coordinateButtons.first().getAttribute('data-copy-coordinates');
+  assert.match(peakCoordinates, /^-?\d+\.\d{6}, -?\d+\.\d{6}$/);
+  await coordinateButtons.nth(0).click(); await coordinateButtons.nth(1).click();
+  assert.deepEqual(await page.evaluate(() => peakCopies), [peakCoordinates, peakCoordinates], 'Tapping either coordinate copies the full latitude/longitude pair');
+  assert.equal(await page.locator('.coelum-detail [data-terrain-go]').innerText(), 'Go there');
   assert.ok(Math.abs(Number(await page.locator('.coelum-full').getAttribute('data-az'))) < .01, 'Search centres the summit bearing');
   await search.fill('Near summit');
   await page.locator('.coelum-results [role="option"]').filter({ hasText: 'Near summit' }).click();
@@ -153,8 +170,8 @@ try {
     DeviceOrientationEvent.requestPermission = () => Promise.resolve('granted');
     window.peakSensor = { heading: 180, alt: 0 };
     window.emitPeakSensor = () => {
-      const event = new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 90 + peakSensor.alt, gamma: 0 });
-      Object.defineProperties(event, { webkitCompassHeading: { value: peakSensor.heading }, webkitCompassAccuracy: { value: 2 } });
+      const event = new Event('deviceorientation');
+      Object.defineProperties(event, { alpha: { value: 0 }, beta: { value: 90 + peakSensor.alt }, gamma: { value: 0 }, webkitCompassHeading: { value: peakSensor.heading }, webkitCompassAccuracy: { value: 2 } });
       dispatchEvent(event);
     };
   });
@@ -193,7 +210,19 @@ try {
   await page.locator('.coelum-search-clear').click();
   assert.ok(await guide.isHidden(), 'Clearing search dismisses the peak guide');
   await page.evaluate(() => clearInterval(peakSensorTimer));
+  await orient.click();
+  await search.fill('Near summit'); await search.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.coelum-explorer').classList.contains('coelum-show-detail'));
   await page.screenshot({ path: process.env.TERRAIN_NAMES_SCREENSHOT || '/tmp/coelum-peak-names.png' });
+  const observationTime = await page.evaluate(() => peakTest.explorer.time);
+  await page.locator('.coelum-detail [data-terrain-go]').click();
+  await page.waitForFunction(() => Math.abs(peakTest.explorer.place[0]) > .001);
+  const destination = await page.evaluate(() => ({ place: peakTest.explorer.place, time: peakTest.explorer.time, name: peakTest.explorer.placeLabel }));
+  const [lat, lon] = peakCoordinates.split(',').map(Number);
+  assert.ok(Math.abs(destination.place[0] - lat) < .00000051 && Math.abs(destination.place[1] - lon) < .00000051, 'Go there moves the observer to the peak coordinates');
+  assert.equal(destination.place[2], 400, 'Go there uses the peak elevation');
+  assert.equal(destination.name, 'Near summit');
+  assert.equal(destination.time, observationTime, 'Going to a peak preserves the observation time');
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ status: 'passed', browser: browser.version(), ...result, offline: true }));
   await context.close();

@@ -43,7 +43,10 @@ as the service worker serves the cached copy first).
 Use `coelum(now, here)` for the device position, or omit the place to use the
 location in Settings. The table gives the solar-system bodies' geometric
 altitudes and azimuths, including those below the horizon. Dates from year
-−1000 through 3000 are supported (UTC). These are signed astronomical
+−2000 through 6000 are available for approximate exploration (UTC). Accuracy
+varies by date and model; equinox/solstice calculations retain their −1000–3000
+limit, and native JPL refinement requires hosted data coverage (currently
+−1000–3000 for planet-system barycentres). See [ACCURACY.md](ACCURACY.md). These are signed astronomical
 years in the proleptic Gregorian calendar: 0 is 1 BCE, −1 is 2 BCE, and
 −1000 is 1001 BCE. The date panel always displays `YYYY-MM-DD hh:mm:ss`
 with a 24-hour clock. Tap the field to open a separate dialog with iOS-style scroll wheels for the
@@ -1111,7 +1114,7 @@ verification. There are no yearly extracts on this path. Extraction and
 calculations run in a background worker, with at most 1 MiB of resident
 raw chunks and an 8 MiB persistent payload cache. No R2 bucket or server
 calculation is used; static asset requests use Cloudflare's free hosting.
-The versioned catalogue adds DE441 outside DE440, through the sky's existing
+The versioned catalogue adds DE441 outside DE440, through the hosted
 astronomical-year range −1000–3000, plus MAR099, JUP365, SAT441, URA184 and
 NEP097 for native planet centres and 20 natural moons within their coverage.
 DE440 remains preferred whenever it covers the requested interval.

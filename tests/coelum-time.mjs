@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import tzlookup from '../js/tzlookup.js';
-import { skyTimeInput, skyStatusTime, parseSkyInput, skyOffset, skyTimeZone, skyDayBounds, formatSkyTime, validSkyZone } from '../js/coelumtime.js';
+import { skyTimeInput, skyStatusTime, parseSkyInput, skyOffset, skyTimeZone, skyDayBounds, formatSkyTime, validSkyZone, MIN_TIME, MAX_TIME, MIN_SKY_YEAR, MAX_SKY_YEAR, limitTime } from '../js/coelumtime.js';
 const t = (s) => Date.parse(s) / 1000;
 for (const [lat, lon, zone] of [[45.4642, 9.19, 'Europe/Rome'], [35.6762, 139.6503, 'Asia/Tokyo'], [40.7128, -74.006, 'America/New_York'], [-33.8688, 151.2093, 'Australia/Sydney'], [27.7172, 85.324, 'Asia/Kathmandu']]) assert.equal(tzlookup(lat, lon), zone);
 for (const zone of ['UTC', 'Europe/Rome', 'America/New_York', 'Asia/Tokyo', 'Asia/Kathmandu', 'Australia/Lord_Howe', 'UTC+02:00', '-03:30']) {
-  for (const date of ['-001000-06-01T12:34:00Z', '0000-06-01T12:34:00Z', '0099-06-01T12:34:00Z', '2026-01-01T12:34:00Z', '2026-06-01T12:34:00Z', '3000-06-01T12:34:00Z']) {
+  for (const date of ['-002000-06-01T12:34:00Z', '6000-06-01T12:34:00Z', '-001000-06-01T12:34:00Z', '0000-06-01T12:34:00Z', '0099-06-01T12:34:00Z', '2026-01-01T12:34:00Z', '2026-06-01T12:34:00Z', '3000-06-01T12:34:00Z']) {
     const time = t(date), input = skyTimeInput(time, zone), parsed = parseSkyInput(input, zone);
     assert.equal(skyTimeInput(parsed, zone), input, `${zone} ${date}`);
     assert.ok(Math.abs(parsed - time) < 60, 'Minute precision, including historic second offsets');
@@ -48,3 +48,17 @@ for (const zone of ['UTC', 'Europe/Rome', 'America/New_York', 'UTC+05:45']) {
 assert.ok(Number.isNaN(parseSkyInput('2026-01-01 12:34:60', 'UTC')));
 assert.ok(Number.isNaN(parseSkyInput('2026-03-08 02:30:45', 'America/New_York')));
 assert.equal(parseSkyInput('2026-11-01 01:30:45', 'America/New_York'), t('2026-11-01T05:30:45Z'));
+
+// Bounds apply to the UTC instant, even when the displayed civil year differs.
+assert.equal(MIN_SKY_YEAR, -2000);
+assert.equal(MAX_SKY_YEAR, 6000);
+assert.equal(skyTimeInput(MIN_TIME, 'UTC', true), '-2000-01-01 00:00:00');
+assert.equal(skyTimeInput(MAX_TIME, 'UTC', true), '6000-12-31 23:59:59');
+for (const zone of ['UTC', 'Europe/Rome', 'America/New_York', '+14:00', '-12:00']) {
+  for (const time of [MIN_TIME, MIN_TIME + 1, MAX_TIME - 1, MAX_TIME]) {
+    assert.equal(parseSkyInput(skyTimeInput(time, zone, true), zone), time);
+    assert.equal(limitTime(time), time);
+  }
+}
+assert.equal(limitTime(MIN_TIME - 1), MIN_TIME);
+assert.equal(limitTime(MAX_TIME + 1), MAX_TIME);

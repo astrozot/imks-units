@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { createCalculator } from '../js/defs.js';
 import { galacticCoordinates, skyGrid, DEFAULT_LAYERS, PLAYBACK_SPEEDS, stepPlaybackSpeed, formatPlaybackSpeed, playbackBodyVisible, SOLAR_BODIES, lookAt, skyFrame, createSkyAnimator, skyChart, chartLegend, starRadius, projectSky, unprojectSky, rotateSky, SKY_IDENTITY, objectDetails, coelumPreview, planetMoons, findObject, searchSky, starTemperature } from '../js/coelum.js';
 import { skyTimeInput, localSkyInput, parseSkyInput, formatSkyTime } from '../js/coelumtime.js';
-import { horizontal, siderealTime, aspect, opposition } from '../js/astro.js';
+import { horizontal, siderealTime, aspect, opposition, season } from '../js/astro.js';
 import { STARS } from '../js/catalog.js';
 import { CONSTELLATIONS } from '../js/skydata.js';
 import { CHART_STARS } from '../js/stardata.js';
@@ -37,7 +37,7 @@ assert.equal(calc.run('coelum(1, "Rome")').kind, 'error');
 }
 assert.equal(calc.run('coelum(now)').kind, 'error', 'Location is required without Settings');
 assert.equal(calc.run('coelum(now, (91, 0) deg)').kind, 'error');
-assert.equal(calc.run('coelum(3001.01.01 00:00 Z, "Rome")').kind, 'error');
+assert.equal(calc.run('coelum(6001.01.01 00:00 Z, "Rome")').kind, 'error');
 calc.env.location = [-33.9, 151.2, 50];
 assert.deepEqual(run('coelum(now)').coelum.place, calc.env.location);
 assert.deepEqual(run('coelum(now, (45, 9) deg)').coelum.place, [45, 9, 0]);
@@ -473,7 +473,7 @@ for (const phase of [0, 45, 90, 135, 180]) {
 }
 // The fixed galactic axes must survive precession across the supported span.
 assert.equal(DEFAULT_LAYERS.galactic, false);
-for (const date of ['-001000-06-01', '0000-06-01', '2000-06-01', '3000-06-01']) {
+for (const date of ['-002000-06-01', '-001500-06-01', '-001000-06-01', '0000-06-01', '2000-06-01', '3000-06-01', '4000-06-01', '5000-06-01', '6000-06-01']) {
   const t = Date.parse(`${date}T12:00:00Z`) / 1000, f = skyFrame(t, [41.892, 12.511, 20]);
   const center = f.catalog(266.4049948, -28.936174); // Galactic l=b=0
   const g = galacticCoordinates(center, f);
@@ -531,3 +531,21 @@ assert.match(formatSkyTime(Date.now() / 1000), /UTC[+−]\d\d:\d\d/);
   assert.notEqual(original.svg, hidden.svg, 'Constellation name visibility changes the rendered text');
 }
 console.log('Coelum geometry, catalogs, brightness and calculator checks passed');
+
+// Wider exploration must not extrapolate the Meeus season polynomials.
+for (const year of [-2000, -1001, 3001, 6000]) for (let k = 0; k < 4; k++) assert.equal(season(year, k), null);
+for (const year of [-1000, 3000]) for (let k = 0; k < 4; k++) assert.ok(Number.isFinite(season(year, k)));
+// Sample each century and both seasonal extremes for finite compact geometry.
+for (let year = -2000; year <= 6000; year += 100) for (const month of [0, 6]) {
+  const date = new Date(0); date.setUTCFullYear(year, month, 1);
+  const f = skyFrame(date.getTime() / 1000, [41.892, 12.511, 20]);
+  for (const body of f.bodies) for (const key of ['ra', 'dec', 'alt', 'az', 'dist']) {
+    assert.ok(Number.isFinite(body[key]), `${body.name} ${key} in ${year}`);
+  }
+}
+
+for (const year of [-2000, -1500, 4000, 6000]) {
+  const value = run(`coelum(date(${year}, 6, 1), "Rome")`);
+  assert.ok(value.coelum, `Calculator accepts exploration year ${year}`);
+}
+for (const year of [-2001, 6001]) assert.equal(calc.run(`coelum(date(${year}, 6, 1), "Rome")`).kind, 'error');

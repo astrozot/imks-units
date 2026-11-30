@@ -1,14 +1,15 @@
 // Scroll-snap date/time wheels, using astronomical years (including zero).
+import { MIN_SKY_YEAR, MAX_SKY_YEAR } from './coelumtime.js';
 const ROW = 32;
 const pad = n => String(n).padStart(2, '0');
 const yearText = n => `${n < 0 ? '−' : ''}${String(Math.abs(n)).padStart(4, '0')}`;
 const daysInMonth = (year, month) => month === 2 ? (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
 export function mountSkyDateWheels(root, { apply, close, dateOnly = false }) {
-  root.innerHTML = `<div class="coelum-wheel-head"><h3 class="coelum-wheel-title">${dateOnly ? 'Date' : 'Date and time'}</h3><button type="button" class="coelum-btn coelum-wheel-action" data-wheel-close aria-label="Close" title="Close"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>${dateOnly ? '' : `<div class="coelum-wheel-tabs" role="group" aria-label="Edit date or time"><button type="button" data-wheel-tab="date" aria-pressed="true">Date</button><button type="button" data-wheel-tab="time" aria-pressed="false">Time</button></div>`}<div class="coelum-wheel-grid" data-wheel-group="date"></div>${dateOnly ? '' : '<div class="coelum-wheel-grid" data-wheel-group="time" hidden></div>'}<p class="coelum-wheel-note">Signed years: 0 = 1 BCE, −1 = 2 BCE.</p><p class="coelum-wheel-error" role="status" hidden></p>`;
+  root.innerHTML = `<div class="coelum-wheel-head"><h3 class="coelum-wheel-title">${dateOnly ? 'Date' : 'Date and time'}</h3><button type="button" class="coelum-btn coelum-wheel-action" data-wheel-close aria-label="Close" title="Close"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>${dateOnly ? '' : `<div class="coelum-wheel-tabs" role="group" aria-label="Edit date or time"><button type="button" data-wheel-tab="date" aria-pressed="true">Date</button><button type="button" data-wheel-tab="time" aria-pressed="false">Time</button></div>`}<div class="coelum-wheel-grid" data-wheel-group="date"></div>${dateOnly ? '' : '<div class="coelum-wheel-grid" data-wheel-group="time" hidden></div>'}<p class="coelum-wheel-note"><span>Signed years: 0 = 1 BCE, −1 = 2 BCE.</span> <span>Accuracy varies with date and model.</span></p><p class="coelum-wheel-error" role="status" hidden></p>`;
   let draft = {}, group = 'date';
   const columns = new Map();
   const error = root.querySelector('.coelum-wheel-error');
-  const fields = [['year', 'Year', -1000, 3000], ['month', 'Month', 1, 12], ['day', 'Day', 1, 31], ['hour', 'Hour', 0, 23], ['minute', 'Minute', 0, 59], ['second', 'Second', 0, 59]];
+  const fields = [['year', 'Year', MIN_SKY_YEAR, MAX_SKY_YEAR], ['month', 'Month', 1, 12], ['day', 'Day', 1, 31], ['hour', 'Hour', 0, 23], ['minute', 'Minute', 0, 59], ['second', 'Second', 0, 59]];
   const format = (name, value) => name === 'year' ? yearText(value) : pad(value);
   const mark = column => {
     column.el.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected', 'false');
@@ -126,7 +127,7 @@ export function mountSkyDateWheels(root, { apply, close, dateOnly = false }) {
       if (dateOnly && !text.includes(' ')) text += ' 12:00:00';
       const values = text.replace('−', '-').match(/^(-?\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+)$/).slice(1).map(Number);
       draft = Object.fromEntries(fields.map(([name], i) => [name, values[i]]));
-      const year = columns.get('year'), min = Math.min(-1000, draft.year), max = Math.max(3000, draft.year);
+      const year = columns.get('year'), min = Math.min(MIN_SKY_YEAR, draft.year), max = Math.max(MAX_SKY_YEAR, draft.year);
       if (year.min !== min || year.max !== max) { year.min = min; year.max = max; fill(year); }
       const day = columns.get('day'); day.max = daysInMonth(draft.year, draft.month); fill(day);
       root.hidden = false; error.hidden = true; setGroup('date');

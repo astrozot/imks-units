@@ -120,8 +120,7 @@ export const starRadius = (mag, scale = 1) => {
 };
 
 const previews = new WeakMap();
-export const MIN_TIME = Date.parse('-001000-01-01T00:00:00Z') / 1000, MAX_TIME = Date.parse('3001-01-01T00:00:00Z') / 1000 - 1;
-export const limitTime = (t) => Math.min(MAX_TIME, Math.max(MIN_TIME, t));
+export { MIN_TIME, MAX_TIME, limitTime } from './coelumtime.js';
 
 // A date's precession/nutation matrix is shared by the entire background.
 // Aberration and parallax are applied separately to physical catalog objects;

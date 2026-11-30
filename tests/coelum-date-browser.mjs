@@ -28,6 +28,8 @@ try {
   browser = await browserType.launch(executable ? { executablePath: executable } : {});
   for (const locale of ['en-US', 'de-DE']) {
     const context = await browser.newContext({ locale, timezoneId: 'Europe/Rome', serviceWorkers: 'block', hasTouch: true, isMobile: true });
+    // Keep UI assertions in English while exercising both device date locales.
+    await context.addInitScript(() => localStorage.setItem('imks.coelum.language', 'en'));
     await context.clock.setFixedTime(new Date('2026-11-22T12:34:56Z'));
     await context.route('https://celestrak.org/**', route => route.fulfill({ json: [] }));
     const page = await context.newPage(), errors = [];
@@ -161,7 +163,7 @@ try {
       window.dateWheelEventObserver = new MutationObserver(records => { window.dateWheelEventMutations += records.length; });
       window.dateWheelEventObserver.observe(document.querySelector('.coelum-events'), { childList: true, subtree: true, characterData: true });
     });
-    await scrollTo('year', 0, -1000);
+    await scrollTo('year', 0, -2000);
     await scrollTo('month', 2, 1);
     await scrollTo('day', 29, 1);
     assert.equal(await selected('year'), '0000');
@@ -212,11 +214,23 @@ try {
     await setTimeMode(page, 'utc');
     await input.click();
     await wheel('year').press('Home');
-    assert.equal(await selected('year'), '−1000');
+    assert.equal(await selected('year'), '−2000');
     await page.screenshot({ path: `/private/tmp/coelum-date-wheels-${locale}.png` });
     await page.click('[data-wheel-close]');
-    assert.match(await input.inputValue(), /^-1000-/);
+    assert.match(await input.inputValue(), /^-2000-/);
+    await input.click();
+    await wheel('year').press('End');
+    assert.equal(await selected('year'), '6000');
+    await page.click('[data-wheel-close]');
+    assert.match(await input.inputValue(), /^6000-/);
     await toggle.click();
+    for (const value of ['-2001-06-01 12:00:00', '6001-06-01 12:00:00']) {
+      await input.fill(value); await input.dispatchEvent('change');
+      assert.equal(await input.evaluate(el => el.checkValidity()), false);
+    }
+    await input.fill('4000-06-01 12:00:00'); await input.dispatchEvent('change');
+    assert.equal(await input.evaluate(el => el.checkValidity()), true);
+    assert.equal(await page.locator('.coelum-full').getAttribute('data-time'), String(Date.parse('4000-06-01T12:00:00Z') / 1000));
     await input.fill('2026-02-30 12:34:59'); await input.dispatchEvent('change');
     assert.equal(await input.evaluate(el => el.checkValidity()), false);
     assert.deepEqual(errors, []);

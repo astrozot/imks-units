@@ -16,6 +16,7 @@ import { projectMarsFeatures, MARS_COLOR } from './marsfeatures.js';
 import { limbRadius, appendLunarLimb } from './lunarlimb.js';
 
 const SOLID = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']);
+const SUN_GLOW_REACH = 9;
 const FLAT = () => 0;
 export const SKY_LAYERS = { horizon: 'flat', ground: true, atmosphere: true, milkyway: true, constellations: false, boundaries: false, ecliptic: false, horizontal: false, equatorial: false, galactic: false, deep: false, minor: false, satellites: true, labels: true, labelSize: 14, moonSize: 'magnitude' };
 // The diagonal of the view spans 140° at scale 1.
@@ -313,7 +314,11 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     const q = xy(o);
     const pxPerRad = pxPerRadAt(q);
     const extent = diskOf(o, pxPerRad) * (o.body === 'saturn' ? 2.34 : o.body === 'moon' ? 1.01 : 1);
-    if (!onScreen(q, Math.max(60, extent)) || !aboveDisk(q, extent)) continue;
+    // The solar glow extends beyond the limb (and the eclipse corona).
+    // Keep painting it until the terrain or viewport covers the entire glow;
+    // occultation masks and hit targets still use the solid disk's extent.
+    const lightExtent = o.body === 'sun' ? extent * SUN_GLOW_REACH : extent;
+    if (!onScreen(q, Math.max(60, lightExtent)) || !aboveDisk(q, lightExtent)) continue;
     // At totality the Sun's disk is hidden, but its corona remains visible.
     if (o.body !== 'sun' && behind(q, o.dist, extent)) continue;
     ctx.save(); clipForeground(o.dist, q, Math.max(60, extent * 10));
@@ -322,7 +327,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
       resolved = true;
       const transmission = opts.atmosphere ? atmosphericTransmission(o.alt, air) : [1, 1, 1], rgb = transmission.map((v, k) => Math.round([255, 246, 228][k] * v / Math.max(transmission[0], 1e-8)));
       r = diskOf(o, pxPerRad);
-      const s = r * 9;
+      const s = r * SUN_GLOW_REACH;
       // its light, the glare, the corona at totality and the disk, but
       // where the Moon covers them
       ctx.save();
@@ -366,6 +371,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
       } else point(o, mag, BODY_RGB[o.body], q);
     }
     ctx.restore();
+    if (o.body === 'sun' && !aboveDisk(q, extent)) continue;
     objects.push({ ...o, x: q.x, y: q.y, radius: Math.max(r, 4),
       ...skyPointHit(o.mag + (opts.atmosphere ? atmosphericExtinction(o.alt, air) : 0), limit, r, resolved) });
     // Close-up disks identify themselves; omit both the name and its leader.

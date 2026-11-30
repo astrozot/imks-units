@@ -46,6 +46,7 @@ try {
         ['upper limb', 0.5, 0, true],
         ['side limb', 1.2, 2, true],
         ['fully hidden', 3, 0, false],
+        ...(body === 'sun' ? [['glow hidden', 10, 0, false]] : []),
       ]) {
         const terrain = az => 10 + offset * angular + slope * (((az - 180 + 540) % 360) - 180);
         const layers = { ...base, terrain };
@@ -59,7 +60,8 @@ try {
         for (let i = 0; i < pixels.length; i += 4) {
           if (Math.max(...[0, 1, 2].map(k => Math.abs(pixels[i + k] - background[i + k]))) > 8) changed++;
         }
-        results.push({ body, kind, expected: visible, listed: scene.objects.some(o => o.body === body), changed });
+        results.push({ body, kind, expected: visible, listed: scene.objects.some(o => o.body === body), changed,
+          lightVisible: visible || body === 'sun' && kind === 'fully hidden' });
         if (kind === 'upper limb') {
           // A star in the exposed part of a nearby disk must still be masked.
           frame.stars = [{ name: 'behind limb', alt: 10 + 0.75 * angular, az: 180, mag: -2, type: 'star' }];
@@ -72,6 +74,51 @@ try {
           results.push({ body, kind: 'covered centre', difference: Math.max(...[0, 1, 2].map(k => Math.abs(pixels[at + k] - background[at + k]))) });
         }
       }
+      if (body === 'sun') {
+        // Aim at the skyline with the disk below the viewport: its glow
+        // must still reach the visible sky. A star beside the disk remains
+        // visible through the halo, which must not become an opaque mask.
+        const terrain = () => 10 + 3 * angular;
+        frame.stars = [{ name: 'through glow', alt: 10 + 4 * angular, az: 180, mag: -2, type: 'star' }];
+        const haloView = { ...view, alt: terrain() + 4 * angular };
+        source.hidden = true;
+        skyScene(frame, W, H, { ...base, terrain }, haloView, ctx);
+        const background = ctx.getImageData(0, 0, W, H).data;
+        source.hidden = false;
+        const halo = skyScene(frame, W, H, { ...base, terrain }, haloView, ctx);
+        const pixels = ctx.getImageData(0, 0, W, H).data;
+        let changed = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] - background[i] > 8) changed++;
+        }
+        results.push({ body, kind: 'halo above terrain', expected: false,
+          listed: halo.objects.some(o => o.body === body), changed, lightVisible: true });
+        results.push({ body, kind: 'star through halo', expected: true,
+          listed: halo.objects.some(o => o.name === 'through glow') });
+        frame.stars = [];
+      }
+      if (body === 'moon') {
+        // Lunar atmospheric scattering is part of the sky background and
+        // must survive even when the entire lunar disk is terrain-hidden.
+        const layers = { ...base, atmosphere: true, terrain: () => 10 + 3 * angular };
+        skyScene(frame, W, H, layers, view, ctx);
+        const full = ctx.getImageData(0, 0, W, H).data;
+        source.hidden = true;
+        skyScene(frame, W, H, layers, view, ctx);
+        const hidden = ctx.getImageData(0, 0, W, H).data;
+        source.hidden = false;
+        source.phase = 180;
+        skyScene(frame, W, H, layers, view, ctx);
+        const unlit = ctx.getImageData(0, 0, W, H).data;
+        source.phase = 0;
+        let difference = 0, moonlight = 0;
+        for (let i = 0; i < full.length; i++) {
+          difference = Math.max(difference, Math.abs(full[i] - hidden[i]));
+          moonlight = Math.max(moonlight, full[i] - unlit[i]);
+        }
+        results.push({ body, kind: 'lunar halo independent of disk', difference });
+        results.push({ body, kind: 'lunar halo still illuminates sky', moonlight });
+      }
       const off = skyScene(frame, W, H, { ...base, terrain: () => 90, ground: false }, view, ctx);
       results.push({ body, kind: 'ground disabled', expected: true, listed: off.objects.some(o => o.body === body) });
     }
@@ -80,7 +127,8 @@ try {
   for (const result of results) {
     const label = `${result.body}: ${result.kind}`;
     if ('expected' in result) assert.equal(result.listed, result.expected, label);
-    if ('changed' in result) assert.equal(result.changed > 0, result.expected, `${label} pixels: ${result.changed}`);
+    if ('changed' in result) assert.equal(result.changed > 0, result.lightVisible, `${label} pixels: ${result.changed}`);
+    if ('moonlight' in result) assert.ok(result.moonlight > 8, `${label}: ${result.moonlight}`);
     if ('difference' in result) assert.ok(result.difference <= 8, `${label}: ${result.difference}`);
   }
   assert.deepEqual(errors, []);

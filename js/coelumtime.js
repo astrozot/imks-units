@@ -1,5 +1,14 @@
 import { getLocale } from "./i18n.js";
 // Astronomical years in the proleptic Gregorian calendar: 0 = 1 BCE.
+// Exploration bounds, not a uniform accuracy guarantee. Keep model-specific
+// limits (e.g. seasons and native ephemeris coverage) in their own evaluators.
+export const MIN_SKY_YEAR = -2000, MAX_SKY_YEAR = 6000;
+const yearStart = (year) => {
+  const d = new Date(0); d.setUTCFullYear(year, 0, 1);
+  return d.getTime() / 1000;
+};
+export const MIN_TIME = yearStart(MIN_SKY_YEAR), MAX_TIME = yearStart(MAX_SKY_YEAR + 1) - 1;
+export const limitTime = (time) => Math.min(MAX_TIME, Math.max(MIN_TIME, time));
 // A zone is an IANA identifier or a fixed offset such as +02:00.
 const pad = (n) => String(n).padStart(2, '0');
 export const signedYear = (year) => `${year < 0 ? '−' : ''}${String(Math.abs(year)).padStart(4, '0')}`;

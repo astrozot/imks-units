@@ -4,6 +4,7 @@
 // height), a name ("Milan"), or the location of the settings
 // (env.location). The astronomy is in astro.js, the names in lookup.js.
 
+import { MIN_SKY_YEAR, MAX_SKY_YEAR, limitTime } from './coelumtime.js';
 import { Q, UnitError, dimEq } from "./units.js";
 import { UNum, ufuncs, atan2 } from "./unum.js";
 import { isDate, dateQ, yearArg } from "./dates.js";
@@ -209,7 +210,7 @@ function skyBuiltins(env, b) {
   // Store only the instant/place, never thousands of chart stars in history.
   b.coelum = (t, p) => {
     const u = when("coelum", t), place = where("coelum", p);
-    if (new Date(u * 1000).getUTCFullYear() < -1000 || new Date(u * 1000).getUTCFullYear() > 3000) throw new UnitError("coelum: choose a date between years −1000 and 3000");
+    if (!Number.isFinite(u) || limitTime(u) !== u) throw new UnitError(`coelum: choose a UTC date between years ${MIN_SKY_YEAR} and ${MAX_SKY_YEAR}`);
     const positions = BODIES.map((body) => horizontal(body, u, place));
     const values = BODIES.map((body) => altaz(body, u, place));
     const v = [values.map((p) => p[0]), values.map((p) => p[1])];

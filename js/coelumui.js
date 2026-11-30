@@ -1679,7 +1679,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const dateWheels = mountSkyDateWheels(wheelRoot, {
     apply: value => {
       const time = parseSkyInput(value, timeZone());
-      if (!Number.isFinite(time) || limitTime(time) !== time) return 'Choose a valid date in this timezone, within UTC years −1000 to 3000. Daylight-saving gaps are unavailable.';
+      if (!Number.isFinite(time) || limitTime(time) !== time) return 'Choose a valid date in this timezone, within UTC years −2000 to 6000. Daylight-saving gaps are unavailable.';
       // Validate while scrolling; redraw the sky and daily events only on close.
       pendingDateTime = time;
       return '';
@@ -1722,7 +1722,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   timeInput.addEventListener('change', () => {
     const time = parseSkyInput(timeInput.value, timeZone());
     const valid = Number.isFinite(time) && limitTime(time) === time;
-    timeInput.setCustomValidity(valid ? '' : translate('Enter a valid date in the selected timezone as YYYY-MM-DD hh:mm:ss, within UTC years −1000 to 3000.'));
+    timeInput.setCustomValidity(valid ? '' : translate('Enter a valid date in the selected timezone as YYYY-MM-DD hh:mm:ss, within UTC years −2000 to 6000.'));
     if (valid) { setTime(time); syncDateInput(); } else timeInput.reportValidity();
   });
 

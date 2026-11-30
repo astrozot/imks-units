@@ -1,6 +1,6 @@
 // Native calendar/time controls for positive years; signed astronomical years
 // remain available explicitly, since HTML date inputs cannot represent year 0/BC.
-import { skyTimeInput, parseSkyInput } from './coelumtime.js';
+import { skyTimeInput, parseSkyInput, MAX_SKY_YEAR } from './coelumtime.js';
 export function calendarSkyTime(time, zone) {
   const text = skyTimeInput(time, zone, true);
   if (Number(text.split(' ')[0].slice(0, -6)) > 0) return time;
@@ -17,7 +17,7 @@ export function setSkyDateInput(input, time, zone, { dateOnly = false, extended 
   input.placeholder = dateOnly ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm';
   input.dataset.signed = String(signed);
   if (signed) { input.removeAttribute('min'); input.removeAttribute('max'); }
-  else { input.min = dateOnly ? '0001-01-01' : '0001-01-01T00:00'; input.max = dateOnly ? '3000-12-31' : '3000-12-31T23:59'; }
+  else { input.min = dateOnly ? '0001-01-01' : '0001-01-01T00:00'; input.max = dateOnly ? `${MAX_SKY_YEAR}-12-31` : `${MAX_SKY_YEAR}-12-31T23:59`; }
   input.setCustomValidity('');
   return signed;
 }

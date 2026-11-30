@@ -1,6 +1,6 @@
 # Astronomical accuracy
 
-Updated: 17 November 2026.
+Updated: 30 November 2026.
 
 This document records the astronomical models in Astrolabium/Coelum, what has
 been validated, the remaining limitations, and possible future improvements.
@@ -31,9 +31,27 @@ Keep these kinds of evidence separate:
   stars and deep-sky objects show the same coordinate resolution as JPL
   positions: RA seconds to 3 decimal places, angular arcseconds to 2.
 
-The sky explorer accepts astronomical years −1000 through 3000, including year
-0. Individual models and validation sets cover narrower intervals. A supported
-UI date is not a uniform accuracy promise.
+The sky explorer accepts astronomical years −2000 through 6000, including year
+0, for approximate exploration. This is a practical exploration boundary, not a
+validated common accuracy interval. Individual models and validation sets cover
+narrower intervals. A supported UI date is not a uniform accuracy promise.
+
+The wider bounds follow the ±4000-year interval around J2000 discussed for the
+inner planets in the original [VSOP87 documentation](https://github.com/ctdk/vsop87/blob/master/vsop87.txt).
+That full-series result does not transfer to every body or to this app's
+truncated series: its truncation was audited over 1000–3000 only. Outer planets,
+the Meeus Moon fallback, catalog motion and modelled ΔT have different limits.
+The IAU 2006 precession polynomial also loses accuracy at distant epochs; see
+[Vondrák et al. (2011)](https://doi.org/10.1051/0004-6361/201117274).
+No new arcsecond-level accuracy claim is made for the added dates.
+
+Meeus equinox/solstice calculations still return unavailable outside −1000–3000.
+Native JPL requests still require the entire requested window inside published
+coverage; hosted DE441 records currently cover −1000–3000, with narrower
+planetary-moon intervals. No native records are extrapolated. Wider sky dates
+do not expand downloaded data coverage. Regression checks exercise timezone
+round trips, date boundaries and finite sky geometry over the expanded range;
+these test operation, not agreement with independent astronomical references.
 
 ## Implemented stellar corrections and shared frame
 
