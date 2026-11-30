@@ -1,3 +1,4 @@
+import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
 import {detailRiseSet} from './detailriseset.js';
 import {trajectoryCoordinates,relativeTrajectoryVector} from './skytrajectory.js';
@@ -27,6 +28,7 @@ import { storedHorizon, forgetHorizon, horizonAt } from './skyhorizon.js';
 import { prepareTerrain, restoreTerrain, forgetTerrain, storedTerrainHorizon, terrainAppearance, terrainKey, TERRAIN_DEFAULTS } from './skyterrain.js';
 import { prepareTerrainNames } from './terrainnames.js';
 import { terrainFeatureDetails } from './terrainfeatures.js';
+import { pickTerrainPoint, drawTerrainLens } from './terrainlens.js';
 import { releaseTerrainRaster, terrainStats } from './terrainraster.js';
 import { TERRAIN_GEOMETRY_REVISION, EYE_HEIGHT } from './terrainmesh.js';
 import { skyView as moonSystem } from './sky.js';
@@ -210,7 +212,7 @@ const MODES = { chart: 'Chart', sky: 'Sky' };
 // Match the chart and Sky limits, with enough magnification for mapped
 // moons; the separate planet view remains available for their systems.
 const SKY_MAX = 4000000;
-const TYPE_ORDER = { 'lunar feature': 'Moon feature', 'Mars feature': 'Mars feature', star: 'Star', planet: 'Planet', moon: 'Moon', constellation: 'Constellation' };
+const TYPE_ORDER = { 'terrain feature': 'Terrain feature', 'lunar feature': 'Moon feature', 'Mars feature': 'Mars feature', star: 'Star', planet: 'Planet', moon: 'Moon', constellation: 'Constellation' };
 // Search status symbols share their shapes with the key and tap/hover hints.
 const searchIcon = (body) => `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const SEARCH_ICONS = {
@@ -374,6 +376,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       </div>
       <div class="coelum-panel coelum-toolbar" id="${id}-layers" role="group" aria-label="Configuration" hidden>
         <div class="coelum-panel-head"><h3>Configuration</h3><button type="button" class="coelum-btn coelum-btn-small" data-action="close-panel" aria-label="Close configuration">${ICONS.close}</button></div>
+        <div class="coelum-selects"><label>Language <select data-language aria-label="Language">${languageOptions()}</select></label></div>
         ${settingsSections.map(([key, label, modes, content]) => `<details class="coelum-settings-section" data-settings-section="${key}" data-modes="${modes}"${key === 'orientation' && !orientationSupported() ? ' hidden' : ''}><summary>${label}</summary><div class="coelum-settings-content">${content}</div></details>`).join('')}
         <div class="coelum-settings-reset"><button type="button" class="coelum-chip" data-action="reset-configuration">Reset all</button><p class="coelum-panel-note">Restore default settings. Downloaded data is kept.</p></div>
       </div>
@@ -481,6 +484,20 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   });
   const precisePosition=precisePositionControls($('[data-object-precision]'),formatTime,()=>updateUI(true));
   const canvas = $('.coelum-canvas'), ctx = canvas.getContext('2d'), input = $('.coelum-search input'), results = $('.coelum-results'), searchDropdown = $('.coelum-search-dropdown'), searchKey = $('.coelum-search-key'), searchHint = $('.coelum-search-hint');
+  const terrainLens = document.createElement('canvas');
+  terrainLens.className = 'coelum-terrain-lens'; terrainLens.hidden = true;
+  terrainLens.setAttribute('role', 'img'); viewport.append(terrainLens);
+  let lensPoint = null, lensRotation = null;
+  const hideTerrainLens = () => { lensPoint = null; terrainLens.hidden = true; };
+  const updateTerrainLens = () => {
+    if (!lensPoint) return;
+    if (mode !== 'sky' || moons || !drawn.terrainSurface) { hideTerrainLens(); return; }
+    const radius = skyRadius(size, height, currentView().scale);
+    const ray = unprojectSky((lensPoint.x - size / 2) / radius, (lensPoint.y - height / 2) / radius, lensRotation, true);
+    const hit = pickTerrainPoint(terrainSurface, ray);
+    drawTerrainLens(terrainLens, canvas, lensPoint, size, height, hit, { elevation: translate('Elevation'), distance: translate('Distance') });
+    terrainLens.hidden = false;
+  };
   const layers = { chart: { ...DEFAULT_LAYERS }, sky: { ...SKY_LAYERS } };
   let airPreferences = atmosphereSettings();
   try { airPreferences = atmosphereSettings(JSON.parse(localStorage.getItem('imks-coelum-atmosphere') || '{}')); } catch { /* private mode */ }
@@ -532,10 +549,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const guide = $('.coelum-follow-guide'), guideMarker = guide.querySelector('g'), guideRing = guide.querySelector('circle'), guideArrow = guide.querySelector('path'), guideText = guide.querySelector('text');
   const clearGuide = () => { followTarget = null; guide.setAttribute('hidden', ''); };
   const drawGuide = (rotation, scale) => {
-    const o = orient?.tracker.filtered && followTarget && findObject(frame, followTarget);
+    const o = orient?.tracker.filtered && followTarget && (findTerrainFeature(followTarget) || findObject(frame, followTarget));
     guide.toggleAttribute('hidden', !o);
     if (!o) return;
-    const direction = mode === 'sky' && atmosphereOn() ? refractVector(pointVector(o), place[2] || 0, airPreferences) : pointVector(o);
+    const direction = mode === 'sky' && atmosphereOn() && !o.key?.startsWith('terrain:') ? refractVector(pointVector(o), place[2] || 0, airPreferences) : pointVector(o);
     const g = followGuide(direction, rotation, size, height, mode === 'sky' ? skyRadius(size, height, scale) : chartRadius(size, height, scale), mode === 'sky');
     guide.setAttribute('viewBox', `0 0 ${size} ${height}`);
     guideMarker.setAttribute('transform', `translate(${g.x} ${g.y})`);
@@ -545,7 +562,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     guide.dataset.angle = g.angle.toFixed(2);
     guide.dataset.radius = g.ring.toFixed(2);
     guide.dataset.acquired = String(g.acquired);
-    const label = `${o.name} · ${g.acquired ? 'In view' : `${Math.round(g.angle)}° away`}${observerOrigin(place) === 'topocentric' && o.alt < 0 ? ' · Below horizon' : ''}`;
+    const label = `${o.name} · ${g.acquired ? 'In view' : `${Math.round(g.angle)}° away`}${observerOrigin(place) === 'topocentric' && !o.key?.startsWith('terrain:') && o.alt < 0 ? ' · Below horizon' : ''}`;
     const bottom = root.classList.contains('coelum-immersive') ? (parseFloat(root.style.getPropertyValue('--coelum-controls-height')) || 130) + 20 : 74;
     guideText.setAttribute('x', size / 2); guideText.setAttribute('y', height - bottom);
     guideText.textContent = label; guide.setAttribute('aria-label', label);
@@ -621,6 +638,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   // The horizon is flat or the local terrain (an older generic landscape
   // option reads as flat).
   let horizon = 'flat', terrain = null, terrainSurface = null, terrainNames = null;
+  const searchableTerrain = () => terrainNames?.surface === terrainSurface && terrainNames.status === 'ready' ? terrainNames.features : [];
+  const findTerrainFeature = key => key?.startsWith('terrain:') ? searchableTerrain().find(f => f.key === key) : null;
   let appearance = terrainAppearance();
   try { if (localStorage.getItem('imks-coelum-horizon') === 'terrain') horizon = 'terrain'; } catch { /* private mode */ }
   const setTerrain = (profile) => { terrain = profile ? horizonAt(profile) : null; };
@@ -678,8 +697,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     syncOrientationUI();
     if (!force && now - lastUI < 200) return;
     lastUI = now;
-    // Retire selections that leave the projected layer (search may allow unlit).
-    const feature = [...(drawn?.lunarFeatures || []), ...(drawn?.marsFeatures || []), ...(drawn?.terrainFeatures || [])].find((f) => f.key === selected);
+    // Keep a guided summit selected while the phone points away from it.
+    // Other surface selections retire when they leave the projected layer.
+    const feature = [...(drawn?.lunarFeatures || []), ...(drawn?.marsFeatures || []), ...(drawn?.terrainFeatures || [])].find((f) => f.key === selected) || (selected === followTarget && findTerrainFeature(selected));
     if ((selected?.startsWith('lunar:') || selected?.startsWith('mars:') || selected?.startsWith('terrain:')) && !feature) { selected = null; unlitLunar = null; detailHTML = ''; detail.innerHTML = '<p>Tap an object or its label to see its characteristics.</p>'; }
     root.classList.toggle('coelum-has-selection', Boolean(selected));
     root.classList.toggle('coelum-show-detail', Boolean(selected) && detailShown);
@@ -691,7 +711,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     const displayedTime = fallbackTimeMode ? formatSkyTime(t, timeZone()) : formatTime(t);
     statusTime.parentElement.title = `Set the date and time · ${displayedTime}`;
     statusTime.parentElement.setAttribute('aria-label', `Date and time: ${displayedTime}`);
-    if (statusPlaceLabel.textContent !== placeLabel) statusPlaceLabel.textContent = placeLabel;
+    const placeText = observerOrigin(place) === 'topocentric' ? placeLabel : translate(placeLabel);
+    if (statusPlaceLabel.textContent !== placeText) statusPlaceLabel.textContent = placeText;
     statusPlace.title = `Choose the place · ${placeLabel}`;
     const conditionText = observerOrigin(place) === 'topocentric' ? `${condition} · Sun ${sun.toFixed(1)}°` : observerOrigin(place) === 'geocentric' ? 'Geocentric' : 'Barycentric';
     if (statusCondition.textContent !== conditionText) statusCondition.textContent = conditionText;
@@ -827,7 +848,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       frame = animator(t);
     }
     // the planet's close-up covers the view: the sky is not drawn
-    if (moons) { moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
+    if (moons) { hideTerrainLens(); moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
     applyLock();
     const view = mark(), F = mountMatrix();
     // the camera in the horizon's frame, for drawing
@@ -859,6 +880,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     canvas.dataset.atmosphere = String(mode === 'sky' && atmosphereOn());
     canvas.dataset.terrainSurface = String(mode === 'sky' && !!drawn.terrainSurface);
     canvas.dataset.terrainNames = String(drawn.terrainFeatures?.length || 0);
+    lensRotation = shown.rotation || lookAt(view.az, view.alt);
+    updateTerrainLens();
     drawTrajectory(shown.rotation || lookAt(view.az, view.alt), view.scale);
     drawGuide(shown.rotation || lookAt(view.az, view.alt), view.scale);
     updateUI(!playing && !interacting);
@@ -1452,6 +1475,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       terrainNames = { surface: requestedSurface, status: 'error', features: [], error: e.message };
     }
     if (terrainNamesJob === job) terrainNamesJob = null;
+    if (document.activeElement === input && input.value) updateSearch();
     applyHorizon(); syncLayers(); showTerrain(); draw();
   };
   const restoreCurrentTerrain = async () => {
@@ -1678,7 +1702,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   timeInput.addEventListener('change', () => {
     const time = parseSkyInput(timeInput.value, timeZone());
     const valid = Number.isFinite(time) && limitTime(time) === time;
-    timeInput.setCustomValidity(valid ? '' : 'Enter a valid date in the selected timezone as YYYY-MM-DD hh:mm:ss, within UTC years −1000 to 3000.');
+    timeInput.setCustomValidity(valid ? '' : translate('Enter a valid date in the selected timezone as YYYY-MM-DD hh:mm:ss, within UTC years −1000 to 3000.'));
     if (valid) { setTime(time); syncDateInput(); } else timeInput.reportValidity();
   });
 
@@ -1809,7 +1833,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const screenAngle = () => screen.orientation?.angle ?? window.orientation ?? 0;
   const syncOrientationUI = () => {
     const b = $('[data-action="orient-align"]');
-    const disabled = !orient?.tracker.filtered || !selected, label = selected ? `Align with ${selected}` : 'Align with selected object';
+    const disabled = !orient?.tracker.filtered || !selected, label = selected ? `Align with ${findTerrainFeature(selected)?.name || selected}` : 'Align with selected object';
     if (b.disabled !== disabled) b.disabled = disabled;
     if (b.textContent !== label) b.textContent = label;
     const status = orient?.tracker.filtered && performance.now()-orient.tracker.last > 2500 ? 'Waiting for sensor updates · holding the view' : orient?.tracker.quality;
@@ -1878,11 +1902,11 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     say('The sky follows the phone. Pan to align; pinch to zoom.');
   };
   const alignPhone = () => {
-    const o = selected && findObject(frame,selected);
+    const o = selected && (findTerrainFeature(selected) || findObject(frame,selected));
     if (!orient || !o) return;
-    const direction = mode === 'sky' && atmosphereOn() ? refractVector(pointVector(o),place[2] || 0,airPreferences) : pointVector(o);
+    const direction = mode === 'sky' && atmosphereOn() && !o.key?.startsWith('terrain:') ? refractVector(pointVector(o),place[2] || 0,airPreferences) : pointVector(o);
     if (!orient.tracker.align(direction)) { say('Choose an object farther from the zenith, and point the phone at it.'); return; }
-    applyPhone(); syncOrientationUI(); say(`Heading aligned with ${selected}.`);
+    applyPhone(); syncOrientationUI(); say(`Heading aligned with ${o.name}.`);
   };
 
   // Another mount keeps the direction at the center; the chart then levels
@@ -1983,6 +2007,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
 
   // Search: matches as you type; Enter or a tap flies to the object.
   let matches = [], active = -1;
+  const updateSearch = () => { matches = searchSky(frame, input.value, 8, searchableTerrain()); active = matches.length ? 0 : -1; showResults(); };
   const resultStatus = (m) => {
     const L = layers[mode], o = !m.key && findObject(frame, m.name);
     let hidden = null;
@@ -2005,7 +2030,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       const type = TYPE_ORDER[m.type] || m.type, statuses = resultStatus(m);
       const label = [m.name, m.alias, type, ...statuses.map(([, text]) => text)].filter(Boolean).join(' · ');
       const symbols = statuses.map(([key, text]) => `<span class="coelum-search-symbol" title="${esc(text)}" data-search-hint="${esc(text)}">${SEARCH_ICONS[key]}</span>`).join('');
-      return `<li role="option" id="${id}-r${i}" data-index="${i}" aria-label="${esc(label)}" aria-selected="${i === active}"><span class="coelum-result-dot coelum-type-${m.key?.startsWith('mars:') ? 'mars-feature' : esc(m.type.split(' ').at(-1))}" aria-hidden="true"></span><span class="coelum-result-name">${esc(m.name)}${m.alias ? ` <small>${esc(m.alias)}</small>` : ''}</span><span class="coelum-result-meta" aria-hidden="true">${m.key ? '' : `<span class="coelum-result-type" title="${esc(type)}">${esc(type)}</span>`}${symbols}</span></li>`;
+      return `<li role="option" id="${id}-r${i}" data-index="${i}" aria-label="${esc(label)}" aria-selected="${i === active}"><span class="coelum-result-dot coelum-type-${m.key?.startsWith('mars:') ? 'mars-feature' : m.key?.startsWith('terrain:') ? 'terrain-feature' : esc(m.type.split(' ').at(-1))}" aria-hidden="true"></span><span class="coelum-result-name">${esc(m.name)}${m.alias ? ` <small>${esc(m.alias)}</small>` : ''}</span><span class="coelum-result-meta" aria-hidden="true">${m.key && !m.key.startsWith('terrain:') ? '' : `<span class="coelum-result-type" title="${esc(type)}">${esc(type)}</span>`}${symbols}</span></li>`;
     }).join('');
     const used = new Set(matches.flatMap((m) => resultStatus(m).map(([symbol]) => symbol)));
     const farSide = matches.some((m) => m.availability === 'far side'), limb = matches.some((m) => m.availability === 'beyond limb');
@@ -2027,6 +2052,23 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (m.coordinates) {
       select(null);
       goTo(m, { fit: true, apparent: m.coordinates.system === 'AZ' });
+      return;
+    }
+    const summit = m.key?.startsWith('terrain:') && findTerrainFeature(m.key);
+    if (summit) {
+      stopFlight(); select(null);
+      layers.sky.ground = true; horizon = 'terrain';
+      appearance = terrainAppearance({ ...appearance, peakNames: true });
+      applyHorizon();
+      if (!orient && mode !== 'sky') setMode('sky');
+      syncLayers();
+      if (orient) {
+        select(summit.key); followTarget = summit.key; draw();
+        say(`Point the phone toward ${summit.name}. Follow the red arrow; pinch to zoom if needed.`);
+        return;
+      }
+      // The terrain vector already includes terrestrial refraction.
+      goTo(summit, { apparent: true, onArrival: () => select(summit.key, { details: true }) });
       return;
     }
     if (orient) {
@@ -2071,8 +2113,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     clearGuide(); draw();
     ++searchChoice; input.value = ''; matches = []; active = -1; showResults(); input.focus();
   });
-  input.addEventListener('input', () => { matches = searchSky(frame, input.value); active = matches.length ? 0 : -1; showResults(); });
-  input.addEventListener('focus', () => { if (input.value) { matches = searchSky(frame, input.value); active = matches.length ? 0 : -1; showResults(); } });
+  input.addEventListener('input', updateSearch);
+  input.addEventListener('focus', () => { if (input.value) updateSearch(); });
   input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) { matches = []; showResults(); } }, 150));
   input.addEventListener('keydown', (ev) => {
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
@@ -2383,6 +2425,13 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     return { x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length, distance: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0 };
   };
   const selectAt = (p,held) => {
+    if (held && mode === 'sky' && !moons && drawn.terrainSurface && lensRotation) {
+      const radius = skyRadius(size, height, currentView().scale);
+      const ray = unprojectSky((p.x - size / 2) / radius, (p.y - height / 2) / radius, lensRotation, true);
+      if (pickTerrainPoint(terrainSurface, ray)) {
+        lensPoint = { x: p.x, y: p.y }; lastTap = null; updateTerrainLens(); return;
+      }
+    }
     // Choose the nearest rendered symbol, using the same projection.
     const nearby = mode === 'sky' ? nearbySkyObjects(drawn.objects, p)
       : drawn.objects.map((o) => ({ o, d: Math.hypot(o.x - p.x, o.y - p.y) })).filter(({ o, d }) => d < Math.max(14, o.radius + 4)).sort((a, b) => a.d - b.d);
@@ -2411,8 +2460,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   // A new first touch means any finger still listed has left without a
   // pointerup (a system gesture, the app sent to the background): forget
   // it, or one-finger drags would zoom and taps would never select.
-  const forgetPointers = () => { cancelSkyPress(); pointers.clear(); gesture = null; pinchScale = 0; settle(); };
+  const forgetPointers = () => { cancelSkyPress(); hideTerrainLens(); pointers.clear(); gesture = null; pinchScale = 0; settle(); };
   svg.addEventListener('pointerdown', (ev) => {
+    hideTerrainLens();
     if (ev.isPrimary && pointers.size) pointers.clear();
     cancelAnimationFrame(flight); flight = 0; pointers.set(ev.pointerId, point(ev));
     try { svg.setPointerCapture(ev.pointerId); } catch { /* already gone */ }
@@ -2430,6 +2480,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   svg.addEventListener('pointermove', (ev) => {
     if (!pointers.has(ev.pointerId) || !gesture) return;
     pointers.set(ev.pointerId, point(ev));
+    if (lensPoint && pointers.size === 1) {
+      lensPoint = pointers.get(ev.pointerId); updateTerrainLens(); return;
+    }
     const { x, y, distance } = centroid();
     if (Math.hypot(x - gesture.x, y - gesture.y) > 4 || distance) gesture.moved = true;
     if (!gesture.moved) return;
@@ -2503,6 +2556,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   });
   const up = (ev) => {
     if (!pointers.has(ev.pointerId)) return;
+    hideTerrainLens();
     cancelSkyPress();
     const moved = gesture?.moved, longPressed=gesture?.longPressed, held = performance.now() - gesture?.started >= 500, p = point(ev);
     pointers.delete(ev.pointerId);
@@ -2566,8 +2620,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   });
   resize.observe(svg);
   resize.observe($('.coelum-timebar'));
+  const stopLanguage = onLanguageChange(() => { animator = null; detailHTML = ''; updateUI(true); draw(); });
   const lifetime = new MutationObserver(() => {
-    if (!root.isConnected) { closeTimezoneMap(false); closeDateWheels(false); cancelSkyPress(); cancelTerrain(); terrainSurface = null; terrainNames = null; setTerrain(null); applyHorizon(); releaseTerrainRaster(ctx); precisePosition.destroy(); hideDetailEvents(); stopAlmanac?.(); placeMap?.destroy(); stopPageZoom(); panelDismissal.abort(); moonEventsList.close(); stopSatellites(); stopOrientation(); cancelAnimationFrame(animation); cancelAnimationFrame(flight); cancelAnimationFrame(pending); clearTimeout(idleTimer); cancelResetHold(); for (const hold of controlHolds.values()) hold.cancel(); resize.disconnect(); lifetime.disconnect(); }
+    if (!root.isConnected) { stopLanguage(); closeTimezoneMap(false); closeDateWheels(false); cancelSkyPress(); cancelTerrain(); terrainSurface = null; terrainNames = null; setTerrain(null); applyHorizon(); releaseTerrainRaster(ctx); precisePosition.destroy(); hideDetailEvents(); stopAlmanac?.(); placeMap?.destroy(); stopPageZoom(); panelDismissal.abort(); moonEventsList.close(); stopSatellites(); stopOrientation(); cancelAnimationFrame(animation); cancelAnimationFrame(flight); cancelAnimationFrame(pending); clearTimeout(idleTimer); cancelResetHold(); for (const hold of controlHolds.values()) hold.cancel(); resize.disconnect(); lifetime.disconnect(); }
   });
   lifetime.observe(root.closest('.sheet') || document.body, { childList: true, subtree: true });
   // A selected location is stored separately from the lookup cache. Repair it

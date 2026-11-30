@@ -1,3 +1,4 @@
+import { initLanguage, languageOptions, localize, sourceText, getLanguage, setLanguage, t as translate } from "./i18n.js";
 // User interface of the unit calculator.
 //
 // The expression is owned by the app (state.text / state.caret) and drawn
@@ -26,6 +27,8 @@ import { STARS, CITIES } from "./catalog.js";
 import { DEEP, builtinDeepNames } from "./deepcatalog.js";
 import { MINOR_PLANETS } from "./minorplanets.js";
 import { formatUNum, formatNumber, UNum, ufuncs, MC, newSourceId, rng, normInv, lhsUniform, mcConfigure, mcStats, formatAsym } from "./unum.js";
+
+initLanguage("imks");
 
 const ARTIFACT = Boolean(window.IMKS_ARTIFACT);
 
@@ -2114,7 +2117,7 @@ function updatePreview() {
   const src = state.text;
   if (!src.trim()) { previewEl.innerHTML = ""; return; }
   // eclipses and events of moons take a while: only on Enter
-  if (SLOW_FNS.test(src)) { previewEl.innerHTML = '<span class="muted">Enter to compute</span>'; return; }
+  if (SLOW_FNS.test(src)) { previewEl.innerHTML = `<span class="muted">${translate('Enter to compute')}</span>`; return; }
   try {
     const q = evalPreview(src, state.calc, { lists: true });
     previewEl.innerHTML = !q ? "" : Array.isArray(q) ? listPreview(q) : `<span class="eq">=</span>${qHTML(q)}`;
@@ -6721,6 +6724,7 @@ function insertValueText(t) {
 function showMenu(x, y, items) {
   menuEl.innerHTML = items.map(([label, , cls]) => `<button class="${cls || ""}">${esc(label)}</button>`).join("");
   menuEl.hidden = false;
+  localize(menuEl);
   const w = menuEl.offsetWidth, h = menuEl.offsetHeight;
   menuEl.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + "px";
   menuEl.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + "px";
@@ -7356,8 +7360,9 @@ function renderSettings(root) {
   root.innerHTML = `
     <div class="group-title">Display</div>
     <div class="group">
+      <div class="row"><label class="lbl" for="set-language">Language</label><select id="set-language" data-language>${languageOptions()}</select></div>
       <div class="row"><div class="lbl">Default unit system<small>Used when no @ is given</small></div>
-        <select id="set-system">${systems.map((x) => `<option ${x === s.system ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></div>
+        <select id="set-system" translate="no">${systems.map((x) => `<option ${x === s.system ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></div>
       <div class="row"><div class="lbl">Significant digits</div>
         <select id="set-digits">${[4, 6, 8, 10, 12, 15].map((x) => `<option ${x === s.digits ? "selected" : ""}>${x}</option>`).join("")}</select></div>
       <div class="row"><div class="lbl">Show uncertainties<small>Errors of constants and ± inputs</small></div>
@@ -7395,7 +7400,7 @@ function renderSettings(root) {
       <div class="row"><div class="lbl">Latitude<small>Degrees, north positive; for sunrise(today)…</small></div><input type="text" inputmode="decimal" class="num" id="set-lat" value="${s.location ? esc(String(s.location.lat)) : ""}" placeholder="45.46"></div>
       <div class="row"><div class="lbl">Longitude<small>Degrees, east positive</small></div><input type="text" inputmode="decimal" class="num" id="set-lon" value="${s.location ? esc(String(s.location.lon)) : ""}" placeholder="9.19"></div>
       <div class="row"><div class="lbl">Elevation<small>Metres above sea level; 0 if empty</small></div><input type="text" inputmode="decimal" class="num" id="set-h" value="${s.location && Number.isFinite(s.location.h) ? esc(String(s.location.h)) : ""}" placeholder="0"></div>
-      <div class="row"><div class="lbl">Place<small id="loc-found">${s.location?.name ? esc(s.location.name) : "A city or an address; online if not one of the large cities"}</small></div><input type="text" id="set-place" enterkeyhint="search"></div>
+      <div class="row"><div class="lbl">Place<small id="loc-found"${s.location?.name ? ' translate="no"' : ''}>${s.location?.name ? esc(s.location.name) : "A city or an address; online if not one of the large cities"}</small></div><input type="text" id="set-place" enterkeyhint="search"></div>
       <div class="row"><div class="lbl">Current position<small id="loc-status">From the GPS, once; it is not tracked; the elevation from a terrain map (online)</small></div><button class="act" id="set-locate">Locate</button></div>
     </div>
 
@@ -7460,6 +7465,7 @@ function renderSettings(root) {
     const [lat, lon, h] = ["#set-lat", "#set-lon", "#set-h"].map((id) => $(id, root).value.trim().replace(",", "."));
     const ok = lat !== "" && lon !== "" && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lon)) <= 180;
     s.location = ok ? { lat: Number(lat), lon: Number(lon), h: h !== "" && Number.isFinite(Number(h)) ? Number(h) : 0, ...(name && { name }) } : null;
+    $("#loc-found", root).translate = !name;
     $("#loc-found", root).textContent = name || "A city or an address; online if not one of the large cities";
     save();
     applySettings(state.calc);
@@ -7582,7 +7588,7 @@ function renderSettings(root) {
 // A destructive button asks for a second tap instead of a dialog
 function confirmButton(btn, action) {
   let timer = null;
-  const label = btn.textContent;
+  const label = sourceText(btn);
   btn.addEventListener("click", () => {
     if (!timer) {
       btn.textContent = "Tap to confirm";
@@ -7737,7 +7743,7 @@ function exportData(root) {
     sessions: state.workspaces,
     activeSessionId: state.activeSessionId,
     defs: state.defs,
-    settings: { ...state.settings, oxrId: "" },
+    settings: { ...state.settings, language: getLanguage(), oxrId: "" },
     lookups: lookups(),
   };
   const json = JSON.stringify(data, null, 1);
@@ -7798,6 +7804,7 @@ async function importData(file) {
     }
     state.defs = typeof data.defs === "string" ? data.defs : "";
     state.settings = { ...DEFAULT_SETTINGS, ...(data.settings || {}), oxrId: state.settings.oxrId };
+    if (data.settings?.language !== undefined) setLanguage(data.settings.language);
     if (data.lookups) {
       lookupCache = { objects: { ...lookups().objects, ...data.lookups.objects }, places: { ...lookups().places, ...data.lookups.places } };
       store.set("lookups", lookupCache);

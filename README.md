@@ -199,6 +199,13 @@ it increases surface memory and can make shadow-regenerating light updates slowe
 shadows on, ridge outlines off, both exposure controls centred. The centred day and night settings retain the
 reviewed brightness independently, with night exposure applied automatically after twilight. Preferences are saved on the device.
 
+Hold a finger or mouse button on local terrain for half a second to open a
+circular 3× magnifier above the pressed point. Its crosshair shows the centre,
+with model elevation above sea level and ground distance from the observer.
+Drag while holding to inspect another slope; release to dismiss. Measurements
+use the first visible terrain surface, including unnamed mountains, and work
+offline with downloaded terrain.
+
 **Peaks** in Configuration → Ground labels and its mountain icon in the Layers bar cycle through
 positions with labels, positions only, and off, independently of the sky Labels switch.
 The icon shows tiny summit text, a summit dot, or an unselected mountain;
@@ -216,7 +223,12 @@ visible or hidden only slightly, as a person would still name it: by no more
 than 0.08° (the displayed mesh's own accuracy) or 5 m, ignoring its own slope
 just in front of it. A taller mountain behind never hides it. The label then
 sits on the visible crest. Tap a summit or its name for its recorded
-elevation (when known), distance, bearing and source. Labels use the terrain
+elevation (when known), distance, bearing and source. Search also finds loaded
+local summits by name, ignoring accents, including those outside the current
+view. Selecting a result opens Sky, centres the summit and shows its details;
+the selected summit stays marked at night. With phone orientation on, search
+keeps following the phone and shows a direction arrow toward the summit,
+preserving zoom and calibration. Labels use the terrain
 surface's height and projection, including terrestrial refraction, and stay
 above their summit with a leader when crowded; skyline summits and higher
 ones are labelled first, more as you zoom. The sightline work runs in a
@@ -255,7 +267,16 @@ in [catalog research](work/catalog-providers.json). These are research records,
 not active layers. Existing downloadable star catalogs remain available.
 
 The layer bar’s wheel opens **Configuration**, also available by holding the
-Layers icon. Settings are grouped into expandable sections. Hold an individual
+Layers icon. Both apps offer English, Italian, French and German: choose
+**Settings → Language** in iMKS, or **Configuration → Language** in Coelum.
+The initial language follows `navigator.language` (including regional variants
+such as `it-IT`); unsupported device languages fall back to English. An explicit
+choice takes effect immediately and is saved separately for each app on this
+device, taking precedence over the device language. Calculator expressions, unit symbols, catalogue identifiers and
+user-defined names keep their original spelling. Some detailed scientific
+reference documentation and catalogue descriptions retain their English source.
+
+Settings are grouped into expandable sections. Hold an individual
 layer to open its settings in a small modal. Layer visibility controls stay in
 Configuration; tap the layer icon to change visibility directly. Horizon contains
 local terrain downloads and appearance;
@@ -1258,6 +1279,16 @@ lettered craters, from the [Gazetteer of Planetary Nomenclature](https://planeta
 regenerates it. `node tests/lunarfeatures.mjs` checks surface alignment,
 illumination and feature selection; the high-zoom browser tests cover labels
 and taps on the rendered Moon (`node tests/lunarfeatures-browser.mjs`).
+
+`node tests/languages.mjs` checks translation parameters, localized planet search,
+label picking and date parsing. `node tests/languages-browser.mjs` checks both
+apps in all four languages, live updates, persistence, separate preferences,
+protected user data, and calculator conversions. They use the same Playwright
+options as the other browser checks. `node tests/tooltips-browser.mjs` also
+checks complete hover instructions across mount, layer and playback changes in
+both apps. UI messages live in `js/translations.js`
+(Italian, French, German columns); missing messages fall back to their English
+source. `translate="no"` protects user content from presentation localization.
 
 `node tests/almanac.mjs` checks civil-day bounds, polar daylight, lunar
 crossings, known event dates, meteor activity windows, terrain crossings,

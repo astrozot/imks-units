@@ -26,13 +26,13 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><body style="margin:0;background:#15202a">'); return; }
   const name = path.resolve(root, '.' + url.pathname.replace(/\/$/, '/index.html'));
   if (!name.startsWith(root) || !fs.existsSync(name)) { res.writeHead(404); res.end(); return; }
-  res.setHeader('content-type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.json') ? 'application/json' : 'application/octet-stream');
+  res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : name.endsWith('.js') ? 'text/javascript' : name.endsWith('.json') ? 'application/json' : 'application/octet-stream');
   fs.createReadStream(name).pipe(res);
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const browser = await browserType.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
-  const context = await browser.newContext({ viewport: { width: 900, height: 600 } });
+  const context = await browser.newContext({ viewport: { width: 900, height: 600 }, hasTouch: true });
   await context.route('https://**', route => route.abort());
   const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -69,8 +69,11 @@ try {
     });
     // Camera movement uses existing geometry/visibility, never the provider.
     for (const az of [-10, 10, 0]) skyScene(frame, 900, 600, layers, { ...view, az }, ctx);
+    const nightFrame = skyFrame(Date.parse('2026-06-21T00:00Z') / 1000, place);
+    const night = skyScene(nightFrame, 900, 600, layers, view, ctx);
+    const selectedNight = skyScene(nightFrame, 900, 600, { ...layers, terrainAppearance: { ...layers.terrainAppearance, peakLabels: false } }, { ...view, selected: names.features[0].key }, ctx);
     window.peakTest = { surface, layers, view, frame, canvas, skyScene };
-    return { names: names.features.map(f => f.name), persisted: names.persisted, total: names.total, ms, reusedWorkers, changedWorkers,
+    return { targetAlt: names.features[0].alt, night: night.terrainFeatures.length, selectedNight: selectedNight.terrainFeatures.length, selectedNightLabels: selectedNight.hitLabels.filter(l => l.name.startsWith('terrain:')).length, names: names.features.map(f => f.name), persisted: names.persisted, total: names.total, ms, reusedWorkers, changedWorkers,
       labels: shown.hitLabels.filter(f => f.name.startsWith('terrain:')), visible: shown.terrainFeatures.length, hidden,
       position: shown.terrainFeatures.map(f => [f.x, f.y]), refracted: refracted.terrainFeatures.map(f => [f.x, f.y]), bufferLength: mesh.positions.length };
   });
@@ -79,6 +82,9 @@ try {
   assert.equal(result.persisted, true);
   assert.equal(result.reusedWorkers, 1, 'The same surface reuses saved visibility without a new worker');
   assert.equal(result.changedWorkers, 2, 'Changing actual mesh content invalidates cached visibility');
+  assert.equal(result.night, 0, 'Automatic peak labels are hidden at night');
+  assert.equal(result.selectedNight, 1, 'A searched summit stays marked at night');
+  assert.equal(result.selectedNightLabels, 1, 'Selected summit keeps its label in positions-only mode');
   assert.equal(result.visible, 1, 'A visible surface point can be below the sky horizon');
   assert.equal(result.labels[0]?.name, 'terrain:geonames:1', 'Labels retain a pickable terrain key');
   assert.deepEqual(result.position, result.refracted, 'Astronomical refraction does not move the terrestrial anchor');
@@ -102,6 +108,91 @@ try {
   });
   assert.deepEqual(offline, ['Near summit']);
   assert.equal(requests, 2);
+  await context.setOffline(false);
+  // Exercise the actual search field using an offline surface restored from IDB.
+  await page.addStyleTag({ url: '/styles.css' });
+  await page.evaluate(async () => {
+    const { TERRAIN_SURFACE_VERSION } = await import('/js/terrainmesh.js');
+    const { terrainKey, restoreTerrain, terrainAppearance } = await import('/js/skyterrain.js');
+    const surface = { ...window.peakTest.surface, version: TERRAIN_SURFACE_VERSION };
+    surface.meshes = Array(5).fill(surface.meshes[0]);
+    await restoreTerrain(surface.place); // Create the production database schema.
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open('imks-terrain-surfaces-v2', 2);
+      request.onsuccess = () => {
+        const db = request.result, tx = db.transaction('surfaces', 'readwrite');
+        tx.objectStore('surfaces').put({ key: terrainKey(surface.place), time: Date.now(), surface });
+        tx.oncomplete = () => { db.close(); resolve(); }; tx.onerror = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+    localStorage.setItem('imks-coelum-horizon', 'terrain');
+    localStorage.setItem('imks-coelum-mode', 'chart');
+    terrainAppearance({ style: 'natural', shadows: false, peakNames: true, peakLabels: false });
+    const host = document.createElement('div'); host.className = 'coelum-explorer'; host.style.cssText = 'position:fixed;inset:0';
+    document.body.replaceChildren(host);
+    const { mountCoelum } = await import('/js/coelumui.js');
+    window.peakTest.explorer = mountCoelum(host, { t: Date.parse('2026-06-21T00:00Z') / 1000, place: surface.place, label: 'Test terrain' }, String, { standalone: true });
+  });
+  const search = page.locator('.coelum-search input');
+  await search.fill('Near summit');
+  await page.waitForFunction(() => document.querySelector('.coelum-results')?.textContent.includes('Near summit'));
+  assert.match(await page.locator('.coelum-results').innerText(), /Terrain feature/);
+  await search.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.coelum-detail h3')?.textContent === 'Near summit');
+  assert.equal(await page.locator('.coelum-explorer').getAttribute('data-mode'), 'sky');
+  assert.ok(await page.locator('.coelum-explorer').evaluate(el => el.classList.contains('coelum-show-detail')));
+  assert.match(await page.locator('.coelum-detail').innerText(), /400/);
+  assert.ok(Math.abs(Number(await page.locator('.coelum-full').getAttribute('data-az'))) < .01, 'Search centres the summit bearing');
+  await search.fill('Near summit');
+  await page.locator('.coelum-results [role="option"]').filter({ hasText: 'Near summit' }).click();
+  await page.waitForFunction(() => document.querySelector('.coelum-detail h3')?.textContent === 'Near summit');
+  // Synthetic sensors start pointing away from the summit. Searching must
+  // guide toward its fixed terrain vector without moving or recalibrating us.
+  await page.evaluate(() => {
+    DeviceOrientationEvent.requestPermission = () => Promise.resolve('granted');
+    window.peakSensor = { heading: 180, alt: 0 };
+    window.emitPeakSensor = () => {
+      const event = new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 90 + peakSensor.alt, gamma: 0 });
+      Object.defineProperties(event, { webkitCompassHeading: { value: peakSensor.heading }, webkitCompassAccuracy: { value: 2 } });
+      dispatchEvent(event);
+    };
+  });
+  const orient = page.locator('[data-action="orient"]'), canvas = page.locator('.coelum-full');
+  const guide = page.locator('.coelum-follow-guide');
+  await orient.click();
+  await page.evaluate(() => { emitPeakSensor(); window.peakSensorTimer = setInterval(emitPeakSensor, 16); });
+  await page.waitForFunction(() => Math.abs(Number(document.querySelector('.coelum-full').dataset.az) - 180) < .01);
+  const rotation = await canvas.getAttribute('data-rotation'), scale = await canvas.getAttribute('data-scale');
+  await search.fill('Near summit'); await search.press('Enter');
+  await guide.waitFor({ state: 'visible' });
+  assert.equal(await orient.getAttribute('aria-pressed'), 'true', 'Peak search keeps gyro mode active');
+  assert.equal(await canvas.getAttribute('data-rotation'), rotation, 'Peak search preserves phone calibration');
+  assert.equal(await canvas.getAttribute('data-scale'), scale, 'Peak search preserves zoom');
+  assert.match(await guide.getAttribute('aria-label'), /Near summit/);
+  assert.equal(await guide.getAttribute('data-acquired'), 'false', 'An offscreen peak has a direction arrow');
+  assert.equal(await page.locator('.coelum-explorer').evaluate(el => el.classList.contains('coelum-show-detail')), false, 'Guided search keeps the details closed');
+  await page.waitForTimeout(350);
+  assert.ok(await page.locator('.coelum-explorer').evaluate(el => el.classList.contains('coelum-has-selection')), 'A guided peak stays selected while outside the view');
+  // Restart aimed at the peak, so the guide should acquire it at its actual
+  // terrain altitude, with no extra astronomical refraction.
+  await orient.click();
+  await page.evaluate(alt => { peakSensor.heading = 0; peakSensor.alt = alt; }, result.targetAlt);
+  await orient.click();
+  await search.fill('Near summit'); await search.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.coelum-follow-guide').dataset.acquired === 'true');
+  assert.ok(Number(await guide.getAttribute('data-angle')) < .03, 'The guide targets the terrain anchor without adding refraction');
+  assert.equal(await orient.getAttribute('aria-pressed'), 'true');
+  await page.locator('[data-view="chart"]').click();
+  const chartRotation = await canvas.getAttribute('data-rotation'), chartScale = await canvas.getAttribute('data-scale');
+  await search.fill('Near summit'); await search.press('Enter');
+  assert.equal(await page.locator('.coelum-explorer').getAttribute('data-mode'), 'chart', 'Gyro peak search preserves the current view');
+  assert.equal(await canvas.getAttribute('data-rotation'), chartRotation);
+  assert.equal(await canvas.getAttribute('data-scale'), chartScale);
+  assert.ok(await guide.isVisible(), 'The peak guide also works in Chart');
+  await page.locator('.coelum-search-clear').click();
+  assert.ok(await guide.isHidden(), 'Clearing search dismisses the peak guide');
+  await page.evaluate(() => clearInterval(peakSensorTimer));
   await page.screenshot({ path: process.env.TERRAIN_NAMES_SCREENSHOT || '/tmp/coelum-peak-names.png' });
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ status: 'passed', browser: browser.version(), ...result, offline: true }));

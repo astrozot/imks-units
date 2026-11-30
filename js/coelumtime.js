@@ -1,3 +1,4 @@
+import { getLocale } from "./i18n.js";
 // Astronomical years in the proleptic Gregorian calendar: 0 = 1 BCE.
 // A zone is an IANA identifier or a fixed offset such as +02:00.
 const pad = (n) => String(n).padStart(2, '0');
@@ -54,7 +55,7 @@ export function formatSkyTime(time, zone = false, showZone = true) {
   if (zone === 'UTC') return `${skyTimeInput(time, zone).replace(/^-/, '−')}${showZone ? ' UTC' : ''}`;
   const offset = fixedOffset(zone), d = new Date((time + (offset ?? 0) * 60) * 1000);
   const options = { timeZone: offset !== null ? 'UTC' : zone, calendar: 'gregory', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
-  const text = p.year > 0 ? d.toLocaleString([], options) : new Intl.DateTimeFormat([], options).formatToParts(d)
+  const text = p.year > 0 ? d.toLocaleString(getLocale(), options) : new Intl.DateTimeFormat(getLocale(), options).formatToParts(d)
     .map((part) => part.type === 'year' ? signedYear(p.year) : part.value).join('');
   return showZone ? `${text} ${skyTimeZone(time, zone)}` : text;
 }

@@ -417,11 +417,11 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   // Terrestrial features are already occlusion-tested against the mesh.
   // Project them directly, bypassing astronomical refraction and sky clipping.
   const terrainFeatures = [];
-  if (surface && sun.alt >= -6 && opts.terrainAppearance?.peakNames !== false) {
+  if (surface && opts.terrainAppearance?.peakNames !== false) {
     // Skyline summits first, then the highest: what a person names first.
     // A first pass takes the best two per screen column, so a distant high
     // range does not take every label from the rest of the panorama.
-    const ranked = (opts.terrainFeatures || []).map(feature => ({ ...feature, ...proj(feature.vector) }))
+    const ranked = (opts.terrainFeatures || []).filter(feature => sun.alt >= -6 || feature.key === view.selected).map(feature => ({ ...feature, ...proj(feature.vector) }))
       .filter(q => onScreen(q, 8)).sort((a, b) => Number(b.key === view.selected) - Number(a.key === view.selected) || Number(b.skyline) - Number(a.skyline)
         || (b.elevation ?? b.modelElevation) - (a.elevation ?? a.modelElevation) || a.distance - b.distance);
     const limit = Math.min(120, Math.ceil(W / 24 * Math.sqrt(view.scale || 1))), columns = new Map(), rest = [];
@@ -437,7 +437,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     p.circle(feature.x, feature.y, chosen ? 3 : 2, { fill: opts.layerColors?.peakPositions || '#ffdf9e', stroke: '#17202b', width: 1 });
     // Bilingual OSM names ("Königspitze - Gran Zebrù"): the first on the
     // label, both in the details.
-    if (opts.terrainAppearance?.peakLabels !== false) labels.push({ ...feature, name: feature.name.split(/ - | \/ /)[0] || feature.name, size: opts.labelSize, color: opts.layerColors?.peakLabels || '#ffdf9e', r: 3, priority: chosen ? -1 : 3, important: true, up: true, mag: rank });
+    if (chosen || opts.terrainAppearance?.peakLabels !== false) labels.push({ ...feature, name: feature.name.split(/ - | \/ /)[0] || feature.name, size: opts.labelSize, color: opts.layerColors?.peakLabels || '#ffdf9e', r: 3, priority: chosen ? -1 : 3, important: true, up: true, mag: rank });
     if (chosen) reticle(p, feature.x, feature.y, 5, '#ffdf9e');
   }
   surfaceFeatures.push(...terrainFeatures);
@@ -456,8 +456,8 @@ export function skyScene(frame, W, H, layers, view, ctx) {
       W, H, size: opts.labelSize, symbols, history: view.labelHistory,
       draw: (l, x, y) => {
         ctx.font = fontFor(l.size || opts.labelSize); ctx.textAlign = 'left';
-        if (l.key?.startsWith('lunar:') || l.key?.startsWith('mars:')) { ctx.strokeStyle = '#08162b'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeText(l.name, x, y); }
-        ctx.fillStyle = l.color; ctx.fillText(l.name, x, y);
+        if (l.key?.startsWith('lunar:') || l.key?.startsWith('mars:')) { ctx.strokeStyle = '#08162b'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeText(l.text, x, y); }
+        ctx.fillStyle = l.color; ctx.fillText(l.text, x, y);
       },
       leader: (l, x, y) => { ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.lineTo(x, y); ctx.strokeStyle = l.color; ctx.globalAlpha = 0.6; ctx.lineWidth = 0.7; ctx.stroke(); ctx.globalAlpha = 1; },
     }).filter((l) => names.has(l.name));

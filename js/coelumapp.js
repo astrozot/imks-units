@@ -1,3 +1,4 @@
+import { initLanguage } from "./i18n.js";
 import { timezoneAt } from './timezoneboundaries.js';
 // Coelum, the sky of iMKS as an app of its own (coelum/index.html): the
 // explorer (coelumui.js) over the whole screen, now, at the place last
@@ -30,6 +31,8 @@ const store = {
     try { localStorage.setItem("imks." + key, JSON.stringify(value)); } catch { /* storage unavailable */ }
   },
 };
+initLanguage("coelum");
+
 const settings = store.get("settings", {});
 let timeMode = store.get('coelumTimeZone', 'device');
 if (!['device', 'utc', 'location'].includes(timeMode)) timeMode = 'device';

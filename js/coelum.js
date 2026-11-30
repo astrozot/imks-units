@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { atmosphericRefractionScale } from './atmosphere.js';
 import { BINARY_SYSTEMS } from './binarydata.js';
 import { parseSkyCoordinates } from './skycoordinates.js';
@@ -829,7 +830,8 @@ export function placeLabels(labels, { W, H, size, symbols, draw, leader, history
   const overlap = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   for (const l of labels.sort((a, b) => a.priority - b.priority || (a.mag || 0) - (b.mag || 0))) {
     const key = l.key || l.name;
-    const font = l.size || size, width = measureLabel(l.name, font, l.weight), gap = l.r + 5;
+    const text = l.labelKind === 'solar' ? t(l.name) : l.name;
+    const font = l.size || size, width = measureLabel(text, font, l.weight), gap = l.r + 5;
     // Labels marked "up" (summits) stay above their point, in the sky, and
     // stack higher with a leader instead of covering the ground below.
     const candidates = l.up ? [[l.x + gap, l.y - gap], [l.x - gap - width, l.y - gap], [l.x - width / 2, l.y - gap]] : [
@@ -864,7 +866,7 @@ export function placeLabels(labels, { W, H, size, symbols, draw, leader, history
     if (l.important && leader && (Math.abs(x - candidates[0][0]) > 2 || Math.abs(y - candidates[0][1]) > 2)) {
       leader(l, Math.max(box[0], Math.min(box[2], l.x)), Math.max(box[1], Math.min(box[3], l.y)));
     }
-    boxes.push(box); draw(l, x, y);
+    boxes.push(box); draw({ ...l, text }, x, y);
     placed.push({ name: key, box });
   }
   if (history) { history.clear(); for (const [name, index] of next) history.set(name, index); }
@@ -1180,7 +1182,7 @@ export function skyChart(frame, W = 360, H = 360, layers = DEFAULT_LAYERS, view 
   if (opts.labels) {
     hitLabels = placeLabels(labels.filter(label => opts.labelKinds?.[label.labelKind] !== false), {
       W, H, size: opts.labelSize, symbols, history: view.labelHistory,
-      draw: (l, x, y) => p.text(x, y, l.name, l.color, l.size || opts.labelSize),
+      draw: (l, x, y) => p.text(x, y, l.text, l.color, l.size || opts.labelSize),
       leader: (l, x, y) => p.path(`M${f(l.x)},${f(l.y)}L${f(x)},${f(y)}`, { stroke: l.color, width: 0.7 }),
     }).filter((l) => names.has(l.name));
   }
@@ -1244,6 +1246,9 @@ const keysOf = (o) => {
   if (!keys) {
     keys = [o.name, ...o.designations || [], ...o.searchAliases || []];
     for (const k of [...keys]) if (/^[α-ω]/.test(k)) { const bare = k.replace(/[⁰-⁹¹²³]+/g, ''); keys.push(bare, bare.replace(/^[α-ω]/, (c) => GREEK[c][1])); }
+    if (o.body && ['sun', 'moon', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'].includes(o.body)) {
+      for (const lang of ['it', 'fr', 'de']) keys.push(t(o.name, lang));
+    }
     starKeys.set(o, keys);
   }
   return keys;
@@ -1283,15 +1288,16 @@ export function coordinateTarget(frame, query) {
     alt: Math.asin(clamp(direction[2])) / R };
 }
 
-export function searchSky(frame, query, limit = 8) {
+export function searchSky(frame, query, limit = 8, terrainFeatures = []) {
   const target = coordinateTarget(frame, query);
   if (target) return limit > 0 ? [target] : [];
   const q = fold(query).replace(/^(ngc|ic|m) ?0+(?=\d)/, '$1 '), qc = q.replace(/ /g, '');
   if (!qc) return [];
-  const surface = (o) => o.type === 'lunar feature' || o.type === 'Mars feature';
+  const surface = (o) => o.type === 'lunar feature' || o.type === 'Mars feature' || o.type === 'terrain feature';
   const order = { 'lunar feature': 3, 'Mars feature': 3, moon: 0, planet: 0, constellation: 2, star: 1, 'minor planet': 1.2, comet: 1.2, satellite: 1.3 }, rank = (o) => order[o.type] ?? (o.planet ? 0.5 : 1.5);
   const entries = [
-    ...frame.bodies.map((o) => ({ o, keys: o.satellite ? [o.name, ...o.satellite.keys] : o.number ? [o.name, String(o.number)] : [o.name] })),
+    ...terrainFeatures.map((feature) => ({ o: { ...feature, type: 'terrain feature' }, keys: [feature.name] })),
+    ...frame.bodies.map((o) => ({ o, keys: o.satellite ? [o.name, ...o.satellite.keys] : o.number ? [o.name, String(o.number)] : keysOf(o) })),
     ...frame.bodies.filter(hasMoons).flatMap((planet) => planetMoons(frame, planet).map((o) => ({ o, keys: [o.name] }))),
     ...frame.stars.map((o) => ({ o, keys: keysOf(o) })),
     ...(frame.barycenters || []).map((o) => ({ o, keys: keysOf(o) })),

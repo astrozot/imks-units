@@ -387,6 +387,7 @@ table.vals .ix.lbl { text-align: left; font-size: 13px; color: var(--text); whit
 .coelum-viewport { position: relative; height: min(92vw, 62vh, 620px); background: #060b16; overflow: hidden; touch-action: none; }
 .coelum-explorer[data-mode="chart"] .coelum-viewport { background: #0c1730; }
 .coelum-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.coelum-terrain-lens { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
 .coelum-full { position: relative; z-index: 1; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; background: rgba(0, 0, 0, 0.001); outline: none; }
 /* no page zoom over the controls (they still scroll the page) */
 .coelum-app, .coelum-explorer, .coelum-panel, .coelum-topbar, .coelum-timebar, .coelum-detail { touch-action: pan-y; }
@@ -436,9 +437,9 @@ table.vals .ix.lbl { text-align: left; font-size: 13px; color: var(--text); whit
 .coelum-search-hint { padding: 8px 10px 5px; color: var(--c-ink); font-size: 12px; }
 .coelum-result-dot { width: 10px; height: 10px; border-radius: 50%; background: #f3f5fa; }
 .coelum-type-planet, .coelum-type-moon { background: #ffe2a8; }
-.coelum-type-galaxy, .coelum-type-galaxies, .coelum-type-pair { background: #ff8f80; }
-.coelum-type-cluster, .coelum-type-cloud { background: #f0d36c; }
-.coelum-type-nebula, .coelum-type-region, .coelum-type-remnant { background: #6fdc9a; }
+.coelum-type-galaxy, .coelum-type-galaxies, .coelum-type-pair { background: #f0d36c; }
+.coelum-type-cluster, .coelum-type-cloud { background: #65b9ff; }
+.coelum-type-nebula, .coelum-type-region, .coelum-type-remnant { background: #d99aef; }
 .coelum-type-constellation { background: transparent; box-shadow: 0 0 0 1.5px #86a3cc inset; }
 .coelum-seg { display: flex; flex: none; gap: 2px; padding: 3px; border: 1px solid var(--c-line); border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
 .coelum-seg button { display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 8px; border: 0; border-radius: 9px; background: transparent; color: var(--c-muted); font: 600 13px system-ui, -apple-system, sans-serif; cursor: pointer; transition: background 0.15s, color 0.15s; }
@@ -1809,6 +1810,7 @@ math .mu, math .mu mi, math .mu mn, math .mu mo { color: var(--unit); }
   border-radius: 14px;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line);
   min-width: 200px;
+  max-width: calc(100vw - 16px);
   overflow: hidden;
   animation: fade 0.12s ease;
 }
@@ -1876,8 +1878,9 @@ body.coelum-app { background: #000; }
 .coelum-lunar-head h3 { color: #2580c3; }
 .coelum-immersive .coelum-lunar-head h3 { color: #65b9ff; }
 
-.coelum-type-feature { background: #65b9ff; }
-.coelum-type-mars-feature { background: #ffc98f; }
+.coelum-type-feature { background: #b5dfff; }
+.coelum-type-terrain-feature { background: #6fdc9a; }
+.coelum-type-mars-feature { background: #ff8f80; }
 
 /* The place picker shares the event maps, with Coelum's dark controls. */
 .coelum-explorer .coelum-map-panel {
