@@ -1,4 +1,4 @@
-import { EARTH } from './terrainmodel.js';
+import { EARTH, destination } from './terrainmodel.js';
 
 // Intersect the displayed (already curvature-corrected) triangles, rather
 // than the skyline: a mountain behind the first visible slope must not win.
@@ -27,13 +27,17 @@ export function pickTerrainPoint(surface, ray) {
   }
   if (!Number.isFinite(best)) return null;
   const distance = best * horizontal;
-  return { distance, elevation: best * dz + surface.eye + distance ** 2 * .87 / (2 * EARTH) };
+  const [lat, lon] = destination(surface.place[0], surface.place[1], Math.atan2(dx, dy) * 180 / Math.PI, distance);
+  return { distance, lat, lon: ((lon + 180) % 360 + 360) % 360 - 180,
+    elevation: best * dz + surface.eye + distance ** 2 * .87 / (2 * EARTH) };
 }
+
+export const terrainPointCoordinates = hit => `${hit.lat.toFixed(6)}, ${hit.lon.toFixed(6)}`;
 
 export function terrainLensLayout(p, width, height) {
   const radius = Math.max(24, Math.min(72, (width - 16) / 2, (height - 56) / 2));
   return { radius, x: Math.max(radius + 8, Math.min(width - radius - 8, p.x)),
-    y: Math.max(radius + 8, Math.min(height - radius - 44, p.y - radius - 38)) };
+    y: Math.max(radius + 8, Math.min(height - radius - 44, p.y - radius - 78)) };
 }
 
 // A separate canvas keeps the magnifier out of its own source image.
@@ -59,10 +63,35 @@ export function drawTerrainLens(canvas, source, p, width, height, hit, labels) {
   ctx.stroke();
   const text = hit ? `${labels.elevation} ${(Math.round(hit.elevation) || 0).toLocaleString()} m · ${labels.distance} ${(hit.distance / 1000).toFixed(2)} km` : '—';
   ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'center';
-  const tw = Math.min(width - 8, ctx.measureText(text).width + 16), tx = Math.max(tw / 2 + 4, Math.min(width - tw / 2 - 4, x));
-  ctx.fillStyle = '#0b1222ee'; ctx.fillRect(tx - tw / 2, y + r + 6, tw, 26);
-  ctx.fillStyle = '#fff'; ctx.fillText(text, tx, y + r + 23, tw - 12);
+  const shareWidth = hit ? 88 : 0;
+  const tw = Math.min(width - 8, ctx.measureText(text).width + 16 + shareWidth), tx = Math.max(tw / 2 + 4, Math.min(width - tw / 2 - 4, x));
+  ctx.fillStyle = '#0b1222ee'; ctx.fillRect(tx - tw / 2, y + r + 6, tw, 36);
+  ctx.fillStyle = '#fff'; ctx.fillText(text, tx - shareWidth / 2, y + r + 29, tw - 12 - shareWidth);
+  if (hit) {
+    // Keep the glyph in the same canvas as the readings. The transparent
+    // HTML button supplies the accessible tap target after release.
+    ctx.save();
+    ctx.translate(tx + tw / 2 - shareWidth + 22 - 9, y + r + 15);
+    ctx.scale(.75, .75);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(12, 16); ctx.lineTo(12, 3);
+    ctx.moveTo(8, 7); ctx.lineTo(12, 3); ctx.lineTo(16, 7);
+    ctx.moveTo(5, 11); ctx.lineTo(5, 20); ctx.lineTo(19, 20); ctx.lineTo(19, 11);
+    ctx.stroke(); ctx.restore();
+    ctx.save();
+    ctx.translate(tx + tw / 2 - 22 - 9, y + r + 15);
+    ctx.scale(.75, .75);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.lineCap = ctx.lineJoin = 'round';
+    // A location pin: move the observer to the measured ground point.
+    ctx.beginPath(); ctx.moveTo(12, 22);
+    ctx.bezierCurveTo(9, 18, 4, 13, 4, 9); ctx.arc(12, 9, 8, Math.PI, 0);
+    ctx.bezierCurveTo(20, 13, 15, 18, 12, 22); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(12, 9, 2.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
   canvas.setAttribute('aria-label', text);
   canvas.dataset.elevation = hit ? String(hit.elevation) : '';
   canvas.dataset.distance = hit ? String(hit.distance) : '';
+  return { shareX: tx + tw / 2 - shareWidth, shareY: y + r + 6,
+    moveX: tx + tw / 2 - 44, moveY: y + r + 6 };
 }

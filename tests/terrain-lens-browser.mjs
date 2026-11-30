@@ -49,10 +49,24 @@ try {
     const host = document.createElement('div'); host.className = 'coelum-explorer';
     document.body.replaceChildren(host);
     const { mountCoelum } = await import('/js/coelumui.js');
-    mountCoelum(host, { t: Date.parse('2026-06-21T12:00Z')/1000, place, label:'Test terrain' }, String, { standalone:true });
+    window.terrainExplorer = mountCoelum(host, { t: Date.parse('2026-06-21T12:00Z')/1000, place, label:'Test terrain' }, String,
+      { standalone:true, onPlace: place => { window.movedObserver = place; } });
   });
   await page.waitForFunction(() => document.querySelector('.coelum-canvas').dataset.terrainSurface === 'true');
   const svg = page.locator('.coelum-full'), lens = page.locator('.coelum-terrain-lens');
+  const share = page.locator('.coelum-terrain-share');
+  const move = page.locator('.coelum-terrain-move');
+  const iconPixels = (selector = '.coelum-terrain-share') => lens.evaluate((canvas, selector) => {
+    const button = document.querySelector(selector);
+    const ratio = canvas.width / canvas.getBoundingClientRect().width;
+    const x = parseFloat(button.style.left) / 100 * canvas.width + 12 * ratio;
+    const y = parseFloat(button.style.top) / 100 * canvas.height + 4 * ratio;
+    const { data } = canvas.getContext('2d').getImageData(Math.round(x), Math.round(y), Math.round(20 * ratio), Math.round(28 * ratio));
+    let white = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 220 && data[i+1] > 220 && data[i+2] > 220 && data[i+3] > 220) white++;
+    return white;
+  }, selector);
+  await page.evaluate(() => { window.copiedCoordinates = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copiedCoordinates.push(text); } } }); });
   const box = await svg.boundingBox();
   // Terrain fills the bottom of the default view.
   const p = { x: box.x + box.width/2, y: box.y + box.height*.8 };
@@ -60,14 +74,38 @@ try {
   await page.mouse.move(p.x,p.y); await page.mouse.down();
   await page.waitForTimeout(650);
   assert.equal(await lens.isVisible(),true,'A hold on an unnamed slope opens the lens');
+  assert.equal(await share.isVisible(),false,'Copy is available only after release');
+  assert.equal(await move.isVisible(),false,'Moving is available only after release');
+  assert.ok(await iconPixels() > 15,'The share glyph is painted in the label while holding, rather than leaving a blank slot');
+  assert.ok(await iconPixels('.coelum-terrain-move') > 15,'The location pin is painted in the label');
   assert.ok(Number(await lens.getAttribute('data-distance')) > 2);
   assert.match(await lens.getAttribute('aria-label'),/Elevation.*m.*Distance.*km/);
   const oldDistance = await lens.getAttribute('data-distance');
   await page.mouse.move(p.x + 30,p.y - 20);
   assert.notEqual(await lens.getAttribute('data-distance'),oldDistance,'Dragging measures the new centre');
   assert.equal(await svg.getAttribute('data-az'),view,'Dragging the active lens does not pan');
-  await page.screenshot({ path:'/private/tmp/imks-terrain-lens.png' });
-  await page.mouse.up(); assert.equal(await lens.isVisible(),false,'Releasing dismisses the lens');
+  const heldReading = await lens.getAttribute('aria-label');
+  await page.mouse.up(); assert.equal(await lens.isVisible(),true,'Releasing keeps the lens visible');
+  await page.waitForTimeout(200);
+  assert.equal(await lens.getAttribute('aria-label'),heldReading,'The retained lens keeps its centre measurement');
+  assert.equal(await share.isVisible(),true,'The share icon appears beside the retained readings');
+  assert.equal(await move.isVisible(),true,'The Move here action appears beside Share');
+  assert.equal(await move.getAttribute('aria-label'),'Move here');
+  assert.ok(await iconPixels() > 15,'The share glyph remains painted after release');
+  const coordinates = await share.getAttribute('data-copy-coordinates');
+  assert.match(coordinates,/^-?\d+\.\d{6}, -?\d+\.\d{6}$/);
+  const [lat,lon] = coordinates.split(',').map(Number);
+  const metres = Math.hypot(lat,lon) * Math.PI / 180 * 6371008.8;
+  assert.ok(Math.abs(metres - Number(await lens.getAttribute('data-distance'))) < .2,'Copied coordinates identify the measured centre');
+  await share.click();
+  assert.deepEqual(await page.evaluate(() => window.copiedCoordinates),[coordinates],'The share icon copies coordinates to the clipboard');
+  assert.equal(await lens.isVisible(),true,'Copying leaves the magnifier visible');
+  await page.screenshot({ path:`/private/tmp/imks-terrain-lens-${process.env.TERRAIN_MOBILE ? 'phone' : 'desktop'}.png` });
+  await page.mouse.click(p.x,p.y);
+  assert.equal(await lens.isVisible(),false,'A subsequent tap dismisses the lens');
+  assert.equal(await share.isVisible(),false,'Dismissing also hides the share icon');
+  assert.equal(await move.isVisible(),false,'Dismissing also hides Move here');
+  assert.equal(await svg.getAttribute('data-az'),view,'Dismissing does not reset or pan the view');
   // Cancel and a second pointer both dismiss it without selecting an object.
   const dispatch = (type, pointerId, x=p.x, y=p.y) => svg.dispatchEvent(type,{ pointerId, isPrimary:pointerId===10, pointerType:'touch', clientX:x, clientY:y, bubbles:true });
   await dispatch('pointerdown',10); await page.waitForTimeout(650);
@@ -84,6 +122,23 @@ try {
   await page.mouse.move(p.x,p.y); await page.mouse.down();
   await page.mouse.move(p.x+60,p.y); await page.waitForTimeout(650);
   assert.equal(await lens.isVisible(),false); await page.mouse.up();
+  // Move uses the precise centre and model elevation through the normal
+  // place-change path, which notifies the host and refreshes the terrain.
+  await page.mouse.move(p.x,p.y); await page.mouse.down();
+  await page.waitForTimeout(650); await page.mouse.up();
+  assert.equal(await move.isVisible(),true);
+  const target = (await share.getAttribute('data-copy-coordinates')).split(',').map(Number);
+  const elevation = Number(await lens.getAttribute('data-elevation'));
+  const time = await page.evaluate(() => window.terrainExplorer.time);
+  await move.click();
+  await page.waitForFunction(() => window.movedObserver);
+  const changed = await page.evaluate(() => ({ place: window.terrainExplorer.place, notified: window.movedObserver, time: window.terrainExplorer.time }));
+  assert.ok(Math.abs(changed.place[0]-target[0]) < .00000051 && Math.abs(changed.place[1]-target[1]) < .00000051,'The observer moves to the measured coordinates');
+  assert.equal(changed.place[2],elevation,'The observer uses the measured ground elevation');
+  assert.deepEqual(changed.notified,changed.place,'The host receives the new observer position');
+  assert.equal(changed.time,time,'Moving preserves the observation time');
+  assert.equal(await lens.isVisible(),false,'Moving dismisses the old magnifier');
+  assert.equal(await move.isVisible(),false);
   assert.deepEqual(errors,[]);
   console.log('Terrain magnifier browser gestures passed');
 } finally { await browser.close(); await new Promise(r => server.close(r)); }

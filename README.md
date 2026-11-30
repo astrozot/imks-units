@@ -202,7 +202,11 @@ reviewed brightness independently, with night exposure applied automatically aft
 Hold a finger or mouse button on local terrain for half a second to open a
 circular 3× magnifier above the pressed point. Its crosshair shows the centre,
 with model elevation above sea level and ground distance from the observer.
-Drag while holding to inspect another slope; release to dismiss. Measurements
+Drag while holding to inspect another slope; the magnifier stays visible after
+release. Tap its share icon to copy the centre’s latitude and longitude as
+decimal degrees (ready to paste into Google Maps). The adjacent location-pin
+icon moves the observer to that point, using its model elevation as the ground
+height. Tap the sky view to dismiss the magnifier. Measurements
 use the first visible terrain surface, including unnamed mountains, and work
 offline with downloaded terrain.
 

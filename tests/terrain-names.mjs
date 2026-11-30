@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { skyFrame, searchSky } from '../js/coelum.js';
 import { destination } from '../js/terrainmodel.js';
 import { terrainFeaturePosition, visibleTerrainFeatures, terrainFeatureDetails, snapTerrainSummits } from '../js/terrainfeatures.js';
 import { makeRing, meshHorizon } from '../js/terrainmesh.js';
@@ -68,6 +69,27 @@ assert.ok(terrainNameTiles([89.99, 0]).length >= 36, 'Pole cap covers all longit
 assert.ok(terrainNameTiles([45.89617, 10.84333]).includes('13-19'));
 assert.match(terrainFeatureDetails({ ...visible[0], name: '<script>&', elevation: null }), /&lt;script&gt;&amp;/);
 assert.match(terrainFeatureDetails(visible[0]), /Unknown/);
+
+// Search uses all loaded visible summits, independent of camera projection.
+const frame = skyFrame(Date.parse('2026-06-21T12:00Z') / 1000, place);
+const summits = [
+  { ...peak(2000), key: 'terrain:osm:1', name: 'Königspitze - Gran Zebrù', alt: 5 },
+  { ...peak(3000), key: 'terrain:osm:2', name: 'Monte Brione', alt: -1 },
+  { ...peak(4000), key: 'terrain:osm:3', name: 'Brione', alt: 2 },
+];
+for (const query of ['konig', 'GRAN ZEBRU', 'zebrù']) {
+  const match = searchSky(frame, query, 8, summits).find(m => m.key === summits[0].key);
+  assert.equal(match.key, summits[0].key);
+  assert.equal(match.name, summits[0].name);
+  assert.equal(match.type, 'terrain feature');
+  assert.equal(match.alt, 5);
+}
+assert.deepEqual(searchSky(frame, 'brione', 8, summits).filter(m => m.key?.startsWith('terrain:')).map(m => m.key), ['terrain:osm:3', 'terrain:osm:2'], 'Exact peak names precede word matches');
+assert.equal(searchSky(frame, 'konig').filter(m => m.key?.startsWith('terrain:')).length, 0, 'No terrain from another observer leaks into search');
+assert.equal(searchSky(frame, '', 8, summits).length, 0);
+assert.equal(searchSky(frame, 'brione', 0, summits).length, 0);
+assert.deepEqual(searchSky(frame, 'Sirius', 8, summits), searchSky(frame, 'Sirius'), 'Celestial search is unchanged');
+assert.equal(searchSky(frame, 'AZ 10 +20', 8, summits)[0].type, 'coordinates');
 
 const tileRows = [[1, 'Near peak', .01, .01, null, 'PK', 'G'], [2, 'Far peak', 5, 5, 1000, 'MT', 'G'], [3, 'Mapped peak', .02, .01, 812, 'PK', 'O']];
 const body = JSON.stringify(tileRows) + '\n', sha256 = createHash('sha256').update(body).digest('hex');
