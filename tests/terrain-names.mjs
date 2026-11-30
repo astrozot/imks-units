@@ -69,6 +69,10 @@ assert.ok(terrainNameTiles([89.99, 0]).length >= 36, 'Pole cap covers all longit
 assert.ok(terrainNameTiles([45.89617, 10.84333]).includes('13-19'));
 assert.match(terrainFeatureDetails({ ...visible[0], name: '<script>&', elevation: null }), /&lt;script&gt;&amp;/);
 assert.match(terrainFeatureDetails(visible[0]), /Unknown/);
+const detailActions = terrainFeatureDetails({ ...visible[0], key: 'terrain:test', lat: -12.345678, lon: 179.012345 });
+assert.equal((detailActions.match(/data-copy-coordinates="-12.345678, 179.012345"/g) || []).length, 2, 'Either peak coordinate copies the complete decimal-degree pair');
+assert.match(detailActions, /data-terrain-go="terrain:test"/);
+assert.match(detailActions, />Go there</);
 
 // Search uses all loaded visible summits, independent of camera projection.
 const frame = skyFrame(Date.parse('2026-06-21T12:00Z') / 1000, place);

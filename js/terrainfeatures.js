@@ -126,9 +126,11 @@ export function visibleTerrainFeatures(surface, features) {
 const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export function terrainFeatureDetails(f) {
   const types = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano' };
-  return `<div class="coelum-object-head"><h3>${esc(f.name)}</h3><span>Earth · ${types[f.code] || 'Peak'}</span></div>
+  const coordinates = `${f.lat.toFixed(6)}, ${f.lon.toFixed(6)}`;
+  const copy = text => `<button type="button" class="coelum-coordinate-copy" data-copy-coordinates="${esc(coordinates)}" title="Copy coordinates" aria-label="${esc(`Copy coordinates: ${coordinates}`)}">${text}</button>`;
+  return `<div class="coelum-object-head"><h3>${esc(f.name)}</h3><span>Earth · ${types[f.code] || 'Peak'}</span><button type="button" class="coelum-terrain-go" data-terrain-go="${esc(f.key)}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="2.5"/></svg><span>Go there</span></button></div>
     <dl><div><dt>Elevation</dt><dd>${Number.isFinite(f.elevation) ? `${Math.round(f.elevation).toLocaleString()} m` : 'Unknown'}</dd></div>
     <div><dt>Distance</dt><dd>${(f.distance / 1000).toFixed(1)} km</dd></div><div><dt>Bearing</dt><dd>${f.az.toFixed(1)}°</dd></div>
-    <div><dt>Latitude</dt><dd>${Math.abs(f.lat).toFixed(5)}° ${f.lat < 0 ? 'S' : 'N'}</dd></div><div><dt>Longitude</dt><dd>${Math.abs(f.lon).toFixed(5)}° ${f.lon < 0 ? 'W' : 'E'}</dd></div></dl>
+    <div><dt>Latitude</dt><dd>${copy(`${Math.abs(f.lat).toFixed(5)}° ${f.lat < 0 ? 'S' : 'N'}`)}</dd></div><div><dt>Longitude</dt><dd>${copy(`${Math.abs(f.lon).toFixed(5)}° ${f.lon < 0 ? 'W' : 'E'}`)}</dd></div></dl>
     <p class="coelum-coordinate-note">Visibility and label position follow the terrain model; buildings and trees are excluded. Name: ${f.source === 'OpenStreetMap' ? `<a href="https://www.openstreetmap.org/node/${Number(f.id)}" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap contributors, ODbL)` : `<a href="https://www.geonames.org/${Number(f.id)}/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0)`}.</p>`;
 }

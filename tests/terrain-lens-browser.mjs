@@ -101,19 +101,52 @@ try {
   assert.deepEqual(await page.evaluate(() => window.copiedCoordinates),[coordinates],'The share icon copies coordinates to the clipboard');
   assert.equal(await lens.isVisible(),true,'Copying leaves the magnifier visible');
   await page.screenshot({ path:`/private/tmp/imks-terrain-lens-${process.env.TERRAIN_MOBILE ? 'phone' : 'desktop'}.png` });
+  const actionLeft = parseFloat(await share.evaluate(el => el.style.left));
+  await page.mouse.move(p.x,p.y); await page.mouse.down();
+  await page.mouse.move(p.x+30,p.y,{steps:4});
+  await page.waitForFunction(old => document.querySelector('.coelum-full').getAttribute('data-az') !== old,view);
+  assert.equal(await lens.isVisible(),true,'Panning the image keeps the magnifier open');
+  await page.mouse.up();
+  assert.equal(await lens.isVisible(),true,'The magnifier remains after finishing the pan');
+  assert.equal(await share.isVisible(),true,'Copy remains available after panning');
+  assert.equal(await move.isVisible(),true,'Move here remains available after panning');
+  assert.equal(await share.getAttribute('data-copy-coordinates'),coordinates,'Panning preserves the selected geographical position');
+  assert.equal(await lens.getAttribute('aria-label'),heldReading,'Panning preserves elevation and distance');
+  assert.ok(Math.abs(parseFloat(await share.evaluate(el => el.style.left))-actionLeft) > .5,'The magnifier moves with the landscape instead of staying in the window');
+  await svg.dispatchEvent('wheel',{ deltaY:-80, bubbles:true, cancelable:true });
+  await page.waitForTimeout(250);
+  assert.equal(await share.getAttribute('data-copy-coordinates'),coordinates,'Zooming preserves the geographical anchor');
+  assert.equal(await lens.getAttribute('aria-label'),heldReading,'Zooming preserves the measurements');
+  // Panning the point offscreen only hides it temporarily; reversing the
+  // same drag restores its original geographic target and actions.
+  await page.mouse.move(p.x,p.y); await page.mouse.down();
+  await page.mouse.move(p.x+box.width+100,p.y,{steps:10});
+  await page.waitForTimeout(150);
+  assert.equal(await lens.isVisible(),false,'An offscreen anchor is temporarily hidden');
+  await page.mouse.move(p.x,p.y,{steps:10}); await page.mouse.up();
+  await page.waitForTimeout(150);
+  assert.equal(await lens.isVisible(),true,'Returning the same terrain point restores its magnifier');
+  assert.equal(await share.getAttribute('data-copy-coordinates'),coordinates,'An offscreen excursion does not change the target');
+  const afterPanView = await svg.getAttribute('data-az');
   await page.mouse.click(p.x,p.y);
   assert.equal(await lens.isVisible(),false,'A subsequent tap dismisses the lens');
   assert.equal(await share.isVisible(),false,'Dismissing also hides the share icon');
   assert.equal(await move.isVisible(),false,'Dismissing also hides Move here');
-  assert.equal(await svg.getAttribute('data-az'),view,'Dismissing does not reset or pan the view');
-  // Cancel and a second pointer both dismiss it without selecting an object.
+  assert.equal(await svg.getAttribute('data-az'),afterPanView,'Dismissing does not reset or pan the view');
+  // Cancellation and additional fingers leave the magnifier open.
   const dispatch = (type, pointerId, x=p.x, y=p.y) => svg.dispatchEvent(type,{ pointerId, isPrimary:pointerId===10, pointerType:'touch', clientX:x, clientY:y, bubbles:true });
   await dispatch('pointerdown',10); await page.waitForTimeout(650);
   assert.equal(await lens.isVisible(),true);
-  await dispatch('pointercancel',10); assert.equal(await lens.isVisible(),false);
+  await dispatch('pointercancel',10); assert.equal(await lens.isVisible(),true);
+  const pinchCoordinates = await share.getAttribute('data-copy-coordinates');
   await dispatch('pointerdown',10); await page.waitForTimeout(650);
-  await dispatch('pointerdown',11,p.x+50,p.y); assert.equal(await lens.isVisible(),false);
+  await dispatch('pointerdown',11,p.x+50,p.y); assert.equal(await lens.isVisible(),true);
+  await dispatch('pointermove',11,p.x+70,p.y);
+  assert.equal(await lens.isVisible(),true,'Pinching keeps the magnifier open');
   await dispatch('pointercancel',10); await dispatch('pointercancel',11);
+  assert.equal(await share.getAttribute('data-copy-coordinates'),pinchCoordinates,'Pinching preserves the geographic point');
+  await page.mouse.click(p.x,p.y);
+  assert.equal(await lens.isVisible(),false,'A tap still dismisses after a pinch');
   await page.mouse.move(p.x,box.y+box.height*.3); await page.mouse.down();
   await page.waitForTimeout(650);
   assert.equal(await lens.isVisible(),false,'Holding on the sky does not open a terrain lens');

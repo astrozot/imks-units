@@ -493,15 +493,21 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const terrainMove = document.createElement('button');
   terrainMove.type = 'button'; terrainMove.className = 'coelum-terrain-action coelum-terrain-move'; terrainMove.hidden = true;
   viewport.append(terrainMove);
-  let lensPoint = null, lensRotation = null, lensHit = null;
-  const hideTerrainLens = () => { lensPoint = lensHit = null; terrainLens.hidden = terrainShare.hidden = terrainMove.hidden = true; delete terrainShare.dataset.copyCoordinates; };
+  let lensPoint = null, lensRotation = null, lensHit = null, lensRay = null, lensSurface = null;
+  const hideTerrainLens = () => { lensPoint = lensHit = lensRay = lensSurface = null; terrainLens.hidden = terrainShare.hidden = terrainMove.hidden = true; delete terrainShare.dataset.copyCoordinates; };
   const updateTerrainLens = () => {
-    if (!lensPoint) return;
-    if (mode !== 'sky' || moons || !drawn.terrainSurface) { hideTerrainLens(); return; }
+    if (!lensRay) return;
+    if (mode !== 'sky' || moons || !drawn.terrainSurface || lensSurface !== terrainSurface) { hideTerrainLens(); return; }
     const radius = skyRadius(size, height, currentView().scale);
-    const ray = unprojectSky((lensPoint.x - size / 2) / radius, (lensPoint.y - height / 2) / radius, lensRotation, true);
-    const hit = pickTerrainPoint(terrainSurface, ray);
-    lensHit = hit;
+    // The chosen terrain ray is fixed in the observer's horizon frame.
+    // Reproject it after camera changes; never pick a new geographic point.
+    const q = projectVector(lensRay, lensRotation, true);
+    lensPoint = { x: size / 2 + q.x * radius, y: height / 2 + q.y * radius };
+    if (q.z < -.95 || !Number.isFinite(lensPoint.x + lensPoint.y) || lensPoint.x < 0 || lensPoint.x > size || lensPoint.y < 0 || lensPoint.y > height) {
+      // Keep the anchor so it reappears when the camera returns.
+      terrainLens.hidden = terrainShare.hidden = terrainMove.hidden = true; return;
+    }
+    const hit = lensHit;
     const { shareX, shareY, moveX, moveY } = drawTerrainLens(terrainLens, canvas, lensPoint, size, height, hit, { elevation: translate('Elevation'), distance: translate('Distance') });
     terrainShare.style.left = `${shareX / size * 100}%`; terrainShare.style.top = `${shareY / height * 100}%`;
     terrainShare.title = translate('Copy coordinates'); terrainShare.setAttribute('aria-label', translate('Copy coordinates'));
@@ -2284,6 +2290,15 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) for (const hold of controlHolds.values()) hold.cancel(); });
   root.addEventListener('click', async (ev) => {
+    const terrainGo = ev.target.closest('[data-terrain-go]');
+    if (terrainGo) {
+      const peak = findTerrainFeature(terrainGo.dataset.terrainGo);
+      if (!peak) return;
+      hideTerrainLens(); select(null);
+      try { await setPlace({ lat: peak.lat, lon: peak.lon, h: Number.isFinite(peak.elevation) ? peak.elevation : peak.modelElevation, name: peak.name }); }
+      catch (e) { say(e.message); }
+      return;
+    }
     if (ev.target.closest('.coelum-terrain-move')) {
       if (!lensHit || terrainMove.hidden) return;
       const { lat, lon, elevation } = lensHit;
@@ -2450,8 +2465,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (held && mode === 'sky' && !moons && drawn.terrainSurface && lensRotation) {
       const radius = skyRadius(size, height, currentView().scale);
       const ray = unprojectSky((p.x - size / 2) / radius, (p.y - height / 2) / radius, lensRotation, true);
-      if (pickTerrainPoint(terrainSurface, ray)) {
-        lensPoint = { x: p.x, y: p.y }; lastTap = null; updateTerrainLens(); return;
+      const hit = pickTerrainPoint(terrainSurface, ray);
+      if (hit) {
+        lensRay = ray; lensHit = hit; lensSurface = terrainSurface;
+        lastTap = null; updateTerrainLens(); return;
       }
     }
     // Choose the nearest rendered symbol, using the same projection.
@@ -2482,12 +2499,11 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   // A new first touch means any finger still listed has left without a
   // pointerup (a system gesture, the app sent to the background): forget
   // it, or one-finger drags would zoom and taps would never select.
-  const forgetPointers = () => { cancelSkyPress(); hideTerrainLens(); pointers.clear(); gesture = null; pinchScale = 0; settle(); };
+  const forgetPointers = () => { cancelSkyPress(); pointers.clear(); gesture = null; pinchScale = 0; settle(); };
   svg.addEventListener('pointerdown', (ev) => {
     if (ev.isPrimary && pointers.size) pointers.clear();
     cancelAnimationFrame(flight); flight = 0; pointers.set(ev.pointerId, point(ev));
     terrainShare.hidden = terrainMove.hidden = true;
-    if (pointers.size > 1) hideTerrainLens();
     try { svg.setPointerCapture(ev.pointerId); } catch { /* already gone */ }
     gesture = baseline(); cancelSkyPress();
     if (pointers.size === 1) skyPressTimer=setTimeout(()=>{
@@ -2503,13 +2519,15 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   svg.addEventListener('pointermove', (ev) => {
     if (!pointers.has(ev.pointerId) || !gesture) return;
     pointers.set(ev.pointerId, point(ev));
-    if (lensPoint && gesture.longPressed && pointers.size === 1) {
-      lensPoint = pointers.get(ev.pointerId); updateTerrainLens(); return;
+    if (lensRay && gesture.longPressed && pointers.size === 1) {
+      const p = pointers.get(ev.pointerId), radius = skyRadius(size, height, currentView().scale);
+      lensRay = unprojectSky((p.x - size / 2) / radius, (p.y - height / 2) / radius, lensRotation, true);
+      lensHit = pickTerrainPoint(terrainSurface, lensRay);
+      updateTerrainLens(); return;
     }
     const { x, y, distance } = centroid();
     if (Math.hypot(x - gesture.x, y - gesture.y) > 4 || distance) gesture.moved = true;
     if (!gesture.moved) return;
-    hideTerrainLens();
     cancelSkyPress(); lastTap = null;
     const [lo, hi] = scaleLimits(), scale = Math.max(lo, Math.min(hi, gesture.scale * (gesture.distance ? distance / gesture.distance : 1)));
     // The sky point grabbed at the start stays under the finger(s); while
@@ -2580,7 +2598,6 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   });
   const up = (ev) => {
     if (!pointers.has(ev.pointerId)) return;
-    if (ev.type !== 'pointerup') hideTerrainLens();
     cancelSkyPress();
     const moved = gesture?.moved, longPressed=gesture?.longPressed, held = performance.now() - gesture?.started >= 500, p = point(ev);
     pointers.delete(ev.pointerId);

@@ -149,6 +149,27 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   ctx.drawImage(bg.sky, 0, 0, bg.w, bg.h, 0, 0, bg.width, bg.height);
   const above = (q) => !opts.ground || q.alt > hill(q.az);
   const onScreen = (q, r) => q.z > -0.2 && q.x > -r && q.x < W + r && q.y > -r && q.y < H + r;
+  // A disk whose centre is hidden can still cross the skyline. Test its
+  // screen extent against the projected terrain, including sloping sides,
+  // and let the ground painted last cover the occulted part. Build this
+  // lazily at the terrain profile's 0.1 degree spacing, without refraction.
+  let skyline = null;
+  const aboveDisk = (q, r) => {
+    if (above(q)) return true;
+    if (!(r > 0)) return false;
+    if (!skyline) skyline = Array.from({ length: 3601 }, (_, i) => {
+      const az = i / 10;
+      return proj(pointVector({ az, alt: hill(az) }));
+    });
+    for (let i = 1; i < skyline.length; i++) {
+      const a = skyline[i - 1], b = skyline[i];
+      if (a.z < -0.3 || b.z < -0.3) continue;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy) || 0));
+      if (Math.hypot(q.x - a.x - t * dx, q.y - a.y - t * dy) < r) return true;
+    }
+    return false;
+  };
   // Lines: drawn before the ground, which hides them; segments far behind
   // the camera are dropped.
   const line = (points, st, fixed = false) => {
@@ -186,7 +207,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     if (o.hidden) continue;
     if (!SOLID.has(o.body)) continue;
     const q = xy(o), r = diskOf(o, pxPerRadAt(q));
-    if (!onScreen(q, Math.max(60, r * (o.body === 'moon' ? 1.01 : 1))) || !above(q)) continue;
+    if (!onScreen(q, Math.max(60, r * (o.body === 'moon' ? 1.01 : 1))) || !aboveDisk(q, r * (o.body === 'moon' ? 1.01 : 1))) continue;
     if (r > 1) {
       let profile = null, north = 0;
       if (o.body === 'moon' && r >= 80) {
@@ -292,7 +313,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     const q = xy(o);
     const pxPerRad = pxPerRadAt(q);
     const extent = diskOf(o, pxPerRad) * (o.body === 'saturn' ? 2.34 : o.body === 'moon' ? 1.01 : 1);
-    if (!onScreen(q, Math.max(60, extent)) || !above(q)) continue;
+    if (!onScreen(q, Math.max(60, extent)) || !aboveDisk(q, extent)) continue;
     // At totality the Sun's disk is hidden, but its corona remains visible.
     if (o.body !== 'sun' && behind(q, o.dist, extent)) continue;
     ctx.save(); clipForeground(o.dist, q, Math.max(60, extent * 10));
@@ -356,7 +377,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   for (const o of moonsOf) for (const m of planetMoons(frame, o)) {
     if (m.hidden) continue;
     const q = xy(m), pxPerRad = pxPerRadAt(q), disk = m.diameter / 2 * R * pxPerRad;
-    if (pxPerRad * R <= 20 || !onScreen(q, Math.max(4, disk)) || !above(q) || behind(q, m.dist, disk)) continue;
+    if (pxPerRad * R <= 20 || !onScreen(q, Math.max(4, disk)) || !aboveDisk(q, disk) || behind(q, m.dist, disk)) continue;
     const mag = m.mag + (opts.atmosphere ? atmosphericExtinction(m.alt, air) : 0), dot = pointRadius(mag);
     if (!dot && m.name !== view.selected) continue;
     // Share the planet's texture threshold, even when it is off screen.

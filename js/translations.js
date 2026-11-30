@@ -547,6 +547,7 @@ export const messages = {
   "below the horizon": ["sotto l’orizzonte", "sous l’horizon", "unter dem Horizont"],
   "Copy coordinates": ["Copia coordinate", "Copier les coordonnées", "Koordinaten kopieren"],
   "Move here": ["Spostati qui", "Se déplacer ici", "Hierher wechseln"],
+  "Go there": ["Vai lì", "Aller là", "Dorthin wechseln"],
   "Moons of {1}": ["Lune di {1}", "Lunes de {1}", "Monde von {1}"],
   "Close-up of {1}": ["Primo piano di {1}", "Gros plan de {1}", "Nahansicht von {1}"],
   "Star magnitudes": ["Magnitudini stellari", "Magnitudes stellaires", "Sternhelligkeiten"],

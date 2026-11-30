@@ -206,9 +206,15 @@ Drag while holding to inspect another slope; the magnifier stays visible after
 release. Tap its share icon to copy the centre’s latitude and longitude as
 decimal degrees (ready to paste into Google Maps). The adjacent location-pin
 icon moves the observer to that point, using its model elevation as the ground
-height. Tap the sky view to dismiss the magnifier. Measurements
+height. After release, the magnifier stays anchored to the same terrain point
+when dragging or pinching the sky; its measurements stay unchanged. It hides
+while the point is offscreen and returns when it comes back into view.
+Tap the sky view to dismiss it. Measurements
 use the first visible terrain surface, including unnamed mountains, and work
 offline with downloaded terrain.
+In a peak’s detail view, tap either coordinate to copy its latitude and
+longitude together; the separate **Go there** link beside the peak heading moves
+the observer to the peak.
 
 **Peaks** in Configuration → Ground labels and its mountain icon in the Layers bar cycle through
 positions with labels, positions only, and off, independently of the sky Labels switch.
@@ -1375,6 +1381,7 @@ node tests/terrain.mjs
 node tests/terrain-quality.mjs
 PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/terrain-fallback-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/terrain-quality-browser.mjs
+PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/terrain-limbs-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/terrain-browser.mjs
 ```
 
