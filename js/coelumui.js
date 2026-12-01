@@ -1851,16 +1851,18 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }
   } catch { /* storage unavailable */ }
   let orient = null, orientationRequest = 0, phoneLevel = false;
-  const camera = new PhoneCamera(viewport, () => {
-    const active = camera.active && !camera.pending;
+  const syncCameraUI = () => {
+    const starting = camera.pending || (camera.active && !orient);
+    const active = camera.active && !starting;
     root.classList.toggle('coelum-camera-on', active);
-    root.dataset.camera = camera.pending ? 'starting' : active ? 'on' : 'off';
-    $('[data-action="camera-close"]').hidden = !active && !camera.pending;
+    root.dataset.camera = starting ? 'starting' : active ? 'on' : 'off';
+    $('[data-action="camera-close"]').hidden = !active && !starting;
     const button = $('[data-action="orient"]');
-    button.dataset.camera = String(active || camera.pending);
-    button.title = active || camera.pending ? 'Stop camera overlay · Hold to return to phone following' : "Follow the phone's orientation · Hold for camera overlay";
-    if (!active && !camera.pending && root.isConnected) { if (orient) applyPhone(); requestDraw(); }
-  });
+    button.dataset.camera = String(active || starting);
+    button.title = active || starting ? 'Stop camera overlay · Hold to return to phone following' : "Follow the phone's orientation · Hold for camera overlay";
+    if (!active && !starting && root.isConnected) { if (orient) applyPhone(); requestDraw(); }
+  };
+  const camera = new PhoneCamera(viewport, syncCameraUI);
   const stopCamera = () => { if (camera.active || camera.pending) camera.stop(); };
   const toggleCamera = async () => {
     if (camera.active || camera.pending) { stopCamera(); return; }
@@ -1868,15 +1870,20 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (!navigator.mediaDevices?.getUserMedia) { say('Camera access is unavailable. Open the app over HTTPS on a phone.'); return; }
     // Start both requests in the release gesture, before awaiting either one.
     // On iOS sensor permission cannot originate from the long-press timer.
-    if (!orient) void startOrientation({ announce: false });
+    const following = orient ? Promise.resolve(true) : startOrientation({ announce: false });
     try {
-      if (!await camera.start() || !root.isConnected) return;
+      const [ready, follows] = await Promise.all([camera.start(), following]);
+      if (!ready || !root.isConnected) return;
+      // Camera mode is the normal sensor-driven view with video added. Do
+      // not leave a static/manual-only overlay if motion permission failed.
+      if (!follows || !orient) { stopCamera(); return; }
+      if (!orient.tracker.filtered) orient.started = performance.now();
       if (moons) closeMoons();
       showPanel(null); setMode('sky'); stopFlight(); setLock(null);
       const v = skyView();
       v.scale = Math.max(.6, Math.min(SKY_MAX, camera.geometry(size, height).radius / skyRadius(size, height, 1)));
       v.auto = false;
-      if (orient) applyPhone();
+      applyPhone(); syncCameraUI();
       draw();
       say('Camera overlay: pan to align; pinch to zoom. Lens field of view is estimated.');
     } catch (error) { say(error.message || 'Camera access is unavailable.'); }
@@ -1915,6 +1922,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   };
   const stopOrientation = (message) => {
     orientationRequest++;
+    stopCamera();
     clearGuide();
     if (!orient) return;
     // Keep the last complete camera when following stops. Manual sky gestures
@@ -1933,9 +1941,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       const orientationPermission = typeof E?.requestPermission === 'function' ? E.requestPermission() : Promise.resolve('granted');
       const motionPermission = typeof M?.requestPermission === 'function' ? M.requestPermission().catch(() => 'denied') : Promise.resolve('granted');
       const [allowed] = await Promise.all([orientationPermission, motionPermission]);
-      if (request !== orientationRequest || !root.isConnected) return;
-      if (allowed !== 'granted') { say('Motion and orientation access was not allowed.'); return; }
-    } catch { say('Motion and orientation access is not available.'); return; }
+      if (request !== orientationRequest || !root.isConnected) return false;
+      if (allowed !== 'granted') { say('Motion and orientation access was not allowed.'); return false; }
+    } catch { say('Motion and orientation access is not available.'); return false; }
     stopFlight(); setLock(null);
     const state = { tracker: new PhoneOrientation(), listeners: [], started: performance.now() };
     const on = (event, fn, target = window) => { state.listeners.push([target,event,fn]); target.addEventListener(event,fn); };
@@ -1949,6 +1957,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (screen.orientation?.addEventListener) on('change',screenChanged,screen.orientation);
     state.timer = setInterval(() => {
       if (orient !== state || document.hidden) return;
+      // Permission UI and camera setup can pause sensor delivery. Give the
+      // shared tracker its normal startup grace period after that finishes.
+      if (camera.pending) { state.started = performance.now(); return; }
       const age = performance.now() - (state.tracker.filtered ? state.tracker.last : state.started);
       if (age > 2500 && !state.tracker.filtered) stopOrientation('No orientation data from this device.');
       else if (age > 2500) syncOrientationUI();
@@ -1956,6 +1967,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     orient = state;
     $('[data-action="orient"]').setAttribute('aria-pressed', 'true'); syncOrientationUI();
     if (announce) say('The sky follows the phone. Pan to align; pinch to zoom.');
+    return true;
   };
   const alignPhone = () => {
     const o = selected && (findTerrainFeature(selected) || findObject(frame,selected));

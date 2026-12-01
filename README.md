@@ -500,8 +500,11 @@ shows its B−V colour index, an estimated temperature and spectral type,
 and a black-body spectrum. On phones the orientation button makes the
 view follow where the phone points. Hold that button for 0.8 seconds and
 release to open the outward-facing main camera beneath a translucent overlay
-of the current Sky view. Pan aligns the model with the real landscape, and
-pinch zooms both camera and overlay. **Close camera** returns to phone following;
+of the current Sky view. This uses the same gyro/compass tracker as normal
+phone following: turning or tilting the phone moves the rendered sky, terrain
+and labels automatically. Camera startup waits for motion access and preserves
+tracking through the camera permission prompt. Pan aligns the model with the
+real landscape, and pinch zooms both camera and overlay. **Close camera** returns to phone following;
 a short tap of the phone button stops both. Loaded terrain and peak labels
 remain available in the overlay through the existing Ground and Peaks layers.
 Camera mode uses the phone's full roll even if Keep the horizon level is enabled.
@@ -963,7 +966,8 @@ following is turned off. The horizon-level option is remembered across sessions.
 `node tests/phonecamera.mjs` checks camera field-of-view and projection geometry.
 `node tests/phonecamera-browser.mjs` uses synthetic video and sensors to check
 long press/tap behavior, initial field, pan/pinch, upright GPU video pixels,
-permission denial, cancellation during a prompt, mode changes, page suspension
+permission denial, sensor-driven motion, delayed camera permission,
+cancellation during a prompt, mode changes, page suspension
 and track release on unmount. It does not open a physical camera. Test camera
 permission, lens choice, rotation and alignment on real iOS/Android phones
 before claiming calibrated landscape registration.
