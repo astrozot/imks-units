@@ -1,0 +1,57 @@
+{
+  "metrics": {
+    "place": {
+      "name": "Piazza Garibaldi",
+      "lat": 45.88495,
+      "lon": 10.84195,
+      "az": 260,
+      "alt": 12
+    },
+    "ground": 67.91818607060705,
+    "eye": 69.61818607060705,
+    "sun": {
+      "alt": 0.18310006662384293,
+      "az": 239.06025100363098,
+      "dist": 147667150.36982003
+    },
+    "stats": {
+      "height": 1,
+      "levels": 93,
+      "fallback": 453,
+      "lamps": 81,
+      "skipped": 0,
+      "roofShapes": {
+        "hipped": 14,
+        "mansard": 1,
+        "flat": 10,
+        "gabled": 4,
+        "dome": 1
+      },
+      "pitchedRoofs": 20,
+      "estimatedRoofDimensions": 12,
+      "facadeColours": 18,
+      "roofColours": 6,
+      "trees": {
+        "count": 782,
+        "heightTagged": 3,
+        "crownTagged": 2,
+        "evergreen": 61,
+        "palms": 3,
+        "seasonEstimated": 721
+      },
+      "surfaces": {
+        "road": 305,
+        "paving": 462,
+        "grass": 412,
+        "water": 3,
+        "lake": 1
+      }
+    }
+  },
+  "checks": {
+    "terrainUnchanged": true,
+    "treesChangeView": true,
+    "outsideBuildings": true
+  },
+  "errors": []
+}

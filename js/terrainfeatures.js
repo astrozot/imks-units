@@ -4,6 +4,13 @@ import { EARTH, RAD } from './terrainmodel.js';
 import { GRID_MISSING, gridHeightAt } from './terrainmesh.js';
 
 export const TERRAIN_NAME_RADIUS = 150000;
+export const TERRAIN_NAME_GROUPS = Object.freeze({ peaks: 'peakNames', settlements: 'settlementNames', water: 'waterNames', cabins: 'cabinNames' });
+export const terrainFeatureGroup = f => ({ PPL: 'settlements', LK: 'water', STM: 'water', SEA: 'water', HUT: 'cabins' })[f.code] || 'peaks';
+export function terrainFeatureEnabled(f, appearance = {}) {
+  const group = terrainFeatureGroup(f);
+  return appearance[TERRAIN_NAME_GROUPS[group]] ?? (group === 'peaks');
+}
+export const terrainNameGroups = appearance => Object.entries(TERRAIN_NAME_GROUPS).filter(([, key]) => appearance[key]).map(([group]) => group);
 export function terrainFeaturePosition(place, lat, lon) {
   const p = place[0] * RAD, q = lat * RAD, dl = (lon - place[1]) * RAD;
   const east = Math.cos(q) * Math.sin(dl), north = Math.cos(p) * Math.sin(q) - Math.sin(p) * Math.cos(q) * Math.cos(dl);
@@ -26,7 +33,7 @@ export function snapTerrainSummits(surface, features) {
   for (const f of features) {
     const q = terrainFeaturePosition(surface.place, f.lat, f.lon);
     const g = grids.find(g => Math.max(Math.abs(q.x), Math.abs(q.y)) < g.extent * (1 - 4 / g.size));
-    if (!g) { loose.push({ ...f, ...q, snap: 0 }); continue; }
+    if (!g || terrainFeatureGroup(f) !== 'peaks') { loose.push({ ...f, ...q, snap: 0 }); continue; }
     // Raw 16-bit values are monotonic in height within one grid.
     const n = g.size, step = 2 * g.extent / n, h = (i, j) => { const v = g.heights[j * n + i]; return v === GRID_MISSING ? -1 : v; };
     const i0 = Math.max(1, Math.min(n - 2, Math.floor((q.x + g.extent) / step))), j0 = Math.max(1, Math.min(n - 2, Math.floor((q.y + g.extent) / step)));
@@ -72,7 +79,7 @@ export function visibleTerrainFeatures(surface, features) {
     .filter(f => f.distance > near && f.distance <= TERRAIN_NAME_RADIUS)
     .sort((a, b) => a.az - b.az);
   if (!rays.length) return [];
-  for (const f of rays) { f.dx = f.x / f.distance; f.dy = f.y / f.distance; f.z = NaN; f.foreground = -Infinity; f.zone = Math.max(SUMMIT_ZONE, f.distance * .01); }
+  for (const f of rays) { f.dx = f.x / f.distance; f.dy = f.y / f.distance; f.z = NaN; f.foreground = -Infinity; f.zone = terrainFeatureGroup(f) === 'peaks' ? Math.max(SUMMIT_ZONE, f.distance * .01) : 0; }
   const lowerBound = a => { let lo = 0, hi = rays.length; while (lo < hi) { const m = (lo + hi) >>> 1; if (rays[m].az < a) lo = m + 1; else hi = m; } return lo; };
   const bearing = (x, y) => (Math.atan2(x, y) / RAD + 360) % 360;
   for (const { positions: p, indices } of surface.meshes) for (let i = 0; i < indices.length; i += 3) {
@@ -125,7 +132,7 @@ export function visibleTerrainFeatures(surface, features) {
 
 const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export function terrainFeatureDetails(f) {
-  const types = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano' };
+  const types = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'City / village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain cabin' };
   const coordinates = `${f.lat.toFixed(6)}, ${f.lon.toFixed(6)}`;
   const copy = text => `<button type="button" class="coelum-coordinate-copy" data-copy-coordinates="${esc(coordinates)}" title="Copy coordinates" aria-label="${esc(`Copy coordinates: ${coordinates}`)}">${text}</button>`;
   return `<div class="coelum-object-head"><h3>${esc(f.name)}</h3><span>Earth · ${types[f.code] || 'Peak'}</span><button type="button" class="coelum-terrain-go" data-terrain-go="${esc(f.key)}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="2.5"/></svg><span>Go there</span></button></div>

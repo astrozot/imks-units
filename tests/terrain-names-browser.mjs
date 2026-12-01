@@ -21,7 +21,11 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith('/data/terrain-names/')) {
     requests++;
     // Deliberately omit Content-Encoding, as on ordinary static hosting.
-    res.end(url.pathname.endsWith('index.json') ? JSON.stringify(manifest) : gzipSync(body)); return;
+    const group = url.pathname.split('/')[3];
+    const code = { settlements: 'PPL', water: 'LK', cabins: 'HUT' }[group];
+    const content = code ? JSON.stringify([[{ PPL: 101, LK: 102, HUT: 103 }[code], `Near ${group}`, .018, 0, null, code, 'G']]) : body;
+    const info = code ? { version: 2, tileDegrees: 5, tiles: { '18-36': { count: 1, sha256: createHash('sha256').update(content).digest('hex') } } } : manifest;
+    res.end(url.pathname.endsWith('index.json') ? JSON.stringify(info) : gzipSync(content)); return;
   }
   if (url.pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><body style="margin:0;background:#15202a">'); return; }
   const name = path.resolve(root, '.' + url.pathname.replace(/\/$/, '/index.html'));
@@ -109,6 +113,27 @@ try {
   assert.deepEqual(offline, ['Near summit']);
   assert.equal(requests, 2);
   await context.setOffline(false);
+  const categories = await page.evaluate(async () => {
+    const { prepareTerrainNames } = await import('/js/terrainnames.js');
+    const { surface, frame, layers, view, canvas, skyScene } = peakTest;
+    const names = await prepareTerrainNames(surface, { groups: ['settlements', 'water', 'cabins'] });
+    const only = {};
+    for (const [group, key] of [['settlements', 'settlementNames'], ['water', 'waterNames'], ['cabins', 'cabinNames']]) {
+      const opts = { ...layers, terrainFeatures: names.features, terrainAppearance: { ...layers.terrainAppearance, peakNames: false, peakLabels: false, [key]: true } };
+      const shown = skyScene(frame, 900, 600, opts, { ...view, labelHistory: new Map() }, canvas.getContext('2d'));
+      only[group] = { names: shown.terrainFeatures.map(f => f.name), labels: shown.hitLabels.filter(l => l.name.startsWith('terrain:')).length };
+    }
+    return { only, fixed: names.features.every(f => f.snap === 0), count: names.features.length };
+  });
+  assert.equal(categories.count, 3);
+  assert.equal(categories.fixed, true, 'Worker candidates preserve all non-summit positions');
+  for (const group of ['settlements', 'water', 'cabins']) {
+    assert.deepEqual(categories.only[group].names, [`Near ${group}`]);
+    assert.equal(categories.only[group].labels, 1, 'Optional labels work when peak markers and labels are off');
+  }
+  await context.setOffline(true);
+  assert.equal(await page.evaluate(async () => (await (await import('/js/terrainnames.js')).prepareTerrainNames(peakTest.surface, { groups: ['settlements', 'water', 'cabins'] })).features.length), 3);
+  await context.setOffline(false);
   // Exercise the actual search field using an offline surface restored from IDB.
   await page.addStyleTag({ url: '/styles.css' });
   await page.evaluate(async () => {
@@ -135,6 +160,24 @@ try {
     window.peakTest.explorer = mountCoelum(host, { t: Date.parse('2026-06-21T00:00Z') / 1000, place: surface.place, label: 'Test terrain' }, String, { standalone: true });
   });
   const search = page.locator('.coelum-search input');
+  // Exercise configuration events and persistence with peaks off.
+  await page.evaluate(() => {
+    const select = document.querySelector('select[data-peak-display]'); select.value = 'off'; select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  for (const [group, key] of [['settlements', 'settlementNames'], ['water', 'waterNames'], ['cabins', 'cabinNames']]) {
+    await page.locator(`[data-terrain-setting="${key}"]`).evaluate(el => { el.checked = true; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await search.fill(`Near ${group}`);
+    await page.waitForFunction(name => [...document.querySelectorAll('.coelum-result-name')].some(el => el.textContent === name), `Near ${group}`);
+    assert.equal(await page.evaluate(async key => (await import('/js/skyterrain.js')).terrainAppearance()[key], key), true, 'Category selection is saved');
+  }
+  assert.equal(await page.evaluate(async () => (await import('/js/skyterrain.js')).terrainAppearance().peakNames), false, 'Optional settings keep peaks disabled');
+  await page.evaluate(() => {
+    for (const key of ['settlementNames', 'waterNames', 'cabinNames']) {
+      const el = document.querySelector(`[data-terrain-setting="${key}"]`); el.checked = false; el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const select = document.querySelector('select[data-peak-display]'); select.value = 'positions'; select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await search.fill('');
   await search.fill('Near summit');
   await page.waitForFunction(() => document.querySelector('.coelum-results')?.textContent.includes('Near summit'));
   assert.match(await page.locator('.coelum-results').innerText(), /Terrain feature/);

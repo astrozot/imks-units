@@ -1,0 +1,88 @@
+[
+  {
+    "location": "novembre",
+    "checks": {
+      "night": true,
+      "astronomicalNight": true,
+      "outsideBuildings": true,
+      "lightsChangeBothPanels": true,
+      "distantSourceLoaded": true,
+      "count": 19669
+    },
+    "farChanged": true,
+    "metrics": {
+      "place": {
+        "name": "Piazza III Novembre",
+        "lat": 45.88472,
+        "lon": 10.8396,
+        "az": 60,
+        "alt": 20
+      },
+      "sun": {
+        "alt": -54.461535912225436,
+        "az": 304.2825248277471,
+        "dist": 147666112.18109223
+      },
+      "moon": {
+        "alt": 46.44653543558235,
+        "az": 97.63473749825492,
+        "dist": 354703.35307371774
+      },
+      "stats": {
+        "count": 19669,
+        "near": 98,
+        "distant": 19571,
+        "maxDistance": 55025.48848035134,
+        "excluded": 0,
+        "colourTagged": 4729,
+        "heightTagged": 26,
+        "localIlluminators": 24
+      },
+      "ground": 66.03747682001674
+    },
+    "errors": []
+  },
+  {
+    "location": "garibaldi",
+    "checks": {
+      "night": true,
+      "astronomicalNight": true,
+      "outsideBuildings": true,
+      "lightsChangeBothPanels": true,
+      "distantSourceLoaded": true,
+      "count": 19672
+    },
+    "farChanged": true,
+    "metrics": {
+      "place": {
+        "name": "Piazza Garibaldi",
+        "lat": 45.88495,
+        "lon": 10.84195,
+        "az": 260,
+        "alt": 12
+      },
+      "sun": {
+        "alt": -54.46275793227314,
+        "az": 304.2857680067131,
+        "dist": 147666112.26185936
+      },
+      "moon": {
+        "alt": 46.44814676840338,
+        "az": 97.63690469357802,
+        "dist": 354703.2294760435
+      },
+      "stats": {
+        "count": 19672,
+        "near": 99,
+        "distant": 19573,
+        "maxDistance": 54996.19445440535,
+        "excluded": 0,
+        "colourTagged": 4729,
+        "heightTagged": 26,
+        "localIlluminators": 24
+      },
+      "ground": 67.91818607060705
+    },
+    "errors": []
+  }
+]

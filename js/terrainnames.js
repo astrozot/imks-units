@@ -1,25 +1,26 @@
 import { EARTH, RAD } from './terrainmodel.js';
-import { terrainFeaturePosition, snapTerrainSummits, TERRAIN_NAME_RADIUS } from './terrainfeatures.js';
+import { terrainFeaturePosition, snapTerrainSummits, TERRAIN_NAME_RADIUS, TERRAIN_NAME_GROUPS } from './terrainfeatures.js';
 
 const BASE = new URL('../data/terrain-names/', import.meta.url), CACHE = 'imks-data-terrain-names-v2', LIMIT = 48;
 const SOURCES = { O: ['osm', 'OpenStreetMap'], G: ['geonames', 'GeoNames'] };
-const VISIBILITY_CACHE = 'imks-data-terrain-visibility-v2', VISIBILITY_VERSION = 2;
-const aborted = signal => { if (signal?.aborted) throw new DOMException('Peak names cancelled', 'AbortError'); };
+const VISIBILITY_CACHE = 'imks-data-terrain-visibility-v2', VISIBILITY_VERSION = 3;
+const aborted = signal => { if (signal?.aborted) throw new DOMException('Ground labels cancelled', 'AbortError'); };
 const hash = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(v => v.toString(16).padStart(2, '0')).join('');
 // Spherical-cap bounds, including longitude wrap and circles touching a pole.
-export function terrainNameTiles(place, radius = TERRAIN_NAME_RADIUS) {
+export function terrainNameTiles(place, radius = TERRAIN_NAME_RADIUS, degrees = 10) {
   const delta = radius / EARTH, lat = place[0] * RAD;
   const south = Math.max(-90, place[0] - delta / RAD), north = Math.min(90, place[0] + delta / RAD);
   const dl = south <= -90 || north >= 90 ? 180 : Math.asin(Math.min(1, Math.sin(delta) / Math.cos(lat))) / RAD;
   const lon = ((place[1] + 180) % 360 + 360) % 360 - 180, keys = new Set();
-  for (let y = Math.max(0, Math.floor((south + 90) / 10)); y <= Math.min(17, Math.floor((north + 90) / 10)); y++)
-    for (let x = Math.floor((lon - dl + 180) / 10); x <= Math.floor((lon + dl + 180) / 10); x++) keys.add(`${y}-${(x % 36 + 36) % 36}`);
+  for (let y = Math.max(0, Math.floor((south + 90) / degrees)); y <= Math.min(180 / degrees - 1, Math.floor((north + 90) / degrees)); y++)
+    for (let x = Math.floor((lon - dl + 180) / degrees); x <= Math.floor((lon + dl + 180) / degrees); x++) keys.add(`${y}-${(x % (360 / degrees) + 360 / degrees) % (360 / degrees)}`);
   return [...keys];
 }
 
 // A separate bounded cache survives app-shell upgrades. Network and storage
 // failures are independent: downloaded names can still be used this session.
-export async function fetchTerrainNames(place, { signal, refresh = false, fetchImpl = globalThis.fetch, cacheStorage = globalThis.caches } = {}) {
+async function fetchTerrainNameGroup(place, { group = 'peaks', signal, refresh = false, fetchImpl = globalThis.fetch, cacheStorage = globalThis.caches } = {}) {
+  const base = group === 'peaks' ? BASE : new URL(`${group}/`, BASE);
   let cache = null, persisted = true;
   try { cache = await cacheStorage?.open(CACHE); } catch {}
   if (!cache) persisted = false;
@@ -40,7 +41,7 @@ export async function fetchTerrainNames(place, { signal, refresh = false, fetchI
     }
     try {
       const response = await fetchImpl(url, { signal, cache: 'no-cache' });
-      if (!response.ok) throw new Error(`Peak names download failed (HTTP ${response.status})`);
+      if (!response.ok) throw new Error(`Ground labels download failed (HTTP ${response.status})`);
       const { data, bytes } = await decode(response.clone()); await validator(data, bytes); aborted(signal);
       try { if (cache) { await cache.delete(url); await cache.put(url, response); } } catch { persisted = false; }
       return data;
@@ -50,19 +51,19 @@ export async function fetchTerrainNames(place, { signal, refresh = false, fetchI
       throw e;
     }
   };
-  const index = await read(new URL('index.json', BASE).href, data => {
-    if (data?.version !== 2 || data.tileDegrees !== 10 || !data.tiles) throw new Error('Invalid peak name index');
+  const index = await read(new URL('index.json', base).href, data => {
+    if (data?.version !== 2 || ![5, 10].includes(data.tileDegrees) || !data.tiles) throw new Error('Invalid ground label index');
   }, refresh);
   const features = new Map();
-  for (const key of terrainNameTiles(place)) {
+  for (const key of terrainNameTiles(place, TERRAIN_NAME_RADIUS, index.tileDegrees)) {
     aborted(signal);
     const info = index.tiles[key];
     if (!info) continue;
-    if (!/^[a-f0-9]{64}$/.test(info.sha256)) throw new Error('Invalid peak name tile revision');
-    const url = new URL(`${key}.json.gz?v=${info.sha256}`, BASE).href;
+    if (!/^[a-f0-9]{64}$/.test(info.sha256)) throw new Error('Invalid ground label tile revision');
+    const url = new URL(`${key}.json.gz?v=${info.sha256}`, base).href;
     const rows = await read(url, async (rows, bytes) => {
-      if (!Array.isArray(rows) || rows.length !== info.count || rows.some(r => !Array.isArray(r) || r.length !== 7 || !SOURCES[r[6]] || !Number.isSafeInteger(r[0]) || r[0] <= 0 || typeof r[1] !== 'string' || !r[1].trim() || !Number.isFinite(r[2]) || Math.abs(r[2]) > 90 || !Number.isFinite(r[3]) || Math.abs(r[3]) > 180 || !(r[4] === null || Number.isFinite(r[4])) || !['MT', 'PK', 'HLL', 'VLC'].includes(r[5]))) throw new Error('Invalid peak name tile');
-      if (await hash(bytes) !== info.sha256) throw new Error('Peak name catalog changed. Download peak names again');
+      if (!Array.isArray(rows) || rows.length !== info.count || rows.some(r => !Array.isArray(r) || r.length !== 7 || !SOURCES[r[6]] || !Number.isSafeInteger(r[0]) || r[0] <= 0 || typeof r[1] !== 'string' || !r[1].trim() || !Number.isFinite(r[2]) || Math.abs(r[2]) > 90 || !Number.isFinite(r[3]) || Math.abs(r[3]) > 180 || !(r[4] === null || Number.isFinite(r[4])) || !['MT', 'PK', 'HLL', 'VLC', 'PPL', 'LK', 'STM', 'SEA', 'HUT'].includes(r[5]))) throw new Error('Invalid ground label tile');
+      if (await hash(bytes) !== info.sha256) throw new Error('Ground label catalog changed. Download ground labels again');
     });
     for (const [id, name, lat, lon, elevation, code, source] of rows) if (terrainFeaturePosition(place, lat, lon).distance <= TERRAIN_NAME_RADIUS) {
       const [prefix, label] = SOURCES[source], key = `terrain:${prefix}:${id}`;
@@ -77,16 +78,25 @@ export async function fetchTerrainNames(place, { signal, refresh = false, fetchI
   return { features: [...features.values()], persisted };
 }
 
+// Each category has independent geographic tiles; disabled groups cost no download.
+export async function fetchTerrainNames(place, { groups = ['peaks'], ...options } = {}) {
+  const selected = [...new Set(groups)];
+  if (selected.some(group => !Object.hasOwn(TERRAIN_NAME_GROUPS, group))) throw new Error('Invalid terrain name group');
+  const results = [];
+  for (const group of selected) results.push(await fetchTerrainNameGroup(place, { ...options, group }));
+  return { features: results.flatMap(result => result.features), persisted: results.every(result => result.persisted) };
+}
+
 // Caches of the previous catalog format (GeoNames only) and its sightlines.
 const RETIRED = ['imks-data-terrain-names-v1', 'imks-data-terrain-visibility-v1'];
-export async function prepareTerrainNames(surface, { signal, refresh = false } = {}) {
+export async function prepareTerrainNames(surface, { signal, refresh = false, groups = ['peaks'] } = {}) {
   for (const name of RETIRED) globalThis.caches?.delete(name).catch(() => {});
   // Bound the whole job, including unresponsive provider/storage operations.
   const job = new AbortController(), abort = () => job.abort();
   const timer = setTimeout(abort, 60000); signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) abort();
   const work = async () => {
-    const result = await fetchTerrainNames(surface.place, { signal: job.signal, refresh });
+    const result = await fetchTerrainNames(surface.place, { signal: job.signal, refresh, groups });
     aborted(job.signal);
     // Summit snapping reads the height grids, which stay on this thread
     // (a few milliseconds); the worker receives the snapped candidates.
@@ -111,7 +121,7 @@ export async function prepareTerrainNames(surface, { signal, refresh = false } =
     const features = await new Promise((resolve, reject) => {
       const worker = new Worker(new URL('./terrainnamesworker.js', import.meta.url), { type: 'module' });
       const finish = (fn, value) => { worker.terminate(); job.signal.removeEventListener('abort', cancel); fn(value); };
-      const cancel = () => finish(reject, new DOMException('Peak names cancelled', 'AbortError'));
+      const cancel = () => finish(reject, new DOMException('Ground labels cancelled', 'AbortError'));
       job.signal.addEventListener('abort', cancel, { once: true });
       worker.onerror = e => finish(reject, new Error(e.message || 'Peak visibility calculation failed'));
       worker.onmessage = ({ data }) => data.error ? finish(reject, new Error(data.error)) : finish(resolve, data.features);
@@ -134,7 +144,7 @@ export async function prepareTerrainNames(surface, { signal, refresh = false } =
   let interrupt;
   try {
     const interrupted = new Promise((_, reject) => {
-      interrupt = () => reject(new DOMException('Peak name download interrupted', 'AbortError'));
+      interrupt = () => reject(new DOMException('Ground label download interrupted', 'AbortError'));
       job.signal.addEventListener('abort', interrupt, { once: true });
       if (job.signal.aborted) interrupt();
     });

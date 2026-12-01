@@ -28,7 +28,7 @@ import { skyScene, skyPointScale, nearbySkyObjects, SKY_LAYERS, defaultSkyView, 
 import { storedHorizon, forgetHorizon, horizonAt } from './skyhorizon.js';
 import { prepareTerrain, restoreTerrain, forgetTerrain, storedTerrainHorizon, terrainAppearance, terrainKey, TERRAIN_DEFAULTS } from './skyterrain.js';
 import { prepareTerrainNames } from './terrainnames.js';
-import { terrainFeatureDetails } from './terrainfeatures.js';
+import { terrainFeatureDetails, terrainFeatureEnabled, terrainFeatureGroup, terrainNameGroups, TERRAIN_NAME_GROUPS } from './terrainfeatures.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from './terrainlens.js';
 import { releaseTerrainRaster, terrainStats } from './terrainraster.js';
 import { TERRAIN_GEOMETRY_REVISION, EYE_HEIGHT } from './terrainmesh.js';
@@ -338,7 +338,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
           <div class="coelum-switches">${SAT_GROUPS.map(([g, label]) => `<label><input type="checkbox" role="switch" data-satellite-group="${g}"><span>${label}</span></label>`).join('')}</div>
           <p class="coelum-panel-note coelum-satellite-note"></p><button type="button" class="coelum-chip" data-satellites="update">Update now</button></div>`],
     ['labels', 'Labels', 'chart sky', `${layerSwitch('labels')}<div class="coelum-selects"><label>Text size <select data-label-size><option value="14">Normal</option><option value="17">Large</option><option value="20">Larger</option></select></label></div><div class="coelum-switches">${[['constellations', 'Constellation names'], ['stars', 'Star names'], ['solar', 'Solar system bodies'], ['satellites', 'Satellites']].map(([key, label]) => `<label><input type="checkbox" role="switch" data-label-kind="${key}"><span>${label}</span></label>`).join('')}</div>`],
-    ['peakNames', 'Ground labels', 'sky', `<div class="coelum-switches coelum-layer-visibility"><label class="coelum-peak-display"><span>Peaks</span><select data-peak-display aria-label="Peak display"><option value="labels">Positions + labels</option><option value="positions">Positions only</option><option value="off">Off</option></select></label></div><p class="coelum-panel-note" data-ground-label-note></p><button type="button" class="coelum-chip" data-terrain="names">Download ground labels</button>${colorChoices('peakPositions', 'Peak positions')}${colorChoices('peakLabels', 'Peak labels')}`],
+    ['peakNames', 'Ground labels', 'sky', `<div class="coelum-switches coelum-layer-visibility"><label class="coelum-peak-display"><span>Peaks</span><select data-peak-display aria-label="Peak display"><option value="labels">Positions + labels</option><option value="positions">Positions only</option><option value="off">Off</option></select></label></div><div class="coelum-switches"><label><input type="checkbox" role="switch" data-terrain-setting="settlementNames"><span>Villages and cities</span></label><label><input type="checkbox" role="switch" data-terrain-setting="waterNames"><span>Lakes, rivers and seas</span></label><label><input type="checkbox" role="switch" data-terrain-setting="cabinNames"><span>Mountain cabins</span></label></div><p class="coelum-panel-note">Villages and cities use populated-place coordinates, not administrative areas. Water features and cabins keep their catalog positions. Coverage varies.</p><p class="coelum-panel-note" data-ground-label-note></p><button type="button" class="coelum-chip" data-terrain="names">Download ground labels</button>${colorChoices('peakPositions', 'Peak positions')}${colorChoices('peakLabels', 'Peak labels')}`],
     ['orientation', 'Phone orientation', 'chart sky', `        <div class="coelum-downloads" data-phone-options${orientationSupported() ? '' : ' hidden'}><h3>Phone orientation</h3>
           <p class="coelum-panel-note" data-orient-quality>Turn on following with the phone button. Pan to align the sky; pinch to zoom.</p>
           <div class="coelum-switches"><label><input type="checkbox" role="switch" data-orient-level><span>Keep the horizon level</span></label></div>
@@ -437,7 +437,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     </div>
     <section class="coelum-detail" aria-label="Selected object" aria-live="polite"><button type="button" class="coelum-btn coelum-btn-small coelum-panel-close" data-action="deselect" aria-label="Clear selection">${ICONS.close}</button><div class="coelum-detail-body"><div data-object-heading></div><div data-object-precision hidden></div><div data-object-origin class="ephemeris-toolbar" hidden><div class="coelum-seg ephemeris-frame" role="group" aria-label="Coordinate origin"><button type="button" data-catalog-origin="topocentric" aria-pressed="true">Local</button><button type="button" data-catalog-origin="geocentric" aria-pressed="false">Geocentric</button><button type="button" data-catalog-origin="heliocentric" aria-pressed="false">Heliocentric</button></div></div><div data-object-basic><p>Tap an object or its label to see its characteristics.</p></div><div data-object-events hidden></div></div></section>
     <p class="sky-hint">Drag to look around · pinch or scroll to zoom · double-tap to reset the view. <span data-modes="chart">Symbol sizes are exaggerated; deep-sky symbols mark catalog positions, not naked-eye visibility.</span><span data-modes="sky">Stars, planets and the Milky Way appear as the sky darkens; with the atmosphere, positions include refraction.</span> <span data-modes="chart">Geometric positions, without refraction.</span></p>
-    <details class="coelum-credit"><summary>Chart data</summary><p>Stars: <a href="https://codeberg.org/astronexus/athyg" target="_blank" rel="noopener">AT-HYG</a> v4.0 (David Nash, CC BY-SA 4.0), from Tycho-2, Hipparcos, the Yale Bright Star and Gliese catalogs, Gaia DR3 distances and proper motions, and the IAU star names; V, B−V, double and variable stars from the Hipparcos catalogue (ESA, 1997). The magnitude-12 download adds stars from <a href="https://www.cosmos.esa.int/web/gaia/dr3" target="_blank" rel="noopener">ESA Gaia DR3</a> (ESA/Gaia/DPAC), with visual magnitudes and colours estimated from Gaia photometry. Constellation figures, boundaries and Milky Way outlines: Olaf Frohn (BSD-3-Clause). Named stars: IAU / HYG. Deep-sky objects: <a href="https://github.com/mattiaverga/OpenNGC" target="_blank" rel="noopener">OpenNGC</a>, Mattia Verga (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>), converted and merged with the built-in selection. The Moon: NASA LRO. Planets: Solar System Scope (CC BY 4.0, from NASA’s missions); Saturn, its rings and the Galilean moons created by <a href="https://bjj.mmedia.is/data/planetary_maps.html" target="_blank" rel="noopener">Björn Jónsson</a> (NASA Voyager, Galileo and Cassini images). Peak names: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) and <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). Local terrain: <a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">Mapterhorn and its underlying elevation sources</a>. Ocean and major-lake outlines: Natural Earth, public domain (generalised 1:10 million scale). Terrain colours from land cover: ESA WorldCover 2021 (© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), served by Microsoft Planetary Computer. The landscape models exclude buildings and trees; source detail and height datums vary. Star positions include precession, nutation and proper motion. Atmospheric settings control refraction, humid haze and light pollution; clouds are not modeled.</p></details>`;
+    <details class="coelum-credit"><summary>Chart data</summary><p>Stars: <a href="https://codeberg.org/astronexus/athyg" target="_blank" rel="noopener">AT-HYG</a> v4.0 (David Nash, CC BY-SA 4.0), from Tycho-2, Hipparcos, the Yale Bright Star and Gliese catalogs, Gaia DR3 distances and proper motions, and the IAU star names; V, B−V, double and variable stars from the Hipparcos catalogue (ESA, 1997). The magnitude-12 download adds stars from <a href="https://www.cosmos.esa.int/web/gaia/dr3" target="_blank" rel="noopener">ESA Gaia DR3</a> (ESA/Gaia/DPAC), with visual magnitudes and colours estimated from Gaia photometry. Constellation figures, boundaries and Milky Way outlines: Olaf Frohn (BSD-3-Clause). Named stars: IAU / HYG. Deep-sky objects: <a href="https://github.com/mattiaverga/OpenNGC" target="_blank" rel="noopener">OpenNGC</a>, Mattia Verga (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>), converted and merged with the built-in selection. The Moon: NASA LRO. Planets: Solar System Scope (CC BY 4.0, from NASA’s missions); Saturn, its rings and the Galilean moons created by <a href="https://bjj.mmedia.is/data/planetary_maps.html" target="_blank" rel="noopener">Björn Jónsson</a> (NASA Voyager, Galileo and Cassini images). Ground labels: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) and <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). Local terrain: <a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">Mapterhorn and its underlying elevation sources</a>. Ocean and major-lake outlines: Natural Earth, public domain (generalised 1:10 million scale). Terrain colours from land cover: ESA WorldCover 2021 (© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), served by Microsoft Planetary Computer. The landscape models exclude buildings and trees; source detail and height datums vary. Star positions include precession, nutation and proper motion. Atmospheric settings control refraction, humid haze and light pollution; clouds are not modeled.</p></details>`;
   const $ = (s) => root.querySelector(s);
   root.appendChild($('.coelum-map-panel'));
   const svg = $('.coelum-full'), statusTime = $('[data-action="time"] b'), statusPlace = $('[data-action="place"]'), statusPlaceLabel = $('.coelum-place-label'), statusCondition = $('.coelum-condition'), detail = $('[data-object-basic]'), viewport = $('.coelum-viewport');
@@ -659,7 +659,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   // The horizon is flat or the local terrain (an older generic landscape
   // option reads as flat).
   let horizon = 'flat', terrain = null, terrainSurface = null, terrainNames = null;
-  const searchableTerrain = () => terrainNames?.surface === terrainSurface && terrainNames.status === 'ready' ? terrainNames.features : [];
+  const searchableTerrain = () => terrainNames?.surface === terrainSurface && terrainNames.status === 'ready' ? terrainNames.features.filter(f => terrainFeatureEnabled(f, appearance)) : [];
   const findTerrainFeature = key => key?.startsWith('terrain:') ? searchableTerrain().find(f => f.key === key) : null;
   let appearance = terrainAppearance();
   try { if (localStorage.getItem('imks-coelum-horizon') === 'terrain') horizon = 'terrain'; } catch { /* private mode */ }
@@ -1452,7 +1452,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const choosePeakDisplay = (state) => {
     appearance = terrainAppearance({ ...appearance, peakNames: state !== 'off', peakLabels: state === 'labels' });
     appearanceControls(); applyHorizon(); syncLayers(); draw();
-    if (appearance.peakNames) void loadCurrentTerrainNames(); else cancelTerrainNames();
+    if (terrainNameGroups(appearance).length) void loadCurrentTerrainNames(); else cancelTerrainNames();
     showTerrain();
   };
   const appearanceControls = () => {
@@ -1468,31 +1468,32 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (!key) return;
     appearance = terrainAppearance({ ...appearance, ...(key === 'peakNames' && ev.target.checked ? { peakLabels: true } : {}), [key]: ev.target.type === 'checkbox' ? ev.target.checked : ev.target.type === 'range' ? Number(ev.target.value) : ev.target.value });
     appearanceControls(); applyHorizon(); syncLayers(); draw();
-    if (key === 'peakNames') { if (appearance.peakNames) void loadCurrentTerrainNames(); else cancelTerrainNames(); showTerrain(); }
+    if (Object.values(TERRAIN_NAME_GROUPS).includes(key)) { if (terrainNameGroups(appearance).length) void loadCurrentTerrainNames(); else cancelTerrainNames(); showTerrain(); }
   });
   const showTerrain = (text) => {
     terrainNote.hidden = false;
     const buttons = '<span class="coelum-chips"><button type="button" class="coelum-chip" data-terrain="refresh">Download terrain</button><button type="button" class="coelum-chip" data-terrain="forget">Forget</button></span>';
     const note = terrainSurface ? `The terrain around this place, from Mapterhorn elevation models out to 150 km. ${terrainSurface.persisted ? 'Saved for offline use.' : 'Available this session; offline storage did not respond (closing and reopening Coelum usually fixes this).'}${terrainSurface.eye < terrainSurface.pointGround ? ` This place’s elevation (${Math.round(terrainSurface.eye - EYE_HEIGHT)} m) is below the terrain model’s ground here (${Math.round(terrainSurface.pointGround)} m); set it in the Place panel.` : ''}${terrainSurface.metrics.samplingCoverage?.fallbackSamples ? ' Some areas use coarser source coverage.' : ''}${terrainSurface.metrics.geometryRevision !== TERRAIN_GEOMETRY_REVISION ? ' Download terrain again for finer mountain detail.' : ''}` : terrain ? 'A saved skyline is available. Download the mountain surfaces for shading and shadows.' : 'Download local mountains and their horizon (typically 30–50 MB), then use them offline. Source detail varies; buildings and trees are excluded.';
     const names = terrainNames?.surface === terrainSurface ? terrainNames : null;
-    const nameNote = !terrainSurface || !appearance.peakNames ? '' : names?.status === 'ready'
-      ? ` Peak names: ${names.features.length} visible of ${names.total} nearby. ${names.persisted ? 'Names saved for offline use.' : 'Names available this session.'}`
-      : names?.status === 'error' ? ` Peak names unavailable: ${esc(names.error)}.` : names?.status === 'loading' ? ' Loading peak names…' : '';
+    const nameNote = !terrainSurface || !terrainNameGroups(appearance).length ? '' : names?.status === 'ready'
+      ? ` Ground labels: ${names.features.filter(f => terrainFeatureEnabled(f, appearance)).length} visible. ${names.persisted ? 'Names saved for offline use.' : 'Names available this session.'}`
+      : names?.status === 'error' ? ` Ground labels unavailable: ${esc(names.error)}.` : names?.status === 'loading' ? ' Loading ground labels…' : '';
     terrainNote.innerHTML = text || note + buttons;
-    $('[data-ground-label-note]').textContent = !terrainSurface ? 'Load local terrain in Horizon before downloading ground labels.' : nameNote.trim() || 'Download nearby peak names from OpenStreetMap and GeoNames for offline use.';
-    $('[data-terrain="names"]').disabled = !terrainSurface || !appearance.peakNames || Boolean(terrainNamesJob);
+    $('[data-ground-label-note]').textContent = !terrainSurface ? 'Load local terrain in Horizon before downloading ground labels.' : nameNote.trim() || 'Download selected ground labels from OpenStreetMap and GeoNames for offline use.';
+    $('[data-terrain="names"]').disabled = !terrainSurface || !terrainNameGroups(appearance).length || Boolean(terrainNamesJob);
   };
   const loadCurrentTerrainNames = async (refresh = false) => {
-    if (horizon !== 'terrain' || !terrainSurface || !appearance.peakNames) return;
-    if (!refresh && (terrainNamesJob || terrainNames?.surface === terrainSurface && terrainNames.status === 'ready')) return;
+    if (horizon !== 'terrain' || !terrainSurface || !terrainNameGroups(appearance).length) return;
+    const groups = terrainNameGroups(appearance);
+    if (!refresh && terrainNames?.surface === terrainSurface && ['ready', 'loading'].includes(terrainNames.status) && groups.every(group => terrainNames.groups?.includes(group))) return;
     cancelTerrainNames();
     const job = new AbortController(), requestedSurface = terrainSurface;
-    terrainNamesJob = job; terrainNames = { surface: requestedSurface, status: 'loading', features: [] };
+    terrainNamesJob = job; terrainNames = { surface: requestedSurface, status: 'loading', features: [], groups };
     applyHorizon(); syncLayers(); showTerrain(); draw();
     try {
-      const result = await prepareTerrainNames(requestedSurface, { signal: job.signal, refresh });
+      const result = await prepareTerrainNames(requestedSurface, { signal: job.signal, refresh, groups });
       if (!root.isConnected || terrainNamesJob !== job || requestedSurface !== terrainSurface) return;
-      terrainNames = { ...result, surface: requestedSurface, status: 'ready' };
+      terrainNames = { ...result, surface: requestedSurface, status: 'ready', groups };
     } catch (e) {
       if (!root.isConnected || terrainNamesJob !== job || requestedSurface !== terrainSurface) return;
       terrainNames = { surface: requestedSurface, status: 'error', features: [], error: e.message };
@@ -2127,7 +2128,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (summit) {
       stopFlight(); select(null);
       layers.sky.ground = true; horizon = 'terrain';
-      appearance = terrainAppearance({ ...appearance, peakNames: true });
+      appearance = terrainAppearance({ ...appearance, [TERRAIN_NAME_GROUPS[terrainFeatureGroup(summit)]]: true });
       applyHorizon();
       if (!orient && mode !== 'sky') setMode('sky');
       syncLayers();

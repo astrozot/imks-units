@@ -33,9 +33,10 @@ are joined across solution epochs with SPICE's inclusive-boundary
 precedence retained. Gaps or incompatible grids remain unavailable.
 No polynomial is extrapolated. DE440 is preferred whenever it covers the
 whole requested interval. DE441 covers astronomical years −1000–3000
-(1001 BCE–3000 CE), the sky's existing supported range, including 654 BCE
+(1001 BCE–3000 CE), including 654 BCE
 (astronomical year −653). Supporting the complete DE441 historical span
-also requires extending/auditing the sky's other models and date controls.
+requires repackaging and publishing more native records. The sky's wider
+−2000–6000 exploration range does not extend this hosted coverage.
 
 The object detail card offers on-demand precise positions for the Sun,
 Moon, planets and the 20 existing natural moons. Topocentric and

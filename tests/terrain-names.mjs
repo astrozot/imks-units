@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { skyFrame, searchSky } from '../js/coelum.js';
 import { destination } from '../js/terrainmodel.js';
-import { terrainFeaturePosition, visibleTerrainFeatures, terrainFeatureDetails, snapTerrainSummits } from '../js/terrainfeatures.js';
+import { terrainFeaturePosition, visibleTerrainFeatures, terrainFeatureDetails, snapTerrainSummits, terrainFeatureEnabled, terrainNameGroups } from '../js/terrainfeatures.js';
 import { makeRing, meshHorizon } from '../js/terrainmesh.js';
 import { terrainNameTiles, fetchTerrainNames } from '../js/terrainnames.js';
 
@@ -54,6 +54,15 @@ assert.equal(visibleTerrainFeatures(landscape([-2, 131, 200, 300, 2000]), [peak(
   const off = { ...peak(0), key: 'terrain:geonames:7', id: 7, name: 'Cone', code: 'HLL', lat: top[0] - .0015, lon: top[1] + .001 };
   const osm = { ...off, key: 'terrain:osm:8', id: 8, code: 'PK', lat: top[0] + .0008, lon: top[1] };
   const far = { ...off, key: 'terrain:geonames:9', id: 9, lat: top[0] - .01, lon: top[1] };
+  const fixed = ['PPL', 'LK', 'STM', 'SEA', 'HUT'].map((code, id) => ({ ...off, code, id: 100 + id }));
+  const anchored = snapTerrainSummits(surface, fixed);
+  assert.equal(anchored.length, fixed.length, 'Non-summit records never merge on a nearby summit');
+  for (const f of anchored) {
+    const q = terrainFeaturePosition(surface.place, f.lat, f.lon);
+    assert.equal(f.x, q.x, `${f.code} keeps its true position`);
+    assert.equal(f.y, q.y);
+    assert.equal(f.snap, 0);
+  }
   const snapped = snapTerrainSummits(surface, [off, osm, far]);
   const summit = terrainFeaturePosition(surface.place, ...top), cone7 = snapped.find(f => f.name === 'Cone' && f.id !== 9);
   assert.equal(snapped.length, 2, 'Two records on one summit merge; a distant one does not');
@@ -141,3 +150,32 @@ for (const key of terrainNameTiles([45.89617, 10.84333])) {
 assert.ok(nearby.some(r => /Brione/i.test(r[1])), 'Riva has real named summit coverage');
 assert.ok(nearby.every(r => r.length === 7 && ['O', 'G'].includes(r[6])), 'Every record names its source');
 console.log(`Peak geometry, occlusion, wrapped bounds, catalog integrity and offline checks passed (${manifest.count.toLocaleString()} global features)`);
+
+// Groups are independently visible, including with all peaks disabled.
+for (const [code, setting] of [['PPL', 'settlementNames'], ['LK', 'waterNames'], ['STM', 'waterNames'], ['SEA', 'waterNames'], ['HUT', 'cabinNames']]) {
+  assert.equal(terrainFeatureEnabled({ code }, { peakNames: true }), false);
+  assert.equal(terrainFeatureEnabled({ code }, { peakNames: false, [setting]: true }), true);
+  assert.equal(terrainFeatureEnabled({ code }, { peakNames: true, [setting]: false }), false);
+}
+assert.deepEqual(terrainNameGroups({ peakNames: false, waterNames: true, cabinNames: true }), ['water', 'cabins']);
+assert.ok(terrainNameTiles([0, 179.99], 150000, 5).includes('18-0'));
+const fileFetch = async url => new Response(readFileSync(new URL(url.replace(/\?.*$/, ''))));
+const groups = ['settlements', 'water', 'cabins'];
+const places = await fetchTerrainNames([45.89617, 10.84333], { groups, fetchImpl: fileFetch, cacheStorage: null });
+assert.ok(places.features.some(f => f.name === 'Riva del Garda' && f.code === 'PPL' && Math.abs(f.lat - 45.88577) < 1e-7), 'Riva uses the actual town point');
+assert.ok(places.features.some(f => f.name === 'Lago di Garda' && f.code === 'LK'));
+assert.ok(places.features.some(f => /Rifugio Altissimo/.test(f.name) && f.code === 'HUT'));
+assert.ok(places.features.every(f => f.code !== 'PK'), 'Optional categories do not require peaks');
+for (const group of groups) {
+  const index = JSON.parse(readFileSync(new URL(`../data/terrain-names/${group}/index.json`, import.meta.url)));
+  let count = 0;
+  for (const [key, info] of Object.entries(index.tiles)) {
+    const bytes = gunzipSync(readFileSync(new URL(`../data/terrain-names/${group}/${key}.json.gz`, import.meta.url)));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), info.sha256);
+    const rows = JSON.parse(bytes);
+    assert.equal(rows.length, info.count);
+    count += rows.length;
+  }
+  assert.equal(count, index.count);
+}
+console.log('Independent ground-label categories, fixed coordinates and all supplemental catalog hashes passed');

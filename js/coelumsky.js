@@ -1,3 +1,4 @@
+import { terrainFeatureEnabled, terrainFeatureGroup } from './terrainfeatures.js';
 import { atmosphericState, atmosphericExtinction, atmosphericTransmission } from './atmosphere.js';
 import { showDeepObject } from './deepcatalog.js';
 // The realistic view of coelum: a stereographic camera at the horizon, the
@@ -444,16 +445,26 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   // Terrestrial features are already occlusion-tested against the mesh.
   // Project them directly, bypassing astronomical refraction and sky clipping.
   const terrainFeatures = [];
-  if (surface && opts.terrainAppearance?.peakNames !== false) {
-    // Skyline summits first, then the highest: what a person names first.
-    // A first pass takes the best two per screen column, so a distant high
+  if (surface) {
+    // Skyline summits first, then the highest within each category.
+    // A first pass takes the best two per category and screen column, so a distant high
     // range does not take every label from the rest of the panorama.
-    const ranked = (opts.terrainFeatures || []).filter(feature => sun.alt >= -6 || feature.key === view.selected).map(feature => ({ ...feature, ...proj(feature.vector) }))
+    const ranked = (opts.terrainFeatures || []).filter(feature => terrainFeatureEnabled(feature, opts.terrainAppearance) && (sun.alt >= -6 || feature.key === view.selected)).map(feature => ({ ...feature, ...proj(feature.vector) }))
       .filter(q => onScreen(q, 8)).sort((a, b) => Number(b.key === view.selected) - Number(a.key === view.selected) || Number(b.skyline) - Number(a.skyline)
         || (b.elevation ?? b.modelElevation) - (a.elevation ?? a.modelElevation) || a.distance - b.distance);
+    // Share crowded views between enabled categories, so a dense skyline
+    // cannot consume every slot before settlements, water and cabins appear.
+    const groups = new Map();
+    for (const feature of ranked) {
+      const group = terrainFeatureGroup(feature);
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(feature);
+    }
+    const balanced = [], queues = [...groups.values()];
+    for (let i = 0; balanced.length < ranked.length; i++) for (const queue of queues) if (queue[i]) balanced.push(queue[i]);
     const limit = Math.min(120, Math.ceil(W / 24 * Math.sqrt(view.scale || 1))), columns = new Map(), rest = [];
-    for (const f of ranked) {
-      const c = Math.floor(f.x / 48), n = columns.get(c) || 0;
+    for (const f of balanced) {
+      const c = `${terrainFeatureGroup(f)}:${Math.floor(f.x / 48)}`, n = columns.get(c) || 0;
       if (n < 2 || f.key === view.selected) { columns.set(c, n + 1); terrainFeatures.push(f); } else rest.push(f);
       if (terrainFeatures.length >= limit) break;
     }
@@ -464,7 +475,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     p.circle(feature.x, feature.y, chosen ? 3 : 2, { fill: opts.layerColors?.peakPositions || '#ffdf9e', stroke: '#17202b', width: 1 });
     // Bilingual OSM names ("Königspitze - Gran Zebrù"): the first on the
     // label, both in the details.
-    if (chosen || opts.terrainAppearance?.peakLabels !== false) labels.push({ ...feature, name: feature.name.split(/ - | \/ /)[0] || feature.name, size: opts.labelSize, color: opts.layerColors?.peakLabels || '#ffdf9e', r: 3, priority: chosen ? -1 : 3, important: true, up: true, mag: rank });
+    if (chosen || terrainFeatureGroup(feature) !== 'peaks' || opts.terrainAppearance?.peakLabels !== false) labels.push({ ...feature, name: feature.name.split(/ - | \/ /)[0] || feature.name, size: opts.labelSize, color: opts.layerColors?.peakLabels || '#ffdf9e', r: 3, priority: chosen ? -1 : 3, important: true, up: true, mag: rank });
     if (chosen) reticle(p, feature.x, feature.y, 5, '#ffdf9e');
   }
   surfaceFeatures.push(...terrainFeatures);

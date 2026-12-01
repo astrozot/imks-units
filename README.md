@@ -246,10 +246,17 @@ surface's height and projection, including terrestrial refraction, and stay
 above their summit with a leader when crowded; skyline summits and higher
 ones are labelled first, more as you zoom. The sightline work runs in a
 worker; camera movement reuses its results. Set Peaks to Off (in Configuration → Ground labels) to
-hide them. **Download peak names** updates the catalog without rebuilding
+hide them. **Download ground labels** updates the catalog without rebuilding
 the terrain; name failures leave the terrain usable. The bounded name cache
-retains up to 48 geographic tiles. Named ranges, valleys and lakes are not
-yet labelled. Run `node tests/terrain-names.mjs` for geometry, snapping,
+retains up to 48 geographic tiles. In Configuration → Ground labels, **Villages and cities**, **Lakes, rivers and seas**,
+and **Mountain cabins** can each be enabled independently of Peaks. These options
+are saved on the device and default to off. Settlement labels use GeoNames
+populated-place points, excluding administrative territories, abandoned places
+and historical settlements. Only peaks snap to summits: the other categories keep
+their catalog coordinates. Water labels use representative points rather than
+tracing the full river or shoreline; cabin coverage varies by region. Selected
+categories download nearby tiles on demand and work offline, in search and in
+the feature details panel. Named ranges and valleys are not yet labelled. Run `node tests/terrain-names.mjs` for geometry, snapping,
 catalog and offline checks; the existing terrain browser checks also verify
 name downloads and caching. `node tests/terrain-names-browser.mjs` checks
 worker visibility, projection, label picking keys, cache invalidation and

@@ -937,5 +937,15 @@ export const messages = {
   "Not sunlit": ["Non illuminato dal Sole", "Non éclairé par le Soleil", "Nicht von der Sonne beleuchtet"],
   "Use the observing location’s timezone": ["Usa il fuso orario del luogo di osservazione", "Utiliser le fuseau horaire du lieu d’observation", "Zeitzone des Beobachtungsorts verwenden"],
   "Automatic for the observing location": ["Automatico per il luogo di osservazione", "Automatique pour le lieu d’observation", "Automatisch für den Beobachtungsort"],
-  "Reset globe": ["Ripristina globo", "Réinitialiser le globe", "Globus zurücksetzen"]
+  "Reset globe": ["Ripristina globo", "Réinitialiser le globe", "Globus zurücksetzen"],
+  "Villages and cities": ["Paesi e città", "Villages et villes", "Dörfer und Städte"],
+  "Lakes, rivers and seas": ["Laghi, fiumi e mari", "Lacs, rivières et mers", "Seen, Flüsse und Meere"],
+  "Mountain cabins": ["Rifugi di montagna", "Refuges de montagne", "Berghütten"],
+  "City / village": ["Città / paese", "Ville / village", "Stadt / Dorf"],
+  "Lake": ["Lago", "Lac", "See"],
+  "River": ["Fiume", "Rivière", "Fluss"],
+  "Sea": ["Mare", "Mer", "Meer"],
+  "Mountain cabin": ["Rifugio di montagna", "Refuge de montagne", "Berghütte"],
+  "Villages and cities use populated-place coordinates, not administrative areas. Water features and cabins keep their catalog positions. Coverage varies.": ["Paesi e città usano le coordinate del centro abitato, non quelle del territorio amministrativo. Corsi e specchi d’acqua e rifugi mantengono le posizioni del catalogo. La copertura varia.", "Les villages et villes utilisent les coordonnées du lieu habité, pas celles du territoire administratif. Les plans et cours d’eau et les refuges conservent leurs positions du catalogue. La couverture varie.", "Dörfer und Städte verwenden die Koordinaten der Siedlung, nicht des Verwaltungsgebiets. Gewässer und Hütten behalten ihre Katalogpositionen. Die Abdeckung variiert."],
+  "Download selected ground labels from OpenStreetMap and GeoNames for offline use.": ["Scarica le etichette del terreno selezionate da OpenStreetMap e GeoNames per l’uso offline.", "Téléchargez les étiquettes du terrain sélectionnées depuis OpenStreetMap et GeoNames pour une utilisation hors ligne.", "Ausgewählte Geländebeschriftungen aus OpenStreetMap und GeoNames zur Offline-Nutzung herunterladen."]
 };

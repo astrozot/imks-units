@@ -57,7 +57,7 @@ tool's help). Regional inputs are fine for experiments; a release should use
 whole-planet OSM so every cell gets the same treatment. Output is
 deterministic for given inputs, and the index is written last. Deploy the
 tiles and index together. A catalog update is picked up through **Download
-peak names**; cached names keep working offline across app updates. Computed
+ground labels**; cached names keep working offline across app updates. Computed
 sightlines are cached separately for twelve viewpoints, keyed by hashes of
 the exact mesh buffers, observer position/elevation and candidate records.
 
@@ -68,3 +68,36 @@ nearer terrain hides it by no more than 0.08° (the displayed mesh's own
 accuracy) or 5 m, ignoring its own slope within 300 m (or 1% of the
 distance) in front of it. Buildings, trees, haze and weather are not part of
 these tests; no survey-grade identification is claimed.
+
+Additional ground labels
+------------------------
+
+`settlements/`, `water/` and `cabins/` contain independent GeoNames catalogs,
+using the same row format and hashed index, with 5° tiles. These are downloaded
+only for enabled categories. The source date and SHA-256 are in each index.
+GeoNames attribution and CC BY 4.0 apply to all three catalogs.
+
+* Settlements: populated-place points (`PPL`, current administrative seats,
+  capitals, farm villages and populated localities), normalized to `PPL`.
+  Administrative boundaries (`ADM*`), grouped, abandoned, destroyed and
+  historical settlements are excluded. Coordinates identify the settlement,
+  never the municipality's territory. Source accuracy still varies.
+* Water: individual lakes and reservoirs (`LK`), rivers/streams (`STM`) and
+  seas/oceans/bays/gulfs (`SEA`). Labels use representative catalog points;
+  the catalog does not trace rivers or move a sea's point to the nearest coast.
+* Cabins: individually named `HUT` points (`HUT`); coverage varies by region.
+
+Only peaks climb the height grid or merge at summits. Other categories retain
+source coordinates and are visibility-tested at the terrain surface there,
+without the summit-specific exclusion of the foreground slope. Buildings and
+trees remain outside the terrain model.
+
+Regenerate these three catalogs independently of the summit catalog:
+
+```
+python3 tools/terrain-place-names.py /tmp/allCountries.zip data/terrain-names
+```
+
+The builder streams the source through a temporary SQLite index to bound memory.
+`node tests/terrain-names.mjs` verifies all supplemental tile hashes and checks
+real Riva del Garda, Lake Garda and nearby mountain-cabin coverage.

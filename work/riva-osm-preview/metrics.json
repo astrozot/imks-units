@@ -1,0 +1,28 @@
+{
+  "stats": {
+    "height": 1,
+    "levels": 93,
+    "fallback": 451,
+    "lamps": 81,
+    "skipped": 0,
+    "roofShapes": {
+      "hipped": 14,
+      "mansard": 1,
+      "flat": 10,
+      "gabled": 4,
+      "dome": 1
+    },
+    "pitchedRoofs": 20,
+    "estimatedRoofDimensions": 12,
+    "facadeColours": 18,
+    "roofColours": 6
+  },
+  "ground": 66,
+  "eye": 67.7,
+  "sun": {
+    "alt": 0.1846213864351645,
+    "az": 239.05856174424378,
+    "dist": 147667150.2002229
+  },
+  "solarHorizon": 42.570072561127716
+}
