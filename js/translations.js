@@ -1,5 +1,12 @@
 // UI messages: English source → Italian, French, German. Keep calculator syntax unchanged.
 export const messages = {
+  "Close camera": ["Chiudi fotocamera", "Fermer la caméra", "Kamera schließen"],
+  "Follow the phone's orientation · Hold for camera overlay": ["Segui l’orientamento del telefono · Tieni premuto per la fotocamera", "Suivre l’orientation du téléphone · Appui long pour la caméra", "Telefonausrichtung folgen · Für Kameraüberlagerung gedrückt halten"],
+  "Stop camera overlay · Hold to return to phone following": ["Ferma la fotocamera · Tieni premuto per tornare all’orientamento", "Arrêter la caméra · Appui long pour revenir au suivi du téléphone", "Kameraüberlagerung beenden · Gedrückt halten, um zur Telefonverfolgung zurückzukehren"],
+  "Camera overlay: pan to align; pinch to zoom. Lens field of view is estimated.": ["Fotocamera: trascina per allineare; pizzica per lo zoom. Il campo visivo è stimato.", "Caméra : faites glisser pour aligner ; pincez pour zoomer. Le champ de vision est estimé.", "Kameraüberlagerung: Zum Ausrichten ziehen, zum Zoomen zwei Finger verwenden. Das Sichtfeld ist geschätzt."],
+  "Camera access was not allowed. You can enable it in the browser’s site settings.": ["Accesso alla fotocamera negato. Puoi abilitarlo nelle impostazioni del sito del browser.", "L’accès à la caméra a été refusé. Vous pouvez l’autoriser dans les paramètres du site du navigateur.", "Der Kamerazugriff wurde verweigert. Er kann in den Website-Einstellungen des Browsers aktiviert werden."],
+  "No outward-facing camera is available on this device.": ["Nessuna fotocamera posteriore disponibile su questo dispositivo.", "Aucune caméra arrière n’est disponible sur cet appareil.", "Auf diesem Gerät ist keine rückseitige Kamera verfügbar."],
+  "Camera access is unavailable. Open the app over HTTPS on a phone.": ["La fotocamera non è disponibile. Apri l’app tramite HTTPS su un telefono.", "La caméra n’est pas disponible. Ouvrez l’application en HTTPS sur un téléphone.", "Kamerazugriff ist nicht verfügbar. Öffnen Sie die App über HTTPS auf einem Telefon."],
   "Language": ["Lingua", "Langue", "Sprache"],
   "English": ["Inglese", "Anglais", "Englisch"],
   "Settings": ["Impostazioni", "Paramètres", "Einstellungen"],

@@ -1,6 +1,6 @@
 # Astronomical accuracy
 
-Updated: 30 November 2026.
+Updated: 2 December 2026.
 
 This document records the astronomical models in Astrolabium/Coelum, what has
 been validated, the remaining limitations, and possible future improvements.
@@ -170,6 +170,7 @@ orbits or event geometry authoritative.
 | Lunar terrain | Solar-eclipse and lunar-occultation contacts use a smooth mean limb. Terrain-dependent grazing contacts and Baily's beads require a validated DEM, orientation and line-of-sight limb model. Sky's terrain silhouette illustrates lunar edge effects using the loaded elevation map and topocentric orientation; it does not change contact calculations or provide validated bead timings. Surface lighting remains bump mapped. |
 | Planetary-moon events | Compact orbit errors, adopted radii, atmospheric limbs and grazing geometry affect timing. Mutual moon events, rings covering moons and local-observer parallax are outside the current geocentric event model. |
 | Atmospheric refraction | Sky uses configurable local pressure and temperature (pressure follows elevation by default); rise/set times retain standard refraction. Real vertical weather profiles near the horizon can dominate astrometric improvements. |
+| Camera overlay | Live main-camera video is reprojected to the sky’s stereographic view. Initial zoom uses an estimated 78° diagonal video field and actual frame/viewport crop. Sensor heading, selected lens, stabilization, crop, optical distortion and uncalibrated lens intrinsics limit registration. Pan aligns the model; pinch zooms both layers. This is a visual aid, not calibrated surveying. |
 | Local landscape | Local terrain uses Mapterhorn surfaces and a shared 0.1° skyline traced from the rendered triangles out to a circular 150 km cutoff, with fixed refraction k=0.13. New surfaces sample at 62.5 m in the 4–16 km ring and 250 m in the 16–64 km ring; the outer ring remains 500 m. Adaptive triangulation targets 0.005° elevation deviation at sampled grid vertices and preserves normal and water boundaries; this is a simplification criterion, not a bound on absolute skyline error or native DEM accuracy. Supplied eye elevations are not raised to the DEM; the nearest 100 m is omitted and receives a neutral fill up to the mesh's near boundary. Source resolution, quarter-metre decoded height quantisation, rendered mesh spacing, datum seams and finite shadow maps limit the result. Sun/Moon illumination is an approximate clear-sky visual model; no PeakFinder parity or terrain-dependent event-timing accuracy is claimed. |
 | Artificial satellites | SGP4/TLE age and orbit quality dominate; brightness and attitude are approximate. Stellar correction accuracy does not describe satellite accuracy. |
 | Photometry and appearance | Gaia-derived visual magnitudes/colours, approximate stellar temperatures, cloud patterns and rendered textures are not precision observational predictions. |

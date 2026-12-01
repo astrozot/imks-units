@@ -498,7 +498,20 @@ the Moon, the planets and their moons) and the sizes of deep-sky objects
 (OpenNGC's axes). A star's card
 shows its B−V colour index, an estimated temperature and spectral type,
 and a black-body spectrum. On phones the orientation button makes the
-view follow where the phone points. Both views zoom to the same largest
+view follow where the phone points. Hold that button for 0.8 seconds and
+release to open the outward-facing main camera beneath a translucent overlay
+of the current Sky view. Pan aligns the model with the real landscape, and
+pinch zooms both camera and overlay. **Close camera** returns to phone following;
+a short tap of the phone button stops both. Loaded terrain and peak labels
+remain available in the overlay through the existing Ground and Peaks layers.
+Camera mode uses the phone's full roll even if Keep the horizon level is enabled.
+The camera needs HTTPS and browser permission. Only video is requested; the
+feed is processed locally, with no recording or upload. Camera access stops
+on close, switching to Chart, hiding/leaving the app or closing the explorer.
+The initial zoom estimates a 78° diagonal main-camera video field, adjusted
+for the actual video dimensions and viewport crop. Browser APIs do not expose
+calibrated lens intrinsics, and lens selection, stabilization, digital crop and
+distortion can vary by device; manual alignment remains necessary. Both views zoom to the same largest
 magnification. The AZ/EQ/GA button chooses the mount: alt-az keeps the
 horizon level with the zenith up; equatorial keeps RA and Dec of date fixed
 with the celestial pole up; galactic keeps longitude and latitude fixed
@@ -946,6 +959,14 @@ select a known object, point the phone at it and use **Configuration → Phone o
 → Align**. This heading correction also accounts for magnetic declination without
 assuming a fixed declination for every observing place. Alignment lasts until
 following is turned off. The horizon-level option is remembered across sessions.
+
+`node tests/phonecamera.mjs` checks camera field-of-view and projection geometry.
+`node tests/phonecamera-browser.mjs` uses synthetic video and sensors to check
+long press/tap behavior, initial field, pan/pinch, upright GPU video pixels,
+permission denial, cancellation during a prompt, mode changes, page suspension
+and track release on unmount. It does not open a physical camera. Test camera
+permission, lens choice, rotation and alignment on real iOS/Android phones
+before claiming calibrated landscape registration.
 
 `node tests/functionhelp.mjs` checks function-help coverage and calling forms.
 

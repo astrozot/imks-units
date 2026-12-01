@@ -11,6 +11,7 @@ import { precisePositionControls } from './precisionpositions.js';
 import { preventPageZoom } from './pagezoom.js';
 import { mountMap } from './eventview.js';
 import { skyTimeInput, parseSkyInput, formatSkyTime, skyTimeZone, validSkyZone, skyDayBounds, skyClock, skyStatusTime } from './coelumtime.js';
+import { PhoneCamera } from './phonecamera.js';
 import { PhoneOrientation } from './phoneorientation.js';
 import { followGuide } from './followguide.js';
 import { moonEventsPanel } from './mooneventspanel.js';
@@ -352,7 +353,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       ${options.standalone ? '' : `<button type="button" class="coelum-btn" data-action="fullscreen" aria-pressed="false" aria-label="Full screen" title="Full screen">${ICONS.expand}</button>`}
     </div>
     <div class="coelum-viewport">
-      <canvas class="coelum-canvas" aria-hidden="true"></canvas><svg class="coelum-full" viewBox="0 0 600 600" role="img" tabindex="0" aria-label="Interactive sky; drag to look around, pinch or scroll to zoom"></svg>
+      <button type="button" class="coelum-chip coelum-camera-close coelum-hud" data-action="camera-close" hidden>Close camera</button><canvas class="coelum-canvas" aria-hidden="true"></canvas><svg class="coelum-full" viewBox="0 0 600 600" role="img" tabindex="0" aria-label="Interactive sky; drag to look around, pinch or scroll to zoom"></svg>
       <svg class="coelum-follow-guide" hidden role="img" aria-label="Find selected object">
         <g class="coelum-follow-marker"><circle/><path d="M0 0H18M10 -8L18 0 10 8"/></g>
         <text text-anchor="middle"></text>
@@ -431,7 +432,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         <button type="button" class="coelum-btn coelum-btn-text" data-action="forward" aria-label="One hour later" title="One hour later">+1 h</button>
         <button type="button" class="coelum-btn" data-action="reverse" aria-pressed="false" aria-label="Reverse playback direction" title="Reverse playback direction">${ICONS.reverse}</button>
         <button type="button" class="coelum-btn" data-action="reset" aria-label="Back to the original time, place, view and star brightness" title="Back to the original time, place, view and star brightness · Hold to check for app updates">${ICONS.reset}</button>
-        <button type="button" class="coelum-btn" data-action="orient" aria-pressed="false" aria-label="Follow the phone's orientation" title="Follow the phone's orientation"${orientationSupported() ? '' : ' hidden'}>${ICONS.orient}</button>
+        <button type="button" class="coelum-btn" data-action="orient" aria-pressed="false" aria-label="Follow the phone's orientation" title="Follow the phone's orientation · Hold for camera overlay"${orientationSupported() ? '' : ' hidden'}>${ICONS.orient}</button>
       </div>
     </div>
     <section class="coelum-detail" aria-label="Selected object" aria-live="polite"><button type="button" class="coelum-btn coelum-btn-small coelum-panel-close" data-action="deselect" aria-label="Clear selection">${ICONS.close}</button><div class="coelum-detail-body"><div data-object-heading></div><div data-object-precision hidden></div><div data-object-origin class="ephemeris-toolbar" hidden><div class="coelum-seg ephemeris-frame" role="group" aria-label="Coordinate origin"><button type="button" data-catalog-origin="topocentric" aria-pressed="true">Local</button><button type="button" data-catalog-origin="geocentric" aria-pressed="false">Geocentric</button><button type="button" data-catalog-origin="heliocentric" aria-pressed="false">Heliocentric</button></div></div><div data-object-basic><p>Tap an object or its label to see its characteristics.</p></div><div data-object-events hidden></div></div></section>
@@ -889,6 +890,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       drawn = skyChart(frame, size, height, { ...layers.chart, ground: observerOrigin(place) === 'topocentric' && layers.chart.ground, horizontal: observerOrigin(place) === 'topocentric' && layers.chart.horizontal }, { ...shown, backdrop: ctx });
       svg.innerHTML = drawn.svg;
     }
+    if (camera.active && !camera.pending) camera.draw(size, height, skyRadius(size, height, view.scale));
     moonSizing.hidden = mode !== 'sky' || !drawn.moonSizing;
     if (mode === 'sky') for (const body of drawn.surfaceBodies) {
       const ready = planetMap(body)?.ready;
@@ -977,7 +979,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   // horizon), the sky view pans in azimuth and altitude; both zoom in a
   // little.
   const goTo = (o, { fit = false, field = null, apparent = false, onArrival = null } = {}) => {
-    stopOrientation();
+    stopCamera(); stopOrientation();
     cancelAnimationFrame(flight);
     const start = performance.now(), duration = 650, ease = (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
     let step;
@@ -1274,6 +1276,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     };
   };
   const showMoons = (planet, feature = null) => {
+    stopCamera();
     moonSizing.hidden = true;
     moonEventsList.close();
     const stage = $('.coelum-moons-stage');
@@ -1848,6 +1851,39 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }
   } catch { /* storage unavailable */ }
   let orient = null, orientationRequest = 0, phoneLevel = false;
+  const camera = new PhoneCamera(viewport, () => {
+    const active = camera.active && !camera.pending;
+    root.classList.toggle('coelum-camera-on', active);
+    root.dataset.camera = camera.pending ? 'starting' : active ? 'on' : 'off';
+    $('[data-action="camera-close"]').hidden = !active && !camera.pending;
+    const button = $('[data-action="orient"]');
+    button.dataset.camera = String(active || camera.pending);
+    button.title = active || camera.pending ? 'Stop camera overlay · Hold to return to phone following' : "Follow the phone's orientation · Hold for camera overlay";
+    if (!active && !camera.pending && root.isConnected) { if (orient) applyPhone(); requestDraw(); }
+  });
+  const stopCamera = () => { if (camera.active || camera.pending) camera.stop(); };
+  const toggleCamera = async () => {
+    if (camera.active || camera.pending) { stopCamera(); return; }
+    if (observerOrigin(place) !== 'topocentric') { say('Choose a location on Earth’s surface to use the camera overlay.'); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { say('Camera access is unavailable. Open the app over HTTPS on a phone.'); return; }
+    // Start both requests in the release gesture, before awaiting either one.
+    // On iOS sensor permission cannot originate from the long-press timer.
+    if (!orient) void startOrientation({ announce: false });
+    try {
+      if (!await camera.start() || !root.isConnected) return;
+      if (moons) closeMoons();
+      showPanel(null); setMode('sky'); stopFlight(); setLock(null);
+      const v = skyView();
+      v.scale = Math.max(.6, Math.min(SKY_MAX, camera.geometry(size, height).radius / skyRadius(size, height, 1)));
+      v.auto = false;
+      if (orient) applyPhone();
+      draw();
+      say('Camera overlay: pan to align; pinch to zoom. Lens field of view is estimated.');
+    } catch (error) { say(error.message || 'Camera access is unavailable.'); }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); }, { signal: panelDismissal.signal });
+  const cameraPageHide = () => stopCamera();
+  window.addEventListener('pagehide', cameraPageHide);
   try { phoneLevel = localStorage.getItem('imks-phone-level') === 'true'; } catch { /* private mode */ }
   $('[data-orient-level]').checked = phoneLevel;
   const screenAngle = () => screen.orientation?.angle ?? window.orientation ?? 0;
@@ -1862,7 +1898,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   };
   const phoneCamera = () => {
     let r = orient.tracker.rotation(screenAngle());
-    if (phoneLevel) {
+    if (phoneLevel && !camera.active) {
       // Fade levelling out near the zenith/nadir rather than choosing an
       // arbitrary azimuth there; the full attitude remains continuous.
       const side = zenithSide(r);
@@ -1890,7 +1926,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (message) say(message);
     settle();
   };
-  const startOrientation = async () => {
+  const startOrientation = async ({ announce = true } = {}) => {
     const request = ++orientationRequest, E = window.DeviceOrientationEvent, M = window.DeviceMotionEvent;
     // Both permission requests must originate in the same user gesture on iOS.
     try {
@@ -1919,7 +1955,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }, 1000);
     orient = state;
     $('[data-action="orient"]').setAttribute('aria-pressed', 'true'); syncOrientationUI();
-    say('The sky follows the phone. Pan to align; pinch to zoom.');
+    if (announce) say('The sky follows the phone. Pan to align; pinch to zoom.');
   };
   const alignPhone = () => {
     const o = selected && (findTerrainFeature(selected) || findObject(frame,selected));
@@ -1960,6 +1996,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   showMount();
   const setMode = (m) => {
     if (m === mode) return;
+    if (m !== 'sky') stopCamera();
     // Keep the two views roughly in step: the same direction at the center
     // and the same scale there (unless the one left is at its default).
     const chart = views.chart, chartMoved = chart.scale !== 1 || chart.rotation.some((x, i) => Math.abs(x - SKY_IDENTITY[i]) > 1e-9);
@@ -2219,7 +2256,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   resetButton.addEventListener('contextmenu', (ev) => { ev.preventDefault(); });
   // A hold performs one action; the release must not also trigger a tap.
   const controlHolds = new Map();
-  for (const button of root.querySelectorAll('[data-toggle-layer], ' + ['play', 'back', 'forward', 'reverse', 'in', 'out', 'mount', 'layers', 'time', 'place'].map(action => `[data-action="${action}"]`).join(', '))) {
+  for (const button of root.querySelectorAll('[data-toggle-layer], ' + ['play', 'back', 'forward', 'reverse', 'in', 'out', 'mount', 'layers', 'time', 'place', 'orient'].map(action => `[data-action="${action}"]`).join(', '))) {
     const action = button.dataset.action, topic = button.dataset.toggleLayer;
     if (topic && !CONFIGURABLE_LAYERS.includes(topic)) continue;
     const state = { timer: 0, pointer: null, held: false, tapped: false, start: null, animation: 0 };
@@ -2227,7 +2264,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     const cancel = () => { clearTimeout(state.timer); cancelAnimationFrame(state.animation); state.animation = 0; state.timer = 0; state.pointer = null; };
     state.cancel = cancel;
     const hint = action === 'in' ? 'brighten stars continuously' : action === 'out' ? 'dim stars continuously' : action === 'play' ? 'go to now' : action === 'reverse' ? 'undo the last time jump' : action === 'back' ? 'go one day earlier' : 'go one day later';
-    if (!topic && !['mount', 'layers', 'time', 'place'].includes(action)) button.title += ` · Hold to ${hint}`;
+    if (!topic && !['mount', 'layers', 'time', 'place', 'orient'].includes(action)) button.title += ` · Hold to ${hint}`;
     button.addEventListener('pointerdown', (ev) => {
       if (!ev.isPrimary || ev.button !== 0 || button.disabled) return;
       cancel(); state.held = false; state.tapped = false; state.pointer = ev.pointerId;
@@ -2235,6 +2272,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       state.timer = setTimeout(() => {
         state.held = true; cancel();
         if (!root.isConnected) return;
+        if (action === 'orient') { state.pointer = ev.pointerId; return; }
         if (topic) { topicReleasePointer = ev.pointerId; openLayerTopic(topic, button); return; }
         if (action === 'layers') {
           showPanel('layers');
@@ -2276,6 +2314,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     button.addEventListener('pointermove', (ev) => {
       if (ev.pointerId === state.pointer && Math.hypot(ev.clientX - state.start.x, ev.clientY - state.start.y) > 10) cancel();
     });
+    if (action === 'orient') button.addEventListener('pointerup', ev => {
+      if (ev.pointerId === state.pointer && state.held) { cancel(); void toggleCamera(); }
+    });
     if (action === 'play') button.addEventListener('pointerup', (ev) => {
       if (ev.pointerId !== state.pointer || state.held) return;
       // Activate on release: a changing detail card can interfere with the
@@ -2285,6 +2326,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture']) button.addEventListener(type, cancel);
     button.addEventListener('contextmenu', ev => {
       ev.preventDefault();
+      if (action === 'orient' && !state.held) { cancel(); state.held = true; void toggleCamera(); }
       if (topic && !button.disabled && !state.held) { cancel(); openLayerTopic(topic, button); }
     });
   }
@@ -2418,7 +2460,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       draw();
     } else if (action === 'mount') setMount(nextMount());
     else if (action === 'orient-align') alignPhone();
-    else if (action === 'orient') { if (orient) stopOrientation(); else startOrientation(); }
+    else if (action === 'camera-close') stopCamera();
+    else if (action === 'orient') { if (camera.active || camera.pending) { stopCamera(); stopOrientation(); } else if (orient) stopOrientation(); else startOrientation(); }
     else if (action === 'close-panel') showPanel(null);
     else if (action === 'deselect') { select(null); draw(); }
     else if (action === 'in' || action === 'out') zoom(action === 'in' ? 1.5 : 1 / 1.5);
@@ -2429,7 +2472,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       else { playing = true; last = performance.now(); lastUI = -Infinity; setPlay(true); draw(); animation = requestAnimationFrame(tick); }
     } else {
       if (action === 'reset') {
-        stopOrientation(); setLock(null); closeMoons(); revealed.clear();
+        stopCamera(); stopOrientation(); setLock(null); closeMoons(); revealed.clear();
         if (place.some((x, i) => x !== (model.place[i] ?? 0))) await setPlace({ lat: model.place[0], lon: model.place[1], h: model.place[2] || 0, name: model.label, origin: model.place[3] });
         layers.sky.starBoost = layers.chart.starBoost = 0;
         jumpTime(model.t); setSpeed(60); pause(); fit();
@@ -2665,7 +2708,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   resize.observe($('.coelum-timebar'));
   const stopLanguage = onLanguageChange(() => { animator = null; detailHTML = ''; updateUI(true); draw(); });
   const lifetime = new MutationObserver(() => {
-    if (!root.isConnected) { stopLanguage(); closeTimezoneMap(false); closeDateWheels(false); cancelSkyPress(); cancelTerrain(); terrainSurface = null; terrainNames = null; setTerrain(null); applyHorizon(); releaseTerrainRaster(ctx); precisePosition.destroy(); hideDetailEvents(); stopAlmanac?.(); placeMap?.destroy(); stopPageZoom(); panelDismissal.abort(); moonEventsList.close(); stopSatellites(); stopOrientation(); cancelAnimationFrame(animation); cancelAnimationFrame(flight); cancelAnimationFrame(pending); clearTimeout(idleTimer); cancelResetHold(); for (const hold of controlHolds.values()) hold.cancel(); resize.disconnect(); lifetime.disconnect(); }
+    if (!root.isConnected) { stopCamera(); window.removeEventListener('pagehide', cameraPageHide); stopLanguage(); closeTimezoneMap(false); closeDateWheels(false); cancelSkyPress(); cancelTerrain(); terrainSurface = null; terrainNames = null; setTerrain(null); applyHorizon(); releaseTerrainRaster(ctx); precisePosition.destroy(); hideDetailEvents(); stopAlmanac?.(); placeMap?.destroy(); stopPageZoom(); panelDismissal.abort(); moonEventsList.close(); stopSatellites(); stopOrientation(); cancelAnimationFrame(animation); cancelAnimationFrame(flight); cancelAnimationFrame(pending); clearTimeout(idleTimer); cancelResetHold(); for (const hold of controlHolds.values()) hold.cancel(); resize.disconnect(); lifetime.disconnect(); }
   });
   lifetime.observe(root.closest('.sheet') || document.body, { childList: true, subtree: true });
   // A selected location is stored separately from the lookup cache. Repair it
