@@ -2130,3 +2130,5 @@ body.coelum-app { background: #000; }
 .coelum-camera-close { position: absolute; z-index: 4; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(12,20,38,.85); }
 .coelum-immersive .coelum-camera-close { top: calc(max(10px, env(safe-area-inset-top)) + 66px); }
 .coelum-btn[data-camera="true"] { color: #ffd27a; border-color: #ffd27a; }
+
+.coelum-ground-label-option { margin-bottom: 20px; }

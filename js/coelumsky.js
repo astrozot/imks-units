@@ -1,4 +1,4 @@
-import { terrainFeatureEnabled, terrainFeatureGroup } from './terrainfeatures.js';
+import { terrainFeatureEnabled, terrainFeatureGroup, terrainFeatureColor } from './terrainfeatures.js';
 import { atmosphericState, atmosphericExtinction, atmosphericTransmission } from './atmosphere.js';
 import { showDeepObject } from './deepcatalog.js';
 // The realistic view of coelum: a stereographic camera at the horizon, the
@@ -471,12 +471,12 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     terrainFeatures.push(...rest.slice(0, Math.max(0, limit - terrainFeatures.length)));
   }
   for (const [rank, feature] of terrainFeatures.entries()) {
-    const chosen = feature.key === view.selected;
-    p.circle(feature.x, feature.y, chosen ? 3 : 2, { fill: opts.layerColors?.peakPositions || '#ffdf9e', stroke: '#17202b', width: 1 });
+    const chosen = feature.key === view.selected, color = terrainFeatureColor(feature, opts.layerColors);
+    p.circle(feature.x, feature.y, chosen ? 3 : 2, { fill: color, stroke: '#17202b', width: 1 });
     // Bilingual OSM names ("Königspitze - Gran Zebrù"): the first on the
     // label, both in the details.
-    if (chosen || terrainFeatureGroup(feature) !== 'peaks' || opts.terrainAppearance?.peakLabels !== false) labels.push({ ...feature, name: feature.name.split(/ - | \/ /)[0] || feature.name, size: opts.labelSize, color: opts.layerColors?.peakLabels || '#ffdf9e', r: 3, priority: chosen ? -1 : 3, important: true, up: true, mag: rank });
-    if (chosen) reticle(p, feature.x, feature.y, 5, '#ffdf9e');
+    if (chosen || terrainFeatureGroup(feature) !== 'peaks' || opts.terrainAppearance?.peakLabels !== false) labels.push({ ...feature, name: feature.name.split(/ - | \/ /)[0] || feature.name, size: opts.labelSize, color, r: 3, priority: chosen ? -1 : 3, important: true, up: true, mag: rank });
+    if (chosen) reticle(p, feature.x, feature.y, 5, color);
   }
   surfaceFeatures.push(...terrainFeatures);
   const symbols = objects.filter((o) => o.body && !(o.body === 'moon' && lunarFeatures.length || o.body === 'mars' && marsFeatures.length)), names = new Set([...objects.filter(o => o.pickable !== false).map((o) => o.name), ...surfaceFeatures.map((f) => f.key)]);

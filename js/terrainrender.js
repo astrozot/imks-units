@@ -403,6 +403,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
   let ceilings = null, shownRadius = SUN_RADIUS, shownSpread = SUN_RADIUS;
   const empty = gl.createVertexArray(), anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
+  const maxAnisotropy = anisotropy ? Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+  let lastSceneKey = null, lastDrawnTriangles = 0;
   let meshes = [], heights = null, maxHeight = 0, framebuffer, image, depth, w = 0, h = 0, destroyed = false;
   const locations=new Map();
   const u = (p, name) => {let names=locations.get(p);if(!names){names=new Map();locations.set(p,names);}if(!names.has(name))names.set(name,gl.getUniformLocation(p,name));return names.get(name);};
@@ -416,7 +418,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmaps ? gl.LINEAR_MIPMAP_LINEAR : filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     // Terrain is seen at grazing angles: isotropic mipmaps alone blur it.
-    if (mipmaps && anisotropy) gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    if (mipmaps && anisotropy) gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, maxAnisotropy);
     return t;
   }
   // Meshes without height grids (synthetic tests) shade as level, unshadowed.
@@ -486,11 +488,11 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   let shownKey = '', job = null;
   const pace = { rate: 1, credit: 0, base: 0, probeIn: 3, idle: true, last: 0 };
   const sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
-  function shadowJob(light, sourceRadius, key) {
+  function shadowJob(light, sourceRadius, key, withCeilings) {
     const rings = meshes.filter(m => m.grid), bands = [];
     rings.forEach((m, k) => { const S = m.shadowSize, rows = Math.max(8, Math.ceil(S / 64)); for (let y = 0; y < S; y += rows) bands.push({ m, k, y, rows: Math.min(rows, S - y) }); });
-    if (ceilings) rings.forEach((m, k) => { const S = ceilings.size; for (let y = 0; y < S; y += 16) bands.push({ ceiling: true, k, y, rows: Math.min(16, S - y) }); });
-    return { light, sourceRadius, key, rings, bands };
+    if (withCeilings) rings.forEach((m, k) => { const S = ceilings.size; for (let y = 0; y < S; y += 16) bands.push({ ceiling: true, k, y, rows: Math.min(16, S - y) }); });
+    return { light, sourceRadius, key, rings, bands, withCeilings };
   }
   function runShadowJob(count) {
     const { rings } = job;
@@ -522,14 +524,15 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         [m.shadow, m.shadowBack] = [m.shadowBack, m.shadow]; [m.shadowTarget, m.shadowBackTarget] = [m.shadowBackTarget, m.shadowTarget];
         gl.bindTexture(gl.TEXTURE_2D, m.shadow); gl.generateMipmap(gl.TEXTURE_2D);
       }
-      if (ceilings) { [ceilings.front, ceilings.back] = [ceilings.back, ceilings.front]; [ceilings.frontTargets, ceilings.backTargets] = [ceilings.backTargets, ceilings.frontTargets]; ceilings.ready = true; }
+      if (job.withCeilings) { [ceilings.front, ceilings.back] = [ceilings.back, ceilings.front]; [ceilings.frontTargets, ceilings.backTargets] = [ceilings.backTargets, ceilings.frontTargets]; ceilings.ready = true; }
+      else if (ceilings) ceilings.ready = false;
       shownKey = job.key; shownRadius = job.sourceRadius; shownSpread = shadowSpread(job.light, job.sourceRadius); job = null;
     }
     return done;
   }
   return {
     setMeshes(data) {
-      disposeMeshes(); shownKey = ''; job = null;
+      disposeMeshes(); shownKey = ''; job = null; lastSceneKey = null;
       if (data.filter(m => m.grid).length > 5) throw new Error('At most five terrain rings are supported');
       meshes = data.map((m) => {
         const vao = gl.createVertexArray(), buffers = []; gl.bindVertexArray(vao);
@@ -553,7 +556,11 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       rings.forEach((m, k) => {
         const { heights: values, size, scale, offset } = m.source;
         gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, k, size, size, 1, gl.RED_INTEGER, gl.UNSIGNED_SHORT, values);
-        let top = 0; for (const v of values) if (v !== 65535 && v > top) top = v;
+        // Packed grids already record their unquantized maximum. Recover the
+        // same largest encoded texel without rescanning millions of heights.
+        let top = 0;
+        if (Number.isFinite(m.source.max)) top = Math.round((m.source.max - offset) / scale);
+        else for (const v of values) if (v !== 65535 && v > top) top = v;
         maxHeight = Math.max(maxHeight, top * scale + offset);
         m.normal = texture(gl.RG8, gl.RG, gl.UNSIGNED_BYTE, size, size, { mipmaps: true, filter: gl.LINEAR }); m.normalTarget = target(m.normal);
         m.shadowSize = terrainShadowSize(size);
@@ -561,6 +568,10 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         // channel, so filtering and mipmaps work on every device.
         m.shadow = texture(gl.RG8, gl.RG, gl.UNSIGNED_BYTE, m.shadowSize, m.shadowSize, { mipmaps: true, filter: gl.LINEAR }); m.shadowTarget = target(m.shadow);
         m.shadowBack = texture(gl.RG8, gl.RG, gl.UNSIGNED_BYTE, m.shadowSize, m.shadowSize, { mipmaps: true, filter: gl.LINEAR }); m.shadowBackTarget = target(m.shadowBack);
+        // The first progressive frame has no completed shadows yet. Show
+        // initialized full-light maps until the complete back set is ready.
+        gl.bindFramebuffer(gl.FRAMEBUFFER, m.shadowTarget); gl.clearColor(1, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindTexture(gl.TEXTURE_2D, m.shadow); gl.generateMipmap(gl.TEXTURE_2D);
         if (m.coverSource) { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); m.cover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, m.coverSource.size, m.coverSource.size, { data: m.coverSource.classes }); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2); }
         delete m.coverSource;
         m.skySize = Math.max(64, m.shadowSize >> 1);
@@ -613,16 +624,16 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const moonSource = sun.alt < -6, source = moonSource ? moon : sun, light = lightVector(source.az, source.alt);
       // Shadows follow a light direction quantised to 0.05°, so ordinary
       // playback reuses them; diffuse lighting uses the exact direction.
-      const mapLight = lightVector(Math.round(source.az*20)/20, Math.round(source.alt*20)/20), key = JSON.stringify([mapLight, moonSource]);
+      const mapLight = lightVector(Math.round(source.az*20)/20, Math.round(source.alt*20)/20), withCeilings = !!(ceilings && atmosphere && !paper), key = JSON.stringify([mapLight, moonSource, withCeilings]);
       let shadowMs = 0, shadowGpuMs = 0, shadowTexels = 0;
       if (shadows && heights && (job || shownKey !== key)) {
         const t0 = performance.now();
         // In sync, an unfinished job for an older light is dropped, not finished.
         if (!progressive && job && job.key !== key) job = null;
-        if (!job) job = shadowJob(mapLight, moonSource ? MOON_RADIUS : SUN_RADIUS, key);
-        // The first shadows of a surface appear complete, and time each ring.
-        // The first shadows of a surface appear complete.
-        if (!progressive || !shownKey) shadowTexels = runShadowJob(Infinity);
+        if (!job) job = shadowJob(mapLight, moonSource ? MOON_RADIUS : SUN_RADIUS, key, withCeilings);
+        // Initial shadows use the same frame budget as later updates, so
+        // opening a surface cannot submit the entire lighting job at once.
+        if (!progressive) shadowTexels = runShadowJob(Infinity);
         else {
           // This frame's interval reflects the previous frame's work (pauses
           // over 250 ms are idle, not slow).
@@ -645,10 +656,21 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         shadowMs = performance.now() - t0;
       }
       const physical=atmosphere?(sky?.physical||physicalSky(atmosphereSettings,eyeElevation,{alt:sun.alt,vector:lightVector(sun.az,sun.alt),flux:solarFlux},moon?{alt:moon.alt,vector:lightVector(moon.az,moon.alt),illum:(1+Math.cos((moon.phase??180)*Math.PI/180))/2}:null)):null;
+      // Camera/lighting-independent UI redraws and unfinished shadow bands
+      // leave the visible terrain unchanged. Keep its shaded colour/depth
+      // textures, and only present them again until something visible changes.
+      const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
+      const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
+        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,shownKey,
+        !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
+          physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
+      const sceneReused=sceneKey===lastSceneKey;
+      let aerialMs=0,drawnTriangles=lastDrawnTriangles;
+      const sceneStart=performance.now();
+      if(!sceneReused){
       const aerialStart=performance.now();
       if(physical&&!paper)aerial.render(physical,{W,H,radius,rotation,farField});
-      if(profile)sync();const aerialMs=performance.now()-aerialStart;
-      const sceneStart = performance.now();
+      if(profile)sync();aerialMs=performance.now()-aerialStart;
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer); gl.viewport(0,0,w,h); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       const r=rotation.slice(0,3), up=rotation.slice(3,6), forward=rotation.slice(6,9);
       gl.useProgram(scene); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.CULL_FACE);
@@ -656,7 +678,6 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform2f(u(scene,'size'),W,H); gl.uniform1f(u(scene,'radius'),radius);
       gl.uniform1f(u(scene, 'sunAlt'), lightingSunAlt); gl.uniform1f(u(scene, 'solarFlux'), solarFlux); gl.uniform1f(u(scene, 'moonFlux'), flux); gl.uniform1f(u(scene, 'exposure'), exposure); gl.uniform1f(u(scene, 'nearField'), nearField);
       gl.uniform1f(u(scene,'farField'),farField);
-      const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
       for (const [name, value] of Object.entries({ shadows, paper, moonSource, waterColor, volumeShadows })) gl.uniform1i(u(scene, name), value);
       gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY, ceilings?.front ?? noCeiling); gl.uniform1i(u(scene, 'ceilingMap'), 13);
       gl.uniform1f(u(scene, 'shadowSpread'), shownSpread); gl.uniform1f(u(scene, 'ceilingTop'), maxHeight); gl.uniform1f(u(scene, 'ceilingRadius'), shownRadius); gl.uniform1f(u(scene, 'ceilingSlope'), Math.min(1, Math.abs(Math.tan(source.alt * Math.PI / 180))));
@@ -671,7 +692,9 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform1f(u(scene,'eyeElevation'),eyeElevation);gl.uniform1i(u(scene,'atmosphere'),atmosphere);gl.uniform1f(u(scene,'waterTolerance'),WATER_TOLERANCE);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D_ARRAY,heights);
       useCover=landCover;
-      const drawnTriangles=drawMeshes(cull?forward:null,2*Math.atan(Math.hypot(W,H)/(2*radius))); gl.disable(gl.DEPTH_TEST);
+      drawnTriangles=drawMeshes(cull?forward:null,2*Math.atan(Math.hypot(W,H)/(2*radius))); gl.disable(gl.DEPTH_TEST);
+      lastDrawnTriangles=drawnTriangles;lastSceneKey=sceneKey;
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0,0,w,h); gl.bindVertexArray(empty); gl.useProgram(post);
       for (const [i, tex] of [image, depth].entries()) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u(post, i ? 'depth' : 'image'), i); }
       gl.uniform1i(u(post, 'outlines'), outlines);gl.uniform1i(u(post,'edgeAA'),antialias===true); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -680,7 +703,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       if (progressive) { pace.last = start; pace.idle = !shadowTexels; }
       return { canvas, submitMs: performance.now() - start, shadowMs, shadowGpuMs, shadowTexels, // Also pending when the finished shadows are for an older light (the light
       // moved while they were computed): they must catch up once paused.
-      shadowsPending: !!job || (shadows && !!heights && shownKey !== key), shadowBands: Math.round(pace.rate * 10) / 10, aerialBuilds:aerial.builds, aerialMs, volumeShadows, sceneGpuMs: profile ? performance.now() - sceneStart : 0, width: w, height: h, antialias, drawnTriangles, glError: profile ? gl.getError() : 0 };
+      shadowsPending: shadows && (!!job || (!!heights && shownKey !== key)), shadowBands: Math.round(pace.rate * 10) / 10, aerialBuilds:aerial.builds, aerialMs, volumeShadows, sceneGpuMs: profile ? performance.now() - sceneStart : 0, width: w, height: h, antialias, drawnTriangles, sceneReused, glError: profile ? gl.getError() : 0 };
     },
     // Diagnostics: the current visibility texture of grid ring k (row-major,
     // texel centres as for the height grid, 0 = fully shadowed, 255 = lit).

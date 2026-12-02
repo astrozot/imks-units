@@ -179,3 +179,16 @@ for (const group of groups) {
   assert.equal(count, index.count);
 }
 console.log('Independent ground-label categories, fixed coordinates and all supplemental catalog hashes passed');
+
+// Downloads overlap across categories, with a single four-request bound.
+let active = 0, maximum = 0;
+await fetchTerrainNames([0, 0], { groups: ['peaks', 'cabins', 'water', 'settlements'], cacheStorage: null, fetchImpl: async url => {
+  active++; maximum = Math.max(maximum, active);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  active--;
+  const group = url.includes('/cabins/') ? 'HUT' : url.includes('/water/') ? 'LK' : url.includes('/settlements/') ? 'PPL' : 'PK';
+  const body = JSON.stringify([[1, group, .01, .01, null, group, 'G']]);
+  return new Response(url.endsWith('index.json') ? JSON.stringify({ version: 2, tileDegrees: 10, tiles: { '9-18': { count: 1, sha256: createHash('sha256').update(body).digest('hex') }, '9-17': { count: 1, sha256: createHash('sha256').update(body).digest('hex') } } }) : body);
+} });
+assert.equal(maximum, 4, 'Independent category/tile requests use all four slots without unbounded parallelism');
+console.log('Bounded parallel ground-label download checks passed');

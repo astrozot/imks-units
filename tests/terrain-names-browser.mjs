@@ -95,6 +95,24 @@ try {
   assert.deepEqual(result.hidden, [0, 0]);
   assert.ok(result.bufferLength > 1000, 'Worker calculation does not detach the renderer buffers');
   assert.equal(requests, 2, 'Only the index and nearby tile were downloaded, with no requests during camera movement');
+  const featureColors = await page.evaluate(() => {
+    const { frame, layers, view, canvas, skyScene } = peakTest, ctx = canvas.getContext('2d');
+    const original = layers.terrainFeatures[0], results = [];
+    for (const [code, key, expected] of [['PK', 'peakNames', '#7fbf8f'], ['HUT', 'cabinNames', '#ed8585'], ['LK', 'waterNames', '#6f95e6'], ['PPL', 'settlementNames', '#c2a0d7']]) {
+      for (const custom of [false, true]) {
+        const color = custom ? '#7ccbd1' : expected, fills = [], texts = [];
+        const fill = ctx.fill, fillText = ctx.fillText;
+        ctx.fill = function (...args) { fills.push(this.fillStyle); return fill.apply(this, args); };
+        ctx.fillText = function (text, ...args) { if (text === original.name) texts.push(this.fillStyle); return fillText.call(this, text, ...args); };
+        try {
+          skyScene(frame, 900, 600, { ...layers, terrainFeatures: [{ ...original, code }], terrainAppearance: { ...layers.terrainAppearance, [key]: true }, layerColors: custom ? { [key]: color } : {} }, { ...view, labelHistory: new Map() }, ctx);
+          results.push({ code, custom, marker: fills.includes(color), text: texts.includes(color) });
+        } finally { ctx.fill = fill; ctx.fillText = fillText; }
+      }
+    }
+    return results;
+  });
+  assert.ok(featureColors.every(result => result.marker && result.text), `Markers and names share category defaults and custom colours: ${JSON.stringify(featureColors)}`);
   await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; });
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   await context.setOffline(true);
@@ -116,6 +134,8 @@ try {
   const categories = await page.evaluate(async () => {
     const { prepareTerrainNames } = await import('/js/terrainnames.js');
     const { surface, frame, layers, view, canvas, skyScene } = peakTest;
+    const posted = [], NativeWorker = globalThis.Worker;
+    globalThis.Worker = class extends NativeWorker { postMessage(data, ...args) { posted.push(data.groups); return super.postMessage(data, ...args); } };
     const names = await prepareTerrainNames(surface, { groups: ['settlements', 'water', 'cabins'] });
     const only = {};
     for (const [group, key] of [['settlements', 'settlementNames'], ['water', 'waterNames'], ['cabins', 'cabinNames']]) {
@@ -123,9 +143,20 @@ try {
       const shown = skyScene(frame, 900, 600, opts, { ...view, labelHistory: new Map() }, canvas.getContext('2d'));
       only[group] = { names: shown.terrainFeatures.map(f => f.name), labels: shown.hitLabels.filter(l => l.name.startsWith('terrain:')).length };
     }
-    return { only, fixed: names.features.every(f => f.snap === 0), count: names.features.length };
+    const all = await prepareTerrainNames(surface, { groups: ['peaks', 'cabins', 'water', 'settlements'] });
+    const warmWorkers = posted.length;
+    // Summit grids affect peak anchoring; changing one invalidates peaks only.
+    const first = surface.meshes[0].grid.heights[0];
+    surface.meshes[0].grid.heights[0]++;
+    await prepareTerrainNames(surface, { groups: ['peaks', 'cabins'] });
+    surface.meshes[0].grid.heights[0] = first;
+    globalThis.Worker = NativeWorker;
+    return { only, fixed: names.features.every(f => f.snap === 0), count: names.features.length, all: all.features.length, warmWorkers, posted };
   });
   assert.equal(categories.count, 3);
+  assert.equal(categories.all, 4);
+  assert.equal(categories.warmWorkers, 1, 'Combining cached categories starts no worker and reuses their independent sightlines');
+  assert.deepEqual(categories.posted, [['settlements', 'water', 'cabins'], ['peaks']], 'Only uncached or invalidated categories are sent to the worker');
   assert.equal(categories.fixed, true, 'Worker candidates preserve all non-summit positions');
   for (const group of ['settlements', 'water', 'cabins']) {
     assert.deepEqual(categories.only[group].names, [`Near ${group}`]);
@@ -160,22 +191,46 @@ try {
     window.peakTest.explorer = mountCoelum(host, { t: Date.parse('2026-06-21T00:00Z') / 1000, place: surface.place, label: 'Test terrain' }, String, { standalone: true });
   });
   const search = page.locator('.coelum-search input');
+  const settings = page.locator('[data-settings-section="peakNames"]');
+  assert.deepEqual(await settings.locator('[data-terrain-setting]').evaluateAll(els => els.map(el => [el.dataset.terrainSetting, el.nextElementSibling.textContent])), [
+    ['peakNames', 'Peak names'], ['cabinNames', 'Mountain cabins'], ['waterNames', 'Lakes and seas'], ['settlementNames', 'Villages and cities'],
+  ]);
+  assert.equal(await settings.locator('.coelum-colors').count(), 4, 'One colour palette per category');
+  for (const [key, color] of [['peakNames', '#7fbf8f'], ['cabinNames', '#ed8585'], ['waterNames', '#6f95e6'], ['settlementNames', '#c2a0d7']]) {
+    assert.equal(await settings.locator(`[data-layer-color="${key}"]:checked`).inputValue(), color);
+    await settings.locator(`[data-layer-color="${key}"][value="#7ccbd1"]`).evaluate(el => { el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem('imks-coelum-layer-settings')).colors[key], key), '#7ccbd1', 'A single category colour is saved');
+  }
+  assert.equal(await settings.locator('[data-layer-color="peakPositions"], [data-layer-color="peakLabels"]').count(), 0);
+
   // Exercise configuration events and persistence with peaks off.
   await page.evaluate(() => {
-    const select = document.querySelector('select[data-peak-display]'); select.value = 'off'; select.dispatchEvent(new Event('change', { bubbles: true }));
+    const box = document.querySelector('[data-terrain-setting="peakNames"]'); box.checked = false; box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.evaluate(async () => {
+    await caches.delete('imks-data-terrain-visibility-v2');
+    window.queuedGroups = [];
+    window.namesNativeWorker = globalThis.Worker;
+    globalThis.Worker = class extends namesNativeWorker { postMessage(data, ...args) { queuedGroups.push(data.groups); return super.postMessage(data, ...args); } };
+    // All three switches change while the first category is still loading.
+    for (const key of ['settlementNames', 'waterNames', 'cabinNames']) {
+      const el = document.querySelector(`[data-terrain-setting="${key}"]`); el.checked = true; el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
   });
   for (const [group, key] of [['settlements', 'settlementNames'], ['water', 'waterNames'], ['cabins', 'cabinNames']]) {
-    await page.locator(`[data-terrain-setting="${key}"]`).evaluate(el => { el.checked = true; el.dispatchEvent(new Event('input', { bubbles: true })); });
     await search.fill(`Near ${group}`);
     await page.waitForFunction(name => [...document.querySelectorAll('.coelum-result-name')].some(el => el.textContent === name), `Near ${group}`);
     assert.equal(await page.evaluate(async key => (await import('/js/skyterrain.js')).terrainAppearance()[key], key), true, 'Category selection is saved');
   }
+  const queued = await page.evaluate(() => { globalThis.Worker = namesNativeWorker; return queuedGroups; });
+  assert.deepEqual(queued.flat().sort(), ['cabins', 'settlements', 'water'], 'Rapid switches process each category once without restarting active work');
+  assert.ok(queued.length <= 2, 'Rapid additional categories are batched');
   assert.equal(await page.evaluate(async () => (await import('/js/skyterrain.js')).terrainAppearance().peakNames), false, 'Optional settings keep peaks disabled');
   await page.evaluate(() => {
     for (const key of ['settlementNames', 'waterNames', 'cabinNames']) {
       const el = document.querySelector(`[data-terrain-setting="${key}"]`); el.checked = false; el.dispatchEvent(new Event('input', { bubbles: true }));
     }
-    const select = document.querySelector('select[data-peak-display]'); select.value = 'positions'; select.dispatchEvent(new Event('change', { bubbles: true }));
+    const box = document.querySelector('[data-terrain-setting="peakNames"]'); box.checked = true; box.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await search.fill('');
   await search.fill('Near summit');

@@ -58,8 +58,9 @@ whole-planet OSM so every cell gets the same treatment. Output is
 deterministic for given inputs, and the index is written last. Deploy the
 tiles and index together. A catalog update is picked up through **Download
 ground labels**; cached names keep working offline across app updates. Computed
-sightlines are cached separately for twelve viewpoints, keyed by hashes of
-the exact mesh buffers, observer position/elevation and candidate records.
+sightlines are cached separately per category, with up to 48 category entries
+(roughly twelve complete viewpoints), keyed by hashes of the exact mesh buffers,
+observer position/elevation, peak height grids and catalog tile revisions.
 
 How the app uses the points: each catalogued point climbs the terrain
 model's height grid to its summit (at most 250 m, never across a lower
@@ -101,3 +102,26 @@ python3 tools/terrain-place-names.py /tmp/allCountries.zip data/terrain-names
 The builder streams the source through a temporary SQLite index to bound memory.
 `node tests/terrain-names.mjs` verifies all supplemental tile hashes and checks
 real Riva del Garda, Lake Garda and nearby mountain-cabin coverage.
+
+Performance
+-----------
+
+Cold catalog downloads use a single pool of four concurrent requests across all
+selected categories. Decompression, JSON parsing, radius filtering, summit
+snapping and sightline calculations run in the background worker. The UI thread
+reads only the small indexes and checks exact terrain hashes before cache lookup.
+Warm sightlines skip downloading/decoding the name tiles and summit snapping.
+Adding a category reuses the saved results for the categories already processed.
+Rapid switch changes queue additional categories instead of terminating active work.
+
+Sightlines still intersect the exact displayed triangles, with the same visibility
+tolerances and summit positions. Shared vertex bearings, typed numeric buffers,
+conservative radial rejection and allocation-free clipping reduce the CPU cost;
+there is no coarser terrain or label sampling. Empty catalog regions start no worker.
+
+Run `node tests/terrain-names-visibility.mjs` for comparisons against the independent
+pre-optimization algorithm, and `node tools/terrain-names-benchmark.mjs` for a
+repeatable comparison using real Riva names and deterministic synthetic terrain.
+See `data/terrain-names-performance.json` for measured results. These are local CPU
+measurements, not a phone or network-throughput guarantee. Geographic tiles still
+cover more than the 150 km circle, so first-time download size depends on location.

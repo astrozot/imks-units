@@ -50,7 +50,16 @@ try{
   const view={W:300,H:200,radius:550,rotation:lookAt(0,-10),moon:{az:0,alt:-90},flux:0,exposure:1.6,shadows:true};
   r.draw({...view,sun:{az:0,alt:10}});const reference=r.readShadow(0).values;
   const p=createTerrainRenderer(document.createElement('canvas'));p.setMeshes([makeRing({place:[0,0,0],sample:ridge,extent:4000,divisions:64,gridSize:1024})]);
-  p.draw({...view,sun:{az:0,alt:20},progressive:true});const before=p.readShadow(0).values;
+  const startup=p.draw({...view,sun:{az:0,alt:20},progressive:true});
+  const startupLit=p.readShadow(0).values.every(v=>v===255);
+  const startupGL=startup.canvas.getContext('webgl2'),startupPixels=new Uint8Array(startup.canvas.width*startup.canvas.height*4);
+  startupGL.readPixels(0,0,startup.canvas.width,startup.canvas.height,startupGL.RGBA,startupGL.UNSIGNED_BYTE,startupPixels);
+  r.draw({...view,sun:{az:0,alt:20},shadows:false});const unshadowed=pixels();
+  let startupDifference=0;for(let i=0;i<unshadowed.length;i++)startupDifference=Math.max(startupDifference,Math.abs(unshadowed[i]-startupPixels[i]));
+  const disabledPending=p.draw({...view,sun:{az:0,alt:20},shadows:false,progressive:true}).shadowsPending;
+
+  for(let n=0,pending=startup.shadowsPending;pending&&n<500;n++)pending=p.draw({...view,sun:{az:0,alt:20},progressive:true}).shadowsPending;
+  const before=p.readShadow(0).values;
   let frames=0,unchanged=true;
   for(let pending=true;pending&&frames<500;frames++){const result=p.draw({...view,sun:{az:0,alt:10},progressive:true,shadowBudgetMs:.01});pending=result.shadowsPending;if(pending&&p.readShadow(0).values.some((v,i)=>v!==before[i]))unchanged=false;}
   const after=p.readShadow(0).values;let different=0;for(let i=0;i<after.length;i++)if(after[i]!==reference[i])different++;
@@ -73,7 +82,7 @@ try{
   for(let s=-600;s<=600;s+=10){let previous=null;for(let d=-700;d<400;d+=1){const m=marginAt(s*along[0]+d*toSun[0],s*along[1]+d*toSun[1]);if(previous!==null&&previous>=0&&m<0){edges.push([s,d-1+previous/(previous-m)]);break;}previous=m;}}
   const n=edges.length,ms=edges.reduce((a,[s])=>a+s,0)/n,md=edges.reduce((a,[,d])=>a+d,0)/n,slope=edges.reduce((a,[s,d])=>a+(s-ms)*(d-md),0)/edges.reduce((a,[s])=>a+(s-ms)**2,0);
   const obliqueEdge={count:n,mean:md,expected:1500-300/Math.tan(10*Math.PI/180),maxResidual:Math.max(...edges.map(([s,d])=>Math.abs(d-md-slope*(s-ms)))),texel:2*fine.extent/fine.size};
-  r.destroy();return {plane,ends,obliqueEdge,progressive:{frames,unchanged,different,catchUp,stale}};
+  r.destroy();return {plane,ends,obliqueEdge,progressive:{frames,unchanged,different,catchUp,stale,startupPending:startup.shadowsPending,startupLit,startupDifference,disabledPending}};
  });
  for(const result of results.plane){assert.equal(result.error,0);assert.ok(result.compared>1000);assert.ok(result.dark<result.compared*.001,JSON.stringify(result));}
  for(const e of results.ends){
@@ -86,6 +95,10 @@ try{
  assert.ok(o.count>100,`The oblique ridge must cast a shadow edge: ${JSON.stringify(o)}`);
  assert.ok(Math.abs(o.mean-o.expected)<.03*300/Math.tan(10*Math.PI/180),`The oblique ridge's shadow must end at height/tan(altitude): ${JSON.stringify(o)}`);
  assert.ok(o.maxResidual<o.texel,`Shadow edges of distant occluders must be straight, not a sawtooth of their grid: ${JSON.stringify(o)}`);
+ assert.ok(results.progressive.startupPending,'Initial shadow work must be progressive too');
+ assert.equal(results.progressive.disabledPending,false,'Disabling shadows stops scheduling background redraws');
+ assert.ok(results.progressive.startupDifference<=1,'Initial full-light maps include all mip levels and match unshadowed terrain');
+ assert.ok(results.progressive.startupLit,'Unfinished initial shadow textures are initialized to full light');
  assert.ok(results.progressive.frames>2,'The update must be spread over frames');
  assert.ok(results.progressive.unchanged,'Partial updates must not be visible');
  assert.equal(results.progressive.different,0,'A finished progressive update equals a full one');

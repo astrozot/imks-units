@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-02",
+  "method": "Node; real Riva catalog; deterministic synthetic five-ring terrain; three runs; median; exact output equality against pre-optimization reference",
+  "benchmark": "node tools/terrain-names-benchmark.mjs",
+  "candidates": 30882,
+  "catalogBytes": 6622225,
+  "triangles": 606584,
+  "baselineMedianMs": 1485.0655,
+  "optimizedMedianMs": 361.59875,
+  "speedup": 4.10694,
+  "baselineSamplesMs": [1390.524667, 1485.0655, 1766.278041],
+  "optimizedSamplesMs": [357.146167, 361.59875, 413.233958],
+  "limitations": "Local CPU benchmark, not real terrain, network latency or an actual mobile-device measurement. First downloads still fetch all intersecting geographic tiles; no feature types or candidates have been removed."
+}

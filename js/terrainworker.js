@@ -1,6 +1,6 @@
 // Decode elevation and construct surfaces off the UI thread. Terminating this
 // worker aborts fetches and computation; no app state is written here.
-import { providers, tilesFor, tileSampler, resampleGrid } from './terrainmodel.js';
+import { providers, tilesFor, tileSampler, resampleGrid, decodeTerrainPixels } from './terrainmodel.js';
 import { loadWaterMask, waterLevels, WATER_TOLERANCE } from './terrainwater.js';
 import { loadLandcover } from './terrainlandcover.js';
 import { PANORAMA_RINGS, TERRAIN_GEOMETRY_REVISION, TERRAIN_SURFACE_VERSION, nearFieldFor, EYE_HEIGHT, TERRAIN_GRID_SIZES, TERRAIN_DIVISIONS, makeRing, stitchRings, meshHorizon, packGrid, compactMesh } from './terrainmesh.js';
@@ -14,8 +14,31 @@ self.onmessage = async ({ data }) => {
     let requested = jobs.length, done = 0, bytes = 0;
     // Tiles kept from earlier builds nearby are not downloaded again.
     const store = terrainTileStore();
-    const progress = (text, fraction) => self.postMessage({ type: 'progress', text, fraction });
+    let fractionDone = 0;
+    const progress = (text, fraction) => { fractionDone = Math.max(fractionDone, fraction); self.postMessage({ type: 'progress', text, fraction: fractionDone }); };
+    const waterTask = (async () => {
+      try { const result = await loadWaterMask(place, { progress: text => progress(text, 0) }); return { water: result.mask,
+        waterMetrics: { ...result.metrics, available: !result.metrics.missing.length, observer: null } }; }
+      catch (e) { return { water: null, waterMetrics: { available: false, error: e.message } }; }
+    })();
+    const coverTask = (async () => {
+      try {
+        const canvas = new OffscreenCanvas(256, 256), g = canvas.getContext('2d', { willReadFrequently: true });
+        g.globalCompositeOperation = 'copy';
+        const decode = async blob => {
+          const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+          if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) { canvas.width = bitmap.width; canvas.height = bitmap.height; g.globalCompositeOperation = 'copy'; }
+          g.drawImage(bitmap, 0, 0); bitmap.close(); return g.getImageData(0, 0, canvas.width, canvas.height).data;
+        };
+        const result = await loadLandcover({ fetchImpl: store.fetch, place, rings: PANORAMA_RINGS,
+          sizes: TERRAIN_GRID_SIZES.map(s => Math.min(1024, s)), decode, concurrency: 4, progress: text => progress(text, 0) });
+        const coverMetrics = { ...result.metrics, available: result.metrics.failed < result.metrics.tiles / 4 };
+        return { cover: coverMetrics.available ? result.grids : null, coverMetrics };
+      } catch (e) { return { cover: null, coverMetrics: { available: false, error: e.message } }; }
+    })();
     const download = async jobs => Promise.all(Array.from({ length: 4 }, async () => {
+      const canvas = new OffscreenCanvas(512, 512), g = canvas.getContext('2d', { willReadFrequently: true });
+      g.globalCompositeOperation = 'copy';
       while (jobs.length) {
         const [z, x, y] = jobs.shift();
         try {
@@ -25,21 +48,8 @@ self.onmessage = async ({ data }) => {
           const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
           const size = bitmap.width;
           if (size !== 512 || bitmap.height !== size) { bitmap.close(); throw new Error('Unexpected tile dimensions'); }
-          const c = new OffscreenCanvas(size, size), g = c.getContext('2d', { willReadFrequently: true });
           g.drawImage(bitmap, 0, 0); bitmap.close();
-          const p = g.getImageData(0, 0, size, size).data, h = new Uint16Array(size * size), values = new Float32Array(size * size);
-          // 16-bit heights halve decoded DEM memory. Each tile has its own range,
-          // so steps are centimetres (at most 1/256 m, the source precision):
-          // quarter-metre steps would show as terracing in per-pixel shading.
-          let lo = Infinity, hi = -Infinity;
-          for (let i = 0; i < h.length; i++) {
-            const value = p[i*4]*256+p[i*4+1]+p[i*4+2]/256-32768;
-            values[i] = p[i*4+3] && value >= -1000 && value <= 9000 ? value : NaN;
-            if (values[i] < lo) lo = values[i]; if (values[i] > hi) hi = values[i];
-          }
-          const scale = Math.max(1/256, (hi - lo) / 65534), offset = Number.isFinite(lo) ? lo : 0;
-          for (let i = 0; i < h.length; i++) h[i] = Number.isNaN(values[i]) ? 65535 : Math.round((values[i] - offset) / scale);
-          tiles.set(`${z}/${x}/${y}`, { size, h, scale, offset, noData:65535 });
+          tiles.set(`${z}/${x}/${y}`, decodeTerrainPixels(g.getImageData(0, 0, size, size).data, size));
         } catch (e) { (e.unavailable ? unavailable : errors).push({ z, x, y, message: e.message }); }
         ++done; progress(store.stats.fetched ? `Downloading terrain… ${done}/${requested} tiles · ${(store.stats.bytes / 1e6).toFixed(1)} MB${store.stats.cached ? ` (${store.stats.cached} already saved)` : ''}` : `Reading saved terrain… ${done}/${requested} tiles`, done / requested * .65);
       }
@@ -60,20 +70,11 @@ self.onmessage = async ({ data }) => {
     // place[2] is the ground elevation (looked up or set by the user); the eye
     // is EYE_HEIGHT above it. Without one, use the terrain model's own ground.
     const eye = (Number.isFinite(place[2]) ? place[2] : pointGround) + EYE_HEIGHT, meshes = [];
-    let water = null, waterMetrics = {available:false};
-    try { const result=await loadWaterMask(place,{progress:text=>progress(text,.65)}); water=result.mask;waterMetrics={...result.metrics,available:!result.metrics.missing.length,observer:null}; } catch(e) { waterMetrics.error=e.message; }
-    // Land cover chooses surface materials; without it, slope-based colours.
-    let cover = null, coverMetrics = { available: false };
-    try {
-      const decode = async blob => { const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), c = new OffscreenCanvas(bitmap.width, bitmap.height), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bitmap, 0, 0); bitmap.close(); return g.getImageData(0, 0, c.width, c.height).data; };
-      const result = await loadLandcover({ fetchImpl: store.fetch, place, rings: PANORAMA_RINGS, sizes: TERRAIN_GRID_SIZES.map(s => Math.min(1024, s)), decode, progress: text => progress(text, .66) });
-      coverMetrics = { ...result.metrics, available: result.metrics.failed < result.metrics.tiles / 4 };
-      if (coverMetrics.available) cover = result.grids;
-    } catch (e) { coverMetrics.error = e.message; }
+    const [{ water, waterMetrics }, { cover, coverMetrics }] = await Promise.all([waterTask, coverTask]);
     const loadMs = performance.now() - started;
     // Experiments may override the mesh budget; the app always uses defaults.
     const divisions = data.options?.divisions ?? TERRAIN_DIVISIONS, angularError = data.options?.angularError ?? .05;
-    let inner = 0;
+    let inner = 0, denseTriangles = 0, missingVertices = 0;
     for (const [index, [zoom, extent]] of PANORAMA_RINGS.entries()) {
       progress(`Building terrain… ${extent / 1000} km`, .65 + .03 * meshes.length);
       const size = TERRAIN_GRID_SIZES[index], n = divisions[index] + 1;
@@ -81,12 +82,18 @@ self.onmessage = async ({ data }) => {
       const mesh = makeRing({ place: [place[0], place[1], eye], extent, inner, divisions: divisions[index], values });
       mesh.grid = packGrid(resampleGrid({ tiles, place, zoom, extent, size, eye, fallback: sample }), extent, size);
       if (cover) mesh.cover = cover[index];
+      denseTriangles += mesh.indices.length / 3; missingVertices += mesh.missing;
+      if (meshes.length) {
+        // Only two dense lattices need coexist. Once its outer seam is
+        // stitched, the previous ring can be simplified and compacted now.
+        const last = meshes.length - 1;
+        stitchRings([meshes[last], mesh]);
+        meshes[last] = compactMesh(simplifyTerrainRTIN(meshes[last], { angularError }));
+      }
       meshes.push(mesh); inner = extent;
     }
-    stitchRings(meshes);
-    const denseTriangles=meshes.reduce((sum,m)=>sum+m.indices.length/3,0);
-    const missingVertices=meshes.reduce((s,m)=>s+m.missing,0);
-    for(let i=0;i<meshes.length;i++)meshes[i]=compactMesh(simplifyTerrainRTIN(meshes[i],{angularError}));
+    const last = meshes.length - 1;
+    meshes[last] = compactMesh(simplifyTerrainRTIN(meshes[last], { angularError }));
     progress('Tracing the mountain surface horizon…',.85);
     const nearField = nearFieldFor(meshes[0].grid), horizon = meshHorizon(meshes, { nearField });
     for(const mesh of meshes){const grouped=terrainDrawGroups({vertices:mesh.positions,indices:mesh.indices},32,3);mesh.indices=grouped.indices;mesh.groups=grouped.groups;}

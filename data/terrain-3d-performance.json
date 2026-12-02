@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-02",
+  "method": "Node; production mesh divisions and height-grid sizes; deterministic synthetic DEM; median of three runs. Exact SHA-256 equality for decoded grid heights, mesh positions, indices, and skyline.",
+  "benchmark": "node tools/terrain-3d-benchmark.mjs",
+  "triangles": 162694,
+  "baselineMs": {
+    "resampling": 944.443459,
+    "mesh": 74.070958,
+    "packing": 234.801459,
+    "seams": 13.116166,
+    "simplification": 258.987666,
+    "skyline": 128.484625,
+    "drawGroups": 35.383585,
+    "uploadPacking": 1.860625,
+    "total": 1692.339292
+  },
+  "optimizedMs": {
+    "resampling": 309.047167,
+    "mesh": 73.547625,
+    "packing": 233.788168,
+    "seams": 4.567083,
+    "simplification": 272.3795,
+    "skyline": 57.084083,
+    "drawGroups": 20.823168,
+    "uploadPacking": 0.076542,
+    "total": 974.300958
+  },
+  "totalSpeedup": 1.736978,
+  "limitations": "Local CPU benchmark, not real terrain, network latency or an actual mobile-device measurement. Download bytes, terrain resolutions and simplification tolerance are unchanged. Stage medians do not necessarily sum to the total median.",
+  "rendererBenchmark": {
+    "method": "Synthetic 325,240-triangle surface, 900x600, SwiftShader software GPU, synchronized pixel readback, three measured frames per view; completed shadows before final image comparison",
+    "benchmark": "TERRAIN_BASELINE=/path/to/old/js node tools/terrain-3d-render-benchmark.mjs",
+    "baseline": {
+      "uploadMs": 468.2,
+      "firstDrawMs": 1112.4,
+      "firstShadowsComplete": true,
+      "unchangedRedrawMedianMs": [
+        178.1,
+        44.4,
+        55.2,
+        15.7
+      ],
+      "cameraFrameMedianMs": [
+        189.1,
+        48,
+        59.6,
+        15.5
+      ]
+    },
+    "optimized": {
+      "uploadMs": 372,
+      "firstDrawMs": 602,
+      "firstShadowsComplete": false,
+      "remainingShadowSettleMs": 2332.4,
+      "unchangedRedrawMedianMs": [
+        1.7,
+        1.4,
+        1.6,
+        1.4
+      ],
+      "cameraFrameMedianMs": [
+        160.6,
+        38.5,
+        47.1,
+        15.4
+      ]
+    },
+    "finishedImageMaxChannelDifference": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "limitations": "Software GPU, not an actual phone. Initial shadows intentionally finish later through progressive updates. Unchanged-frame reuse does not apply when the camera or lighting changes."
+  }
+}

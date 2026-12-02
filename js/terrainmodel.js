@@ -3,6 +3,22 @@ export const RAD = Math.PI / 180, EARTH = 6371008.8;
 export const providers = {
   mapterhorn: { size: 512, url: (z, x, y) => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp` },
 };
+// Two passes over the decoded bytes avoid a temporary Float32 elevation
+// buffer per tile. The RGB encoding is an exact multiple of 1/256 metre.
+export function decodeTerrainPixels(p, size = 512) {
+  const h = new Uint16Array(size * size);
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < h.length; i++) {
+    const value = p[i * 4] * 256 + p[i * 4 + 1] + p[i * 4 + 2] / 256 - 32768;
+    if (p[i * 4 + 3] && value >= -1000 && value <= 9000) { if (value < lo) lo = value; if (value > hi) hi = value; }
+  }
+  const scale = Math.max(1 / 256, (hi - lo) / 65534), offset = Number.isFinite(lo) ? lo : 0;
+  for (let i = 0; i < h.length; i++) {
+    const value = p[i * 4] * 256 + p[i * 4 + 1] + p[i * 4 + 2] / 256 - 32768;
+    h[i] = p[i * 4 + 3] && value >= -1000 && value <= 9000 ? Math.round((value - offset) / scale) : 65535;
+  }
+  return { size, h, scale, offset, noData: 65535 };
+}
 export const tileXY = (lat, lon, z) => [(lon + 180) / 360 * 2 ** z, (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * 2 ** z];
 export const spacing = (lat, z, size) => 2 * Math.PI * 6378137 * Math.cos(lat * RAD) / (size * 2 ** z);
 export function destination(lat, lon, az, distance) {
@@ -151,7 +167,18 @@ export function resampleGrid({ tiles, place, zoom, extent, size, eye, fallback =
       const px = (gx[k0] * (1 - u) + gx[k0 + 1] * u) * (1 - v) + (gx[k1] * (1 - u) + gx[k1 + 1] * u) * v - 0.5;
       const py = (gy[k0] * (1 - u) + gy[k0 + 1] * u) * (1 - v) + (gy[k1] * (1 - u) + gy[k1 + 1] * u) * v - 0.5;
       const pi = Math.floor(px), pj = Math.floor(py), fu = px - pi, fv = py - pj;
-      let h = (pixel(pi, pj) * (1 - fu) + pixel(pi + 1, pj) * fu) * (1 - fv) + (pixel(pi, pj + 1) * (1 - fu) + pixel(pi + 1, pj + 1) * fu) * fv;
+      const tx = Math.floor(pi / P), ty = Math.floor(pj / P), ix = pi - tx * P, iy = pj - ty * P;
+      if (tx !== lastX || ty !== lastY) { lastX = tx; lastY = ty; last = index.get(`${((tx % n) + n) % n}/${ty}`) ?? null; }
+      let h;
+      // Almost every bilinear footprint lies inside one tile. Resolve that
+      // tile once, instead of four pixel helpers repeating division and lookup.
+      if (last && ix + 1 < P && iy + 1 < P) {
+        const a = iy * P + ix, data = last.h, scale = last.scale ?? 1, offset = last.offset ?? 0, missing = last.noData;
+        const va = data[a], vb = data[a + 1], vc = data[a + P], vd = data[a + P + 1];
+        h = va === missing || vb === missing || vc === missing || vd === missing ? NaN
+          : ((va * scale + offset) * (1 - fu) + (vb * scale + offset) * fu) * (1 - fv)
+            + ((vc * scale + offset) * (1 - fu) + (vd * scale + offset) * fu) * fv;
+      } else h = (pixel(pi, pj) * (1 - fu) + pixel(pi + 1, pj) * fu) * (1 - fv) + (pixel(pi, pj + 1) * (1 - fu) + pixel(pi + 1, pj + 1) * fu) * fv;
       if (Number.isNaN(h) && fallback) {
         const x = -extent + (i + start) * step, y = -extent + (j + start) * step;
         h = fallback(...destination(place[0], place[1], Math.atan2(x, y) / RAD, Math.hypot(x, y)), zoom) ?? NaN;

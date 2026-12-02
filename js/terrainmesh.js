@@ -97,33 +97,37 @@ export function terrainForeground(surface) {
 export function meshHorizon(meshes,{step=.1,nearField=NEAR_FIELD,radius=150000}={}) {
   const count=Math.round(360/step),slopes=new Float64Array(count).fill(-Infinity);
   const directions=Array.from({length:count},(_,i)=>[Math.sin(i*2*Math.PI/count),Math.cos(i*2*Math.PI/count)]);
-  const bearing=(x,y)=>(Math.atan2(x,y)/RAD+360)%360;
-  for(const {positions:p,indices} of meshes)for(let i=0;i<indices.length;i+=3){
+  for(const {positions:p,indices} of meshes){
+   const bearings=new Float64Array(p.length/3),distances=new Float64Array(p.length/3);
+   for(let k=0;k<bearings.length;k++){bearings[k]=(Math.atan2(p[k*3],p[k*3+1])/RAD+360)%360;distances[k]=Math.hypot(p[k*3],p[k*3+1]);}
+   for(let i=0;i<indices.length;i+=3){
     const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
     const ax=p[a],ay=p[a+1],az=p[a+2],bx=p[b],by=p[b+1],cx=p[c],cy=p[c+1];
-    if(Math.max(Math.hypot(ax,ay),Math.hypot(bx,by),Math.hypot(cx,cy))<nearField)continue;
+    if(Math.max(distances[indices[i]],distances[indices[i+1]],distances[indices[i+2]])<nearField)continue;
     const ux=bx-ax,uy=by-ay,vx=cx-ax,vy=cy-ay,uz=p[b+2]-az,vz=p[c+2]-az,det=ux*vy-uy*vx;
     if(!det)continue;
     const u0=(-ax*vy+ay*vx)/det,v0=(-ux*ay+uy*ax)/det,w0=1-u0-v0,z0=az+u0*uz+v0*vz;
     let first=0,last=count-1;
     if(Math.min(u0,v0,w0)<-1e-9){
-      const angles=[bearing(ax,ay),bearing(bx,by),bearing(cx,cy)].sort((a,b)=>a-b);
-      let gap=-1,start=0,end=0;
-      for(let k=0;k<3;k++){const next=angles[(k+1)%3]+(k===2?360:0),d=next-angles[k];if(d>gap){gap=d;start=next%360;end=angles[k];}}
+      let aa=bearings[indices[i]],ab=bearings[indices[i+1]],ac=bearings[indices[i+2]],swap;
+      if(aa>ab){swap=aa;aa=ab;ab=swap;}if(ab>ac){swap=ab;ab=ac;ac=swap;}if(aa>ab){swap=aa;aa=ab;ab=swap;}
+      const gap0=ab-aa,gap1=ac-ab,gap2=aa+360-ac;let start,end;
+      if(gap0>=gap1&&gap0>=gap2){start=ab;end=aa;}else if(gap1>=gap2){start=ac;end=ab;}else{start=aa;end=ac;}
       if(end<start)end+=360;
       first=Math.ceil(start/step-1e-8);last=Math.floor(end/step+1e-8);
     }
     for(let bin=first;bin<=last;bin++){
       const k=bin%count,[dx,dy]=directions[k],us=(dx*vy-dy*vx)/det,vs=(ux*dy-uy*dx)/det;
       let lo=nearField,hi=radius;
-      for(const [base,slope]of [[u0,us],[v0,vs],[w0,-us-vs]]){
-        if(Math.abs(slope)<1e-15){if(base< -1e-9){hi=-1;break;}}
-        else if(slope>0)lo=Math.max(lo,-base/slope);else hi=Math.min(hi,-base/slope);
-      }
+      const ws=-us-vs;
+      if(Math.abs(us)<1e-15){if(u0< -1e-9)continue;}else if(us>0)lo=Math.max(lo,-u0/us);else hi=Math.min(hi,-u0/us);
+      if(Math.abs(vs)<1e-15){if(v0< -1e-9)continue;}else if(vs>0)lo=Math.max(lo,-v0/vs);else hi=Math.min(hi,-v0/vs);
+      if(Math.abs(ws)<1e-15){if(w0< -1e-9)continue;}else if(ws>0)lo=Math.max(lo,-w0/ws);else hi=Math.min(hi,-w0/ws);
       if(hi+1e-7<lo)continue;
       const slope=us*uz+vs*vz+z0/(z0>=0?lo:hi);
       slopes[k]=Math.max(slopes[k],slope);
     }
+  }
   }
   return Float32Array.from(slopes,s=>Number.isFinite(s)?Math.atan(s)/RAD:-90);
 }
@@ -168,7 +172,10 @@ export function compactMesh(mesh) {
   let used = 0;
   for (let i = 0; i < source.length; i++) { const k = source[i]; if (remap[k] < 0) remap[k] = used++; indices[i] = remap[k]; }
   const positions = new Float32Array(used * 3);
-  for (let k = 0; k < remap.length; k++) if (remap[k] >= 0) positions.set(p.subarray(k * 3, k * 3 + 3), remap[k] * 3);
+  for (let k = 0; k < remap.length; k++) if (remap[k] >= 0) {
+    const at = remap[k] * 3, source = k * 3;
+    positions[at] = p[source]; positions[at + 1] = p[source + 1]; positions[at + 2] = p[source + 2];
+  }
   return { ...mesh, positions, indices, compact: true };
 }
 // OSM multipolygon: islands remain land. Bounds avoid testing distant vertices.
@@ -192,12 +199,15 @@ export function waterSampler(data) {
 export function stitchRings(meshes) {
   for (let r = 0; r + 1 < meshes.length; r++) {
     const fine = meshes[r], coarse = meshes[r + 1], fn = Math.sqrt(fine.positions.length / 3), cn = Math.sqrt(coarse.positions.length / 3);
-    for (let j = 0; j < fn; j++) for (let i = 0; i < fn; i++) {
-      if (i !== 0 && j !== 0 && i !== fn - 1 && j !== fn - 1) continue;
+    // Visit only the perimeter, rather than scanning a million interior
+    // vertices that cannot participate in a seam.
+    const stitch = (i, j) => {
       const k = j * fn + i, x = fine.positions[k * 3], y = fine.positions[k * 3 + 1], cx = (x + coarse.extent) / coarse.step, cy = (y + coarse.extent) / coarse.step;
       const a = Math.floor(cx + 1e-7), b = Math.floor(cy + 1e-7), u = Math.max(0, cx - a), v = Math.max(0, cy - b);
       const points = [b * cn + a, b * cn + Math.min(cn - 1, a + 1), Math.min(cn - 1, b + 1) * cn + a, Math.min(cn - 1, b + 1) * cn + Math.min(cn - 1, a + 1)], weights = [(1-u)*(1-v), u*(1-v), (1-u)*v, u*v];
       fine.positions[k * 3 + 2] = points.reduce((s, p, t) => s + coarse.positions[p * 3 + 2] * weights[t], 0);
-    }
+    };
+    for (let i = 0; i < fn; i++) { stitch(i, 0); stitch(i, fn - 1); }
+    for (let j = 1; j < fn - 1; j++) { stitch(0, j); stitch(fn - 1, j); }
   }
 }

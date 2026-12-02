@@ -28,7 +28,7 @@ import { skyScene, skyPointScale, nearbySkyObjects, SKY_LAYERS, defaultSkyView, 
 import { storedHorizon, forgetHorizon, horizonAt } from './skyhorizon.js';
 import { prepareTerrain, restoreTerrain, forgetTerrain, storedTerrainHorizon, terrainAppearance, terrainKey, TERRAIN_DEFAULTS } from './skyterrain.js';
 import { prepareTerrainNames } from './terrainnames.js';
-import { terrainFeatureDetails, terrainFeatureEnabled, terrainFeatureGroup, terrainNameGroups, TERRAIN_NAME_GROUPS } from './terrainfeatures.js';
+import { terrainFeatureDetails, terrainFeatureEnabled, terrainFeatureGroup, terrainNameGroups, TERRAIN_NAME_GROUPS, TERRAIN_NAME_COLORS } from './terrainfeatures.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from './terrainlens.js';
 import { releaseTerrainRaster, terrainStats } from './terrainraster.js';
 import { TERRAIN_GEOMETRY_REVISION, EYE_HEIGHT } from './terrainmesh.js';
@@ -338,7 +338,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
           <div class="coelum-switches">${SAT_GROUPS.map(([g, label]) => `<label><input type="checkbox" role="switch" data-satellite-group="${g}"><span>${label}</span></label>`).join('')}</div>
           <p class="coelum-panel-note coelum-satellite-note"></p><button type="button" class="coelum-chip" data-satellites="update">Update now</button></div>`],
     ['labels', 'Labels', 'chart sky', `${layerSwitch('labels')}<div class="coelum-selects"><label>Text size <select data-label-size><option value="14">Normal</option><option value="17">Large</option><option value="20">Larger</option></select></label></div><div class="coelum-switches">${[['constellations', 'Constellation names'], ['stars', 'Star names'], ['solar', 'Solar system bodies'], ['satellites', 'Satellites']].map(([key, label]) => `<label><input type="checkbox" role="switch" data-label-kind="${key}"><span>${label}</span></label>`).join('')}</div>`],
-    ['peakNames', 'Ground labels', 'sky', `<div class="coelum-switches coelum-layer-visibility"><label class="coelum-peak-display"><span>Peaks</span><select data-peak-display aria-label="Peak display"><option value="labels">Positions + labels</option><option value="positions">Positions only</option><option value="off">Off</option></select></label></div><div class="coelum-switches"><label><input type="checkbox" role="switch" data-terrain-setting="settlementNames"><span>Villages and cities</span></label><label><input type="checkbox" role="switch" data-terrain-setting="waterNames"><span>Lakes, rivers and seas</span></label><label><input type="checkbox" role="switch" data-terrain-setting="cabinNames"><span>Mountain cabins</span></label></div><p class="coelum-panel-note">Villages and cities use populated-place coordinates, not administrative areas. Water features and cabins keep their catalog positions. Coverage varies.</p><p class="coelum-panel-note" data-ground-label-note></p><button type="button" class="coelum-chip" data-terrain="names">Download ground labels</button>${colorChoices('peakPositions', 'Peak positions')}${colorChoices('peakLabels', 'Peak labels')}`],
+    ['peakNames', 'Ground labels', 'sky', `${[['peakNames', 'Peak names'], ['cabinNames', 'Mountain cabins'], ['waterNames', 'Lakes and seas'], ['settlementNames', 'Villages and cities']].map(([key, label]) => `<div class="coelum-ground-label-option" role="group" aria-label="${label}"><div class="coelum-switches"><label><input type="checkbox" role="switch" data-terrain-setting="${key}"><span>${label}</span></label></div>${colorChoices(key)}</div>`).join('')}<p class="coelum-panel-note">Villages and cities use populated-place coordinates, not administrative areas. Water features and cabins keep their catalog positions. Coverage varies.</p><p class="coelum-panel-note" data-ground-label-note></p><button type="button" class="coelum-chip" data-terrain="names">Download ground labels</button>`],
     ['orientation', 'Phone orientation', 'chart sky', `        <div class="coelum-downloads" data-phone-options${orientationSupported() ? '' : ' hidden'}><h3>Phone orientation</h3>
           <p class="coelum-panel-note" data-orient-quality>Turn on following with the phone button. Pan to align the sky; pinch to zoom.</p>
           <div class="coelum-switches"><label><input type="checkbox" role="switch" data-orient-level><span>Keep the horizon level</span></label></div>
@@ -543,11 +543,13 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     airPreferences = atmosphereSettings({ ...airPreferences, [key]: ev.target.value === '' ? null : Number(ev.target.value) });
     saveAir(); updateUI(true); draw();
   });
-  let labelPreferences = {}, layerColors = {};
+  let labelPreferences = {}, layerColors = { ...TERRAIN_NAME_COLORS };
   try {
     const saved = JSON.parse(localStorage.getItem('imks-coelum-layer-settings') || '{}');
     for (const key of ['constellations', 'stars', 'solar', 'satellites']) if (typeof saved.labels?.[key] === 'boolean') labelPreferences[key] = saved.labels[key];
-    for (const key of ['ecliptic', 'horizontal', 'equatorial', 'galactic', 'peakPositions', 'peakLabels']) if (LAYER_COLORS.some(([, color]) => color === saved.colors?.[key])) layerColors[key] = saved.colors[key];
+    for (const key of ['ecliptic', 'horizontal', 'equatorial', 'galactic', ...Object.keys(TERRAIN_NAME_COLORS)]) if (LAYER_COLORS.some(([, color]) => color === saved.colors?.[key])) layerColors[key] = saved.colors[key];
+    // An explicitly saved peak text colour becomes the unified peak colour.
+    if (!saved.colors?.peakNames && LAYER_COLORS.some(([, color]) => color === saved.colors?.peakLabels)) layerColors.peakNames = saved.colors.peakLabels;
     if ([14, 17, 20].includes(saved.labelSize)) layers.chart.labelSize = layers.sky.labelSize = saved.labelSize;
   } catch { /* private mode or older settings */ }
   layers.chart.labelKinds = layers.sky.labelKinds = labelPreferences;
@@ -659,7 +661,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   // The horizon is flat or the local terrain (an older generic landscape
   // option reads as flat).
   let horizon = 'flat', terrain = null, terrainSurface = null, terrainNames = null;
-  const searchableTerrain = () => terrainNames?.surface === terrainSurface && terrainNames.status === 'ready' ? terrainNames.features.filter(f => terrainFeatureEnabled(f, appearance)) : [];
+  const searchableTerrain = () => terrainNames?.surface === terrainSurface && ['ready', 'loading'].includes(terrainNames.status) ? terrainNames.features.filter(f => terrainFeatureEnabled(f, appearance)) : [];
   const findTerrainFeature = key => key?.startsWith('terrain:') ? searchableTerrain().find(f => f.key === key) : null;
   let appearance = terrainAppearance();
   try { if (localStorage.getItem('imks-coelum-horizon') === 'terrain') horizon = 'terrain'; } catch { /* private mode */ }
@@ -1344,7 +1346,6 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     for (const box of root.querySelectorAll('[data-label-kind]')) box.checked = labelPreferences[box.dataset.labelKind] !== false;
     for (const radio of root.querySelectorAll('[data-layer-color]')) radio.checked = radio.value === layerColors[radio.dataset.layerColor];
     updateLayerScroll();
-    $('select[data-peak-display]').value = peakDisplay();
     $('[data-horizon]').disabled = !surface;
     $('[data-label-size]').value = String(layers[mode].labelSize);
     $('[data-limit]').value = String(layers.chart.magnitude);
@@ -1477,7 +1478,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     const names = terrainNames?.surface === terrainSurface ? terrainNames : null;
     const nameNote = !terrainSurface || !terrainNameGroups(appearance).length ? '' : names?.status === 'ready'
       ? ` Ground labels: ${names.features.filter(f => terrainFeatureEnabled(f, appearance)).length} visible. ${names.persisted ? 'Names saved for offline use.' : 'Names available this session.'}`
-      : names?.status === 'error' ? ` Ground labels unavailable: ${esc(names.error)}.` : names?.status === 'loading' ? ' Loading ground labels…' : '';
+      : names?.status === 'error' ? ` Ground labels unavailable: ${esc(names.error)}.` : names?.status === 'loading' ? ` ${names.phase || 'Loading ground labels…'}` : '';
     terrainNote.innerHTML = text || note + buttons;
     $('[data-ground-label-note]').textContent = !terrainSurface ? 'Load local terrain in Horizon before downloading ground labels.' : nameNote.trim() || 'Download selected ground labels from OpenStreetMap and GeoNames for offline use.';
     $('[data-terrain="names"]').disabled = !terrainSurface || !terrainNameGroups(appearance).length || Boolean(terrainNamesJob);
@@ -1485,13 +1486,19 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const loadCurrentTerrainNames = async (refresh = false) => {
     if (horizon !== 'terrain' || !terrainSurface || !terrainNameGroups(appearance).length) return;
     const groups = terrainNameGroups(appearance);
-    if (!refresh && terrainNames?.surface === terrainSurface && ['ready', 'loading'].includes(terrainNames.status) && groups.every(group => terrainNames.groups?.includes(group))) return;
+    // Let an active category finish; additional switches queue only the missing
+    // categories afterward instead of throwing away a download in progress.
+    if (terrainNamesJob) return;
+    if (!refresh && terrainNames?.surface === terrainSurface && terrainNames.status === 'ready' && groups.every(group => terrainNames.groups?.includes(group))) return;
     cancelTerrainNames();
     const job = new AbortController(), requestedSurface = terrainSurface;
-    terrainNamesJob = job; terrainNames = { surface: requestedSurface, status: 'loading', features: [], groups };
+    const previous = terrainNames?.surface === requestedSurface ? terrainNames.features : [];
+    terrainNamesJob = job; terrainNames = { surface: requestedSurface, status: 'loading', features: previous, groups };
     applyHorizon(); syncLayers(); showTerrain(); draw();
     try {
-      const result = await prepareTerrainNames(requestedSurface, { signal: job.signal, refresh, groups });
+      const result = await prepareTerrainNames(requestedSurface, { signal: job.signal, refresh, groups, onProgress: phase => {
+        if (terrainNamesJob === job) { terrainNames.phase = phase; showTerrain(); }
+      } });
       if (!root.isConnected || terrainNamesJob !== job || requestedSurface !== terrainSurface) return;
       terrainNames = { ...result, surface: requestedSurface, status: 'ready', groups };
     } catch (e) {
@@ -1501,6 +1508,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (terrainNamesJob === job) terrainNamesJob = null;
     if (document.activeElement === input && input.value) updateSearch();
     applyHorizon(); syncLayers(); showTerrain(); draw();
+    if (terrainNames?.status === 'ready' && terrainNameGroups(appearance).some(group => !groups.includes(group))) void loadCurrentTerrainNames();
   };
   const restoreCurrentTerrain = async () => {
     const serial = ++terrainRestoreSerial;
@@ -2227,7 +2235,6 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (ev.target.matches('[data-label-kind]')) { labelPreferences[ev.target.dataset.labelKind] = ev.target.checked; saveLayerPreferences(); }
     if (ev.target.matches('[data-layer-color]')) { layerColors[ev.target.dataset.layerColor] = ev.target.value; saveLayerPreferences(); }
     const L = layers[mode];
-    if (ev.target.matches('select[data-peak-display]')) { choosePeakDisplay(ev.target.value); return; }
     if (ev.target.matches('[data-moon-size]')) {
       moonSize = ev.target.value === 'actual' ? 'actual' : 'magnitude';
       try { localStorage.setItem('imks-coelum-moon-size', moonSize); } catch { /* private mode */ }
@@ -2445,6 +2452,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     else if (action === 'reset-configuration') {
       for (const key of Object.keys(labelPreferences)) delete labelPreferences[key];
       for (const key of Object.keys(layerColors)) delete layerColors[key];
+      Object.assign(layerColors, TERRAIN_NAME_COLORS);
       Object.assign(layers.chart, DEFAULT_LAYERS, { starBoost: 0 });
       Object.assign(layers.sky, SKY_LAYERS, { starBoost: 0 });
       appearance = terrainAppearance(TERRAIN_DEFAULTS); appearanceControls();

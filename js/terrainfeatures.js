@@ -5,6 +5,8 @@ import { GRID_MISSING, gridHeightAt } from './terrainmesh.js';
 
 export const TERRAIN_NAME_RADIUS = 150000;
 export const TERRAIN_NAME_GROUPS = Object.freeze({ peaks: 'peakNames', settlements: 'settlementNames', water: 'waterNames', cabins: 'cabinNames' });
+export const TERRAIN_NAME_COLORS = Object.freeze({ peakNames: '#7fbf8f', cabinNames: '#ed8585', waterNames: '#6f95e6', settlementNames: '#c2a0d7' });
+export const terrainFeatureColor = (f, colors = {}) => { const key = TERRAIN_NAME_GROUPS[terrainFeatureGroup(f)]; return colors[key] || TERRAIN_NAME_COLORS[key]; };
 export const terrainFeatureGroup = f => ({ PPL: 'settlements', LK: 'water', STM: 'water', SEA: 'water', HUT: 'cabins' })[f.code] || 'peaks';
 export function terrainFeatureEnabled(f, appearance = {}) {
   const group = terrainFeatureGroup(f);
@@ -79,44 +81,74 @@ export function visibleTerrainFeatures(surface, features) {
     .filter(f => f.distance > near && f.distance <= TERRAIN_NAME_RADIUS)
     .sort((a, b) => a.az - b.az);
   if (!rays.length) return [];
-  for (const f of rays) { f.dx = f.x / f.distance; f.dy = f.y / f.distance; f.z = NaN; f.foreground = -Infinity; f.zone = terrainFeatureGroup(f) === 'peaks' ? Math.max(SUMMIT_ZONE, f.distance * .01) : 0; }
-  const lowerBound = a => { let lo = 0, hi = rays.length; while (lo < hi) { const m = (lo + hi) >>> 1; if (rays[m].az < a) lo = m + 1; else hi = m; } return lo; };
-  const bearing = (x, y) => (Math.atan2(x, y) / RAD + 360) % 360;
-  for (const { positions: p, indices } of surface.meshes) for (let i = 0; i < indices.length; i += 3) {
-    const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
-    const ax = p[a], ay = p[a + 1], az = p[a + 2];
-    const ux = p[b] - ax, uy = p[b + 1] - ay, uz = p[b + 2] - az;
-    const vx = p[c] - ax, vy = p[c + 1] - ay, vz = p[c + 2] - az, det = ux * vy - uy * vx;
-    if (!det) continue;
-    const u0 = (-ax * vy + ay * vx) / det, v0 = (-ux * ay + uy * ax) / det, w0 = 1 - u0 - v0;
-    const z0 = az + u0 * uz + v0 * vz;
-    let start = 0, end = 360;
-    if (Math.min(u0, v0, w0) < -1e-9) {
-      const angles = [bearing(ax, ay), bearing(p[b], p[b + 1]), bearing(p[c], p[c + 1])].sort((a, b) => a - b);
-      let gap = -1;
-      for (let k = 0; k < 3; k++) { const next = angles[(k + 1) % 3] + (k === 2 ? 360 : 0), d = next - angles[k]; if (d > gap) { gap = d; start = next % 360; end = angles[k]; } }
-      if (end < start) end += 360;
-    }
-    for (let pass = 0; pass < (end >= 360 ? 2 : 1); pass++) {
-      const loAz = pass ? 0 : start, hiAz = pass ? end - 360 : Math.min(360, end);
-      for (let k = lowerBound(loAz - 1e-9); k < rays.length && rays[k].az <= hiAz + 1e-9; k++) {
-        const f = rays[k], us = (f.dx * vy - f.dy * vx) / det, vs = (ux * f.dy - uy * f.dx) / det;
-        let lo = near, hi = f.distance;
-        for (const [base, slope] of [[u0, us], [v0, vs], [w0, -us - vs]]) {
-          if (Math.abs(slope) < 1e-15) { if (base < -1e-9) { hi = -1; break; } }
-          else if (slope > 0) lo = Math.max(lo, -base / slope);
-          else hi = Math.min(hi, -base / slope);
-        }
-        if (hi + 1e-7 < lo) continue;
-        const slope = us * uz + vs * vz, front = Math.min(hi, f.distance - f.zone);
-        if (front + 1e-7 >= lo) f.foreground = Math.max(f.foreground, slope + z0 / (z0 >= 0 ? lo : front));
-        if (hi >= f.distance - 1e-6 && lo <= f.distance + 1e-6) {
-          const z = z0 + slope * f.distance;
-          f.z = Number.isFinite(f.z) ? Math.max(f.z, z) : z;
+  // Keep the hot intersection loop in compact numeric arrays. Object spreads,
+  // per-triangle angle sorting and temporary clipping arrays were expensive
+  // with tens of thousands of names on mobile JavaScript engines.
+  const count = rays.length, azimuths = new Float64Array(count), distances = new Float64Array(count),
+    dx = new Float64Array(count), dy = new Float64Array(count), zones = new Float64Array(count),
+    heights = new Float64Array(count).fill(NaN), foregrounds = new Float64Array(count).fill(-Infinity);
+  for (let k = 0; k < count; k++) {
+    const f = rays[k]; azimuths[k] = f.az; distances[k] = f.distance;
+    dx[k] = f.x / f.distance; dy[k] = f.y / f.distance;
+    zones[k] = terrainFeatureGroup(f) === 'peaks' ? Math.max(SUMMIT_ZONE, f.distance * .01) : 0;
+  }
+  const lowerBound = a => { let lo = 0, hi = count; while (lo < hi) { const m = (lo + hi) >>> 1; if (azimuths[m] < a) lo = m + 1; else hi = m; } return lo; };
+  for (const { positions: p, indices } of surface.meshes) {
+    // Shared vertices occur in many triangles; calculate each bearing once.
+    const bearings = new Float64Array(p.length / 3);
+    for (let k = 0; k < bearings.length; k++) bearings[k] = (Math.atan2(p[k * 3], p[k * 3 + 1]) / RAD + 360) % 360;
+    for (let i = 0; i < indices.length; i += 3) {
+      const ia = indices[i], ib = indices[i + 1], ic = indices[i + 2], a = ia * 3, b = ib * 3, c = ic * 3;
+      const ax = p[a], ay = p[a + 1], az = p[a + 2];
+      const ux = p[b] - ax, uy = p[b + 1] - ay, uz = p[b + 2] - az;
+      const vx = p[c] - ax, vy = p[c + 1] - ay, vz = p[c + 2] - az, det = ux * vy - uy * vx;
+      if (!det) continue;
+      const u0 = (-ax * vy + ay * vx) / det, v0 = (-ux * ay + uy * ax) / det, w0 = 1 - u0 - v0;
+      const z0 = az + u0 * uz + v0 * vz;
+      // A conservative radial bound rejects targets nearer than this triangle
+      // before doing any barycentric clipping. No sightline is approximated.
+      const minX = Math.min(ax, p[b], p[c]), maxX = Math.max(ax, p[b], p[c]);
+      const minY = Math.min(ay, p[b + 1], p[c + 1]), maxY = Math.max(ay, p[b + 1], p[c + 1]);
+      const bx = minX > 0 ? minX : maxX < 0 ? maxX : 0, by = minY > 0 ? minY : maxY < 0 ? maxY : 0;
+      const minimumDistance2 = bx * bx + by * by;
+      let start = 0, end = 360;
+      if (Math.min(u0, v0, w0) < -1e-9) {
+        let aa = bearings[ia], ab = bearings[ib], ac = bearings[ic], swap;
+        if (aa > ab) { swap = aa; aa = ab; ab = swap; }
+        if (ab > ac) { swap = ab; ab = ac; ac = swap; }
+        if (aa > ab) { swap = aa; aa = ab; ab = swap; }
+        const gap0 = ab - aa, gap1 = ac - ab, gap2 = aa + 360 - ac;
+        if (gap0 >= gap1 && gap0 >= gap2) { start = ab; end = aa; }
+        else if (gap1 >= gap2) { start = ac; end = ab; }
+        else { start = aa; end = ac; }
+        if (end < start) end += 360;
+      }
+      for (let pass = 0; pass < (end >= 360 ? 2 : 1); pass++) {
+        const loAz = pass ? 0 : start, hiAz = pass ? end - 360 : Math.min(360, end);
+        for (let k = lowerBound(loAz - 1e-9); k < count && azimuths[k] <= hiAz + 1e-9; k++) {
+          const distance = distances[k];
+          if ((distance + 1e-6) ** 2 < minimumDistance2) continue;
+          const us = (dx[k] * vy - dy[k] * vx) / det, vs = (ux * dy[k] - uy * dx[k]) / det, ws = -us - vs;
+          let lo = near, hi = distance;
+          if (Math.abs(us) < 1e-15) { if (u0 < -1e-9) continue; }
+          else if (us > 0) lo = Math.max(lo, -u0 / us); else hi = Math.min(hi, -u0 / us);
+          if (Math.abs(vs) < 1e-15) { if (v0 < -1e-9) continue; }
+          else if (vs > 0) lo = Math.max(lo, -v0 / vs); else hi = Math.min(hi, -v0 / vs);
+          if (Math.abs(ws) < 1e-15) { if (w0 < -1e-9) continue; }
+          else if (ws > 0) lo = Math.max(lo, -w0 / ws); else hi = Math.min(hi, -w0 / ws);
+          if (hi + 1e-7 < lo) continue;
+          const slope = us * uz + vs * vz, front = Math.min(hi, distance - zones[k]);
+          if (front + 1e-7 >= lo) foregrounds[k] = Math.max(foregrounds[k], slope + z0 / (z0 >= 0 ? lo : front));
+          if (hi >= distance - 1e-6 && lo <= distance + 1e-6) {
+            const z = z0 + slope * distance;
+            heights[k] = Number.isFinite(heights[k]) ? Math.max(heights[k], z) : z;
+          }
         }
       }
     }
   }
+  for (let k = 0; k < count; k++) { rays[k].z = heights[k]; rays[k].foreground = foregrounds[k]; }
+
   const tolerance = Math.tan(VISIBILITY_TOLERANCE * RAD), profile = surface.profile, bins = profile?.length;
   for (const f of rays) if (Number.isFinite(f.z) && Number.isFinite(f.ground)) f.z = Math.max(f.z, f.ground);
   return rays.filter(f => Number.isFinite(f.z) && f.foreground * f.distance - f.z <= Math.max(MIN_TOLERANCE, f.distance * tolerance)).map(f => {

@@ -30,7 +30,7 @@ try{
  await page.route('https://tiles.mapterhorn.com/**',respond);
  // Land cover: synthetic grassland tiles, never the real service.
  const grass=Buffer.from((await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.fillStyle='rgb(30,30,30)';g.fillRect(0,0,256,256);return c.toDataURL('image/png');})).split(',')[1],'base64');
- let coverRequests=0;await context.route('https://planetarycomputer.microsoft.com/**',r=>{coverRequests++;return r.fulfill({contentType:'image/png',headers:{'access-control-allow-origin':'*'},body:grass});});
+ let coverRequests=0,elevationAtFirstCover=null;await context.route('https://planetarycomputer.microsoft.com/**',r=>{if(elevationAtFirstCover===null)elevationAtFirstCover=requests;coverRequests++;return r.fulfill({contentType:'image/png',headers:{'access-control-allow-origin':'*'},body:grass});});
  await page.evaluate(()=>{
   const button=document.querySelector('[data-toggle-layer="ground"]');
   window.terrainPhases=[];
@@ -42,6 +42,7 @@ try{
  assert.ok(phases.some(p=>p.phase==='download'&&p.duration==='1.8s'),'Download uses the slow pulse');
  assert.ok(phases.some(p=>p.phase==='render'&&p.duration==='0.65s'),'The fast pulse is painted before rendering downloaded terrain');
  assert.match(await page.locator('.coelum-terrain-note').textContent(),/Saved for offline/);assert.ok(requests>100&&requests<700);
+ assert.ok(elevationAtFirstCover<requests,'Land-cover requests start before elevation downloads finish');
  const downloaded=requests;
  // The ground shortcut cycles all three states and reuses the loaded surface.
  await page.click('[data-action="layers"]'); // dismiss settings
@@ -69,7 +70,7 @@ try{
  const stored=await page.evaluate(async()=>{const{restoreTerrain}=await import('/js/skyterrain.js');const s=await restoreTerrain([45.89617,10.84333,90]);return {profile:s.profile.length,eye:s.eye,cover:s.meshes.every(m=>m.cover?.classes.every(c=>c===3)),landCover:s.metrics.landCover};});assert.equal(stored.profile,3600);
  assert.ok(coverRequests>20&&stored.cover,`Land cover stored with the terrain: ${JSON.stringify(stored.landCover)}`);
  assert.equal(stored.eye,92,'The eye is 2 m above the place’s ground elevation');
- await page.waitForFunction(()=>/Peak names: \d+ visible/.test(document.querySelector('[data-ground-label-note]').textContent),null,{timeout:60000});
+ await page.waitForFunction(()=>/Ground labels: \d+ visible/.test(document.querySelector('[data-ground-label-note]').textContent),null,{timeout:60000});
  const nameCache=await page.evaluate(async()=>{const c=await caches.open('imks-data-terrain-names-v2');return (await c.keys()).length;});
  assert.ok(nameCache>=2,'Nearby name tiles and index are saved independently of the terrain surface');
  await page.evaluate(()=>{
@@ -77,18 +78,18 @@ try{
   // Summit dots: a filled 2 px arc in the label colour.
   const arc=CanvasRenderingContext2D.prototype.arc,fillPath=CanvasRenderingContext2D.prototype.fill;
   CanvasRenderingContext2D.prototype.arc=function(x,y,r,...rest){this.__arc=[x,y,r];return arc.call(this,x,y,r,...rest);};
-  CanvasRenderingContext2D.prototype.fill=function(...a){if(this.canvas.classList.contains('coelum-canvas')&&this.fillStyle==='#ffdf9e'&&this.__arc?.[2]===2)window.peakDots.push({x:this.__arc[0],y:this.__arc[1]});return fillPath.apply(this,a);};
+  CanvasRenderingContext2D.prototype.fill=function(...a){if(this.canvas.classList.contains('coelum-canvas')&&this.fillStyle==='#7fbf8f'&&this.__arc?.[2]===2)window.peakDots.push({x:this.__arc[0],y:this.__arc[1]});return fillPath.apply(this,a);};
   const fill=CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...rest){
-   if(this.canvas.classList.contains('coelum-canvas')&&this.fillStyle==='#ffdf9e')window.peakLabels.push({text,x,y});
+   if(this.canvas.classList.contains('coelum-canvas')&&this.fillStyle==='#7fbf8f')window.peakLabels.push({text,x,y});
    return fill.call(this,text,x,y,...rest);
   };
  });
  assert.equal(await page.locator('[data-terrain-setting="style"]').inputValue(),'landcover');assert.equal(await page.locator('[data-terrain-setting="shadowSync"]').isChecked(),false);assert.equal(await page.locator('[data-terrain-setting="outlines"]').isChecked(),false);assert.equal(await page.locator('[data-terrain-setting="shadows"]').isChecked(),true);assert.equal(await page.locator('[data-terrain-setting="nightExposure"]').inputValue(),'0');
  await page.uncheck('[data-terrain-setting="shadows"]');await page.check('[data-terrain-setting="shadows"]');
- assert.equal((await page.locator('select[data-peak-display]').inputValue()) !== 'off',true);
- await page.selectOption('select[data-peak-display]', 'off');assert.equal(await page.locator('.coelum-canvas').getAttribute('data-terrain-names'),'0');
- await page.selectOption('select[data-peak-display]', 'labels');
+ assert.equal(await page.locator('[data-terrain-setting="peakNames"]').isChecked(),true);
+ await page.uncheck('[data-terrain-setting="peakNames"]');assert.equal(await page.locator('.coelum-canvas').getAttribute('data-terrain-names'),'0');
+ await page.check('[data-terrain-setting="peakNames"]');
  await page.locator('.coelum-toolbar [data-action="close-panel"]').click();assert.equal(requests,downloaded);
  const peakLabel=await page.evaluate(()=>{
   const svg=document.querySelector('.coelum-full'),h=svg.viewBox.baseVal.height;
@@ -117,7 +118,7 @@ try{
  await page.unroute('https://tiles.mapterhorn.com/**',respond);const held=[];await page.route('https://tiles.mapterhorn.com/**',r=>held.push(r));
  await toggleLayerSettings(page);await page.click('[data-terrain="refresh"]');await page.click('[data-terrain="cancel"]');for(const r of held)await r.abort().catch(()=>{});
  assert.equal(await page.locator('[data-horizon]').inputValue(),'terrain');assert.match(await page.locator('.coelum-terrain-note').textContent(),/Saved for offline/);
- await page.evaluate(()=>navigator.serviceWorker.ready);await page.waitForFunction(()=>navigator.serviceWorker.controller);await page.reload();await page.waitForFunction(()=>document.querySelector('.coelum-canvas')?.dataset.terrainSurface==='true');await context.setOffline(true);await page.reload();await page.waitForFunction(()=>document.querySelector('.coelum-canvas')?.dataset.terrainSurface==='true',null,{timeout:30000});await page.waitForFunction(()=>/Peak names: \d+ visible/.test(document.querySelector('[data-ground-label-note]').textContent),null,{timeout:30000});assert.equal(requests,downloaded,'Offline reload uses stored geometry');
+ await page.evaluate(()=>navigator.serviceWorker.ready);await page.waitForFunction(()=>navigator.serviceWorker.controller);await page.reload();await page.waitForFunction(()=>document.querySelector('.coelum-canvas')?.dataset.terrainSurface==='true');await context.setOffline(true);await page.reload();await page.waitForFunction(()=>document.querySelector('.coelum-canvas')?.dataset.terrainSurface==='true',null,{timeout:30000});await page.waitForFunction(()=>/Ground labels: \d+ visible/.test(document.querySelector('[data-ground-label-note]').textContent),null,{timeout:30000});assert.equal(requests,downloaded,'Offline reload uses stored geometry');
  await context.setOffline(false);await page.goto(origin+'/');await page.waitForSelector('#expr');await page.waitForFunction(()=>document.querySelectorAll('.key').length>0);await page.keyboard.type('coelum(now)');await page.keyboard.press('Enter');await page.waitForSelector('.coelum-preview');await page.click('.coelum-preview');
  await page.waitForFunction(()=>document.querySelector('.coelum-explorer .coelum-canvas')?.dataset.terrainSurface==='true',null,{timeout:30000});assert.equal(requests,downloaded,'iMKS shares Coelum terrain storage');
  // Render a known slope directly: the regression made twilight terrain white.
@@ -139,7 +140,7 @@ try{
  // several frames (their redraw request once doubled every frame).
  await page.goto(origin+'/coelum/');await page.waitForFunction(()=>document.querySelector('.coelum-canvas')?.dataset.terrainSurface==='true',null,{timeout:30000});
  // Name restoration redraws when it completes; finish loading before timing playback.
- await page.waitForFunction(()=>/Peak names: \d+ visible/.test(document.querySelector('[data-ground-label-note]').textContent),null,{timeout:30000});
+ await page.waitForFunction(()=>/Ground labels: \d+ visible/.test(document.querySelector('[data-ground-label-note]').textContent),null,{timeout:30000});
  const perFrame=await page.evaluate(async()=>{const c=document.querySelector('.coelum-canvas'),steps=[];let prev=+c.dataset.frame;
   document.querySelector('[data-action="play"]').click();
   await new Promise(res=>{let n=0;const f=()=>{const v=+c.dataset.frame;steps.push(v-prev);prev=v;if(++n<120)requestAnimationFrame(f);else res();};requestAnimationFrame(f);});
@@ -172,11 +173,11 @@ try{
   const counts=[];
   for(const alt of [-5.999,-6,-6.001,-20,-6.001,-6,-5.999]){
    frame.bodies[0].alt=alt;names.length=0;
-   const scene=skyScene(frame,390,844,layers,{az:0,alt:10,scale:1,selected:'terrain:test'},ctx);
+   const scene=skyScene(frame,390,844,layers,{az:0,alt:10,scale:1},ctx);
    counts.push({alt,dots:scene.terrainFeatures.length,names:names.length});
   }
   layers.terrainAppearance.peakLabels=false;names.length=0;
-  const positions=skyScene(frame,390,844,layers,{az:0,alt:10,scale:1,selected:'terrain:test'},ctx).terrainFeatures.length;
+  const positions=skyScene(frame,390,844,layers,{az:0,alt:10,scale:1},ctx).terrainFeatures.length;
   const positionNames=names.length;
   layers.terrainAppearance.peakNames=false;
   const off=skyScene(frame,390,844,layers,{az:0,alt:10,scale:1},ctx).terrainFeatures.length;
@@ -185,7 +186,7 @@ try{
  });
  for(const reading of peakVisibility.counts){assert.equal(reading.dots,reading.alt>=-6?1:0,JSON.stringify(reading));assert.equal(reading.names,reading.alt>=-6?1:0,JSON.stringify(reading));}
  assert.equal(peakVisibility.positions,1,'Positions-only mode keeps summit markers');
- assert.equal(peakVisibility.positionNames,0,'Positions-only mode hides even selected summit names');
+ assert.equal(peakVisibility.positionNames,0,'Positions-only mode hides unselected summit names');
  assert.equal(peakVisibility.off,0,'Peak labels switch hides summit markers in daylight');
  assert.deepEqual(errors,[]);console.log(JSON.stringify({status:'passed',tiles:downloaded,offline:true,sharedWithIMKS:true,lighting}));
  await context.close();

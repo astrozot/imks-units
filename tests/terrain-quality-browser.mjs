@@ -72,6 +72,15 @@ try{
    let different=0;for(let i=0;i<full.length;i++)if(full[i]!==culled[i])different++;
    culling.push({az,alt,radius,different,drawn:result.drawnTriangles,total:mesh.indices.length/3});
   }
+  // Unchanged UI redraws and partial shadow work may reuse the shaded FBO.
+  r.draw(options);const originalFrame=pixels();
+  gl.clearColor(1,0,1,1);gl.clear(gl.COLOR_BUFFER_BIT);
+  const cached=r.draw(options),cachedPixels=pixels();
+  let cacheDifferences=0;for(let i=0;i<originalFrame.length;i++)if(originalFrame[i]!==cachedPixels[i])cacheDifferences++;
+  const changed=overrides=>{r.draw(options);return r.draw({...options,...overrides}).sceneReused;};
+  const invalidation=[changed({exposure:2}),changed({waterColor:false}),changed({rotation:lookAt(.1,7)}),changed({sun:{az:181,alt:40}})];
+  r.setMeshes([mesh]);const replaced=r.draw(options).sceneReused;
+  const frameCache={reused:cached.sceneReused,different:cacheDifferences,invalidation,replaced};
   // Two coincident angular ridges only a metre apart at 100 km must remain
   // ordered regardless of draw order (24-bit inverse depth could not do this).
   // Shading comes from height grids: give the far triangle a sloped one so the
@@ -81,7 +90,7 @@ try{
   const depthOptions={...options,radius:5000,rotation:lookAt(0,2)};
   r.setMeshes([near]);r.draw(depthOptions);const reference=pixels();
   for(const meshes of [[far,near],[near,far]]){r.setMeshes(meshes);r.draw(depthOptions);const actual=pixels();let compared=0,different=0;for(let i=0;i<actual.length;i+=4)if(reference[i+3]===255){compared++;if(actual[i]!==reference[i]||actual[i+1]!==reference[i+1]||actual[i+2]!==reference[i+2])different++;}depthOrder.push({compared,different});}
-  r.destroy();return {silhouette,coverage,culling,depthOrder};
+  r.destroy();return {silhouette,coverage,culling,depthOrder,frameCache};
  });
  // A worker from another app version (service-worker update while open) must
  // be reported as such, not as a corrupt surface.
@@ -98,6 +107,7 @@ try{
  assert.ok(synthetic.coverage[1].partialMean>synthetic.coverage[1].opaqueMean*.8,'Partial coverage must not introduce a dark fringe');
  for(const result of synthetic.culling)assert.equal(result.different,0,JSON.stringify(result));
  assert.ok(synthetic.culling.some(r=>r.drawn<r.total*.5));
+ assert.deepEqual(synthetic.frameCache,{reused:true,different:0,invalidation:[false,false,false,false],replaced:false},'Cached frame presentation preserves pixels and invalidates on visible changes');
  for(const result of synthetic.depthOrder){assert.ok(result.compared>1000);assert.equal(result.different,0,'Distant surfaces must preserve depth ordering');}
  if(output)await page.screenshot({path:path.join(output,'synthetic-silhouette.png')});
  const real=[];

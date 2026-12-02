@@ -219,8 +219,9 @@ In a peak’s detail view, tap either coordinate to copy its latitude and
 longitude together; the separate **Go there** link beside the peak heading moves
 the observer to the peak.
 
-**Peaks** in Configuration → Ground labels and its mountain icon in the Layers bar cycle through
-positions with labels, positions only, and off, independently of the sky Labels switch.
+**Peak names** in Configuration → Ground labels toggles summit markers and names.
+The mountain icon in the Layers bar also cycles through positions with labels,
+positions only, and off, independently of the sky Labels switch.
 The icon shows tiny summit text, a summit dot, or an unselected mountain;
 its lines turn grey when local terrain is not displayed.
 Markers and names hide when the Sun is below −6° (civil dusk), and return
@@ -245,12 +246,16 @@ preserving zoom and calibration. Labels use the terrain
 surface's height and projection, including terrestrial refraction, and stay
 above their summit with a leader when crowded; skyline summits and higher
 ones are labelled first, more as you zoom. The sightline work runs in a
-worker; camera movement reuses its results. Set Peaks to Off (in Configuration → Ground labels) to
+worker; camera movement reuses its results. Downloads use four concurrent
+requests. Catalog parsing and visibility run off the UI thread, and each category
+caches its own sightlines so enabling another category reuses prior calculations. Turn off Peak names (in Configuration → Ground labels) to
 hide them. **Download ground labels** updates the catalog without rebuilding
 the terrain; name failures leave the terrain usable. The bounded name cache
-retains up to 48 geographic tiles. In Configuration → Ground labels, **Villages and cities**, **Lakes, rivers and seas**,
-and **Mountain cabins** can each be enabled independently of Peaks. These options
-are saved on the device and default to off. Settlement labels use GeoNames
+retains up to 48 geographic tiles. Configuration → Ground labels offers **Peak names**, **Mountain cabins**,
+**Lakes and seas** (including rivers), and **Villages and cities**, in that order.
+Each category has an independent switch and one colour for both markers and names.
+The defaults are green for peaks, red for cabins, blue for water, and violet for settlements.
+Switches and colours are saved on the device. Peaks default to on; the other categories default to off. Settlement labels use GeoNames
 populated-place points, excluding administrative territories, abandoned places
 and historical settlements. Only peaks snap to summits: the other categories keep
 their catalog coordinates. Water labels use representative points rather than
@@ -268,7 +273,23 @@ local model obstructions. Source resolution, mesh detail and vertical datums var
 buildings and trees are excluded. General Natural Earth polygons color oceans and
 major lakes blue, with no regional overrides or assumed lake levels. Their
 1:10 million map scale is generalised; small lakes and close shoreline details
-may be missing. Blue water can be disabled in Configuration → Horizon. Without WebGL2, the
+may be missing. Blue water can be disabled in Configuration → Horizon. Elevation, water and land-cover loading overlap with bounded request pools.
+Tile decoders reuse canvases, and grid resampling resolves most interpolation
+footprints with one tile lookup. Skyline tracing and seam construction retain
+the exact terrain geometry. Dense rings are stitched and compacted incrementally so only two dense lattices
+need coexist; already compact meshes upload directly. The renderer
+reuses its shaded colour/depth textures for unchanged views (including UI redraws
+and partial shadow updates), and invalidates them when the camera, lighting,
+appearance, size or surface changes. Initial shadows, like later updates, build
+progressively by default; the terrain appears first and the complete shadows
+replace the temporary full-light maps when ready. **Shadows in sync** retains
+all-at-once lighting. Resolution and download bytes are unchanged.
+Run `node tests/terrain-build-performance.mjs` for exact numerical comparisons,
+`node tools/terrain-3d-benchmark.mjs` for the CPU benchmark, and
+`node tools/terrain-3d-render-benchmark.mjs` (with the usual Playwright options)
+for GPU timings. The optional `TERRAIN_BASELINE` points to an earlier `js/` directory.
+Measured CPU results and their limits are in `data/terrain-3d-performance.json`.
+Without WebGL2, the
 saved skyline still works with the original ground renderer. **Fainter stars** can be downloaded from the app's
 own `data/`: to magnitude 8 (40,000 more stars, 1.5 MB), 10 (349,000,
 9.7 MB), 11 (937,000, 22.2 MB) or 12 (2,308,822, 68.1 MB), with available
