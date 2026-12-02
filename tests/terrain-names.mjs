@@ -5,7 +5,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { skyFrame, searchSky } from '../js/coelum.js';
 import { destination } from '../js/terrainmodel.js';
 import { terrainFeaturePosition, visibleTerrainFeatures, terrainFeatureDetails, snapTerrainSummits, terrainFeatureEnabled, terrainNameGroups } from '../js/terrainfeatures.js';
-import { makeRing, meshHorizon } from '../js/terrainmesh.js';
+import { makeRing, meshHorizon, packGrid } from '../js/terrainmesh.js';
 import { terrainNameTiles, fetchTerrainNames } from '../js/terrainnames.js';
 
 const place = [0, 0, 0];
@@ -28,6 +28,27 @@ assert.equal(visibleTerrainFeatures(landscape([-2, 50, 200, 300]), [peak(2500, 3
 assert.equal(visibleTerrainFeatures(landscape([-2, 50, 200, 300]), [peak(151000)]).length, 0);
 assert.ok(Math.abs(terrainFeaturePosition([0, 179.99], 0, -179.99).distance - 2223.90160467) < 1e-5);
 
+// A detailed elevation grid can rise above the simplified triangles. Use it
+// to find summit coordinates, but anchor dots and test visibility on the mesh.
+for (const distance of [10000, 50000, 100000, 140000]) {
+  const surface = landscape([-2, 50, 200, 300]);
+  const mesh = surface.meshes[0], scale = distance / 2010;
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    mesh.positions[i] *= scale; mesh.positions[i + 1] *= scale;
+  }
+  mesh.grid = packGrid(new Float32Array(16 * 16).fill(1000), 200000, 16);
+  const snapped = snapTerrainSummits(surface, [peak(distance)]);
+  const [shown] = visibleTerrainFeatures(surface, snapped);
+  assert.ok(shown, `Summit at ${distance} m remains visible`);
+  assert.ok(Math.abs(shown.alt - Math.atan2(200, distance) * 180 / Math.PI) < 1e-6,
+    `Summit at ${distance} m sits on the rendered mountain, even with a higher height grid`);
+  assert.ok(Math.abs(shown.vector[2] / Math.hypot(...shown.vector.slice(0, 2)) - 200 / distance) < 1e-8,
+    'The projected dot uses the mesh height');
+  // Raise the intervening ridge: grid detail must not make a hidden peak visible.
+  mesh.positions[8] = mesh.positions[11] = 1000;
+  assert.equal(visibleTerrainFeatures(surface, snapped).length, 0, 'A higher grid cannot lift a peak above an occluding ridge');
+}
+
 // A slightly hidden summit is still named (what a person would do): within
 // the mesh tolerance, or hidden only by its own slope in front of it.
 visible = visibleTerrainFeatures(landscape([-2, 102, 200, 300, 2000]), [peak(2010)]);
@@ -49,7 +70,9 @@ assert.equal(visibleTerrainFeatures(landscape([-2, 131, 200, 300, 2000]), [peak(
 // summit merge (peak/mountain over hill, then the nearest record).
 {
   const top = [0.03, 0.002], cone = (lat, lon) => Math.max(0, 1500 - Math.hypot((lat - top[0]) * 111195, (lon - top[1]) * 111195) * .5);
-  const mesh = makeRing({ place: [0, 0, 2], sample: cone, extent: 8000, divisions: 128, zoom: 14, gridSize: 512 });
+  // Resolve the cone in the drawn mesh as well as the snapping grid; a coarse
+  // mesh can put the catalog summit behind its own apparent crest.
+  const mesh = makeRing({ place: [0, 0, 2], sample: cone, extent: 8000, divisions: 512, zoom: 14, gridSize: 512 });
   const surface = { place: [0, 0, 0], eye: 2, meshes: [mesh], metrics: { nearField: 2 }, profile: meshHorizon([mesh]) };
   const off = { ...peak(0), key: 'terrain:geonames:7', id: 7, name: 'Cone', code: 'HLL', lat: top[0] - .0015, lon: top[1] + .001 };
   const osm = { ...off, key: 'terrain:osm:8', id: 8, code: 'PK', lat: top[0] + .0008, lon: top[1] };

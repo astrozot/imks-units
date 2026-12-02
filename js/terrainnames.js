@@ -3,7 +3,7 @@ import { terrainFeaturePosition, TERRAIN_NAME_RADIUS, TERRAIN_NAME_GROUPS } from
 
 const BASE = new URL('../data/terrain-names/', import.meta.url), CACHE = 'imks-data-terrain-names-v2', LIMIT = 48;
 const SOURCES = { O: ['osm', 'OpenStreetMap'], G: ['geonames', 'GeoNames'] };
-const VISIBILITY_CACHE = 'imks-data-terrain-visibility-v2', VISIBILITY_VERSION = 4;
+const VISIBILITY_CACHE = 'imks-data-terrain-visibility-v2', VISIBILITY_VERSION = 5;
 const aborted = signal => { if (signal?.aborted) throw new DOMException('Ground labels cancelled', 'AbortError'); };
 const hash = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(v => v.toString(16).padStart(2, '0')).join('');
 // Spherical-cap bounds, including longitude wrap and circles touching a pole.

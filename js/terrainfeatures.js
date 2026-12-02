@@ -1,7 +1,7 @@
 // Named terrain points use the displayed triangles, including their existing
 // curvature/refraction correction. No astronomical refraction is added.
 import { EARTH, RAD } from './terrainmodel.js';
-import { GRID_MISSING, gridHeightAt } from './terrainmesh.js';
+import { GRID_MISSING } from './terrainmesh.js';
 
 export const TERRAIN_NAME_RADIUS = 150000;
 export const TERRAIN_NAME_GROUPS = Object.freeze({ peaks: 'peakNames', settlements: 'settlementNames', water: 'waterNames', cabins: 'cabinNames' });
@@ -52,9 +52,10 @@ export function snapTerrainSummits(surface, features) {
     }
     // Unmoved points keep their own coordinates (they may be finer than a cell).
     const moved = i !== i0 || j !== j0, x = moved ? -g.extent + (i + .5) * step : q.x, y = moved ? -g.extent + (j + .5) * step : q.y;
-    // ground: the grid's height there (relative to the eye, with curvature);
-    // the simplified mesh may cut a summit by up to its angular tolerance.
-    const out = { ...f, x, y, az: (Math.atan2(x, y) / RAD + 360) % 360, distance: Math.hypot(x, y), snap: Math.hypot(x - q.x, y - q.y), ground: gridHeightAt(g, x, y) };
+    // The grid selects the summit's horizontal position only. Its height can
+    // exceed the simplified mesh, leaving a dot in the sky. Heights and
+    // visibility must come from the rendered triangles below.
+    const out = { ...f, x, y, az: (Math.atan2(x, y) / RAD + 360) % 360, distance: Math.hypot(x, y), snap: Math.hypot(x - q.x, y - q.y) };
     const key = `${g.ring}:${i}:${j}`, other = summits.get(key);
     const rank = r => [CODE_RANK[r.code] ?? 3, r.elevation == null ? 1 : 0, r.snap];
     if (!other || rank(out).reduce((c, v, k) => c || Math.sign(v - rank(other)[k]), 0) < 0) summits.set(key, out);
@@ -150,7 +151,6 @@ export function visibleTerrainFeatures(surface, features) {
   for (let k = 0; k < count; k++) { rays[k].z = heights[k]; rays[k].foreground = foregrounds[k]; }
 
   const tolerance = Math.tan(VISIBILITY_TOLERANCE * RAD), profile = surface.profile, bins = profile?.length;
-  for (const f of rays) if (Number.isFinite(f.z) && Number.isFinite(f.ground)) f.z = Math.max(f.z, f.ground);
   return rays.filter(f => Number.isFinite(f.z) && f.foreground * f.distance - f.z <= Math.max(MIN_TOLERANCE, f.distance * tolerance)).map(f => {
     const { dx, dy, foreground, zone, ground, ...out } = f;
     const z = Math.max(f.z, foreground * f.distance), length = Math.hypot(f.distance, z), alt = Math.atan2(z, f.distance) / RAD;

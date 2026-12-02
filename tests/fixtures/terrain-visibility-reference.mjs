@@ -47,7 +47,6 @@ export function visibleTerrainFeatures(surface, features) {
     }
   }
   const tolerance = Math.tan(VISIBILITY_TOLERANCE * RAD), profile = surface.profile, bins = profile?.length;
-  for (const f of rays) if (Number.isFinite(f.z) && Number.isFinite(f.ground)) f.z = Math.max(f.z, f.ground);
   return rays.filter(f => Number.isFinite(f.z) && f.foreground * f.distance - f.z <= Math.max(MIN_TOLERANCE, f.distance * tolerance)).map(f => {
     const { dx, dy, foreground, zone, ground, ...out } = f;
     const z = Math.max(f.z, foreground * f.distance), length = Math.hypot(f.distance, z), alt = Math.atan2(z, f.distance) / RAD;
