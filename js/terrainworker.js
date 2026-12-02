@@ -13,11 +13,13 @@ self.onmessage = async ({ data }) => {
     const tiles = new Map(), jobs = tilesFor(place, PANORAMA_RINGS, 150000), errors = [], unavailable = [];
     let requested = jobs.length, done = 0, bytes = 0;
     // Tiles kept from earlier builds nearby are not downloaded again.
-    const store = terrainTileStore();
+    const offline = data.options?.offlineRegion;
+    const store = offline ? await (await import('../terra/terrain-source.js')).offlineTerrainStore(offline) : terrainTileStore();
+    const gridSizes = data.options?.gridSizes ?? TERRAIN_GRID_SIZES;
     let fractionDone = 0;
-    const progress = (text, fraction) => { fractionDone = Math.max(fractionDone, fraction); self.postMessage({ type: 'progress', text, fraction: fractionDone }); };
+    const progress = (text, fraction) => { fractionDone = Math.max(fractionDone, fraction); self.postMessage({ type: 'progress', text: offline ? text.replace(/^Downloading /, 'Reading saved ') : text, fraction: fractionDone }); };
     const waterTask = (async () => {
-      try { const result = await loadWaterMask(place, { progress: text => progress(text, 0) }); return { water: result.mask,
+      try { const result = await loadWaterMask(place, { fetchImpl: offline ? store.fetch : undefined, progress: text => progress(text, 0) }); return { water: result.mask,
         waterMetrics: { ...result.metrics, available: !result.metrics.missing.length, observer: null } }; }
       catch (e) { return { water: null, waterMetrics: { available: false, error: e.message } }; }
     })();
@@ -31,7 +33,7 @@ self.onmessage = async ({ data }) => {
           g.drawImage(bitmap, 0, 0); bitmap.close(); return g.getImageData(0, 0, canvas.width, canvas.height).data;
         };
         const result = await loadLandcover({ fetchImpl: store.fetch, place, rings: PANORAMA_RINGS,
-          sizes: TERRAIN_GRID_SIZES.map(s => Math.min(1024, s)), decode, concurrency: 4, progress: text => progress(text, 0) });
+          sizes: gridSizes.map(s => Math.min(1024, s)), decode, concurrency: 4, progress: text => progress(text, 0) });
         const coverMetrics = { ...result.metrics, available: result.metrics.failed < result.metrics.tiles / 4 };
         return { cover: coverMetrics.available ? result.grids : null, coverMetrics };
       } catch (e) { return { cover: null, coverMetrics: { available: false, error: e.message } }; }
@@ -64,8 +66,9 @@ self.onmessage = async ({ data }) => {
       requested += baseline.length;
       await download(baseline);
     }
+    if (offline && !tiles.has('0/0/0')) { requested++; await download([[0, 0, 0]]); }
     if (errors.length > requested / 4) throw new Error('Could not download enough terrain. Check your connection');
-    if (data.options?.strictOffline && errors.length) throw new Error('Some mountain elevation downloads failed. Try again when online.');
+    if (data.options?.strictOffline && errors.length) throw new Error(offline ? 'Saved walking terrain is incomplete. Download this area again.' : 'Some mountain elevation downloads failed. Try again when online.');
     const sample = tileSampler(tiles, false, true), pointGround = sample(place[0], place[1], 14);
     if (pointGround === null) throw new Error('Elevation at this viewpoint is unavailable');
     // place[2] is the ground elevation (looked up or set by the user); the eye
@@ -82,7 +85,7 @@ self.onmessage = async ({ data }) => {
     let inner = 0, denseTriangles = 0, missingVertices = 0;
     for (const [index, [zoom, extent]] of PANORAMA_RINGS.entries()) {
       progress(`Building terrain… ${extent / 1000} km`, .65 + .03 * meshes.length);
-      const size = TERRAIN_GRID_SIZES[index], n = divisions[index] + 1;
+      const size = gridSizes[index], n = divisions[index] + 1;
       const values = resampleGrid({ tiles, place, zoom, extent, size: n, eye, fallback: sample, corners: true });
       const mesh = makeRing({ place: [place[0], place[1], eye], extent, inner, divisions: divisions[index], values });
       mesh.grid = packGrid(resampleGrid({ tiles, place, zoom, extent, size, eye, fallback: sample }), extent, size);

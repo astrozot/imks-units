@@ -46,11 +46,11 @@ function png() {
   }
   return join(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(pixels)), chunk('IEND', Buffer.alloc(0)));
 }
-export function fixtures() {
+export function fixtures(vectorOverride) {
   const z = 12, x = Math.floor((10.84 + 180) / 360 * 2 ** z), y = Math.floor((1 - Math.asinh(Math.tan(45.89 * Math.PI / 180)) / Math.PI) / 2 * 2 ** z);
   const lon = x => x / 2 ** z * 360 - 180, lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;
   const bounds = [lon(x) + .002, lat(y + 1) + .002, lon(x + 1) - .002, lat(y) - .002];
-  const tile = join(
+  const tile = vectorOverride || join(
     layer('landcover', [[3, [[0, 0], [4096, 0], [4096, 4096], [0, 4096]], { class: 'wood' }]]),
     layer('water', [[3, [[500, 3000], [1500, 3000], [1500, 3800], [500, 3800]], { class: 'lake' }]]),
     layer('transportation', [

@@ -37,8 +37,8 @@ export function createWaterMask(manifest,tiles){
    return contains(px,py,tile.o)?ocean():null;
  }};
 }
-export async function loadWaterMask(place,{radius=150000,progress=()=>{}}={}){
- const root=new URL('../data/water/',import.meta.url),res=await fetch(new URL('index.json',root));
+export async function loadWaterMask(place,{radius=150000,progress=()=>{},fetchImpl=fetch}={}){
+ const root=new URL('../data/water/',import.meta.url),res=await fetchImpl(new URL('index.json',root));
  if(!res.ok)throw new Error(`Water index HTTP ${res.status}`);
  const manifest=await res.json(),size=manifest.tileSize,tiles=new Map(),missing=[],jobs=[];
  if(manifest.version!==1)throw new Error('Unsupported water polygons');
@@ -48,7 +48,7 @@ export async function loadWaterMask(place,{radius=150000,progress=()=>{}}={}){
  const keys=new Set();
  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){const key=`${(x%nx+nx)%nx}_${y}`;if(manifest.tiles[key]==='p')keys.add(key);}
  jobs.push(...keys);let done=0,bytes=0;
- await Promise.all(Array.from({length:Math.min(4,jobs.length)},async()=>{while(jobs.length){const key=jobs.shift();try{const r=await fetch(new URL(key+'.json',root));if(!r.ok)throw new Error(`HTTP ${r.status}`);const text=await r.text();bytes+=text.length;const d=JSON.parse(text);tiles.set(key,{o:d.o.map(decodePolygon),l:d.l.map(decodePolygon)});}catch{missing.push(key);}progress(`Loading water polygons… ${++done}/${keys.size}`);}}));
+ await Promise.all(Array.from({length:Math.min(4,jobs.length)},async()=>{while(jobs.length){const key=jobs.shift();try{const r=await fetchImpl(new URL(key+'.json',root));if(!r.ok)throw new Error(`HTTP ${r.status}`);const text=await r.text();bytes+=text.length;const d=JSON.parse(text);tiles.set(key,{o:d.o.map(decodePolygon),l:d.l.map(decodePolygon)});}catch{missing.push(key);}progress(`Loading water polygons… ${++done}/${keys.size}`);}}));
  return {mask:createWaterMask(manifest,tiles),metrics:{model:manifest.model,attribution:manifest.attribution,sourceScale:manifest.sourceScale,license:manifest.license,sources:manifest.sources,files:tiles.size,bytes,missing}};
 }
 // Exported for fixture-based tests of polygon holes and sea-level guards.

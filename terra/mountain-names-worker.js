@@ -1,0 +1,1 @@
+import '../js/terrainnamesworker.js';

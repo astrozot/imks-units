@@ -22,7 +22,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
   const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, acceptDownloads: true });
-  await context.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
+  await context.route('**/*', route => (route.request().url().startsWith(origin) || route.request().url().startsWith('blob:')) ? route.continue() : route.abort());
   const page = await context.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   if (process.env.TERRA_DEBUG) page.on('console', message => console.log(message.type(), message.text()));

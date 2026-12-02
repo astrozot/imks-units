@@ -6,6 +6,17 @@ const SOURCES = { O: ['osm', 'OpenStreetMap'], G: ['geonames', 'GeoNames'] };
 const VISIBILITY_CACHE = 'imks-data-terrain-visibility-v2', VISIBILITY_VERSION = 5;
 const aborted = signal => { if (signal?.aborted) throw new DOMException('Ground labels cancelled', 'AbortError'); };
 const hash = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(v => v.toString(16).padStart(2, '0')).join('');
+export async function decodeTerrainNameResponse(response) {
+  let bytes = await response.arrayBuffer();
+  const header = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength));
+  if (header[0] === 31 && header[1] === 139) bytes = await new Response(new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return { data: JSON.parse(new TextDecoder().decode(bytes)), bytes };
+}
+export async function validateTerrainNameRows(rows, bytes, info) {
+  if (!Array.isArray(rows) || rows.length !== info.count || rows.some(r => !Array.isArray(r) || r.length !== 7 || !SOURCES[r[6]] || !Number.isSafeInteger(r[0]) || r[0] <= 0 || typeof r[1] !== 'string' || !r[1].trim() || !Number.isFinite(r[2]) || Math.abs(r[2]) > 90 || !Number.isFinite(r[3]) || Math.abs(r[3]) > 180 || !(r[4] === null || Number.isFinite(r[4])) || !['MT', 'PK', 'HLL', 'VLC', 'PPL', 'LK', 'STM', 'SEA', 'HUT'].includes(r[5]))) throw new Error('Invalid ground label tile');
+  if (await hash(bytes) !== info.sha256) throw new Error('Ground label catalog changed. Download ground labels again');
+}
+
 // Spherical-cap bounds, including longitude wrap and circles touching a pole.
 export function terrainNameTiles(place, radius = TERRAIN_NAME_RADIUS, degrees = 10) {
   const delta = radius / EARTH, lat = place[0] * RAD;
@@ -31,12 +42,7 @@ async function nameReader({ signal, fetchImpl = globalThis.fetch, cacheStorage =
   let cache = null, persisted = true;
   try { cache = await cacheStorage?.open(CACHE); } catch {}
   if (!cache) persisted = false;
-  const decode = async response => {
-    let bytes = await response.arrayBuffer();
-    const header = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength));
-    if (header[0] === 31 && header[1] === 139) bytes = await new Response(new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    return { data: JSON.parse(new TextDecoder().decode(bytes)), bytes };
-  };
+  const decode = decodeTerrainNameResponse;
   const read = async (url, validator, preferNetwork = false) => {
     aborted(signal);
     let saved = null;
@@ -84,10 +90,7 @@ async function nameCatalogs(place, groups, reader, refresh) {
 async function catalogFeatures(place, catalogs, reader, signal) {
   const tiles = catalogs.flatMap(catalog => catalog.tiles);
   const chunks = await mapDownloads(tiles, async ({ info, url }) => {
-    const rows = await reader.read(url, async (rows, bytes) => {
-      if (!Array.isArray(rows) || rows.length !== info.count || rows.some(r => !Array.isArray(r) || r.length !== 7 || !SOURCES[r[6]] || !Number.isSafeInteger(r[0]) || r[0] <= 0 || typeof r[1] !== 'string' || !r[1].trim() || !Number.isFinite(r[2]) || Math.abs(r[2]) > 90 || !Number.isFinite(r[3]) || Math.abs(r[3]) > 180 || !(r[4] === null || Number.isFinite(r[4])) || !['MT', 'PK', 'HLL', 'VLC', 'PPL', 'LK', 'STM', 'SEA', 'HUT'].includes(r[5]))) throw new Error('Invalid ground label tile');
-      if (await hash(bytes) !== info.sha256) throw new Error('Ground label catalog changed. Download ground labels again');
-    });
+    const rows = await reader.read(url, (rows, bytes) => validateTerrainNameRows(rows, bytes, info));
     const features = [];
     for (const [id, name, lat, lon, elevation, code, source] of rows) if (terrainFeaturePosition(place, lat, lon).distance <= TERRAIN_NAME_RADIUS) {
       const [prefix, label] = SOURCES[source], key = `terrain:${prefix}:${id}`;

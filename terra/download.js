@@ -1,5 +1,9 @@
+import { fetchTile } from './fetch.js';
+export { fetchTile } from './fetch.js';
 import { TILE_RELAY } from './config.js';
 import { saveTileRegion } from './storage.js';
+import { downloadWalkingTerrain } from './terrain-region.js';
+import { verifyTerrainPackage, terrainCacheName } from './terrain-source.js';
 
 export const MAX_BASE_TILES = 3000, MAX_BASE_BYTES = 50_000_000, MAX_VECTOR_TILE = 2_000_000;
 export const tileCacheName = id => `terra-region-${id}`;
@@ -44,42 +48,8 @@ export async function verifyRegion(region, { signal, progress = () => {} } = {})
     if (data.byteLength !== tile.bytes || await hash(data) !== tile.sha256) throw new Error('An offline tile failed verification. Download this area again.');
     progress(`Checking saved tiles… ${++done}/${region.inventory.length}`);
   }
+  if (region.terrain) await verifyTerrainPackage(region.terrain, { signal, progress });
   return true;
-}
-export async function fetchTile(url, signal) {
-  let last;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    signal.throwIfAborted();
-    const request = new AbortController(), abort = () => request.abort(signal.reason);
-    const timer = setTimeout(() => request.abort(new DOMException('Tile request timed out. Check the connection and try again.', 'TimeoutError')), 30000);
-    signal.addEventListener('abort', abort, { once: true });
-    try {
-      const response = await fetch(url, { signal: request.signal });
-      if (response.ok) {
-        const reader = response.body?.getReader(), parts = []; let size = 0;
-        if (reader) for (;;) {
-          const { done, value } = await reader.read(); if (done) break;
-          size += value.byteLength;
-          if (size > MAX_VECTOR_TILE) { await reader.cancel(); throw Object.assign(new Error('A source tile exceeds the download size limit.'), { status: 413 }); }
-          parts.push(value);
-        }
-        const headers = new Headers(response.headers); headers.delete('Content-Encoding'); headers.delete('Content-Length');
-        return new Response(response.status === 204 ? null : new Blob(parts), { status: response.status, headers });
-      }
-      await response.body?.cancel();
-      const error = Object.assign(new Error(`Tile download failed (HTTP ${response.status}).`), { status: response.status });
-      throw error;
-    } catch (error) {
-      signal.throwIfAborted(); last = error;
-      if (error.status && error.status !== 429 && error.status < 500) throw error;
-      if (attempt < 2) await new Promise((resolve, reject) => {
-        const abort = () => { clearTimeout(timer); signal.removeEventListener('abort', abort); reject(signal.reason); };
-        const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, 500 * 2 ** attempt);
-        signal.addEventListener('abort', abort, { once: true });
-      });
-    } finally { clearTimeout(timer); signal.removeEventListener('abort', abort); }
-  }
-  throw last;
 }
 export function validateVectorTile(bytes) {
   // An empty MVT is valid. Every non-empty top-level field is a layer message.
@@ -87,13 +57,14 @@ export function validateVectorTile(bytes) {
   const value = () => { let n = 0, scale = 1; for (let k = 0; k < 8; k++) { if (offset >= bytes.length) throw new Error('Incomplete vector tile'); const b = bytes[offset++]; n += (b & 127) * scale; if (!(b & 128)) return n; scale *= 128; } throw new Error('Invalid vector tile'); };
   while (offset < bytes.length) { if (value() !== 26) throw new Error('The map source returned an invalid vector tile.'); const size = value(); if (size < 1 || offset + size > bytes.length) throw new Error('Incomplete vector tile'); offset += size; }
 }
-export async function downloadArea({ name, bounds, signal, progress = () => {}, relay = TILE_RELAY, beforeCommit = async () => {} }) {
+export async function downloadArea({ name, bounds, signal, progress = () => {}, relay = TILE_RELAY, beforeCommit = async () => {}, walking = false }) {
   const plan = downloadPlan(bounds), id = crypto.randomUUID(), cache = await caches.open(tileCacheName(id));
   const controller = new AbortController(), abort = () => controller.abort(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
   const workSignal = controller.signal;
   let done = 0, bytes = 0, baseBytes = 0, reserved = 0, index = 0;
   const inventory = [];
+  let terrain;
   try {
     signal.throwIfAborted();
     progress('Reading the map tile catalogue…');
@@ -138,10 +109,14 @@ export async function downloadArea({ name, bounds, signal, progress = () => {}, 
     signal.throwIfAborted();
     const region = { id, type: 'tiles', name, created: Date.now(), bytes, bounds, demBounds: [-180, -85.0511287, 180, 85.0511287], baseMinZoom: 0, baseMaxZoom: 14, demMinZoom: 0, demMaxZoom: 12, inventory, sourceVersion: version, attribution: 'OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors; Mapterhorn elevations' };
     await verifyRegion(region, { signal, progress });
+    if (walking) {
+      terrain = await downloadWalkingTerrain({ bounds, signal, progress, mapCacheId: id });
+      region.terrain = terrain; region.bytes += terrain.bytes;
+    }
     await beforeCommit(region);
     signal.throwIfAborted();
     await saveTileRegion(region);
     return region;
-  } catch (error) { await caches.delete(tileCacheName(id)); throw error; }
+  } catch (error) { await caches.delete(tileCacheName(id)); if (terrain) await caches.delete(terrainCacheName(terrain.id)); throw error; }
   finally { signal.removeEventListener('abort', abort); }
 }

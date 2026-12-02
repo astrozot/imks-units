@@ -1,6 +1,8 @@
 import { createTerrainRenderer } from '../js/terrainrender.js';
 import { TERRAIN_SURFACE_VERSION } from '../js/terrainmesh.js';
 import { read, saveMountainView, removeRegion } from './storage.js';
+import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
+import { WalkingView } from './walking.js';
 
 const $ = id => document.getElementById(id);
 export const cameraRotation = (azimuth, altitude) => {
@@ -38,11 +40,11 @@ async function signature(data) {
   return JSON.stringify([data.surface.place, data.surface.eye, data.labels, hashes]);
 }
 export async function buildMountainView({ name, place, signal, progress }) {
-  const surface = await workerJob(new URL('../js/terrainworker.js', import.meta.url), { place, options: { strictOffline: true, retainTiles: false } }, signal, progress);
+  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: true, retainTiles: false } }, signal, progress);
   signal.throwIfAborted();
   progress('Downloading and checking mountain names…');
   const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
-  const labels = await workerJob(new URL('../js/terrainnamesworker.js', import.meta.url), { surface: nameSurface, groups: ['peaks', 'settlements', 'water', 'cabins'] }, signal, progress);
+  const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: ['peaks', 'settlements', 'water', 'cabins'] }, signal, progress);
   const data = { surface, labels };
   if (!validMountainView(data)) throw new Error('The mountain view is incomplete. It has not been saved.');
   const bytes = buffersOf(surface).reduce((sum, array) => sum + array.byteLength, 0) + JSON.stringify(labels).length * 2;
@@ -62,7 +64,20 @@ export async function buildMountainView({ name, place, signal, progress }) {
   return record;
 }
 
-export function mountainViewer() {
+export async function computeWalkingView(region, place, { signal, progress = () => {} }) {
+  if (region.terrain?.version !== TERRAIN_PACKAGE_VERSION || !containsPosition(region.terrain.bounds, place)) throw new Error('This position is outside downloaded walking terrain.');
+  const offlineRegion = region.terrain.id;
+  // Keep the five Coelum rings and renderer, with a smaller moving-view mesh
+  // budget. The viewpoint/eye height, relief, water and names are recomputed.
+  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: true, retainTiles: false, offlineRegion, divisions: [256, 512, 512, 512, 256], gridSizes: [256, 1024, 1024, 1024, 1024] } }, signal, progress);
+  const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
+  const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: ['peaks', 'settlements', 'water', 'cabins'], offlineRegion }, signal, progress);
+  const data = { surface, labels };
+  if (!validMountainView(data)) throw new Error('This offline landscape could not be completed. Download walking terrain for the area again.');
+  return data;
+}
+
+export function mountainViewer({ resolveArea = () => null, onPosition = () => {}, onVisibility = () => {} } = {}) {
   const dialog = $('mountain-dialog'), canvas = $('mountain-canvas'), labels = $('mountain-labels');
   let renderer, current, frame = 0, az = 0, alt = 8, fov = 90;
   const pointers = new Map(); let lastDistance = null;
@@ -116,20 +131,52 @@ export function mountainViewer() {
   $('mountain-zoom-in').onclick = () => zoom(1 / 1.25);
   $('mountain-zoom-out').onclick = () => zoom(1.25);
   $('mountain-north').onclick = () => { az = 0; alt = 8; fov = 90; requestDraw(); };
+  const walking = new WalkingView({
+    resolveArea, build: computeWalkingView, onPosition,
+    onFollowing: following => { $('mountain-follow').textContent = following ? 'Stop GPS' : 'Follow GPS'; $('mountain-follow').setAttribute('aria-pressed', String(following)); },
+    onStatus: ({ kind, message }) => { $('mountain-progress').textContent = message; canvas.dataset.state = kind; $('mountain-progress').classList.toggle('error', ['outside', 'error', 'accuracy'].includes(kind)); },
+    onView: (data, place, area) => {
+      if (!dialog.open) return;
+      renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes); current = data;
+      canvas.hidden = labels.hidden = false; canvas.dataset.ready = 'false'; canvas.dataset.place = JSON.stringify(place);
+      canvas.dataset.eye = String(data.surface.eye);
+      $('mountain-title').textContent = area.name;
+      $('mountain-note').textContent = `Offline walking landscape · view at ${place[0].toFixed(5)}, ${place[1].toFixed(5)} · eye ${data.surface.eye.toFixed(0)} m · daylight terrain preview`;
+      requestDraw();
+    },
+  });
+  $('mountain-follow').onclick = () => walking.follow();
+  $('mountain-refresh').onclick = () => walking.retry();
   new ResizeObserver(requestDraw).observe(canvas);
   canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); $('mountain-note').textContent = 'Graphics paused. The mountain view remains saved.'; });
   canvas.addEventListener('webglcontextrestored', () => { renderer?.destroy(); renderer = createTerrainRenderer(canvas); if (current) renderer.setMeshes(current.surface.meshes); requestDraw(); });
-  dialog.addEventListener('close', () => { cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); canvas.dataset.ready = 'false'; });
+  dialog.addEventListener('close', () => { walking.close(); onVisibility(false); cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); canvas.dataset.ready = 'false'; });
   return {
+    openArea(area, place) {
+      if (area.terrain?.version !== TERRAIN_PACKAGE_VERSION || !containsPosition(area.terrain.bounds, place)) throw new Error('Download walking terrain covering this position first.');
+      walking.close(); renderer?.destroy(); renderer = null; current = null;
+      canvas.hidden = labels.hidden = true; canvas.dataset.ready = 'false'; az = 0; alt = 8; fov = 90;
+      $('mountain-title').textContent = area.name; $('mountain-note').textContent = 'Preparing a landscape from saved regional terrain…';
+      $('mountain-follow').disabled = $('mountain-refresh').disabled = false;
+      if (!dialog.open) dialog.showModal(); onVisibility(true); walking.open(area, place);
+    },
     async open(record) {
       const data = await read('archives', `${record.id}:view`);
       if (!validMountainView(data)) throw new Error('This mountain view is missing or needs an update. Download the viewpoint again.');
       canvas.dataset.ready = 'false';
+      canvas.hidden = labels.hidden = false; walking.close();
+      canvas.dataset.state = 'ready'; $('mountain-progress').classList.remove('error');
       renderer?.destroy(); renderer = createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes); current = data;
       az = 0; alt = 8; fov = 90;
       $('mountain-title').textContent = record.name;
       $('mountain-note').textContent = `Saved offline · ${record.place[0].toFixed(5)}, ${record.place[1].toFixed(5)} · eye ${data.surface.eye.toFixed(0)} m · daylight terrain preview`;
-      if (!dialog.open) dialog.showModal(); requestDraw();
+      const area = resolveArea(record.place);
+      $('mountain-follow').disabled = $('mountain-refresh').disabled = !area;
+      $('mountain-progress').textContent = area ? 'Walking terrain is available. Follow GPS to update this view as you move.' : 'Fixed snapshot. Download walking terrain for this area to follow your position.';
+      canvas.dataset.place = JSON.stringify(record.place);
+      if (!dialog.open) dialog.showModal(); onVisibility(true);
+      if (area) walking.open(area, record.place, true);
+      requestDraw();
     }
   };
 }

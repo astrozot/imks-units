@@ -32,19 +32,19 @@
       <label>Area name<input id="area-name" required maxlength="80" placeholder="Weekend in the mountains"></label>
       <label>Area size<select id="area-radius"><option value="5">10 × 10 km</option><option value="10" selected>20 × 20 km</option><option value="20">40 × 40 km</option><option value="40">80 × 80 km</option></select></label>
       <p id="area-summary" class="hint"></p>
-      <label class="setting">Include mountain view at the center<input id="area-mountains" type="checkbox" checked></label>
-      <p class="hint">The mountain view includes Coelum's terrain out to 150 km, terrain colors, water and names. It needs additional data and preparation time.</p>
+      <label class="setting">Include moving mountain views<input id="area-mountains" type="checkbox" checked></label>
+      <p class="hint">Save terrain for every position in this area, including a 150 km horizon, land-cover colors, water and names. Views can then update from GPS entirely offline. Surrounding terrain needs additional download time and storage.</p>
       <div class="actions"><button class="primary" id="download-area" type="submit">Download this area</button><button id="preview-area" type="button">Show area on map</button><button id="cancel-area" type="button" hidden>Cancel</button></div>
       <p id="area-progress" role="status" aria-live="polite"></p>
     </form>
     <section id="mountain-download">
-      <h2>Local mountain views</h2>
+      <h2>Saved fixed snapshots</h2>
+      <p class="hint">For walking, use a downloaded area's walking landscape and Follow GPS. These optional snapshots retain one exact viewpoint.</p>
       <div id="saved-views"></div>
       <form id="view-form">
         <label>View name<input id="view-name" required maxlength="80" placeholder="Mountains from my viewpoint"></label>
         <p id="view-place" class="hint"></p>
-        <p class="hint">A saved panorama works offline at this exact viewpoint. Save additional viewpoints before leaving.</p>
-        <div class="actions"><button id="save-view" type="submit">Download mountain view</button><button id="cancel-view" type="button" hidden>Cancel</button></div>
+        <div class="actions"><button id="save-view" type="submit">Save fixed mountain snapshot</button><button id="cancel-view" type="button" hidden>Cancel</button></div>
         <p id="view-progress" role="status" aria-live="polite"></p>
       </form>
     </section>
@@ -70,8 +70,9 @@
   <dialog id="mountain-dialog" aria-labelledby="mountain-title">
     <div class="dialog-head"><h1 id="mountain-title">Mountain view</h1><button data-close aria-label="Close mountain view">✕</button></div>
     <p id="mountain-note" role="status"></p>
+    <p id="mountain-progress" role="status" aria-live="polite"></p>
     <div class="mountain-scene"><canvas id="mountain-canvas" tabindex="0" aria-label="Mountain panorama. Drag to look around; scroll or pinch to zoom. Arrow keys move the view; plus and minus zoom."></canvas><canvas id="mountain-labels" aria-hidden="true"></canvas></div>
-    <div class="mountain-controls"><span id="mountain-bearing"></span><button id="mountain-north">North</button><button id="mountain-zoom-in" aria-label="Zoom in on mountains">+</button><button id="mountain-zoom-out" aria-label="Zoom out from mountains">−</button></div>
+    <div class="mountain-controls"><span id="mountain-bearing"></span><button id="mountain-follow" aria-pressed="false">Follow GPS</button><button id="mountain-refresh">Update here</button><button id="mountain-north">North</button><button id="mountain-zoom-in" aria-label="Zoom in on mountains">+</button><button id="mountain-zoom-out" aria-label="Zoom out from mountains">−</button></div>
     <p class="hint">Drag to look around · pinch or scroll to zoom. Same terrain model and renderer as Coelum. Daylight lighting is illustrative. Buildings and individual trees are not modeled. <a href="https://mapterhorn.com/attribution/">Elevation sources</a> · ESA WorldCover 2021 (CC BY 4.0) · © OpenStreetMap contributors (ODbL), GeoNames (CC BY 4.0) · Natural Earth water outlines.</p>
   </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
