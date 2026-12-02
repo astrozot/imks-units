@@ -1,0 +1,7 @@
+{
+  "name": "terra-tiles",
+  "main": "index.js",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": true,
+  "vars": { "ALLOWED_ORIGINS": "https://astrozot.github.io" }
+}

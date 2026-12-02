@@ -2,6 +2,18 @@
 
 [![Coelum](https://img.shields.io/badge/Web_App-[@]-blue)](https://astrozot.github.io/imks-units/coelum/)
 
+[![Terra](https://img.shields.io/badge/Web_App-Terra-green)](https://astrozot.github.io/imks-units/terra/)
+
+**[Terra](terra/)** is the third standalone app: topographic maps for trekking
+and cycling, with independently configurable path colors, locally generated
+contours, shaded relief, land cover, names, roads, water and outdoor places.
+Download areas directly in the app for offline use, including an optional
+Coelum mountain panorama at the center. Exact saved viewpoints retain their
+terrain, land-cover colors, water and names independently of Coelum's caches.
+Advanced users can also import paired vector/elevation PMTiles archives.
+See [Terra's guide](terra/README.md) for map packs and the regional preparation
+tool (`tools/terra-region.py`). Online browsing alone does not save a region.
+
 # iMKS Units
 
 For implemented astronomical corrections, validation results, remaining limits

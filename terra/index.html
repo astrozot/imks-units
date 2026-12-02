@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#183e36">
+  <meta name="description" content="Offline topographic maps for walking and cycling, with your own trail colors.">
+  <title>Terra · Trails & terrain</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="terra.css">
+</head>
+<body>
+  <div id="map" aria-label="Topographic map"></div>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Terra home"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 26 13 6l6 11 4-6 7 15H2Zm7-12 4 3 3-3"/></svg><span>Terra<small>TRAILS & TERRAIN</small></span></a>
+    <button id="open-packs" disabled>Offline maps <span id="pack-count">0</span></button>
+    <button id="open-settings" aria-label="Map appearance" disabled>Layers & colors</button>
+  </header>
+  <div class="map-status"><span id="connection">Preparing map…</span><span id="terrain-status">Installing offline support…</span></div>
+  <aside class="legend" aria-label="Map legend"><span><i id="hiking-key"></i>Hiking</span><span><i id="cycling-key"></i>Cycling</span><span><b class="water-key">●</b> Water</span></aside>
+  <button id="open-mountains" class="mountain-launch" disabled>Mountain view</button>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <dialog id="packs-dialog" aria-labelledby="packs-title">
+    <div class="dialog-head"><h1 id="packs-title">Take the map with you</h1><button data-close aria-label="Close offline maps">✕</button></div>
+    <p>Save a whole region, including its paths and elevations. Saved maps stay on this device and work without a connection.</p>
+    <div id="saved-packs"></div>
+    <form id="area-form">
+      <h2>Download around the map center</h2>
+      <p class="hint">Center the map on your destination, then save an area here. No files or preparation tools needed.</p>
+      <label>Area name<input id="area-name" required maxlength="80" placeholder="Weekend in the mountains"></label>
+      <label>Area size<select id="area-radius"><option value="5">10 × 10 km</option><option value="10" selected>20 × 20 km</option><option value="20">40 × 40 km</option><option value="40">80 × 80 km</option></select></label>
+      <p id="area-summary" class="hint"></p>
+      <label class="setting">Include mountain view at the center<input id="area-mountains" type="checkbox" checked></label>
+      <p class="hint">The mountain view includes Coelum's terrain out to 150 km, terrain colors, water and names. It needs additional data and preparation time.</p>
+      <div class="actions"><button class="primary" id="download-area" type="submit">Download this area</button><button id="preview-area" type="button">Show area on map</button><button id="cancel-area" type="button" hidden>Cancel</button></div>
+      <p id="area-progress" role="status" aria-live="polite"></p>
+    </form>
+    <section id="mountain-download">
+      <h2>Local mountain views</h2>
+      <div id="saved-views"></div>
+      <form id="view-form">
+        <label>View name<input id="view-name" required maxlength="80" placeholder="Mountains from my viewpoint"></label>
+        <p id="view-place" class="hint"></p>
+        <p class="hint">A saved panorama works offline at this exact viewpoint. Save additional viewpoints before leaving.</p>
+        <div class="actions"><button id="save-view" type="submit">Download mountain view</button><button id="cancel-view" type="button" hidden>Cancel</button></div>
+        <p id="view-progress" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+    <details id="advanced-import"><summary>Advanced: import prepared map archives</summary>
+    <form id="pack-form">
+      <h2>Add a region</h2>
+      <label>Region name<input id="pack-name" required maxlength="80" placeholder="Dolomites · weekend ride"></label>
+      <label>Vector map (.pmtiles)<input id="base-file" type="file" accept=".pmtiles"></label>
+      <label>Elevation (.pmtiles, Terrarium)<input id="dem-file" type="file" accept=".pmtiles"></label>
+      <details><summary>Download prepared archives by URL</summary>
+        <p>Use regional archives from a source that permits downloading. The entire files will be saved; world archives are too large.</p>
+        <label>Vector map URL<input id="base-url" type="url" placeholder="https://…/region.pmtiles"></label>
+        <label>Elevation URL<input id="dem-url" type="url" placeholder="https://…/region-elevation.pmtiles"></label>
+      </details>
+      <p class="hint">Use an OpenMapTiles-compatible vector archive and 512 px Terrarium elevation tiles. Both files are required for a complete topographic region. <a href="README.md">Prepare a region</a>.</p>
+      <p id="storage-info" class="hint"></p>
+      <div class="actions"><button class="primary" id="save-pack" type="submit">Save region offline</button><button id="cancel-download" type="button" hidden>Cancel download</button></div>
+      <p id="download-status" role="status" aria-live="polite"></p>
+    </form>
+    </details>
+    <p class="hint">Browser storage can be cleared by the device. Keep your original archives as a backup. Mapped drinking water is not a guarantee of current availability or safety.</p>
+  </dialog>
+  <dialog id="mountain-dialog" aria-labelledby="mountain-title">
+    <div class="dialog-head"><h1 id="mountain-title">Mountain view</h1><button data-close aria-label="Close mountain view">✕</button></div>
+    <p id="mountain-note" role="status"></p>
+    <div class="mountain-scene"><canvas id="mountain-canvas" tabindex="0" aria-label="Mountain panorama. Drag to look around; scroll or pinch to zoom. Arrow keys move the view; plus and minus zoom."></canvas><canvas id="mountain-labels" aria-hidden="true"></canvas></div>
+    <div class="mountain-controls"><span id="mountain-bearing"></span><button id="mountain-north">North</button><button id="mountain-zoom-in" aria-label="Zoom in on mountains">+</button><button id="mountain-zoom-out" aria-label="Zoom out from mountains">−</button></div>
+    <p class="hint">Drag to look around · pinch or scroll to zoom. Same terrain model and renderer as Coelum. Daylight lighting is illustrative. Buildings and individual trees are not modeled. <a href="https://mapterhorn.com/attribution/">Elevation sources</a> · ESA WorldCover 2021 (CC BY 4.0) · © OpenStreetMap contributors (ODbL), GeoNames (CC BY 4.0) · Natural Earth water outlines.</p>
+  </dialog>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-head"><h1 id="settings-title">Your map, your colors</h1><button data-close aria-label="Close map settings">✕</button></div>
+    <p>Path colors apply immediately, online and offline.</p>
+    <label class="setting">Hiking paths<input id="hiking-color" type="color"></label>
+    <label class="setting">Cycling paths<input id="cycling-color" type="color"></label>
+    <label class="setting">Contour lines<input id="contours" type="checkbox"></label>
+    <label class="setting">Shaded relief<input id="hillshade" type="checkbox"></label>
+    <label class="setting">Drinking water & outdoor places<input id="pois" type="checkbox"></label>
+    <label class="setting">Contour detail<select id="interval"><option value="20">20 m</option><option value="50">50 m</option><option value="100">100 m</option></select></label>
+    <p class="hint">Contour intervals increase at wider scales. Tap a path, bridge, peak or water point for its mapped details. Cycling colors identify cycleways and paths tagged for designated or official bicycle use; they do not imply that every road is suitable for cycling.</p>
+    <button id="reset-colors">Restore default colors</button>
+    <nav><a href="../">iMKS Units</a><a href="../coelum/">Coelum</a></nav>
+  </dialog>
+  <script src="vendor/maplibre-gl.js"></script>
+  <script src="vendor/pmtiles.js"></script>
+  <script src="vendor/maplibre-contour.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -65,12 +65,17 @@ self.onmessage = async ({ data }) => {
       await download(baseline);
     }
     if (errors.length > requested / 4) throw new Error('Could not download enough terrain. Check your connection');
+    if (data.options?.strictOffline && errors.length) throw new Error('Some mountain elevation downloads failed. Try again when online.');
     const sample = tileSampler(tiles, false, true), pointGround = sample(place[0], place[1], 14);
     if (pointGround === null) throw new Error('Elevation at this viewpoint is unavailable');
     // place[2] is the ground elevation (looked up or set by the user); the eye
     // is EYE_HEIGHT above it. Without one, use the terrain model's own ground.
     const eye = (Number.isFinite(place[2]) ? place[2] : pointGround) + EYE_HEIGHT, meshes = [];
     const [{ water, waterMetrics }, { cover, coverMetrics }] = await Promise.all([waterTask, coverTask]);
+    // Terra saves self-contained panoramas. Coelum retains its existing
+    // graceful colour/water fallback; a strict offline download must finish
+    // every required source before it can be advertised as complete.
+    if (data.options?.strictOffline && (!waterMetrics.available || !coverMetrics.available || coverMetrics.failed)) throw new Error('Mountain download is incomplete: water or land-cover data is unavailable. Try again when online.');
     const loadMs = performance.now() - started;
     // Experiments may override the mesh budget; the app always uses defaults.
     const divisions = data.options?.divisions ?? TERRAIN_DIVISIONS, angularError = data.options?.angularError ?? .05;
@@ -104,7 +109,8 @@ self.onmessage = async ({ data }) => {
       waterMetrics.observer = Number.isFinite(level) && Math.abs(pointGround - level) < WATER_TOLERANCE ? (Math.abs(level) < WATER_TOLERANCE ? 'ocean' : 'lake') : null; }
     const surface = { version: TERRAIN_SURFACE_VERSION, place, eye, pointGround, profile: horizon, meshes, metrics: { source: 'Mapterhorn', geometryRevision:TERRAIN_GEOMETRY_REVISION,eyeHeight:EYE_HEIGHT,gridTexels:meshes.reduce((s,m)=>s+m.grid.heights.length,0), divisions, angularError, denseTriangles, water:waterMetrics, landCover:coverMetrics, bytes, tiles: tiles.size, requested, errors, unavailable, downloaded: store.stats.bytes, cachedTiles: store.stats.cached, loadMs, buildMs: performance.now() - started - loadMs, triangles: meshes.reduce((s,m)=>s+m.indices.length/3,0), vertices: meshes.reduce((s,m)=>s+m.positions.length/3,0), missingVertices, samplingCoverage: sample.stats, sourceUrl: 'https://mapterhorn.com/attribution/', nearField, radius:150000 } };
     if (surface.metrics.missingVertices) throw new Error('Terrain surface coverage is incomplete. Try again when online');
-    await store.commit();
+    if (data.options?.strictOffline && (surface.profile.some(v => !Number.isFinite(v)) || meshes.some(m => m.grid.heights.some(v => v === 65535)))) throw new Error('Mountain elevation coverage is incomplete. It has not been saved.');
+    if (data.options?.retainTiles !== false) await store.commit();
     self.postMessage({ type:'ready', surface }, [surface.profile.buffer, ...meshes.flatMap(m=>[m.positions.buffer,m.indices.buffer,m.grid.heights.buffer,...(m.water?[m.water.levels.buffer]:[]),...(m.cover?[m.cover.classes.buffer]:[])])]);
   } catch(e) { self.postMessage({type:'error',text:e.message}); }
 };
