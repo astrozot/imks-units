@@ -10,7 +10,8 @@
   <title>Terra</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="../icon-180.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <meta name="apple-mobile-web-app-title" content="Terra">
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="terra.css">
 </head>
@@ -49,7 +50,7 @@
   <nav class="dock" aria-label="Terra">
     <button id="open-settings" type="button" disabled><svg aria-hidden="true"><use href="#i-layers"/></svg><span>Layers</span></button>
     <button id="open-mountains" class="primary" type="button" disabled><svg aria-hidden="true"><use href="#i-mountain"/></svg><span>Panorama</span></button>
-    <button id="open-packs" type="button" disabled><svg aria-hidden="true"><use href="#i-download"/></svg><span>Offline <b id="pack-count">0</b></span></button>
+    <button id="open-packs" type="button" disabled><svg aria-hidden="true"><use href="#i-download"/></svg><span>Offline</span><b id="pack-count">0</b></button>
   </nav>
 
   <div id="notice" role="status" aria-live="polite"></div>
@@ -66,15 +67,15 @@
   </section>
 
   <!-- Bottom sheets (side panel on wide screens). One is open at a time. -->
-  <section id="point-sheet" class="sheet" hidden aria-labelledby="point-title">
+  <section id="point-sheet" class="sheet compact" hidden aria-labelledby="point-title">
     <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="point-title">Place</h2><button class="icon" data-close type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
       <p id="point-kind" class="kicker"></p>
       <dl id="point-rows" class="rows"></dl>
       <p id="point-note" class="hint"></p>
-      <div class="actions">
-        <button id="point-panorama" class="primary" type="button"><svg aria-hidden="true"><use href="#i-mountain"/></svg>Panorama from here</button>
-        <button id="point-copy" type="button"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy coordinates</button>
+      <div class="actions pair">
+        <button id="point-panorama" class="primary" type="button"><svg aria-hidden="true"><use href="#i-mountain"/></svg>Panorama</button>
+        <button id="point-copy" type="button" aria-label="Copy coordinates"><svg aria-hidden="true"><use href="#i-copy"/></svg>Coordinates</button>
       </div>
     </div>
   </section>
@@ -85,6 +86,8 @@
       <div class="group">
         <label class="row"><span><i class="swatch dash" id="hiking-key"></i>Hiking trails</span><input id="hiking-color" type="color"></label>
         <label class="row"><span><i class="swatch" id="cycling-key"></i>Cycle paths</span><input id="cycling-color" type="color"></label>
+        <label class="row"><span><i class="swatch dash track"></i>Tracks &amp; farm roads</span><input id="track-color" type="color"></label>
+        <label class="row"><span><i class="swatch dot footway"></i>Footways &amp; town paths</span><input id="footway-color" type="color"></label>
       </div>
       <div class="group">
         <label class="row"><span>Shaded relief</span><input id="hillshade" class="switch" type="checkbox"></label>

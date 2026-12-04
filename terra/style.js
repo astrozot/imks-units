@@ -67,8 +67,8 @@ export function mapStyle({ vector, dem, contour, settings, baseAttribution = MAP
   add('roads', 'line', 'transportation', { 'line-color': roadColor, 'line-width': roadWidth }, { filter: roads, layout: { 'line-cap': 'round', 'line-join': 'round' } });
   add('tunnels', 'line', 'transportation', { 'line-color': '#9f9686', 'line-width': zoom(10, .5, 16, 2), 'line-dasharray': [2, 2], 'line-opacity': .6 }, { minzoom: 11, filter: ['all', match('class', major), ['==', ['get', 'brunnel'], 'tunnel']] });
   // Tracks (farm and forest roads): brown dashes, solid when paved.
-  add('tracks', 'line', 'transportation', { 'line-color': PALETTE.track, 'line-width': zoom(11, .6, 14, 1.4, 18, 3.5), 'line-dasharray': [4, 2] }, { minzoom: 11, filter: ['all', ['==', ['get', 'class'], 'track'], ['!', cyclingFilter]] });
-  add('footways', 'line', 'transportation', { 'line-color': PALETTE.footway, 'line-width': zoom(14, .6, 18, 2), 'line-dasharray': [1.5, 1.5], 'line-opacity': .8 }, { minzoom: 14, filter: footwayFilter });
+  add('tracks', 'line', 'transportation', { 'line-color': settings.track || PALETTE.track, 'line-width': zoom(11, .6, 14, 1.4, 18, 3.5), 'line-dasharray': [4, 2] }, { minzoom: 11, filter: ['all', ['==', ['get', 'class'], 'track'], ['!', cyclingFilter]] });
+  add('footways', 'line', 'transportation', { 'line-color': settings.footway || PALETTE.footway, 'line-width': zoom(14, .6, 18, 2), 'line-dasharray': [1.5, 1.5], 'line-opacity': .8 }, { minzoom: 14, filter: footwayFilter });
   // Trails and bike routes: a light halo keeps them readable over relief.
   const trailWidth = plain(TRAIL), bikeWidth = plain(BIKE);
   add('hiking-halo', 'line', 'transportation', { 'line-color': '#ffffff', 'line-opacity': .75, 'line-width': plain(TRAIL, 2.2) }, { minzoom: 12, filter: hikingFilter, layout: { 'line-cap': 'round', 'line-join': 'round' } });

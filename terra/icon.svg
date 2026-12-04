@@ -1,1 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="42" fill="#183e36"/><path d="M22 146 78 40l34 60 22-34 38 80H22Zm39-74 17 14 17-14" fill="none" stroke="#dbe8cd" stroke-width="8" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8ecd0"/><stop offset="1" stop-color="#e2ecd6"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b6252"/><stop offset="1" stop-color="#173b33"/></linearGradient>
+    <clipPath id="hill"><path d="M0 512V404l96-58 146-166 92 122 44-34 134 116v128Z"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <circle cx="370" cy="146" r="48" fill="#eea23b"/>
+  <path d="M0 322 112 214l64 54 116-128 98 118 50-40 72 70v224H0Z" fill="#a3c1aa"/>
+  <path d="M0 512V404l96-58 146-166 92 122 44-34 134 116v128Z" fill="url(#front)"/>
+  <g clip-path="url(#hill)" fill="none" stroke="#4f8a74" stroke-width="5" stroke-opacity=".55">
+    <path d="M-10 452c70-30 120-70 170-140s110-60 150-20 90 10 140 60 60 40 80 50"/>
+    <path d="M-10 500c80-20 150-60 200-120s100-40 130-10 90 30 120 60 60 40 90 50"/>
+  </g>
+  <path d="M242 180l50 66-20-10-14 18-18-20-18 16-12-14-16 8Z" fill="#f4f6ef"/>
+  <path d="M150 512c48-24 136-46 132-88s-94-34-74-82 60-44 40-102" fill="none" stroke="#e2473b" stroke-width="17" stroke-linecap="round" stroke-dasharray="26 20"/>
+
+  </g>
+</svg>

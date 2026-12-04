@@ -19,8 +19,8 @@ appear on the left on wide screens. Swipe a panel's header down to close it.
 
 **Tap anything on the map** — a peak, hut, spring, trail, road or empty
 ground — for its name, type, mapped details, coordinates and elevation (mapped
-elevation for summits, the terrain model elsewhere), plus **Panorama from here**
-and **Copy coordinates**.
+elevation for summits, the terrain model elsewhere), plus **Panorama** (from that place)
+and **Coordinates** (copies them).
 
 **Search** (magnifier, or `/` on a keyboard) finds summits, passes, huts,
 towns, lakes and rivers within 150 km of the map centre, ignoring accents and
@@ -48,14 +48,15 @@ tiles is downloaded.
 - **Cycle paths** (solid, your colour): `subclass=cycleway`, or paths and tracks
   with `bicycle=designated/official`. A shared path uses the cycling colour.
   Other roads may be rideable; this is not a route-relation map.
-- **Tracks** (brown dashes), roads by importance, railways, cable cars and
+- **Tracks and farm roads** (brown dashes, your colour), **footways and town
+  paths** from zoom 14 (grey dots, your colour), roads by importance, railways, cable cars and
   ferries, national borders, buildings from zoom 13.
 - **Water, huts & viewpoints**: drinking water, springs, huts and bivouacs,
   shelters, viewpoints, campsites, signposts, toilets, bike services, and
   trailhead parking from zoom 16. Mapped water is not a guarantee of supply or
   potability. Peaks (▲) and passes (`)(`) show their mapped elevation.
 
-**Layers** changes path colours, relief, tint, contours and their interval
+**Layers** changes trail, cycle-path, track and footway colours, relief, tint, contours and their interval
 (20/50/100 m at zoom 14; coarser at wider scales), outdoor points, 3D terrain,
 and which kinds of panorama labels are shown. Choices persist and also apply
 offline.
@@ -103,7 +104,7 @@ paths, without retaining user data. See its [deployment notes](../workers/terra-
 
 **Panorama** in the bottom bar opens the view from your GPS position (if the
 location button has found it in the last five minutes), otherwise from the map
-centre; **Panorama from here** opens it from a tapped place. Opening it from a
+centre; **Panorama** in a tapped place's panel opens it from there. Opening it from a
 summit or hut uses its mapped elevation for the eye when it is not below the
 terrain model. The view first faces the highest named summit on the skyline.
 
@@ -175,7 +176,8 @@ Regions can be switched, exported back to two original PMTiles files, and
 removed. Browser quotas and eviction policies still apply: Terra requests
 persistent storage, but keep the original files. The app shell must finish its
 first installation before going offline. Installability varies by browser;
-the manifest uses an SVG icon, and no store-specific packaging is included.
+Terra has its own icon (SVG, plus PNGs for iOS and Android home screens);
+no store-specific packaging is included.
 
 ## Prepare large regions
 

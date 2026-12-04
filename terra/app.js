@@ -1,4 +1,4 @@
-import { DEFAULTS, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows } from './model.js';
+import { DEFAULTS, COLOR_KEYS, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows } from './model.js';
 import { mapStyle, MAP_CREDIT, DEM_CREDIT } from './style.js';
 import { installIcons } from './icons.js';
 import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
@@ -129,10 +129,11 @@ function currentStyle() {
 // --- Settings ----------------------------------------------------------------
 function updateSettings() {
   remember('settings', settings);
-  for (const key of ['hiking', 'cycling']) {
+  const COLOR_LAYERS = { hiking: ['hiking', 'steps'], cycling: ['cycling'], track: ['tracks'], footway: ['footways'] };
+  for (const key of COLOR_KEYS) {
     document.documentElement.style.setProperty(`--${key}`, settings[key]);
     $(`${key}-color`).value = settings[key];
-    for (const layer of key === 'hiking' ? ['hiking', 'steps'] : ['cycling']) if (map?.getLayer(layer)) map.setPaintProperty(layer, 'line-color', settings[key]);
+    for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, 'line-color', settings[key]);
   }
   for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
@@ -148,14 +149,14 @@ function updateSettings() {
     map.easeTo({ pitch: settings.terrain3d ? 60 : 0, duration: 700 });
   }
 }
-for (const key of ['hiking', 'cycling']) $(`${key}-color`).oninput = event => { settings[key] = event.target.value; updateSettings(); };
+for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { settings[key] = event.target.value; updateSettings(); };
 for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
   contourSpec = contourSource(); map?.getSource('contour')?.setTiles(contourSpec.tiles);
 };
-$('reset-colors').onclick = () => { settings.hiking = DEFAULTS.hiking; settings.cycling = DEFAULTS.cycling; updateSettings(); };
+$('reset-colors').onclick = () => { for (const key of COLOR_KEYS) settings[key] = DEFAULTS[key]; updateSettings(); };
 $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updateSettings(); };
 
 // --- Sheets --------------------------------------------------------------------
@@ -237,9 +238,11 @@ function showPoint({ lat, lon, title, kind, rows = [], elevation = null, note = 
   openSheet('point-sheet');
   pin?.remove();
   const el = node('div', undefined, 'pin');
-  pin = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -4] }).setLngLat([lon, lat]).addTo(map);
+  el.innerHTML = '<svg viewBox="0 0 30 40" aria-hidden="true"><path class="body" d="M15 1.2C7.4 1.2 1.2 7.2 1.2 14.7c0 9.6 11.3 20.8 12.8 22.2a1.4 1.4 0 0 0 2 0c1.5-1.4 12.8-12.6 12.8-22.2C28.8 7.2 22.6 1.2 15 1.2Z"/><circle class="eye" cx="15" cy="14.6" r="5"/></svg>';
+  pin = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 1] }).setLngLat([lon, lat]).addTo(map);
   $('point-title').textContent = title || 'Selected place';
   $('point-kind').textContent = kind || 'Point on the map';
+  $('point-kind').hidden = !!title && title === kind;
   const list = $('point-rows'); list.replaceChildren();
   const add = (name, value) => { const dt = node('dt', name), dd = node('dd', value); list.append(dt, dd); return dd; };
   const height = add('Elevation', Number.isFinite(elevation) ? `${Math.round(elevation).toLocaleString()} m` : '…');
@@ -553,6 +556,22 @@ $('locate').onclick = () => {
 $('north').onclick = () => map?.easeTo({ bearing: 0, pitch: settings.terrain3d ? map.getPitch() : 0, duration: 400 });
 $('zoom-in').onclick = () => map?.zoomIn();
 $('zoom-out').onclick = () => map?.zoomOut();
+
+// --- iPhone home-screen app: some iOS versions give the page a viewport that
+// stops above the home indicator, leaving a bare strip under the map. Measure
+// it; the CSS extends the map, sheets and panorama over it (--under).
+function measureUnder() {
+  let gap = 0;
+  if (navigator.standalone === true && /iPhone|iPod/.test(navigator.userAgent)) {
+    const long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
+    gap = (innerHeight >= innerWidth ? long : short) - innerHeight;
+    if (!(gap > 0 && gap <= 60)) gap = 0;
+  }
+  document.documentElement.style.setProperty('--under', `${gap}px`);
+}
+measureUnder();
+addEventListener('resize', measureUnder);
+screen.orientation?.addEventListener?.('change', () => setTimeout(measureUnder, 300));
 
 // --- No page zoom: only the map and the panorama respond to pinches. -------------
 for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, event => event.preventDefault(), { passive: false });

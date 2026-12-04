@@ -1,8 +1,14 @@
 :root {
   --ink: #1d2b26; --muted: #5d6a63; --line: #dfe3da; --paper: #fbfaf6; --panel: #ffffff; --accent: #1f4a3f; --accent-2: #2f6d5a; --accent-soft: #e5efe9;
-  --warn: #9d3b1d; --hiking: #d0312d; --cycling: #6a3fc1; --shadow: 0 6px 24px rgba(20, 40, 30, .18), 0 1px 3px rgba(20, 40, 30, .12);
-  --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --warn: #9d3b1d; --hiking: #d0312d; --cycling: #6a3fc1; --track: #8b6a3e; --footway: #857f74; --shadow: 0 6px 24px rgba(20, 40, 30, .18), 0 1px 3px rgba(20, 40, 30, .12);
+  --safe-top: env(safe-area-inset-top, 0px);
   --dock-h: 64px; --gap: 12px;
+  /* --under: on some iPhones a home-screen web app gets a viewport that stops
+     above the home indicator (set from app.js). Full-screen layers reach down
+     to the real screen bottom; the bottom controls are placed from it. */
+  --under: 0px; --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--under));
+  --foot: max(6px, calc(var(--safe-bottom) - 20px), calc(var(--under) + 2px));
+  --dock-bottom: calc(var(--foot) + 22px - var(--under));
   font: 16px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); background: #e8ebe1; color-scheme: light;
   -webkit-tap-highlight-color: transparent;
 }
@@ -20,7 +26,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 [hidden] { display: none !important; }
 
-#map { position: fixed; inset: 0; }
+#map { position: fixed; inset: 0; bottom: calc(-1 * var(--under)); }
 
 /* Status pill */
 .top { position: fixed; z-index: 3; top: calc(var(--safe-top) + 10px); left: var(--gap); right: 72px; display: flex; pointer-events: none; }
@@ -46,22 +52,33 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 @media (pointer: fine) { .zoom { display: flex; } }
 
 /* Dock: a slim, quiet bar; the map stays the focus. */
-.dock { position: fixed; z-index: 4; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-bottom) + 10px); display: flex; gap: 2px; padding: 3px; border-radius: 16px; background: rgba(255, 255, 255, .86); box-shadow: 0 2px 10px rgba(20, 40, 30, .14); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.dock button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 13px; font-size: .8rem; font-weight: 600; color: var(--muted); }
+.dock { position: fixed; z-index: 4; left: 50%; transform: translateX(-50%); bottom: var(--dock-bottom); display: flex; gap: 2px; padding: 3px; border-radius: 16px; background: rgba(255, 255, 255, .86); box-shadow: 0 2px 10px rgba(20, 40, 30, .14); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.dock button { display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; height: 36px; padding: 0 12px; border-radius: 13px; font-size: .8rem; font-weight: 600; color: var(--muted); }
 .dock button svg { width: 18px; height: 18px; }
 .dock button.primary { color: var(--accent); }
 .dock button.open { background: var(--accent-soft); color: var(--accent); }
-.dock b { display: inline-block; min-width: 16px; padding: 0 4px; margin-left: 2px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-size: .68rem; line-height: 16px; }
+.dock b { display: inline-block; min-width: 16px; padding: 0 4px; margin-left: -2px; text-align: center; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-size: .68rem; line-height: 16px; }
 .dock b:empty, .dock b[data-n="0"] { display: none; }
 
 /* Notices */
-#notice { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-bottom) + 64px); max-width: min(92vw, 440px); padding: 11px 16px; border-radius: 14px; background: #1d2b26f2; color: #fff; font-size: .92rem; box-shadow: var(--shadow); }
+#notice { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(var(--dock-bottom) + 52px); max-width: min(92vw, 440px); padding: 11px 16px; border-radius: 14px; background: #1d2b26f2; color: #fff; font-size: .92rem; box-shadow: var(--shadow); }
 #notice:empty { display: none; }
 body.sheet-open #notice { bottom: auto; top: calc(var(--safe-top) + 60px); }
 
 /* Sheets */
-.sheet { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; max-height: min(62dvh, 560px); display: flex; flex-direction: column; background: var(--paper); border-radius: 22px 22px 0 0; box-shadow: 0 -8px 40px rgba(20, 40, 30, .25); padding-bottom: var(--safe-bottom); animation: rise .22s ease-out; }
+.sheet { position: fixed; z-index: 10; left: 0; right: 0; bottom: calc(-1 * var(--under)); max-height: min(62dvh, 560px); display: flex; flex-direction: column; background: var(--paper); border-radius: 22px 22px 0 0; box-shadow: 0 -8px 40px rgba(20, 40, 30, .25); padding-bottom: var(--safe-bottom); animation: rise .22s ease-out; }
 .sheet.tall { max-height: min(72dvh, 720px); }
+/* The place sheet: small, so the map stays in view. */
+.sheet.compact .sheet-head { padding: 14px 10px 0 18px; }
+.sheet.compact .sheet-head h2 { font-size: 1.08rem; }
+.sheet.compact .sheet-head .icon { width: 34px; height: 34px; }
+.sheet.compact .sheet-body { padding: 0 18px 12px; }
+.sheet.compact .kicker { margin: 0 0 6px; font-size: .86rem; }
+.sheet.compact .rows { gap: 3px 14px; margin: 0 0 8px; font-size: .9rem; }
+.sheet.compact .hint:empty { display: none; }
+.sheet.compact .hint { margin: 4px 0; }
+.actions.pair { display: grid; grid-template-columns: 1fr 1fr; margin-top: 8px; }
+.actions.pair button { justify-content: center; min-height: 42px; padding: 0 10px; white-space: nowrap; }
 @keyframes rise { from { transform: translateY(40px); opacity: .4; } }
 .sheet-head { position: relative; display: flex; align-items: center; gap: 8px; padding: 18px 12px 6px 20px; }
 .sheet-head h2 { flex: 1; margin: 0; font-size: 1.2rem; letter-spacing: -.01em; line-height: 1.25; }
@@ -88,6 +105,8 @@ body.sheet-open #notice { bottom: auto; top: calc(var(--safe-top) + 60px); }
 input[type="color"] { width: 44px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; }
 .swatch { display: inline-block; width: 26px; border-top: 4px solid var(--cycling); border-radius: 2px; }
 .swatch.dash { border-top: 3px dashed var(--hiking); }
+.swatch.dash.track { border-top-color: var(--track); }
+.swatch.dot.footway { border-top: 3px dotted var(--footway); }
 .switch { appearance: none; -webkit-appearance: none; position: relative; width: 50px; height: 30px; margin: 0; border-radius: 15px; background: #cdd3ca; transition: background .15s; flex: none; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0003; transition: transform .15s; }
 .switch:checked { background: var(--accent-2); }
@@ -151,23 +170,34 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; paddin
 .heading-cone svg { width: 120px; height: 120px; stroke: none; }
 
 /* Map popups and markers */
-.maplibregl-ctrl-bottom-left { bottom: calc(var(--safe-bottom) + 52px); }
-.maplibregl-ctrl-bottom-right { bottom: calc(var(--safe-bottom) + 52px); }
+/* Scale and (i) sit under the dock, clear of the screen's rounded corners. */
+.maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: var(--foot); }
+.maplibregl-ctrl-bottom-left { left: calc(8px + var(--safe-bottom) * .4); }
+.maplibregl-ctrl-bottom-right { right: calc(6px + var(--safe-bottom) * .4); }
+.maplibregl-ctrl-bottom-left .maplibregl-ctrl, .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0; }
+.maplibregl-ctrl-attrib.maplibregl-compact { min-height: 22px; }
+.maplibregl-ctrl-attrib-button { width: 22px; height: 22px; background-size: 18px; }
+.maplibregl-ctrl-attrib.maplibregl-compact-show { max-width: min(78vw, 420px); }
 /* Scale: just a line with its length, like a printed map. */
 .maplibregl-ctrl-scale { border: 0; border-bottom: 1.5px solid #33413a; background: none; padding: 0 2px 1px; color: #33413a; font-size: 10.5px; font-weight: 600; line-height: 1.2; text-shadow: 0 0 2px #fff, 0 0 3px #fff; }
 .maplibregl-ctrl-scale::before, .maplibregl-ctrl-scale::after { content: ""; position: absolute; bottom: -1.5px; height: 5px; border-left: 1.5px solid #33413a; }
 .maplibregl-ctrl-scale::before { left: 0; } .maplibregl-ctrl-scale::after { right: 0; }
 .maplibregl-ctrl-scale { position: relative; }
-.maplibregl-ctrl-attrib.maplibregl-compact { margin: 0 8px 0 0; }
 .maplibregl-ctrl-top-right .maplibregl-ctrl-geolocate { display: none; }
 .maplibregl-ctrl-top-right .maplibregl-ctrl-group:has(.maplibregl-ctrl-geolocate) { display: none; }
 .maplibregl-user-location-dot, .maplibregl-user-location-dot::before { background-color: #1f6fb5; }
-.pin { width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent); border: 3px solid #fff; box-shadow: 0 3px 10px #0004; }
+/* The selected place: a map pin that drops in, with a shadow on the ground. */
+.pin { position: relative; width: 30px; height: 40px; pointer-events: none; }
+.pin svg { width: 30px; height: 40px; stroke: none; overflow: visible; filter: drop-shadow(0 2px 3px rgba(20, 40, 30, .35)); animation: pin-drop .28s cubic-bezier(.3, 1.5, .6, 1); transform-origin: 50% 100%; }
+.pin .body { fill: #d2452f; stroke: #fff; stroke-width: 2.2; }
+.pin .eye { fill: #fff; }
+.pin::after { content: ""; position: absolute; left: 50%; bottom: -3px; width: 14px; height: 6px; margin-left: -7px; border-radius: 50%; background: radial-gradient(rgba(20, 30, 25, .45), rgba(20, 30, 25, 0) 70%); z-index: -1; }
+@keyframes pin-drop { from { transform: translateY(-18px) scale(.9); opacity: 0; } 60% { opacity: 1; } }
 body.sheet-open .dock { display: none; }
 body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-bottom-right { display: none; }
 
 /* Panorama */
-.pano { position: fixed; inset: 0; z-index: 30; background: #9fb6c8; color: #fff; }
+.pano { position: fixed; inset: 0; bottom: calc(-1 * var(--under)); z-index: 30; background: #9fb6c8; color: #fff; }
 .mountain-scene, .mountain-scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #mountain-canvas { touch-action: none; outline: none; }
 #mountain-labels { pointer-events: none; }
@@ -214,7 +244,6 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
   body.sheet-open .top { left: 414px; }
   body.sheet-open .dock { display: flex; }
   .dock { left: auto; right: 12px; transform: none; }
-  #notice { bottom: 92px; }
   .pano-card, .time-panel { left: auto; right: 16px; width: 380px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
