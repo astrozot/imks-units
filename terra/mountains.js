@@ -1,12 +1,14 @@
 import { createTerrainRenderer } from '../js/terrainrender.js';
 import { TERRAIN_SURFACE_VERSION } from '../js/terrainmesh.js';
-import { read, saveMountainView, removeRegion } from './storage.js';
+import { terrainFeatureGroup } from '../js/terrainfeatures.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView } from './walking.js';
+import { sunPosition, solarNoon } from './sun.js';
 
 const $ = id => document.getElementById(id);
+const RAD = Math.PI / 180;
 export const cameraRotation = (azimuth, altitude) => {
-  const a = azimuth * Math.PI / 180, b = altitude * Math.PI / 180;
+  const a = azimuth * RAD, b = altitude * RAD;
   // Same zenith-up ENU camera as Coelum's lookAt(), without the sky catalogue.
   return [-Math.cos(a), Math.sin(a), 0, -Math.sin(b) * Math.sin(a), -Math.sin(b) * Math.cos(a), Math.cos(b), Math.cos(b) * Math.sin(a), Math.cos(b) * Math.cos(a), Math.sin(b)];
 };
@@ -17,166 +19,384 @@ function workerJob(url, payload, signal, progress) {
     const finish = (fn, value) => { signal.removeEventListener('abort', abort); worker.terminate(); fn(value); };
     const abort = () => finish(reject, signal.reason);
     signal.addEventListener('abort', abort, { once: true });
-    worker.onerror = event => finish(reject, new Error(event.message || 'Mountain preparation failed'));
+    worker.onerror = event => finish(reject, new Error(event.message || 'Panorama preparation failed'));
     worker.onmessage = ({ data }) => {
       if (data.type === 'error' || data.error) finish(reject, new Error(data.text || data.error));
       else if (data.type === 'ready') finish(resolve, data.surface);
       else if (data.groups) finish(resolve, Object.values(data.groups).flatMap(group => group.features));
-      else progress(data.text || data.progress || 'Preparing mountain view…');
+      else progress(data.text || data.progress || 'Preparing the panorama…', data.fraction);
     };
     worker.postMessage(payload);
   });
 }
-export function validMountainView(data) {
+export function validMountainView(data, { strict = true } = {}) {
   const s = data?.surface;
-  return s?.version === TERRAIN_SURFACE_VERSION && s.profile instanceof Float32Array && s.profile.length === 3600 && s.profile.every(Number.isFinite) && s.meshes?.length === 5 && s.metrics?.missingVertices === 0 && !s.metrics?.errors?.length && s.metrics?.water?.available && s.metrics?.landCover?.available && !s.metrics?.landCover?.failed && s.meshes.every(m => m.positions instanceof Float32Array && m.indices instanceof Uint32Array && m.grid?.heights instanceof Uint16Array && !m.grid.heights.some(v => v === 65535) && m.cover?.classes instanceof Uint8Array && m.water?.levels instanceof Float32Array) && Array.isArray(data.labels);
+  const basic = s?.version === TERRAIN_SURFACE_VERSION && s.profile instanceof Float32Array && s.profile.length === 3600 && s.profile.every(Number.isFinite) && s.meshes?.length === 5 && s.metrics?.missingVertices === 0 && s.meshes.every(m => m.positions instanceof Float32Array && m.indices instanceof Uint32Array && m.grid?.heights instanceof Uint16Array) && Array.isArray(data.labels);
+  if (!basic || !strict) return basic;
+  return !s.metrics?.errors?.length && s.metrics?.water?.available && s.metrics?.landCover?.available && !s.metrics?.landCover?.failed && s.meshes.every(m => !m.grid.heights.some(v => v === 65535) && m.cover?.classes instanceof Uint8Array && m.water?.levels instanceof Float32Array);
 }
-function buffersOf(surface) {
-  return [surface.profile, ...surface.meshes.flatMap(m => [m.positions, m.indices, m.grid.heights, m.cover.classes, m.water.levels])];
-}
-async function signature(data) {
-  const hashes = [];
-  for (const array of buffersOf(data.surface)) hashes.push(Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', array)), v => v.toString(16).padStart(2, '0')).join(''));
-  return JSON.stringify([data.surface.place, data.surface.eye, data.labels, hashes]);
-}
-export async function buildMountainView({ name, place, signal, progress }) {
-  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: true, retainTiles: false } }, signal, progress);
-  signal.throwIfAborted();
-  progress('Downloading and checking mountain names…');
+// Moving-view mesh budget: Coelum's five rings with fewer vertices, so a
+// phone rebuilds a view in seconds.
+const BUDGET = { divisions: [256, 512, 512, 512, 256], gridSizes: [256, 1024, 1024, 1024, 1024] };
+const GROUPS = ['peaks', 'settlements', 'water', 'cabins'];
+async function buildView(place, { offlineRegion, signal, progress }) {
+  const strict = !!offlineRegion;
+  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, ...(strict ? { offlineRegion } : {}), ...BUDGET } }, signal, progress);
   const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
-  const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: ['peaks', 'settlements', 'water', 'cabins'] }, signal, progress);
+  const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(strict ? { offlineRegion } : {}) }, signal, progress)
+    .catch(error => { if (strict) throw error; return []; });
   const data = { surface, labels };
-  if (!validMountainView(data)) throw new Error('The mountain view is incomplete. It has not been saved.');
-  const bytes = buffersOf(surface).reduce((sum, array) => sum + array.byteLength, 0) + JSON.stringify(labels).length * 2;
-  const estimate = await navigator.storage?.estimate?.();
-  if (estimate?.quota && bytes > estimate.quota - (estimate.usage || 0)) throw new Error('Not enough device storage for this mountain view. Remove a saved area and try again.');
-  await navigator.storage?.persist?.();
-  const record = { id: crypto.randomUUID(), type: 'panorama', name, place, created: Date.now(), bytes, version: TERRAIN_SURFACE_VERSION };
-  const expected = await signature(data);
-  signal.throwIfAborted();
-  progress('Saving and verifying the complete mountain view…');
-  await saveMountainView(record, data);
-  try {
-    const restored = await read('archives', `${record.id}:view`);
-    if (!validMountainView(restored) || await signature(restored) !== expected) throw new Error('The saved mountain view could not be verified.');
-    signal.throwIfAborted();
-  } catch (error) { await removeRegion(record.id); throw error; }
-  return record;
-}
-
-export async function computeWalkingView(region, place, { signal, progress = () => {} }) {
-  if (region.terrain?.version !== TERRAIN_PACKAGE_VERSION || !containsPosition(region.terrain.bounds, place)) throw new Error('This position is outside downloaded walking terrain.');
-  const offlineRegion = region.terrain.id;
-  // Keep the five Coelum rings and renderer, with a smaller moving-view mesh
-  // budget. The viewpoint/eye height, relief, water and names are recomputed.
-  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: true, retainTiles: false, offlineRegion, divisions: [256, 512, 512, 512, 256], gridSizes: [256, 1024, 1024, 1024, 1024] } }, signal, progress);
-  const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
-  const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: ['peaks', 'settlements', 'water', 'cabins'], offlineRegion }, signal, progress);
-  const data = { surface, labels };
-  if (!validMountainView(data)) throw new Error('This offline landscape could not be completed. Download walking terrain for the area again.');
+  if (!validMountainView(data, { strict })) throw new Error(strict ? 'This offline landscape could not be completed. Download panorama terrain for the area again.' : 'The panorama could not be completed. Check the connection and try again.');
   return data;
 }
+export async function computeWalkingView(region, place, { signal, progress = () => {} }) {
+  if (region.online) return buildView(place, { signal, progress });
+  if (region.terrain?.version !== TERRAIN_PACKAGE_VERSION || !containsPosition(region.terrain.bounds, place)) throw new Error('This position is outside downloaded panorama terrain.');
+  return buildView(place, { offlineRegion: region.terrain.id, signal, progress });
+}
 
-export function mountainViewer({ resolveArea = () => null, onPosition = () => {}, onVisibility = () => {} } = {}) {
-  const dialog = $('mountain-dialog'), canvas = $('mountain-canvas'), labels = $('mountain-labels');
-  let renderer, current, frame = 0, az = 0, alt = 8, fov = 90;
-  const pointers = new Map(); let lastDistance = null;
+// Label colours over sky and terrain (white halo-less text on a dark shadow).
+const LABEL_COLORS = { peaks: '#ffffff', settlements: '#f1e3ff', water: '#cfe6ff', cabins: '#ffd9d4' };
+const DOT_COLORS = { peaks: '#f6d58e', settlements: '#c9a6f2', water: '#7fbcff', cabins: '#ff8b7e' };
+const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut' };
+const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
+const compassName = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((az % 360) + 360) % 360 / 45) % 8];
+const pad = n => String(n).padStart(2, '0');
+
+export function mountainViewer({ resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}) } = {}) {
+  const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
+  let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
+  let selected = null, hits = [], labelsOn = true, lightMinutes = null, compass = null, placements = new Map();
+  const pointers = new Map(); let pinch = null, tap = null;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const drawLabels = (W, H, radius, rotation) => {
-    const scale = Math.min(devicePixelRatio || 1, 2);
-    labels.width = Math.round(W * scale); labels.height = Math.round(H * scale);
-    const ctx = labels.getContext('2d'); ctx.scale(scale, scale); ctx.font = '12px system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = '#fafff0'; ctx.fillStyle = '#1d473b';
-    const placed = [];
-    for (const feature of [...current.labels].sort((a, b) => b.skyline - a.skyline || a.distance - b.distance)) {
-      const v = feature.vector, dot = start => v.reduce((sum, value, i) => sum + value * rotation[start + i], 0), forward = dot(6);
-      if (forward < .1) continue;
-      const x = W / 2 - radius * dot(0) / (1 + forward), y = H / 2 - radius * dot(3) / (1 + forward), width = ctx.measureText(feature.name).width;
-      if (x < 10 || x + width > W - 10 || y < 24 || y > H - 12 || placed.some(p => Math.abs(p.y - y) < 24 && x < p.x + p.width + 12 && x + width + 12 > p.x)) continue;
-      ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeText(feature.name, x + 5, y - 6); ctx.fillText(feature.name, x + 5, y - 6); placed.push({ x, y, width });
-      if (placed.length >= 50) break;
-    }
+  const isOpen = () => !root.hidden;
+
+  // --- Light: the real Sun now, or at a chosen time today. At night the
+  // default is a mid-morning light, labelled as such.
+  const lightDate = () => {
+    const now = new Date();
+    if (lightMinutes !== null) { const d = new Date(now); d.setHours(0, lightMinutes, 0, 0); return d; }
+    return now;
   };
+  const sunNow = () => {
+    const where = current?.surface.place || place;
+    let date = lightDate(), sun = sunPosition(date, where[0], where[1]), note = '';
+    if (lightMinutes === null && sun.alt < 2) {
+      date = new Date(solarNoon(date, where[0], where[1]).getTime() - 2.5 * 3600000);
+      sun = sunPosition(date, where[0], where[1]); note = ' (daylight preview)';
+    }
+    return { sun, date, note };
+  };
+  const timeLabel = () => {
+    const { sun, date, note } = sunNow();
+    $('time-label').textContent = `Light at ${pad(date.getHours())}:${pad(date.getMinutes())}${note} · Sun ${Math.round(sun.alt)}° high, ${compassName(sun.az)}`;
+    $('time-slider').value = String(date.getHours() * 60 + date.getMinutes());
+  };
+
+  // --- Labels: stacked above their points with leader lines, as on
+  // panorama boards. Skyline summits first, then higher, then nearer.
+  const drawLabels = (W, H, radius, rotation, scale) => {
+    overlay.width = Math.round(W * scale); overlay.height = Math.round(H * scale);
+    const g = overlay.getContext('2d'); g.scale(scale, scale);
+    hits = [];
+    const top = $('mountain-dialog').querySelector('.pano-top').getBoundingClientRect().bottom - 18;
+    const bottom = $('mountain-dialog').querySelector('.pano-bar').getBoundingClientRect().top - 8;
+    drawCompass(g, W, bottom, radius, rotation);
+    if (!current || !labelsOn) return;
+    const enabled = labelSettings();
+    const project = v => {
+      const dot = start => v[0] * rotation[start] + v[1] * rotation[start + 1] + v[2] * rotation[start + 2], forward = dot(6);
+      return forward < .05 ? null : { x: W / 2 - radius * dot(0) / (1 + forward), y: H / 2 - radius * dot(3) / (1 + forward) };
+    };
+    const candidates = [];
+    for (const f of current.labels) {
+      const group = terrainFeatureGroup(f);
+      if (enabled[group] === false && f.key !== selected) continue;
+      if (f.distance < 150) continue; // the summit or village you stand on
+      const p = project(f.vector); if (!p || p.x < 4 || p.x > W - 4 || p.y < top || p.y > bottom) continue;
+      const score = f.key === selected ? -1e9 : group === 'peaks' ? -(f.skyline ? 1e6 : 0) - (f.elevation || 0) + f.distance / 400 : group === 'settlements' ? 2e5 + f.distance : group === 'cabins' ? 3e5 + f.distance : 4e5 + f.distance;
+      candidates.push({ f, group, ...p, score });
+    }
+    candidates.sort((a, b) => a.score - b.score);
+    const boxes = [], leaders = [], limit = Math.max(8, Math.round(W / 26)), next = new Map();
+    const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    g.textBaseline = 'alphabetic';
+    let placed = 0;
+    for (const c of candidates) {
+      if (placed >= limit) break;
+      const name = c.f.name.split(/ - | \/ /)[0] || c.f.name, chosen = c.f.key === selected;
+      const sub = c.group === 'peaks' && Number.isFinite(c.f.elevation) ? ` ${Math.round(c.f.elevation)}` : '';
+      g.font = `${chosen ? 700 : 600} 13px system-ui, -apple-system, sans-serif`; const w1 = g.measureText(name).width;
+      g.font = '500 11px system-ui, -apple-system, sans-serif'; const w2 = sub ? g.measureText(sub).width : 0;
+      const width = w1 + w2 + 4, prior = placements.get(c.f.key);
+      let spot = null;
+      const levels = [...Array(14).keys()];
+      if (prior !== undefined) { levels.splice(levels.indexOf(prior), 1); levels.unshift(prior); }
+      for (const level of levels) {
+        const baseline = c.y - 16 - level * 17; if (baseline - 13 < top) continue;
+        const x = clamp(c.x - 3, 4, W - width - 4), box = [x - 3, baseline - 14, x + width + 3, baseline + 4];
+        const leader = [c.x - 1, baseline + 4, c.x + 1, c.y - 3];
+        if (boxes.some(b => overlaps(box, b)) || leaders.some(l => overlaps(box, l)) || boxes.some(b => overlaps(leader, b))) continue;
+        spot = { x, baseline, box, leader, level }; break;
+      }
+      if (!spot) continue;
+      placed++; boxes.push(spot.box); leaders.push(spot.leader); next.set(c.f.key, spot.level);
+      // Leader and point.
+      g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 3; g.beginPath(); g.moveTo(c.x, spot.baseline + 4); g.lineTo(c.x, c.y - 2); g.stroke();
+      g.strokeStyle = chosen ? '#ffd76a' : 'rgba(255,255,255,.85)'; g.lineWidth = 1; g.beginPath(); g.moveTo(c.x, spot.baseline + 4); g.lineTo(c.x, c.y - 2); g.stroke();
+      g.fillStyle = DOT_COLORS[c.group]; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(c.x, c.y, chosen ? 4.5 : 3, 0, Math.PI * 2); g.stroke(); g.fill();
+      // Text with a soft shadow, readable on bright sky and dark slopes.
+      g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 4;
+      g.font = `${chosen ? 700 : 600} 13px system-ui, -apple-system, sans-serif`; g.fillStyle = chosen ? '#ffd76a' : LABEL_COLORS[c.group];
+      g.fillText(name, spot.x, spot.baseline);
+      if (sub) { g.font = '500 11px system-ui, -apple-system, sans-serif'; g.fillStyle = 'rgba(255,255,255,.8)'; g.fillText(sub, spot.x + w1 + 2, spot.baseline); }
+      g.shadowBlur = 0;
+      hits.push({ f: c.f, group: c.group, box: spot.box, x: c.x, y: c.y });
+    }
+    placements = next;
+    canvas.dataset.labels = String(placed);
+  };
+  // A compass scale along the bottom: ticks every 10°, names every 45°.
+  const drawCompass = (g, W, bottom, radius, rotation) => {
+    const y = bottom - 4;
+    g.save(); g.textAlign = 'center'; g.font = '600 11px system-ui, sans-serif';
+    for (let a = 0; a < 360; a += 5) {
+      const v = [Math.sin(a * RAD), Math.cos(a * RAD), 0];
+      const dot = s => v[0] * rotation[s] + v[1] * rotation[s + 1] + v[2] * rotation[s + 2], forward = dot(6);
+      if (forward < .05) continue;
+      const x = W / 2 - radius * dot(0) / (1 + forward);
+      if (x < 0 || x > W) continue;
+      const major = a % 45 === 0, mid = a % 10 === 0;
+      g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = major ? 2 : 1; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 3;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - (major ? 10 : mid ? 6 : 3)); g.stroke();
+      if (major) { g.fillStyle = a === 0 ? '#ffb3a8' : '#fff'; g.fillText(compassName(a), x, y - 14); }
+      else if (a % 30 === 0 && radius > 260) { g.fillStyle = 'rgba(255,255,255,.75)'; g.font = '500 10px system-ui, sans-serif'; g.fillText(String(a), x, y - 12); g.font = '600 11px system-ui, sans-serif'; }
+    }
+    // The current bearing, centred over the scale.
+    const text = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}°`;
+    g.font = '700 12px system-ui, sans-serif'; g.textAlign = 'center'; g.shadowBlur = 0;
+    const w = g.measureText(text).width + 16;
+    g.fillStyle = 'rgba(15,25,22,.62)'; g.beginPath(); g.roundRect(W / 2 - w / 2, y - 50, w, 20, 10); g.fill();
+    g.fillStyle = '#fff'; g.fillText(text, W / 2, y - 35.5);
+    g.beginPath(); g.moveTo(W / 2 - 5, y - 30); g.lineTo(W / 2 + 5, y - 30); g.lineTo(W / 2, y - 24); g.closePath(); g.fillStyle = 'rgba(15,25,22,.62)'; g.fill();
+    g.restore();
+  };
+
   const draw = () => {
-    frame = 0; if (!current || !dialog.open || !renderer) return;
+    frame = 0; if (!current || !isOpen() || !renderer) return;
     const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = cameraRotation(az, alt), radius = W / (2 * Math.tan(fov * Math.PI / 720));
-    const s = current.surface;
+    const s = current.surface, { sun } = sunNow();
     try {
-      const result = renderer.draw({ W, H, radius, rotation, moving: pointers.size > 0, sun: { az: 225, alt: 45 }, moon: { az: 0, alt: -90 }, flux: 0, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * Math.PI / 180)) % 100000, (s.place[0] * 110574) % 100000] });
-      drawLabels(W, H, radius, rotation);
-      $('mountain-bearing').textContent = `${Math.round((az % 360 + 360) % 360)}° · ${Math.round(fov)}° field of view`;
+      const result = renderer.draw({ W, H, radius, rotation, moving: pointers.size > 0, sun: { az: sun.az, alt: sun.alt }, moon: { az: 0, alt: -90 }, flux: 0, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
+      // Below the nearest terrain (looking steeply down in portrait) show
+      // ground rather than the page background.
+      const horizon = H / 2 + radius * Math.tan(alt * RAD / 2);
+      root.style.background = `linear-gradient(#93adc4 0, #c4d3da ${horizon.toFixed(0)}px, #75705f ${horizon.toFixed(0)}px, #5d5a4c 100%)`;
+      drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2));
+      $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(fov)}° wide`;
       canvas.dataset.ready = 'true';
       if (result?.shadowsPending) requestDraw();
-    } catch (error) { $('mountain-note').textContent = error.message; }
+    } catch (error) { status({ kind: 'error', message: error.message }); }
   };
   const requestDraw = () => { if (!frame) frame = requestAnimationFrame(draw); };
-  const zoom = factor => { fov = clamp(fov * factor, 20, 120); requestDraw(); };
-  canvas.addEventListener('pointerdown', event => { canvas.setPointerCapture(event.pointerId); pointers.set(event.pointerId, [event.clientX, event.clientY]); });
+  const zoom = factor => { fov = clamp(fov * factor, 8, 120); requestDraw(); };
+
+  // --- Gestures: drag to look, pinch/scroll to zoom, tap a label.
+  canvas.addEventListener('pointerdown', event => {
+    canvas.setPointerCapture(event.pointerId); pointers.set(event.pointerId, [event.clientX, event.clientY]);
+    tap = pointers.size === 1 ? { x: event.clientX, y: event.clientY, t: performance.now() } : null;
+  });
   canvas.addEventListener('pointermove', event => {
     const previous = pointers.get(event.pointerId); if (!previous) return;
     pointers.set(event.pointerId, [event.clientX, event.clientY]);
-    if (pointers.size === 1) { az -= (event.clientX - previous[0]) * fov / canvas.clientWidth; alt = clamp(alt + (event.clientY - previous[1]) * fov / canvas.clientWidth, -45, 70); }
-    else { const [a, b] = [...pointers.values()]; const distance = Math.hypot(a[0] - b[0], a[1] - b[1]); if (lastDistance && distance) fov = clamp(fov * lastDistance / distance, 20, 120); lastDistance = distance; }
+    if (tap && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 8) tap = null;
+    if (pointers.size === 1) {
+      const k = fov / canvas.clientWidth;
+      if (!compass) az -= (event.clientX - previous[0]) * k;
+      alt = clamp(alt + (event.clientY - previous[1]) * k, -45, 70);
+    } else {
+      const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch && d) fov = clamp(fov * pinch / d, 8, 120);
+      pinch = d;
+    }
     requestDraw();
   });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, event => { pointers.delete(event.pointerId); lastDistance = null; requestDraw(); });
+  const release = event => {
+    if (!pointers.has(event.pointerId)) return;
+    pointers.delete(event.pointerId); pinch = null;
+    if (tap && event.type === 'pointerup' && performance.now() - tap.t < 500) {
+      const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
+      const hit = hits.find(h => x >= h.box[0] - 4 && x <= h.box[2] + 4 && y >= h.box[1] - 4 && y <= h.box[3] + 4) || hits.map(h => ({ h, d: Math.hypot(h.x - x, h.y - y) })).filter(e => e.d < 22).sort((a, b) => a.d - b.d)[0]?.h;
+      select(hit?.f || null);
+    }
+    tap = null; requestDraw();
+  };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, release);
   canvas.addEventListener('wheel', event => { event.preventDefault(); zoom(Math.exp(event.deltaY * .001)); }, { passive: false });
   canvas.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '-', '='].includes(event.key)) return;
     event.preventDefault();
     if (event.key === 'ArrowLeft') az -= 5; else if (event.key === 'ArrowRight') az += 5;
     else if (event.key === 'ArrowUp') alt = clamp(alt + 5, -45, 70); else if (event.key === 'ArrowDown') alt = clamp(alt - 5, -45, 70);
-    else zoom(event.key === '-' ? 1.15 : 1 / 1.15); requestDraw();
+    else zoom(event.key === '-' ? 1.15 : 1 / 1.15);
+    requestDraw();
   });
   $('mountain-zoom-in').onclick = () => zoom(1 / 1.25);
   $('mountain-zoom-out').onclick = () => zoom(1.25);
-  $('mountain-north').onclick = () => { az = 0; alt = 8; fov = 90; requestDraw(); };
+  $('mountain-north').onclick = () => { az = 0; alt = 4; fov = 70; requestDraw(); };
+
+  // --- Details card for a tapped label.
+  function select(feature) {
+    selected = feature?.key || null;
+    const card = $('pano-card');
+    if (!feature) { card.hidden = true; return; }
+    $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false');
+    card.replaceChildren();
+    const close = document.createElement('button'); close.className = 'close'; close.type = 'button'; close.setAttribute('aria-label', 'Close'); close.innerHTML = '<svg><use href="#i-close"/></svg>'; close.onclick = () => { select(null); requestDraw(); };
+    const h = document.createElement('h3'); h.textContent = feature.name;
+    const kind = document.createElement('p'); kind.className = 'kicker'; kind.textContent = `${KINDS[feature.code] || 'Peak'}${feature.skyline ? ' · on the skyline' : ''}`;
+    const rows = document.createElement('dl'); rows.className = 'rows';
+    for (const [k, v] of [['Elevation', Number.isFinite(feature.elevation) ? `${Math.round(feature.elevation).toLocaleString()} m` : '—'], ['Distance', formatKm(feature.distance)], ['Bearing', `${Math.round(feature.az)}° ${compassName(feature.az)}`]]) {
+      const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; rows.append(dt, dd);
+    }
+    const actions = document.createElement('div'); actions.className = 'actions';
+    const map = document.createElement('button'); map.type = 'button'; map.innerHTML = '<svg aria-hidden="true"><use href="#i-map"/></svg>Show on map';
+    map.onclick = () => onShowOnMap({ ...feature, kind: KINDS[feature.code] || 'Peak' });
+    const there = document.createElement('button'); there.type = 'button'; there.innerHTML = '<svg aria-hidden="true"><use href="#i-mountain"/></svg>View from there';
+    const target = [feature.lat, feature.lon];
+    there.disabled = !resolveArea(target);
+    there.onclick = () => api.open(Number.isFinite(feature.elevation) ? [...target, feature.elevation] : target, { title: feature.name, facing: (feature.az + 180) % 360 });
+    actions.append(map, there);
+    const source = document.createElement('p'); source.className = 'hint';
+    source.textContent = `Name: ${feature.source === 'OpenStreetMap' ? '© OpenStreetMap contributors' : 'GeoNames'}. Visibility follows the terrain model (no trees or buildings).`;
+    card.append(close, h, kind, rows, actions, source); card.hidden = false;
+  }
+
+  // --- Light panel.
+  $('mountain-time').onclick = () => {
+    const panel = $('time-panel'), show = panel.hidden;
+    panel.hidden = !show; $('mountain-time').setAttribute('aria-pressed', String(show));
+    if (show) { select(null); timeLabel(); }
+  };
+  $('time-slider').oninput = event => { lightMinutes = Number(event.target.value); timeLabel(); requestDraw(); };
+  $('time-now').onclick = () => { lightMinutes = null; timeLabel(); requestDraw(); };
+  $('mountain-labels-toggle').onclick = () => { labelsOn = !labelsOn; $('mountain-labels-toggle').setAttribute('aria-pressed', String(labelsOn)); if (!labelsOn) select(null); requestDraw(); };
+
+  // --- Compass: point the phone to look around.
+  const screenAngle = () => (screen.orientation?.angle ?? window.orientation ?? 0);
+  const orientation = event => {
+    let heading = null, pitch = null;
+    if (Number.isFinite(event.webkitCompassHeading)) heading = event.webkitCompassHeading + screenAngle();
+    else if (event.absolute && Number.isFinite(event.alpha)) {
+      // Direction of the back camera, from the device rotation (W3C Z-X'-Y'').
+      const a = event.alpha * RAD, b = (event.beta || 0) * RAD, c = (event.gamma || 0) * RAD;
+      const x = -Math.cos(a) * Math.sin(c) - Math.sin(a) * Math.sin(b) * Math.cos(c), y = -Math.sin(a) * Math.sin(c) + Math.cos(a) * Math.sin(b) * Math.cos(c);
+      heading = (Math.atan2(-x, y) / RAD + 360) % 360;
+    }
+    if (Number.isFinite(event.beta)) pitch = clamp(event.beta - 90, -45, 70);
+    if (heading === null) return;
+    const delta = ((heading - az) % 360 + 540) % 360 - 180;
+    az += delta * .35; if (pitch !== null) alt += (pitch - alt) * .35;
+    requestDraw();
+  };
+  const stopCompass = () => {
+    if (!compass) return;
+    window.removeEventListener(compass, orientation); compass = null;
+    $('mountain-compass').setAttribute('aria-pressed', 'false');
+  };
+  $('mountain-compass').onclick = async () => {
+    if (compass) { stopCompass(); return; }
+    try {
+      if (typeof DeviceOrientationEvent?.requestPermission === 'function' && await DeviceOrientationEvent.requestPermission() !== 'granted') throw new Error('denied');
+      if (!('DeviceOrientationEvent' in window)) throw new Error('missing');
+      compass = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
+      window.addEventListener(compass, orientation);
+      $('mountain-compass').setAttribute('aria-pressed', 'true');
+      status({ kind: 'note', message: 'Hold the phone upright and turn to look around. Keep away from metal for a steady compass.' });
+    } catch { status({ kind: 'note', message: 'The compass is unavailable on this device or was not allowed.' }); }
+  };
+
+  // --- Status overlay.
+  let statusTimer;
+  function status({ kind, message }) {
+    const busy = $('mountain-busy');
+    clearTimeout(statusTimer);
+    canvas.dataset.state = kind;
+    $('mountain-progress').textContent = message;
+    $('mountain-progress').classList.toggle('error', ['outside', 'error', 'accuracy'].includes(kind));
+    const working = ['building', 'locating'].includes(kind);
+    busy.hidden = false;
+    busy.classList.toggle('error', ['outside', 'error'].includes(kind));
+    busy.classList.toggle('quiet', !!current || !working);
+    busy.querySelector('.spinner').hidden = !working;
+    if (kind === 'ready' || kind === 'note' || kind === 'accuracy' || (current && ['outside', 'error'].includes(kind))) statusTimer = setTimeout(() => { busy.hidden = true; }, kind === 'ready' ? 2500 : 6000);
+  }
+
   const walking = new WalkingView({
     resolveArea, build: computeWalkingView, onPosition,
-    onFollowing: following => { $('mountain-follow').textContent = following ? 'Stop GPS' : 'Follow GPS'; $('mountain-follow').setAttribute('aria-pressed', String(following)); },
-    onStatus: ({ kind, message }) => { $('mountain-progress').textContent = message; canvas.dataset.state = kind; $('mountain-progress').classList.toggle('error', ['outside', 'error', 'accuracy'].includes(kind)); },
-    onView: (data, place, area) => {
-      if (!dialog.open) return;
-      renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes); current = data;
-      canvas.hidden = labels.hidden = false; canvas.dataset.ready = 'false'; canvas.dataset.place = JSON.stringify(place);
-      canvas.dataset.eye = String(data.surface.eye);
-      $('mountain-title').textContent = area.name;
-      $('mountain-note').textContent = `Offline walking landscape · view at ${place[0].toFixed(5)}, ${place[1].toFixed(5)} · eye ${data.surface.eye.toFixed(0)} m · daylight terrain preview`;
+    onFollowing: following => { $('mountain-follow').setAttribute('aria-pressed', String(following)); $('mountain-follow').querySelector('span').textContent = following ? 'GPS on' : 'GPS'; },
+    onStatus: status,
+    onView: (data, at, area) => {
+      if (!isOpen()) return;
+      const first = !current;
+      renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes); current = data; place = at;
+      canvas.dataset.ready = 'false'; canvas.dataset.place = JSON.stringify(at); canvas.dataset.eye = String(data.surface.eye);
+      if (first && facing === null) {
+        // Face the highest named summit on the skyline (else the skyline's
+        // highest point).
+        const peak = data.labels.filter(f => f.skyline && terrainFeatureGroup(f) === 'peaks' && f.distance > 150 && Number.isFinite(f.elevation)).sort((a, b) => b.elevation - a.elevation)[0];
+        if (peak) az = peak.az;
+        else { let best = 0; data.surface.profile.forEach((v, i) => { if (v > data.surface.profile[best]) best = i; }); az = best / 10; }
+      }
+      $('mountain-title').textContent = title || area.name;
+      $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)} · ${Math.round(data.surface.eye - 2).toLocaleString()} m · ${area.online ? 'computed online' : `offline · ${area.name}`}`;
+      if (selected && !data.labels.some(f => f.key === selected)) select(null);
       requestDraw();
     },
   });
   $('mountain-follow').onclick = () => walking.follow();
   $('mountain-refresh').onclick = () => walking.retry();
   new ResizeObserver(requestDraw).observe(canvas);
-  canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); $('mountain-note').textContent = 'Graphics paused. The mountain view remains saved.'; });
+  canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); status({ kind: 'error', message: 'Graphics paused by the device. Reopen the panorama.' }); });
   canvas.addEventListener('webglcontextrestored', () => { renderer?.destroy(); renderer = createTerrainRenderer(canvas); if (current) renderer.setMeshes(current.surface.meshes); requestDraw(); });
-  dialog.addEventListener('close', () => { walking.close(); onVisibility(false); cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); canvas.dataset.ready = 'false'; });
-  return {
-    openArea(area, place) {
-      if (area.terrain?.version !== TERRAIN_PACKAGE_VERSION || !containsPosition(area.terrain.bounds, place)) throw new Error('Download walking terrain covering this position first.');
-      walking.close(); renderer?.destroy(); renderer = null; current = null;
-      canvas.hidden = labels.hidden = true; canvas.dataset.ready = 'false'; az = 0; alt = 8; fov = 90;
-      $('mountain-title').textContent = area.name; $('mountain-note').textContent = 'Preparing a landscape from saved regional terrain…';
-      $('mountain-follow').disabled = $('mountain-refresh').disabled = false;
-      if (!dialog.open) dialog.showModal(); onVisibility(true); walking.open(area, place);
-    },
-    async open(record) {
-      const data = await read('archives', `${record.id}:view`);
-      if (!validMountainView(data)) throw new Error('This mountain view is missing or needs an update. Download the viewpoint again.');
+
+  let facing = null, pushed = false;
+  function close() {
+    if (!isOpen()) return;
+    root.hidden = true; walking.close(); stopCompass(); onVisibility(false);
+    cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); select(null);
+    $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false'); $('mountain-busy').hidden = true;
+    canvas.dataset.ready = 'false';
+    if (pushed && history.state?.terraPanorama) { pushed = false; history.back(); }
+    pushed = false;
+  }
+  root.querySelector('[data-close]').onclick = close;
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && isOpen()) close(); });
+  // The phone's back gesture closes the panorama instead of leaving Terra.
+  window.addEventListener('popstate', () => { if (isOpen()) { pushed = false; close(); } });
+
+  const api = {
+    isOpen,
+    close,
+    redraw: requestDraw,
+    open(at, { title: name = '', facing: direction = null } = {}) {
+      const area = resolveArea(at);
+      walking.close(); renderer?.destroy(); renderer = null; current = null; select(null);
+      place = at; title = name; facing = direction;
+      az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
       canvas.dataset.ready = 'false';
-      canvas.hidden = labels.hidden = false; walking.close();
-      canvas.dataset.state = 'ready'; $('mountain-progress').classList.remove('error');
-      renderer?.destroy(); renderer = createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes); current = data;
-      az = 0; alt = 8; fov = 90;
-      $('mountain-title').textContent = record.name;
-      $('mountain-note').textContent = `Saved offline · ${record.place[0].toFixed(5)}, ${record.place[1].toFixed(5)} · eye ${data.surface.eye.toFixed(0)} m · daylight terrain preview`;
-      const area = resolveArea(record.place);
-      $('mountain-follow').disabled = $('mountain-refresh').disabled = !area;
-      $('mountain-progress').textContent = area ? 'Walking terrain is available. Follow GPS to update this view as you move.' : 'Fixed snapshot. Download walking terrain for this area to follow your position.';
-      canvas.dataset.place = JSON.stringify(record.place);
-      if (!dialog.open) dialog.showModal(); onVisibility(true);
-      if (area) walking.open(area, record.place, true);
-      requestDraw();
-    }
+      $('mountain-title').textContent = name || 'Panorama';
+      $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)}`;
+      if (!isOpen()) {
+        root.hidden = false; onVisibility(true);
+        if (!history.state?.terraPanorama) { history.pushState({ terraPanorama: true }, ''); pushed = true; }
+      }
+      canvas.focus({ preventScroll: true });
+      if (!area) { status({ kind: 'error', message: 'No connection, and this place is outside your offline panorama areas.' }); return; }
+      status({ kind: 'building', message: area.online ? 'Downloading terrain…' : 'Reading saved terrain…' });
+      walking.open(area, at);
+    },
   };
+  return api;
 }

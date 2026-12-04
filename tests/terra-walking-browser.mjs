@@ -63,15 +63,15 @@ try {
   grass = await png(256, 'rgb(30,30,30)');
   // Upgrade a map-only download, as required for previously saved areas.
   await page.click('#open-packs'); await page.fill('#area-name', 'Walking area'); await page.selectOption('#area-radius', '5'); await page.uncheck('#area-mountains'); await page.click('#download-area');
-  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('verified and ready offline'), null, { timeout: 90000 });
+  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('saved and verified'), null, { timeout: 90000 });
   failTerrain = true;
-  await page.getByRole('button', { name: 'Download walking terrain', exact: true }).click();
+  await page.getByRole('button', { name: 'Add panoramas', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('HTTP 503'), null, { timeout: 60000 });
   assert.equal(await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions'))[0].terrain), undefined);
   assert.equal(await page.evaluate(async () => (await caches.keys()).filter(k => k.startsWith('terra-terrain-')).length), 0);
   failTerrain = false;
-  await page.getByRole('button', { name: 'Download walking terrain', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('ready for moving mountain views offline'), null, { timeout: 120000 });
+  await page.getByRole('button', { name: 'Add panoramas', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('now has offline panoramas'), null, { timeout: 120000 });
   let region = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions'))[0]);
   assert.ok(region.terrain.resources.some(r => r.url.includes('/14/')));
   assert.ok(region.terrain.resources.some(r => r.url.includes('terrain-names/')));
@@ -80,7 +80,7 @@ try {
   // New area downloads must also prepare reusable terrain in the primary
   // download flow, without creating or depending on any fixed snapshots.
   await page.fill('#area-name', 'New walking download'); await page.check('#area-mountains'); await page.click('#download-area');
-  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('New walking download is verified and ready offline'), null, { timeout: 120000 });
+  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('“New walking download” is saved and verified'), null, { timeout: 120000 });
   region = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.name === 'New walking download'));
   assert.ok(region.terrain); assert.equal(await page.locator('#saved-views .pack').count(), 0);
   // Remove every other source cache, then force a cold offline worker start.
@@ -93,10 +93,11 @@ try {
   await page.evaluate(async () => {
     const map = (await import('/terra/app.js')).map;
     window.walkingMap = map; window.mapMovesBehindViewer = 0;
-    map.on('movestart', () => { if (document.querySelector('#mountain-dialog').open) window.mapMovesBehindViewer++; });
+    map.on('movestart', () => { if (!document.querySelector('#mountain-dialog').hidden) window.mapMovesBehindViewer++; });
   });
+  const initialBearing = await page.locator('#mountain-bearing').textContent();
   await page.locator('#mountain-canvas').focus(); await page.keyboard.press('ArrowRight');
-  await page.waitForFunction(() => document.querySelector('#mountain-bearing').textContent.startsWith('5°'));
+  await page.waitForFunction(previous => document.querySelector('#mountain-bearing').textContent !== previous, initialBearing);
   const bearing = await page.locator('#mountain-bearing').textContent();
   await page.click('#mountain-follow');
   const second = [45.89, 10.88]; await context.setGeolocation({ latitude: second[0], longitude: second[1], accuracy: 10 });
@@ -130,6 +131,7 @@ try {
   await page.click('#open-packs');
   for (let count = 2; count > 0; count--) {
     await page.getByRole('button', { name: 'Remove', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Tap again to remove', exact: true }).first().click();
     await page.waitForFunction(expected => document.querySelectorAll('#saved-packs .pack').length === expected, count - 1);
   }
   assert.equal(await page.evaluate(async id => (await caches.keys()).includes(`terra-terrain-${id}`), region.terrain.id), false);

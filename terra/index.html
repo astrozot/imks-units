@@ -3,91 +3,164 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#183e36">
-  <meta name="description" content="Offline topographic maps for walking and cycling, with your own trail colors.">
-  <title>Terra · Trails & terrain</title>
+  <meta name="theme-color" content="#1f4a3f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Hiking and cycling maps that work offline, with mountain panoramas from anywhere.">
+  <title>Terra</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../icon-180.png">
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="terra.css">
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-mountain" viewBox="0 0 24 24"><path d="m2 20 7-12 4 6 3-4 6 10H2Z"/><path d="m7.5 11 1.5 1.5L10.5 11"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M4 19h16"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+    <symbol id="i-follow" viewBox="0 0 24 24"><path d="M12 2 19 20l-7-4-7 4 7-18Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8L3 12Z"/><circle cx="7.5" cy="8.5" r="1.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Z"/><path d="M9 4v14m6-12v14"/></symbol>
+  </svg>
+
   <div id="map" aria-label="Topographic map"></div>
-  <header class="topbar">
-    <a class="brand" href="./" aria-label="Terra home"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 26 13 6l6 11 4-6 7 15H2Zm7-12 4 3 3-3"/></svg><span>Terra<small>TRAILS & TERRAIN</small></span></a>
-    <button id="open-packs" disabled>Offline maps <span id="pack-count">0</span></button>
-    <button id="open-settings" aria-label="Map appearance" disabled>Layers & colors</button>
+
+  <header class="top">
+    <button id="status" class="pill" type="button" aria-label="Offline maps status"><span class="dot"></span><span id="connection">Preparing map…</span></button>
+    <span id="terrain-status" class="sr-only" aria-live="polite"></span>
   </header>
-  <div class="map-status"><span id="connection">Preparing map…</span><span id="terrain-status">Installing offline support…</span></div>
-  <aside class="legend" aria-label="Map legend"><span><i id="hiking-key"></i>Hiking</span><span><i id="cycling-key"></i>Cycling</span><span><b class="water-key">●</b> Water</span></aside>
-  <button id="open-mountains" class="mountain-launch" disabled>Mountain view</button>
+
+  <div class="fabs">
+    <button id="north" class="fab" type="button" aria-label="Reset map to north" title="North up"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="needle-n" d="M12 3 15 12H9Z"/><path class="needle-s" d="M12 21 9 12h6Z"/></svg></button>
+    <button id="toggle-3d" class="fab text" type="button" aria-pressed="false" title="3D terrain">3D</button>
+    <button id="locate" class="fab" type="button" aria-label="Show my location" title="My location"><svg aria-hidden="true"><use href="#i-locate"/></svg></button>
+    <div class="zoom"><button id="zoom-in" class="fab" type="button" aria-label="Zoom in">+</button><button id="zoom-out" class="fab" type="button" aria-label="Zoom out">−</button></div>
+  </div>
+
+  <nav class="dock" aria-label="Terra">
+    <button id="open-settings" type="button" disabled><svg aria-hidden="true"><use href="#i-layers"/></svg><span>Layers</span></button>
+    <button id="open-mountains" class="primary" type="button" disabled><svg aria-hidden="true"><use href="#i-mountain"/></svg><span>Panorama</span></button>
+    <button id="open-packs" type="button" disabled><svg aria-hidden="true"><use href="#i-download"/></svg><span>Offline <b id="pack-count">0</b></span></button>
+  </nav>
+
   <div id="notice" role="status" aria-live="polite"></div>
-  <dialog id="packs-dialog" aria-labelledby="packs-title">
-    <div class="dialog-head"><h1 id="packs-title">Take the map with you</h1><button data-close aria-label="Close offline maps">✕</button></div>
-    <p>Save a whole region, including its paths and elevations. Saved maps stay on this device and work without a connection.</p>
-    <div id="saved-packs"></div>
-    <form id="area-form">
-      <h2>Download around the map center</h2>
-      <p class="hint">Center the map on your destination, then save an area here. No files or preparation tools needed.</p>
-      <label>Area name<input id="area-name" required maxlength="80" placeholder="Weekend in the mountains"></label>
-      <label>Area size<select id="area-radius"><option value="5">10 × 10 km</option><option value="10" selected>20 × 20 km</option><option value="20">40 × 40 km</option><option value="40">80 × 80 km</option></select></label>
-      <p id="area-summary" class="hint"></p>
-      <label class="setting">Include moving mountain views<input id="area-mountains" type="checkbox" checked></label>
-      <p class="hint">Save terrain for every position in this area, including a 150 km horizon, land-cover colors, water and names. Views can then update from GPS entirely offline. Surrounding terrain needs additional download time and storage.</p>
-      <div class="actions"><button class="primary" id="download-area" type="submit">Download this area</button><button id="preview-area" type="button">Show area on map</button><button id="cancel-area" type="button" hidden>Cancel</button></div>
-      <p id="area-progress" role="status" aria-live="polite"></p>
-    </form>
-    <section id="mountain-download">
-      <h2>Saved fixed snapshots</h2>
-      <p class="hint">For walking, use a downloaded area's walking landscape and Follow GPS. These optional snapshots retain one exact viewpoint.</p>
-      <div id="saved-views"></div>
-      <form id="view-form">
-        <label>View name<input id="view-name" required maxlength="80" placeholder="Mountains from my viewpoint"></label>
-        <p id="view-place" class="hint"></p>
-        <div class="actions"><button id="save-view" type="submit">Save fixed mountain snapshot</button><button id="cancel-view" type="button" hidden>Cancel</button></div>
-        <p id="view-progress" role="status" aria-live="polite"></p>
+
+  <!-- Bottom sheets (side panel on wide screens). One is open at a time. -->
+  <section id="point-sheet" class="sheet" hidden aria-labelledby="point-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="point-title">Place</h2><button class="icon" data-close type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <p id="point-kind" class="kicker"></p>
+      <dl id="point-rows" class="rows"></dl>
+      <p id="point-note" class="hint"></p>
+      <div class="actions">
+        <button id="point-panorama" class="primary" type="button"><svg aria-hidden="true"><use href="#i-mountain"/></svg>Panorama from here</button>
+        <button id="point-copy" type="button"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy coordinates</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="settings-dialog" class="sheet" hidden aria-labelledby="settings-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="settings-title">Map layers</h2><button class="icon" data-close type="button" aria-label="Close map layers"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <div class="group">
+        <label class="row"><span><i class="swatch dash" id="hiking-key"></i>Hiking trails</span><input id="hiking-color" type="color"></label>
+        <label class="row"><span><i class="swatch" id="cycling-key"></i>Cycle paths</span><input id="cycling-color" type="color"></label>
+      </div>
+      <div class="group">
+        <label class="row"><span>Shaded relief</span><input id="hillshade" class="switch" type="checkbox"></label>
+        <label class="row"><span>Elevation tint</span><input id="relief" class="switch" type="checkbox"></label>
+        <label class="row"><span>Contour lines</span><input id="contours" class="switch" type="checkbox"></label>
+        <label class="row"><span>Contour interval</span><select id="interval"><option value="20">20 m</option><option value="50">50 m</option><option value="100">100 m</option></select></label>
+        <label class="row"><span>Water, huts &amp; viewpoints</span><input id="pois" class="switch" type="checkbox"></label>
+        <label class="row"><span>3D terrain</span><input id="terrain3d" class="switch" type="checkbox"></label>
+      </div>
+      <h3>Panorama labels</h3>
+      <div class="chips" id="label-chips">
+        <label class="chip peaks"><input type="checkbox" data-label="peaks">Peaks</label>
+        <label class="chip settlements"><input type="checkbox" data-label="settlements">Towns</label>
+        <label class="chip water"><input type="checkbox" data-label="water">Lakes &amp; rivers</label>
+        <label class="chip cabins"><input type="checkbox" data-label="cabins">Huts</label>
+      </div>
+      <p class="hint">Cycle paths are cycleways and paths or tracks tagged for designated bicycle use; other roads may also be rideable. Tap anything on the map for its details. Mapped drinking water is not a guarantee of current supply.</p>
+      <div class="actions"><button id="reset-colors" type="button">Restore default colours</button></div>
+      <nav class="apps"><a href="../">iMKS Units</a><a href="../coelum/">Coelum</a><a href="README.md">About Terra</a></nav>
+    </div>
+  </section>
+
+  <section id="packs-dialog" class="sheet tall" hidden aria-labelledby="packs-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="packs-title">Offline maps</h2><button class="icon" data-close type="button" aria-label="Close offline maps"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <form id="area-form" class="card">
+        <h3>Save the area in the frame</h3>
+        <p class="hint">Move the map to place the frame. Saved maps, contours and panoramas work with no connection.</p>
+        <div class="field-row">
+          <label>Size<select id="area-radius"><option value="5">10 × 10 km</option><option value="10" selected>20 × 20 km</option><option value="20">40 × 40 km</option><option value="40">80 × 80 km</option></select></label>
+          <label class="grow">Name<input id="area-name" maxlength="80" placeholder="Automatic" autocomplete="off"></label>
+        </div>
+        <label class="row check"><input id="area-mountains" type="checkbox" checked><span><b>Offline panoramas anywhere in the area</b><small>Adds the terrain out to 150 km around it, land cover and names. Larger download.</small></span></label>
+        <p id="area-summary" class="hint"></p>
+        <div class="actions"><button class="primary" id="download-area" type="submit"><svg aria-hidden="true"><use href="#i-download"/></svg>Download</button><button id="cancel-area" type="button" hidden>Cancel</button></div>
+        <div class="progress" id="area-bar" hidden><i></i></div>
+        <p id="area-progress" role="status" aria-live="polite"></p>
       </form>
-    </section>
-    <details id="advanced-import"><summary>Advanced: import prepared map archives</summary>
-    <form id="pack-form">
-      <h2>Add a region</h2>
-      <label>Region name<input id="pack-name" required maxlength="80" placeholder="Dolomites · weekend ride"></label>
-      <label>Vector map (.pmtiles)<input id="base-file" type="file" accept=".pmtiles"></label>
-      <label>Elevation (.pmtiles, Terrarium)<input id="dem-file" type="file" accept=".pmtiles"></label>
-      <details><summary>Download prepared archives by URL</summary>
-        <p>Use regional archives from a source that permits downloading. The entire files will be saved; world archives are too large.</p>
-        <label>Vector map URL<input id="base-url" type="url" placeholder="https://…/region.pmtiles"></label>
-        <label>Elevation URL<input id="dem-url" type="url" placeholder="https://…/region-elevation.pmtiles"></label>
-      </details>
-      <p class="hint">Use an OpenMapTiles-compatible vector archive and 512 px Terrarium elevation tiles. Both files are required for a complete topographic region. <a href="README.md">Prepare a region</a>.</p>
+      <h3>On this device</h3>
+      <div id="saved-packs"></div>
       <p id="storage-info" class="hint"></p>
-      <div class="actions"><button class="primary" id="save-pack" type="submit">Save region offline</button><button id="cancel-download" type="button" hidden>Cancel download</button></div>
-      <p id="download-status" role="status" aria-live="polite"></p>
-    </form>
-    </details>
-    <p class="hint">Browser storage can be cleared by the device. Keep your original archives as a backup. Mapped drinking water is not a guarantee of current availability or safety.</p>
-  </dialog>
-  <dialog id="mountain-dialog" aria-labelledby="mountain-title">
-    <div class="dialog-head"><h1 id="mountain-title">Mountain view</h1><button data-close aria-label="Close mountain view">✕</button></div>
-    <p id="mountain-note" role="status"></p>
-    <p id="mountain-progress" role="status" aria-live="polite"></p>
-    <div class="mountain-scene"><canvas id="mountain-canvas" tabindex="0" aria-label="Mountain panorama. Drag to look around; scroll or pinch to zoom. Arrow keys move the view; plus and minus zoom."></canvas><canvas id="mountain-labels" aria-hidden="true"></canvas></div>
-    <div class="mountain-controls"><span id="mountain-bearing"></span><button id="mountain-follow" aria-pressed="false">Follow GPS</button><button id="mountain-refresh">Update here</button><button id="mountain-north">North</button><button id="mountain-zoom-in" aria-label="Zoom in on mountains">+</button><button id="mountain-zoom-out" aria-label="Zoom out from mountains">−</button></div>
-    <p class="hint">Drag to look around · pinch or scroll to zoom. Same terrain model and renderer as Coelum. Daylight lighting is illustrative. Buildings and individual trees are not modeled. <a href="https://mapterhorn.com/attribution/">Elevation sources</a> · ESA WorldCover 2021 (CC BY 4.0) · © OpenStreetMap contributors (ODbL), GeoNames (CC BY 4.0) · Natural Earth water outlines.</p>
-  </dialog>
-  <dialog id="settings-dialog" aria-labelledby="settings-title">
-    <div class="dialog-head"><h1 id="settings-title">Your map, your colors</h1><button data-close aria-label="Close map settings">✕</button></div>
-    <p>Path colors apply immediately, online and offline.</p>
-    <label class="setting">Hiking paths<input id="hiking-color" type="color"></label>
-    <label class="setting">Cycling paths<input id="cycling-color" type="color"></label>
-    <label class="setting">Contour lines<input id="contours" type="checkbox"></label>
-    <label class="setting">Shaded relief<input id="hillshade" type="checkbox"></label>
-    <label class="setting">Drinking water & outdoor places<input id="pois" type="checkbox"></label>
-    <label class="setting">Contour detail<select id="interval"><option value="20">20 m</option><option value="50">50 m</option><option value="100">100 m</option></select></label>
-    <p class="hint">Contour intervals increase at wider scales. Tap a path, bridge, peak or water point for its mapped details. Cycling colors identify cycleways and paths tagged for designated or official bicycle use; they do not imply that every road is suitable for cycling.</p>
-    <button id="reset-colors">Restore default colors</button>
-    <nav><a href="../">iMKS Units</a><a href="../coelum/">Coelum</a></nav>
-  </dialog>
+      <details id="advanced-import"><summary>Advanced: import prepared map archives</summary>
+        <form id="pack-form">
+          <label>Region name<input id="pack-name" required maxlength="80" placeholder="Dolomites · weekend ride"></label>
+          <label>Vector map (.pmtiles)<input id="base-file" type="file" accept=".pmtiles"></label>
+          <label>Elevation (.pmtiles, Terrarium)<input id="dem-file" type="file" accept=".pmtiles"></label>
+          <details><summary>Download prepared archives by URL</summary>
+            <p class="hint">Use regional archives from a source that permits downloading. The entire files are saved; world archives are too large.</p>
+            <label>Vector map URL<input id="base-url" type="url" placeholder="https://…/region.pmtiles"></label>
+            <label>Elevation URL<input id="dem-url" type="url" placeholder="https://…/region-elevation.pmtiles"></label>
+          </details>
+          <p class="hint">An OpenMapTiles-compatible vector archive and 512 px Terrarium elevation tiles. <a href="README.md">Prepare a region</a>.</p>
+          <div class="actions"><button class="primary" id="save-pack" type="submit">Save region offline</button><button id="cancel-download" type="button" hidden>Cancel download</button></div>
+          <p id="download-status" role="status" aria-live="polite"></p>
+        </form>
+      </details>
+      <p class="hint">Browser storage can be cleared by the device; Terra asks to keep it. Download before you leave: panoramas need the terrain far beyond the map.</p>
+    </div>
+  </section>
+
+  <!-- Full-screen panorama -->
+  <section id="mountain-dialog" class="pano" hidden aria-labelledby="mountain-title">
+    <div class="mountain-scene">
+      <canvas id="mountain-canvas" tabindex="0" aria-label="Mountain panorama. Drag to look around; pinch or scroll to zoom. Arrow keys move the view; plus and minus zoom."></canvas>
+      <canvas id="mountain-labels" aria-hidden="true"></canvas>
+    </div>
+    <header class="pano-top">
+      <button id="mountain-close" class="icon glass" data-close type="button" aria-label="Back to the map"><svg><use href="#i-back"/></svg></button>
+      <div class="pano-title"><h2 id="mountain-title">Panorama</h2><p id="mountain-note"></p></div>
+    </header>
+    <div id="mountain-busy" class="busy" hidden><span class="spinner" aria-hidden="true"></span><p id="mountain-progress" role="status" aria-live="polite"></p></div>
+    <div id="pano-card" class="pano-card" hidden></div>
+    <div id="time-panel" class="time-panel" hidden>
+      <div class="time-head"><span id="time-label"></span><button id="time-now" type="button">Now</button></div>
+      <input id="time-slider" type="range" min="0" max="1439" step="5" aria-label="Time of day for the lighting">
+    </div>
+    <footer class="pano-bar">
+      <span id="mountain-bearing" class="bearing"></span>
+      <button id="mountain-compass" class="glass" type="button" aria-pressed="false" title="Point the phone to look around"><svg aria-hidden="true"><use href="#i-compass"/></svg><span>Compass</span></button>
+      <button id="mountain-follow" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-follow"/></svg><span>GPS</span></button>
+      <button id="mountain-time" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-sun"/></svg><span>Light</span></button>
+      <button id="mountain-labels-toggle" class="glass" type="button" aria-pressed="true"><svg aria-hidden="true"><use href="#i-tag"/></svg><span>Labels</span></button>
+      <button id="mountain-refresh" class="glass" type="button" hidden>Update here</button>
+      <button id="mountain-north" class="glass" type="button" hidden>North</button>
+      <button id="mountain-zoom-in" class="glass zoom-btn" type="button" aria-label="Zoom in on mountains">+</button>
+      <button id="mountain-zoom-out" class="glass zoom-btn" type="button" aria-label="Zoom out from mountains">−</button>
+    </footer>
+  </section>
+
   <script src="vendor/maplibre-gl.js"></script>
   <script src="vendor/pmtiles.js"></script>
   <script src="vendor/maplibre-contour.js"></script>

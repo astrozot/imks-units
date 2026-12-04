@@ -1,8 +1,9 @@
 import { DEFAULTS, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows } from './model.js';
 import { mapStyle, MAP_CREDIT, DEM_CREDIT } from './style.js';
+import { installIcons } from './icons.js';
 import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
 import { areaBounds, downloadPlan, downloadArea, verifyRegion, tileCacheName } from './download.js';
-import { buildMountainView, mountainViewer } from './mountains.js';
+import { mountainViewer } from './mountains.js';
 import { APP_SHELL_VERSION } from './config.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './terrain-source.js';
@@ -10,41 +11,17 @@ import { mapPixelRatio, contourCacheSize, whenMapSettles } from './map-performan
 import { ContourActor } from './contour-actor.js';
 
 const $ = id => document.getElementById(id);
+const RAD = Math.PI / 180;
 const remembered = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`terra:${key}`)) ?? fallback; } catch { return fallback; } };
 const remember = (key, value) => { try { localStorage.setItem(`terra:${key}`, JSON.stringify(value)); } catch { /* Map remains usable when preferences cannot be saved. */ } };
 let settings = preferences(remembered('settings', {}));
-let regions = [], active = null, map, demSource, vector, demSpec, contourSpec, baseAttribution;
-let saveController, shellReady = false, switching = 0, noticeTimer;
-let areaController, viewController, downloadCenter, panoramaRecords = [];
-let positionRevision = 0;
-let upgradingRegionId = null;
-let contourActor, viewerOpen = false, pendingPosition, geolocateControl;
-async function applyPosition(place, area) {
-  if (viewerOpen) { pendingPosition = { place, area }; return; }
-  const revision = ++positionRevision;
-  try {
-    if (active?.id !== area.id) await useRegion(area.id, false);
-    if (revision === positionRevision && !viewerOpen) map?.jumpTo({ center: [place[1], place[0]] });
-  } catch (error) { notice(error.message); }
-}
-function addGeolocateControl() {
-  geolocateControl = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true });
-  map.addControl(geolocateControl, 'top-right');
-}
-const walkingArea = place => [active, ...regions].find(region => region?.terrain?.version === TERRAIN_PACKAGE_VERSION && containsPosition(region.terrain.bounds, place));
-const viewer = mountainViewer({ resolveArea: walkingArea, onPosition: applyPosition, onVisibility: visible => {
-  viewerOpen = visible;
-  if (!map) return;
-  map.getContainer().style.visibility = visible ? 'hidden' : '';
-  if (visible) { map.stop(); if (geolocateControl) { map.removeControl(geolocateControl); geolocateControl = null; } }
-  else {
-    if (!geolocateControl) addGeolocateControl();
-    if (pendingPosition) { const position = pendingPosition; pendingPosition = null; applyPosition(position.place, position.area); }
-  }
-} });
-const protocol = new pmtiles.Protocol();
-maplibregl.addProtocol('pmtiles', protocol.tile);
-const formatBytes = n => `${(n / 1024 / 1024).toFixed(1)} MB`;
+let regions = [], map, demSource, demSpec, contourSpec, contourActor, geolocate, lastFix = null;
+let shellReady = false, noticeTimer, saveController, areaController, upgradingRegionId = null;
+let openSheetId = null, pin = null, pointPlace = null, pointElevation = null, pendingCenter = null;
+const formatBytes = n => n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+const formatPlace = ([lat, lon]) => `${Math.abs(lat).toFixed(5)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(5)}° ${lon < 0 ? 'W' : 'E'}`;
+const humanize = value => { const s = String(value || '').replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+
 function notice(message) {
   $('notice').textContent = message;
   clearTimeout(noticeTimer);
@@ -53,28 +30,44 @@ function notice(message) {
 function node(tag, text, className) {
   const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (className) el.className = className; return el;
 }
-function button(text, action) {
-  const b = node('button', text); b.type = 'button'; b.onclick = () => Promise.resolve().then(action).catch(error => notice(error.message)); return b;
+function button(text, action, className) {
+  const b = node('button', text, className); b.type = 'button'; b.onclick = () => Promise.resolve().then(action).catch(error => notice(error.message)); return b;
 }
-function updateSettings() {
-  remember('settings', settings);
-  for (const key of ['hiking', 'cycling']) {
-    document.documentElement.style.setProperty(`--${key}`, settings[key]);
-    $(`${key}-color`).value = settings[key];
-    if (map?.getLayer(key)) map.setPaintProperty(key, 'line-color', settings[key]);
+
+// --- Offline areas that can compute panoramas -------------------------------
+// Saved walking terrain is used when it covers the place; online, any place works.
+const ONLINE_AREA = Object.freeze({ id: 'online', name: 'Online terrain', online: true, terrain: Object.freeze({ id: 'online', bounds: [-180, -85, 180, 85] }) });
+const walkingArea = place => regions.find(region => region?.terrain?.version === TERRAIN_PACKAGE_VERSION && containsPosition(region.terrain.bounds, place));
+const panoramaArea = place => walkingArea(place) || (navigator.onLine ? ONLINE_AREA : null);
+const viewer = mountainViewer({
+  resolveArea: panoramaArea,
+  labels: () => settings.labels,
+  onPosition: place => { if (map && !viewer.isOpen()) map.jumpTo({ center: [place[1], place[0]] }); else pendingCenter = place; },
+  onShowOnMap: feature => { viewer.close(); map.jumpTo({ center: [feature.lon, feature.lat], zoom: Math.max(map.getZoom(), 13) }); showPoint({ lat: feature.lat, lon: feature.lon, title: feature.name, kind: feature.kind, elevation: feature.elevation }); },
+  onVisibility: visible => {
+    if (!map) return;
+    map.getContainer().style.visibility = visible ? 'hidden' : '';
+    if (visible) map.stop();
+    else if (pendingCenter) { map.jumpTo({ center: [pendingCenter[1], pendingCenter[0]] }); pendingCenter = null; }
+  },
+});
+function openPanorama(place, title) {
+  const area = panoramaArea(place);
+  if (!area) {
+    const saved = regions.find(region => containsPosition(region.bounds, place));
+    notice(saved ? `“${saved.name}” has no panorama terrain. Add it in Offline maps (needs a connection).` : 'No connection, and this place is outside your offline areas.');
+    return;
   }
-  for (const key of ['contours', 'hillshade', 'pois']) $(key).checked = settings[key];
-  $('interval').value = settings.interval;
-  if (!map?.getLayer('hillshade')) return;
-  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade], [['outdoor-points', 'outdoor-names'], settings.pois]]) {
-    for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
-  }
+  closeSheet();
+  viewer.open(place, { title });
 }
-function configureTerrain(url, maxzoom, minzoom = 0) {
+
+// --- Map sources ---------------------------------------------------------------
+const autoUrl = kind => new URL(`tiles/auto/${kind}/`, location.href).href + '{z}/{x}/{y}';
+function configureTerrain(url, maxzoom) {
   // worker:true keeps DEM decoding and contour generation off the UI thread.
   contourActor = new ContourActor(mlcontour.workerUrl);
-  demSource = new mlcontour.DemSource({ url, encoding: 'terrarium', maxzoom, minzoom, worker: true, actor: contourActor, cacheSize: contourCacheSize(), timeoutMs: 20000 });
-  // Source teardown can occur before its initialization response arrives.
+  demSource = new mlcontour.DemSource({ url, encoding: 'terrarium', maxzoom, worker: true, actor: contourActor, cacheSize: contourCacheSize(), timeoutMs: 20000 });
   demSource.manager.loaded.catch(() => {});
   const contourId = demSource.contourProtocolId;
   demSource.setupMaplibre({ addProtocol(id, handler) {
@@ -83,140 +76,281 @@ function configureTerrain(url, maxzoom, minzoom = 0) {
       return handler(request, controller);
     } : handler);
   } });
-  demSpec = { type: 'raster-dem', tiles: [demSource.sharedDemProtocolUrl], encoding: 'terrarium', tileSize: 512, minzoom, maxzoom, attribution: DEM_CREDIT };
-  setContourSpec();
+  demSpec = { type: 'raster-dem', tiles: [demSource.sharedDemProtocolUrl], encoding: 'terrarium', tileSize: 512, maxzoom, attribution: DEM_CREDIT };
+  contourSpec = contourSource();
 }
-function setContourSpec() {
-  const interval = settings.interval;
-  contourSpec = { type: 'vector', tiles: [demSource.contourProtocolUrl({ overzoom: 0, thresholds: { 8: [500, 2500], 10: [200, 1000], 12: [100, 500], 13: [Math.max(50, interval), Math.max(50, interval) * 5], 14: [interval, interval * 5] }, contourLayer: 'contours', elevationKey: 'ele', levelKey: 'level' })], minzoom: Math.max(8, demSpec.minzoom), maxzoom: 15 };
+function contourUrl() {
+  const interval = settings.interval, mid = Math.max(50, interval);
+  return demSource.contourProtocolUrl({ overzoom: 0, thresholds: { 8: [500, 2500], 10: [200, 1000], 11: [100, 500], 12: [mid, mid * 5], 13: [mid, mid * 5], 14: [interval, interval * 5] }, contourLayer: 'contours', elevationKey: 'ele', levelKey: 'level' });
 }
-function currentStyle() { return mapStyle({ vector, dem: demSpec, contour: contourSpec, settings, baseAttribution }); }
-function disposeTerrain() {
-  if (!demSource) return;
-  for (const key of ['sharedDemProtocolId', 'contourProtocolId']) if (demSource[key]) maplibregl.removeProtocol(demSource[key]);
-  contourActor?.destroy(); contourActor = null;
+const contourSource = () => ({ type: 'vector', tiles: [contourUrl()], minzoom: 8, maxzoom: 15 });
+function currentStyle() {
+  const vector = shellReady ? { type: 'vector', tiles: [autoUrl('base')], minzoom: 0, maxzoom: 14 } : { type: 'vector', url: 'https://tiles.openfreemap.org/planet' };
+  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
+  // 3D terrain gets its own DEM source, as MapLibre recommends.
+  style.sources.terrain = { ...demSpec };
+  style.sky = { 'sky-color': '#9cc3e4', 'horizon-color': '#e8eef0', 'fog-color': '#f2f2ee', 'sky-horizon-blend': .6, 'horizon-fog-blend': .4, 'fog-ground-blend': .85, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 10, .8, 14, .3] };
+  return style;
 }
-async function useRegion(id, fit = true) {
-  const revision = ++switching;
-  const region = id ? regions.find(r => r.id === id) : null;
-  if (id && !region) throw new Error('This saved region is no longer available.');
-  if (region && !shellReady) throw new Error('Offline support is not ready. Reload Terra over HTTPS or localhost.');
-  let base;
-  if (region && region.type !== 'tiles') {
-    const blob = await read('archives', `${id}:base`);
-    if (!blob) throw new Error('The saved vector map is missing. Import the region again.');
-    base = new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob], `${id}:base`)));
-    await base.getHeader();
+
+// --- Settings ----------------------------------------------------------------
+function updateSettings() {
+  remember('settings', settings);
+  for (const key of ['hiking', 'cycling']) {
+    document.documentElement.style.setProperty(`--${key}`, settings[key]);
+    $(`${key}-color`).value = settings[key];
+    for (const layer of key === 'hiking' ? ['hiking', 'steps'] : ['cycling']) if (map?.getLayer(layer)) map.setPaintProperty(layer, 'line-color', settings[key]);
   }
-  if (revision !== switching) return;
-  disposeTerrain();
-  if (active) protocol.tiles.delete(`${active.id}:base`);
-  active = region;
-  if (region) {
-    if (region.type === 'tiles') vector = { type: 'vector', tiles: [new URL(`tiles/${id}/base/`, location.href).href + '{z}/{x}/{y}'], bounds: region.bounds, minzoom: 0, maxzoom: 14 };
-    else {
-      protocol.add(base);
-      vector = { type: 'vector', url: `pmtiles://${id}:base`, bounds: region.bounds, minzoom: region.baseMinZoom, maxzoom: region.baseMaxZoom };
-    }
-    // Archive-provided attribution is plain text in our UI, never injected HTML.
-    baseAttribution = MAP_CREDIT;
-    configureTerrain(new URL(region.type === 'tiles' ? `tiles/${id}/dem/` : `dem/${id}/`, location.href).href + (region.type === 'tiles' ? '{z}/{x}/{y}' : '{z}/{x}/{y}.png'), region.demMaxZoom, region.demMinZoom);
-    demSpec.bounds = region.demBounds;
-    contourSpec.bounds = region.bounds;
-  } else {
-    vector = { type: 'vector', url: 'https://tiles.openfreemap.org/planet' };
-    baseAttribution = MAP_CREDIT + ' · <a href="https://openfreemap.org/">OpenFreeMap</a>';
-    configureTerrain('https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', 12);
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d']) $(key).checked = settings[key];
+  for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
+  $('interval').value = settings.interval;
+  $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
+  if (!map?.getLayer('hillshade')) return;
+  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade], [['relief-tint'], settings.relief], [['outdoor-points', 'parking'], settings.pois]]) {
+    for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
   }
-  remember('active', region?.id || null);
-  if (!map) {
-    const camera = remembered('camera', null);
-    map = new maplibregl.Map({ container: 'map', style: currentStyle(), center: camera?.center || [10.84, 45.89], zoom: Number.isFinite(camera?.zoom) ? camera.zoom : 12, pixelRatio: mapPixelRatio(), maxTileCacheSize: 64, fadeDuration: 100, maxZoom: 19, minZoom: 2, attributionControl: true });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-    addGeolocateControl();
-    map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
-    map.on('moveend', () => { const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom() }); coverageStatus(); });
-    map.on('click', showFeature);
-    map.on('error', event => {
-      const message = event.error?.message || '';
-      if (/dem|contour|terrain|elevation/i.test(message)) $('terrain-status').textContent = 'Some elevation tiles are unavailable';
-      else if (!navigator.onLine && !active) $('connection').textContent = 'Offline · select a saved region';
-    });
-    map.on('style.load', updateSettings);
-    map.on('idle', coverageStatus);
-  } else map.setStyle(currentStyle());
-  if (region && fit) map.fitBounds([[region.bounds[0], region.bounds[1]], [region.bounds[2], region.bounds[3]]], { padding: { top: 170, bottom: 80, left: 30, right: 60 }, duration: 0 });
-  coverageStatus();
-  await renderRegions();
+  const terrainOn = !!map.getTerrain();
+  if (settings.terrain3d !== terrainOn) {
+    map.setTerrain(settings.terrain3d ? { source: 'terrain', exaggeration: 1.25 } : null);
+    map.easeTo({ pitch: settings.terrain3d ? 60 : 0, duration: 700 });
+  }
 }
+for (const key of ['hiking', 'cycling']) $(`${key}-color`).oninput = event => { settings[key] = event.target.value; updateSettings(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); };
+for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
+$('interval').onchange = event => {
+  settings.interval = Number(event.target.value); updateSettings();
+  contourSpec = contourSource(); map?.getSource('contour')?.setTiles(contourSpec.tiles);
+};
+$('reset-colors').onclick = () => { settings.hiking = DEFAULTS.hiking; settings.cycling = DEFAULTS.cycling; updateSettings(); };
+$('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updateSettings(); };
+
+// --- Sheets --------------------------------------------------------------------
+const SHEETS = ['point-sheet', 'settings-dialog', 'packs-dialog'];
+const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs' };
+function openSheet(id) {
+  openSheetId = id;
+  for (const sheet of SHEETS) $(sheet).hidden = sheet !== id;
+  for (const [sheet, control] of Object.entries(DOCK)) $(control).classList.toggle('open', sheet === id);
+  document.body.classList.toggle('sheet-open', !!id);
+  if (id !== 'point-sheet') { pin?.remove(); pin = null; }
+  if (id === 'packs-dialog') updateFrame(); else map?.getSource('download-preview')?.setData(EMPTY);
+}
+const closeSheet = () => { if (openSheetId) openSheet(null); };
+for (const sheet of SHEETS) $(sheet).querySelector('[data-close]').onclick = closeSheet;
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && openSheetId && !viewer.isOpen()) closeSheet(); });
+// Swipe a sheet down by its header to close it.
+for (const sheet of SHEETS) {
+  const head = $(sheet).querySelector('.sheet-head'); let start = null;
+  head.addEventListener('pointerdown', event => { start = event.clientY; });
+  head.addEventListener('pointerup', event => { if (start !== null && event.clientY - start > 50) closeSheet(); start = null; });
+}
+$('open-settings').onclick = () => openSheet(openSheetId === 'settings-dialog' ? null : 'settings-dialog');
+$('open-packs').onclick = () => {
+  if (openSheetId === 'packs-dialog') { closeSheet(); return; }
+  openSheet('packs-dialog');
+  renderRegions().catch(error => notice(error.message));
+  // Show the whole download frame above the sheet.
+  requestAnimationFrame(() => { try { const c = visibleCenter(); fitFrame(areaBounds([c.lng, c.lat], Number($('area-radius').value))); } catch { /* frame shows its own error */ } });
+};
+$('status').onclick = () => $('open-packs').click();
+// The visible part of the map, above (or beside) the open sheet.
+function visibleCenter() {
+  const box = map.getContainer().getBoundingClientRect(), sheet = openSheetId && $(openSheetId).getBoundingClientRect();
+  if (!sheet) return map.getCenter();
+  if (sheet.width < box.width * .7) return map.unproject([(sheet.right + box.width) / 2, box.height / 2]);
+  return map.unproject([box.width / 2, Math.max(60, sheet.top / 2)]);
+}
+
+// --- Status --------------------------------------------------------------------
 function coverageStatus() {
   if (!map) return;
-  if (active) {
-    $('connection').textContent = `Saved region · ${active.name}`;
-    const p = map.getCenter(), b = active.bounds;
-    const inside = p.lng >= b[0] && p.lng <= b[2] && p.lat >= b[1] && p.lat <= b[3];
-    $('terrain-status').textContent = inside ? 'Offline map & elevations · contours in metres' : 'Outside saved coverage · open another region';
-  } else {
-    $('connection').textContent = navigator.onLine ? 'Online map · not saved' : 'Offline · select a saved region';
-    $('terrain-status').textContent = 'Mapterhorn elevations · contours in metres';
-  }
+  const p = map.getCenter(), here = regions.find(region => containsPosition(region.bounds, [p.lat, p.lng]));
+  let text, state;
+  if (here) { text = `${navigator.onLine ? 'Saved' : 'Offline'} · ${here.name}`; state = 'saved'; }
+  else if (navigator.onLine) { text = shellReady ? 'Online map' : 'Online · offline saving unavailable'; state = 'online'; }
+  else { text = 'Offline · this area is not saved'; state = 'missing'; }
+  $('connection').textContent = text; $('status').dataset.state = state;
+  $('terrain-status').textContent = here?.terrain ? 'Offline panoramas available here' : navigator.onLine ? 'Panoramas computed online' : 'Panoramas need a saved area here';
+  $('pack-count').textContent = regions.length; $('pack-count').dataset.n = regions.length;
 }
-function showFeature(event) {
-  const layerIds = ['outdoor-points', 'outdoor-names', 'peak-names', 'bridges', 'cycling', 'hiking', 'water-names', 'waterway', 'water', 'roads'].filter(id => map.getLayer(id));
-  const features = map.queryRenderedFeatures([[event.point.x - 6, event.point.y - 6], [event.point.x + 6, event.point.y + 6]], { layers: layerIds });
-  features.sort((a, b) => layerIds.indexOf(a.layer.id) - layerIds.indexOf(b.layer.id));
-  const feature = features[0]; if (!feature) return;
-  const p = feature.properties, content = node('div');
-  content.append(node('h3', p.name || p['name:latin'] || p.subclass || p.class || 'Map feature'));
-  for (const [title, value] of featureRows(p)) content.append(node('p', `${title}: ${value}`));
-  if (['drinking_water', 'water_point', 'spring'].includes(p.class) || ['drinking_water', 'water_point', 'spring'].includes(p.subclass)) content.append(node('p', 'Mapped water point. Current availability and potability are unverified.'));
-  new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(event.lngLat).setDOMContent(content).addTo(map);
+for (const event of ['online', 'offline']) window.addEventListener(event, coverageStatus);
+
+// --- Inspecting the map ----------------------------------------------------------
+const PICK = ['peaks', 'outdoor-points', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
+const KIND = { path: 'Trail', track: 'Track', cycleway: 'Cycle path', footway: 'Footpath', steps: 'Steps', bridleway: 'Bridleway', pedestrian: 'Pedestrian street', peak: 'Peak', saddle: 'Mountain pass', volcano: 'Volcano', alpine_hut: 'Alpine hut', wilderness_hut: 'Bivouac / unstaffed hut', drinking_water: 'Drinking water', water_point: 'Water point', spring: 'Spring', viewpoint: 'Viewpoint', camp_site: 'Campsite', guidepost: 'Signpost', aerialway: 'Cable car / lift', motorway: 'Motorway', trunk: 'Trunk road', primary: 'Main road', secondary: 'Secondary road', tertiary: 'Local road', minor: 'Minor road', service: 'Service road', city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', suburb: 'District', river: 'River', stream: 'Stream', lake: 'Lake' };
+function describe(feature) {
+  const p = feature.properties, layer = feature.layer.id;
+  const kind = KIND[p.subclass] || KIND[p.class] || humanize(p.subclass || p.class || layer);
+  const bike = layer === 'cycling' ? 'Cycle path' : null;
+  return { title: p['name:latin'] || p.name || p.ref || bike || kind, kind: bike && p.name ? `${kind} · cycling` : kind };
 }
+function inspect(event) {
+  const layers = PICK.filter(id => map.getLayer(id)), r = 10;
+  const features = map.queryRenderedFeatures([[event.point.x - r, event.point.y - r], [event.point.x + r, event.point.y + r]], { layers });
+  features.sort((a, b) => layers.indexOf(a.layer.id) - layers.indexOf(b.layer.id));
+  const feature = features[0];
+  let lat = event.lngLat.lat, lon = event.lngLat.lng;
+  if (feature?.geometry.type === 'Point') [lon, lat] = feature.geometry.coordinates;
+  if (!feature) { showPoint({ lat, lon }); return; }
+  const { title, kind } = describe(feature), p = feature.properties;
+  const rows = featureRows(p).filter(([name]) => !['Type', 'Detail', 'Elevation (m)'].includes(name));
+  const water = ['drinking_water', 'water_point', 'spring'].includes(p.subclass) || ['drinking_water', 'water_point', 'spring'].includes(p.class);
+  showPoint({ lat, lon, title, kind, rows, elevation: Number.isFinite(+p.ele) && p.ele !== null && p.ele !== '' ? +p.ele : null, note: water ? 'Mapped water point: current supply and potability are not verified.' : '' });
+}
+function showPoint({ lat, lon, title, kind, rows = [], elevation = null, note = '' }) {
+  pointPlace = [lat, lon];
+  pointElevation = Number.isFinite(elevation) ? elevation : null;
+  openSheet('point-sheet');
+  pin?.remove();
+  const el = node('div', undefined, 'pin');
+  pin = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -4] }).setLngLat([lon, lat]).addTo(map);
+  $('point-title').textContent = title || 'Selected place';
+  $('point-kind').textContent = kind || 'Point on the map';
+  const list = $('point-rows'); list.replaceChildren();
+  const add = (name, value) => { const dt = node('dt', name), dd = node('dd', value); list.append(dt, dd); return dd; };
+  const height = add('Elevation', Number.isFinite(elevation) ? `${Math.round(elevation).toLocaleString()} m` : '…');
+  if (!Number.isFinite(elevation)) elevationAt(lat, lon).then(value => { if (pointPlace?.[0] === lat) height.textContent = Number.isFinite(value) ? `≈ ${Math.round(value).toLocaleString()} m (terrain model)` : 'Unavailable offline here'; });
+  add('Position', formatPlace([lat, lon]));
+  for (const [name, value] of rows) add(name, humanize(value));
+  if (lastFix) add('Distance from you', formatDistance(distance(lastFix, [lat, lon])));
+  $('point-note').textContent = note;
+  const area = panoramaArea([lat, lon]);
+  $('point-panorama').disabled = !area;
+  $('point-panorama').title = area ? '' : 'Needs a connection or an offline area with panorama terrain';
+  // Keep the pin above the sheet.
+  requestAnimationFrame(() => {
+    const sheet = $('point-sheet').getBoundingClientRect(), at = map.project([lon, lat]);
+    if (sheet.width > innerWidth * .7 && at.y > sheet.top - 50) map.panBy([0, at.y - sheet.top / 2], { duration: 300 });
+  });
+}
+$('point-panorama').onclick = async () => {
+  if (!pointPlace) return;
+  // A mapped summit or hut elevation places the eye there, unless the
+  // terrain model is higher (the eye must never be inside the ground).
+  const [lat, lon] = pointPlace, model = pointElevation === null ? null : await elevationAt(lat, lon);
+  openPanorama(pointElevation !== null && (!Number.isFinite(model) || pointElevation >= model - 5) ? [lat, lon, pointElevation] : pointPlace, $('point-title').textContent);
+};
+$('point-copy').onclick = async () => {
+  const text = `${pointPlace[0].toFixed(6)}, ${pointPlace[1].toFixed(6)}`;
+  try { await navigator.clipboard.writeText(text); notice('Coordinates copied.'); } catch { notice(text); }
+};
+const distance = (a, b) => {
+  const p = a[0] * RAD, q = b[0] * RAD, h = Math.sin((q - p) / 2) ** 2 + Math.cos(p) * Math.cos(q) * Math.sin((b[1] - a[1]) * RAD / 2) ** 2;
+  return 12742017.6 * Math.asin(Math.sqrt(Math.min(1, h)));
+};
+const formatDistance = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
+
+// Ground elevation from the same Terrarium tiles as the map (saved or online).
+const demTiles = new Map();
+async function elevationAt(lat, lon) {
+  try {
+    const z = 12, n = 2 ** z, fx = (lon + 180) / 360 * n, fy = (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n;
+    const x = Math.floor(fx), y = Math.floor(fy), key = `${z}/${x}/${y}`;
+    let tile = demTiles.get(key);
+    if (!tile) {
+      const url = (shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp').replace('{z}', z).replace('{x}', x).replace('{y}', y);
+      const response = await fetch(url); if (!response.ok) return null;
+      const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), g = canvas.getContext('2d', { willReadFrequently: true });
+      g.drawImage(bitmap, 0, 0); tile = { size: bitmap.width, data: g.getImageData(0, 0, bitmap.width, bitmap.height).data }; bitmap.close();
+      if (demTiles.size > 6) demTiles.delete(demTiles.keys().next().value);
+      demTiles.set(key, tile);
+    }
+    const { size, data } = tile, px = Math.min(size - 1.001, Math.max(0, (fx - x) * size - .5)), py = Math.min(size - 1.001, Math.max(0, (fy - y) * size - .5));
+    const h = (i, j) => { const k = (j * size + i) * 4; return data[k] * 256 + data[k + 1] + data[k + 2] / 256 - 32768; };
+    const i = Math.floor(px), j = Math.floor(py), u = px - i, v = py - j;
+    return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
+  } catch { return null; }
+}
+
+// --- Overlays: saved areas and the download frame ---------------------------------
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const box = (b, properties = {}) => ({ type: 'Feature', properties, geometry: { type: 'Polygon', coordinates: [[[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]], [b[0], b[1]]]] } });
+function addOverlays() {
+  if (map.getSource('saved-areas')) return;
+  map.addSource('saved-areas', { type: 'geojson', data: EMPTY });
+  map.addSource('download-preview', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'saved-areas', type: 'line', source: 'saved-areas', paint: { 'line-color': '#1f6fb5', 'line-width': 1.6, 'line-opacity': .65, 'line-dasharray': [4, 3] } });
+  map.addLayer({ id: 'download-preview-fill', type: 'fill', source: 'download-preview', paint: { 'fill-color': '#1f4a3f', 'fill-opacity': .07 } });
+  map.addLayer({ id: 'download-preview', type: 'line', source: 'download-preview', paint: { 'line-color': '#1f4a3f', 'line-width': 2.5 } });
+  showSavedAreas();
+}
+function showSavedAreas() { map?.getSource('saved-areas')?.setData({ type: 'FeatureCollection', features: regions.map(region => box(region.bounds, { name: region.name })) }); }
+let frameCenter = null;
+function updateFrame() {
+  if (!map || openSheetId !== 'packs-dialog') return;
+  const c = visibleCenter(); frameCenter = [c.lng, c.lat];
+  try {
+    const bounds = areaBounds(frameCenter, Number($('area-radius').value)), plan = downloadPlan(bounds);
+    map.getSource('download-preview')?.setData(box(bounds));
+    $('area-summary').textContent = `${formatPlace([c.lat, c.lng])} · ${plan.base.length.toLocaleString()} map + ${plan.dem.length.toLocaleString()} elevation tiles`;
+    $('download-area').disabled = !!areaController || !shellReady;
+    const view = map.getBounds(), b = bounds;
+    if (b[0] < view.getWest() || b[2] > view.getEast() || b[1] < view.getSouth() || b[3] > view.getNorth()) $('area-summary').textContent += ' · zoom out to see the whole frame';
+  } catch (error) { map.getSource('download-preview')?.setData(EMPTY); $('area-summary').textContent = error.message; $('download-area').disabled = true; }
+  if (!shellReady) $('area-summary').textContent = 'Offline saving needs Terra to be served over HTTPS (or localhost). Reload to retry.';
+}
+$('area-radius').onchange = () => {
+  updateFrame();
+  const b = frameCenter && areaBounds(frameCenter, Number($('area-radius').value));
+  if (b) fitFrame(b);
+};
+function fitFrame(b) {
+  const sheet = $('packs-dialog').getBoundingClientRect(), wide = sheet.width < innerWidth * .7;
+  // Symmetric padding keeps the frame centred where visibleCenter() looks.
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: wide ? { top: 40, bottom: 40, left: sheet.right + 30, right: 30 } : { top: 40, bottom: innerHeight - sheet.top + 40, left: 30, right: 30 }, duration: 400 });
+}
+function placeName() {
+  const c = map.getCenter(), at = map.project(c);
+  const names = map.queryRenderedFeatures([[at.x - 160, at.y - 160], [at.x + 160, at.y + 160]], { layers: ['place-names'].filter(id => map.getLayer(id)) })
+    .map(f => ({ name: f.properties['name:latin'] || f.properties.name, d: Math.hypot(...(p => [p.x - at.x, p.y - at.y])(map.project(f.geometry.coordinates))) })).filter(f => f.name).sort((a, b) => a.d - b.d);
+  return names[0]?.name || `Area at ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}`;
+}
+
+// --- Saved areas list --------------------------------------------------------------
 async function renderRegions() {
   const records = await read('regions');
   regions = records.filter(record => record.type !== 'panorama');
-  panoramaRecords = records.filter(record => record.type === 'panorama');
-  $('pack-count').textContent = regions.length + panoramaRecords.length;
+  coverageStatus(); showSavedAreas();
   const list = $('saved-packs'); list.replaceChildren();
-  if (!regions.length) list.append(node('p', 'No regions saved yet.', 'hint'));
+  if (!regions.length) list.append(node('p', 'Nothing saved yet. Saved areas show as blue dashed frames on the map.', 'hint'));
+  const center = map?.getCenter();
   for (const region of regions) {
-    const card = node('div', undefined, 'pack');
-    card.append(node('strong', region.name), node('p', `${formatBytes(region.bytes)} · saved ${new Date(region.created).toLocaleDateString()}${active?.id === region.id ? ' · in use' : ''}`));
-    if (region.terrain) card.append(node('p', 'Walking landscape available throughout this area · 150 km horizon'));
-    if (region.attribution) card.append(node('p', region.attribution));
-    const actions = node('div', undefined, 'actions');
-    actions.append(button('Open map', async () => { await useRegion(region.id); $('packs-dialog').close(); }));
-    if (region.type === 'tiles') actions.append(button('Check offline data', async () => { await verifyRegion(region); notice(region.terrain ? 'Map and walking terrain verified.' : 'All saved map and elevation tiles verified.'); }));
-    else actions.append(button('Export map', () => exportArchive(region, 'base')), button('Export elevation', () => exportArchive(region, 'dem')));
-    if (region.mountainViewId) actions.append(button('Open fixed snapshot', async () => { const record = panoramaRecords.find(p => p.id === region.mountainViewId); if (!record) throw new Error('This mountain view was removed. Download the viewpoint again.'); await viewer.open(record); $('packs-dialog').close(); }));
-    if (region.terrain?.version === TERRAIN_PACKAGE_VERSION) actions.append(button('Open walking landscape', () => {
-      const p = map.getCenter(), place = containsPosition(region.terrain.bounds, [p.lat, p.lng]) ? [p.lat, p.lng] : [(region.bounds[1] + region.bounds[3]) / 2, (region.bounds[0] + region.bounds[2]) / 2];
-      $('packs-dialog').close(); viewer.openArea(region, place);
+    const card = node('div', undefined, 'pack'), badges = node('div', undefined, 'badges'), actions = node('div', undefined, 'card-actions');
+    card.append(node('strong', region.name), node('p', `${formatBytes(region.bytes)} · saved ${new Date(region.created).toLocaleDateString()}`));
+    badges.append(node('span', 'Map & contours', 'badge'));
+    badges.append(region.terrain?.version === TERRAIN_PACKAGE_VERSION ? node('span', 'Offline panoramas', 'badge') : node('span', 'No panoramas', 'badge off'));
+    if (center && containsPosition(region.bounds, [center.lat, center.lng])) badges.append(node('span', 'In view', 'badge'));
+    if (region.attribution && region.type !== 'tiles') card.append(node('p', region.attribution));
+    actions.append(button('Show', () => {
+      closeSheet();
+      map.fitBounds([[region.bounds[0], region.bounds[1]], [region.bounds[2], region.bounds[3]]], { padding: 50, duration: 600 });
     }));
-    else actions.append(button('Download walking terrain', () => upgradeWalkingTerrain(region)));
-    actions.append(button('Remove', async () => {
-      if (upgradingRegionId === region.id) { notice("Cancel this area's walking terrain download before removing it."); return; }
+    if (region.terrain?.version !== TERRAIN_PACKAGE_VERSION) actions.append(button('Add panoramas', () => upgradeWalkingTerrain(region)));
+    if (region.type === 'tiles') actions.append(button('Check', async () => { notice('Checking saved tiles…'); await verifyRegion(region, { progress: text => { $('area-progress').textContent = text; } }); $('area-progress').textContent = ''; notice(region.terrain ? 'Map and panorama terrain verified.' : 'All saved map and elevation tiles verified.'); }));
+    else actions.append(button('Export map', () => exportArchive(region, 'base')), button('Export elevation', () => exportArchive(region, 'dem')));
+    const remove = button('Remove', async () => {
+      if (upgradingRegionId === region.id) { notice("Cancel this area's panorama download before removing it."); return; }
+      // Two taps, without a blocking browser dialog.
+      if (!remove.dataset.armed) { remove.dataset.armed = '1'; remove.textContent = 'Tap again to remove'; setTimeout(() => { delete remove.dataset.armed; remove.textContent = 'Remove'; }, 4000); return; }
       await removeRegion(region.id);
       await caches.delete(tileCacheName(region.id));
       if (region.terrain) await caches.delete(terrainCacheName(region.terrain.id));
-      navigator.serviceWorker.controller?.postMessage({ type: 'forget-region', id: region.id });
-      if (active?.id === region.id) { regions = regions.filter(r => r.id !== region.id); await useRegion(regions[0]?.id || null); }
+      regionsChanged(region.id);
       await renderRegions();
-      notice('Region removed from this device.');
-    }));
-    card.append(actions); list.append(card);
+      notice('Area removed from this device.');
+    }, 'danger');
+    actions.append(remove);
+    card.append(badges, actions); list.append(card);
   }
-  const views = $('saved-views'); views.replaceChildren();
-  if (!panoramaRecords.length) views.append(node('p', 'No mountain views saved yet.', 'hint'));
-  for (const record of panoramaRecords) {
-    const card = node('div', undefined, 'pack'), actions = node('div', undefined, 'actions');
-    card.append(node('strong', record.name), node('p', `${formatBytes(record.bytes)} · saved mountain view · ${record.place[0].toFixed(4)}, ${record.place[1].toFixed(4)}`));
-    actions.append(button('Open mountain view', async () => { await viewer.open(record); $('packs-dialog').close(); }), button('Remove mountain view', async () => { await removeRegion(record.id); await renderRegions(); }));
-    card.append(actions); views.append(card);
-  }
-  if (regions.length) list.append(button('Use online world map', async () => { await useRegion(null); $('packs-dialog').close(); }));
   const estimate = await navigator.storage?.estimate?.();
-  $('storage-info').textContent = estimate?.quota ? `${formatBytes(estimate.usage || 0)} used of approximately ${formatBytes(estimate.quota)} browser storage.` : 'Storage capacity depends on this browser and device.';
+  $('storage-info').textContent = estimate?.quota ? `${formatBytes(estimate.usage || 0)} used of about ${formatBytes(estimate.quota)} available to Terra in this browser.` : '';
+}
+function regionsChanged(id) {
+  navigator.serviceWorker?.controller?.postMessage({ type: 'regions-changed', id });
+  // Saved tiles replace whatever the map holds for the same place.
+  if (shellReady) map?.getSource('basemap')?.setTiles([autoUrl('base')]);
 }
 async function exportArchive(region, kind) {
   const blob = await read('archives', `${region.id}:${kind}`);
@@ -224,6 +358,60 @@ async function exportArchive(region, kind) {
   const url = URL.createObjectURL(blob), link = node('a'); link.href = url; link.download = `${region.name.replace(/[^\p{L}\p{N}-]/gu, '_')}-${kind}.pmtiles`; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+
+// --- Downloading -----------------------------------------------------------------
+function busyDownload() { return !!(areaController || saveController); }
+function progressReporter() {
+  const bar = $('area-bar'), fill = bar.querySelector('i');
+  bar.hidden = false;
+  return (text, fraction) => {
+    $('area-progress').textContent = text;
+    const counts = /(\d[\d,]*)\/(\d[\d,]*)/.exec(text);
+    const value = Number.isFinite(fraction) ? fraction : counts ? Number(counts[1].replace(/,/g, '')) / Number(counts[2].replace(/,/g, '')) : null;
+    bar.classList.toggle('indeterminate', value === null);
+    fill.style.width = value === null ? '' : `${Math.round(Math.min(1, value) * 100)}%`;
+  };
+}
+function downloadFinished() { areaController = null; $('cancel-area').hidden = true; $('area-bar').hidden = true; updateFrame(); }
+$('area-form').onsubmit = async event => {
+  event.preventDefault(); if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
+  areaController = new AbortController(); const { signal } = areaController;
+  $('download-area').disabled = true; $('cancel-area').hidden = false;
+  const progress = progressReporter();
+  try {
+    if (!shellReady) throw new Error('Offline support is not ready. Reload Terra over HTTPS or localhost.');
+    updateFrame();
+    const name = $('area-name').value.trim() || placeName();
+    const bounds = areaBounds(frameCenter, Number($('area-radius').value)), walking = $('area-mountains').checked;
+    const region = await downloadArea({ name, bounds, signal, progress, walking });
+    regionsChanged(region.id); await renderRegions(); $('area-name').value = '';
+    progress(`“${name}” is saved and verified${walking ? ', with offline panoramas anywhere inside it' : ''}.`, 1);
+    notice(`“${name}” is ready offline.`);
+  } catch (error) {
+    $('area-progress').textContent = signal.aborted ? 'Download cancelled. Nothing was saved.' : error.name === 'QuotaExceededError' ? 'Device storage is full. Remove an area or choose a smaller one.' : error.message;
+  } finally { downloadFinished(); }
+};
+$('cancel-area').onclick = () => areaController?.abort();
+async function upgradeWalkingTerrain(region) {
+  if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
+  if (!shellReady) throw new Error('Offline support is not ready. Reload Terra first.');
+  areaController = new AbortController(); const { signal } = areaController; let pkg, committed = false;
+  upgradingRegionId = region.id;
+  $('download-area').disabled = true; $('cancel-area').hidden = false;
+  const progress = progressReporter();
+  $('area-form').scrollIntoView({ behavior: 'smooth' });
+  try {
+    pkg = await downloadWalkingTerrain({ bounds: region.bounds, signal, progress, mapCacheId: region.type === 'tiles' ? region.id : null });
+    signal.throwIfAborted();
+    const updated = { ...region, terrain: pkg, bytes: region.bytes - (region.terrain?.bytes || 0) + pkg.bytes };
+    await saveTileRegion(updated); committed = true;
+    if (region.terrain) await caches.delete(terrainCacheName(region.terrain.id));
+    regionsChanged(region.id); await renderRegions(); progress(`“${region.name}” now has offline panoramas.`, 1);
+  } catch (error) { $('area-progress').textContent = signal.aborted ? 'Panorama download cancelled. The saved map is unchanged.' : error.message; }
+  finally { if (pkg && !committed) await caches.delete(terrainCacheName(pkg.id)); upgradingRegionId = null; downloadFinished(); }
+}
+
+// --- Importing prepared archives (advanced) -------------------------------------------
 async function archiveInput(kind, signal) {
   const file = $(`${kind}-file`).files[0];
   if (file) return file;
@@ -271,7 +459,8 @@ $('pack-form').onsubmit = async event => {
     $('download-status').textContent = 'Saving region to this device…';
     const region = { id: crypto.randomUUID(), name, created: Date.now(), bytes: base.size + dem.size, bounds, demBounds, baseMinZoom: baseInfo.header.minZoom, baseMaxZoom: baseInfo.header.maxZoom, demMinZoom: demInfo.header.minZoom, demMaxZoom: demInfo.header.maxZoom, attribution: String(baseInfo.metadata.attribution || '').replace(/<[^>]*>/g, '') };
     await saveRegion(region, base, dem);
-    await renderRegions(); await useRegion(region.id);
+    regionsChanged(region.id); await renderRegions();
+    map.fitBounds([[bounds[0], bounds[1]], [bounds[2], bounds[3]]], { padding: 40, duration: 0 });
     $('download-status').textContent = `${name} is saved with elevations and is ready offline.`;
     $('pack-form').reset(); notice('Region saved. You can now use it offline.');
   } catch (error) {
@@ -279,101 +468,28 @@ $('pack-form').onsubmit = async event => {
   } finally { saveController = null; $('save-pack').disabled = false; $('cancel-download').hidden = true; }
 };
 $('cancel-download').onclick = () => saveController?.abort();
-for (const dialog of document.querySelectorAll('dialog')) dialog.querySelector('[data-close]').onclick = () => dialog.close();
-$('open-packs').onclick = () => {
-  const center = map?.getCenter(); if (center) downloadCenter = [center.lng, center.lat];
-  updateAreaSummary();
-  renderRegions().catch(error => notice(error.message)); $('packs-dialog').showModal();
+
+// --- Panorama entry ------------------------------------------------------------------
+$('open-mountains').onclick = () => {
+  const fresh = lastFix && Date.now() - lastFix.time < 5 * 60000;
+  if (fresh) { openPanorama(lastFix.slice(0, 2), 'From your position'); return; }
+  const c = map.getCenter();
+  openPanorama([c.lat, c.lng], 'From the map centre');
 };
-$('open-mountains').onclick = async () => {
-  try {
-    const p = map.getCenter();
-    const area = walkingArea([p.lat, p.lng]);
-    if (area) { viewer.openArea(area, [p.lat, p.lng]); return; }
-    $('open-packs').click();
-    const savedArea = regions.find(region => containsPosition(region.bounds, [p.lat, p.lng]));
-    $(savedArea ? 'saved-packs' : 'area-form').scrollIntoView();
-    notice(savedArea ? 'Choose Download walking terrain for the saved area to enable moving views.' : 'Download walking terrain for this area to compute views as you move.');
-  } catch (error) { notice(error.message); }
-};
-function updateAreaSummary() {
-  if (!downloadCenter) return;
-  $('view-place').textContent = `Viewpoint at map center: ${downloadCenter[1].toFixed(5)}, ${downloadCenter[0].toFixed(5)}.`;
-  try {
-    const plan = downloadPlan(areaBounds(downloadCenter, Number($('area-radius').value)));
-    $('area-summary').textContent = `Center ${downloadCenter[1].toFixed(4)}, ${downloadCenter[0].toFixed(4)} · ${plan.base.length.toLocaleString()} map tiles + ${plan.dem.length.toLocaleString()} elevation tiles. Maximum 50 MB of vector map data, plus elevations and optional walking terrain.`;
-    $('download-area').disabled = !!areaController;
-  } catch (error) { $('area-summary').textContent = error.message; $('download-area').disabled = true; }
+
+// --- Location ------------------------------------------------------------------------
+function locateState() {
+  const state = geolocate?._watchState;
+  $('locate').classList.toggle('following', state === 'ACTIVE_LOCK');
+  $('locate').classList.toggle('tracking', state === 'BACKGROUND' || state === 'WAITING_ACTIVE');
+  $('locate').setAttribute('aria-label', state === 'ACTIVE_LOCK' ? 'Stop following my location' : 'Show my location');
 }
-$('area-radius').onchange = updateAreaSummary;
-$('preview-area').onclick = () => {
-  try {
-    const b = areaBounds(downloadCenter, Number($('area-radius').value));
-    const data = { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]], [b[0], b[1]]]] } };
-    if (map.getSource('download-preview')) map.getSource('download-preview').setData(data);
-    else { map.addSource('download-preview', { type: 'geojson', data }); map.addLayer({ id: 'download-preview', type: 'line', source: 'download-preview', paint: { 'line-color': '#183e36', 'line-width': 3, 'line-dasharray': [3, 2] } }); }
-    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 80 }); $('packs-dialog').close();
-  } catch (error) { notice(error.message); }
-};
-function busyDownload() { return !!(areaController || viewController || saveController); }
-async function upgradeWalkingTerrain(region) {
-  if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
-  if (!shellReady) throw new Error('Offline support is not ready. Reload Terra first.');
-  areaController = new AbortController(); const { signal } = areaController; let pkg, committed = false;
-  upgradingRegionId = region.id;
-  $('download-area').disabled = true; $('cancel-area').hidden = false;
-  const progress = text => { $('area-progress').textContent = text; };
-  try {
-    pkg = await downloadWalkingTerrain({ bounds: region.bounds, signal, progress, mapCacheId: region.type === 'tiles' ? region.id : null });
-    signal.throwIfAborted();
-    const updated = { ...region, terrain: pkg, bytes: region.bytes - (region.terrain?.bytes || 0) + pkg.bytes };
-    await saveTileRegion(updated); committed = true;
-    if (region.terrain) await caches.delete(terrainCacheName(region.terrain.id));
-    if (active?.id === region.id) active = updated;
-    await renderRegions(); progress(`${region.name} is ready for moving mountain views offline.`);
-  } catch (error) { progress(signal.aborted ? 'Walking terrain download canceled. The previous map is still saved.' : error.message); }
-  finally { if (pkg && !committed) await caches.delete(terrainCacheName(pkg.id)); upgradingRegionId = null; areaController = null; $('cancel-area').hidden = true; updateAreaSummary(); }
-}
-$('area-form').onsubmit = async event => {
-  event.preventDefault(); if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
-  areaController = new AbortController(); const { signal } = areaController;
-  $('download-area').disabled = true; $('cancel-area').hidden = false;
-  const progress = text => { $('area-progress').textContent = text; };
-  try {
-    if (!shellReady) throw new Error('Offline support is not ready. Reload Terra over HTTPS or localhost.');
-    const name = $('area-name').value.trim(); if (!name) throw new Error('Give the area a name.');
-    const center = [...downloadCenter], bounds = areaBounds(center, Number($('area-radius').value)), includeMountains = $('area-mountains').checked;
-    const region = await downloadArea({ name, bounds, signal, progress, walking: includeMountains });
-    await renderRegions(); await useRegion(region.id);
-    progress(`${name} is verified and ready offline${includeMountains ? ', including moving mountain views throughout the area' : ''}.`);
-  } catch (error) {
-    progress(signal.aborted ? 'Download canceled. No partial area was saved.' : error.message);
-  } finally {
-    areaController = null; $('cancel-area').hidden = true; updateAreaSummary();
-  }
-};
-$('cancel-area').onclick = () => areaController?.abort();
-$('view-form').onsubmit = async event => {
-  event.preventDefault(); if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
-  viewController = new AbortController(); const { signal } = viewController;
-  $('save-view').disabled = true; $('cancel-view').hidden = false;
-  const progress = text => { $('view-progress').textContent = text; };
-  try {
-    if (!shellReady) throw new Error('Offline support is not ready. Reload Terra over HTTPS or localhost.');
-    const name = $('view-name').value.trim(); if (!name) throw new Error('Give the mountain view a name.');
-    const record = await buildMountainView({ name, place: [downloadCenter[1], downloadCenter[0]], signal, progress });
-    await renderRegions(); progress('The mountain view is verified and ready offline.');
-    await viewer.open(record); $('packs-dialog').close();
-  } catch (error) { progress(signal.aborted ? 'Mountain download canceled. No partial view was saved.' : error.message); }
-  finally { viewController = null; $('save-view').disabled = false; $('cancel-view').hidden = true; }
-};
-$('cancel-view').onclick = () => viewController?.abort();
-$('open-settings').onclick = () => $('settings-dialog').showModal();
-for (const key of ['hiking', 'cycling']) $(`${key}-color`).oninput = event => { settings[key] = event.target.value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'pois']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); };
-$('interval').onchange = event => { settings.interval = Number(event.target.value); setContourSpec(); map.setStyle(currentStyle()); updateSettings(); };
-$('reset-colors').onclick = () => { settings.hiking = DEFAULTS.hiking; settings.cycling = DEFAULTS.cycling; updateSettings(); };
-for (const event of ['online', 'offline']) window.addEventListener(event, coverageStatus);
+$('locate').onclick = () => { if (!geolocate) return; geolocate.trigger(); setTimeout(locateState, 0); };
+$('north').onclick = () => map?.easeTo({ bearing: 0, pitch: settings.terrain3d ? map.getPitch() : 0, duration: 400 });
+$('zoom-in').onclick = () => map?.zoomIn();
+$('zoom-out').onclick = () => map?.zoomOut();
+
+// --- Start-up -----------------------------------------------------------------------------
 async function offlineShell() {
   if (!('serviceWorker' in navigator)) return;
   await navigator.serviceWorker.register('./sw.js');
@@ -398,14 +514,40 @@ async function offlineShell() {
   });
   shellReady = true;
 }
+function createMap() {
+  configureTerrain(shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', 12);
+  const camera = remembered('camera', null);
+  map = new maplibregl.Map({ container: 'map', style: currentStyle(), center: camera?.center || [10.84, 45.89], zoom: Number.isFinite(camera?.zoom) ? camera.zoom : 12, bearing: camera?.bearing || 0, pitch: settings.terrain3d ? camera?.pitch ?? 60 : 0,
+    pixelRatio: mapPixelRatio(), maxTileCacheSize: 64, fadeDuration: 100, maxZoom: 18, minZoom: 2, maxPitch: 75, attributionControl: { compact: true } });
+  installIcons(map);
+  map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
+  geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true, fitBoundsOptions: { maxZoom: 15 } });
+  map.addControl(geolocate, 'top-right');
+  for (const event of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationfocus', 'userlocationlostfocus']) geolocate.on(event, () => setTimeout(locateState, 0));
+  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); locateState(); });
+  geolocate.on('error', error => { locateState(); notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.'); });
+  map.on('moveend', () => {
+    const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
+    coverageStatus(); updateFrame();
+  });
+  map.on('move', () => { if (openSheetId === 'packs-dialog') updateFrame(); });
+  map.on('rotate', () => { $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
+  map.on('click', event => { if (openSheetId === 'packs-dialog') return; inspect(event); });
+  map.on('error', () => {});
+  map.on('load', () => {
+    // Start with the attribution folded into its (i) button on small screens.
+    if (innerWidth < 760) document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+    addOverlays(); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
+  map.on('idle', coverageStatus);
+}
 async function start() {
   updateSettings();
   try { await offlineShell(); } catch (error) { notice(error.message); }
-  try { await renderRegions(); } catch { notice('Device storage is unavailable. Saved regions cannot be opened.'); }
-  const selected = remembered('active', null);
-  const id = regions.some(r => r.id === selected) ? selected : (!navigator.onLine ? regions[0]?.id : null);
-  await useRegion(id || null, !remembered('camera', null));
+  try { await renderRegions(); } catch { notice('Device storage is unavailable. Saved areas cannot be opened.'); }
+  createMap();
+  coverageStatus();
   for (const id of ['open-packs', 'open-settings', 'open-mountains']) $(id).disabled = false;
+  navigator.storage?.persisted?.().then(persisted => { if (!persisted && regions.length) navigator.storage.persist?.(); });
 }
 start().catch(error => notice(`Could not open the map: ${error.message}`));
 export { map };

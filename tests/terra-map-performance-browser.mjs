@@ -56,7 +56,11 @@ try {
     }
     await saveTileRegion({ id, type: 'tiles', name: 'Performance fixture', bounds, demBounds: bounds, created: Date.now(), bytes: inventory.reduce((n, t) => n + t.bytes, 0), inventory, baseMinZoom: 0, baseMaxZoom: 14, demMinZoom: 0, demMaxZoom: 12 });
   }, { bounds: fixture.bounds, vector: [...fixture.vectorTile], dem: [...fixture.demTile] });
-  await page.click('#open-packs'); await page.getByRole('button', { name: 'Open map', exact: true }).click();
+  // Saved areas are served by the service worker; tell it, as the app does.
+  await page.evaluate(() => navigator.serviceWorker.controller.postMessage({ type: 'regions-changed' }));
+  await page.reload(); await page.waitForFunction(() => !document.querySelector('#open-packs').disabled);
+  await page.click('#open-packs'); await page.getByRole('button', { name: 'Show', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#connection').textContent.includes('Performance fixture'));
   await page.evaluate(async () => { window.perfMap = (await import('/terra/app.js')).map; window.perfMap.jumpTo({ zoom: 14 }); });
   await page.waitForFunction(() => window.perfMap.loaded() && window.perfMap.queryRenderedFeatures({ layers: ['contour-lines'] }).length > 0);
   assert.equal(await page.evaluate(() => window.perfMap.getPixelRatio()), 1.5);
@@ -82,12 +86,11 @@ try {
   const optimized = samples.find(s => s.ratio === 1.5), high = samples.find(s => s.ratio === 3);
   assert.ok(optimized.pixels <= high.pixels * .251);
   assert.equal(await page.evaluate(() => window.contourStats.duringMovement), 0, 'Do not start new contour extraction during pan/zoom');
-  // Switching regions must terminate the previous source worker/cache.
+  // All saved areas share one map source: opening areas never adds contour workers.
   for (let i = 0; i < 2; i++) {
-    await page.click('#open-packs'); await page.getByRole('button', { name: 'Open map', exact: true }).click();
-    await page.waitForFunction(() => window.contourStats.active === 1);
+    await page.click('#open-packs'); await page.getByRole('button', { name: 'Show', exact: true }).click();
   }
-  assert.ok((await page.evaluate(() => window.contourStats.started)) >= 4);
+  assert.equal(await page.evaluate(() => window.contourStats.active), 1);
   // Exercise Safari's main-thread image-decode fallback with the actual
   // canvas and the vendored library's Terrarium decoding primitive.
   const fallback = await page.evaluate(async data => {

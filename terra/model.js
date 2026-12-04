@@ -1,13 +1,19 @@
-export const DEFAULTS = Object.freeze({ hiking: '#bd3b35', cycling: '#6a40b5', contours: true, hillshade: true, pois: true, interval: 20 });
+export const DEFAULTS = Object.freeze({ hiking: '#d0312d', cycling: '#6a3fc1', contours: true, hillshade: true, relief: true, pois: true, terrain3d: false, interval: 20, labels: { peaks: true, settlements: true, water: true, cabins: true } });
 export function preferences(value = {}) {
   const result = { ...DEFAULTS };
   for (const k of ['hiking', 'cycling']) if (/^#[0-9a-f]{6}$/i.test(value[k])) result[k] = value[k];
-  for (const k of ['contours', 'hillshade', 'pois']) if (typeof value[k] === 'boolean') result[k] = value[k];
+  for (const k of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d']) if (typeof value[k] === 'boolean') result[k] = value[k];
+  result.labels = { ...DEFAULTS.labels };
+  for (const k of Object.keys(DEFAULTS.labels)) if (typeof value.labels?.[k] === 'boolean') result.labels[k] = value.labels[k];
   if ([20, 50, 100].includes(value.interval)) result.interval = value.interval;
   return result;
 }
-export const cyclingFilter = ['all', ['==', ['get', 'class'], 'path'], ['any', ['==', ['get', 'subclass'], 'cycleway'], ['in', ['get', 'bicycle'], ['literal', ['designated', 'official']]]]];
-export const hikingFilter = ['all', ['in', ['get', 'class'], ['literal', ['path', 'track']]], ['!', cyclingFilter]];
+export const cyclingFilter = ['all', ['in', ['get', 'class'], ['literal', ['path', 'track']]], ['any', ['==', ['get', 'subclass'], 'cycleway'], ['in', ['get', 'bicycle'], ['literal', ['designated', 'official']]]]];
+// Sidewalks, plazas and steps are drawn separately: in towns they would
+// otherwise bury the map in trail colour. Tracks have their own brown style.
+export const URBAN_FOOTWAYS = ['footway', 'pedestrian', 'corridor', 'platform', 'steps', 'sidewalk', 'crossing'];
+export const hikingFilter = ['all', ['==', ['get', 'class'], 'path'], ['!', ['in', ['get', 'subclass'], ['literal', URBAN_FOOTWAYS]]], ['!', cyclingFilter]];
+export const footwayFilter = ['all', ['==', ['get', 'class'], 'path'], ['in', ['get', 'subclass'], ['literal', URBAN_FOOTWAYS.filter(s => s !== 'steps')]], ['!', cyclingFilter]];
 export const boundsOf = h => [h.minLon, h.minLat, h.maxLon, h.maxLat];
 export function validateHeader(h, kind) {
   if (h.specVersion !== 3) throw new Error('Only PMTiles version 3 archives are supported.');

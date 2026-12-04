@@ -1,54 +1,139 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
 importScripts('vendor/pmtiles.js');
-const VERSION = 'terra-v4';
-const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'storage.js', 'config.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'mountain-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
+const VERSION = 'terra-v5';
+const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'icons.js', 'sun.js', 'storage.js', 'config.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'mountain-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/atmosphere.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js'];
 const SHELL_URLS = new Set(FILES.map(file => new URL(file, self.registration.scope).href));
+// Tiles seen while browsing online, so recently viewed places keep working
+// without a connection. Bounded; saved areas are never pruned from here.
+const BROWSE = 'terra-browse', BROWSE_LIMIT = 6000;
+const OPENFREEMAP = 'https://tiles.openfreemap.org/planet', MAPTERHORN = (z, x, y) => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
 self.addEventListener('install', event => event.waitUntil(caches.open(VERSION).then(cache => cache.addAll(FILES.map(url => new Request(url, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('terra-v') && key !== VERSION).map(key => caches.delete(key)))).then(() => self.clients.claim())));
-const archives = new Map();
-async function savedElevation(id) {
+
+function openDatabase() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('terra-regions', 1);
+    request.onupgradeneeded = () => { request.result.createObjectStore('regions', { keyPath: 'id' }); request.result.createObjectStore('archives'); };
     request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains('archives')) { db.close(); resolve(null); return; }
-      const transaction = db.transaction('archives');
-      const get = transaction.objectStore('archives').get(`${id}:dem`);
-      get.onsuccess = () => resolve(get.result);
-      get.onerror = () => reject(get.error);
-      transaction.oncomplete = () => db.close();
-    };
+    request.onsuccess = () => resolve(request.result);
   });
 }
-async function elevation(url) {
-  const path = url.pathname.slice(new URL(self.registration.scope).pathname.length);
-  const match = /^dem\/([a-z0-9-]+)\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(path);
-  if (!match) return new Response('Invalid elevation request', { status: 400 });
-  const [, id, z, x, y] = match;
-  let archive = archives.get(id);
-  if (!archive) {
-    const blob = await savedElevation(id);
-    if (!blob) return new Response('Elevation region is not saved', { status: 404 });
-    archive = new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob], `${id}:dem`)));
-    // Keep only a small number of archive handles, not all saved regions.
-    if (archives.size >= 3) archives.delete(archives.keys().next().value);
-    archives.set(id, archive);
-  }
-  const tile = await archive.getZxy(+z, +x, +y);
-  if (!tile) return new Response('Elevation is outside the saved region', { status: 404 });
-  return new Response(tile.data, { headers: { 'Content-Type': (await archive.getHeader()).tileType === 4 ? 'image/webp' : 'image/png' } });
+async function readStore(store, key) {
+  const db = await openDatabase();
+  try {
+    return await new Promise((resolve, reject) => {
+      const get = db.transaction(store).objectStore(store)[key === undefined ? 'getAll' : 'get'](key);
+      get.onsuccess = () => resolve(get.result); get.onerror = () => reject(get.error);
+    });
+  } finally { db.close(); }
 }
+// The page announces changes ('regions-changed'); a short expiry also covers
+// other tabs and direct storage writes.
+let regionList = null, regionTime = 0;
+const savedRegions = () => {
+  if (Date.now() - regionTime > 10000) regionList = null;
+  return regionList ||= (regionTime = Date.now(), readStore('regions').then(rows => rows.filter(r => r.type !== 'panorama')).catch(() => { regionList = null; return []; }));
+};
+const archives = new Map();
+async function archive(id, kind) {
+  const key = `${id}:${kind}`;
+  let found = archives.get(key);
+  if (!found) {
+    const blob = await readStore('archives', key);
+    if (!blob) return null;
+    found = new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob], key)));
+    // Keep only a few archive handles, not all saved regions.
+    if (archives.size >= 6) archives.delete(archives.keys().next().value);
+    archives.set(key, found);
+  }
+  return found;
+}
+async function fromArchive(id, kind, z, x, y) {
+  const source = await archive(id, kind); if (!source) return null;
+  const tile = await source.getZxy(z, x, y); if (!tile) return null;
+  const type = (await source.getHeader()).tileType;
+  return new Response(tile.data, { headers: { 'Content-Type': kind === 'base' ? 'application/x-protobuf' : type === 4 ? 'image/webp' : 'image/png' } });
+}
+const tileBounds = (z, x, y) => {
+  const n = 2 ** z, lat = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI;
+  return [x / n * 360 - 180, lat(y + 1), (x + 1) / n * 360 - 180, lat(y)];
+};
+const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+// Saved areas first (any of them, so adjacent downloads join seamlessly),
+// then walking-terrain and recently viewed tiles, then the network.
+async function savedTile(kind, z, x, y) {
+  const box = tileBounds(z, x, y);
+  for (const region of await savedRegions()) {
+    // Downloaded areas also hold a ring of neighbouring elevation tiles
+    // (contours read across tile edges), so their cache is simply asked.
+    if (kind === 'base' || region.type !== 'tiles') { if (!overlaps(box, kind === 'base' ? region.bounds : region.demBounds || region.bounds)) continue; }
+    if (region.type === 'tiles') {
+      if (z > (kind === 'base' ? region.baseMaxZoom ?? 14 : region.demMaxZoom ?? 12)) continue;
+      const hit = await (await caches.open(`terra-region-${region.id}`)).match(new URL(`tiles/${region.id}/${kind}/${z}/${x}/${y}`, self.registration.scope).href);
+      if (hit) return hit;
+    } else if (z >= (kind === 'base' ? region.baseMinZoom : region.demMinZoom) && z <= (kind === 'base' ? region.baseMaxZoom : region.demMaxZoom)) {
+      const hit = await fromArchive(region.id, kind, z, x, y).catch(() => null);
+      if (hit) return hit;
+    }
+  }
+  if (kind === 'dem') {
+    // Walking-terrain packages (and Coelum's terrain cache) hold Mapterhorn tiles by URL.
+    const hit = await caches.match(MAPTERHORN(z, x, y));
+    if (hit?.ok) return hit;
+  }
+  return null;
+}
+let template = null;
+const baseTemplate = () => template ||= fetch(OPENFREEMAP).then(r => r.json()).then(json => {
+  const url = json.tiles?.[0];
+  if (!/^https:\/\/tiles\.openfreemap\.org\//.test(url)) throw new Error('Unexpected tile catalogue');
+  return url;
+}).catch(error => { template = null; throw error; });
+let browsePuts = 0;
+async function remember(request, response) {
+  const cache = await caches.open(BROWSE);
+  await cache.put(request, response);
+  if (++browsePuts % 300) return;
+  const keys = await cache.keys();
+  for (const key of keys.slice(0, Math.max(0, keys.length - BROWSE_LIMIT))) await cache.delete(key);
+}
+async function autoTile(event, kind, z, x, y) {
+  const saved = await savedTile(kind, z, x, y);
+  if (saved) return saved;
+  const browse = await caches.open(BROWSE), key = event.request.url;
+  const fetched = (async () => {
+    if (self.navigator.onLine === false) return null;
+    const url = kind === 'base' ? (await baseTemplate()).replace('{z}', z).replace('{x}', x).replace('{y}', y) : MAPTERHORN(z, x, y);
+    const response = await fetch(url);
+    if (!response.ok) return response.status === 404 ? 'missing' : null;
+    const data = await response.arrayBuffer();
+    const copy = new Response(data, { headers: { 'Content-Type': kind === 'base' ? 'application/x-protobuf' : 'image/webp', 'x-terra-fetched': String(Date.now()) } });
+    event.waitUntil(remember(key, copy.clone()).catch(() => {}));
+    return copy;
+  })().catch(() => null);
+  // Prefer fresh tiles online; a recently viewed copy answers offline.
+  const fresh = await fetched;
+  if (fresh instanceof Response) return fresh;
+  const cached = await browse.match(key);
+  if (cached) return cached;
+  // An empty vector tile keeps MapLibre quiet; missing elevation is a 404.
+  return kind === 'base' ? new Response(new ArrayBuffer(0), { headers: { 'Content-Type': 'application/x-protobuf', 'x-terra-missing': '1' } }) : new Response(null, { status: 404 });
+}
+
 self.addEventListener('message', event => {
-  if (event.data?.type === 'forget-region') archives.delete(event.data.id);
+  if (event.data?.type === 'regions-changed' || event.data?.type === 'forget-region') { regionList = null; for (const key of [...archives.keys()]) if (!event.data.id || key.startsWith(event.data.id)) archives.delete(key); }
   if (event.data?.type === 'shell-version') event.ports[0]?.postMessage(VERSION);
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url), scope = new URL(self.registration.scope);
   if (event.request.method !== 'GET' || url.origin !== scope.origin) return;
-  if (url.pathname.startsWith(scope.pathname + 'tiles/')) {
-    const match = /^tiles\/([a-z0-9-]+)\/(base|dem)\/\d+\/\d+\/\d+$/.exec(url.pathname.slice(scope.pathname.length));
+  const path = url.pathname.slice(scope.pathname.length);
+  if (path.startsWith('tiles/')) {
+    const auto = /^tiles\/auto\/(base|dem)\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
+    if (auto) { event.respondWith(autoTile(event, auto[1], +auto[2], +auto[3], +auto[4]).catch(error => new Response(error.message, { status: 500 }))); return; }
+    const match = /^tiles\/([a-z0-9-]+)\/(base|dem)\/\d+\/\d+\/\d+$/.exec(path);
     event.respondWith((async () => {
       if (!match) return new Response('Invalid saved tile', { status: 400 });
       const cache = await caches.open(`terra-region-${match[1]}`);
@@ -56,8 +141,10 @@ self.addEventListener('fetch', event => {
     })());
     return;
   }
-  if (url.pathname.startsWith(scope.pathname + 'dem/')) {
-    event.respondWith(elevation(url).catch(error => new Response(error.message, { status: 500 })));
+  if (path.startsWith('dem/')) {
+    const match = /^dem\/([a-z0-9-]+)\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(path);
+    event.respondWith((match ? fromArchive(match[1], 'dem', +match[2], +match[3], +match[4]) : Promise.resolve(null))
+      .then(r => r || new Response('Elevation is outside the saved region', { status: 404 })).catch(error => new Response(error.message, { status: 500 })));
     return;
   }
   // Only the explicit app shell is cached. Regional data has its own lifecycle.

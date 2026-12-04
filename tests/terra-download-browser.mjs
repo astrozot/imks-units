@@ -63,11 +63,11 @@ try {
   await page.click('#open-packs');
   await page.fill('#area-name', 'Direct area'); await page.selectOption('#area-radius', '5'); await page.uncheck('#area-mountains');
   await page.click('#download-area');
-  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('verified and ready offline'), null, { timeout: 90000 });
+  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('saved and verified'), null, { timeout: 90000 });
   assert.ok(baseRequests > 10 && baseRequests <= 3000); assert.ok(maximum <= 4);
   const region = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.type === 'tiles'));
   assert.ok(region.inventory.length > baseRequests && region.inventory.every(tile => tile.sha256.length === 64));
-  await page.getByRole('button', { name: 'Check offline data', exact: true }).click();
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('verified'));
   console.log('Direct area download and stored tile verification passed.');
   failArea = true; await page.fill('#area-name', 'Incomplete area'); await page.click('#download-area');
@@ -75,44 +75,47 @@ try {
   assert.equal(await page.locator('#saved-packs .pack').count(), 1);
   assert.equal(await page.evaluate(async () => (await caches.keys()).filter(key => key.startsWith('terra-region-')).length), 1, 'Failed area leaves no partial tile cache');
   failArea = false;
-  // A failed required mountain source must not publish a ready panorama.
-  buildingMountains = true; failMountains = true;
-  await page.fill('#view-name', 'Failed view'); await page.click('#save-view');
-  await page.waitForFunction(() => /failed|incomplete/i.test(document.querySelector('#view-progress').textContent), null, { timeout: 90000 });
-  assert.equal(await page.locator('#saved-views .pack').count(), 0);
-  failMountains = false;
-  await page.fill('#view-name', 'Saved Coelum mountains'); await page.click('#save-view');
+  // Online, a panorama can be computed anywhere: tap the map, then "Panorama from here".
+  buildingMountains = true;
+  await page.locator('#packs-dialog [data-close]').click();
+  await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const point = map.project(map.getCenter()); map.fire('click', { point, lngLat: map.unproject(point) }); });
+  await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden && !document.querySelector('#point-panorama').disabled);
+  await page.click('#point-panorama');
   await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.ready === 'true', null, { timeout: 180000 });
   assert.ok(await page.locator('#mountain-dialog').isVisible());
+  assert.match(await page.locator('#mountain-note').textContent(), /computed online/);
   const bearing = await page.locator('#mountain-bearing').textContent();
   await page.locator('#mountain-canvas').focus(); await page.keyboard.press('ArrowRight');
   await page.waitForFunction(previous => document.querySelector('#mountain-bearing').textContent !== previous, bearing);
   await page.click('#mountain-zoom-in');
+  await page.click('#mountain-time'); assert.ok(await page.locator('#time-panel').isVisible());
+  await page.locator('#time-slider').evaluate(el => { el.value = '720'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  assert.match(await page.locator('#time-label').textContent(), /Light at 12:00/);
   await page.locator('#mountain-dialog [data-close]').click();
-  console.log('Coelum terrain build, strict source failure, view persistence and camera controls passed.');
+  assert.ok(await page.locator('#map').isVisible());
+  buildingMountains = false;
+  console.log('Online panorama build, light and camera controls passed.');
   // Coelum's raw tile/name caches are intentionally dispensable: Terra has
   // saved the completed geometry, material maps and visible label snapshot.
   await page.evaluate(async () => { for (const key of await caches.keys()) if (key.startsWith('imks-data-')) await caches.delete(key); });
   offline = true; await context.setOffline(true);
   const before = providerRequests;
   await page.reload();
-  await page.waitForFunction(() => document.querySelector('#connection').textContent.startsWith('Saved region'));
+  await page.waitForFunction(() => document.querySelector('#connection').textContent.startsWith('Offline · Direct area'));
   await page.evaluate(async () => { window.terraTestMap = (await import('/terra/app.js')).map; });
-  await page.waitForFunction(() => window.terraTestMap.isStyleLoaded());
-  await page.click('#open-packs');
-  await page.getByRole('button', { name: 'Open mountain view', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.ready === 'true');
-  assert.match(await page.locator('#mountain-note').textContent(), /Saved offline/);
+  await page.waitForFunction(() => window.terraTestMap.isStyleLoaded() && window.terraTestMap.queryRenderedFeatures({ layers: ['hiking'] }).length > 0, null, { timeout: 30000 });
+  // Offline, an area saved without panorama terrain cannot compute one.
+  await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const point = map.project(map.getCenter()); map.fire('click', { point, lngLat: map.unproject(point) }); });
+  await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden);
+  assert.ok(await page.locator('#point-panorama').isDisabled());
   if (process.env.TERRA_MOUNTAIN_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_MOUNTAIN_SCREENSHOT });
-  assert.equal(providerRequests, before, 'Offline reload and mountain view must make no provider requests');
-  await page.locator('#mountain-dialog [data-close]').click();
+  assert.equal(providerRequests, before, 'Offline reload must make no provider requests');
   await page.click('#open-packs');
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Tap again to remove', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('#saved-packs .pack').length === 0);
   assert.equal(await page.evaluate(async id => (await caches.keys()).includes(`terra-region-${id}`), region.id), false);
-  await page.getByRole('button', { name: 'Remove mountain view', exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll('#saved-views .pack').length === 0);
   assert.deepEqual(errors, []);
-  console.log('Terra: direct download, bounded requests, strict mountains, offline map/view reload without network and independent deletion passed.');
+  console.log('Terra: direct download, bounded requests, offline map reload from saved tiles without network, offline panorama refusal and deletion passed.');
   await context.close();
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

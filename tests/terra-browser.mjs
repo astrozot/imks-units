@@ -66,16 +66,17 @@ try {
   assert.deepEqual(await colors(), ['#ff7700', '#0044ff']);
   // Verify selected feature text stays text, including malicious archive names.
   await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const f = map.queryRenderedFeatures({ layers: ['outdoor-points'] })[0]; const point = map.project(f.geometry.coordinates); map.fire('click', { point, lngLat: map.unproject(point) }); });
-  assert.ok((await page.locator('.maplibregl-popup').textContent()).includes('<img src=x onerror=alert(1)>'));
-  assert.equal(await page.locator('.maplibregl-popup img').count(), 0);
-  await page.locator('.maplibregl-popup-close-button').click();
+  await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden);
+  assert.ok((await page.locator('#point-sheet').textContent()).includes('<img src=x onerror=alert(1)>'));
+  assert.equal(await page.locator('#point-sheet img').count(), 0);
+  await page.locator('#point-sheet [data-close]').click();
   await context.setOffline(true);
   await page.reload();
-  await page.waitForFunction(() => document.querySelector('#connection').textContent.startsWith('Saved region'));
+  await page.waitForFunction(() => document.querySelector('#connection').textContent.startsWith('Offline · Test mountain region'));
   await page.evaluate(async () => { window.terraTestMap = (await import('/terra/app.js')).map; });
   await page.waitForFunction(() => window.terraTestMap.isStyleLoaded() && window.terraTestMap.queryRenderedFeatures({ layers: ['contour-lines'] }).length > 0, null, { timeout: 30000 });
   assert.deepEqual(await colors(), ['#ff7700', '#0044ff']);
-  assert.match(await page.locator('#connection').textContent(), /Saved region · Test mountain region/);
+  assert.match(await page.locator('#connection').textContent(), /Offline · Test mountain region/);
   if (process.env.TERRA_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_SCREENSHOT });
   await page.click('#open-settings');
   assert.equal(await page.inputValue('#interval'), '50');
@@ -89,6 +90,7 @@ try {
   const download = await downloadWait;
   assert.deepEqual(await fs.readFile(await download.path()), fixture.base);
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Tap again to remove', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.pack').length === 0);
   const counts = await page.evaluate(async () => { const { read } = await import('/terra/storage.js'); return [(await read('regions')).length, (await read('archives')).length]; });
   assert.deepEqual(counts, [0, 0]);

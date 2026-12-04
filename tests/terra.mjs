@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { DEFAULTS, preferences, validateHeader, validateLayers, covers, featureRows, cyclingFilter, hikingFilter } from '../terra/model.js';
+import { DEFAULTS, preferences, validateHeader, validateLayers, covers, featureRows, cyclingFilter, hikingFilter, footwayFilter } from '../terra/model.js';
 import { mapStyle } from '../terra/style.js';
 assert.deepEqual(preferences({ hiking: 'red', cycling: '<svg>', interval: 0, pois: 'true' }), DEFAULTS);
 assert.deepEqual(preferences({ hiking: '#123ABC', cycling: '#987654', interval: 50, pois: false }), { ...DEFAULTS, hiking: '#123ABC', cycling: '#987654', interval: 50, pois: false });
@@ -22,22 +22,36 @@ function evaluate(expr, p) {
   const v = args.map(a => evaluate(a, p));
   return ({ all: () => v.every(Boolean), any: () => v.some(Boolean), '!': () => !v[0], '==': () => v[0] === v[1], in: () => v[1].includes(v[0]) })[op]();
 }
-for (const [properties, hike, cycle] of [
-  [{ class: 'path', subclass: 'footway' }, true, false],
-  [{ class: 'path', subclass: 'cycleway' }, false, true],
-  [{ class: 'path', bicycle: 'designated' }, false, true],
-  [{ class: 'path', bicycle: 'yes' }, true, false],
-  [{ class: 'track', surface: 'gravel' }, true, false],
-  [{ class: 'primary', bicycle: 'designated' }, false, false],
+// Trails are mountain/country paths; urban footways and tracks are drawn separately.
+for (const [properties, hike, cycle, footway] of [
+  [{ class: 'path', subclass: 'path' }, true, false, false],
+  [{ class: 'path', subclass: 'footway' }, false, false, true],
+  [{ class: 'path', subclass: 'steps' }, false, false, false],
+  [{ class: 'path', subclass: 'cycleway' }, false, true, false],
+  [{ class: 'path', subclass: 'path', bicycle: 'designated' }, false, true, false],
+  [{ class: 'path', subclass: 'bridleway', bicycle: 'yes' }, true, false, false],
+  [{ class: 'track', surface: 'gravel' }, false, false, false],
+  [{ class: 'track', bicycle: 'designated' }, false, true, false],
+  [{ class: 'primary', bicycle: 'designated' }, false, false, false],
 ]) {
-  assert.equal(evaluate(hikingFilter, properties), hike);
-  assert.equal(evaluate(cyclingFilter, properties), cycle);
+  const p = { subclass: undefined, bicycle: undefined, ...properties };
+  assert.equal(evaluate(hikingFilter, p), hike, JSON.stringify(p));
+  assert.equal(evaluate(cyclingFilter, p), cycle, JSON.stringify(p));
+  assert.equal(evaluate(footwayFilter, p), footway, JSON.stringify(p));
 }
+assert.deepEqual(preferences({ labels: { peaks: false, water: 'no' } }).labels, { ...DEFAULTS.labels, peaks: false });
 const style = mapStyle({ vector: { type: 'vector', tiles: ['https://example.test/{z}/{x}/{y}'] }, dem: { type: 'raster-dem', tiles: ['https://example.test/dem/{z}/{x}/{y}'] }, contour: { type: 'vector', tiles: ['https://example.test/contour/{z}/{x}/{y}'] }, settings: preferences({ hiking: '#123456', cycling: '#654321', pois: false }) });
 assert.equal(new Set(style.layers.map(l => l.id)).size, style.layers.length);
 assert.equal(style.layers.find(l => l.id === 'hiking').paint['line-color'], '#123456');
 assert.equal(style.layers.find(l => l.id === 'cycling').paint['line-color'], '#654321');
 assert.equal(style.layers.find(l => l.id === 'outdoor-points').layout.visibility, 'none');
+assert.equal(style.layers.find(l => l.id === 'parking').layout.visibility, 'none');
+// Zoom may only appear at the top of an expression (MapLibre rejects nesting).
+for (const layer of style.layers) for (const [key, value] of Object.entries({ ...layer.paint, ...layer.layout })) {
+  const nested = (e, top) => Array.isArray(e) && (e[0] === 'zoom' && !top || e.slice(1).some(x => nested(x, false)));
+  const input = value?.[0] === 'interpolate' ? 2 : value?.[0] === 'step' ? 1 : -1, top = input > 0 && value[input]?.[0] === 'zoom';
+  assert.ok(!(top ? value.slice(input + 1) : [value]).some(x => nested(x, false)), `${layer.id} ${key}`);
+}
 assert.ok(style.layers.findIndex(l => l.id === 'contour-lines') < style.layers.findIndex(l => l.id === 'hiking'));
 console.log('Terra: archive validation, settings, path classification, coverage and style checks passed.');
 const { areaBounds, tileJobs, downloadPlan, validateVectorTile } = await import('../terra/download.js');

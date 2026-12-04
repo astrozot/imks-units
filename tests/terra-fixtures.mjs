@@ -55,7 +55,7 @@ export function fixtures(vectorOverride) {
     layer('water', [[3, [[500, 3000], [1500, 3000], [1500, 3800], [500, 3800]], { class: 'lake' }]]),
     layer('transportation', [
       [2, [[200, 1800], [3896, 1800]], { class: 'minor', brunnel: 'bridge', name: 'Test bridge' }],
-      [2, [[200, 2200], [3896, 2200]], { class: 'path', subclass: 'footway', surface: 'gravel', name: 'Test hiking path' }],
+      [2, [[200, 2200], [3896, 2200]], { class: 'path', subclass: 'path', surface: 'gravel', name: 'Test hiking path' }],
       [2, [[200, 2500], [3896, 2500]], { class: 'path', subclass: 'cycleway', name: 'Test cycleway' }],
     ]),
     layer('poi', [[1, [[2200, 2000]], { class: 'drinking_water', name: '<img src=x onerror=alert(1)>' }]]),

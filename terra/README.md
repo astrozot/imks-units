@@ -5,63 +5,79 @@ walking and cycling. Serve the repository over HTTPS or localhost and open
 `terra/`. Like iMKS and Coelum, this is a buildless static application. Its
 service worker, preferences and regional data have separate namespaces.
 
+## Using Terra
+
+The map fills the screen. A status pill at the top says whether you are
+online, inside a saved area, or offline outside saved coverage (tap it to open
+**Offline**). On the right: north (shows the map rotation), **3D** terrain and
+your location (tap again to follow). The bottom bar opens **Layers**,
+**Panorama** and **Offline**; panels slide up from the bottom on a phone and
+appear on the left on wide screens. Swipe a panel's header down to close it.
+
+**Tap anything on the map** — a peak, hut, spring, trail, road or empty
+ground — for its name, type, mapped details, coordinates and elevation (mapped
+elevation for summits, the terrain model elsewhere), plus **Panorama from here**
+and **Copy coordinates**.
+
 ## Map and appearance
 
-The initial online map uses [OpenFreeMap](https://openfreemap.org/), the
-[OpenMapTiles schema](https://openmaptiles.org/schema/), and
-[Mapterhorn elevations](https://mapterhorn.com/data-access/). Online browsing
-does **not** save an offline region. Mapped land cover distinguishes woods,
-grass, farmland, wetlands, ice, sand and rock; land use distinguishes settlements
-and industrial areas. Names, roads, paths, waterways, lakes, bridges, peaks,
-drinking-water points and outdoor places come from the vector tiles. Features
-depend on mapping completeness and what the archive producer retained.
+The map uses [OpenFreeMap](https://openfreemap.org/) vector tiles
+([OpenMapTiles schema](https://openmaptiles.org/schema/)) and
+[Mapterhorn elevations](https://mapterhorn.com/data-access/). Contours (with
+heavier, labelled index lines), multidirectional shaded relief and a gentle
+elevation tint are generated locally from the elevations. Labels use the
+device's own fonts and map pictograms are drawn locally, so nothing besides
+tiles is downloaded.
 
-**Layers & colors** independently changes hiking and cycling colors, contour
-visibility, shaded relief, outdoor points and contour detail. Choices persist
-across reloads and apply to downloaded maps. Hiking includes OpenMapTiles
-`path` and `track` features except cycling paths. Cycling includes `path`
-features with `subclass=cycleway` or `bicycle=designated/official`. These are
-path classifications, not a reconstruction of named hiking or cycling route
-relations. A shared path uses the cycling color. Roads remain visible.
-Contour intervals coarsen at low zoom and reach the selected 20/50/100 m
-interval at zoom 14. Elevation values are metres; resolution and accuracy
-depend on the DEM. Shaded relief and contours are generated locally.
+- **Hiking trails** (dashed, your colour): OpenMapTiles `path` features except
+  urban footways, plazas and steps (drawn separately) and cycle paths.
+- **Cycle paths** (solid, your colour): `subclass=cycleway`, or paths and tracks
+  with `bicycle=designated/official`. A shared path uses the cycling colour.
+  Other roads may be rideable; this is not a route-relation map.
+- **Tracks** (brown dashes), roads by importance, railways, cable cars and
+  ferries, national borders, buildings from zoom 13.
+- **Water, huts & viewpoints**: drinking water, springs, huts and bivouacs,
+  shelters, viewpoints, campsites, signposts, toilets, bike services, and
+  trailhead parking from zoom 16. Mapped water is not a guarantee of supply or
+  potability. Peaks (▲) and passes (`)(`) show their mapped elevation.
 
-Tap a feature to inspect retained names, elevation, surface, access, bicycle
-designation, bridge/tunnel status, and difficulty where provided. Missing
-access or difficulty tags do not establish suitability. Water points are
-mapped locations, not verified present-day supply or potability. Springs
-are distinguished from points explicitly mapped as drinking water.
+**Layers** changes path colours, relief, tint, contours and their interval
+(20/50/100 m at zoom 14; coarser at wider scales), outdoor points, 3D terrain,
+and which kinds of panorama labels are shown. Choices persist and also apply
+offline.
 
-## Download an area inside Terra
+## Offline maps
 
-Center the map on your destination, open **Offline maps**, name the area and
-choose a size (10, 20, 40 or 80 km across). **Show area on map** previews its
-boundary. **Download this area** fetches map tiles through zoom 14 and
-elevations through zoom 12, including a one-tile elevation margin at each
-level so contour generation can read neighbouring tiles. No external tools
-or prepared files are required. Closer map zooms overzoom the saved tiles.
+Open **Offline**. A frame appears on the map above the panel; move the map to
+place it and choose its size (10, 20, 40 or 80 km across). The name is
+optional (by default, the nearest place). Leave **Offline panoramas anywhere
+in the area** checked to also save the terrain out to 150 km around it,
+land cover, water and names. **Download** fetches map tiles through zoom 14 and
+elevations through zoom 12 (with a one-tile margin for contours). Closer zooms
+overzoom the saved tiles.
+
+Saved areas are drawn as blue dashed frames. They are not "opened": the map
+always prefers saved tiles, from any saved area (adjacent downloads join
+seamlessly), then fetches online. Tiles viewed online are also kept in a
+bounded browsing cache (about 6,000 tiles), so recently viewed places often
+still show without a connection; only saved areas are guaranteed. While the
+device is offline, Terra makes no tile requests to the network.
 
 OpenFreeMap's [offline download terms](https://openfreemap.org/tos/) permit
 at most 3,000 vector tiles and 50 MB per user-started download, with at most
 four concurrent requests and an app-specific User-Agent. Terra limits each
 download accordingly and uses the small `workers/terra-tiles` relay to set
 that header reliably. Requests are pinned to the returned source snapshot.
-The app conservatively reserves the maximum tile size before issuing each
-request, and asks for a smaller area when the byte budget is nearly exhausted.
-Elevations and optional walking terrain require additional storage. Large
-areas can be saved as separate downloads, each explicitly started by the user.
+Large regions can be saved as separate downloads.
 
-Every downloaded tile is checked for a usable response, stored in a separate
-regional cache, then read back and checked against its size and SHA-256 hash.
-The area becomes visible in the saved list only when all required tiles and
-the optional regional walking terrain have finished. Failed/canceled downloads remove
-their staging cache. **Check offline data** repeats the tile verification
-without contacting a provider. Saved regions never silently fetch missing
-tiles from the network. A missing source tile causes an explicit failure;
-the app does not manufacture elevations for it. Downloads retry transient
-network/429/5xx errors up to three attempts, bound each request (including its
-body) to 30 seconds, and support cancellation.
+Every downloaded tile is checked, stored in a separate regional cache, read
+back and checked against its size and SHA-256 hash. An area appears only when
+all its tiles (and panorama terrain, if requested) are complete; failed or
+cancelled downloads leave nothing behind. Each saved area has **Show**,
+**Add panoramas** (when saved without them), **Check** (re-verifies without
+the network) and **Remove** (tap twice). Downloads retry transient network,
+429 and 5xx errors up to three times, bound each request to 30 seconds, and can
+be cancelled.
 
 The tile relay is deployed at
 `https://terra-tiles.marco-lombardi.workers.dev`; its address is in `config.js`.
@@ -69,71 +85,47 @@ It accepts the GitHub Pages app origin and local development origins. It
 proxies only the fixed OpenFreeMap tile catalogue and bounded z0–14 tile
 paths, without retaining user data. See its [deployment notes](../workers/terra-tiles/README.md).
 
-## Moving mountain views during a walk
+## Panoramas
 
-Leave **Include moving mountain views** checked when downloading an area.
-For an existing map-only or older fixed-view download, choose **Download
-walking terrain** on its saved-area card. This upgrades the area without
-replacing its saved map. Failed or canceled upgrades leave that map intact.
+**Panorama** in the bottom bar opens the view from your GPS position (if the
+location button has found it in the last five minutes), otherwise from the map
+centre; **Panorama from here** opens it from a tapped place. Opening it from a
+summit or hut uses its mapped elevation for the eye when it is not below the
+terrain model. The view first faces the highest named summit on the skyline.
 
-Inside the downloaded area, open **Mountain view** and tap **Follow GPS**.
-Allow device location when prompted. Terra then computes the landscape from
-your position entirely offline, including fresh ground/eye elevation, terrain
-meshes, land-cover colors, water surfaces and visible names. Without GPS,
-move the map center to another point and reopen **Mountain view** to compute
-that position. The eye remains 2 m above the DEM ground, rather than using
-uncalibrated GPS altitude.
+Terra uses Coelum's actual terrain builder, renderer, land-cover colours,
+water and label-visibility algorithms (five rings to a 150 km horizon, with a
+lighter mesh budget for phones). Lighting is the real Sun at the current time;
+at night a mid-morning daylight preview is used and labelled. **Light** opens a
+slider for any time of day today. Labels are stacked above their points with
+leader lines (peaks with elevation, towns, lakes and rivers, huts) and can be
+switched off with **Labels** or by kind in **Layers**. Tap a label for its
+elevation, distance and bearing, **Show on map**, or **View from there**. A
+compass scale runs along the bottom.
 
-The downloader saves source data for **every position in the walking area**,
-not just its center. For each of Coelum's five rings it expands the whole area
-by a spherical cap enclosing the ring's square and its interpolation margin.
-Thus a viewpoint at an edge still has the surrounding terrain needed for the
-150 km horizon. It saves near-field z14 elevation and WorldCover tiles over
-the area, progressively coarser data farther out, all potentially needed lower
-DEM fallback levels, water polygons and pinned peak/settlement/water/hut
-catalogues. Known sparse DEM and open-sea land-cover 404s are recorded, not
-confused with missing cache entries. Other failures prevent a ready package.
+Drag to look around, pinch or scroll to zoom; arrow keys and +/− work on a
+keyboard. **Compass** turns the view with the phone (hold it upright; iOS asks
+for permission). **GPS** follows your position: fixes coalesce while a view is
+being built, updates need about 20 m of movement (or the fix accuracy, if
+larger), at least five seconds apart, and fixes worse than ±100 m wait. The
+eye stays 2 m above the terrain model's ground. The phone's back gesture or
+Escape returns to the map.
 
-Sources live in a separate `terra-terrain-<id>` Cache Storage package with a
-SHA-256 inventory. All source responses are validated and read back before
-the region record is published. Raw source readers used by the workers are
-**cache-only**, even when the device is online: a missing/corrupt resource
-fails explicitly, with no network fallback or assumed sea-level geometry.
-Coelum's tile/name/surface retention cannot prune a Terra walking package.
-Deleting a saved area removes its regional source package too.
+Where panoramas come from:
 
-GPS fixes coalesce while one terrain job runs, so frequent fixes do not
-continually cancel a view before it finishes. Updates normally require about
-20 m of movement (or the fix's accuracy, if larger), with at least five seconds
-between automatic builds. Fixes with accuracy worse than 100 m wait for a
-better reading. **Update here** requests an immediate recomputation at the
-latest usable position. The displayed coordinates always identify the actual
-rendered viewpoint; during a rebuild the last completed view stays visible.
-Outside coverage Terra shows an explicit warning and keeps that last view at
-its old coordinates. Re-entry resumes computation. Adjacent saved walking
-areas can be selected automatically as you cross their boundaries.
+- **Inside an area saved with panorama terrain**: entirely offline. Sources
+  live in a separate `terra-terrain-<id>` package with a SHA-256 inventory;
+  reads are cache-only, even online, so a missing or corrupt source fails
+  explicitly instead of silently using the network. The downloader covers
+  every position in the area (each ring's square around every point, plus all
+  lower DEM fallback levels, water polygons and name catalogues).
+- **Anywhere else, online**: the terrain is downloaded as in Coelum (and kept
+  in Coelum's shared terrain-tile cache).
+- **Elsewhere, offline**: the panorama explains that the place is outside
+  offline coverage.
 
-**Stop GPS** stops following; closing the viewer cancels pending computation
-and clears the geolocation watch. GPS updates run while the app is active;
-this is not background route recording. Permission/location errors are shown
-without losing the last view. Old fixed snapshots remain under **Saved fixed
-snapshots**; they can follow GPS too after walking terrain is available there.
-
-Terra uses Coelum's actual terrain builder and renderer, with a smaller moving
-mesh/grid budget to reduce CPU and memory use during updates. The five-ring
-geometry, material/shadow model and ground-label visibility algorithms are
-shared. Drag to look around, pinch/scroll to zoom, or use arrow keys and +/−
-on the focused canvas. GPS movement preserves the viewing direction and zoom.
-North resets the camera. Lighting uses an illustrative fixed daylight Sun
-(azimuth 225°, altitude 45°), without the astronomical sky/time controls or
-individual tree/building models.
-
-**Ready offline** means the required data has been saved and verified,
-including the current renderer/worker app shell. Browser/user storage clearing
-can still remove it; Terra requests persistent storage. Prepare downloads
-before trekking: the surrounding horizon needs more data than the 2D map.
-Current regional walking downloads exclude date-line-crossing horizon bounds;
-the UI reports an unsupported/oversized area instead of claiming coverage.
+Buildings and individual trees are not modelled. GPS updates run while the
+app is open; this is not background route recording.
 
 ## Advanced: import a region
 
@@ -157,10 +149,9 @@ PMTiles reads byte ranges without loading a whole archive into JavaScript.
 Saving the map, elevations and region record is one atomic transaction.
 Failed or canceled downloads do not appear as saved regions.
 
-Once saved, open the region; its maps, labels (rendered using local system
-fonts), relief and contours work offline. The offline status names the selected
-region and identifies when the map center is outside its bounds. No online
-fallback fills gaps in a saved region. The geolocation button uses device GPS;
+Once saved, the region's map, relief and contours appear automatically
+wherever it covers the map, online or offline (it has no panorama terrain;
+use a downloaded area for offline panoramas). The geolocation button uses device GPS;
 it does not require the map server. There is no route planning, turn-by-turn
 navigation or activity recording in this version.
 
@@ -206,20 +197,13 @@ prohibits offline prefetching, and raster paths would not be recolorable.
 
 ## Map rendering on phones
 
-The map caps its drawing density at 1.5 pixels per CSS pixel. On a 3x display
-such as iPhone 12, this uses one quarter of the previous drawing pixels, at
-the cost of slightly softer map edges. Vector data, configurable path colors,
-contour intervals and downloaded detail are unchanged.
-
-Existing contours move with the map during gestures; new contour extraction
-waits until movement ends. Map tile caches are bounded, and contour caches use
-16 entries on narrow screens and 32 on larger screens. Each region owns its
-contour worker, which is terminated when switching regions. The adapter in
-`contour-actor.js` implements the vendored maplibre-contour 0.1.0 worker protocol;
-run its browser compatibility checks when upgrading that dependency.
-
-While a mountain view is open, its GPS updates are coalesced without moving
-the hidden map. Closing the view applies the latest position to the map.
+The map caps its drawing density at 1.5 pixels per CSS pixel (on a 3× iPhone
+this draws a quarter of the pixels). Existing contours move with the map
+during gestures; new contour extraction waits until movement ends. One contour
+worker serves all areas. While the panorama is open the map is hidden and GPS
+updates do not move it; closing the panorama applies the latest position. The
+adapter in `contour-actor.js` implements the vendored maplibre-contour 0.1.0
+worker protocol; run its browser checks when upgrading that dependency.
 
 ## Dependencies and attribution
 
@@ -253,15 +237,17 @@ PLAYWRIGHT=/path/to/playwright-core node tests/terra-map-performance-browser.mjs
 The browser check uses synthetic vector and elevation archives and blocks
 external map requests. It exercises paired import, map rendering, contour
 generation through the service worker, independent path colors and persistence,
-offline reload, export, cancellation/failure behavior and deletion. It does
+offline reload, tap details (archive names stay text), export,
+cancellation/failure behavior and deletion. `terra.mjs` also checks path
+classification and that every style expression keeps `zoom` at the top level. It does
 not establish geographic completeness or real-world DEM accuracy.
 
 The download integration check exercises the user-facing area downloader,
-four-request limit, stored tile hashes, missing-tile rollback, strict mountain
-source failure, Coelum's terrain builder/renderer, camera controls, and offline
-map/panorama reload without any provider requests. It deletes Coelum's shared
-source caches before the offline check to verify Terra's independent storage.
-`TERRA_MOUNTAIN_SCREENSHOT=/tmp/terra.png` captures the synthetic panorama.
+four-request limit, stored tile hashes, missing-tile rollback, an online
+panorama from a tapped point (Coelum's builder/renderer, camera and light
+controls), and an offline reload served from saved tiles without any provider
+requests, where a panorama outside panorama coverage is refused.
+`TERRA_MOUNTAIN_SCREENSHOT=/tmp/terra.png` captures the offline map.
 
 The walking tests compare regional source plans with Coelum's actual per-view
 request planner at boundaries/interior points and several latitudes. They also
@@ -274,7 +260,7 @@ that leaving/re-entering coverage cannot relabel a stale view as current.
 `TERRA_WALKING_SCREENSHOT=/tmp/walking.png` saves a synthetic walking view.
 
 The map performance browser check uses a 390×844 viewport at 3x density,
-checks contour deferral and worker cleanup, and reports frame timings at both
+checks contour deferral and that a single contour worker serves all areas, and reports frame timings at both
 drawing densities. Set `TERRA_BROWSER=webkit` to exercise WebKit, `CHROME` to
 override the selected engine's executable, and `TERRA_MAP_SCREENSHOT` to save
 the map. Optional `TERRA_PERF_VECTOR=/path/to/tile.pbf` substitutes a denser

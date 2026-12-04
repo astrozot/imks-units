@@ -20,9 +20,11 @@ export class WalkingView {
   position(place, { accuracy = 0, force = false } = {}) {
     if (!this.active || !place?.every(Number.isFinite)) return;
     if (accuracy > 100) { this.issue = { kind: 'accuracy', message: `GPS accuracy is ±${Math.round(accuracy)} m. Waiting for a better position; the displayed view has not moved.` }; this.onStatus(this.issue); return; }
-    const area = containsPosition(this.currentArea?.terrain?.bounds, place) ? this.currentArea : this.resolveArea(place);
+    // A saved area stays in use while inside it; online terrain gives way to
+    // any saved area as soon as one covers the position.
+    const area = !this.currentArea?.online && containsPosition(this.currentArea?.terrain?.bounds, place) ? this.currentArea : this.resolveArea(place);
     if (!area?.terrain || !containsPosition(area.terrain.bounds, place)) {
-      this.issue = { kind: 'outside', message: 'Outside downloaded walking terrain. The last view stays at its displayed coordinates. Download the next area before continuing offline.' };
+      this.issue = { kind: 'outside', message: 'Outside your offline panorama areas, with no connection. The last view stays at its displayed coordinates.' };
       this.latest = null; clearTimeout(this.timer); this.timer = null; this.controller?.abort(); this.onStatus(this.issue); return;
     }
     this.issue = null; this.lastFix = { place: [...place], area, accuracy };
@@ -61,7 +63,7 @@ export class WalkingView {
   }
   follow() {
     if (this.following) { this.stop(); return; }
-    if (!this.active || !this.geolocation) { this.onStatus({ kind: 'error', message: 'Device location is unavailable. Use the map to choose a position.' }); return; }
+    if (!this.active || !this.geolocation) { this.onStatus({ kind: 'error', message: 'Device location is unavailable. Tap a place on the map instead.' }); return; }
     this.following = true; this.blocked = null; this.onFollowing(true);
     this.onStatus({ kind: 'locating', message: 'Waiting for a GPS position…' });
     this.watch = this.geolocation.watchPosition(fix => this.position([fix.coords.latitude, fix.coords.longitude], { accuracy: fix.coords.accuracy }), error => {
