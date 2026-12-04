@@ -7,7 +7,9 @@
   -webkit-tap-highlight-color: transparent;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* iOS zooms the page when focusing an input under 16 px: keep them at 16. */
+input, select, textarea { font-size: 16px !important; }
 button, input, select { font: inherit; color: inherit; }
 button, a, input, select, label { touch-action: manipulation; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
@@ -126,6 +128,28 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; paddin
 #pack-form { display: grid; gap: 10px; }
 #pack-form label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; color: var(--muted); }
 
+/* Search */
+.search { position: fixed; z-index: 40; top: calc(var(--safe-top) + 8px); left: 8px; right: 8px; max-width: 520px; margin: 0 auto; max-height: calc(100dvh - var(--safe-top) - 16px); display: flex; flex-direction: column; border-radius: 20px; background: var(--paper); box-shadow: 0 10px 40px rgba(20, 40, 30, .3); overflow: hidden; color: var(--ink); }
+.search-bar { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--line); }
+.search-bar > svg { color: var(--muted); }
+.search-bar input { flex: 1; min-width: 0; height: 44px; border: 0; background: none; outline: none; color: var(--ink); }
+.search-bar input::-webkit-search-cancel-button { display: none; }
+.search-bar .icon { background: #eef1ea; }
+.search .hint { margin: 10px 16px; }
+.search .hint:empty { display: none; }
+#search-results { list-style: none; margin: 0; padding: 0 0 6px; overflow-y: auto; overscroll-behavior: contain; }
+#search-results button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 16px; text-align: left; }
+#search-results button:active, #search-results button:hover { background: var(--accent-soft); }
+#search-results i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+#search-results span { display: grid; min-width: 0; }
+#search-results b { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#search-results small { color: var(--muted); font-size: .82rem; }
+#search-results li + li { border-top: 1px solid #eceee8; }
+
+/* Your position: the phone's direction as a soft cone. */
+.heading-cone { width: 120px; height: 120px; pointer-events: none; }
+.heading-cone svg { width: 120px; height: 120px; stroke: none; }
+
 /* Map popups and markers */
 .maplibregl-ctrl-bottom-left { bottom: calc(var(--safe-bottom) + 52px); }
 .maplibregl-ctrl-bottom-right { bottom: calc(var(--safe-bottom) + 52px); }
@@ -151,6 +175,7 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .pano-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 10px) 12px 26px; background: linear-gradient(#0d1a1a88, #0d1a1a00); pointer-events: none; }
 .pano-top > * { pointer-events: auto; }
 .pano-top .icon { width: 44px; height: 44px; color: #fff; }
+.pano-top #pano-search { margin-left: auto; }
 .pano-title { min-width: 0; text-shadow: 0 1px 4px #0008; }
 .pano-title h2 { margin: 0; font-size: 1.08rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pano-title p { margin: 0; font-size: .8rem; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

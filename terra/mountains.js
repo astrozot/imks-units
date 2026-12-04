@@ -1,6 +1,8 @@
 import { createTerrainRenderer } from '../js/terrainrender.js';
 import { TERRAIN_SURFACE_VERSION } from '../js/terrainmesh.js';
-import { terrainFeatureGroup } from '../js/terrainfeatures.js';
+import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
+import { EARTH } from '../js/terrainmodel.js';
+import { watchHeading } from './orientation.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView } from './walking.js';
 import { sunPosition, solarNoon } from './sun.js';
@@ -63,7 +65,7 @@ const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m 
 const compassName = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((az % 360) + 360) % 360 / 45) % 8];
 const pad = n => String(n).padStart(2, '0');
 
-export function mountainViewer({ resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}) } = {}) {
+export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}) } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
   let selected = null, hits = [], labelsOn = true, lightMinutes = null, compass = null, placements = new Map();
@@ -247,8 +249,8 @@ export function mountainViewer({ resolveArea = () => null, onPosition = () => {}
   $('mountain-north').onclick = () => { az = 0; alt = 4; fov = 70; requestDraw(); };
 
   // --- Details card for a tapped label.
-  function select(feature) {
-    selected = feature?.key || null;
+  function select(feature, { hidden = false } = {}) {
+    selected = hidden ? null : feature?.key || null;
     const card = $('pano-card');
     if (!feature) { card.hidden = true; return; }
     $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false');
@@ -283,38 +285,38 @@ export function mountainViewer({ resolveArea = () => null, onPosition = () => {}
   $('time-now').onclick = () => { lightMinutes = null; timeLabel(); requestDraw(); };
   $('mountain-labels-toggle').onclick = () => { labelsOn = !labelsOn; $('mountain-labels-toggle').setAttribute('aria-pressed', String(labelsOn)); if (!labelsOn) select(null); requestDraw(); };
 
-  // --- Compass: point the phone to look around.
-  const screenAngle = () => (screen.orientation?.angle ?? window.orientation ?? 0);
-  const orientation = event => {
-    let heading = null, pitch = null;
-    if (Number.isFinite(event.webkitCompassHeading)) heading = event.webkitCompassHeading + screenAngle();
-    else if (event.absolute && Number.isFinite(event.alpha)) {
-      // Direction of the back camera, from the device rotation (W3C Z-X'-Y'').
-      const a = event.alpha * RAD, b = (event.beta || 0) * RAD, c = (event.gamma || 0) * RAD;
-      const x = -Math.cos(a) * Math.sin(c) - Math.sin(a) * Math.sin(b) * Math.cos(c), y = -Math.sin(a) * Math.sin(c) + Math.cos(a) * Math.sin(b) * Math.cos(c);
-      heading = (Math.atan2(-x, y) / RAD + 360) % 360;
-    }
-    if (Number.isFinite(event.beta)) pitch = clamp(event.beta - 90, -45, 70);
-    if (heading === null) return;
-    const delta = ((heading - az) % 360 + 540) % 360 - 180;
-    az += delta * .35; if (pitch !== null) alt += (pitch - alt) * .35;
-    requestDraw();
-  };
-  const stopCompass = () => {
-    if (!compass) return;
-    window.removeEventListener(compass, orientation); compass = null;
-    $('mountain-compass').setAttribute('aria-pressed', 'false');
-  };
+  // --- Compass: point the phone to look around (flat or upright).
+  let stopCompass = () => {};
+  const endCompass = () => { stopCompass(); stopCompass = () => {}; compass = null; $('mountain-compass').setAttribute('aria-pressed', 'false'); };
   $('mountain-compass').onclick = async () => {
-    if (compass) { stopCompass(); return; }
+    if (compass) { endCompass(); return; }
     try {
-      if (typeof DeviceOrientationEvent?.requestPermission === 'function' && await DeviceOrientationEvent.requestPermission() !== 'granted') throw new Error('denied');
-      if (!('DeviceOrientationEvent' in window)) throw new Error('missing');
-      compass = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
-      window.addEventListener(compass, orientation);
+      compass = 'starting';
+      stopCompass = await watchHeading(({ heading, pitch }) => {
+        const delta = ((heading - az) % 360 + 540) % 360 - 180;
+        az += delta * .35; alt += (clamp(pitch, -45, 70) - alt) * .35;
+        requestDraw();
+      });
       $('mountain-compass').setAttribute('aria-pressed', 'true');
-      status({ kind: 'note', message: 'Hold the phone upright and turn to look around. Keep away from metal for a steady compass.' });
-    } catch { status({ kind: 'note', message: 'The compass is unavailable on this device or was not allowed.' }); }
+      status({ kind: 'note', message: 'Point the phone to look around. Keep away from metal for a steady compass.' });
+    } catch (error) { compass = null; status({ kind: 'note', message: `${error.message || 'The compass is unavailable on this device.'}` }); }
+  };
+
+  // --- Search: turn to a named place and show its details.
+  function focus(feature) {
+    const label = current?.labels.find(f => f.key === feature.key);
+    if (label) { az = label.az; alt = clamp(label.alt ?? alt, -20, 40); fov = Math.min(fov, 50); select(label); requestDraw(); return; }
+    const at = current?.surface.place || place, { az: bearing, distance } = terrainFeaturePosition(at, feature.lat, feature.lon);
+    const eye = current?.surface.eye ?? 0, drop = distance ** 2 * .87 / (2 * EARTH);
+    az = bearing; alt = Number.isFinite(feature.elevation) ? clamp(Math.atan2(feature.elevation - eye - drop, distance) / RAD, -20, 40) : alt;
+    select({ ...feature, az: bearing, distance }, { hidden: true }); requestDraw();
+  }
+  $('pano-search').onclick = () => {
+    if (!search) return;
+    const at = current?.surface.place || place; if (!at) return;
+    const visible = new Set((current?.labels || []).map(f => f.key));
+    search.open({ center: at, extra: (current?.labels || []).map(f => ({ ...f, group: terrainFeatureGroup(f) })), decorate: f => ({ ...f, hidden: !visible.has(f.key) && !!current }), onPick: focus,
+      note: 'Find a summit, hut, town or lake: the view turns to it.' });
   };
 
   // --- Status overlay.
@@ -364,7 +366,7 @@ export function mountainViewer({ resolveArea = () => null, onPosition = () => {}
   let facing = null, pushed = false;
   function close() {
     if (!isOpen()) return;
-    root.hidden = true; walking.close(); stopCompass(); onVisibility(false);
+    root.hidden = true; walking.close(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); select(null);
     $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false'); $('mountain-busy').hidden = true;
     canvas.dataset.ready = 'false';
@@ -372,7 +374,7 @@ export function mountainViewer({ resolveArea = () => null, onPosition = () => {}
     pushed = false;
   }
   root.querySelector('[data-close]').onclick = close;
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && isOpen()) close(); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && isOpen() && !search?.isOpen()) close(); });
   // The phone's back gesture closes the panorama instead of leaving Terra.
   window.addEventListener('popstate', () => { if (isOpen()) { pushed = false; close(); } });
 

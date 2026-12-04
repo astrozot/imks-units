@@ -87,3 +87,25 @@ try {
   await assert.rejects(fetchTile('https://example.test/tile', canceled.signal), { name: 'AbortError' });
 } finally { globalThis.fetch = originalFetch; }
 console.log('Terra: transient retries, bounded response bodies and cancellation passed.');
+// Device heading: flat (screen top) or upright (back camera), any screen rotation.
+const { headingFrom } = await import('../terra/orientation.js');
+const near = (value, expected) => Math.abs(((value - expected) % 360 + 540) % 360 - 180) < 1e-6;
+for (const [args, expected] of [[[0, 0, 0], 0], [[90, 0, 0], 270], [[0, 90, 0], 0], [[90, 90, 0], 270], [[30, 45, 0], 330], [[0, 0, 0, 90], 90], [[0, 0, -90, 90], 90], [[200, 70, 10], undefined]]) {
+  const { heading, pitch } = headingFrom(...args);
+  assert.ok(Number.isFinite(heading) && Number.isFinite(pitch));
+  if (expected !== undefined) assert.ok(near(heading, expected), `${args} → ${heading}`);
+}
+assert.ok(Math.abs(headingFrom(0, 90, 0).pitch) < 1e-6 && Math.abs(headingFrom(0, 0, 0).pitch + 90) < 1e-6);
+// Search: accent-insensitive word prefixes, nearest first, duplicates merged.
+const { matchScore, rankResults } = await import('../terra/search.js');
+assert.equal(matchScore('Monte Stivo', 'stiv'), 1);
+assert.equal(matchScore('Rifugio Città di Trento', 'citta trento'), 0);
+assert.equal(matchScore('Monte Stivo', 'baldo'), null);
+const ranked = rankResults([
+  { name: 'Rifugio Marchetti', lat: 45.9218, lon: 10.9614, code: 'HUT' },
+  { name: 'Rifugio Marchetti', lat: 45.9219, lon: 10.9612, code: 'HUT', group: 'cabins' },
+  { name: 'Rifugio Altissimo', lat: 45.80, lon: 10.88, code: 'HUT' },
+  { name: 'Monte Stivo', lat: 45.92, lon: 10.963, code: 'PK', elevation: 2054 },
+], 'rifugio', [45.92, 10.96]);
+assert.deepEqual(ranked.map(f => f.name), ['Rifugio Marchetti', 'Rifugio Altissimo']);
+console.log('Terra: device heading and name search checks passed.');

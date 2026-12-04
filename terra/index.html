@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#1f4a3f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -27,6 +27,7 @@
     <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
     <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8L3 12Z"/><circle cx="7.5" cy="8.5" r="1.5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
     <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Z"/><path d="M9 4v14m6-12v14"/></symbol>
   </svg>
 
@@ -38,6 +39,7 @@
   </header>
 
   <div class="fabs">
+    <button id="open-search" class="fab" type="button" aria-label="Search summits, huts and places" title="Search"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
     <button id="north" class="fab" type="button" aria-label="Reset map to north" title="North up"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="needle-n" d="M12 3 15 12H9Z"/><path class="needle-s" d="M12 21 9 12h6Z"/></svg></button>
     <button id="toggle-3d" class="fab text" type="button" aria-pressed="false" title="3D terrain">3D</button>
     <button id="locate" class="fab" type="button" aria-label="Show my location" title="My location"><svg aria-hidden="true"><use href="#i-locate"/></svg></button>
@@ -51,6 +53,17 @@
   </nav>
 
   <div id="notice" role="status" aria-live="polite"></div>
+
+  <!-- Search (map and panorama) -->
+  <section id="search" class="search" hidden aria-label="Search">
+    <div class="search-bar">
+      <svg aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="search-input" type="search" placeholder="Summits, huts, places…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search names">
+      <button id="search-close" class="icon" type="button" aria-label="Close search"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <p id="search-hint" class="hint"></p>
+    <ul id="search-results"></ul>
+  </section>
 
   <!-- Bottom sheets (side panel on wide screens). One is open at a time. -->
   <section id="point-sheet" class="sheet" hidden aria-labelledby="point-title">
@@ -141,6 +154,7 @@
     <header class="pano-top">
       <button id="mountain-close" class="icon glass" data-close type="button" aria-label="Back to the map"><svg><use href="#i-back"/></svg></button>
       <div class="pano-title"><h2 id="mountain-title">Panorama</h2><p id="mountain-note"></p></div>
+      <button id="pano-search" class="icon glass" type="button" aria-label="Find a summit, hut or place in the panorama"><svg><use href="#i-search"/></svg></button>
     </header>
     <div id="mountain-busy" class="busy" hidden><span class="spinner" aria-hidden="true"></span><p id="mountain-progress" role="status" aria-live="polite"></p></div>
     <div id="pano-card" class="pano-card" hidden></div>

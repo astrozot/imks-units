@@ -9,8 +9,11 @@ service worker, preferences and regional data have separate namespaces.
 
 The map fills the screen. A status pill at the top says whether you are
 online, inside a saved area, or offline outside saved coverage (tap it to open
-**Offline**). On the right: north (shows the map rotation), **3D** terrain and
-your location (tap again to follow). The bottom bar opens **Layers**,
+**Offline**). On the right: search, north (shows the map rotation), **3D**
+terrain and your location (tap again to follow). While your location is shown,
+a blue cone shows where the phone points: the top edge of the screen when the
+phone is flat, the back camera when it is upright (it turns smoothly between
+the two, in portrait or landscape; iOS asks for motion access on the first tap). The bottom bar opens **Layers**,
 **Panorama** and **Offline**; panels slide up from the bottom on a phone and
 appear on the left on wide screens. Swipe a panel's header down to close it.
 
@@ -18,6 +21,17 @@ appear on the left on wide screens. Swipe a panel's header down to close it.
 ground — for its name, type, mapped details, coordinates and elevation (mapped
 elevation for summits, the terrain model elsewhere), plus **Panorama from here**
 and **Copy coordinates**.
+
+**Search** (magnifier, or `/` on a keyboard) finds summits, passes, huts,
+towns, lakes and rivers within 150 km of the map centre, ignoring accents and
+matching word beginnings, nearest first. Names come from the same catalogue as
+panorama labels (OpenStreetMap and GeoNames) plus the names in the map tiles
+already loaded. Inside an area saved with panoramas the catalogue is read
+offline from the area's package; elsewhere offline, only loaded map names are
+searched. Choosing a result centres the map and opens its details.
+
+The page itself cannot be pinch- or double-tap-zoomed (only the map and the
+panorama zoom), and text fields use 16 px text so iOS does not zoom on focus.
 
 ## Map and appearance
 
@@ -101,7 +115,9 @@ slider for any time of day today. Labels are stacked above their points with
 leader lines (peaks with elevation, towns, lakes and rivers, huts) and can be
 switched off with **Labels** or by kind in **Layers**. Tap a label for its
 elevation, distance and bearing, **Show on map**, or **View from there**. A
-compass scale runs along the bottom.
+compass scale runs along the bottom. The magnifier at the top right searches
+names around the viewpoint: choosing one turns the view to it and selects its
+label, or says it is hidden by terrain from here.
 
 Drag to look around, pinch or scroll to zoom; arrow keys and +/− work on a
 keyboard. **Compass** turns the view with the phone (hold it upright; iOS asks

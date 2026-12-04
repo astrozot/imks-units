@@ -9,6 +9,10 @@ import { downloadWalkingTerrain } from './terrain-region.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './terrain-source.js';
 import { mapPixelRatio, contourCacheSize, whenMapSettles } from './map-performance.js';
 import { ContourActor } from './contour-actor.js';
+import { createSearch, tileFeature } from './search.js';
+import { watchHeading } from './orientation.js';
+import { offlineTerrainStore } from './terrain-source.js';
+import { fetchTerrainNames } from '../js/terrainnames.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -39,8 +43,37 @@ function button(text, action, className) {
 const ONLINE_AREA = Object.freeze({ id: 'online', name: 'Online terrain', online: true, terrain: Object.freeze({ id: 'online', bounds: [-180, -85, 180, 85] }) });
 const walkingArea = place => regions.find(region => region?.terrain?.version === TERRAIN_PACKAGE_VERSION && containsPosition(region.terrain.bounds, place));
 const panoramaArea = place => walkingArea(place) || (navigator.onLine ? ONLINE_AREA : null);
+// --- Search: the name catalogue around a point (offline from a saved
+// area's package when one covers it), plus names in the loaded map tiles.
+const NAME_GROUPS = ['peaks', 'settlements', 'water', 'cabins'];
+const search = createSearch({ loadCatalogue: async center => {
+  const area = walkingArea(center);
+  if (area) {
+    const store = await offlineTerrainStore(area.terrain.id);
+    return { features: (await fetchTerrainNames(center, { groups: NAME_GROUPS, fetchImpl: store.fetch, cacheStorage: null })).features };
+  }
+  try { return { features: (await fetchTerrainNames(center, { groups: NAME_GROUPS })).features }; }
+  catch (error) { if (navigator.onLine) throw error; return { features: [], note: 'Offline outside areas saved with panoramas: only names on the loaded map are searched' }; }
+} });
+function mapNames() {
+  if (!map?.getSource('basemap')) return [];
+  return ['mountain_peak', 'poi', 'place', 'water_name'].flatMap(sourceLayer => map.querySourceFeatures('basemap', { sourceLayer }).map(f => tileFeature(Object.assign(f, { sourceLayer })))).filter(Boolean);
+}
+$('open-search').onclick = () => {
+  if (!map) return;
+  const c = visibleCenter();
+  search.open({ center: [c.lat, c.lng], extra: mapNames(), onPick: f => {
+    map.jumpTo({ center: [f.lon, f.lat], zoom: Math.max(map.getZoom(), f.group === 'settlements' ? 13 : 14) });
+    showPoint({ lat: f.lat, lon: f.lon, title: f.name, kind: f.kind, elevation: f.elevation });
+  } });
+};
+document.addEventListener('keydown', event => {
+  if (event.key === '/' && !search.isOpen() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) { event.preventDefault(); (viewer.isOpen() ? $('pano-search') : $('open-search')).click(); }
+});
+
 const viewer = mountainViewer({
   resolveArea: panoramaArea,
+  search,
   labels: () => settings.labels,
   onPosition: place => { if (map && !viewer.isOpen()) map.jumpTo({ center: [place[1], place[0]] }); else pendingCenter = place; },
   onShowOnMap: feature => { viewer.close(); map.jumpTo({ center: [feature.lon, feature.lat], zoom: Math.max(map.getZoom(), 13) }); showPoint({ lat: feature.lat, lon: feature.lon, title: feature.name, kind: feature.kind, elevation: feature.elevation }); },
@@ -138,7 +171,7 @@ function openSheet(id) {
 }
 const closeSheet = () => { if (openSheetId) openSheet(null); };
 for (const sheet of SHEETS) $(sheet).querySelector('[data-close]').onclick = closeSheet;
-document.addEventListener('keydown', event => { if (event.key === 'Escape' && openSheetId && !viewer.isOpen()) closeSheet(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && openSheetId && !viewer.isOpen() && !search.isOpen()) closeSheet(); });
 // Swipe a sheet down by its header to close it.
 for (const sheet of SHEETS) {
   const head = $(sheet).querySelector('.sheet-head'); let start = null;
@@ -478,16 +511,56 @@ $('open-mountains').onclick = () => {
 };
 
 // --- Location ------------------------------------------------------------------------
+let stopHeading = null, headingMarker = null, heading = null;
 function locateState() {
   const state = geolocate?._watchState;
   $('locate').classList.toggle('following', state === 'ACTIVE_LOCK');
   $('locate').classList.toggle('tracking', state === 'BACKGROUND' || state === 'WAITING_ACTIVE');
   $('locate').setAttribute('aria-label', state === 'ACTIVE_LOCK' ? 'Stop following my location' : 'Show my location');
+  if (!state || state === 'OFF') endHeading();
+  updateHeadingMarker();
 }
-$('locate').onclick = () => { if (!geolocate) return; geolocate.trigger(); setTimeout(locateState, 0); };
+// The phone's direction, drawn as a cone on your position.
+function updateHeadingMarker() {
+  const on = stopHeading && lastFix && heading !== null && geolocate?._watchState && geolocate._watchState !== 'OFF';
+  if (!on) { headingMarker?.remove(); headingMarker = null; return; }
+  if (!headingMarker) {
+    const el = node('div', undefined, 'heading-cone');
+    el.innerHTML = '<svg viewBox="0 0 120 120" aria-hidden="true"><defs><radialGradient id="cone-fill" cx="60" cy="60" r="58" gradientUnits="userSpaceOnUse"><stop offset=".15" stop-color="#1f6fb5" stop-opacity=".75"/><stop offset="1" stop-color="#1f6fb5" stop-opacity="0"/></radialGradient></defs><path d="M60 60 L33 6 A58 58 0 0 1 87 6 Z" fill="url(#cone-fill)"/></svg>';
+    headingMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' });
+  }
+  headingMarker.setLngLat([lastFix[1], lastFix[0]]).setRotation(heading);
+  if (!headingMarker._map) headingMarker.addTo(map);
+}
+function endHeading() { stopHeading?.(); stopHeading = null; heading = null; }
+async function startHeading() {
+  if (stopHeading) return;
+  try {
+    stopHeading = await watchHeading(({ heading: value }) => {
+      heading = heading === null ? value : heading + (((value - heading) % 360 + 540) % 360 - 180) * .3;
+      heading = (heading + 360) % 360;
+      if (!frameQueued) { frameQueued = true; requestAnimationFrame(() => { frameQueued = false; updateHeadingMarker(); }); }
+    });
+  } catch { stopHeading = null; /* No compass: the location still works. */ }
+}
+let frameQueued = false;
+$('locate').onclick = () => {
+  if (!geolocate) return;
+  // Orientation permission must be requested within the tap (iOS).
+  if (geolocate._watchState === 'OFF' || !geolocate._watchState) startHeading();
+  geolocate.trigger(); setTimeout(locateState, 0);
+};
 $('north').onclick = () => map?.easeTo({ bearing: 0, pitch: settings.terrain3d ? map.getPitch() : 0, duration: 400 });
 $('zoom-in').onclick = () => map?.zoomIn();
 $('zoom-out').onclick = () => map?.zoomOut();
+
+// --- No page zoom: only the map and the panorama respond to pinches. -------------
+for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, event => event.preventDefault(), { passive: false });
+document.addEventListener('touchmove', event => {
+  if (event.touches.length > 1 && !event.target.closest?.('.maplibregl-canvas-container, #mountain-canvas')) event.preventDefault();
+}, { passive: false });
+// Double-tap zoom is already off: touch-action excludes it everywhere.
+document.addEventListener('wheel', event => { if (event.ctrlKey && !event.target.closest?.('.maplibregl-canvas-container, #mountain-canvas')) event.preventDefault(); }, { passive: false });
 
 // --- Start-up -----------------------------------------------------------------------------
 async function offlineShell() {
@@ -521,10 +594,10 @@ function createMap() {
     pixelRatio: mapPixelRatio(), maxTileCacheSize: 64, fadeDuration: 100, maxZoom: 18, minZoom: 2, maxPitch: 75, attributionControl: { compact: true } });
   installIcons(map);
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
-  geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true, fitBoundsOptions: { maxZoom: 15 } });
+  geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: false, fitBoundsOptions: { maxZoom: 15 } });
   map.addControl(geolocate, 'top-right');
   for (const event of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationfocus', 'userlocationlostfocus']) geolocate.on(event, () => setTimeout(locateState, 0));
-  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); locateState(); });
+  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); if (!stopHeading) startHeading(); locateState(); });
   geolocate.on('error', error => { locateState(); notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.'); });
   map.on('moveend', () => {
     const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
