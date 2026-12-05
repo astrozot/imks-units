@@ -142,8 +142,9 @@ export async function profile({ place, sample, rings, radius = 60000, legacy = f
 // between (error far below 0.01 source pixel); the DEM is then bilinear.
 // Texels whose source pixels are missing use `fallback` (lower zooms).
 // Returns heights relative to `eye`, NaN where no data exists.
-export function resampleGrid({ tiles, place, zoom, extent, size, eye, fallback = null, block = 32, corners = false }) {
-  const out = new Float32Array(size * size), step = extent * 2 / (corners ? size - 1 : size), start = corners ? 0 : 0.5, nb = Math.ceil(size / block), L = nb + 1;
+// `out` may supply a reusable buffer (at least size² long; it is returned as a view).
+export function resampleGrid({ tiles, place, zoom, extent, size, eye, fallback = null, block = 32, corners = false, out: scratch = null }) {
+  const out = scratch && scratch.length >= size * size ? scratch.subarray(0, size * size) : new Float32Array(size * size), step = extent * 2 / (corners ? size - 1 : size), start = corners ? 0 : 0.5, nb = Math.ceil(size / block), L = nb + 1;
   const tileList = [...tiles].filter(([key]) => key.startsWith(zoom + '/'));
   const P = tileList[0]?.[1].size ?? 512, n = 2 ** zoom, gx = new Float64Array(L * L), gy = new Float64Array(L * L);
   const index = new Map(tileList.map(([key, tile]) => [key.slice(key.indexOf('/') + 1), tile]));

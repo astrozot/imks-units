@@ -81,11 +81,14 @@ function rtinTriangles(tile) {
   rtinCoords.clear(); rtinCoords.set(tile, result);
   return result;
 }
-export function simplifyTerrainRTIN(mesh, { angularError = 0.005 } = {}) {
+// `scratch` ({ errors: Float32Array, out: Uint32Array }) lends reusable
+// buffers; the returned indices are then a view of `out`, valid until reuse.
+export function simplifyTerrainRTIN(mesh, { angularError = 0.005, scratch = null } = {}) {
   const { positions: p, step, extent, inner = 0 } = mesh, n = Math.round(Math.sqrt(p.length / 3)), tile = n - 1;
   if (mesh.missing || !step || n * n * 3 !== p.length || tile & (tile - 1) || tile < 2) return simplifyTerrain(mesh, { angularError });
   const tolerance = Math.tan(angularError * Math.PI / 180), bend = Math.max(0.04, Math.sqrt(8 * tolerance));
-  const { count, parents, coords } = rtinTriangles(tile), errors = new Float32Array(n * n);
+  const { count, parents, coords } = rtinTriangles(tile);
+  const errors = scratch?.errors?.length >= n * n ? scratch.errors.subarray(0, n * n).fill(0) : new Float32Array(n * n);
   const holeLo = inner ? Math.round((extent - inner) / step) : -1, holeHi = inner ? tile - holeLo : -1;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++)
     if (i === 0 || j === 0 || i === tile || j === tile || inner && ((i === holeLo || i === holeHi) && j >= holeLo && j <= holeHi || (j === holeLo || j === holeHi) && i >= holeLo && i <= holeHi)) errors[j * n + i] = Infinity;
@@ -100,7 +103,9 @@ export function simplifyTerrainRTIN(mesh, { angularError = 0.005 } = {}) {
     if (i < parents) e = Math.max(e, errors[((ay + cy) >> 1) * n + ((ax + cx) >> 1)], errors[((by + cy) >> 1) * n + ((bx + cx) >> 1)]);
     errors[middle] = e;
   }
-  const out = [], coordinate = i => -extent + i * step;
+  // At most two triangles per cell.
+  const out = scratch?.out?.length >= tile * tile * 6 ? scratch.out : null, list = out ? null : [], coordinate = i => -extent + i * step;
+  let written = 0;
   function triangle(ax, ay, bx, by, cx, cy) {
     if (inner) {
       const x0 = coordinate(Math.min(ax, bx, cx)), x1 = coordinate(Math.max(ax, bx, cx)), y0 = coordinate(Math.min(ay, by, cy)), y1 = coordinate(Math.max(ay, by, cy));
@@ -108,8 +113,9 @@ export function simplifyTerrainRTIN(mesh, { angularError = 0.005 } = {}) {
     }
     const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
     if (Math.abs(ax - cx) + Math.abs(ay - cy) > 1 && errors[my * n + mx] > 1) { triangle(cx, cy, ax, ay, mx, my); triangle(bx, by, cx, cy, mx, my); return; }
-    out.push(ay * n + ax, cy * n + cx, by * n + bx);
+    if (out) { out[written++] = ay * n + ax; out[written++] = cy * n + cx; out[written++] = by * n + bx; }
+    else list.push(ay * n + ax, cy * n + cx, by * n + bx);
   }
   triangle(0, 0, tile, tile, tile, 0); triangle(tile, tile, 0, 0, 0, tile);
-  return { ...mesh, indices: Uint32Array.from(out), angularError };
+  return { ...mesh, indices: out ? out.subarray(0, written) : Uint32Array.from(list), angularError };
 }

@@ -35,10 +35,14 @@ try{
   const button=document.querySelector('[data-toggle-layer="ground"]');
   window.terrainPhases=[];
   new MutationObserver(()=>{if(button.getAttribute('aria-busy')==='true')window.terrainPhases.push({phase:button.dataset.terrainPhase,duration:getComputedStyle(button.querySelector('svg')).animationDuration});}).observe(button,{attributes:true,attributeFilter:['data-terrain-phase','aria-busy']});
+  // A coarse preview surface is drawn while the job is still busy.
+  const canvas=document.querySelector('.coelum-canvas');window.previewDrawn=false;
+  new MutationObserver(()=>{if(canvas.dataset.terrainSurface==='true'&&button.getAttribute('aria-busy')==='true')window.previewDrawn=true;}).observe(canvas,{attributes:true,attributeFilter:['data-terrain-surface']});
  });
  await toggleLayerSettings(page);await page.selectOption('[data-horizon]','terrain');
- await page.waitForFunction(()=>document.querySelector('.coelum-canvas').dataset.terrainSurface==='true',null,{timeout:120000});
+ await page.waitForFunction(()=>document.querySelector('.coelum-canvas').dataset.terrainSurface==='true'&&document.querySelector('[data-toggle-layer="ground"]').getAttribute('aria-busy')!=='true',null,{timeout:120000});
  const phases=await page.evaluate(()=>window.terrainPhases);
+ assert.ok(await page.evaluate(()=>window.previewDrawn),'A coarse preview is drawn before the full terrain');
  assert.ok(phases.some(p=>p.phase==='download'&&p.duration==='1.8s'),'Download uses the slow pulse');
  assert.ok(phases.some(p=>p.phase==='render'&&p.duration==='0.65s'),'The fast pulse is painted before rendering downloaded terrain');
  assert.match(await page.locator('.coelum-terrain-note').textContent(),/Saved for offline/);assert.ok(requests>100&&requests<700);

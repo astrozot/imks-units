@@ -8,29 +8,47 @@ import { simplifyTerrainRTIN } from './terrainlod.js';
 import { terrainTileStore } from './terraintiles.js';
 import { terrainDrawGroups } from './terrainlighting.js';
 // Ring meshes and height grids from decoded tiles; skyline and draw groups.
-function buildMeshes({ tiles, sample, place, eye, rings, divisions, gridSizes, angularError, cover = null, timed, progress = () => {} }) {
+// `release`: decoded tiles finer than every remaining ring are dropped as
+// soon as the rings that read them are built (fallbacks only go coarser).
+async function buildMeshes({ tiles, sample, place, eye, rings, divisions, gridSizes, angularError, cover = null, timed, progress = () => {}, release = false, pause = 0 }) {
   const meshes = [];
   let inner = 0, denseTriangles = 0, missingVertices = 0;
+  // Scratch buffers shared by the rings: Safari collects worker garbage late,
+  // and fresh buffers per ring (~100 MB each) once took a phone past its
+  // memory limit. Two lattices alternate (a ring waits for the next one's
+  // seam); compaction copies what is kept.
+  const lattice = Math.max(...divisions.map(d => d + 1)) ** 2, values = new Float32Array(lattice), grid = new Float32Array(Math.max(...gridSizes) ** 2);
+  const lattices = [new Float32Array(lattice * 3), new Float32Array(lattice * 3)];
+  const tile = Math.max(...divisions), rtin = { errors: new Float32Array(lattice), out: new Uint32Array(tile * tile * 6) }, remap = new Int32Array(lattice);
+  const simplify = mesh => compactMesh(simplifyTerrainRTIN(mesh, { angularError, scratch: rtin }), { remap });
   for (const [index, [zoom, extent]] of rings.entries()) {
     progress(`Building terrain… ${extent / 1000} km`, .65 + .03 * meshes.length);
     const size = gridSizes[index], n = divisions[index] + 1;
-    const values = timed('resample', () => resampleGrid({ tiles, place, zoom, extent, size: n, eye, fallback: sample, corners: true }));
-    const mesh = timed('mesh', () => makeRing({ place: [place[0], place[1], eye], extent, inner, divisions: divisions[index], values }));
-    const gridValues = timed('resample', () => resampleGrid({ tiles, place, zoom, extent, size, eye, fallback: sample }));
+    const heights = timed('resample', () => resampleGrid({ tiles, place, zoom, extent, size: n, eye, fallback: sample, corners: true, out: values }));
+    const mesh = timed('mesh', () => makeRing({ place: [place[0], place[1], eye], extent, inner, divisions: divisions[index], values: heights, positions: lattices[index % 2], triangles: false }));
+    const gridValues = timed('resample', () => resampleGrid({ tiles, place, zoom, extent, size, eye, fallback: sample, out: grid }));
     mesh.grid = timed('pack', () => packGrid(gridValues, extent, size));
     if (cover) mesh.cover = cover[index];
-    denseTriangles += mesh.indices.length / 3; missingVertices += mesh.missing;
+    denseTriangles += mesh.indices.length ? mesh.indices.length / 3 : 2 * divisions[index] ** 2 * (1 - (inner / extent) ** 2); missingVertices += mesh.missing;
     if (meshes.length) {
       // Only two dense lattices need coexist. Once its outer seam is
       // stitched, the previous ring can be simplified and compacted now.
       const last = meshes.length - 1;
       timed('stitch', () => stitchRings([meshes[last], mesh]));
-      meshes[last] = timed('simplify', () => compactMesh(simplifyTerrainRTIN(meshes[last], { angularError })));
+      meshes[last] = timed('simplify', () => simplify(meshes[last]));
     }
     meshes.push(mesh); inner = extent;
+    // A pause between rings lets Safari collect the last ring's garbage
+    // (it collects late in a busy worker, and the peak decides a crash).
+    if (pause) await new Promise(resolve => setTimeout(resolve, pause));
+    if (release && index + 1 < rings.length) {
+      const needed = Math.max(...rings.slice(index + 1).map(([z]) => z));
+      for (const key of [...tiles.keys()]) if (Number(key.slice(0, key.indexOf('/'))) > needed) tiles.delete(key);
+    }
   }
   const last = meshes.length - 1;
-  meshes[last] = timed('simplify', () => compactMesh(simplifyTerrainRTIN(meshes[last], { angularError })));
+  meshes[last] = timed('simplify', () => simplify(meshes[last]));
+  if (pause) await new Promise(resolve => setTimeout(resolve, pause));
   progress('Tracing the mountain surface horizon…',.85);
   const nearField = nearFieldFor(meshes[0].grid), horizon = timed('horizon', () => meshHorizon(meshes, { nearField }));
   timed('groups', () => { for (const mesh of meshes) { const grouped = terrainDrawGroups({ vertices: mesh.positions, indices: mesh.indices }, 32, 3); mesh.indices = grouped.indices; mesh.groups = grouped.groups; } });
@@ -39,12 +57,12 @@ function buildMeshes({ tiles, sample, place, eye, rings, divisions, gridSizes, a
 const transfers = surface => [surface.profile.buffer, ...surface.meshes.flatMap(m => [m.positions.buffer, m.indices.buffer, m.grid.heights.buffer, ...(m.water ? [m.water.levels.buffer] : []), ...(m.cover ? [m.cover.classes.buffer] : [])])];
 // Post a provisional surface (`preview: true`) from the tiles so far. It is
 // never stored; any failure just leaves the page waiting for the full one.
-function postPreview({ tiles, place, rings, divisions, gridSizes, angularError }) {
+async function postPreview({ tiles, place, rings, divisions, gridSizes, angularError }) {
   try {
     const started = performance.now(), sample = tileSampler(tiles, false, true), ground = sample(place[0], place[1], 14);
     if (ground === null) return;
     const eye = (Number.isFinite(place[2]) ? place[2] : ground) + EYE_HEIGHT, quarter = sizes => sizes.map(n => Math.max(32, n / 4));
-    const built = buildMeshes({ tiles, sample, place, eye, rings, divisions: quarter(divisions), gridSizes: quarter(gridSizes), angularError, timed: (stage, fn) => fn() });
+    const built = await buildMeshes({ tiles, sample, place, eye, rings, divisions: quarter(divisions), gridSizes: quarter(gridSizes), angularError, timed: (stage, fn) => fn() });
     if (built.missingVertices) return;
     const surface = { version: TERRAIN_SURFACE_VERSION, preview: true, place, eye, pointGround: ground, profile: built.horizon, meshes: built.meshes,
       metrics: { source: 'Mapterhorn', preview: true, geometryRevision: TERRAIN_GEOMETRY_REVISION, eyeHeight: EYE_HEIGHT, rings, missingVertices: 0, nearField: built.nearField, radius: 150000, buildMs: performance.now() - started,
@@ -55,6 +73,9 @@ function postPreview({ tiles, place, rings, divisions, gridSizes, angularError }
 // Parallel requests per source. Both tile servers are latency-bound (about a
 // second per request), not bandwidth-bound.
 const DOWNLOAD_SLOTS = 8;
+// Milliseconds between ring builds (and before the final stage): in WebKit
+// the build peaked at 0.75–0.95 GB without them, 0.70–0.73 GB with them.
+const BUILD_PAUSE = 40;
 self.onmessage = async ({ data }) => {
   try {
     const started = performance.now(), { place } = data;
@@ -75,12 +96,19 @@ self.onmessage = async ({ data }) => {
     const gridSizes = data.options?.gridSizes ?? TERRAIN_GRID_SIZES;
     let fractionDone = 0;
     const progress = (text, fraction) => { fractionDone = Math.max(fractionDone, fraction); self.postMessage({ type: 'progress', text: offline ? text.replace(/^Downloading /, 'Reading saved ') : text, fraction: fractionDone }); };
+    // With a preview, its 18 tiles get the connection first: land cover and
+    // water wait for them (on a phone they otherwise delayed it by seconds).
+    const previewing = !!data.options?.preview && !offline;
+    let releaseSources = () => {};
+    const sourcesGate = previewing ? new Promise(resolve => { releaseSources = resolve; }) : null;
     const waterTask = (async () => {
+      await sourcesGate;
       try { const result = await loadWaterMask(place, { fetchImpl: offline ? store.fetch : undefined, progress: text => progress(text, 0) }); return { water: result.mask,
         waterMetrics: { ...result.metrics, available: !result.metrics.missing.length, observer: null } }; }
       catch (e) { return { water: null, waterMetrics: { available: false, error: e.message } }; }
     })();
     const coverTask = (async () => {
+      await sourcesGate;
       try {
         const canvas = new OffscreenCanvas(256, 256), g = canvas.getContext('2d', { willReadFrequently: true });
         g.globalCompositeOperation = 'copy';
@@ -120,7 +148,7 @@ self.onmessage = async ({ data }) => {
     let t0 = performance.now();
     // Experiments may override the mesh budget; the app always uses defaults.
     const divisions = data.options?.divisions ?? TERRAIN_DIVISIONS, angularError = data.options?.angularError ?? .05;
-    if (data.options?.preview && !offline) {
+    if (previewing) {
       // A coarse preview first: every ring two zooms coarser (18 tiles at
       // Riva, 8 of them reused below), a quarter of the mesh and grid sizes,
       // no land cover or water. The rest downloads while it is built.
@@ -128,9 +156,10 @@ self.onmessage = async ({ data }) => {
       const keys = new Set(previewJobs.map(j => j.join('/'))), rest = jobs.filter(j => !keys.has(j.join('/')));
       requested = previewJobs.length + rest.length;
       await download(previewJobs);
+      releaseSources();
       const remaining = download(rest);
       // All from the local cache: the full surface follows at once.
-      if (store.stats.fetched) postPreview({ tiles, place, rings: previewRings, divisions, gridSizes, angularError });
+      if (store.stats.fetched) await postPreview({ tiles, place, rings: previewRings, divisions, gridSizes, angularError });
       await remaining;
     } else await download(jobs);
     // Sparse coverage includes absent open-sea tiles at the outermost zoom,
@@ -159,7 +188,9 @@ self.onmessage = async ({ data }) => {
     // every required source before it can be advertised as complete.
     if (data.options?.strictOffline && (!waterMetrics.available || !coverMetrics.available || coverMetrics.failed)) throw new Error('Mountain download is incomplete: water or land-cover data is unavailable. Try again when online.');
     const loadMs = performance.now() - started;
-    const { meshes, denseTriangles, missingVertices, nearField, horizon } = buildMeshes({ tiles, sample, place, eye, rings, divisions, gridSizes, angularError, cover, timed, progress });
+    const tileCount = tiles.size;
+    const { meshes, denseTriangles, missingVertices, nearField, horizon } = await buildMeshes({ tiles, sample, place, eye, rings, divisions, gridSizes, angularError, cover, timed, progress, release: true, pause: data.options?.pause ?? BUILD_PAUSE });
+    tiles.clear();
     t0 = performance.now();
     // Water: each lake's DEM level, searched for near its (coarse) outline.
     if (water) { const result = waterLevels({ water, place, eye, grids: meshes.map(m => m.grid) }); meshes.forEach((m, i) => { m.water = result.maps[i]; }); waterMetrics.bodies = result.metrics;
@@ -167,7 +198,7 @@ self.onmessage = async ({ data }) => {
       const centre = result.maps[0], level = centre.levels[(centre.size >> 1) * centre.size + (centre.size >> 1)] + eye;
       waterMetrics.observer = Number.isFinite(level) && Math.abs(pointGround - level) < WATER_TOLERANCE ? (Math.abs(level) < WATER_TOLERANCE ? 'ocean' : 'lake') : null; }
     stages.water = performance.now() - t0;
-    const surface = { version: TERRAIN_SURFACE_VERSION, place, eye, pointGround, profile: horizon, meshes, metrics: { source: 'Mapterhorn', geometryRevision:TERRAIN_GEOMETRY_REVISION,eyeHeight:EYE_HEIGHT,gridTexels:meshes.reduce((s,m)=>s+m.grid.heights.length,0), divisions, angularError, denseTriangles, water:waterMetrics, landCover:coverMetrics, bytes, bytesByZoom, stages, rings, tiles: tiles.size, requested, errors, unavailable, downloaded: store.stats.bytes, cachedTiles: store.stats.cached, loadMs, buildMs: performance.now() - started - loadMs, triangles: meshes.reduce((s,m)=>s+m.indices.length/3,0), vertices: meshes.reduce((s,m)=>s+m.positions.length/3,0), missingVertices, samplingCoverage: sample.stats, sourceUrl: 'https://mapterhorn.com/attribution/', nearField, radius:150000 } };
+    const surface = { version: TERRAIN_SURFACE_VERSION, place, eye, pointGround, profile: horizon, meshes, metrics: { source: 'Mapterhorn', geometryRevision:TERRAIN_GEOMETRY_REVISION,eyeHeight:EYE_HEIGHT,gridTexels:meshes.reduce((s,m)=>s+m.grid.heights.length,0), divisions, angularError, denseTriangles, water:waterMetrics, landCover:coverMetrics, bytes, bytesByZoom, stages, rings, tiles: tileCount, requested, errors, unavailable, downloaded: store.stats.bytes, cachedTiles: store.stats.cached, loadMs, buildMs: performance.now() - started - loadMs, triangles: meshes.reduce((s,m)=>s+m.indices.length/3,0), vertices: meshes.reduce((s,m)=>s+m.positions.length/3,0), missingVertices, samplingCoverage: sample.stats, sourceUrl: 'https://mapterhorn.com/attribution/', nearField, radius:150000 } };
     if (surface.metrics.missingVertices) throw new Error('Terrain surface coverage is incomplete. Try again when online');
     if (data.options?.strictOffline && (surface.profile.some(v => !Number.isFinite(v)) || meshes.some(m => m.grid.heights.some(v => v === 65535)))) throw new Error('Mountain elevation coverage is incomplete. It has not been saved.');
     if (data.options?.retainTiles !== false) await store.commit();

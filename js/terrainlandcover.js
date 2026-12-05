@@ -62,13 +62,17 @@ export function resampleClasses({ tiles, place, zoom, extent, size, block = 32, 
     const [fx, fy] = tileXY(...destination(place[0], place[1], Math.atan2(x, y) / RAD, Math.hypot(x, y)), zoom);
     gx[b * L + a] = fx * P; gy[b * L + a] = fy * P;
   }
+  // The tile lookup is cached: a key string per texel (millions) was garbage
+  // that Safari collected too late.
+  let lastX = NaN, lastY = NaN, tile = null;
   for (let j = 0; j < size; j++) {
     const b = Math.floor(j / block), v = (j - b * block) / block;
     for (let i = 0; i < size; i++) {
       const a = Math.floor(i / block), u = (i - a * block) / block, k0 = b * L + a, k1 = k0 + L;
       const px = Math.floor((gx[k0] * (1 - u) + gx[k0 + 1] * u) * (1 - v) + (gx[k1] * (1 - u) + gx[k1 + 1] * u) * v);
       const py = Math.floor((gy[k0] * (1 - u) + gy[k0 + 1] * u) * (1 - v) + (gy[k1] * (1 - u) + gy[k1 + 1] * u) * v);
-      const tx = Math.floor(px / P), ty = Math.floor(py / P), tile = tiles.get(`${zoom}/${((tx % n) + n) % n}/${ty}`);
+      const tx = Math.floor(px / P), ty = Math.floor(py / P);
+      if (tx !== lastX || ty !== lastY) { lastX = tx; lastY = ty; tile = tiles.get(`${zoom}/${((tx % n) + n) % n}/${ty}`); }
       out[j * size + i] = tile ? tile[(py - ty * P) * P + (px - tx * P)] : 0;
     }
   }

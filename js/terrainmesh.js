@@ -145,8 +145,12 @@ export function moonFlux(phase, distance = 384400) {
 }
 // A regular ring grid. `values` (heights relative to the eye on the vertex
 // lattice, NaN = missing) replaces per-vertex `sample` calls when given.
-export function makeRing({ place, sample, extent, inner = 0, divisions = 512, zoom, values = null, gridSize = 0 }) {
-  const n = divisions + 1, step = extent * 2 / divisions, positions = new Float32Array(n * n * 3), valid = new Uint8Array(n * n);
+// The builder supplies a reusable `positions` buffer, and skips the dense
+// triangle list (`triangles: false`): the RTIN simplifier rebuilds triangles
+// from the lattice, so a gap-free ring only needs `missing` counted.
+export function makeRing({ place, sample, extent, inner = 0, divisions = 512, zoom, values = null, gridSize = 0, positions: scratch = null, triangles = true }) {
+  const n = divisions + 1, step = extent * 2 / divisions, valid = new Uint8Array(n * n);
+  const positions = scratch && scratch.length >= n * n * 3 ? scratch.subarray(0, n * n * 3) : new Float32Array(n * n * 3);
   let missing = 0;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = -extent + i * step, y = -extent + j * step, k = j * n + i, d = Math.hypot(x, y);
@@ -157,6 +161,8 @@ export function makeRing({ place, sample, extent, inner = 0, divisions = 512, zo
     if (!valid[k] && Math.max(Math.abs(x), Math.abs(y)) >= inner) missing++;
     positions[k * 3] = x; positions[k * 3 + 1] = y; positions[k * 3 + 2] = valid[k] ? h - d * d * 0.87 / (2 * EARTH) : -10000;
   }
+  // Holes keep their full triangle list (the simplifiers leave them as is).
+  if (!triangles && !missing) return { positions, indices: new Uint32Array(0), missing, step, extent, inner };
   const indices = new Uint32Array(divisions * divisions * 6);
   let count = 0;
   for (let j = 0; j < divisions; j++) for (let i = 0; i < divisions; i++) {
@@ -172,8 +178,10 @@ export function makeRing({ place, sample, extent, inner = 0, divisions = 512, zo
 }
 // Keep only referenced vertices (after simplification): dense lattices are
 // needed while building, not for drawing, horizons or storage.
-export function compactMesh(mesh) {
-  const { positions: p, indices: source } = mesh, remap = new Int32Array(p.length / 3).fill(-1), indices = new Uint32Array(source.length);
+// `remap` may lend a reusable Int32Array (at least one entry per vertex).
+export function compactMesh(mesh, { remap: scratch = null } = {}) {
+  const { positions: p, indices: source } = mesh, indices = new Uint32Array(source.length);
+  const remap = scratch?.length >= p.length / 3 ? scratch.subarray(0, p.length / 3).fill(-1) : new Int32Array(p.length / 3).fill(-1);
   let used = 0;
   for (let i = 0; i < source.length; i++) { const k = source[i]; if (remap[k] < 0) remap[k] = used++; indices[i] = remap[k]; }
   const positions = new Float32Array(used * 3);
