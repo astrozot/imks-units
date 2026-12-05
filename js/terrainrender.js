@@ -365,7 +365,8 @@ const postFragment = `#version 300 es
 precision highp float;
 in vec2 uv;
 uniform highp sampler2D image,depth;
-uniform bool outlines,edgeAA;
+uniform sampler2D backdrop;
+uniform bool outlines,edgeAA,hasBackdrop;
 out vec4 colour;
 float distanceAt(vec2 p){return exp2(texture(depth,p).r*log2(1000001.0))-1.0;}
 void main(){vec4 sampleColor=texture(image,uv);
@@ -383,6 +384,9 @@ vec3 c=sampleColor.a>0.0?sampleColor.rgb/sampleColor.a:vec3(0);
 if(outlines && texture(depth,uv).r<1.0){vec2 px=1.0/vec2(textureSize(depth,0));float d=distanceAt(uv),edge=0.0;
 for(int k=0;k<4;k++){vec2 o=k==0?vec2(1,0):k==1?vec2(-1,0):k==2?vec2(0,1):vec2(0,-1);float nextD=distanceAt(uv+o*px);edge=max(edge,smoothstep(0.06,0.22,(nextD-d)/max(d,1.0)));}
 c*=1.0-edge*0.58;}
+// An opaque backdrop (a sky drawn by the caller) under the terrain's coverage:
+// the canvas then has no partly transparent silhouette pixels to composite.
+if(hasBackdrop){colour=vec4(mix(texture(backdrop,uv).rgb,c,sampleColor.a),1);return;}
 colour=vec4(c,sampleColor.a);}`;
 function program(gl, vs, fs) {
   const shaders = [vs, fs].map((code, i) => { const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER); gl.shaderSource(s, code); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; });
@@ -404,7 +408,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   let ceilings = null, shownRadius = SUN_RADIUS, shownSpread = SUN_RADIUS;
   const empty = gl.createVertexArray(), anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
   const maxAnisotropy = anisotropy ? Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
-  let lastSceneKey = null, lastDrawnTriangles = 0;
+  let lastSceneKey = null, lastDrawnTriangles = 0, backdropTexture = null, backdropVersion = null;
   let meshes = [], heights = null, maxHeight = 0, framebuffer, image, depth, w = 0, h = 0, destroyed = false;
   const locations=new Map();
   const u = (p, name) => {let names=locations.get(p);if(!names){names=new Map();locations.set(p,names);}if(!names.has(name))names.set(name,gl.getUniformLocation(p,name));return names.get(name);};
@@ -611,7 +615,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0] }) {
+    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null }) {
       if (destroyed || gl.isContextLost()) return;
       const start = performance.now(), scale = moving ? Math.min(1, Math.sqrt(900000 / (W * H))) : Math.min(1.5, devicePixelRatio || 1), width = Math.max(1,Math.round(W * scale)), height = Math.max(1,Math.round(H * scale));
       if (width !== w || height !== h) {
@@ -697,7 +701,19 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0,0,w,h); gl.bindVertexArray(empty); gl.useProgram(post);
       for (const [i, tex] of [image, depth].entries()) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u(post, i ? 'depth' : 'image'), i); }
-      gl.uniform1i(u(post, 'outlines'), outlines);gl.uniform1i(u(post,'edgeAA'),antialias===true); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.uniform1i(u(post, 'outlines'), outlines);gl.uniform1i(u(post,'edgeAA'),antialias===true);
+      // backdrop: { canvas, version }; uploaded again only when its version changes.
+      gl.uniform1i(u(post, 'hasBackdrop'), !!backdrop);
+      if (backdrop) {
+        gl.activeTexture(gl.TEXTURE2); backdropTexture ||= gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, backdropTexture);
+        if (backdrop.version !== backdropVersion) {
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, backdrop.canvas); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+          backdropVersion = backdrop.version;
+        }
+        gl.uniform1i(u(post, 'backdrop'), 2);
+      }
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (profile) sync();
       // The next interval measures the bare scene if this frame did no shadows.
       if (progressive) { pace.last = start; pace.idle = !shadowTexels; }
@@ -727,6 +743,6 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       for (let i = 0; i < values.length; i++) { values[i] = rgba[i * 4]; distance[i] = rgba[i * 4 + 1] * 1000; }
       return { size: n, extent: meshes.filter(m => m.grid)[k].grid.extent, values, distance };
     },
-    destroy() { aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); [scene, post, normalPass, shadowPass, skyPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); },
+    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); [scene, post, normalPass, shadowPass, skyPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); },
   };
 }

@@ -5,7 +5,7 @@ import { EARTH } from '../js/terrainmodel.js';
 import { watchHeading } from './orientation.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView } from './walking.js';
-import { sunPosition, solarNoon } from './sun.js';
+import { sunPosition } from './sun.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -65,33 +65,36 @@ const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m 
 const compassName = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((az % 360) + 360) % 360 / 45) % 8];
 const pad = n => String(n).padStart(2, '0');
 
-export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}) } = {}) {
+export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
   let selected = null, hits = [], labelsOn = true, lightMinutes = null, compass = null, placements = new Map();
   const pointers = new Map(); let pinch = null, tap = null;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const isOpen = () => !root.hidden;
+  // The sky (ephemerides, stars, scattering) loads with the first panorama.
+  let sky = null, skyLoading = null;
+  const loadSky = () => { skyLoading ||= import('./sky.js').then(m => { sky = m.createSky(); requestDraw(); if (!$('time-panel').hidden) timeLabel(); }).catch(error => { skyLoading = null; console.warn('Sky unavailable', error); }); };
 
-  // --- Light: the real Sun now, or at a chosen time today. At night the
-  // default is a mid-morning light, labelled as such.
+  // --- Light: the real sky now, or at a chosen time today.
   const lightDate = () => {
     const now = new Date();
     if (lightMinutes !== null) { const d = new Date(now); d.setHours(0, lightMinutes, 0, 0); return d; }
     return now;
   };
   const sunNow = () => {
-    const where = current?.surface.place || place;
-    let date = lightDate(), sun = sunPosition(date, where[0], where[1]), note = '';
-    if (lightMinutes === null && sun.alt < 2) {
-      date = new Date(solarNoon(date, where[0], where[1]).getTime() - 2.5 * 3600000);
-      sun = sunPosition(date, where[0], where[1]); note = ' (daylight preview)';
+    const where = current?.surface.place || place, date = lightDate();
+    if (sky) {
+      sky.update(date, where, current?.surface.eye ?? where[2] ?? 0);
+      const { sun, moon, illum, physical } = sky.lighting();
+      return { sun, moon, illum, physical, date };
     }
-    return { sun, date, note };
+    return { sun: sunPosition(date, where[0], where[1]), moon: { az: 0, alt: -90 }, date };
   };
   const timeLabel = () => {
-    const { sun, date, note } = sunNow();
-    $('time-label').textContent = `Light at ${pad(date.getHours())}:${pad(date.getMinutes())}${note} · Sun ${Math.round(sun.alt)}° high, ${compassName(sun.az)}`;
+    const { sun, moon, illum, date } = sunNow();
+    const moonText = moon.alt > 0 && illum !== undefined ? ` · Moon ${Math.round(illum * 100)}%` : '';
+    $('time-label').textContent = `Light at ${pad(date.getHours())}:${pad(date.getMinutes())} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}`;
     $('time-slider').value = String(date.getHours() * 60 + date.getMinutes());
   };
 
@@ -103,13 +106,14 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     hits = [];
     const top = $('mountain-dialog').querySelector('.pano-top').getBoundingClientRect().bottom - 18;
     const bottom = $('mountain-dialog').querySelector('.pano-bar').getBoundingClientRect().top - 8;
-    drawCompass(g, W, bottom, radius, rotation);
-    if (!current || !labelsOn) return;
-    const enabled = labelSettings();
     const project = v => {
       const dot = start => v[0] * rotation[start] + v[1] * rotation[start + 1] + v[2] * rotation[start + 2], forward = dot(6);
       return forward < .05 ? null : { x: W / 2 - radius * dot(0) / (1 + forward), y: H / 2 - radius * dot(3) / (1 + forward) };
     };
+    if (current && skyline()) drawSkyline(g, project, current.surface.profile);
+    drawCompass(g, W, bottom, radius, rotation);
+    if (!current || !labelsOn) return;
+    const enabled = labelSettings();
     const candidates = [];
     for (const f of current.labels) {
       const group = terrainFeatureGroup(f);
@@ -159,6 +163,18 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     placements = next;
     canvas.dataset.labels = String(placed);
   };
+  // The skyline (the terrain's profile, every 0.1°) as a thin line.
+  const drawSkyline = (g, project, profile) => {
+    g.save(); g.lineWidth = 1.4; g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.85)'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 2;
+    g.beginPath(); let pen = false;
+    for (let i = 0; i <= profile.length; i++) {
+      const e = profile[i % profile.length], a = i * 360 / profile.length * RAD;
+      const p = e > -89 ? project([Math.sin(a) * Math.cos(e * RAD), Math.cos(a) * Math.cos(e * RAD), Math.sin(e * RAD)]) : null;
+      if (!p) { pen = false; continue; }
+      if (pen) g.lineTo(p.x, p.y); else { g.moveTo(p.x, p.y); pen = true; }
+    }
+    g.stroke(); g.restore();
+  };
   // A compass scale along the bottom: ticks every 10°, names every 45°.
   const drawCompass = (g, W, bottom, radius, rotation) => {
     const y = bottom - 4;
@@ -188,9 +204,12 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const draw = () => {
     frame = 0; if (!current || !isOpen() || !renderer) return;
     const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = cameraRotation(az, alt), radius = W / (2 * Math.tan(fov * Math.PI / 720));
-    const s = current.surface, { sun } = sunNow();
+    const s = current.surface, { sun, moon, physical } = sunNow(), moving = pointers.size > 0;
     try {
-      const result = renderer.draw({ W, H, radius, rotation, moving: pointers.size > 0, sun: { az: sun.az, alt: sun.alt }, moon: { az: 0, alt: -90 }, flux: 0, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
+      // The sky is the terrain's opaque backdrop (until it has loaded, the
+      // page's gradient shows through).
+      const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn }) || null;
+      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
       const horizon = H / 2 + radius * Math.tan(alt * RAD / 2);
@@ -202,6 +221,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     } catch (error) { status({ kind: 'error', message: error.message }); }
   };
   const requestDraw = () => { if (!frame) frame = requestAnimationFrame(draw); };
+  // The real sky moves: redraw each minute while showing the present.
+  setInterval(() => { if (isOpen() && current && lightMinutes === null && !document.hidden) requestDraw(); }, 60000);
   const zoom = factor => { fov = clamp(fov * factor, 8, 120); requestDraw(); };
 
   // --- Gestures: drag to look, pinch/scroll to zoom, tap a label.
@@ -395,6 +416,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
         if (!history.state?.terraPanorama) { history.pushState({ terraPanorama: true }, ''); pushed = true; }
       }
       canvas.focus({ preventScroll: true });
+      loadSky();
       if (!area) { status({ kind: 'error', message: 'No connection, and this place is outside your offline panorama areas.' }); return; }
       status({ kind: 'building', message: area.online ? 'Downloading terrain…' : 'Reading saved terrain…' });
       walking.open(area, at);

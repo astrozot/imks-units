@@ -75,6 +75,7 @@ const viewer = mountainViewer({
   resolveArea: panoramaArea,
   search,
   labels: () => settings.labels,
+  skyline: () => settings.skyline,
   onPosition: place => { if (map && !viewer.isOpen()) map.jumpTo({ center: [place[1], place[0]] }); else pendingCenter = place; },
   onShowOnMap: feature => { viewer.close(); map.jumpTo({ center: [feature.lon, feature.lat], zoom: Math.max(map.getZoom(), 13) }); showPoint({ lat: feature.lat, lon: feature.lon, title: feature.name, kind: feature.kind, elevation: feature.elevation }); },
   onVisibility: visible => {
@@ -135,7 +136,7 @@ function updateSettings() {
     $(`${key}-color`).value = settings[key];
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, 'line-color', settings[key]);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d', 'skyline']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('interval').value = settings.interval;
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
@@ -150,7 +151,7 @@ function updateSettings() {
   }
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { settings[key] = event.target.value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d', 'skyline']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();

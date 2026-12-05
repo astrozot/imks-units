@@ -1,0 +1,250 @@
+// The panorama's sky: Coelum's physical scattering model (the same one the
+// terrain's haze uses, so distant ridges meet a matching horizon), the Sun
+// and the Moon with its phase, the bright planets and the stars to V 6 from
+// Coelum's ephemerides. Drawn on a canvas that the terrain renderer uses as
+// its opaque backdrop, so everything here stays behind the mountains.
+import { physicalSky, skyRadiance, sourceTransmission } from '../js/scattering.js';
+import { lightVector } from '../js/terrainmesh.js';
+import { horizontal, magnitude, aspect, siderealTime, precessVector, centuries } from '../js/astro.js';
+import { STARS } from './stars.js';
+
+const RAD = Math.PI / 180;
+const BODIES = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus'];
+const NAMES = { mercury: 'Mercury', venus: 'Venus', mars: 'Mars', jupiter: 'Jupiter', saturn: 'Saturn', uranus: 'Uranus' };
+const PLANET_RGB = { mercury: [230, 218, 205], venus: [255, 250, 232], mars: [255, 190, 150], jupiter: [255, 240, 218], saturn: [252, 236, 196], uranus: [200, 238, 236] };
+// Sky table: radiance every 5° of azimuth, denser in altitude near the horizon.
+const ALTS = [-8, -4, -2, -1, -0.5, 0, 0.5, 1, 2, 3, 4.5, 6, 8, 10.5, 13.5, 17, 21, 26, 32, 39, 47, 56, 66, 77, 90];
+const AZ_STEP = 5, COLS = 360 / AZ_STEP + 1, ROWS = ALTS.length;
+const ROW_OF = new Float32Array(721); // altitude (−90…90 in 0.25° steps) to fractional row
+for (let i = 0; i <= 720; i++) {
+  const a = i / 4 - 90;
+  if (a <= ALTS[0]) ROW_OF[i] = 0;
+  else if (a >= 90) ROW_OF[i] = ROWS - 1;
+  else { let j = 0; while (ALTS[j + 1] < a) j++; ROW_OF[i] = j + (a - ALTS[j]) / (ALTS[j + 1] - ALTS[j]); }
+}
+const rowOf = alt => ROW_OF[Math.max(0, Math.min(720, Math.round((alt + 90) * 4)))];
+// Night-sky floor and display curve of the terrain shader (atmBackground).
+const FLOOR = [1e-7, 1.8e-7, 2.4e-7], DARK_SKY = 1.7e-7;
+const SRGB = new Uint8ClampedArray(1025);
+for (let i = 0; i <= 1024; i++) { const x = i / 1024; SRGB[i] = Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)); }
+const display = X => SRGB[Math.round(1024 * (1 - Math.exp(-Math.max(0, X))))];
+const luminance = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+// Bennett/Sæmundsson refraction (degrees) for a true altitude.
+const refraction = alt => alt > -2 ? 1.02 / Math.tan((alt + 10.3 / (alt + 5.11)) * RAD) / 60 : 0;
+// Kasten & Young air mass, for the dimming of stars near the horizon.
+const airmass = alt => 1 / (Math.sin(Math.max(alt, 0) * RAD) + 0.50572 * (Math.max(alt, 0) + 6.07995) ** -1.6364);
+// B−V to colour (as Coelum's chart, a little less saturated).
+const BV = [[-0.4, [155, 178, 255]], [-0.1, [175, 196, 255]], [0.15, [212, 222, 255]], [0.4, [245, 245, 255]], [0.65, [255, 244, 228]], [0.9, [255, 228, 196]], [1.3, [255, 206, 156]], [2, [255, 180, 110]]];
+const bvRGB = bv => {
+  let i = 1; while (i < BV.length - 1 && bv > BV[i][0]) i++;
+  const [a, ca] = BV[i - 1], [b, cb] = BV[i], u = Math.max(0, Math.min(1, (bv - a) / (b - a)));
+  return ca.map((x, k) => Math.round(x + (cb[k] - x) * u));
+};
+const STAR_COUNT = STARS.length / 4, STAR_COLOR = Array.from({ length: STAR_COUNT }, (_, i) => `${bvRGB(STARS[i * 4 + 3]).join(',')}`);
+
+let moonImage = null;
+if (typeof Image !== 'undefined') { const img = new Image(); img.onload = () => { moonImage = img; }; img.src = new URL('../img/moon.webp', import.meta.url).href; }
+
+// J2000 equatorial unit vectors to east/north/up at time t (Unix seconds):
+// precession to the equator of date, the hour angle, then the horizon.
+// Nutation and aberration (under 40") are left out.
+export function starMatrix(t, place, { precess = true } = {}) {
+  const T = centuries(t), P = precess ? [precessVector([1, 0, 0], T), precessVector([0, 1, 0], T), precessVector([0, 0, 1], T)] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const lst = siderealTime(t, place[1]) * RAD, sl = Math.sin(lst), cl = Math.cos(lst), sp = Math.sin(place[0] * RAD), cp = Math.cos(place[0] * RAD);
+  const M = new Float64Array(9);
+  for (let c = 0; c < 3; c++) {
+    const [x, y, z] = P[c], hx = x * cl + y * sl, hy = -x * sl + y * cl; // hour-angle frame, x toward the meridian
+    M[c] = hy; M[3 + c] = -sp * hx + cp * z; M[6 + c] = cp * hx + sp * z;
+  }
+  return M;
+}
+
+export function createSky() {
+  const canvas = document.createElement('canvas'), low = document.createElement('canvas');
+  const starVectors = new Float32Array(STAR_COUNT * 3), starMargin = new Float32Array(STAR_COUNT);
+  let state = null, version = 0, buffer = null;
+
+  // Sky radiance (exposed, linear) and luminance (physical) in each table cell.
+  function skyTable(sky, sunVector, moonVector, sun, moon) {
+    const X = new Float32Array(COLS * ROWS * 3), Y = new Float32Array(COLS * ROWS);
+    // Lambertian ground under the sky's diffuse light and the direct Sun/Moon.
+    const albedo = [0.1, 0.11, 0.07], T = [0, 0, 0], ground = [0, 0, 0];
+    for (const [o, v, flux] of [[sun, sunVector, sky.solarFlux], [moon, moonVector, sky.moonFlux]]) {
+      if (!flux || o.trueAlt <= 0) continue;
+      sourceTransmission(sky.medium, sky.height, v[2], true, T);
+      for (let k = 0; k < 3; k++) ground[k] += flux * T[k] * v[2];
+    }
+    for (let k = 0; k < 3; k++) ground[k] = albedo[k] / Math.PI * (ground[k] + sky.irradiance[k]);
+    for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+      const alt = ALTS[j], L = skyRadiance(sky, lightVector(i * AZ_STEP, Math.max(alt, -0.3))), o = j * COLS + i;
+      // Below the horizon (only seen under the nearest terrain): ground, lightly hazed.
+      const g = Math.max(0, Math.min(1, -alt / 2));
+      for (let k = 0; k < 3; k++) {
+        const value = L[k] * (1 - 0.97 * g) + ground[k] * g + FLOOR[k] + sky.pollution * [3e-6, 2.3e-6, 1.6e-6][k] * (1 + 3 * Math.exp(-Math.max(alt, 0) / 8.6));
+        // Never darker than the moonless night sky, so silhouettes stay visible.
+        X[o * 3 + k] = Math.max(value * sky.exposure, FLOOR[k] * 40000);
+      }
+      Y[o] = luminance(X[o * 3], X[o * 3 + 1], X[o * 3 + 2]) / sky.exposure;
+    }
+    return { X, Y };
+  }
+  const sample = (table, az, alt, out) => {
+    const c = (((az % 360) + 360) % 360) / AZ_STEP, r = rowOf(alt), i = Math.min(COLS - 2, Math.floor(c)), j = Math.min(ROWS - 2, Math.floor(r)), u = c - i, w = r - j;
+    const a = j * COLS + i, b = a + 1, d = a + COLS, e = d + 1;
+    const f00 = (1 - u) * (1 - w), f10 = u * (1 - w), f01 = (1 - u) * w, f11 = u * w;
+    if (out) { for (let k = 0; k < 3; k++) out[k] = table.X[a * 3 + k] * f00 + table.X[b * 3 + k] * f10 + table.X[d * 3 + k] * f01 + table.X[e * 3 + k] * f11; return out; }
+    return table.Y[a] * f00 + table.Y[b] * f10 + table.Y[d] * f01 + table.Y[e] * f11;
+  };
+
+  // Positions for this minute and place; the table follows the Sun and Moon.
+  function update(date, place, eye) {
+    const t = Math.floor(date.getTime() / 60000) * 60, key = `${t}:${place[0].toFixed(4)}:${place[1].toFixed(4)}:${Math.round(eye)}`;
+    if (state?.key === key) return state;
+    const where = [place[0], place[1], eye], bodies = {};
+    for (const body of BODIES) {
+      const h = horizontal(body, t, where), alt = h.alt + refraction(h.alt);
+      bodies[body] = { body, az: h.az, alt, trueAlt: h.alt, dist: h.dist, mag: body === 'sun' || body === 'moon' ? null : magnitude(body, t, where), vector: lightVector(h.az, alt) };
+    }
+    const { sun, moon } = bodies;
+    moon.phase = aspect('moon', t, where).phase; moon.illum = (1 + Math.cos(moon.phase * RAD)) / 2;
+    sun.radius = 0.2666 * RAD * 149597870.7 / sun.dist; moon.radius = Math.asin(1737.4 / moon.dist);
+    // The renderer computes the same physical sky from these arguments (cached).
+    const physical = physicalSky(null, eye, { alt: sun.alt, vector: lightVector(sun.az, sun.alt), flux: 1 }, { alt: moon.alt, vector: lightVector(moon.az, moon.alt), illum: moon.illum });
+    const table = skyTable(physical, lightVector(sun.az, sun.alt), lightVector(moon.az, moon.alt), sun, moon);
+    const M = starMatrix(t, place), extinction = 0.2 * Math.exp(-eye / 8000);
+    // The scattering model's moonlit sky is faint: moonlight still hides faint
+    // stars, up to ~1.5 magnitudes at full Moon and more close to it.
+    const moonUp = Math.max(0, Math.sin(moon.trueAlt * RAD)) ** 0.5 * moon.illum, mv = lightVector(moon.az, moon.alt);
+    const moonPenalty = (e, n, u) => moonUp ? moonUp * (1 + 2 / (1 + ((1 - (e * mv[0] + n * mv[1] + u * mv[2])) / 0.015) ** 1)) * 0.75 : 0;
+    for (let i = 0; i < STAR_COUNT; i++) {
+      const ra = STARS[i * 4] * RAD, dec = STARS[i * 4 + 1] * RAD, x0 = Math.cos(dec) * Math.cos(ra), y0 = Math.cos(dec) * Math.sin(ra), z0 = Math.sin(dec);
+      let east = M[0] * x0 + M[1] * y0 + M[2] * z0, north = M[3] * x0 + M[4] * y0 + M[5] * z0, up = M[6] * x0 + M[7] * y0 + M[8] * z0;
+      const trueAlt = Math.asin(Math.max(-1, Math.min(1, up))) / RAD;
+      if (trueAlt < -3) { starMargin[i] = -1; continue; }
+      const alt = trueAlt + refraction(trueAlt), az = Math.atan2(east, north), c = Math.cos(alt * RAD);
+      east = Math.sin(az) * c; north = Math.cos(az) * c; up = Math.sin(alt * RAD);
+      starVectors.set([east, north, up], i * 3);
+      starMargin[i] = limitAt(table, az / RAD, alt) - moonPenalty(east, north, up) - (STARS[i * 4 + 2] + extinction * (airmass(alt) - 1));
+    }
+    for (const body of BODIES.slice(2)) { const b = bodies[body]; b.margin = b.alt < -3 ? -1 : limitAt(table, b.az, b.alt) - moonPenalty(...b.vector) - (b.mag + extinction * (airmass(b.alt) - 1)); }
+    state = { key, t, place, eye, bodies, physical, table };
+    return state;
+  }
+  // Naked-eye limiting magnitude against the local sky: 6.5 on a dark sky,
+  // losing 1.25 magnitudes per tenfold brighter background.
+  const limitAt = (table, az, alt) => 6.5 - 1.25 * Math.log10(Math.max(1, sample(table, az, alt) / DARK_SKY));
+
+  function draw({ W, H, radius, rotation, moving = false, planetNames = true }) {
+    if (!state) return null;
+    const k = moving ? 1 : Math.min(devicePixelRatio || 1, 1.5), cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k));
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    const r = rotation.slice(0, 3), u = rotation.slice(3, 6), f = rotation.slice(6, 9);
+    // Sky colour on a coarse grid, smoothed up to full size.
+    const step = 5, bw = Math.ceil(W / step) + 1, bh = Math.ceil(H / step) + 1;
+    if (low.width !== bw || low.height !== bh) { low.width = bw; low.height = bh; buffer = null; }
+    const lg = low.getContext('2d'); buffer ||= lg.createImageData(bw, bh);
+    const data = buffer.data, rgb = [0, 0, 0];
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+      const sx = (W / 2 - x * step) / radius, sy = (H / 2 - y * step) / radius, q = sx * sx + sy * sy, n = 1 + q;
+      const vx = (2 * sx * r[0] + 2 * sy * u[0] + (1 - q) * f[0]) / n, vy = (2 * sx * r[1] + 2 * sy * u[1] + (1 - q) * f[1]) / n, vz = (2 * sx * r[2] + 2 * sy * u[2] + (1 - q) * f[2]) / n;
+      sample(state.table, Math.atan2(vx, vy) / RAD, Math.asin(Math.max(-1, Math.min(1, vz))) / RAD, rgb);
+      const o = (y * bw + x) * 4; data[o] = display(rgb[0]); data[o + 1] = display(rgb[1]); data[o + 2] = display(rgb[2]); data[o + 3] = 255;
+    }
+    lg.putImageData(buffer, 0, 0);
+    const g = canvas.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(low, 0, 0, bw, bh, 0, 0, (bw - 1) * step * k + k, (bh - 1) * step * k + k);
+    g.setTransform(k, 0, 0, k, 0, 0);
+    const project = (vx, vy, vz) => {
+      const forward = vx * f[0] + vy * f[1] + vz * f[2];
+      if (forward < 0.05) return null;
+      const x = W / 2 - radius * (vx * r[0] + vy * r[1] + vz * r[2]) / (1 + forward), y = H / 2 - radius * (vx * u[0] + vy * u[1] + vz * u[2]) / (1 + forward);
+      return x < -40 || x > W + 40 || y < -40 || y > H + 40 ? null : { x, y };
+    };
+    const skyY = (x, y) => { const i = Math.max(0, Math.min(bw - 1, Math.round(x / step))), j = Math.max(0, Math.min(bh - 1, Math.round(y / step))), o = (j * bw + i) * 4; return luminance(data[o], data[o + 1], data[o + 2]) / 255; };
+
+    // Stars, then planets: brighter and larger the further above the limit.
+    for (let i = 0; i < STAR_COUNT; i++) {
+      const s = starMargin[i]; if (s <= 0) continue;
+      const p = project(starVectors[i * 3], starVectors[i * 3 + 1], starVectors[i * 3 + 2]); if (!p) continue;
+      point(g, p, s, STAR_COLOR[i]);
+    }
+    const { bodies } = state;
+    for (const body of BODIES.slice(2)) {
+      const b = bodies[body]; if (b.margin <= 0) continue;
+      const p = project(...b.vector); if (!p) continue;
+      point(g, p, b.margin + 0.6, PLANET_RGB[body].join(','));
+      if (planetNames && b.margin > 1) {
+        g.font = '600 11px system-ui, -apple-system, sans-serif'; g.fillStyle = `rgba(255,228,190,${Math.min(0.9, 0.3 + b.margin * 0.15)})`;
+        g.fillText(NAMES[body], p.x + 6, p.y + 4);
+      }
+    }
+    drawSun(g, project, bodies.sun, radius);
+    drawMoon(g, project, bodies.moon, bodies.sun, radius, skyY, state.place);
+    version++;
+    return { canvas, version };
+  }
+
+  function point(g, p, s, color) {
+    const alpha = Math.min(1, 0.22 + 0.2 * s), size = 0.5 + 0.27 * Math.min(s, 7);
+    if (s > 4.5) { g.fillStyle = `rgba(${color},${Math.min(0.25, (s - 4.5) * 0.08)})`; g.beginPath(); g.arc(p.x, p.y, size * 2.6, 0, 2 * Math.PI); g.fill(); }
+    g.fillStyle = `rgba(${color},${alpha})`;
+    if (size < 0.9) g.fillRect(p.x - size, p.y - size, 2 * size, 2 * size);
+    else { g.beginPath(); g.arc(p.x, p.y, size, 0, 2 * Math.PI); g.fill(); }
+  }
+
+  // The Sun: a disc tinted by the air it shines through, with its glare.
+  function drawSun(g, project, sun, radius) {
+    if (sun.alt < -1.5) return;
+    const p = project(...sun.vector); if (!p) return;
+    const T = sourceTransmission(state.physical.medium, state.physical.height, Math.sin(Math.max(sun.alt, -0.5) * RAD), false, [0, 0, 0]), m = Math.max(...T, 1e-6);
+    const c = T.map(v => Math.round(255 * Math.sqrt(v / m))), rs = Math.max(3, radius / 2 * sun.radius), strength = Math.min(1, Math.max(0.15, m * 4));
+    const glare = g.createRadialGradient(p.x, p.y, rs, p.x, p.y, rs * 6 + 70);
+    glare.addColorStop(0, `rgba(${c},${0.55 * strength})`); glare.addColorStop(0.25, `rgba(${c},${0.18 * strength})`); glare.addColorStop(1, `rgba(${c},0)`);
+    g.fillStyle = glare; g.beginPath(); g.arc(p.x, p.y, rs * 6 + 70, 0, 2 * Math.PI); g.fill();
+    g.fillStyle = `rgb(${c.map(v => Math.round(v + (255 - v) * 0.5))})`; g.beginPath(); g.arc(p.x, p.y, rs, 0, 2 * Math.PI); g.fill();
+  }
+
+  // The Moon: lit side toward the Sun, terminator by phase, north toward the
+  // celestial pole; textured once it is large enough to show.
+  function drawMoon(g, project, moon, sun, radius, skyY, place) {
+    if (moon.alt < -1.5) return;
+    const v = moon.vector, p = project(...v); if (!p) return;
+    const toward = (w, e = 0.01) => { const d = w[0] * v[0] + w[1] * v[1] + w[2] * v[2], q = [v[0] + e * (w[0] - d * v[0]), v[1] + e * (w[1] - d * v[1]), v[2] + e * (w[2] - d * v[2])], s = project(...q); return s ? Math.atan2(s.y - p.y, s.x - p.x) : 0; };
+    const limb = toward(sun.vector), north = toward([0, Math.cos(place[0] * RAD), Math.sin(place[0] * RAD)]);
+    // At least 4 px across a wide view: true to scale it would be a dot.
+    const rm = Math.max(4, radius / 2 * moon.radius), Y = skyY(p.x, p.y), night = Y < 0.25;
+    const T = sourceTransmission(state.physical.medium, state.physical.height, Math.sin(Math.max(moon.alt, -0.5) * RAD), false, [0, 0, 0]), m = Math.max(...T, 1e-6);
+    const lit = [250, 246, 236].map((x, k) => Math.round(x * Math.sqrt(T[k] / m))), sky = Math.round(Y * 255);
+    const mixTo = (a, w) => a.map(x => Math.round(sky + (x - sky) * w));
+    const shape = () => {
+      g.beginPath();
+      for (let i = 0; i <= 24; i++) { const a = -Math.PI / 2 + Math.PI * i / 24; g.lineTo(rm * Math.cos(a), rm * Math.sin(a)); }
+      const ci = Math.cos(moon.phase * RAD);
+      for (let i = 0; i <= 24; i++) { const a = Math.PI / 2 - Math.PI * i / 24; g.lineTo(-rm * ci * Math.cos(a), rm * Math.sin(a)); }
+      g.closePath();
+    };
+    // Moonlight scattered around the disc, then a faint earthshine.
+    if (night && moon.illum > 0.05) {
+      const halo = g.createRadialGradient(p.x, p.y, rm, p.x, p.y, rm * 3 + 26);
+      halo.addColorStop(0, `rgba(${lit},${0.22 * moon.illum + 0.04})`); halo.addColorStop(1, `rgba(${lit},0)`);
+      g.fillStyle = halo; g.beginPath(); g.arc(p.x, p.y, rm * 3 + 26, 0, 2 * Math.PI); g.fill();
+    }
+    g.save(); g.translate(p.x, p.y);
+    if (night) { g.fillStyle = `rgb(${mixTo([120, 125, 135], 0.07)})`; g.beginPath(); g.arc(0, 0, rm, 0, 2 * Math.PI); g.fill(); }
+    g.rotate(limb); shape(); g.restore();
+    g.save(); g.clip();
+    const color = mixTo(lit, night ? 0.95 : 0.6);
+    g.fillStyle = `rgb(${color})`; g.beginPath(); g.arc(p.x, p.y, rm, 0, 2 * Math.PI); g.fill();
+    if (moonImage && rm >= 7) {
+      g.translate(p.x, p.y); g.rotate(north + Math.PI / 2);
+      g.globalAlpha = night ? 0.85 : 0.5; g.globalCompositeOperation = 'multiply';
+      g.drawImage(moonImage, -rm, -rm, 2 * rm, 2 * rm);
+    }
+    g.restore();
+  }
+
+  // The Sun and Moon for the terrain's lighting, as the renderer expects.
+  const lighting = () => state && { sun: { az: state.bodies.sun.az, alt: state.bodies.sun.alt }, moon: { az: state.bodies.moon.az, alt: state.bodies.moon.alt, phase: state.bodies.moon.phase }, physical: state.physical, illum: state.bodies.moon.illum };
+  return { update, draw, lighting, get state() { return state; } };
+}
