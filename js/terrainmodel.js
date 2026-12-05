@@ -143,49 +143,94 @@ export async function profile({ place, sample, rings, radius = 60000, legacy = f
 // Texels whose source pixels are missing use `fallback` (lower zooms).
 // Returns heights relative to `eye`, NaN where no data exists.
 // `out` may supply a reusable buffer (at least size² long; it is returned as a view).
+// Texel positions are bilinear in 32×32 blocks of reprojected corners. A block
+// whose footprint lies in one tile runs a tight loop (fillBlock); others cache
+// the tile per texel (mixedBlock); edges, gaps and fallbacks go per texel.
+// Small monomorphic loops matter: Safari ran the earlier single loop 15–30×
+// slower than Chrome (3.6 s per build on a Mac, 2.6 s on an iPhone).
 export function resampleGrid({ tiles, place, zoom, extent, size, eye, fallback = null, block = 32, corners = false, out: scratch = null }) {
   const out = scratch && scratch.length >= size * size ? scratch.subarray(0, size * size) : new Float32Array(size * size), step = extent * 2 / (corners ? size - 1 : size), start = corners ? 0 : 0.5, nb = Math.ceil(size / block), L = nb + 1;
   const tileList = [...tiles].filter(([key]) => key.startsWith(zoom + '/'));
   const P = tileList[0]?.[1].size ?? 512, n = 2 ** zoom, gx = new Float64Array(L * L), gy = new Float64Array(L * L);
   const index = new Map(tileList.map(([key, tile]) => [key.slice(key.indexOf('/') + 1), tile]));
+  const lookup = (tx, ty) => index.get(`${((tx % n) + n) % n}/${ty}`) ?? null;
   for (let b = 0; b < L; b++) for (let a = 0; a < L; a++) {
     const x = -extent + (a * block + start) * step, y = -extent + (b * block + start) * step;
     const [fx, fy] = tileXY(...destination(place[0], place[1], Math.atan2(x, y) / RAD, Math.hypot(x, y)), zoom);
     gx[b * L + a] = fx * P; gy[b * L + a] = fy * P;
   }
-  let lastX = NaN, lastY = NaN, last = null;
   const pixel = (i, j) => {
-    const tx = Math.floor(i / P), ty = Math.floor(j / P);
-    if (tx !== lastX || ty !== lastY) { lastX = tx; lastY = ty; last = index.get(`${((tx % n) + n) % n}/${ty}`) ?? null; }
-    if (!last) return NaN;
-    const raw = last.h[(j - ty * P) * P + (i - tx * P)];
-    return raw === last.noData ? NaN : raw * (last.scale ?? 1) + (last.offset ?? 0);
+    const tx = Math.floor(i / P), ty = Math.floor(j / P), tile = lookup(tx, ty);
+    if (!tile) return NaN;
+    const raw = tile.h[(j - ty * P) * P + (i - tx * P)];
+    return raw === tile.noData ? NaN : raw * (tile.scale ?? 1) + (tile.offset ?? 0);
   };
-  for (let j = 0; j < size; j++) {
-    const b = Math.floor(j / block), v = (j - b * block) / block;
-    for (let i = 0; i < size; i++) {
-      const a = Math.floor(i / block), u = (i - a * block) / block, k0 = b * L + a, k1 = k0 + L;
-      const px = (gx[k0] * (1 - u) + gx[k0 + 1] * u) * (1 - v) + (gx[k1] * (1 - u) + gx[k1 + 1] * u) * v - 0.5;
-      const py = (gy[k0] * (1 - u) + gy[k0 + 1] * u) * (1 - v) + (gy[k1] * (1 - u) + gy[k1 + 1] * u) * v - 0.5;
-      const pi = Math.floor(px), pj = Math.floor(py), fu = px - pi, fv = py - pj;
-      const tx = Math.floor(pi / P), ty = Math.floor(pj / P), ix = pi - tx * P, iy = pj - ty * P;
-      if (tx !== lastX || ty !== lastY) { lastX = tx; lastY = ty; last = index.get(`${((tx % n) + n) % n}/${ty}`) ?? null; }
-      let h;
-      // Almost every bilinear footprint lies inside one tile. Resolve that
-      // tile once, instead of four pixel helpers repeating division and lookup.
-      if (last && ix + 1 < P && iy + 1 < P) {
-        const a = iy * P + ix, data = last.h, scale = last.scale ?? 1, offset = last.offset ?? 0, missing = last.noData;
-        const va = data[a], vb = data[a + 1], vc = data[a + P], vd = data[a + P + 1];
-        h = va === missing || vb === missing || vc === missing || vd === missing ? NaN
-          : ((va * scale + offset) * (1 - fu) + (vb * scale + offset) * fu) * (1 - fv)
-            + ((vc * scale + offset) * (1 - fu) + (vd * scale + offset) * fu) * fv;
-      } else h = (pixel(pi, pj) * (1 - fu) + pixel(pi + 1, pj) * fu) * (1 - fv) + (pixel(pi, pj + 1) * (1 - fu) + pixel(pi + 1, pj + 1) * fu) * fv;
-      if (Number.isNaN(h) && fallback) {
-        const x = -extent + (i + start) * step, y = -extent + (j + start) * step;
-        h = fallback(...destination(place[0], place[1], Math.atan2(x, y) / RAD, Math.hypot(x, y)), zoom) ?? NaN;
-      }
-      out[j * size + i] = h - eye;
+  // Per pixel, the general path: any tile, edges, missing data, fallback.
+  const general = (i, j, a, b, u, v) => {
+    const k0 = b * L + a, k1 = k0 + L;
+    const px = (gx[k0] * (1 - u) + gx[k0 + 1] * u) * (1 - v) + (gx[k1] * (1 - u) + gx[k1 + 1] * u) * v - 0.5;
+    const py = (gy[k0] * (1 - u) + gy[k0 + 1] * u) * (1 - v) + (gy[k1] * (1 - u) + gy[k1 + 1] * u) * v - 0.5;
+    const pi = Math.floor(px), pj = Math.floor(py), fu = px - pi, fv = py - pj;
+    let h = (pixel(pi, pj) * (1 - fu) + pixel(pi + 1, pj) * fu) * (1 - fv) + (pixel(pi, pj + 1) * (1 - fu) + pixel(pi + 1, pj + 1) * fu) * fv;
+    if (Number.isNaN(h) && fallback) {
+      const x = -extent + (i + start) * step, y = -extent + (j + start) * step;
+      h = fallback(...destination(place[0], place[1], Math.atan2(x, y) / RAD, Math.hypot(x, y)), zoom) ?? NaN;
     }
+    return h - eye;
+  };
+  for (let b = 0; b < nb; b++) for (let a = 0; a < nb; a++) {
+    const j0 = b * block, j1 = Math.min(size, j0 + block), i0 = a * block, i1 = Math.min(size, i0 + block), k0 = b * L + a, k1 = k0 + L;
+    // Bilinear positions inside a block lie within its corners' range: if the
+    // whole 2×2 footprint stays in one tile, a tight loop needs no checks.
+    const xs0 = Math.min(gx[k0], gx[k0 + 1], gx[k1], gx[k1 + 1]) - 0.5, xs1 = Math.max(gx[k0], gx[k0 + 1], gx[k1], gx[k1 + 1]) - 0.5;
+    const ys0 = Math.min(gy[k0], gy[k0 + 1], gy[k1], gy[k1 + 1]) - 0.5, ys1 = Math.max(gy[k0], gy[k0 + 1], gy[k1], gy[k1 + 1]) - 0.5;
+    const tx = Math.floor(Math.floor(xs0) / P), ty = Math.floor(Math.floor(ys0) / P);
+    const tile = tx === Math.floor((Math.floor(xs1) + 1) / P) && ty === Math.floor((Math.floor(ys1) + 1) / P) ? lookup(tx, ty) : null;
+    if (tile) {
+      if (fillBlock(out, size, tile.h, tile.scale ?? 1, tile.offset ?? 0, tile.noData, P, tx * P, ty * P, i0, i1, j0, j1, block, gx[k0], gx[k0 + 1], gx[k1], gx[k1 + 1], gy[k0], gy[k0 + 1], gy[k1], gy[k1 + 1], eye))
+        for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (Number.isNaN(out[j * size + i])) out[j * size + i] = general(i, j, a, b, (i - i0) / block, (j - j0) / block);
+    } else if (mixedBlock(out, size, lookup, P, i0, i1, j0, j1, block, gx[k0], gx[k0 + 1], gx[k1], gx[k1 + 1], gy[k0], gy[k0 + 1], gy[k1], gy[k1 + 1], eye))
+      for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (Number.isNaN(out[j * size + i])) out[j * size + i] = general(i, j, a, b, (i - i0) / block, (j - j0) / block);
   }
   return out;
+}
+
+// One block inside one tile; returns whether any texel had missing data
+// (left NaN for the general path).
+function fillBlock(out, size, data, scale, offset, missing, P, ox, oy, i0, i1, j0, j1, block, g00, g01, g10, g11, h00, h01, h10, h11, eye) {
+  let gaps = false;
+  for (let j = j0; j < j1; j++) {
+    const v = (j - j0) / block, row = j * size;
+    for (let i = i0; i < i1; i++) {
+      const u = (i - i0) / block;
+      const px = (g00 * (1 - u) + g01 * u) * (1 - v) + (g10 * (1 - u) + g11 * u) * v - 0.5;
+      const py = (h00 * (1 - u) + h01 * u) * (1 - v) + (h10 * (1 - u) + h11 * u) * v - 0.5;
+      const pi = Math.floor(px), pj = Math.floor(py), fu = px - pi, fv = py - pj, k = (pj - oy) * P + (pi - ox);
+      const va = data[k], vb = data[k + 1], vc = data[k + P], vd = data[k + P + 1];
+      if (va === missing || vb === missing || vc === missing || vd === missing) { out[row + i] = NaN; gaps = true; }
+      else out[row + i] = ((va * scale + offset) * (1 - fu) + (vb * scale + offset) * fu) * (1 - fv) + ((vc * scale + offset) * (1 - fu) + (vd * scale + offset) * fu) * fv - eye;
+    }
+  }
+  return gaps;
+}
+
+// A block across tile edges: the tile is cached per texel; footprints that
+// straddle an edge (or miss data) are left NaN for the general path.
+function mixedBlock(out, size, lookup, P, i0, i1, j0, j1, block, g00, g01, g10, g11, h00, h01, h10, h11, eye) {
+  let gaps = false, cx = -1e9, cy = -1e9, data = null, scale = 1, offset = 0, missing = 65535;
+  for (let j = j0; j < j1; j++) {
+    const v = (j - j0) / block, row = j * size;
+    for (let i = i0; i < i1; i++) {
+      const u = (i - i0) / block;
+      const px = (g00 * (1 - u) + g01 * u) * (1 - v) + (g10 * (1 - u) + g11 * u) * v - 0.5;
+      const py = (h00 * (1 - u) + h01 * u) * (1 - v) + (h10 * (1 - u) + h11 * u) * v - 0.5;
+      const pi = Math.floor(px), pj = Math.floor(py), fu = px - pi, fv = py - pj, tx = Math.floor(pi / P), ty = Math.floor(pj / P), ix = pi - tx * P, iy = pj - ty * P;
+      if (tx !== cx || ty !== cy) { cx = tx; cy = ty; const tile = lookup(tx, ty); data = tile ? tile.h : null; scale = tile ? tile.scale ?? 1 : 1; offset = tile ? tile.offset ?? 0 : 0; missing = tile ? tile.noData : 65535; }
+      if (data === null || ix + 1 >= P || iy + 1 >= P) { out[row + i] = NaN; gaps = true; continue; }
+      const k = iy * P + ix, va = data[k], vb = data[k + 1], vc = data[k + P], vd = data[k + P + 1];
+      if (va === missing || vb === missing || vc === missing || vd === missing) { out[row + i] = NaN; gaps = true; }
+      else out[row + i] = ((va * scale + offset) * (1 - fu) + (vb * scale + offset) * fu) * (1 - fv) + ((vc * scale + offset) * (1 - fu) + (vd * scale + offset) * fu) * fv - eye;
+    }
+  }
+  return gaps;
 }

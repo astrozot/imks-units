@@ -98,7 +98,7 @@ self.onmessage = async ({ data }) => {
     const progress = (text, fraction) => { fractionDone = Math.max(fractionDone, fraction); self.postMessage({ type: 'progress', text: offline ? text.replace(/^Downloading /, 'Reading saved ') : text, fraction: fractionDone }); };
     // With a preview, its 18 tiles get the connection first: land cover and
     // water wait for them (on a phone they otherwise delayed it by seconds).
-    const previewing = !!data.options?.preview && !offline;
+    const previewing = !!data.options?.preview;
     let releaseSources = () => {};
     const sourcesGate = previewing ? new Promise(resolve => { releaseSources = resolve; }) : null;
     const waterTask = (async () => {
@@ -156,10 +156,14 @@ self.onmessage = async ({ data }) => {
       const keys = new Set(previewJobs.map(j => j.join('/'))), rest = jobs.filter(j => !keys.has(j.join('/')));
       requested = previewJobs.length + rest.length;
       await download(previewJobs);
+      // Preview-only tiles that failed are not failures of the surface.
+      const needed = new Set(jobs.map(j => j.join('/')));
+      for (const list of [errors, unavailable]) for (let i = list.length - 1; i >= 0; i--) if (!needed.has(`${list[i].z}/${list[i].x}/${list[i].y}`)) list.splice(i, 1);
       releaseSources();
       const remaining = download(rest);
-      // All from the local cache: the full surface follows at once.
-      if (store.stats.fetched) await postPreview({ tiles, place, rings: previewRings, divisions, gridSizes, angularError });
+      // Even from the local cache, decoding and building take many seconds
+      // on a phone, so the preview is always posted.
+      await postPreview({ tiles, place, rings: previewRings, divisions, gridSizes, angularError });
       await remaining;
     } else await download(jobs);
     // Sparse coverage includes absent open-sea tiles at the outermost zoom,

@@ -102,6 +102,22 @@ async function catalogFeatures(place, catalogs, reader, signal) {
   return [...new Map(chunks.flat().map(f => [f.key, f])).values()];
 }
 
+// Download the catalog tiles a place needs into the cache, without parsing
+// them, alongside a terrain build: the labels then need no network once the
+// surface is ready. Best effort (reads still validate and refetch).
+export async function prefetchTerrainNames(place, { groups = ['peaks'], signal } = {}) {
+  try {
+    const cache = await globalThis.caches?.open(CACHE);
+    if (!cache) return;
+    const reader = await nameReader({ signal }), catalogs = await nameCatalogs(place, groups, reader, false);
+    await mapDownloads(catalogs.flatMap(c => c.tiles), async ({ url }) => {
+      if (signal?.aborted || await cache.match(url)) return;
+      const response = await fetch(url, { signal, cache: 'no-cache' });
+      if (response.ok) await cache.put(url, response);
+    });
+  } catch { /* labels download on their own */ }
+}
+
 // Standalone reader for catalog tools/tests. In the app, cold downloads,
 // decompression, parsing, summit snapping and sightlines all run in the worker.
 export async function fetchTerrainNames(place, { groups = ['peaks'], refresh = false, ...options } = {}) {

@@ -2,6 +2,7 @@ import { createTerrainRenderer } from '../js/terrainrender.js';
 import { TERRAIN_SURFACE_VERSION } from '../js/terrainmesh.js';
 import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { EARTH } from '../js/terrainmodel.js';
+import { prefetchTerrainNames } from '../js/terrainnames.js';
 import { watchHeading } from './orientation.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView } from './walking.js';
@@ -44,11 +45,14 @@ const BUDGET = { divisions: [256, 512, 512, 512, 256], gridSizes: [256, 1024, 10
 const GROUPS = ['peaks', 'settlements', 'water', 'cabins'];
 async function buildView(place, { offlineRegion, signal, progress, preview = null }) {
   const strict = !!offlineRegion;
+  // Online, the name catalogs download while the terrain builds.
+  if (!strict) void prefetchTerrainNames(place, { groups: GROUPS, signal });
   // Online builds first post a coarse surface (no labels) while downloading.
-  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, preview: !strict && !!preview, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), ...BUDGET } }, signal, progress,
+  // Progress: the terrain build fills 90 % of the bar, names the rest.
+  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, preview: !!preview, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), ...BUDGET } }, signal, (text, fraction) => progress(text, (fraction ?? 0) * .9),
     preview && (surface => preview({ surface, labels: [] })));
   const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
-  const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(strict ? { offlineRegion } : {}) }, signal, progress)
+  const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(strict ? { offlineRegion } : {}) }, signal, text => progress(text, .95))
     .catch(error => { if (strict) throw error; return []; });
   const data = { surface, labels };
   if (!validMountainView(data, { strict })) throw new Error(strict ? 'This offline landscape could not be completed. Download panorama terrain for the area again.' : 'The panorama could not be completed. Check the connection and try again.');
@@ -57,7 +61,7 @@ async function buildView(place, { offlineRegion, signal, progress, preview = nul
 export async function computeWalkingView(region, place, { signal, progress = () => {}, preview = null }) {
   if (region.online) return buildView(place, { signal, progress, preview });
   if (region.terrain?.version !== TERRAIN_PACKAGE_VERSION || !containsPosition(region.terrain.bounds, place)) throw new Error('This position is outside downloaded panorama terrain.');
-  return buildView(place, { offlineRegion: region.terrain.id, signal, progress });
+  return buildView(place, { offlineRegion: region.terrain.id, signal, progress, preview });
 }
 
 // Label colours over sky and terrain (white halo-less text on a dark shadow).
@@ -343,19 +347,26 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       note: 'Find a summit, hut, town or lake: the view turns to it.' });
   };
 
-  // --- Status overlay.
-  let statusTimer;
-  function status({ kind, message }) {
-    const busy = $('mountain-busy');
+  // --- Status overlay. While building: a plain stage name and a thin bar,
+  // not tile counts (the worker's detailed text stays in the bar's title).
+  let statusTimer, shown = 0;
+  const stage = text => /label|name/i.test(text) ? 'Adding names…' : /^(Building|Tracing)|horizon/i.test(text) ? 'Building the panorama…' : 'Loading terrain…';
+  function status({ kind, message, fraction }) {
+    const busy = $('mountain-busy'), bar = busy.querySelector('.bar');
     clearTimeout(statusTimer);
     canvas.dataset.state = kind;
-    $('mountain-progress').textContent = message;
+    const building = kind === 'building';
+    if (building) shown = Number.isFinite(fraction) ? Math.max(shown, fraction) : 0;
+    $('mountain-progress').textContent = building ? stage(message) : message;
+    bar.hidden = !building; bar.title = building ? message : '';
+    bar.firstElementChild.style.width = `${Math.round(shown * 100)}%`;
     $('mountain-progress').classList.toggle('error', ['outside', 'error', 'accuracy'].includes(kind));
     const working = ['building', 'locating'].includes(kind);
     busy.hidden = false;
     busy.classList.toggle('error', ['outside', 'error'].includes(kind));
     busy.classList.toggle('quiet', !!current || !working);
-    busy.querySelector('.spinner').hidden = !working;
+    busy.querySelector('.spinner').hidden = kind !== 'locating';
+    busy.classList.toggle('progressing', building);
     if (kind === 'ready' || kind === 'note' || kind === 'accuracy' || (current && ['outside', 'error'].includes(kind))) statusTimer = setTimeout(() => { busy.hidden = true; }, kind === 'ready' ? 2500 : 6000);
   }
 
@@ -363,7 +374,9 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     resolveArea, build: computeWalkingView, onPosition,
     onFollowing: following => { $('mountain-follow').setAttribute('aria-pressed', String(following)); $('mountain-follow').querySelector('span').textContent = following ? 'GPS on' : 'GPS'; },
     onStatus: status,
-    onPreview: (data, at, area) => showView(data, at, area),
+    // A coarse view only while nothing is shown: walking updates keep the
+    // last full view until the next one is ready.
+    onPreview: (data, at, area) => { if (!current || current.surface.preview) showView(data, at, area); },
     onView: (data, at, area) => showView(data, at, area),
   });
   // The facing chosen for a coarse preview is chosen again from the full

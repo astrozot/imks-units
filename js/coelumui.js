@@ -27,7 +27,7 @@ import { searchPlaces, fetchPlace, fetchElevation, PLACE_LOOKUP_VERSION } from '
 import { skyScene, skyPointScale, nearbySkyObjects, SKY_LAYERS, defaultSkyView, skyRadius, moonTexture } from './coelumsky.js';
 import { storedHorizon, forgetHorizon, horizonAt } from './skyhorizon.js';
 import { prepareTerrain, restoreTerrain, forgetTerrain, storedTerrainHorizon, terrainAppearance, terrainKey, TERRAIN_DEFAULTS } from './skyterrain.js';
-import { prepareTerrainNames } from './terrainnames.js';
+import { prepareTerrainNames, prefetchTerrainNames } from './terrainnames.js';
 import { terrainFeatureDetails, terrainFeatureEnabled, terrainFeatureGroup, terrainNameGroups, TERRAIN_NAME_GROUPS, TERRAIN_NAME_COLORS } from './terrainfeatures.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from './terrainlens.js';
 import { releaseTerrainRaster, terrainStats } from './terrainraster.js';
@@ -1543,11 +1543,13 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       if (terrainJob !== job || !root.isConnected || key !== terrainKey(place)) return;
       try {
         if (needsSurface) {
+          if (terrainNameGroups(appearance).length) void prefetchTerrainNames(requestedPlace, { groups: terrainNameGroups(appearance), signal: job.signal });
           const data = await prepareTerrain(requestedPlace, { signal: job.signal, refresh, progress: text => {
             if (terrainJob === job && root.isConnected && key === terrainKey(place)) showTerrain(`${esc(previewed ? `Coarse preview · ${text}` : text)} <button type="button" class="coelum-chip" data-terrain="cancel">Cancel</button>`);
           }, onPreview: preview => {
             // A coarse surface while the rest downloads; the job stays busy.
-            if (terrainJob !== job || !root.isConnected || key !== terrainKey(place)) return;
+            // Only while nothing is shown: a rebuild keeps the current surface.
+            if (terrainJob !== job || !root.isConnected || key !== terrainKey(place) || (before.surface && !before.surface.preview)) return;
             previewed = true; terrainSurface = preview; setTerrain(preview.profile); horizon = 'terrain'; applyHorizon(); draw();
           } });
           if (terrainJob !== job || !root.isConnected || key !== terrainKey(place)) return;

@@ -43,8 +43,8 @@ export class WalkingView {
     clearTimeout(this.timer); this.timer = null;
     const controller = this.controller = new AbortController(); this.lastStarted = Date.now();
     this.onStatus({ kind: 'building', message: `Building offline view at ${target.place[0].toFixed(5)}, ${target.place[1].toFixed(5)}…` });
-    Promise.resolve().then(() => this.build(target.area, target.place, { signal: controller.signal, progress: message => {
-      if (this.active && !controller.signal.aborted) this.onStatus(this.issue || { kind: 'building', message });
+    Promise.resolve().then(() => this.build(target.area, target.place, { signal: controller.signal, progress: (message, fraction) => {
+      if (this.active && !controller.signal.aborted) this.onStatus(this.issue || { kind: 'building', message, fraction });
     }, preview: data => {
       // A provisional view (online builds); the job continues.
       if (this.active && !controller.signal.aborted && this.controller === controller) this.onPreview(data, target.place, target.area);
