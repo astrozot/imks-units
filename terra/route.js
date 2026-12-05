@@ -1,0 +1,325 @@
+// Route planning: ordered points on the map, routed leg by leg for walking,
+// cycling or driving, with distance, climb, duration and an elevation profile.
+// Online legs come from BRouter (brouter.de); offline, or when BRouter cannot
+// be reached, Terra routes on the device from the saved map tiles.
+import { resample, bridgeGaps, climb, hikingSeconds, cyclingSeconds, lineLength, formatDuration, gpx, haversine } from './route-profile.js';
+
+const BROUTER = 'https://brouter.de/brouter';
+const PROFILE = { hike: 'hiking-mountain', bike: 'trekking', car: 'car-fast' };
+const MODE_NAME = { hike: 'Hiking', bike: 'Cycling', car: 'Driving' };
+const COLOR = '#ff6a00';
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const $ = id => document.getElementById(id);
+const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
+const metres = m => `${Math.round(m).toLocaleString()} m`;
+
+export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds, remember, remembered }) {
+  let map = null, worker = null, nextId = 1, generation = 0, hoverMarker = null, lastTap = 0;
+  const saved = remembered('route', {});
+  let mode = PROFILE[saved.mode] ? saved.mode : 'hike';
+  let loop = saved.loop === true;
+  let points = Array.isArray(saved.points) ? saved.points.filter(p => Array.isArray(p) && p.every(Number.isFinite)).slice(0, 60) : [];
+  let markers = [], legs = [], profile = null;
+  const cache = new Map(), pending = new Map();
+
+  // --- Legs ---------------------------------------------------------------------
+  function deviceRoute(from, to) {
+    if (!worker) {
+      worker = new Worker(new URL('./route-worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }) => { pending.get(data.id)?.(data); pending.delete(data.id); };
+      worker.onerror = event => { event.preventDefault?.(); for (const [, done] of pending) done({ error: 'The on-device router stopped', code: 'error' }); pending.clear(); worker = null; };
+    }
+    const online = navigator.onLine, id = nextId++, template = tileTemplate();
+    if (!template) return Promise.reject(Object.assign(new Error('On-device routing needs Terra to be served over HTTPS (or localhost)'), { code: 'no-shell' }));
+    return new Promise(resolve => {
+      pending.set(id, resolve);
+      worker.postMessage({ id, mode, from, to, template, allowed: online ? null : offlineBounds(), maxTiles: online ? 250 : 600 });
+    }).then(data => {
+      if (data.error) throw Object.assign(new Error(data.error), { code: data.code });
+      return { coords: data.result.coords, brunnel: data.result.brunnel, seconds: data.result.seconds, source: 'device' };
+    });
+  }
+  async function brouter(from, to) {
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 25000);
+    try {
+      const lonlats = [from, to].map(p => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join('|');
+      const response = await fetch(`${BROUTER}?lonlats=${lonlats}&profile=${PROFILE[mode]}&alternativeidx=0&format=geojson`, { signal: controller.signal });
+      if (!response.ok) { const text = (await response.text()).trim().slice(0, 160); throw Object.assign(new Error(text || `BRouter error ${response.status}`), { code: 'brouter' }); }
+      const feature = (await response.json()).features?.[0];
+      const coords = feature?.geometry?.coordinates;
+      if (!coords?.length) throw Object.assign(new Error('BRouter returned no route'), { code: 'brouter' });
+      return { coords, brunnel: null, seconds: Number(feature.properties?.['total-time']) || null, source: 'brouter' };
+    } finally { clearTimeout(timer); }
+  }
+  const legKey = (a, b) => `${mode}|${a[0].toFixed(6)},${a[1].toFixed(6)}|${b[0].toFixed(6)},${b[1].toFixed(6)}`;
+  async function computeLeg(from, to) {
+    const key = legKey(from, to);
+    if (cache.has(key)) return cache.get(key);
+    const job = (async () => {
+      let leg;
+      if (navigator.onLine) {
+        try { leg = await brouter(from, to); }
+        catch (online) {
+          try { leg = await deviceRoute(from, to); }
+          catch (device) { return { error: online.code === 'brouter' ? `BRouter: ${online.message}` : device.message }; }
+        }
+      } else {
+        try { leg = await deviceRoute(from, to); } catch (error) { return { error: error.message }; }
+      }
+      leg.length = lineLength(leg.coords);
+      leg.samples = await legProfile(leg);
+      return leg;
+    })();
+    cache.set(key, job);
+    const result = await job;
+    if (result.error) cache.delete(key);
+    if (cache.size > 200) cache.delete(cache.keys().next().value);
+    return result;
+  }
+  // Elevations from the same terrain model as the map (saved or online);
+  // BRouter's own elevations fill in where it is unavailable.
+  async function legProfile(leg) {
+    const step = Math.max(25, leg.length / 2000), samples = resample(leg.coords, step, leg.brunnel);
+    const hasZ = Number.isFinite(leg.coords[0][2]);
+    for (let i = 0; i < samples.length; i++) {
+      const value = await elevationAt(samples[i].lat, samples[i].lon);
+      samples[i].ele = Number.isFinite(value) ? value : null;
+    }
+    if (hasZ && samples.filter(s => s.ele === null).length > samples.length / 4) {
+      // Interpolate BRouter's vertex elevations along the line.
+      let i = 1, travelled = 0;
+      for (const s of samples) {
+        while (i < leg.coords.length - 1 && travelled + haversine(leg.coords[i - 1], leg.coords[i]) < s.at) { travelled += haversine(leg.coords[i - 1], leg.coords[i]); i++; }
+        const a = leg.coords[i - 1], b = leg.coords[i], d = haversine(a, b), t = d ? Math.min(1, (s.at - travelled) / d) : 0;
+        s.ele = a[2] + (b[2] - a[2]) * t;
+      }
+    }
+    return bridgeGaps(samples);
+  }
+
+  // --- Computing the whole route ---------------------------------------------------
+  async function compute() {
+    const run = ++generation;
+    remember('route', { mode, points, loop });
+    // A loop adds a last leg back to the first point.
+    const stops = loop && points.length > 1 ? [...points, points[0]] : points;
+    legs = stops.slice(1).map((p, i) => ({ from: stops[i], to: p, pending: true }));
+    render();
+    for (let i = 0; i < legs.length; i++) {
+      const result = await computeLeg(legs[i].from, legs[i].to);
+      if (run !== generation) return;
+      legs[i] = { ...legs[i], ...result, pending: false };
+      render();
+    }
+  }
+  function totals() {
+    const done = legs.filter(l => !l.pending && !l.error);
+    if (!legs.length || done.length !== legs.length) return null;
+    let offset = 0, seconds = 0; const samples = [], bounds = [0];
+    for (const leg of done) {
+      const { up, down } = climb(leg.samples.map(s => s.ele));
+      seconds += mode === 'hike' ? hikingSeconds(leg.length, up, down) : mode === 'bike' ? cyclingSeconds(leg.samples) : leg.seconds ?? leg.length / (50 / 3.6);
+      for (const s of leg.samples) samples.push({ ...s, at: s.at + offset });
+      offset += leg.length; bounds.push(offset);
+    }
+    const { up, down } = climb(samples.map(s => s.ele));
+    return { length: offset, up, down, seconds, samples, bounds, sources: new Set(done.map(l => l.source)) };
+  }
+
+  // --- Drawing ----------------------------------------------------------------------
+  function render() {
+    drawMarkers();
+    const features = legs.map(leg => leg.pending || leg.error
+      ? { type: 'Feature', properties: { state: leg.error ? 'error' : 'pending' }, geometry: { type: 'LineString', coordinates: [leg.from, leg.to] } }
+      : { type: 'Feature', properties: { state: 'ok' }, geometry: { type: 'LineString', coordinates: leg.coords.map(c => [c[0], c[1]]) } });
+    // Points off the network: a dashed line to where the route starts or ends.
+    for (const leg of legs) if (leg.coords && !leg.error) for (const [point, end] of [[leg.from, leg.coords[0]], [leg.to, leg.coords.at(-1)]]) {
+      if (haversine(point, end) > 3) features.push({ type: 'Feature', properties: { state: 'gap' }, geometry: { type: 'LineString', coordinates: [point, [end[0], end[1]]] } });
+    }
+    map?.getSource('route')?.setData({ type: 'FeatureCollection', features });
+    // While legs are being routed again, the previous figures stay (dimmed).
+    const busy = legs.some(l => l.pending), fresh = totals();
+    if (fresh || !busy || points.length < 2) profile = fresh;
+    const failed = legs.map((l, i) => l.error ? `${i + 1}→${i + 2}: ${l.error}.` : '').filter(Boolean);
+    $('route-distance').textContent = profile ? km(profile.length) : '–';
+    $('route-up').textContent = profile && profile.samples.some(s => Number.isFinite(s.ele)) ? metres(profile.up) : '–';
+    $('route-down').textContent = profile && profile.samples.some(s => Number.isFinite(s.ele)) ? metres(profile.down) : '–';
+    $('route-time').textContent = profile ? formatDuration(profile.seconds) : '–';
+    $('route-sheet').classList.toggle('busy', busy);
+    let note;
+    if (points.length < 2) note = points.length ? 'Tap the map for the next point.' : 'Tap the map to add points in order. Drag a point to move it; tap it twice to remove it.';
+    else if (busy) note = `Routing ${legs.filter(l => !l.pending).length + 1} of ${legs.length}…`;
+    else if (failed.length) note = `No route for leg ${failed.join(' ')}`;
+    else {
+      const source = profile.sources.has('device') ? (profile.sources.has('brouter') ? 'Routed online by BRouter and on this device' : `Routed on this device from ${navigator.onLine ? 'map tiles' : 'saved maps'} (approximate)`) : 'Routed online by BRouter';
+      note = `${source}. ${{ hike: 'Walking time per DIN 33466, without breaks.', bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode]}`;
+    }
+    $('route-note').textContent = note;
+    for (const id of ['route-undo', 'route-clear']) $(id).disabled = !points.length;
+    for (const id of ['route-reverse', 'route-loop', 'route-fit']) $(id).disabled = points.length < 2;
+    $('route-loop').setAttribute('aria-pressed', String(loop));
+    $('route-gpx').disabled = !profile;
+    drawProfile();
+  }
+  function drawMarkers() {
+    while (markers.length > points.length) markers.pop().remove();
+    points.forEach((p, i) => {
+      let m = markers[i];
+      if (!m) {
+        const el = document.createElement('button'); el.type = 'button'; el.className = 'route-point';
+        m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(p).addTo(map);
+        el.addEventListener('pointerdown', () => { lastTap = Date.now(); });
+        el.addEventListener('click', event => { event.stopPropagation(); lastTap = Date.now(); if (!m._dragged) tapPoint(markers.indexOf(m)); m._dragged = false; });
+        m.on('dragstart', () => { m._dragged = true; });
+        m.on('dragend', () => { const at = markers.indexOf(m), ll = m.getLngLat(); points[at] = [ll.lng, ll.lat]; lastTap = Date.now(); compute(); setTimeout(() => { m._dragged = false; }, 0); });
+        markers[i] = m;
+      }
+      m.setLngLat(p);
+      const el = m.getElement();
+      el.textContent = i + 1; el.dataset.end = i === 0 ? (loop && points.length > 1 ? 'loop' : 'start') : i === points.length - 1 && !loop ? 'end' : '';
+      el.setAttribute('aria-label', `Route point ${i + 1}. Tap twice to remove.`);
+    });
+  }
+  function tapPoint(i) {
+    const el = markers[i]?.getElement(); if (!el) return;
+    if (el.dataset.armed) { points.splice(i, 1); markers.splice(i, 1)[0].remove(); compute(); return; }
+    el.dataset.armed = '1'; el.textContent = '×';
+    notice(`Tap point ${i + 1} again to remove it.`);
+    setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; drawMarkers(); } }, 3000);
+  }
+
+  // --- Profile chart ------------------------------------------------------------------
+  const canvas = $('route-profile'), readout = $('route-readout');
+  function chartGeometry() {
+    const w = canvas.clientWidth, h = canvas.clientHeight, left = 40, right = 8, top = 10, bottom = 18;
+    const values = profile.samples.map(s => s.ele).filter(Number.isFinite);
+    if (!values.length) return null;
+    let lo = Math.min(...values), hi = Math.max(...values);
+    const span = Math.max(50, hi - lo), stepE = [10, 20, 50, 100, 200, 250, 500, 1000].find(s => span / s <= 3) || 2000;
+    lo = Math.floor(lo / stepE) * stepE; hi = Math.max(lo + stepE, Math.ceil(hi / stepE) * stepE);
+    const x = d => left + d / profile.length * (w - left - right), y = e => top + (hi - e) / (hi - lo) * (h - top - bottom);
+    return { w, h, left, right, top, bottom, lo, hi, stepE, x, y };
+  }
+  function drawProfile(hoverAt = null) {
+    $('route-chart').classList.toggle('empty', points.length < 2);
+    const dpr = Math.min(2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const chart = profile && chartGeometry();
+    if (!chart) { readout.textContent = ''; return; }
+    const { x, y, lo, hi, stepE, left, top, bottom } = chart, s = profile.samples;
+    g.font = '600 10px system-ui, sans-serif'; g.fillStyle = '#5d6a63'; g.strokeStyle = '#e1e5dc'; g.lineWidth = 1;
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    for (let e = lo; e <= hi + 1e-6; e += stepE) { g.beginPath(); g.moveTo(left, Math.round(y(e)) + .5); g.lineTo(w - chart.right, Math.round(y(e)) + .5); g.stroke(); g.fillText(`${e}`, left - 5, y(e)); }
+    const total = profile.length / 1000, stepD = [.5, 1, 2, 5, 10, 20, 50, 100, 200].find(v => total / v <= 5) || 500;
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    for (let d = 0; d <= total + 1e-6; d += stepD) g.fillText(d === 0 ? '0' : `${d} km`.replace('.0 ', ' '), Math.min(w - 16, Math.max(left + 6, x(d * 1000))), h - 4);
+    // Elevation area.
+    const grad = g.createLinearGradient(0, top, 0, h - bottom); grad.addColorStop(0, '#ff6a0055'); grad.addColorStop(1, '#ff6a0010');
+    g.beginPath(); let started = false, firstX = 0, lastX = 0;
+    for (const p of s) { if (!Number.isFinite(p.ele)) continue; const px = x(p.at), py = y(p.ele); if (!started) { g.moveTo(px, py); firstX = px; started = true; } else g.lineTo(px, py); lastX = px; }
+    g.lineTo(lastX, h - bottom); g.lineTo(firstX, h - bottom); g.closePath(); g.fillStyle = grad; g.fill();
+    g.beginPath(); started = false;
+    for (const p of s) { if (!Number.isFinite(p.ele)) { started = false; continue; } const px = x(p.at), py = y(p.ele); if (!started) { g.moveTo(px, py); started = true; } else g.lineTo(px, py); }
+    g.strokeStyle = '#c94f00'; g.lineWidth = 1.8; g.lineJoin = 'round'; g.stroke();
+    // Route points.
+    g.setLineDash([2, 3]); g.strokeStyle = '#33413a80'; g.lineWidth = 1;
+    profile.bounds.forEach((d, i) => {
+      const px = Math.round(x(d)) + .5;
+      if (i > 0 && i < profile.bounds.length - 1) { g.beginPath(); g.moveTo(px, top); g.lineTo(px, h - bottom); g.stroke(); }
+    });
+    g.setLineDash([]);
+    if (hoverAt !== null) {
+      const p = sampleAt(hoverAt), px = x(p.at);
+      g.strokeStyle = '#1d2b26'; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(px) + .5, top); g.lineTo(Math.round(px) + .5, h - bottom); g.stroke();
+      if (Number.isFinite(p.ele)) { g.fillStyle = '#fff'; g.strokeStyle = '#c94f00'; g.lineWidth = 2; g.beginPath(); g.arc(px, y(p.ele), 4, 0, 7); g.fill(); g.stroke(); }
+      const grade = gradeAt(p.at);
+      readout.textContent = `${km(p.at)}${Number.isFinite(p.ele) ? ` · ${metres(p.ele)}` : ''}${Number.isFinite(grade) ? ` · ${grade > 0 ? '+' : ''}${Math.round(grade)}%` : ''}`;
+      readout.style.left = `${Math.min(Math.max(px, 60), w - 60)}px`;
+    } else readout.textContent = '';
+  }
+  function sampleAt(at) {
+    const s = profile.samples; let lo = 0, hi = s.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s[mid].at <= at) lo = mid; else hi = mid; }
+    const a = s[lo], b = s[hi], t = b.at > a.at ? Math.max(0, Math.min(1, (at - a.at) / (b.at - a.at))) : 0;
+    return { at, lon: a.lon + (b.lon - a.lon) * t, lat: a.lat + (b.lat - a.lat) * t, ele: Number.isFinite(a.ele) && Number.isFinite(b.ele) ? a.ele + (b.ele - a.ele) * t : a.ele ?? b.ele };
+  }
+  function gradeAt(at) {
+    const span = Math.max(100, profile.length / 100), a = sampleAt(Math.max(0, at - span / 2)), b = sampleAt(Math.min(profile.length, at + span / 2));
+    return b.at > a.at && Number.isFinite(a.ele) && Number.isFinite(b.ele) ? (b.ele - a.ele) / (b.at - a.at) * 100 : NaN;
+  }
+  function hover(event) {
+    const chart = profile && chartGeometry(); if (!chart) return;
+    const r = canvas.getBoundingClientRect(), d = Math.max(0, Math.min(profile.length, (event.clientX - r.left - chart.left) / (r.width - chart.left - chart.right) * profile.length));
+    drawProfile(d);
+    const p = sampleAt(d);
+    if (!hoverMarker) { const el = document.createElement('div'); el.className = 'route-hover'; hoverMarker = new maplibregl.Marker({ element: el }); }
+    hoverMarker.setLngLat([p.lon, p.lat]); if (!hoverMarker._map) hoverMarker.addTo(map);
+  }
+  function endHover() { hoverMarker?.remove(); drawProfile(); }
+  canvas.addEventListener('pointerdown', hover);
+  canvas.addEventListener('pointermove', event => { if (event.pointerType === 'mouse' || event.buttons) hover(event); });
+  canvas.addEventListener('pointerleave', endHover);
+  canvas.addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') setTimeout(endHover, 1500); });
+  canvas.addEventListener('pointercancel', endHover);
+  new ResizeObserver(() => drawProfile()).observe(canvas);
+
+  // --- Controls --------------------------------------------------------------------
+  function setMode(next) {
+    mode = next;
+    for (const b of document.querySelectorAll('#route-modes [data-mode]')) b.setAttribute('aria-checked', String(b.dataset.mode === mode));
+    compute();
+  }
+  for (const b of document.querySelectorAll('#route-modes [data-mode]')) b.onclick = () => { if (b.dataset.mode !== mode) setMode(b.dataset.mode); };
+  $('route-undo').onclick = () => { points.pop(); compute(); };
+  // A loop keeps its start and runs the other way round.
+  $('route-reverse').onclick = () => { points = loop ? [points[0], ...points.slice(1).reverse()] : points.reverse(); compute(); };
+  $('route-loop').onclick = () => { loop = !loop; compute(); };
+  $('route-fit').onclick = () => fit();
+  $('route-gpx').onclick = async () => {
+    if (!profile) return;
+    const coords = legs.flatMap((l, i) => (i ? l.coords.slice(1) : l.coords).map(c => [c[0], c[1]]));
+    // Elevation for every track point, from the nearest profile sample.
+    let travelled = 0; const elevations = coords.map((c, i) => { if (i) travelled += haversine(coords[i - 1], c); return sampleAt(Math.min(profile.length, travelled)).ele; });
+    const name = `Terra ${MODE_NAME[mode].toLowerCase()} route, ${km(profile.length)}`;
+    const file = new File([gpx({ name, points, coords, elevations })], `terra-route-${new Date().toISOString().slice(0, 10)}.gpx`, { type: 'application/gpx+xml' });
+    if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ files: [file], title: name }); return; } catch (error) { if (error.name === 'AbortError') return; } }
+    const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  const clear = $('route-clear');
+  clear.onclick = () => {
+    if (!clear.dataset.armed) { clear.dataset.armed = '1'; clear.lastChild.textContent = 'Again'; setTimeout(() => { delete clear.dataset.armed; clear.lastChild.textContent = 'Clear'; }, 3000); return; }
+    delete clear.dataset.armed; clear.lastChild.textContent = 'Clear';
+    points = []; loop = false; compute();
+  };
+  function fit(padding) {
+    const all = legs.flatMap(l => l.coords && !l.error ? l.coords : [l.from, l.to]).concat(points);
+    if (!all.length || !map) return;
+    const lons = all.map(c => c[0]), lats = all.map(c => c[1]);
+    const sheet = $('route-sheet').getBoundingClientRect(), side = !$('route-sheet').hidden && sheet.width < innerWidth * .7;
+    const pad = padding || (side ? { top: 50, bottom: 50, left: sheet.right + 40, right: 70 } : { top: 70, bottom: $('route-sheet').hidden ? 90 : innerHeight - sheet.top + 30, left: 40, right: 70 });
+    map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: pad, maxZoom: 15, duration: 500 });
+  }
+
+  return {
+    attach(m) {
+      map = m;
+      const beforeId = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+      map.addSource('route', { type: 'geojson', data: EMPTY });
+      map.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'ok'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 15, 10], 'line-opacity': .9 } }, beforeId);
+      map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'ok'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 15, 6] } }, beforeId);
+      map.addLayer({ id: 'route-pending', type: 'line', source: 'route', filter: ['!=', ['get', 'state'], 'ok'], paint: { 'line-color': ['match', ['get', 'state'], 'error', '#c3362d', 'gap', COLOR, '#5d6a63'], 'line-width': ['match', ['get', 'state'], 'gap', 2, 2.5], 'line-dasharray': [1.5, 1.5] } }, beforeId);
+      setMode(mode);
+    },
+    add(lngLat) {
+      if (Date.now() - lastTap < 400) return;
+      if (points.length >= 60) { notice('A route can have up to 60 points.'); return; }
+      points.push([lngLat.lng, lngLat.lat]); compute();
+    },
+    opened() { drawProfile(); },
+    fit,
+    hasRoute: () => points.length > 0,
+  };
+}

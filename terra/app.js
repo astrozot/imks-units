@@ -13,6 +13,7 @@ import { createSearch, tileFeature } from './search.js';
 import { watchHeading } from './orientation.js';
 import { offlineTerrainStore } from './terrain-source.js';
 import { fetchTerrainNames } from '../js/terrainnames.js';
+import { routePlanner } from './route.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -161,8 +162,8 @@ $('reset-colors').onclick = () => { for (const key of COLOR_KEYS) settings[key] 
 $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updateSettings(); };
 
 // --- Sheets --------------------------------------------------------------------
-const SHEETS = ['point-sheet', 'settings-dialog', 'packs-dialog'];
-const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs' };
+const SHEETS = ['point-sheet', 'route-sheet', 'settings-dialog', 'packs-dialog'];
+const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route' };
 function openSheet(id) {
   openSheetId = id;
   for (const sheet of SHEETS) $(sheet).hidden = sheet !== id;
@@ -170,6 +171,8 @@ function openSheet(id) {
   document.body.classList.toggle('sheet-open', !!id);
   if (id !== 'point-sheet') { pin?.remove(); pin = null; }
   if (id === 'packs-dialog') updateFrame(); else map?.getSource('download-preview')?.setData(EMPTY);
+  document.body.classList.toggle('routing', id === 'route-sheet');
+  if (id === 'route-sheet') planner.opened();
 }
 const closeSheet = () => { if (openSheetId) openSheet(null); };
 for (const sheet of SHEETS) $(sheet).querySelector('[data-close]').onclick = closeSheet;
@@ -187,6 +190,11 @@ $('open-packs').onclick = () => {
   renderRegions().catch(error => notice(error.message));
   // Show the whole download frame above the sheet.
   requestAnimationFrame(() => { try { const c = visibleCenter(); fitFrame(areaBounds([c.lng, c.lat], Number($('area-radius').value))); } catch { /* frame shows its own error */ } });
+};
+$('open-route').onclick = () => {
+  if (openSheetId === 'route-sheet') { closeSheet(); return; }
+  openSheet('route-sheet');
+  if (planner.hasRoute()) requestAnimationFrame(() => planner.fit());
 };
 $('status').onclick = () => $('open-packs').click();
 // The visible part of the map, above (or beside) the open sheet.
@@ -291,7 +299,7 @@ async function elevationAt(lat, lon) {
       const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), g = canvas.getContext('2d', { willReadFrequently: true });
       g.drawImage(bitmap, 0, 0); tile = { size: bitmap.width, data: g.getImageData(0, 0, bitmap.width, bitmap.height).data }; bitmap.close();
-      if (demTiles.size > 6) demTiles.delete(demTiles.keys().next().value);
+      if (demTiles.size > 16) demTiles.delete(demTiles.keys().next().value);
       demTiles.set(key, tile);
     }
     const { size, data } = tile, px = Math.min(size - 1.001, Math.max(0, (fx - x) * size - .5)), py = Math.min(size - 1.001, Math.max(0, (fy - y) * size - .5));
@@ -300,6 +308,15 @@ async function elevationAt(lat, lon) {
     return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
   } catch { return null; }
 }
+
+// --- Route planning: online with BRouter, offline from the saved map tiles ---------
+const planner = routePlanner({
+  notice, elevationAt, remember, remembered,
+  // The same vector tiles as the map, through the service worker (saved areas
+  // first). Without the service worker only online routing is available.
+  tileTemplate: () => shellReady ? autoUrl('base') : null,
+  offlineBounds: () => regions.map(region => region.bounds),
+});
 
 // --- Overlays: saved areas and the download frame ---------------------------------
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -625,12 +642,12 @@ function createMap() {
   });
   map.on('move', () => { if (openSheetId === 'packs-dialog') updateFrame(); });
   map.on('rotate', () => { $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
-  map.on('click', event => { if (openSheetId === 'packs-dialog') return; inspect(event); });
+  map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } inspect(event); });
   map.on('error', () => {});
   map.on('load', () => {
     // Start with the attribution folded into its (i) button on small screens.
     if (innerWidth < 760) document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-    addOverlays(); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
+    addOverlays(); planner.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
   map.on('idle', coverageStatus);
 }
 async function start() {
@@ -639,7 +656,7 @@ async function start() {
   try { await renderRegions(); } catch { notice('Device storage is unavailable. Saved areas cannot be opened.'); }
   createMap();
   coverageStatus();
-  for (const id of ['open-packs', 'open-settings', 'open-mountains']) $(id).disabled = false;
+  for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route']) $(id).disabled = false;
   navigator.storage?.persisted?.().then(persisted => { if (!persisted && regions.length) navigator.storage.persist?.(); });
 }
 start().catch(error => notice(`Could not open the map: ${error.message}`));

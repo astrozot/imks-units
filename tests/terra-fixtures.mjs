@@ -10,7 +10,7 @@ const varint = value => { const out = []; do { const byte = value % 128; value =
 const join = (...parts) => Buffer.concat(parts.flat());
 const field = (tag, value) => typeof value === 'number' ? join(varint(tag * 8), varint(value)) : join(varint(tag * 8 + 2), varint(value.length), value);
 const zigzag = n => n >= 0 ? n * 2 : -n * 2 - 1;
-function layer(name, items) {
+export function layer(name, items) {
   const keys = [], values = [], features = [];
   for (const [type, points, tags] of items) {
     const indexes = [];

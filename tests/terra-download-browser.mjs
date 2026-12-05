@@ -109,6 +109,29 @@ try {
   await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden);
   assert.ok(await page.locator('#point-panorama').isDisabled());
   if (process.env.TERRA_MOUNTAIN_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_MOUNTAIN_SCREENSHOT });
+  // Offline, routes are computed on the device from the saved map tiles, with
+  // the profile from the saved elevations. Two points on the synthetic hiking
+  // path (local y = 2200 in every z14 tile).
+  await page.locator('#point-sheet [data-close]').click();
+  const ends = await page.evaluate(async () => {
+    const { map } = await import('/terra/app.js'), c = map.getCenter(), n = 2 ** 14, world = n * 4096;
+    const tx = Math.floor((c.lng + 180) / 360 * n), ty = Math.floor((1 - Math.asinh(Math.tan(c.lat * Math.PI / 180)) / Math.PI) / 2 * n);
+    const lngLat = (x, y) => ({ lng: (tx * 4096 + x) / world * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty * 4096 + y) / world))) * 180 / Math.PI });
+    return [lngLat(800, 2215), lngLat(3200, 2190)];
+  });
+  await page.click('#open-route');
+  for (const lngLat of ends) await page.evaluate(async lngLat => { const { map } = await import('/terra/app.js'); map.fire('click', { point: map.project(lngLat), lngLat, originalEvent: { target: map.getCanvas() } }); }, lngLat);
+  await page.waitForFunction(() => /Routed on this device from saved maps/.test(document.querySelector('#route-note').textContent), null, { timeout: 30000 });
+  const figures = await page.evaluate(() => ['route-distance', 'route-up', 'route-down', 'route-time'].map(id => document.getElementById(id).textContent));
+  assert.match(figures[0], /^\d+ m$|^\d\.\d\d km$/, `Route distance: ${figures}`);
+  assert.ok(figures.slice(1).every(text => text !== '–'), `Route figures: ${figures}`);
+  assert.ok(await page.locator('#route-profile').isVisible());
+  await page.click('[data-mode="bike"]');
+  await page.waitForFunction(() => !document.querySelector('#route-sheet').classList.contains('busy') && /Routed on this device/.test(document.querySelector('#route-note').textContent));
+  await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
+  await page.waitForFunction(() => document.querySelectorAll('.route-point').length === 0);
+  await page.locator('#route-sheet [data-close]').click();
+  console.log('Offline on-device route with profile passed.');
   assert.equal(providerRequests, before, 'Offline reload must make no provider requests');
   await page.click('#open-packs');
   await page.getByRole('button', { name: 'Remove', exact: true }).click();

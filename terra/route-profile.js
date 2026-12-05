@@ -1,0 +1,90 @@
+// Distance, climbing, duration and the elevation profile of a route.
+// Pure functions (tested in Node).
+const RAD = Math.PI / 180;
+export function haversine(a, b) {
+  const p = a[1] * RAD, q = b[1] * RAD, h = Math.sin((q - p) / 2) ** 2 + Math.cos(p) * Math.cos(q) * Math.sin((b[0] - a[0]) * RAD / 2) ** 2;
+  return 12742017.6 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+export function lineLength(coords) { let d = 0; for (let i = 1; i < coords.length; i++) d += haversine(coords[i - 1], coords[i]); return d; }
+
+// Points every `step` metres along a line (plus its ends), each with its
+// distance from the start. `flags[i]` (bridge/tunnel between vertices i and
+// i+1) are carried to the samples as `skip`.
+export function resample(coords, step, flags = null) {
+  const out = []; let travelled = 0, next = 0;
+  for (let i = 1; i < coords.length; i++) {
+    const a = coords[i - 1], b = coords[i], d = haversine(a, b), skip = !!flags?.[i - 1];
+    while (next <= travelled + d) {
+      const t = d ? (next - travelled) / d : 0;
+      out.push({ at: next, lon: a[0] + (b[0] - a[0]) * t, lat: a[1] + (b[1] - a[1]) * t, skip });
+      next += step;
+    }
+    travelled += d;
+  }
+  const last = coords.at(-1);
+  if (last && (!out.length || out.at(-1).at < travelled - 1e-6)) out.push({ at: travelled, lon: last[0], lat: last[1], skip: false });
+  if (!out.length && last) out.push({ at: 0, lon: last[0], lat: last[1], skip: false });
+  return out;
+}
+// Bridges and tunnels: the terrain model gives the ground under or over them,
+// so their elevations are interpolated between their ends.
+export function bridgeGaps(samples) {
+  for (let i = 0; i < samples.length;) {
+    if (!samples[i].skip) { i++; continue; }
+    let j = i; while (j < samples.length && samples[j].skip) j++;
+    const a = samples[i - 1], b = samples[j];
+    if (a && b && Number.isFinite(a.ele) && Number.isFinite(b.ele)) for (let k = i; k < j; k++) samples[k].ele = a.ele + (b.ele - a.ele) * (samples[k].at - a.at) / (b.at - a.at);
+    i = j;
+  }
+  return samples;
+}
+// Total climb and descent, counting a change only once it exceeds `threshold`
+// metres (hysteresis), which ignores the terrain model's small ripples.
+export function climb(elevations, threshold = 4) {
+  let up = 0, down = 0, ref = null;
+  for (const e of elevations) {
+    if (!Number.isFinite(e)) continue;
+    if (ref === null) { ref = e; continue; }
+    if (e - ref >= threshold) { up += e - ref; ref = e; } else if (ref - e >= threshold) { down += ref - e; ref = e; }
+  }
+  return { up, down };
+}
+// DIN 33466 walking time (also used by the Alpine clubs): 4 km/h on the flat,
+// 300 m/h up, 500 m/h down; the larger of horizontal and vertical time plus
+// half the smaller. No breaks.
+export function hikingSeconds(metres, up, down) {
+  const horizontal = metres / 4000, vertical = up / 300 + down / 500;
+  return 3600 * (Math.max(horizontal, vertical) + Math.min(horizontal, vertical) / 2);
+}
+// Touring bike: a steady 120 W rider, 95 kg with the bike, Crr 0.01 (mixed surfaces),
+// CdA 0.55 m²; at least 4 km/h (pushing), at most 35 km/h downhill.
+const BIKE = { power: 120, mass: 95, crr: .01, cda: .55, rho: 1.2, min: 4 / 3.6, max: 35 / 3.6 };
+export function bikeSpeed(grade) {
+  const theta = Math.atan(grade), force = BIKE.mass * 9.81 * (BIKE.crr * Math.cos(theta) + Math.sin(theta)), air = .5 * BIKE.rho * BIKE.cda;
+  // Solve power = v (force + air v²) for v by bisection (monotone in v).
+  let lo = 0, hi = 30;
+  for (let k = 0; k < 50; k++) { const v = (lo + hi) / 2; if (v * (force + air * v * v) > BIKE.power) hi = v; else lo = v; }
+  return Math.min(BIKE.max, Math.max(BIKE.min, lo));
+}
+export function cyclingSeconds(samples) {
+  let seconds = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i], d = b.at - a.at; if (d <= 0) continue;
+    const grade = Number.isFinite(a.ele) && Number.isFinite(b.ele) ? Math.max(-.3, Math.min(.3, (b.ele - a.ele) / d)) : 0;
+    seconds += d / bikeSpeed(grade);
+  }
+  return seconds;
+}
+export function formatDuration(seconds) {
+  if (!Number.isFinite(seconds)) return '–';
+  const minutes = Math.max(1, Math.round(seconds / 300) * 5);
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
+}
+export function gpx({ name, points, coords, elevations }) {
+  const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+  const f = v => v.toFixed(6);
+  const wpt = points.map((p, i) => `  <wpt lat="${f(p[1])}" lon="${f(p[0])}"><name>${i + 1}</name></wpt>`).join('\n');
+  const trk = coords.map((c, i) => `      <trkpt lat="${f(c[1])}" lon="${f(c[0])}">${Number.isFinite(elevations?.[i]) ? `<ele>${elevations[i].toFixed(1)}</ele>` : ''}</trkpt>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Terra" xmlns="http://www.topografix.com/GPX/1/1">\n  <metadata><name>${esc(name)}</name></metadata>\n${wpt}\n  <trk><name>${esc(name)}</name><trkseg>\n${trk}\n  </trkseg></trk>\n</gpx>\n`;
+}

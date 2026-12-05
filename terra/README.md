@@ -14,7 +14,7 @@ terrain and your location (tap again to follow). While your location is shown,
 a blue cone shows where the phone points: the top edge of the screen when the
 phone is flat, the back camera when it is upright (it turns smoothly between
 the two, in portrait or landscape; iOS asks for motion access on the first tap). The bottom bar opens **Layers**,
-**Panorama** and **Offline**; panels slide up from the bottom on a phone and
+**Route**, **Panorama** and **Offline**; panels slide up from the bottom on a phone and
 appear on the left on wide screens. Swipe a panel's header down to close it.
 
 **Tap anything on the map** — a peak, hut, spring, trail, road or empty
@@ -32,6 +32,52 @@ searched. Choosing a result centres the map and opens its details.
 
 The page itself cannot be pinch- or double-tap-zoomed (only the map and the
 panorama zoom), and text fields use 16 px text so iOS does not zoom on focus.
+
+## Route planning
+
+Open **Route** and tap the map to add points in order (up to 60). Terra
+routes each leg between consecutive points for **Hike**, **Bike** or **Car**
+and shows the total distance, ascent and descent, an estimated duration and
+the elevation profile. Drag a point to move it; tap it twice to remove it.
+**Undo** removes the last point, **Reverse** turns the route round, **Loop**
+adds a last leg back to the first point, **Show all** fits the route on the
+screen and **GPX** exports it (shared on phones, downloaded elsewhere).
+**Clear** (tap twice) removes everything. Drag along the profile to see each
+place on the map with its distance, elevation and gradient. The route stays on
+the map when the panel is closed (taps then inspect the map again) and is
+remembered for the next visit.
+
+Where routes come from:
+
+- **Online**: [BRouter](https://brouter.de/) (the public server at
+  brouter.de, profiles `hiking-mountain`, `trekking` and `car-fast`), from
+  OpenStreetMap with its full tags, access rules and turn restrictions. Only
+  the leg's two coordinates and the profile are sent.
+- **Offline, inside saved areas**: on the device, from the same saved vector
+  tiles as the map (the OpenMapTiles `transportation` layer at zoom 14), in a
+  worker (`route-worker.js`, `route-graph.js`). Tiles are clipped at their
+  edges and joined across them; ways ending a few metres from another way
+  are connected; points snap to the nearest way (within 300 m) that belongs
+  to a well-connected piece of the network. Walking avoids main roads and
+  prefers trails; cycling prefers cycleways and quiet roads and pushes on
+  footways and steps; driving uses road-class speeds and one-way streets.
+  Private ways (`access=no`) are strongly avoided, not excluded. There are no
+  turn restrictions or detailed access rules, so these routes are
+  approximate. The device router also answers online when BRouter cannot be
+  reached. Offline legs outside saved areas are refused; nothing is fetched.
+
+Elevations come from the same terrain model as the map (saved elevations
+offline), sampled every 25 m or more; bridges and tunnels are interpolated
+on device-routed legs. Ascent and descent ignore changes under 4 m. Durations
+exclude breaks:
+
+- **Hike**: DIN 33466, as used by the Alpine clubs: 4 km/h on the flat,
+  300 m/h up, 500 m/h down, the larger of horizontal and vertical time plus
+  half the smaller, per leg.
+- **Bike**: a steady 120 W rider on a touring bike (95 kg in all), from the
+  gradient of the profile: about 21 km/h on the flat, 11 km/h at 3 %,
+  6.5 km/h at 6 %, at most 35 km/h downhill.
+- **Car**: BRouter's time online; road-class speeds on the device. No traffic.
 
 ## Map and appearance
 
@@ -181,8 +227,8 @@ Failed or canceled downloads do not appear as saved regions.
 Once saved, the region's map, relief and contours appear automatically
 wherever it covers the map, online or offline (it has no panorama terrain;
 use a downloaded area for offline panoramas). The geolocation button uses device GPS;
-it does not require the map server. There is no route planning, turn-by-turn
-navigation or activity recording in this version.
+it does not require the map server. There is no turn-by-turn navigation or
+activity recording in this version.
 
 Regions can be switched, exported back to two original PMTiles files, and
 removed. Browser quotas and eviction policies still apply: Terra requests
@@ -261,6 +307,7 @@ node tests/terra.mjs
 node tests/terra-relay.mjs
 node tests/terra-walking.mjs
 node tests/terra-map-performance.mjs
+node tests/terra-route.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-download-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-walking-browser.mjs
@@ -279,7 +326,13 @@ The download integration check exercises the user-facing area downloader,
 four-request limit, stored tile hashes, missing-tile rollback, an online
 panorama from a tapped point (Coelum's builder/renderer, camera and light
 controls), and an offline reload served from saved tiles without any provider
-requests, where a panorama outside panorama coverage is refused.
+requests, where a panorama outside panorama coverage is refused and a route
+is computed on the device with its profile.
+
+`terra-route.mjs` checks the on-device router on synthetic tiles (decoding,
+joins across tile edges, simplified junctions, one-way streets, private ways,
+snapping past isolated stubs, bridges) and the route figures (climb
+hysteresis, DIN 33466, the cycling model, GPX).
 `TERRA_MOUNTAIN_SCREENSHOT=/tmp/terra.png` captures the offline map.
 
 The walking tests compare regional source plans with Coelum's actual per-view
