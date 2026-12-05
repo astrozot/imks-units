@@ -36,7 +36,7 @@ export class WalkingView {
     if (!this.active || this.controller || !this.latest) return;
     const target = this.latest;
     if (!target.force && this.currentPlace && this.currentArea?.terrain.id === target.area.terrain.id && walkingDistance(this.currentPlace, target.place) < Math.max(20, target.accuracy)) {
-      this.onStatus(this.issue || { kind: 'ready', message: `${this.following ? 'Following GPS' : 'Offline landscape ready'}${target.accuracy ? ` · accuracy ±${Math.round(target.accuracy)} m` : ''}. View updates after about ${Math.round(Math.max(20, target.accuracy))} m of movement.` }); return;
+      this.onStatus(this.issue || { kind: 'ready', message: `${this.following ? 'Following GPS' : target.area.online ? 'Panorama ready' : 'Offline landscape ready'}${target.accuracy ? ` · accuracy ±${Math.round(target.accuracy)} m` : ''}. View updates after about ${Math.round(Math.max(20, target.accuracy))} m of movement.` }); return;
     }
     const delay = target.force ? 0 : Math.max(0, this.interval - (Date.now() - this.lastStarted));
     if (delay) { if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.schedule(); }, delay); return; }
@@ -52,7 +52,7 @@ export class WalkingView {
       if (!this.active || controller.signal.aborted || this.controller !== controller) return;
       this.onView(data, target.place, target.area);
       this.currentArea = target.area; this.currentPlace = target.place; this.blocked = null;
-      this.onStatus(this.issue || { kind: 'ready', message: `${this.following ? 'Following GPS' : 'Offline landscape ready'}. No internet is used to update this view.` });
+      this.onStatus(this.issue || { kind: 'ready', message: target.area.online ? (this.following ? 'Following GPS.' : 'Panorama ready.') : `${this.following ? 'Following GPS' : 'Offline landscape ready'}. No internet is used to update this view.` });
     }).catch(error => {
       if (!this.active || controller.signal.aborted || this.controller !== controller) return;
       this.blocked = { id: target.area.terrain.id, message: error.message };
