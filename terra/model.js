@@ -1,4 +1,6 @@
-export const DEFAULTS = Object.freeze({ hiking: '#d0312d', cycling: '#6a3fc1', track: '#8b6a3e', footway: '#857f74', contours: true, hillshade: true, relief: true, pois: true, terrain3d: false, skyline: false, interval: 20, labels: { peaks: true, settlements: true, water: true, cabins: true } });
+export const DEFAULTS = Object.freeze({ hiking: '#d0312d', cycling: '#6a3fc1', track: '#8b6a3e', footway: '#857f74', contours: true, hillshade: true, relief: true, pois: true, terrain3d: false, skyline: false, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
+export const WALKING_TIMES = ['tobler-mod', 'tobler', 'din'];
+export const PACES = [.7, .8, .9, 1, 1.1, 1.2, 1.3, 1.4];
 export const COLOR_KEYS = ['hiking', 'cycling', 'track', 'footway'];
 export function preferences(value = {}) {
   const result = { ...DEFAULTS };
@@ -7,6 +9,8 @@ export function preferences(value = {}) {
   result.labels = { ...DEFAULTS.labels };
   for (const k of Object.keys(DEFAULTS.labels)) if (typeof value.labels?.[k] === 'boolean') result.labels[k] = value.labels[k];
   if ([20, 50, 100].includes(value.interval)) result.interval = value.interval;
+  if (WALKING_TIMES.includes(value.walking)) result.walking = value.walking;
+  if (PACES.includes(value.pace)) result.pace = value.pace;
   return result;
 }
 export const cyclingFilter = ['all', ['in', ['get', 'class'], ['literal', ['path', 'track']]], ['any', ['==', ['get', 'subclass'], 'cycleway'], ['in', ['get', 'bicycle'], ['literal', ['designated', 'official']]]]];

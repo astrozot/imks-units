@@ -2,7 +2,7 @@
 // cycling or driving, with distance, climb, duration and an elevation profile.
 // Online legs come from BRouter (brouter.de); offline, or when BRouter cannot
 // be reached, Terra routes on the device from the saved map tiles.
-import { resample, bridgeGaps, climb, hikingSeconds, cyclingSeconds, lineLength, formatDuration, gpx, haversine } from './route-profile.js';
+import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, lineLength, formatDuration, gpx, haversine } from './route-profile.js';
 
 const BROUTER = 'https://brouter.de/brouter';
 const PROFILE = { hike: 'hiking-mountain', bike: 'trekking', car: 'car-fast' };
@@ -13,7 +13,7 @@ const $ = id => document.getElementById(id);
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
 const metres = m => `${Math.round(m).toLocaleString()} m`;
 
-export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds, remember, remembered }) {
+export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds, remember, remembered, walking }) {
   let map = null, worker = null, nextId = 1, generation = 0, hoverMarker = null, lastTap = 0;
   const saved = remembered('route', {});
   let mode = PROFILE[saved.mode] ? saved.mode : 'hike';
@@ -115,10 +115,10 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
   function totals() {
     const done = legs.filter(l => !l.pending && !l.error);
     if (!legs.length || done.length !== legs.length) return null;
-    let offset = 0, seconds = 0; const samples = [], bounds = [0];
+    let offset = 0, seconds = 0; const samples = [], bounds = [0], walk = walking();
     for (const leg of done) {
       const { up, down } = climb(leg.samples.map(s => s.ele));
-      seconds += mode === 'hike' ? hikingSeconds(leg.length, up, down) : mode === 'bike' ? cyclingSeconds(leg.samples) : leg.seconds ?? leg.length / (50 / 3.6);
+      seconds += mode === 'hike' ? (walk.model === 'din' ? hikingSeconds(leg.length, up, down) : walkingSeconds(leg.samples, walk.model)) / walk.pace : mode === 'bike' ? cyclingSeconds(leg.samples) : leg.seconds ?? leg.length / (50 / 3.6);
       for (const s of leg.samples) samples.push({ ...s, at: s.at + offset });
       offset += leg.length; bounds.push(offset);
     }
@@ -152,7 +152,9 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     else if (failed.length) note = `No route for leg ${failed.join(' ')}`;
     else {
       const source = profile.sources.has('device') ? (profile.sources.has('brouter') ? 'Routed online by BRouter and on this device' : `Routed on this device from ${navigator.onLine ? 'map tiles' : 'saved maps'} (approximate)`) : 'Routed online by BRouter';
-      note = `${source}. ${{ hike: 'Walking time per DIN 33466, without breaks.', bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode]}`;
+      const walk = walking(), pace = walk.pace === 1 ? '' : `, pace ${Math.round(walk.pace * 100)} %`;
+      const model = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' }[walk.model];
+      note = `${source}. ${{ hike: `Walking time: ${model}${pace}, without breaks (change in Layers).`, bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode]}`;
     }
     $('route-note').textContent = note;
     for (const id of ['route-undo', 'route-clear']) $(id).disabled = !points.length;
@@ -319,6 +321,7 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       points.push([lngLat.lng, lngLat.lat]); compute();
     },
     opened() { drawProfile(); },
+    refresh() { render(); },
     fit,
     hasRoute: () => points.length > 0,
   };

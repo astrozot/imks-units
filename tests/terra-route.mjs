@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { fixtures, layer } from './terra-fixtures.mjs';
 import { decodeTransportation, buildGraph, route, legTiles, wayCost, toLonLat, RouteError } from '../terra/route-graph.js';
-import { resample, climb, bridgeGaps, hikingSeconds, bikeSpeed, cyclingSeconds, formatDuration, gpx, lineLength } from '../terra/route-profile.js';
+import { resample, climb, bridgeGaps, hikingSeconds, walkingSeconds, WALKING_MODELS, bikeSpeed, cyclingSeconds, formatDuration, gpx, lineLength } from '../terra/route-profile.js';
 
 const X = 8686, Y = 5834; // z14 tiles near Riva del Garda
 const tile = (x, y, ...ways) => ({ z: 14, x, y, data: decodeTransportation(Buffer.concat([layer('water', [[3, [[0, 0], [10, 0], [10, 10], [0, 10]], { class: 'lake' }]]), layer('transportation', ways.map(([points, tags]) => [2, points, tags]))])) });
@@ -89,6 +89,16 @@ const near = (a, b, tolerance) => assert.ok(Math.abs(a - b) <= tolerance, `${a} 
   // DIN 33466: 10 km, 800 m up and down → 4.27 h vertical + 2.5 h / 2.
   near(hikingSeconds(10000, 800, 800) / 3600, 4.2667 + 1.25, 1e-3);
   near(hikingSeconds(8000, 0, 0) / 3600, 2, 1e-9);
+  // Walking models: flat speeds, the fastest gradient, and the ordering on a
+  // mountain day (10 km, 800 m up then down).
+  near(WALKING_MODELS.tobler(0), 6 * Math.exp(-.175), 1e-9);
+  near(WALKING_MODELS.tobler(-.05), 6, 1e-9);
+  near(WALKING_MODELS['tobler-mod'](-.03 / .7), 4.8, 1e-9);
+  const day = []; for (let x = 0; x <= 10000; x += 25) day.push({ at: x, ele: 100 + 800 * (1 - Math.abs(x - 5000) / 5000) });
+  const mod = walkingSeconds(day, 'tobler-mod') / 3600, tob = walkingSeconds(day, 'tobler') / 3600, din = hikingSeconds(10000, 800, 800) / 3600;
+  assert.ok(tob < mod && mod < din, `${tob} < ${mod} < ${din}`);
+  near(mod, 3.82, .05); near(tob, 2.96, .05);
+  near(walkingSeconds([{ at: 0, ele: 0 }, { at: 4080, ele: 0 }], 'tobler-mod'), 4080 / (4.8 * Math.exp(-5.3 * .03) / 3.6), 1e-6);
   assert.ok(bikeSpeed(0) * 3.6 > 18 && bikeSpeed(0) * 3.6 < 25);
   assert.ok(bikeSpeed(.08) < bikeSpeed(0) && bikeSpeed(-.08) <= 35 / 3.6 + 1e-9 && bikeSpeed(.3) >= 4 / 3.6 - 1e-9);
   const flat = [{ at: 0, ele: 100 }, { at: 1000, ele: 100 }], steep = [{ at: 0, ele: 100 }, { at: 1000, ele: 200 }];

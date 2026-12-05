@@ -80,6 +80,7 @@ const viewer = mountainViewer({
   onPosition: place => { if (map && !viewer.isOpen()) map.jumpTo({ center: [place[1], place[0]] }); else pendingCenter = place; },
   onShowOnMap: feature => { viewer.close(); map.jumpTo({ center: [feature.lon, feature.lat], zoom: Math.max(map.getZoom(), 13) }); showPoint({ lat: feature.lat, lon: feature.lon, title: feature.name, kind: feature.kind, elevation: feature.elevation }); },
   onVisibility: visible => {
+    document.documentElement.classList.toggle('pano-open', visible);
     if (!map) return;
     map.getContainer().style.visibility = visible ? 'hidden' : '';
     if (visible) map.stop();
@@ -140,6 +141,7 @@ function updateSettings() {
   for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d', 'skyline']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('interval').value = settings.interval;
+  $('walking').value = settings.walking; $('pace').value = String(settings.pace);
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
   if (!map?.getLayer('hillshade')) return;
   for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade], [['relief-tint'], settings.relief], [['outdoor-points', 'parking'], settings.pois]]) {
@@ -158,6 +160,8 @@ $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
   contourSpec = contourSource(); map?.getSource('contour')?.setTiles(contourSpec.tiles);
 };
+$('walking').onchange = event => { settings.walking = event.target.value; updateSettings(); planner.refresh(); };
+$('pace').onchange = event => { settings.pace = Number(event.target.value); updateSettings(); planner.refresh(); };
 $('reset-colors').onclick = () => { for (const key of COLOR_KEYS) settings[key] = DEFAULTS[key]; updateSettings(); };
 $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updateSettings(); };
 
@@ -312,6 +316,7 @@ async function elevationAt(lat, lon) {
 // --- Route planning: online with BRouter, offline from the saved map tiles ---------
 const planner = routePlanner({
   notice, elevationAt, remember, remembered,
+  walking: () => ({ model: settings.walking, pace: settings.pace }),
   // The same vector tiles as the map, through the service worker (saved areas
   // first). Without the service worker only online routing is available.
   tileTemplate: () => shellReady ? autoUrl('base') : null,
@@ -576,8 +581,9 @@ $('zoom-in').onclick = () => map?.zoomIn();
 $('zoom-out').onclick = () => map?.zoomOut();
 
 // --- iPhone home-screen app: some iOS versions give the page a viewport that
-// stops above the home indicator, leaving a bare strip under the map. Measure
-// it; the CSS extends the map, sheets and panorama over it (--under).
+// stops above the home indicator. The strip below shows only the page
+// background (content drawn there is clipped), so the CSS turns the dock into
+// a full-width bar of the same colour (html.short-view).
 function measureUnder() {
   let gap = 0;
   if (navigator.standalone === true && /iPhone|iPod/.test(navigator.userAgent)) {
@@ -585,7 +591,7 @@ function measureUnder() {
     gap = (innerHeight >= innerWidth ? long : short) - innerHeight;
     if (!(gap > 0 && gap <= 60)) gap = 0;
   }
-  document.documentElement.style.setProperty('--under', `${gap}px`);
+  document.documentElement.classList.toggle('short-view', gap > 0);
 }
 measureUnder();
 addEventListener('resize', measureUnder);

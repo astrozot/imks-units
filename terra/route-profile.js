@@ -56,6 +56,30 @@ export function hikingSeconds(metres, up, down) {
   const horizontal = metres / 4000, vertical = up / 300 + down / 500;
   return 3600 * (Math.max(horizontal, vertical) + Math.min(horizontal, vertical) / 2);
 }
+// Walking speed (km/h) on a gradient s (rise over run), integrated along the
+// profile in stretches of at least 100 m (shorter ones follow the terrain
+// model's ripples, not the trail).
+// - Tobler (1993): 6 e^(−3.5 |s + 0.05|), fastest (6 km/h) on a gentle descent.
+// - Modified Tobler (Márquez-Pérez, Vallejo-Villalta and Álvarez-Francoso
+//   2017, fitted to recorded hikes): 4.8 e^(−5.3 |0.7 s + 0.03|).
+export const WALKING_MODELS = {
+  'tobler-mod': s => 4.8 * Math.exp(-5.3 * Math.abs(.7 * s + .03)),
+  tobler: s => 6 * Math.exp(-3.5 * Math.abs(s + .05)),
+};
+export function walkingSeconds(samples, model = 'tobler-mod') {
+  const speed = WALKING_MODELS[model] || WALKING_MODELS['tobler-mod'];
+  let seconds = 0, start = samples[0];
+  for (let i = 1; i < samples.length; i++) {
+    const end = samples[i], d = end.at - start.at;
+    if (d < 100 && i < samples.length - 1) continue;
+    if (d > 0) {
+      const s = Number.isFinite(start.ele) && Number.isFinite(end.ele) ? Math.max(-1, Math.min(1, (end.ele - start.ele) / d)) : 0;
+      seconds += d / (speed(s) / 3.6);
+    }
+    start = end;
+  }
+  return seconds;
+}
 // Touring bike: a steady 120 W rider, 95 kg with the bike, Crr 0.01 (mixed surfaces),
 // CdA 0.55 m²; at least 4 km/h (pushing), at most 35 km/h downhill.
 const BIKE = { power: 120, mass: 95, crr: .01, cda: .55, rho: 1.2, min: 4 / 3.6, max: 35 / 3.6 };

@@ -129,6 +129,12 @@
         <label class="row"><span>Water, huts &amp; viewpoints</span><input id="pois" class="switch" type="checkbox"></label>
         <label class="row"><span>3D terrain</span><input id="terrain3d" class="switch" type="checkbox"></label>
       </div>
+      <h3>Route times</h3>
+      <div class="group">
+        <label class="row"><span>Walking time</span><select id="walking"><option value="tobler-mod">Modified Tobler</option><option value="tobler">Tobler</option><option value="din">DIN 33466</option></select></label>
+        <label class="row"><span>My walking pace</span><select id="pace"><option value="0.7">70 %</option><option value="0.8">80 %</option><option value="0.9">90 %</option><option value="1">100 %</option><option value="1.1">110 %</option><option value="1.2">120 %</option><option value="1.3">130 %</option><option value="1.4">140 %</option></select></label>
+      </div>
+      <p class="hint">Modified Tobler is fitted to recorded mountain hikes; Tobler is faster, especially downhill; DIN 33466 (Alpine clubs' signposts) is the most cautious. Pace scales the speed (120 % = 20 % faster). Times exclude breaks.</p>
       <h3>Panorama</h3>
       <div class="group">
         <label class="row"><span>Skyline outline</span><input id="skyline" class="switch" type="checkbox"></label>

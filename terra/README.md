@@ -30,6 +30,11 @@ already loaded. Inside an area saved with panoramas the catalogue is read
 offline from the area's package; elsewhere offline, only loaded map names are
 searched. Choosing a result centres the map and opens its details.
 
+Some iOS versions give a home-screen Terra a viewport that stops above the
+home indicator; iOS paints the strip below with the page background and
+nothing can be drawn there. Terra detects this and turns the bottom bar into
+a full-width bar of the same colour, so the two read as one.
+
 The page itself cannot be pinch- or double-tap-zoomed (only the map and the
 panorama zoom), and text fields use 16 px text so iOS does not zoom on focus.
 
@@ -71,9 +76,17 @@ offline), sampled every 25 m or more; bridges and tunnels are interpolated
 on device-routed legs. Ascent and descent ignore changes under 4 m. Durations
 exclude breaks:
 
-- **Hike**: DIN 33466, as used by the Alpine clubs: 4 km/h on the flat,
-  300 m/h up, 500 m/h down, the larger of horizontal and vertical time plus
-  half the smaller, per leg.
+- **Hike**: chosen in **Layers → Route times**, integrated along the profile
+  in stretches of at least 100 m and scaled by **My walking pace** (70–140 %):
+  - *Modified Tobler* (default; Márquez-Pérez, Vallejo-Villalta and
+    Álvarez-Francoso 2017, fitted to recorded hikes): 4.8·e^(−5.3·|0.7·s + 0.03|)
+    km/h for gradient s; about 4.1 km/h on the flat.
+  - *Tobler* (1993): 6·e^(−3.5·|s + 0.05|) km/h; about 5 km/h on the flat,
+    fastest on gentle descents, optimistic on steep ones.
+  - *DIN 33466* (the Alpine clubs' signposts): 4 km/h on the flat, 300 m/h up,
+    500 m/h down, the larger of horizontal and vertical time plus half the
+    smaller, per leg; the most cautious. For 10 km with 800 m up and down this
+    gives 5.5 h, against 3.8 h (modified Tobler) and 3.0 h (Tobler).
 - **Bike**: a steady 120 W rider on a touring bike (95 kg in all), from the
   gradient of the profile: about 21 km/h on the flat, 11 km/h at 3 %,
   6.5 km/h at 6 %, at most 35 km/h downhill.
@@ -332,7 +345,7 @@ is computed on the device with its profile.
 `terra-route.mjs` checks the on-device router on synthetic tiles (decoding,
 joins across tile edges, simplified junctions, one-way streets, private ways,
 snapping past isolated stubs, bridges) and the route figures (climb
-hysteresis, DIN 33466, the cycling model, GPX).
+hysteresis, walking-time models, the cycling model, GPX).
 `TERRA_MOUNTAIN_SCREENSHOT=/tmp/terra.png` captures the offline map.
 
 The walking tests compare regional source plans with Coelum's actual per-view
