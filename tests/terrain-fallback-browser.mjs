@@ -42,5 +42,23 @@ try{
  assert.deepEqual(result.metrics.errors,[],'Expected sparse 404s are distinct from connection failures');
  assert.ok(result.max<=0,'A level DEM must not generate false peaks');
  assert.ok(zooms.has(9)&&zooms.has(8)&&!zooms.has(7),'Stop once the full baseline is present');
- console.log('Sparse terrain, offshore fallback, complete coverage and skyline checks passed');
+ // Coarse preview: posted before the full surface, from tiles two zooms
+ // coarser, flagged and complete; the full build still follows.
+ await context.unroute('https://tiles.mapterhorn.com/**');
+ const previewZooms=new Set();
+ await context.route('https://tiles.mapterhorn.com/**',r=>{previewZooms.add(Number(new URL(r.request().url()).pathname.split('/')[1]));return r.fulfill({contentType:'image/png',body:tile});});
+ const preview=await page.evaluate(async()=>new Promise((resolve,reject)=>{
+  const w=new Worker('/js/terrainworker.js',{type:'module'}),order=[];let first=null;
+  w.onerror=e=>{w.terminate();reject(Error(e.message));};
+  w.onmessage=({data:d})=>{if(d.type==='error'){w.terminate();reject(Error(d.text));}
+   if(d.type==='preview'){order.push('preview');first={preview:d.surface.preview,meshes:d.surface.meshes.length,eye:d.surface.eye,profile:d.surface.profile.length,missing:d.surface.metrics.missingVertices};}
+   if(d.type==='ready'){order.push('ready');w.terminate();resolve({order,first,full:{preview:!!d.surface.preview,tiles:d.surface.metrics.tiles,requested:d.surface.metrics.requested}});}};
+  w.postMessage({place:[42.4025479,12.8605297,404],options:{divisions:[32,32,32,32,32],preview:true}});
+ }));
+ assert.deepEqual(preview.order,['preview','ready']);
+ assert.deepEqual(preview.first,{preview:true,meshes:5,eye:406,profile:3600,missing:0});
+ assert.equal(preview.full.preview,false);
+ // Zoom 7 is used only by the preview (other tiles may come from the first run's cache).
+ assert.ok(previewZooms.has(7),'Preview tiles requested');
+ console.log('Sparse terrain, offshore fallback, complete coverage, skyline and preview checks passed');
 }finally{await browser.close();server.close();}

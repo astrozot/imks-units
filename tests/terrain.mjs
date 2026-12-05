@@ -60,5 +60,22 @@ console.log('Centred exposure controls retain the approved day/night brightness'
  // Without Cache Storage, plain downloads.
  const plain = terrainTileStore({ cacheStorage: null, fetchImpl });
  assert.equal(await (await plain.fetch('https://t/9')).text(), 'https://t/9'); await plain.commit();
+ // A stalled request is abandoned after the timeout and tried again; a
+ // tile that never answers fails after the last attempt.
+ let calls = 0;
+ const stalling = async (url, { signal } = {}) => { calls++; if (calls === 1 || url.includes('dead')) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))); return new Response(new Blob([url])); };
+ const retrying = terrainTileStore({ cacheStorage: null, fetchImpl: stalling, timeout: 30, attempts: 3 });
+ assert.equal(await (await retrying.fetch('https://t/slow')).text(), 'https://t/slow'); assert.equal(retrying.stats.retries, 1);
+ calls = 1; await assert.rejects(retrying.fetch('https://t/dead')); assert.equal(calls, 4);
+ // Tiles held by other caches of the origin (by URL, or under an alternate
+ // key such as Terra's map tiles) are used before the network.
+ const others = new Map([['https://t/package', new Response('package')], ['https://map/7', new Response('map')]]);
+ let network = 0;
+ const sharing = terrainTileStore({ cacheStorage: { open: async () => ({ match: async () => undefined, put: async () => {}, keys: async () => [], delete: async () => {} }), match: async key => others.get(key)?.clone() },
+   fetchImpl: async url => { network++; return new Response(url); }, alternates: url => url.endsWith('/7') ? ['https://map/7'] : [] });
+ assert.equal(await (await sharing.fetch('https://t/package')).text(), 'package');
+ assert.equal(await (await sharing.fetch('https://t/7')).text(), 'map');
+ assert.equal(await (await sharing.fetch('https://t/8')).text(), 'https://t/8');
+ assert.deepEqual([network, sharing.stats.shared, sharing.stats.cached], [1, 2, 2]);
  console.log('Terrain tile cache checks passed');
 }

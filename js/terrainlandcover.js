@@ -19,15 +19,23 @@ export const LANDCOVER_CODES = [10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100];
 const INDEX = new Uint8Array(256);
 LANDCOVER_CODES.forEach((code, i) => { for (let v = code - 2; v <= code + 2; v++) INDEX[v] = i + 1; });
 export const landcoverIndex = code => INDEX[code] || 0;
-// Zoom per terrain ring: tile pixels near each ring's texel size.
-export const LANDCOVER_ZOOMS = [14, 14, 12, 10, 9];
+// Request zoom per terrain ring, with the tile scale: 512 px (@2x) tiles one
+// zoom below the resolution zoom (14/14/12/10/9, pixels near each ring's
+// texel size). Same pixels, a quarter of the requests: the tiler renders each
+// request on the fly, so latency, not bytes, sets the download time.
+export const LANDCOVER_SCHEMES = Object.freeze({
+  current: Object.freeze({ zooms: Object.freeze([13, 13, 11, 9, 8]), scale: 2 }),
+  // Terra walking packages saved before 2026-12-05 hold 256 px tiles.
+  legacy: Object.freeze({ zooms: Object.freeze([14, 14, 12, 10, 9]), scale: 1 }),
+});
+export const LANDCOVER_ZOOMS = LANDCOVER_SCHEMES.current.zooms;
 
 // The 3°×3° WorldCover item containing a point (named by its SW corner).
 export function landcoverItem(lat, lon) {
   const a = Math.floor(lat / 3) * 3, b = Math.floor(lon / 3) * 3;
   return `ESA_WorldCover_10m_2021_v200_${a < 0 ? 'S' : 'N'}${String(Math.abs(a)).padStart(2, '0')}${b < 0 ? 'W' : 'E'}${String(Math.abs(b)).padStart(3, '0')}`;
 }
-export const landcoverUrl = (item, z, x, y) => `https://planetarycomputer.microsoft.com/api/data/v1/item/tiles/WebMercatorQuad/${z}/${x}/${y}@1x.png?collection=esa-worldcover&item=${item}&assets=map`;
+export const landcoverUrl = (item, z, x, y, scale = LANDCOVER_SCHEMES.current.scale) => `https://planetarycomputer.microsoft.com/api/data/v1/item/tiles/WebMercatorQuad/${z}/${x}/${y}@${scale}x.png?collection=esa-worldcover&item=${item}&assets=map`;
 
 const tileLon = (x, z) => x / 2 ** z * 360 - 180;
 const tileLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) / RAD;
@@ -46,8 +54,8 @@ export function mergeTiles(parts, size = 256) {
 }
 
 // Classes at texel centres of a ring (as the height grids), nearest pixel.
-export function resampleClasses({ tiles, place, zoom, extent, size, block = 32 }) {
-  const out = new Uint8Array(size * size), step = extent * 2 / size, P = 256, n = 2 ** zoom, nb = Math.ceil(size / block), L = nb + 1;
+export function resampleClasses({ tiles, place, zoom, extent, size, block = 32, tileSize = 256 }) {
+  const out = new Uint8Array(size * size), step = extent * 2 / size, P = tileSize, n = 2 ** zoom, nb = Math.ceil(size / block), L = nb + 1;
   const gx = new Float64Array(L * L), gy = new Float64Array(L * L);
   for (let b = 0; b < L; b++) for (let a = 0; a < L; a++) {
     const x = -extent + (a * block + 0.5) * step, y = -extent + (b * block + 0.5) * step;
@@ -77,9 +85,9 @@ function tilesForRing(place, zoom, extent) {
 }
 
 // Download and resample land cover for all rings. decode(blob) → RGBA bytes.
-export async function loadLandcover({ place, rings, sizes, decode, fetchImpl = fetch, progress = () => {}, concurrency = 6 }) {
-  const jobs = new Map();
-  rings.forEach(([, extent], r) => { for (const [key, job] of tilesForRing(place, LANDCOVER_ZOOMS[r], extent)) jobs.set(key, job); });
+export async function loadLandcover({ place, rings, sizes, decode, fetchImpl = fetch, progress = () => {}, concurrency = 6, scheme = LANDCOVER_SCHEMES.current }) {
+  const jobs = new Map(), { zooms, scale } = scheme, tileSize = 256 * scale;
+  rings.forEach(([, extent], r) => { for (const [key, job] of tilesForRing(place, zooms[r], extent)) jobs.set(key, job); });
   const tiles = new Map(), queue = [...jobs.values()], total = queue.length;
   let done = 0, failed = 0, bytes = 0;
   await Promise.all(Array.from({ length: concurrency }, async () => {
@@ -87,16 +95,26 @@ export async function loadLandcover({ place, rings, sizes, decode, fetchImpl = f
       const [z, x, y] = queue.shift(), parts = [];
       for (const item of itemsForTile(z, x, y)) {
         try {
-          const response = await fetchImpl(landcoverUrl(item, z, x, y));
+          const response = await fetchImpl(landcoverUrl(item, z, x, y, scale));
           // Items over open sea do not exist; any other failure is reported.
           if (!response.ok) { if (response.status !== 404) failed++; continue; }
-          const blob = await response.blob(); bytes += blob.size; parts.push(await decode(blob));
+          const blob = await response.blob(), rgba = await decode(blob); bytes += blob.size;
+          if (rgba.length !== tileSize * tileSize * 4) throw new Error('Unexpected land-cover tile size');
+          parts.push(rgba);
         } catch { failed++; }
       }
-      if (parts.length) tiles.set(`${z}/${x}/${y}`, mergeTiles(parts));
+      if (parts.length) tiles.set(`${z}/${x}/${y}`, mergeTiles(parts, tileSize));
       progress(`Downloading land cover… ${++done}/${total}`);
     }
   }));
-  const grids = rings.map(([, extent], r) => ({ size: sizes[r], classes: resampleClasses({ tiles, place, zoom: LANDCOVER_ZOOMS[r], extent, size: sizes[r] }) }));
+  const grids = rings.map(([, extent], r) => ({ size: sizes[r], classes: resampleClasses({ tiles, place, zoom: zooms[r], extent, size: sizes[r], tileSize }) }));
   return { grids, metrics: { ...LANDCOVER, tiles: total, failed, bytes } };
+}
+
+// Which scheme a saved (cache-only) source holds: its fetch throws for a
+// missing URL. The centre tile is in every package that covers the place.
+export async function savedLandcoverScheme(place, fetchImpl) {
+  const { zooms, scale } = LANDCOVER_SCHEMES.current, [fx, fy] = tileXY(place[0], place[1], zooms[0]), x = Math.floor(fx), y = Math.floor(fy);
+  try { await fetchImpl(landcoverUrl(itemsForTile(zooms[0], x, y)[0], zooms[0], x, y, scale)); return LANDCOVER_SCHEMES.current; }
+  catch { return LANDCOVER_SCHEMES.legacy; }
 }

@@ -2,6 +2,7 @@ import { fetchTile } from './fetch.js';
 import { terrainTilePlan, expandedBounds, catalogueKeys } from './terrain-plan.js';
 import { TERRAIN_PACKAGE_VERSION, terrainCacheName, sourceHash, verifyTerrainPackage } from './terrain-source.js';
 import { decodeWaterTile } from '../js/terrainwater.js';
+import { LANDCOVER_SCHEMES } from '../js/terrainlandcover.js';
 import { decodeTerrainNameResponse, validateTerrainNameRows } from '../js/terrainnames.js';
 
 export async function downloadWalkingTerrain({ bounds, signal, progress = () => {}, mapCacheId }) {
@@ -26,7 +27,7 @@ export async function downloadWalkingTerrain({ bounds, signal, progress = () => 
     response ||= await fetchTile(job.url, localSignal, { allowMissing: job.allowMissing, maxBytes: job.kind === 'names' ? 64_000_000 : 2_000_000 });
     if (response.ok && ['elevation', 'landcover'].includes(job.kind)) {
       const bitmap = await createImageBitmap(await response.clone().blob(), { colorSpaceConversion: 'none' });
-      const size = job.kind === 'elevation' ? 512 : 256, valid = bitmap.width === size && bitmap.height === size; bitmap.close();
+      const size = job.kind === 'elevation' ? 512 : 256 * LANDCOVER_SCHEMES.current.scale, valid = bitmap.width === size && bitmap.height === size; bitmap.close();
       if (!valid) throw new Error('A walking terrain source tile has invalid dimensions.');
     }
     if (job.kind === 'water') decodeWaterTile(await response.clone().json());

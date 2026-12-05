@@ -29,7 +29,7 @@ try{
  const respond=r=>{requests++;return r.fulfill({contentType:'image/png',headers:{'access-control-allow-origin':'*'},body:/mapterhorn\.com\/10\//.test(r.request().url())?high:low});};
  await page.route('https://tiles.mapterhorn.com/**',respond);
  // Land cover: synthetic grassland tiles, never the real service.
- const grass=Buffer.from((await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.fillStyle='rgb(30,30,30)';g.fillRect(0,0,256,256);return c.toDataURL('image/png');})).split(',')[1],'base64');
+ const grass=Buffer.from((await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');g.fillStyle='rgb(30,30,30)';g.fillRect(0,0,512,512);return c.toDataURL('image/png');})).split(',')[1],'base64');
  let coverRequests=0,elevationAtFirstCover=null;await context.route('https://planetarycomputer.microsoft.com/**',r=>{if(elevationAtFirstCover===null)elevationAtFirstCover=requests;coverRequests++;return r.fulfill({contentType:'image/png',headers:{'access-control-allow-origin':'*'},body:grass});});
  await page.evaluate(()=>{
   const button=document.querySelector('[data-toggle-layer="ground"]');

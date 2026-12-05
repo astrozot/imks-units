@@ -826,6 +826,12 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     perf.box.className = 'coelum-perf'; perf.box.setAttribute('aria-hidden', 'true');
     root.append(perf.box);
   }
+  // The terrain surface's own build record (surfaces built since stage timings were added).
+  const terrainBuildLine = () => {
+    const m = terrainSurface?.metrics, st = m?.stages;
+    if (!st) return '';
+    return `\nterrain ${m.tiles} tiles · ${(m.bytes / 1e6).toFixed(1)} MB (${((m.downloaded || 0) / 1e6).toFixed(1)} fetched)\ndownload ${(st.download / 1000).toFixed(1)} s · decode ${(st.decode / 1000).toFixed(1)} s · wait ${(st.waitSources / 1000).toFixed(1)} s\nbuild ${(m.buildMs / 1000).toFixed(1)} s: resample ${st.resample.toFixed(0)} · RTIN ${st.simplify.toFixed(0)} · skyline ${st.horizon.toFixed(0)} ms`;
+  };
   const perfFrame = (total) => {
     const s = terrainStats.last, now0 = performance.now();
     // The app draws only while something changes: a pause (over 300 ms) is
@@ -847,7 +853,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (now - perf.since < 1000) return;
     const n = perf.frames.length, avg = (k) => perf.frames.reduce((a, f) => a + f[k], 0) / n, sum = (k) => perf.frames.reduce((a, f) => a + f[k], 0);
     const shadowRuns = sum('shadowRuns');
-    perf.box.textContent = `${(n * 1000 / (now - perf.since)).toFixed(1)} fps · frame ${avg('total').toFixed(0)} ms\nterrain scene ${avg('scene').toFixed(0)} ms · ${(avg('triangles') / 1000).toFixed(0)}k tri · ${(avg('px') / 1e6).toFixed(2)} Mpx\nshadow work ${shadowRuns}× ${shadowRuns ? (sum('shadow') / shadowRuns).toFixed(0) : 0} ms · ${perf.frames.at(-1).bands} bands/frame\nother ${(avg('total') - avg('scene') - sum('shadow') / n).toFixed(0)} ms · dpr ${window.devicePixelRatio}`;
+    perf.box.textContent = `${(n * 1000 / (now - perf.since)).toFixed(1)} fps · frame ${avg('total').toFixed(0)} ms\nterrain scene ${avg('scene').toFixed(0)} ms · ${(avg('triangles') / 1000).toFixed(0)}k tri · ${(avg('px') / 1e6).toFixed(2)} Mpx\nshadow work ${shadowRuns}× ${shadowRuns ? (sum('shadow') / shadowRuns).toFixed(0) : 0} ms · ${perf.frames.at(-1).bands} bands/frame\nother ${(avg('total') - avg('scene') - sum('shadow') / n).toFixed(0)} ms · dpr ${window.devicePixelRatio}${terrainBuildLine()}`;
     perf.since = now; perf.frames = [];
   };
   const draw = (recompute = false) => {
@@ -1484,7 +1490,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     $('[data-terrain="names"]').disabled = !terrainSurface || !terrainNameGroups(appearance).length || Boolean(terrainNamesJob);
   };
   const loadCurrentTerrainNames = async (refresh = false) => {
-    if (horizon !== 'terrain' || !terrainSurface || !terrainNameGroups(appearance).length) return;
+    if (horizon !== 'terrain' || !terrainSurface || terrainSurface.preview || !terrainNameGroups(appearance).length) return;
     const groups = terrainNameGroups(appearance);
     // Let an active category finish; additional switches queue only the missing
     // categories afterward instead of throwing away a download in progress.
@@ -1523,9 +1529,12 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (value !== 'terrain') { cancelTerrain(); releaseTerrainRaster(ctx); }
     if (value === 'terrain') {
       if (terrainJob) return;
-      const needsSurface = !terrainSurface || refresh;
+      const needsSurface = !terrainSurface || terrainSurface.preview || refresh;
       if (needsSurface) { cancelTerrainNames(); terrainNames = null; }
       const job = new AbortController(), requestedPlace = [...place], key = terrainKey(place);
+      // What a provisional preview replaces, restored if the build then fails.
+      const before = { surface: terrainSurface, horizon, terrain };
+      let previewed = false;
       terrainJob = job; terrainPhase = needsSurface ? 'download' : 'render'; syncLayers();
       showTerrain('Preparing terrain… <button type="button" class="coelum-chip" data-terrain="cancel">Cancel</button>');
       // Paint the selected, breathing icon before restoring or uploading a
@@ -1535,7 +1544,11 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       try {
         if (needsSurface) {
           const data = await prepareTerrain(requestedPlace, { signal: job.signal, refresh, progress: text => {
-            if (terrainJob === job && root.isConnected && key === terrainKey(place)) showTerrain(`${esc(text)} <button type="button" class="coelum-chip" data-terrain="cancel">Cancel</button>`);
+            if (terrainJob === job && root.isConnected && key === terrainKey(place)) showTerrain(`${esc(previewed ? `Coarse preview · ${text}` : text)} <button type="button" class="coelum-chip" data-terrain="cancel">Cancel</button>`);
+          }, onPreview: preview => {
+            // A coarse surface while the rest downloads; the job stays busy.
+            if (terrainJob !== job || !root.isConnected || key !== terrainKey(place)) return;
+            previewed = true; terrainSurface = preview; setTerrain(preview.profile); horizon = 'terrain'; applyHorizon(); draw();
           } });
           if (terrainJob !== job || !root.isConnected || key !== terrainKey(place)) return;
           terrainPhase = 'render'; syncLayers();
@@ -1545,6 +1558,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
           terrainSurface = data; setTerrain(data.profile);
         }
       } catch (e) {
+        // Failed or cancelled: never leave the provisional surface in place.
+        if (previewed && terrainSurface?.preview) { terrainSurface = before.surface; horizon = before.horizon; terrain = before.terrain; applyHorizon(); if (root.isConnected) draw(); }
         if (terrainJob !== job || !root.isConnected || key !== terrainKey(place)) return;
         terrainJob = null; syncLayers(); say(e.message); showTerrain(`${esc(e.message)}.${navigator.onLine === false ? ' Local terrain needs a connection for its first download.' : ''} <button type="button" class="coelum-chip" data-terrain="refresh">Try again</button>`); return;
       }

@@ -8,8 +8,8 @@ export function walkingDistance(a, b) {
 // One worker job at a time. Frequent fixes replace the pending destination,
 // rather than repeatedly aborting useful work and never finishing a view.
 export class WalkingView {
-  constructor({ resolveArea, build, onView, onStatus, onPosition = () => {}, onFollowing = () => {}, geolocation = globalThis.navigator?.geolocation, interval = 5000 }) {
-    Object.assign(this, { resolveArea, build, onView, onStatus, onPosition, onFollowing, geolocation, interval });
+  constructor({ resolveArea, build, onView, onPreview = () => {}, onStatus, onPosition = () => {}, onFollowing = () => {}, geolocation = globalThis.navigator?.geolocation, interval = 5000 }) {
+    Object.assign(this, { resolveArea, build, onView, onPreview, onStatus, onPosition, onFollowing, geolocation, interval });
     this.active = false; this.watch = null; this.controller = null; this.timer = null; this.currentPlace = null;
   }
   open(area, place, adopt = false) {
@@ -45,6 +45,9 @@ export class WalkingView {
     this.onStatus({ kind: 'building', message: `Building offline view at ${target.place[0].toFixed(5)}, ${target.place[1].toFixed(5)}…` });
     Promise.resolve().then(() => this.build(target.area, target.place, { signal: controller.signal, progress: message => {
       if (this.active && !controller.signal.aborted) this.onStatus(this.issue || { kind: 'building', message });
+    }, preview: data => {
+      // A provisional view (online builds); the job continues.
+      if (this.active && !controller.signal.aborted && this.controller === controller) this.onPreview(data, target.place, target.area);
     } })).then(data => {
       if (!this.active || controller.signal.aborted || this.controller !== controller) return;
       this.onView(data, target.place, target.area);

@@ -60,7 +60,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('#open-packs').disabled);
   const png = async (size, color) => Buffer.from((await page.evaluate(([size, color]) => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = size; const ctx = canvas.getContext('2d'); ctx.fillStyle = color; ctx.fillRect(0, 0, size, size); return canvas.toDataURL(); }, [size, color])).split(',')[1], 'base64');
   for (const height of [2000, ...Array.from({ length: 16 }, (_, i) => 500 + i * 20)]) { const v = height + 32768; images.set(height, await png(512, `rgb(${v >> 8},${v & 255},0)`)); }
-  grass = await png(256, 'rgb(30,30,30)');
+  grass = await png(512, 'rgb(30,30,30)');
   // Upgrade a map-only download, as required for previously saved areas.
   await page.click('#open-packs'); await page.fill('#area-name', 'Walking area'); await page.selectOption('#area-radius', '5'); await page.uncheck('#area-mountains'); await page.click('#download-area');
   await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('saved and verified'), null, { timeout: 90000 });

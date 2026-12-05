@@ -1,6 +1,11 @@
 // Terrain surface geometry and height grids; ENU metres, azimuth north through east.
 import { EARTH, RAD, destination } from './terrainmodel.js';
-export const PANORAMA_RINGS = [[14, 1000], [14, 4000], [12, 16000], [11, 64000], [10, 150000]];
+// [Mapterhorn zoom, ring half-size in metres]. Each zoom is the coarsest
+// whose pixels (3.3 / 13 / 53 / 106 m at 46° N) are still finer than the
+// ring's height grid (3.9 / 3.9 / 15.6 / 62.5 / 146 m): finer tiles were
+// downsampled away. z11/z10 for the two outer rings cost 325 instead of 145
+// tiles (38 vs 20 MB at Riva) for the same skyline within 0.05°.
+export const PANORAMA_RINGS = [[14, 1000], [14, 4000], [12, 16000], [10, 64000], [9, 150000]];
 // Surfaces built by this code; the UI offers a rebuild for older ones.
 export const TERRAIN_GEOMETRY_REVISION = 9;
 // Stored-surface format, checked by the page against what the worker sends.

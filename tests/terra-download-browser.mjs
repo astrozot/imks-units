@@ -59,7 +59,7 @@ try {
   await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/terra/sw.js'));
   await page.waitForFunction(() => document.querySelector('#connection').textContent.includes('Online'));
   const png = async (size, color) => Buffer.from((await page.evaluate(([size, color]) => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = size; const ctx = canvas.getContext('2d'); ctx.fillStyle = color; ctx.fillRect(0, 0, size, size); return canvas.toDataURL(); }, [size, color])).split(',')[1], 'base64');
-  grass = await png(256, 'rgb(30,30,30)'); low = await png(512, 'rgb(128,0,0)'); high = await png(512, 'rgb(135,208,0)');
+  grass = await png(512, 'rgb(30,30,30)'); low = await png(512, 'rgb(128,0,0)'); high = await png(512, 'rgb(135,208,0)');
   await page.click('#open-packs');
   await page.fill('#area-name', 'Direct area'); await page.selectOption('#area-radius', '5'); await page.uncheck('#area-mountains');
   await page.click('#download-area');
