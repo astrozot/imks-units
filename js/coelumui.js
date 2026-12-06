@@ -31,7 +31,7 @@ import { prepareTerrainNames, prefetchTerrainNames } from './terrainnames.js';
 import { terrainFeatureDetails, terrainFeatureEnabled, terrainFeatureGroup, terrainNameGroups, TERRAIN_NAME_GROUPS, TERRAIN_NAME_COLORS } from './terrainfeatures.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from './terrainlens.js';
 import { releaseTerrainRaster, terrainStats } from './terrainraster.js';
-import { TERRAIN_GEOMETRY_REVISION, EYE_HEIGHT } from './terrainmesh.js';
+import { TERRAIN_GEOMETRY_REVISION, EYE_HEIGHT, terrainPreviewEnabled } from './terrainmesh.js';
 import { skyView as moonSystem } from './sky.js';
 import { moonsView, planetMap, moonDetailProfile, moonDetailStored, downloadMoonDetail, removeMoonDetail } from './skyview.js';
 import { pickLunarFeature, lunarFeatureDetails, findLunarFeature, lunarFeatureTarget, LUNAR_MIN_RADIUS } from './lunarfeatures.js';
@@ -1546,7 +1546,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
           if (terrainNameGroups(appearance).length) void prefetchTerrainNames(requestedPlace, { groups: terrainNameGroups(appearance), signal: job.signal });
           const data = await prepareTerrain(requestedPlace, { signal: job.signal, refresh, progress: text => {
             if (terrainJob === job && root.isConnected && key === terrainKey(place)) showTerrain(`${esc(previewed ? `Coarse preview · ${text}` : text)} <button type="button" class="coelum-chip" data-terrain="cancel">Cancel</button>`);
-          }, onPreview: preview => {
+          }, onPreview: !terrainPreviewEnabled() ? null : preview => {
             // A coarse surface while the rest downloads; the job stays busy.
             // Only while nothing is shown: a rebuild keeps the current surface.
             if (terrainJob !== job || !root.isConnected || key !== terrainKey(place) || (before.surface && !before.surface.preview)) return;

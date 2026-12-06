@@ -1,6 +1,6 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
 importScripts('vendor/pmtiles.js');
-const VERSION = 'terra-v15';
+const VERSION = 'terra-v16';
 const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'storage.js', 'config.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/atmosphere.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
@@ -10,7 +10,15 @@ const SHELL_URLS = new Set(FILES.map(file => new URL(file, self.registration.sco
 // without a connection. Bounded; saved areas are never pruned from here.
 const BROWSE = 'terra-browse', BROWSE_LIMIT = 6000;
 const OPENFREEMAP = 'https://tiles.openfreemap.org/planet', MAPTERHORN = (z, x, y) => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
-self.addEventListener('install', event => event.waitUntil(caches.open(VERSION).then(cache => cache.addAll(FILES.map(url => new Request(url, { cache: 'reload' })))).then(() => self.skipWaiting())));
+// The version in the query bypasses the HTTP cache and GitHub Pages' CDN
+// (10 minutes), so a version never caches a mix of old and new files.
+self.addEventListener('install', event => event.waitUntil(caches.open(VERSION).then(cache => Promise.all(FILES.map(async file => {
+  const url = new URL(file, self.registration.scope);
+  url.searchParams.set('v', VERSION);
+  const response = await fetch(url, { cache: 'reload' });
+  if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+  await cache.put(new URL(file, self.registration.scope).href, response);
+}))).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('terra-v') && key !== VERSION).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 
 function openDatabase() {

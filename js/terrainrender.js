@@ -108,7 +108,7 @@ void main(){
  // The smallest power-of-two multiple of the finest texel covering minStep;
  // it doubles as the distance grows (cheaper than exp2/log2 every step).
  float step=texelSize(0);
- while(step<minStep*(1.0-1e-4))step*=2.0;
+ for(int i=0;i<32&&step<minStep*(1.0-1e-4);i++)step*=2.0; // bounded: a GPU must never spin
  for(int s=0;s<640;s++){
   if(t*stepGrowth>step*(1.0+1e-4))step*=2.0;
   t=(floor((s0+t)/step+1e-4)+1.0)*step-s0;
@@ -153,7 +153,7 @@ void main(){
  vec2 dir=light.xy/horizontal;
  float tanAlt=light.z/horizontal,minStep=texelSize(k0),s0=dot(q0,dir),t=0.0,top=z0,at=0.0,limit=ringExtent[rings-1];
  float step=texelSize(0);
- while(step<minStep*(1.0-1e-4))step*=2.0;
+ for(int i=0;i<32&&step<minStep*(1.0-1e-4);i++)step*=2.0; // bounded: a GPU must never spin
  for(int s=0;s<640;s++){
   if(t*stepGrowth>step*(1.0+1e-4))step*=2.0;
   t=(floor((s0+t)/step+1e-4)+1.0)*step-s0;

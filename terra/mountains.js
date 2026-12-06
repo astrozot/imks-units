@@ -1,5 +1,5 @@
 import { createTerrainRenderer } from '../js/terrainrender.js';
-import { TERRAIN_SURFACE_VERSION } from '../js/terrainmesh.js';
+import { TERRAIN_SURFACE_VERSION, terrainPreviewEnabled } from '../js/terrainmesh.js';
 import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { EARTH } from '../js/terrainmodel.js';
 import { prefetchTerrainNames } from '../js/terrainnames.js';
@@ -49,7 +49,7 @@ async function buildView(place, { offlineRegion, signal, progress, preview = nul
   if (!strict) void prefetchTerrainNames(place, { groups: GROUPS, signal });
   // Online builds first post a coarse surface (no labels) while downloading.
   // Progress: the terrain build fills 90 % of the bar, names the rest.
-  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, preview: !!preview, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), ...BUDGET } }, signal, (text, fraction) => progress(text, (fraction ?? 0) * .9),
+  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, preview: !!preview && terrainPreviewEnabled(), sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), ...BUDGET } }, signal, (text, fraction) => progress(text, (fraction ?? 0) * .9),
     preview && (surface => preview({ surface, labels: [] })));
   const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
   const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(strict ? { offlineRegion } : {}) }, signal, text => progress(text, .95))
