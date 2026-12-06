@@ -21,7 +21,7 @@ try{
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:process.env.TERRAIN_BROWSER!=='webkit'});
  await context.clock.setFixedTime(new Date('2026-06-21T12:00Z'));
  await context.route('https://celestrak.org/**',r=>r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'[]'}));
- await context.addInitScript(()=>{if(!localStorage.getItem('terrain-test-initialised')){localStorage.setItem('terrain-test-initialised','yes');localStorage.setItem('imks.coelumPlace',JSON.stringify({lat:45.89617,lon:10.84333,h:90,name:'Riva'}));localStorage.setItem('imks-coelum-mode','sky');localStorage.setItem('imks.settings',JSON.stringify({location:{lat:45.89617,lon:10.84333,h:90,name:'Riva'}}));}});
+ await context.addInitScript(()=>{if(!localStorage.getItem('terrain-test-initialised')){localStorage.setItem('terrain-test-initialised','yes');localStorage.setItem('imks-terrain-preview','1');localStorage.setItem('imks.coelumPlace',JSON.stringify({lat:45.89617,lon:10.84333,h:90,name:'Riva'}));localStorage.setItem('imks-coelum-mode','sky');localStorage.setItem('imks.settings',JSON.stringify({location:{lat:45.89617,lon:10.84333,h:90,name:'Riva'}}));}});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+'/coelum/');await page.waitForSelector('.coelum-full');
  const tile=async height=>Buffer.from((await page.evaluate(h=>{const c=document.createElement('canvas');c.width=c.height=512;const v=h+32768,g=c.getContext('2d');g.fillStyle=`rgb(${Math.floor(v/256)},${v%256},0)`;g.fillRect(0,0,512,512);return c.toDataURL('image/png');},height)).split(',')[1],'base64');
