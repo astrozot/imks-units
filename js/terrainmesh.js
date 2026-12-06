@@ -222,16 +222,34 @@ export function waterSampler(data) {
 // Without this, different grid spacings leave cracks at shared boundaries.
 export function stitchRings(meshes) {
   for (let r = 0; r + 1 < meshes.length; r++) {
-    const fine = meshes[r], coarse = meshes[r + 1], fn = Math.sqrt(fine.positions.length / 3), cn = Math.sqrt(coarse.positions.length / 3);
-    // Visit only the perimeter, rather than scanning a million interior
-    // vertices that cannot participate in a seam.
-    const stitch = (i, j) => {
-      const k = j * fn + i, x = fine.positions[k * 3], y = fine.positions[k * 3 + 1], cx = (x + coarse.extent) / coarse.step, cy = (y + coarse.extent) / coarse.step;
-      const a = Math.floor(cx + 1e-7), b = Math.floor(cy + 1e-7), u = Math.max(0, cx - a), v = Math.max(0, cy - b);
-      const points = [b * cn + a, b * cn + Math.min(cn - 1, a + 1), Math.min(cn - 1, b + 1) * cn + a, Math.min(cn - 1, b + 1) * cn + Math.min(cn - 1, a + 1)], weights = [(1-u)*(1-v), u*(1-v), (1-u)*v, u*v];
-      fine.positions[k * 3 + 2] = points.reduce((s, p, t) => s + coarse.positions[p * 3 + 2] * weights[t], 0);
-    };
-    for (let i = 0; i < fn; i++) { stitch(i, 0); stitch(i, fn - 1); }
-    for (let j = 1; j < fn - 1; j++) { stitch(0, j); stitch(fn - 1, j); }
+    const coarse = meshes[r + 1], p = coarse.positions;
+    stitchRing(meshes[r], { extent: coarse.extent, step: coarse.step, n: Math.sqrt(p.length / 3), height: k => p[k * 3 + 2] });
   }
 }
+// One seam: the fine ring's perimeter heights from the coarse lattice
+// ({ extent, step, n, height(vertex index) }), which may be just a band of it.
+export function stitchRing(fine, coarse) {
+  const fn = Math.sqrt(fine.positions.length / 3), cn = coarse.n, height = coarse.height;
+  // Visit only the perimeter, rather than scanning a million interior
+  // vertices that cannot participate in a seam.
+  const stitch = (i, j) => {
+    const k = j * fn + i, x = fine.positions[k * 3], y = fine.positions[k * 3 + 1], cx = (x + coarse.extent) / coarse.step, cy = (y + coarse.extent) / coarse.step;
+    const a = Math.floor(cx + 1e-7), b = Math.floor(cy + 1e-7), u = Math.max(0, cx - a), v = Math.max(0, cy - b);
+    const points = [b * cn + a, b * cn + Math.min(cn - 1, a + 1), Math.min(cn - 1, b + 1) * cn + a, Math.min(cn - 1, b + 1) * cn + Math.min(cn - 1, a + 1)], weights = [(1-u)*(1-v), u*(1-v), (1-u)*v, u*v];
+    fine.positions[k * 3 + 2] = points.reduce((s, p, t) => s + height(p) * weights[t], 0);
+  };
+  for (let i = 0; i < fn; i++) { stitch(i, 0); stitch(i, fn - 1); }
+  for (let j = 1; j < fn - 1; j++) { stitch(0, j); stitch(fn - 1, j); }
+}
+// The part of a (dense, unsimplified) ring lattice that the next finer ring's
+// seam reads: vertices around the square of half-size `extent`, as a band
+// for stitchRing (built in separate workers, rings travel as compact meshes).
+export function ringBand(mesh, extent) {
+  const p = mesh.positions, n = Math.round(Math.sqrt(p.length / 3)), step = mesh.step;
+  const lo = Math.max(0, Math.floor((mesh.extent - extent) / step) - 2), hi = Math.min(n - 1, Math.ceil((mesh.extent + extent) / step) + 2), w = hi - lo + 1;
+  const z = new Float32Array(w * w);
+  for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) z[j * w + i] = p[((lo + j) * n + lo + i) * 3 + 2];
+  return { extent: mesh.extent, step, n, lo, w, z };
+}
+export const bandLattice = band => ({ extent: band.extent, step: band.step, n: band.n,
+  height: k => { const j = Math.floor(k / band.n) - band.lo, i = k % band.n - band.lo; return band.z[j * band.w + i]; } });

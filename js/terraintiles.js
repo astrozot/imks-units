@@ -64,6 +64,8 @@ export function terrainTileStore({ cacheStorage = globalThis.caches, fetchImpl =
       for (const request of await cache.keys()) if (request.url !== INDEX && !keep.has(request.url)) await cache.delete(request);
     } catch { /* pruning is best effort */ }
   }
-  return { fetch: get, commit, stats };
+  // URLs read elsewhere (a helper worker) belong to this build too.
+  const markUsed = urls => { for (const url of urls) used.add(url); };
+  return { fetch: get, commit, stats, used, markUsed };
 }
 
