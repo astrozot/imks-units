@@ -184,11 +184,15 @@ function gpuContext() {
   const gl = gpu.canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, failIfMajorPerformanceCaveat: true });
   if (!gl) { gpu.lost = true; return null; }
   gpu.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); gpu.lost = true; });
-  gpu.canvas.addEventListener('webglcontextrestored', () => { gpu.lost = !setup(gpu, gl); });
-  return setup(gpu, gl) ? gpu : (gpu.lost = true, null);
+  gpu.canvas.addEventListener('webglcontextrestored', () => { try { gpu.lost = !setup(gpu, gl); } catch { gpu.lost = true; } });
+  // A context that is lost or dying (createShader returns null; Safari after
+  // GPU resets) must leave the CPU sky in charge, not abort the caller.
+  let ready = false;
+  try { ready = setup(gpu, gl); } catch (e) { console.warn('Sky WebGL unavailable:', e.message); }
+  return ready ? gpu : (gpu.lost = true, null);
 }
 function setup(g, gl) {
-  const shader = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); return s; };
+  const shader = (type, source) => { const s = gl.createShader(type); if (!s) throw new Error('context lost'); gl.shaderSource(s, source); gl.compileShader(s); return s; };
   const program = gl.createProgram();
   gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
   gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));

@@ -560,6 +560,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
 
   const views = { chart: { scale: 1, rotation: [...SKY_IDENTITY] }, sky: null };
   const labelHistory = { chart: new Map(), sky: new Map() }, gridHistory = { chart: new Map(), sky: new Map() };
+  // The real shape comes from the ResizeObserver at the end of setup. (If setup
+  // throws before it, the 360×360 square is stretched to the screen: a sheared
+  // sky is the sign of a setup error, shown by js/errorbox.js.)
   let size = 360, height = 360;
   let place = [...model.place], placeLabel = observerOrigin(place) === 'barycentric' ? 'Sun' : model.label;
   setMinorBodies(options.minorBodies?.() || []);

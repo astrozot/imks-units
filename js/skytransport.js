@@ -50,7 +50,7 @@ vec3 physicalSkyAt(vec3 v){
 }
 `;
 export function createSkyTransport(gl){
- const compile=(type,source)=>{const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
+ const compile=(type,source)=>{const s=gl.createShader(type);if(!s)throw new Error('WebGL unavailable (context lost)');gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
  const p=gl.createProgram(),v=compile(gl.VERTEX_SHADER,V),f=compile(gl.FRAGMENT_SHADER,F);gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);gl.deleteShader(v);gl.deleteShader(f);
  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
  const transport=scatteringUniforms(gl,p),texture=gl.createTexture(),fbo=gl.createFramebuffer(),vao=gl.createVertexArray(),floating=!!gl.getExtension('EXT_color_buffer_float');
