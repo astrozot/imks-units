@@ -38,7 +38,21 @@ addEventListener('unhandledrejection', event => {
 });
 // WebGL contexts that are unavailable or get lost, including canvases that
 // are never attached to the page (their events do not reach the document).
-const watched = new WeakSet(), getContext = HTMLCanvasElement.prototype.getContext;
+// A context released on purpose (WEBGL_lose_context.loseContext, used when
+// disposing a renderer) is not an error.
+const watched = new WeakSet(), released = new WeakSet(), getContext = HTMLCanvasElement.prototype.getContext;
+for (const Context of [globalThis.WebGLRenderingContext, globalThis.WebGL2RenderingContext]) {
+  const getExtension = Context?.prototype.getExtension;
+  if (getExtension) Context.prototype.getExtension = function (name, ...rest) {
+    const extension = getExtension.call(this, name, ...rest);
+    if (extension && /^WEBGL_lose_context$/i.test(name) && !extension.loseContext.patched) {
+      const lose = extension.loseContext, canvas = this.canvas;
+      extension.loseContext = function () { if (canvas) released.add(canvas); return lose.call(this); };
+      extension.loseContext.patched = true;
+    }
+    return extension;
+  };
+}
 HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
   const context = getContext.call(this, type, ...rest);
   if (/webgl/.test(type)) {
@@ -48,7 +62,7 @@ HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
     else if (!watched.has(this)) {
       watched.add(this);
       if (context.isContextLost()) show(`WebGL (${type}) context already lost for a ${name} canvas`);
-      this.addEventListener('webglcontextlost', () => show(`WebGL context lost (${name} canvas)`));
+      this.addEventListener('webglcontextlost', () => { if (!released.has(this)) show(`WebGL context lost (${name} canvas)`); });
     }
   }
   return context;

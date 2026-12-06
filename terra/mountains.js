@@ -296,7 +296,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       if (!tap || pointers.size !== 1) return;
       const found = aim(tap.x, tap.y);
       if (!found) return;
-      tap = null; select(null); probe = { ...found, holding: true }; canvas.dataset.probe = 'holding'; requestDraw();
+      tap = null; select(null); getSelection()?.removeAllRanges(); probe = { ...found, holding: true }; canvas.dataset.probe = 'holding'; requestDraw();
     }, 500);
   });
   canvas.addEventListener('pointermove', event => {

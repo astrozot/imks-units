@@ -100,7 +100,7 @@ body.sheet-open #notice { bottom: auto; top: calc(var(--safe-top) + 60px); }
 .sheet-head { position: relative; display: flex; align-items: center; gap: 8px; padding: 18px 12px 6px 20px; }
 .sheet-head h2 { flex: 1; margin: 0; font-size: 1.2rem; letter-spacing: -.01em; line-height: 1.25; }
 .grab { position: absolute; top: 7px; left: 50%; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: var(--grab); }
-.icon { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--muted); }
+.icon { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--muted); }
 .sheet-head .icon { background: var(--sunken); }
 .sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 20px; -webkit-overflow-scrolling: touch; }
 .sheet h3 { margin: 18px 0 8px; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
@@ -225,7 +225,9 @@ body.sheet-open .dock { display: none; }
 body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-bottom-right { display: none; }
 
 /* Panorama */
-.pano { position: fixed; inset: 0; z-index: 30; background: #9fb6c8; color: #fff; }
+.pano { position: fixed; inset: 0; z-index: 30; background: #9fb6c8; color: #fff; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* A long press probes the terrain: no text selection or callout, except in the card. */
+.pano-card { -webkit-user-select: text; user-select: text; }
 .mountain-scene, .mountain-scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #mountain-canvas { touch-action: none; outline: none; }
 #mountain-labels { pointer-events: none; }
