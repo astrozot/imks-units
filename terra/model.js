@@ -1,11 +1,16 @@
-export const DEFAULTS = Object.freeze({ hiking: '#d0312d', cycling: '#6a3fc1', track: '#8b6a3e', footway: '#857f74', contours: true, hillshade: true, relief: true, pois: true, terrain3d: false, skyline: false, center: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
+import { THEME_IDS, DEFAULT_THEME, theme } from './themes.js';
+// Path colours: null follows the map template.
+export const DEFAULTS = Object.freeze({ template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, pois: true, bike: false, terrain3d: false, skyline: false, center: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
 export const WALKING_TIMES = ['tobler-mod', 'tobler', 'din'];
 export const PACES = [.7, .8, .9, 1, 1.1, 1.2, 1.3, 1.4];
 export const COLOR_KEYS = ['hiking', 'cycling', 'track', 'footway'];
 export function preferences(value = {}) {
   const result = { ...DEFAULTS };
-  for (const k of COLOR_KEYS) if (/^#[0-9a-f]{6}$/i.test(value[k])) result[k] = value[k];
-  for (const k of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d', 'skyline', 'center']) if (typeof value[k] === 'boolean') result[k] = value[k];
+  if (THEME_IDS.includes(value.template)) result.template = value.template;
+  // A colour equal to the template's is not a choice (older versions stored the defaults).
+  const lines = theme(result.template).lines;
+  for (const k of COLOR_KEYS) if (/^#[0-9a-f]{6}$/i.test(value[k]) && value[k].toLowerCase() !== lines[k]) result[k] = value[k];
+  for (const k of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'terrain3d', 'skyline', 'center']) if (typeof value[k] === 'boolean') result[k] = value[k];
   result.labels = { ...DEFAULTS.labels };
   for (const k of Object.keys(DEFAULTS.labels)) if (typeof value.labels?.[k] === 'boolean') result.labels[k] = value.labels[k];
   if ([20, 50, 100].includes(value.interval)) result.interval = value.interval;

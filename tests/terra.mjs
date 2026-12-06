@@ -19,8 +19,10 @@ function evaluate(expr, p) {
   const [op, ...args] = expr;
   if (op === 'get') return p[args[0]];
   if (op === 'literal') return args[0];
+  if (op === 'has') return p[args[0]] !== undefined;
+  if (op === 'case') { for (let i = 0; i + 1 < args.length; i += 2) if (evaluate(args[i], p)) return evaluate(args[i + 1], p); return evaluate(args.at(-1), p); }
   const v = args.map(a => evaluate(a, p));
-  return ({ all: () => v.every(Boolean), any: () => v.some(Boolean), '!': () => !v[0], '==': () => v[0] === v[1], in: () => v[1].includes(v[0]) })[op]();
+  return ({ all: () => v.every(Boolean), any: () => v.some(Boolean), '!': () => !v[0], '==': () => v[0] === v[1], '!=': () => v[0] !== v[1], concat: () => v.join(''), 'to-string': () => String(v[0]), in: () => v[1].includes(v[0]) })[op]();
 }
 // Trails are mountain/country paths; urban footways and tracks are drawn separately.
 for (const [properties, hike, cycle, footway] of [
@@ -53,7 +55,41 @@ for (const layer of style.layers) for (const [key, value] of Object.entries({ ..
   assert.ok(!(top ? value.slice(input + 1) : [value]).some(x => nested(x, false)), `${layer.id} ${key}`);
 }
 assert.ok(style.layers.findIndex(l => l.id === 'contour-lines') < style.layers.findIndex(l => l.id === 'hiking'));
-console.log('Terra: archive validation, settings, path classification, coverage and style checks passed.');
+// Map templates: path colours left unset follow the template; colours saved
+// by older versions (the Classic defaults) count as unset.
+const { THEMES, THEME_IDS, lineColor } = await import('../terra/themes.js');
+assert.deepEqual(preferences({ template: 'night', hiking: '#d0312d' }), { ...DEFAULTS, template: 'night', hiking: '#d0312d' });
+assert.deepEqual(preferences({ hiking: '#D0312D', track: '#8b6a3e', template: 'bogus' }), DEFAULTS);
+assert.equal(lineColor(preferences({ template: 'night' }), 'hiking'), THEMES.night.lines.hiking);
+assert.equal(lineColor(preferences({ template: 'night', hiking: '#123456' }), 'hiking'), '#123456');
+const paintKeys = st => st.layers.map(l => `${l.id}:${Object.keys(l.paint || {}).sort()}`);
+const styleFor = template => mapStyle({ vector: { type: 'vector', tiles: ['https://example.test/{z}/{x}/{y}'] }, dem: { type: 'raster-dem', tiles: ['x'] }, contour: { type: 'vector', tiles: ['y'] }, settings: preferences({ template }) });
+for (const id of THEME_IDS) {
+  const st = styleFor(id), text = JSON.stringify(st);
+  assert.ok(!text.includes('null') && !/undefined|NaN/.test(text), id);
+  // Same layers and paint properties: switching template only sets paint values.
+  assert.deepEqual(paintKeys(st), paintKeys(style), id);
+  assert.equal(st.layers.find(l => l.id === 'tracks').paint['line-color'], THEMES[id].lines.track);
+  for (const color of Object.values(THEMES[id].lines)) assert.match(color, /^#[0-9a-f]{6}$/);
+}
+// Cycling map: same layers and paint properties (it restyles in place), extra layers shown.
+const bikeStyle = mapStyle({ vector: { type: 'vector', tiles: ['x'] }, dem: { type: 'raster-dem', tiles: ['x'] }, contour: { type: 'vector', tiles: ['y'] }, settings: preferences({ bike: true }) });
+assert.deepEqual(paintKeys(bikeStyle), paintKeys(style));
+for (const id of ['tracks-paved', 'unpaved-roads']) {
+  assert.equal(style.layers.find(l => l.id === id).layout.visibility, 'none');
+  assert.equal(bikeStyle.layers.find(l => l.id === id).layout.visibility, 'visible');
+}
+assert.equal(preferences({ bike: true }).bike, true);
+// Trail numbers: hiking route refs only, at most two.
+const { TRAIL_NUMBERS } = await import('../terra/style.js');
+for (const [p, text] of [
+  [{ route_1_network: 'lwn', route_1_ref: '705' }, '705'],
+  [{ route_1_network: 'e-road', route_1_ref: 'E 45', route_2_network: 'lwn', route_2_ref: '670', route_3_network: 'rwn', route_3_ref: 'SdP', route_4_network: 'lwn', route_4_ref: '9' }, '670/SdP'],
+  [{ route_1_network: 'lwn', route_1_name: 'Cammino Mariano' }, ''],
+  [{ route_1_network: 'IT:A-road', route_1_ref: 'A22' }, ''],
+  [{ route_2_network: 'iwn', route_2_ref: 7 }, '7'],
+]) assert.equal(evaluate(TRAIL_NUMBERS, p), text, JSON.stringify(p));
+console.log('Terra: archive validation, settings, path classification, coverage, style, template, cycling map and trail number checks passed.');
 const { areaBounds, tileJobs, downloadPlan, validateVectorTile } = await import('../terra/download.js');
 const { cameraRotation } = await import('../terra/mountains.js');
 const b = areaBounds([10.84, 45.89], 5), plan = downloadPlan(b);

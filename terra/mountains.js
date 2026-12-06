@@ -3,7 +3,9 @@ import { TERRAIN_SURFACE_VERSION } from '../js/terrainmesh.js';
 import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { EARTH } from '../js/terrainmodel.js';
 import { prefetchTerrainNames } from '../js/terrainnames.js';
-import { watchHeading } from './orientation.js';
+import { PhoneCamera } from '../js/phonecamera.js';
+import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from '../js/terrainlens.js';
+import { followPhone, screenAngle, unproject, rotateView, lookOf, IDENTITY } from './pano-phone.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView } from './walking.js';
 import { sunPosition } from './sun.js';
@@ -72,8 +74,17 @@ const pad = n => String(n).padStart(2, '0');
 export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
-  let selected = null, hits = [], labelsOn = true, lightMinutes = null, compass = null, placements = new Map();
+  let selected = null, hits = [], labelsOn = true, lightMinutes = null, placements = new Map();
   const pointers = new Map(); let pinch = null, tap = null;
+  // Phone following (Coelum's tracker) and the camera overlay under the view.
+  let phone = null, phoneRequest = 0;
+  const following = () => !!phone?.tracker.filtered;
+  const camera = new PhoneCamera(root.querySelector('.mountain-scene'), () => syncCamera());
+  const cameraOn = () => camera.active && !camera.pending;
+  // A long press on the terrain: the ray (horizon frame) and its ground point.
+  // While held, a magnifier follows the finger; on release, a details card.
+  let probe = null, pressTimer = 0, view = null;
+  const lens = $('pano-lens');
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const isOpen = () => !root.hidden;
   // The sky (ephemerides, stars, scattering) loads with the first panorama.
@@ -114,8 +125,9 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       const dot = start => v[0] * rotation[start] + v[1] * rotation[start + 1] + v[2] * rotation[start + 2], forward = dot(6);
       return forward < .05 ? null : { x: W / 2 - radius * dot(0) / (1 + forward), y: H / 2 - radius * dot(3) / (1 + forward) };
     };
-    if (current && skyline()) drawSkyline(g, project, current.surface.profile);
+    if (current && (skyline() || cameraOn())) drawSkyline(g, project, current.surface.profile);
     drawCompass(g, W, bottom, radius, rotation);
+    drawProbe(g, project);
     if (!current || !labelsOn) return;
     const enabled = labelSettings();
     const candidates = [];
@@ -205,9 +217,40 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     g.restore();
   };
 
+  // The long-pressed ground point: a ring with a cross, kept on its spot.
+  const drawProbe = (g, project) => {
+    if (!probe?.card) return;
+    const p = project(probe.ray); if (!p) return;
+    g.save(); g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 3; g.strokeStyle = '#ffd76a'; g.lineWidth = 2;
+    g.beginPath(); g.arc(p.x, p.y, 7, 0, Math.PI * 2);
+    for (const [a, b, c, d] of [[-13, 0, -9, 0], [9, 0, 13, 0], [0, -13, 0, -9], [0, 9, 0, 13]]) { g.moveTo(p.x + a, p.y + b); g.lineTo(p.x + c, p.y + d); }
+    g.stroke(); g.restore();
+  };
+  // The magnifier copies the WebGL canvas right after it is drawn (the
+  // drawing buffer is only valid within the same task).
+  const drawLens = (W, H, radius, rotation) => {
+    if (!probe || probe.card) { lens.hidden = true; return; }
+    const p = project(probe.ray, rotation, W, H, radius);
+    if (!p) { lens.hidden = true; return; }
+    drawTerrainLens(lens, canvas, p, W, H, probe.hit, { elevation: 'Elevation', distance: 'Distance', actions: false });
+    lens.hidden = false;
+  };
+  // The phone's camera when following (levelled unless the camera overlay
+  // needs the real roll), else the dragged azimuth and altitude.
+  const viewRotation = () => {
+    if (!following()) return cameraRotation(az, alt);
+    const r = phone.tracker.rotation(screenAngle());
+    ({ az, alt } = lookOf(r));
+    return cameraOn() ? r : cameraRotation(az, alt);
+  };
+  const project = (v, rotation, W, H, radius) => {
+    const d = s => v[0] * rotation[s] + v[1] * rotation[s + 1] + v[2] * rotation[s + 2], forward = d(6);
+    return forward < .05 ? null : { x: W / 2 - radius * d(0) / (1 + forward), y: H / 2 - radius * d(3) / (1 + forward) };
+  };
   const draw = () => {
     frame = 0; if (!current || !isOpen() || !renderer) return;
-    const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = cameraRotation(az, alt), radius = W / (2 * Math.tan(fov * Math.PI / 720));
+    const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = viewRotation(), radius = W / (2 * Math.tan(fov * Math.PI / 720));
+    view = { W, H, radius, rotation };
     const s = current.surface, { sun, moon, physical } = sunNow(), moving = pointers.size > 0;
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
@@ -218,6 +261,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       // ground rather than the page background.
       const horizon = H / 2 + radius * Math.tan(alt * RAD / 2);
       root.style.background = `linear-gradient(#93adc4 0, #c4d3da ${horizon.toFixed(0)}px, #75705f ${horizon.toFixed(0)}px, #5d5a4c 100%)`;
+      if (cameraOn()) camera.draw(W, H, radius);
+      drawLens(W, H, radius, rotation);
       drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2));
       $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(fov)}° wide`;
       canvas.dataset.ready = 'true';
@@ -229,20 +274,53 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   setInterval(() => { if (isOpen() && current && lightMinutes === null && !document.hidden) requestDraw(); }, 60000);
   const zoom = factor => { fov = clamp(fov * factor, 8, 120); requestDraw(); };
 
-  // --- Gestures: drag to look, pinch/scroll to zoom, tap a label.
+  // --- Gestures: drag to look, pinch/scroll to zoom, tap a label, hold on
+  // the terrain for the ground point's elevation and distance.
+  const screenRay = (x, y) => {
+    if (!view) return null;
+    const rect = canvas.getBoundingClientRect();
+    return unproject((x - rect.left - view.W / 2) / view.radius, (y - rect.top - view.H / 2) / view.radius, view.rotation);
+  };
+  const aim = (x, y) => {
+    const ray = screenRay(x, y), hit = ray && current && pickTerrainPoint(current.surface, ray);
+    return hit ? { ray, hit } : null;
+  };
+  const cancelPress = () => { clearTimeout(pressTimer); pressTimer = 0; };
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
   canvas.addEventListener('pointerdown', event => {
     canvas.setPointerCapture(event.pointerId); pointers.set(event.pointerId, [event.clientX, event.clientY]);
     tap = pointers.size === 1 ? { x: event.clientX, y: event.clientY, t: performance.now() } : null;
+    cancelPress();
+    if (pointers.size === 1 && current) pressTimer = setTimeout(() => {
+      pressTimer = 0;
+      if (!tap || pointers.size !== 1) return;
+      const found = aim(tap.x, tap.y);
+      if (!found) return;
+      tap = null; select(null); probe = { ...found, holding: true }; canvas.dataset.probe = 'holding'; requestDraw();
+    }, 500);
   });
   canvas.addEventListener('pointermove', event => {
     const previous = pointers.get(event.pointerId); if (!previous) return;
     pointers.set(event.pointerId, [event.clientX, event.clientY]);
-    if (tap && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 8) tap = null;
-    if (pointers.size === 1) {
+    if (probe?.holding) {
+      // The magnifier follows the finger; the view stays still.
+      const found = aim(event.clientX, event.clientY);
+      if (found) Object.assign(probe, found);
+      requestDraw(); return;
+    }
+    if (tap && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 8) { tap = null; cancelPress(); }
+    if (pointers.size === 1 && following() && view) {
+      // Following the phone: the grabbed point follows the finger by
+      // recalibrating the tracker (heading, tilt and roll), as in Coelum.
+      const rect = canvas.getBoundingClientRect(), at = ([x, y]) => unproject((x - rect.left - view.W / 2) / view.radius, (y - rect.top - view.H / 2) / view.radius, IDENTITY);
+      phone.tracker.calibrate(view.rotation, rotateView(view.rotation, at(previous), at([event.clientX, event.clientY])));
+      view.rotation = viewRotation();
+    } else if (pointers.size === 1) {
       const k = fov / canvas.clientWidth;
-      if (!compass) az -= (event.clientX - previous[0]) * k;
+      az -= (event.clientX - previous[0]) * k;
       alt = clamp(alt + (event.clientY - previous[1]) * k, -45, 70);
     } else {
+      cancelPress();
       const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
       if (pinch && d) fov = clamp(fov * pinch / d, 8, 120);
       pinch = d;
@@ -251,7 +329,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   });
   const release = event => {
     if (!pointers.has(event.pointerId)) return;
-    pointers.delete(event.pointerId); pinch = null;
+    pointers.delete(event.pointerId); pinch = null; cancelPress();
+    if (probe?.holding) { probe.holding = false; showProbe(); tap = null; requestDraw(); return; }
     if (tap && event.type === 'pointerup' && performance.now() - tap.t < 500) {
       const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
       const hit = hits.find(h => x >= h.box[0] - 4 && x <= h.box[2] + 4 && y >= h.box[1] - 4 && y <= h.box[3] + 4) || hits.map(h => ({ h, d: Math.hypot(h.x - x, h.y - y) })).filter(e => e.d < 22).sort((a, b) => a.d - b.d)[0]?.h;
@@ -274,19 +353,50 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   $('mountain-north').onclick = () => { az = 0; alt = 4; fov = 70; requestDraw(); };
 
   // --- Details card for a tapped label.
-  function select(feature, { hidden = false } = {}) {
-    selected = hidden ? null : feature?.key || null;
+  const clearProbe = () => { probe = null; lens.hidden = true; delete canvas.dataset.probe; };
+  // Card header shared by labels and ground points.
+  const cardStart = (title, kicker, values) => {
     const card = $('pano-card');
-    if (!feature) { card.hidden = true; return; }
     $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false');
     card.replaceChildren();
     const close = document.createElement('button'); close.className = 'close'; close.type = 'button'; close.setAttribute('aria-label', 'Close'); close.innerHTML = '<svg><use href="#i-close"/></svg>'; close.onclick = () => { select(null); requestDraw(); };
-    const h = document.createElement('h3'); h.textContent = feature.name;
-    const kind = document.createElement('p'); kind.className = 'kicker'; kind.textContent = `${KINDS[feature.code] || 'Peak'}${feature.skyline ? ' · on the skyline' : ''}`;
+    const h = document.createElement('h3'); h.textContent = title;
+    const kind = document.createElement('p'); kind.className = 'kicker'; kind.textContent = kicker;
     const rows = document.createElement('dl'); rows.className = 'rows';
-    for (const [k, v] of [['Elevation', Number.isFinite(feature.elevation) ? `${Math.round(feature.elevation).toLocaleString()} m` : '—'], ['Distance', formatKm(feature.distance)], ['Bearing', `${Math.round(feature.az)}° ${compassName(feature.az)}`]]) {
+    for (const [k, v] of values) {
       const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; rows.append(dt, dd);
     }
+    card.append(close, h, kind, rows);
+    return card;
+  };
+  // The long-pressed ground point: elevation, distance, bearing, coordinates.
+  function showProbe() {
+    if (!probe) return;
+    selected = null; probe.card = true; canvas.dataset.probe = 'card'; lens.hidden = true;
+    const { hit, ray } = probe, bearing = (Math.atan2(ray[0], ray[1]) / RAD + 360) % 360;
+    const card = cardStart(`${Math.round(hit.elevation).toLocaleString()} m`, `Point on the terrain · ${terrainPointCoordinates(hit)}`,
+      [['Elevation', `${Math.round(hit.elevation).toLocaleString()} m`], ['Distance', formatKm(hit.distance)], ['Bearing', `${Math.round(bearing)}° ${compassName(bearing)}`]]);
+    const actions = document.createElement('div'); actions.className = 'actions';
+    const map = document.createElement('button'); map.type = 'button'; map.innerHTML = '<svg aria-hidden="true"><use href="#i-map"/></svg>Show on map';
+    map.onclick = () => onShowOnMap({ lat: hit.lat, lon: hit.lon, kind: 'Point on the terrain', elevation: hit.elevation });
+    const there = document.createElement('button'); there.type = 'button'; there.innerHTML = '<svg aria-hidden="true"><use href="#i-mountain"/></svg>View from there';
+    const target = [hit.lat, hit.lon];
+    there.disabled = !resolveArea(target);
+    there.onclick = () => api.open([...target, hit.elevation], { title: `${hit.lat.toFixed(5)}, ${hit.lon.toFixed(5)}`, facing: (bearing + 180) % 360 });
+    actions.append(map, there);
+    const source = document.createElement('p'); source.className = 'hint';
+    source.textContent = 'From the terrain model (no trees or buildings). Hold and slide to measure another point.';
+    card.append(actions, source); card.hidden = false;
+    card.dataset.kind = 'terrain'; card.dataset.elevation = String(hit.elevation); card.dataset.distance = String(hit.distance);
+  }
+  function select(feature, { hidden = false } = {}) {
+    selected = hidden ? null : feature?.key || null;
+    clearProbe();
+    const card = $('pano-card');
+    if (!feature) { card.hidden = true; return; }
+    cardStart(feature.name, `${KINDS[feature.code] || 'Peak'}${feature.skyline ? ' · on the skyline' : ''}`,
+      [['Elevation', Number.isFinite(feature.elevation) ? `${Math.round(feature.elevation).toLocaleString()} m` : '—'], ['Distance', formatKm(feature.distance)], ['Bearing', `${Math.round(feature.az)}° ${compassName(feature.az)}`]]);
+    delete card.dataset.kind;
     const actions = document.createElement('div'); actions.className = 'actions';
     const map = document.createElement('button'); map.type = 'button'; map.innerHTML = '<svg aria-hidden="true"><use href="#i-map"/></svg>Show on map';
     map.onclick = () => onShowOnMap({ ...feature, kind: KINDS[feature.code] || 'Peak' });
@@ -297,7 +407,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     actions.append(map, there);
     const source = document.createElement('p'); source.className = 'hint';
     source.textContent = `Name: ${feature.source === 'OpenStreetMap' ? '© OpenStreetMap contributors' : 'GeoNames'}. Visibility follows the terrain model (no trees or buildings).`;
-    card.append(close, h, kind, rows, actions, source); card.hidden = false;
+    card.append(actions, source); card.hidden = false;
   }
 
   // --- Light panel.
@@ -310,22 +420,63 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   $('time-now').onclick = () => { lightMinutes = null; timeLabel(); requestDraw(); };
   $('mountain-labels-toggle').onclick = () => { labelsOn = !labelsOn; $('mountain-labels-toggle').setAttribute('aria-pressed', String(labelsOn)); if (!labelsOn) select(null); requestDraw(); };
 
-  // --- Compass: point the phone to look around (flat or upright).
-  let stopCompass = () => {};
-  const endCompass = () => { stopCompass(); stopCompass = () => {}; compass = null; $('mountain-compass').setAttribute('aria-pressed', 'false'); };
-  $('mountain-compass').onclick = async () => {
-    if (compass) { endCompass(); return; }
-    try {
-      compass = 'starting';
-      stopCompass = await watchHeading(({ heading, pitch }) => {
-        const delta = ((heading - az) % 360 + 540) % 360 - 180;
-        az += delta * .35; alt += (clamp(pitch, -45, 70) - alt) * .35;
-        requestDraw();
-      });
-      $('mountain-compass').setAttribute('aria-pressed', 'true');
-      status({ kind: 'note', message: 'Point the phone to look around. Keep away from metal for a steady compass.' });
-    } catch (error) { compass = null; status({ kind: 'note', message: `${error.message || 'The compass is unavailable on this device.'}` }); }
+  // --- Compass: the view follows where the phone's back points (Coelum's
+  // tracker); drag to correct the heading. Camera: the live camera under a
+  // see-through panorama, with the skyline outlined.
+  const endCompass = () => {
+    phoneRequest++; stopCamera();
+    if (phone) {
+      phone.stop(); phone = null;
+      // Keep looking where the phone pointed, levelled again.
+      alt = clamp(alt, -45, 70);
+    }
+    $('mountain-compass').setAttribute('aria-pressed', 'false'); requestDraw();
   };
+  // Starts in the tap (iOS asks for permission only from a user gesture).
+  const startCompass = () => {
+    const request = ++phoneRequest;
+    return followPhone({ onUpdate: requestDraw, onLost: message => { if (phone && request === phoneRequest) { phone = null; endCompass(); status({ kind: 'note', message }); } } })
+      .then(state => {
+        if (request !== phoneRequest || !isOpen()) { state.stop(); return false; }
+        state.paused = () => camera.pending;
+        phone = state; $('mountain-compass').setAttribute('aria-pressed', 'true');
+        return true;
+      });
+  };
+  $('mountain-compass').onclick = async () => {
+    if (phone) { endCompass(); return; }
+    try {
+      if (await startCompass()) status({ kind: 'note', message: 'Point the phone to look around. Drag to correct the heading; keep away from metal.' });
+    } catch (error) { status({ kind: 'note', message: error.message || 'The compass is unavailable on this device.' }); }
+  };
+  function syncCamera() {
+    const on = cameraOn(), busy = on || camera.pending;
+    root.classList.toggle('camera-on', on);
+    root.dataset.camera = camera.pending ? 'starting' : on ? 'on' : 'off';
+    $('pano-camera').setAttribute('aria-pressed', String(busy));
+    if (on && view) {
+      // Match the panorama's scale to the camera's (estimated) lens.
+      const { radius } = camera.geometry(view.W, view.H);
+      fov = clamp(4 * Math.atan(view.W / (2 * radius)) / RAD, 8, 120);
+    }
+    requestDraw();
+  }
+  function stopCamera() { if (camera.active || camera.pending) camera.stop(); }
+  $('pano-camera').hidden = !navigator.mediaDevices?.getUserMedia;
+  $('pano-camera').onclick = async () => {
+    if (camera.active || camera.pending) { stopCamera(); return; }
+    // Both requests start in the tap, before awaiting either.
+    const follows = phone ? Promise.resolve(true) : startCompass().catch(error => { status({ kind: 'note', message: error.message }); return false; });
+    try {
+      const [ready, ok] = await Promise.all([camera.start(), follows]);
+      if (!ready) return;
+      if (!ok || !phone || !isOpen()) { stopCamera(); return; }
+      select(null); syncCamera();
+      status({ kind: 'note', message: 'Camera overlay: drag to line up the skyline, pinch to zoom. The lens field of view is estimated.' });
+    } catch (error) { stopCamera(); status({ kind: 'note', message: error.message || 'The camera is unavailable.' }); }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); });
+  window.addEventListener('pagehide', stopCamera);
 
   // --- Search: turn to a named place and show its details.
   function focus(feature) {
@@ -400,7 +551,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   function close() {
     if (!isOpen()) return;
     root.hidden = true; walking.close(); endCompass(); search?.close(); onVisibility(false);
-    cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); select(null);
+    cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
     $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false'); $('mountain-busy').hidden = true;
     canvas.dataset.ready = 'false';
     if (pushed && history.state?.terraPanorama) { pushed = false; history.back(); }
@@ -417,7 +568,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     redraw: requestDraw,
     open(at, { title: name = '', facing: direction = null } = {}) {
       const area = resolveArea(at);
-      walking.close(); renderer?.destroy(); renderer = null; current = null; select(null);
+      walking.close(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
       place = at; title = name; facing = direction;
       az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
       canvas.dataset.ready = 'false';

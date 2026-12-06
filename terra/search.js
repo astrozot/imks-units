@@ -75,11 +75,11 @@ export function createSearch({ loadCatalogue }) {
       const li = document.createElement('li'), b = document.createElement('button'), dot = document.createElement('i'), text = document.createElement('span'), name = document.createElement('b'), meta = document.createElement('small');
       b.type = 'button';
       const group = f.group || terrainFeatureGroup(f);
-      dot.style.background = GROUP_COLORS[group] || '#5a6b55';
+      dot.style.background = f.color || GROUP_COLORS[group] || '#5a6b55';
       name.textContent = f.name;
-      meta.textContent = [KINDS[f.code] || 'Place', Number.isFinite(f.elevation) ? `${Math.round(f.elevation).toLocaleString()} m` : null, `${formatKm(f.distance)} ${compass(f.az)}`, f.hidden ? 'hidden from here' : null].filter(Boolean).join(' · ');
+      meta.textContent = [f.kindLabel || KINDS[f.code] || 'Place', Number.isFinite(f.elevation) ? `${Math.round(f.elevation).toLocaleString()} m` : null, `${formatKm(f.distance)} ${compass(f.az)}`, f.hidden ? 'hidden from here' : null].filter(Boolean).join(' · ');
       text.append(name, meta); b.append(dot, text);
-      b.onclick = () => { const pick = context.onPick; close(); pick({ ...f, group, kind: KINDS[f.code] || 'Place' }); };
+      b.onclick = () => { const pick = context.onPick; close(); pick({ ...f, group, kind: f.kindLabel || KINDS[f.code] || 'Place' }); };
       li.append(b); list.append(li);
     }
   };

@@ -1,5 +1,7 @@
 // Map pictograms drawn on demand with Canvas 2D, so the map needs no sprite
-// server (and works offline). Names: 'peak', 'saddle', 'poi-<subclass>'.
+// server (and works offline). Names: 'peak', 'saddle', 'poi-<subclass>',
+// 'place-<type>[-fav]' (your saved places, see places.js).
+import { placeType, FAVOURITE_COLOR } from './places.js';
 const SCALE = 2;
 const KINDS = {
   drinking_water: ['#1d6fc4', 'drop'], water_point: ['#1d6fc4', 'drop'], spring: ['#3b9bd8', 'spring'],
@@ -37,11 +39,51 @@ function glyph(g, shape, s) {
     case 'post': path([0, 6], [0, -6]); g.stroke(); path([0, -5], [5, -5], [6.5, -3.5], [5, -2], [0, -2]); g.fill(); break;
     case 'wave': for (const y of [-3, 1, 5]) { g.beginPath(); g.moveTo(c - 5 * u, c + y * u); g.quadraticCurveTo(c - 2.5 * u, c + (y - 2.5) * u, c, c + y * u); g.quadraticCurveTo(c + 2.5 * u, c + (y + 2.5) * u, c + 5 * u, c + y * u); g.stroke(); } break;
     case 'cave': g.beginPath(); g.arc(c, c + 3 * u, 5 * u, Math.PI, 0); g.closePath(); g.fill(); break;
+    case 'mountain': path([-6.5, 5], [-1.5, -5], [1.5, -1], [3, -3], [6.5, 5], [-6.5, 5]); g.fill(); break;
+    case 'fork':
+      path([-3, -6], [-3, 6]); g.stroke(); path([-5, -6], [-5, -2.5], [-1, -2.5], [-1, -6]); g.stroke();
+      g.beginPath(); g.moveTo(c + 3.5 * u, c + 6 * u); g.lineTo(c + 3.5 * u, c - 6 * u); g.quadraticCurveTo(c + 6 * u, c - 3 * u, c + 3.5 * u, c); g.stroke(); break;
+    case 'camera':
+      g.fillRect(c - 6 * u, c - 3 * u, 12 * u, 8.5 * u); g.fillRect(c - 2.5 * u, c - 5 * u, 5 * u, 2.5 * u);
+      g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(c, c + 1.2 * u, 2.4 * u, 0, Math.PI * 2); g.fill(); g.globalCompositeOperation = 'source-over'; break;
+    case 'bang': g.lineWidth = 2.4 * SCALE; path([0, -5.5], [0, 1.5]); g.stroke(); g.beginPath(); g.arc(c, c + 5 * u, 1.4 * u, 0, Math.PI * 2); g.fill(); break;
+    case 'heart': heart(g, c, c, 6 * u); g.fill(); break;
     default: g.beginPath(); g.arc(c, c, 3 * u, 0, Math.PI * 2); g.fill();
   }
 }
 
+function heart(g, x, y, r) {
+  g.beginPath(); g.moveTo(x, y + r * .9);
+  g.bezierCurveTo(x - r * 1.5, y - r * .1, x - r * .7, y - r * 1.2, x, y - r * .45);
+  g.bezierCurveTo(x + r * .7, y - r * 1.2, x + r * 1.5, y - r * .1, x, y + r * .9); g.closePath();
+}
+
+// A saved place: a pin in its type's colour, with a heart for favourites.
+export function drawPlaceIcon(typeKey, favourite) {
+  const S = SCALE, w = 34 * S, h = 38 * S, canvas = new OffscreenCanvas(w, h), g = canvas.getContext('2d');
+  const { color, shape } = placeType(typeKey), cx = 17 * S, cy = 15 * S, r = 12 * S;
+  g.save(); g.shadowColor = 'rgba(20, 40, 30, .4)'; g.shadowBlur = 3 * S; g.shadowOffsetY = 1 * S;
+  g.beginPath(); g.arc(cx, cy, r, Math.PI * .78, Math.PI * .22); g.lineTo(cx, h - 2 * S); g.closePath();
+  g.fillStyle = color; g.fill(); g.restore();
+  g.lineWidth = 2 * S; g.strokeStyle = '#fff'; g.lineJoin = 'round'; g.stroke();
+  g.save(); g.translate(cx - 11 * S, cy - 11 * S); glyph(g, shape, 22 * S); g.restore();
+  if (favourite) {
+    heart(g, 28 * S, 7 * S, 5.6 * S);
+    g.fillStyle = FAVOURITE_COLOR; g.lineWidth = 1.6 * S; g.strokeStyle = '#fff'; g.stroke(); g.fill();
+  }
+  return { image: g.getImageData(0, 0, w, h), pixelRatio: S };
+}
+// The same pictogram as a small <canvas> for lists and forms.
+export function placeIconCanvas(typeKey, favourite, size = 24) {
+  const { image, pixelRatio } = drawPlaceIcon(typeKey, favourite), canvas = document.createElement('canvas');
+  canvas.width = image.width; canvas.height = image.height; canvas.getContext('2d').putImageData(image, 0, 0);
+  canvas.style.height = `${size}px`; canvas.style.width = `${size * image.width / image.height}px`;
+  canvas.className = 'place-icon'; canvas.setAttribute('aria-hidden', 'true');
+  return canvas;
+}
+
 export function drawIcon(name) {
+  if (name.startsWith('place-')) { const [, type, fav] = name.match(/^place-(\w+?)(-fav)?$/) || []; return drawPlaceIcon(type, !!fav); }
   if (name === 'peak' || name === 'saddle') {
     const s = 16 * SCALE, canvas = new OffscreenCanvas(s, s), g = canvas.getContext('2d');
     g.lineJoin = 'round';
@@ -65,7 +107,7 @@ export function drawIcon(name) {
 
 export function installIcons(map) {
   map.on('styleimagemissing', ({ id }) => {
-    if (map.hasImage(id) || !(id === 'peak' || id === 'saddle' || id.startsWith('poi-'))) return;
+    if (map.hasImage(id) || !(id === 'peak' || id === 'saddle' || id.startsWith('poi-') || id.startsWith('place-'))) return;
     const { image, pixelRatio } = drawIcon(id);
     map.addImage(id, { width: image.width, height: image.height, data: new Uint8Array(image.data.buffer) }, { pixelRatio });
   });

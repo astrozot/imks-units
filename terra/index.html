@@ -26,8 +26,12 @@
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
     <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></symbol>
     <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8L3 12Z"/><circle cx="7.5" cy="8.5" r="1.5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10a4 4 0 0 1 0 8H7Z"/></symbol>
+    <symbol id="i-saved" viewBox="0 0 24 24"><path d="M12 3v10m-4-4 4 4 4-4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10a4 4 0 0 1 0 8H7Z"/><path d="M4 4l16 16"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
     <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Z"/><path d="M9 4v14m6-12v14"/></symbol>
     <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/></symbol>
@@ -36,20 +40,26 @@
     <symbol id="i-loop" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4h-4"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20Z"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z"/><path d="M12 7v5m-2.5-2.5h5"/></symbol>
+    <symbol id="i-places" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
   </svg>
 
   <div id="map" aria-label="Topographic map"></div>
 
   <header class="top">
-    <button id="status" class="pill" type="button" aria-label="Offline maps status"><span class="dot"></span><span id="connection">Preparing map…</span></button>
-    <button id="center-readout" class="pill readout" type="button" hidden aria-label="Map centre: tap for details"><span id="center-height">–</span><span id="center-place"></span></button>
+    <div class="bar">
+      <button id="open-packs" class="status" type="button" disabled aria-label="Offline maps" aria-describedby="connection"><span class="state"><svg aria-hidden="true"><use href="#i-cloud"/></svg><b id="pack-count">0</b></span><span id="connection">Preparing map…</span></button>
+      <button id="center-readout" type="button" hidden aria-label="Map centre: elevation and coordinates. Tap for details."><b id="center-height">–</b><span id="center-place"></span></button>
+      <button id="open-search" type="button" aria-label="Search summits, huts and places" title="Search"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
+    </div>
     <span id="terrain-status" class="sr-only" aria-live="polite"></span>
   </header>
   <div id="crosshair" class="crosshair" hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2v7m0 6v7M2 12h7m6 0h7"/></svg></div>
 
   <div class="fabs">
-    <button id="open-search" class="fab" type="button" aria-label="Search summits, huts and places" title="Search"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
     <button id="north" class="fab" type="button" aria-label="Reset map to north" title="North up"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="needle-n" d="M12 3 15 12H9Z"/><path class="needle-s" d="M12 21 9 12h6Z"/></svg></button>
     <button id="toggle-3d" class="fab text" type="button" aria-pressed="false" title="3D terrain">3D</button>
     <button id="locate" class="fab" type="button" aria-label="Show my location" title="My location"><svg aria-hidden="true"><use href="#i-locate"/></svg></button>
@@ -59,8 +69,8 @@
   <nav class="dock" aria-label="Terra">
     <button id="open-settings" type="button" disabled><svg aria-hidden="true"><use href="#i-layers"/></svg><span>Layers</span></button>
     <button id="open-route" type="button" disabled><svg aria-hidden="true"><use href="#i-route"/></svg><span>Route</span></button>
+    <button id="open-places" type="button" disabled><svg aria-hidden="true"><use href="#i-places"/></svg><span>Places</span></button>
     <button id="open-mountains" class="primary" type="button" disabled><svg aria-hidden="true"><use href="#i-mountain"/></svg><span>Panorama</span></button>
-    <button id="open-packs" type="button" disabled><svg aria-hidden="true"><use href="#i-download"/></svg><span>Offline</span><b id="pack-count">0</b></button>
   </nav>
 
   <div id="notice" role="status" aria-live="polite"></div>
@@ -81,12 +91,36 @@
     <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="point-title">Place</h2><button class="icon" data-close type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
       <p id="point-kind" class="kicker"></p>
+      <p id="point-comment" class="place-comment" hidden></p>
       <dl id="point-rows" class="rows"></dl>
       <p id="point-note" class="hint"></p>
-      <div class="actions pair">
-        <button id="point-panorama" class="primary" type="button"><svg aria-hidden="true"><use href="#i-mountain"/></svg>Panorama</button>
-        <button id="point-copy" type="button" aria-label="Copy coordinates"><svg aria-hidden="true"><use href="#i-copy"/></svg>Coordinates</button>
+      <div id="point-actions">
+        <div class="actions pair">
+          <button id="point-panorama" class="primary" type="button"><svg aria-hidden="true"><use href="#i-mountain"/></svg>Panorama</button>
+          <button id="point-copy" type="button" aria-label="Copy coordinates"><svg aria-hidden="true"><use href="#i-copy"/></svg>Coordinates</button>
+        </div>
+        <div id="point-save" class="actions pair">
+          <button id="point-favourite" type="button"><svg aria-hidden="true"><use href="#i-heart"/></svg>Favourite</button>
+          <button id="point-marker" type="button"><svg aria-hidden="true"><use href="#i-pin"/></svg>Add marker</button>
+        </div>
+        <div id="point-saved" class="actions pair" hidden>
+          <button id="point-edit" type="button"><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit</button>
+          <button id="point-remove" class="danger" type="button"><svg aria-hidden="true"><use href="#i-trash"/></svg><span>Remove</span></button>
+        </div>
       </div>
+      <form id="place-form" class="place-form" hidden>
+        <div class="modes kind" role="radiogroup" aria-label="Save as">
+          <button type="button" role="radio" data-favourite="true" aria-checked="true"><svg aria-hidden="true"><use href="#i-heart"/></svg>Favourite</button>
+          <button type="button" role="radio" data-favourite="false" aria-checked="false"><svg aria-hidden="true"><use href="#i-pin"/></svg>Marker</button>
+        </div>
+        <label>Name<input id="place-name" maxlength="80" autocomplete="off" enterkeyhint="done"></label>
+        <fieldset><legend>Type</legend><div id="place-types" class="place-types" role="radiogroup" aria-label="Type of place"></div></fieldset>
+        <label>Comment<textarea id="place-comment" rows="3" maxlength="2000" placeholder="Opening times, water, a note for next time…"></textarea></label>
+        <div class="actions pair">
+          <button id="place-cancel" type="button">Cancel</button>
+          <button id="place-save" class="primary" type="submit">Save</button>
+        </div>
+      </form>
     </div>
   </section>
 
@@ -104,20 +138,40 @@
       <div id="route-chart" class="route-chart empty"><canvas id="route-profile" aria-label="Elevation profile. Drag along it to see the place on the map."></canvas><span id="route-readout" aria-live="polite"></span></div>
       <details id="route-stops" class="route-stops" hidden><summary>Points along the route</summary><ol id="route-stop-list"></ol></details>
       <p id="route-note" class="hint" role="status"></p>
+      <input id="route-file" type="file" multiple hidden>
       <div class="route-actions">
         <button id="route-undo" type="button"><svg aria-hidden="true"><use href="#i-undo"/></svg><span>Undo</span></button>
         <button id="route-reverse" type="button"><svg aria-hidden="true"><use href="#i-swap"/></svg><span>Reverse</span></button>
         <button id="route-loop" type="button" aria-pressed="false" title="Return to the first point (loop)"><svg aria-hidden="true"><use href="#i-loop"/></svg><span>Loop</span></button>
         <button id="route-fit" type="button" title="Show the whole route"><svg aria-hidden="true"><use href="#i-fit"/></svg><span>Show all</span></button>
-        <button id="route-gpx" type="button" title="Export as GPX"><svg aria-hidden="true"><use href="#i-share"/></svg><span>GPX</span></button>
+        <button id="route-import" type="button" title="Import a track (GPX, KML or KMZ)"><svg aria-hidden="true"><use href="#i-saved"/></svg><span>Import</span></button>
+        <button id="route-gpx" type="button" title="Export as GPX"><svg aria-hidden="true"><use href="#i-share"/></svg><span>Export</span></button>
         <button id="route-clear" class="danger" type="button"><svg aria-hidden="true"><use href="#i-trash"/></svg><span>Clear</span></button>
       </div>
+    </div>
+  </section>
+
+  <section id="places-sheet" class="sheet" hidden aria-labelledby="places-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="places-title">My places</h2>
+      <div id="places-filter" class="modes" role="radiogroup" aria-label="Show"><button type="button" role="radio" data-filter="all" aria-checked="true">All</button><button type="button" role="radio" data-filter="favourites" aria-checked="false" aria-label="Favourites"><svg aria-hidden="true"><use href="#i-heart"/></svg></button><button type="button" role="radio" data-filter="markers" aria-checked="false" aria-label="Markers"><svg aria-hidden="true"><use href="#i-pin"/></svg></button></div>
+      <button class="icon" data-close type="button" aria-label="Close my places"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <select id="places-type" aria-label="Type of place"><option value="">All types</option></select>
+      <ul id="places-list" class="places-list"></ul>
+      <p id="places-empty" class="hint"></p>
+      <input id="places-file" type="file" multiple hidden>
+      <div class="actions pair">
+        <button id="places-import" type="button" title="Import waypoints (GPX, KML or KMZ)"><svg aria-hidden="true"><use href="#i-saved"/></svg>Import</button>
+        <button id="places-export" type="button" title="Export as GPX waypoints"><svg aria-hidden="true"><use href="#i-share"/></svg>Export GPX</button>
+      </div>
+      <p class="hint">Places are kept in this browser only. Export them as GPX to keep a copy or to move them to another device or app.</p>
     </div>
   </section>
 
   <section id="settings-dialog" class="sheet" hidden aria-labelledby="settings-title">
     <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="settings-title">Map layers</h2><button class="icon" data-close type="button" aria-label="Close map layers"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
+      <div class="templates" id="templates" role="radiogroup" aria-label="Map style"></div>
       <div class="group">
         <label class="row"><span><i class="swatch dash" id="hiking-key"></i>Hiking trails</span><input id="hiking-color" type="color"></label>
         <label class="row"><span><i class="swatch" id="cycling-key"></i>Cycle paths</span><input id="cycling-color" type="color"></label>
@@ -130,6 +184,7 @@
         <label class="row"><span>Contour lines</span><input id="contours" class="switch" type="checkbox"></label>
         <label class="row"><span>Contour interval</span><select id="interval"><option value="20">20 m</option><option value="50">50 m</option><option value="100">100 m</option></select></label>
         <label class="row"><span>Water, huts &amp; viewpoints</span><input id="pois" class="switch" type="checkbox"></label>
+        <label class="row"><span>Map for cycling</span><input id="bike" class="switch" type="checkbox"></label>
         <label class="row"><span>3D terrain</span><input id="terrain3d" class="switch" type="checkbox"></label>
         <label class="row"><span>Centre cross with elevation</span><input id="center" class="switch" type="checkbox"></label>
       </div>
@@ -150,8 +205,9 @@
         <label class="chip water"><input type="checkbox" data-label="water">Lakes &amp; rivers</label>
         <label class="chip cabins"><input type="checkbox" data-label="cabins">Huts</label>
       </div>
-      <p class="hint">Cycle paths are cycleways and paths or tracks tagged for designated bicycle use; other roads may also be rideable. Tap anything on the map for its details. Mapped drinking water is not a guarantee of current supply.</p>
-      <div class="actions"><button id="reset-colors" type="button">Restore default colours</button></div>
+      <p class="hint">Cycle paths are cycleways and paths or tracks tagged for designated bicycle use; other roads may also be rideable. The map for cycling marks unpaved roads and tracks with brown dashes (tracks and paths count as unpaved unless mapped as paved) and fades paths closed to bikes. Numbers along trails are the hiking routes’ signposted numbers. Tap anything on the map for its details. Mapped drinking water is not a guarantee of current supply.</p>
+      <div class="actions"><button id="reset-colors" type="button">Restore the style’s path colours</button></div>
+      <p class="hint">To use Terra with no connection, tap the cloud at the top left and save the area you need.</p>
       <nav class="apps"><a href="../">iMKS Units</a><a href="../coelum/">Coelum</a><a href="README.md">About Terra</a></nav>
     </div>
   </section>
@@ -197,12 +253,14 @@
   <!-- Full-screen panorama -->
   <section id="mountain-dialog" class="pano" hidden aria-labelledby="mountain-title">
     <div class="mountain-scene">
-      <canvas id="mountain-canvas" tabindex="0" aria-label="Mountain panorama. Drag to look around; pinch or scroll to zoom. Arrow keys move the view; plus and minus zoom."></canvas>
+      <canvas id="mountain-canvas" tabindex="0" aria-label="Mountain panorama. Drag to look around; pinch or scroll to zoom; hold on a slope for its elevation and distance. Arrow keys move the view; plus and minus zoom."></canvas>
       <canvas id="mountain-labels" aria-hidden="true"></canvas>
+      <canvas id="pano-lens" role="img" hidden></canvas>
     </div>
     <header class="pano-top">
       <button id="mountain-close" class="icon glass" data-close type="button" aria-label="Back to the map"><svg><use href="#i-back"/></svg></button>
       <div class="pano-title"><h2 id="mountain-title">Panorama</h2><p id="mountain-note"></p></div>
+      <button id="pano-camera" class="icon glass" type="button" aria-pressed="false" aria-label="Camera overlay: the panorama over the live camera" title="Camera overlay"><svg><use href="#i-camera"/></svg></button>
       <button id="pano-search" class="icon glass" type="button" aria-label="Find a summit, hut or place in the panorama"><svg><use href="#i-search"/></svg></button>
     </header>
     <div id="mountain-busy" class="busy" hidden><span class="spinner" aria-hidden="true"></span><p id="mountain-progress" role="status" aria-live="polite"></p><span class="bar" aria-hidden="true" hidden><span></span></span></div>

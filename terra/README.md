@@ -30,6 +30,21 @@ already loaded. Inside an area saved with panoramas the catalogue is read
 offline from the area's package; elsewhere offline, only loaded map names are
 searched. Choosing a result centres the map and opens its details.
 
+**Saved places.** In a place's panel, **Favourite** saves a place you like
+(typically a mapped one: its name is kept) and **Add marker** saves your own
+point (tap empty ground, or the centre readout to use the cross). Either way
+you choose a type (place, summit, hut, water, viewpoint, campsite, parking,
+food & drink, photo spot, danger) and can add a comment; the type is guessed
+for mapped huts, springs, summits and so on. Saved places are drawn as pins in
+their type's colour, favourites with a small heart; tapping one shows its
+comment with **Edit** and **Remove** (tap twice). **Places** in the bottom bar
+lists them nearest the map centre first, filtered by favourites/markers and by
+type, and they come first in name search. Places are kept in this browser's
+storage only: **Export GPX** writes them as GPX waypoints (type in `<type>`,
+comment in `<desc>`, favourites in a Terra extension) and **Import** reads
+waypoints from GPX, KML or KMZ files (e.g. Google My Maps), skipping places
+already saved.
+
 Some iOS versions give a home-screen Terra a viewport that stops above the
 home indicator; iOS paints the strip below with the page background and
 nothing can be drawn there. Terra detects this and turns the bottom bar into
@@ -46,11 +61,27 @@ and shows the total distance, ascent and descent, an estimated duration and
 the elevation profile. Drag a point to move it; tap it twice to remove it.
 **Undo** removes the last point, **Reverse** turns the route round, **Loop**
 adds a last leg back to the first point, **Show all** fits the route on the
-screen and **GPX** exports it (shared on phones, downloaded elsewhere).
+screen and **Export** saves it as GPX (shared on phones, downloaded elsewhere).
 **Clear** (tap twice) removes everything. Drag along the profile to see each
 place on the map with its distance, elevation and gradient. The route stays on
 the map when the panel is closed (taps then inspect the map again) and is
 remembered for the next visit.
+
+**Import** shows a recorded or planned track from GPX (tracks and routes), KML
+(LineStrings and `gx:Track`s) or KMZ files in place of the planned route, with
+the same figures, profile and points along the way. Several files can be
+picked at once: their parts are put in time order (file order without times),
+parts that continue each other are joined, and the others stay separate parts
+with a dashed line between them (for example the days of a tour). Elevations
+come from the terrain model like a planned route's, the file's own where the
+terrain is not available; the duration is estimated for the chosen mode, and
+the recorded time (with breaks) is shown when the file has timestamps. Long
+tracks are simplified to at most 5000 points. **Reverse** and **Export**
+work on the track (exports keep the parts, the file's elevations and times);
+map taps do not add points until **Clear** removes it. The file picker
+accepts any file, because iOS greys out `.gpx` files it does not recognise.
+Apple Health has no GPX export per workout: *Export All Health Data* writes
+one GPX file per workout route under `apple_health_export/workout-routes/`.
 
 Where routes come from:
 
@@ -107,6 +138,9 @@ tiles is downloaded.
 - **Cycle paths** (solid, your colour): `subclass=cycleway`, or paths and tracks
   with `bicycle=designated/official`. A shared path uses the cycling colour.
   Other roads may be rideable; this is not a route-relation map.
+- **Trail numbers** from zoom 14: the signposted numbers of the hiking routes
+  a trail belongs to (up to two, e.g. `705/713`), in the trail colour. They come
+  from the route relations in the tiles' `transportation_name` layer.
 - **Tracks and farm roads** (brown dashes, your colour), **footways and town
   paths** from zoom 14 (grey dots, your colour), roads by importance, railways, cable cars and
   ferries, national borders, buildings from zoom 13.
@@ -115,7 +149,20 @@ tiles is downloaded.
   trailhead parking from zoom 16. Mapped water is not a guarantee of supply or
   potability. Peaks (▲) and passes (`)(`) show their mapped elevation.
 
-**Layers** changes trail, cycle-path, track and footway colours, relief, tint, contours and their interval
+**Layers** offers four map styles: **Classic**, **Contrast** (deeper colours,
+stronger relief and contours, darker labels, for bright sun), **Muted** (a pale
+base so your routes and markers stand out) and **Night** (dark and dim; the
+panels turn dark too, the panorama keeps its own look). Each style has its own
+trail, cycle-path, track and footway colours; a colour you change stays when
+you switch style, and the restore button returns to the style's colours.
+
+**Map for cycling** marks unpaved roads with brown dashes and draws paved tracks
+solid (tracks and paths count as unpaved unless mapped as paved: most carry no
+surface tag), widens cycle paths, keeps paths open to bikes, fades other paths
+and footways, and nearly hides paths closed to bikes. Signed cycle routes are
+not in the tiles, so they are not shown.
+
+**Layers** also changes relief, tint, contours and their interval
 (20/50/100 m at zoom 14; coarser at wider scales), outdoor points, 3D terrain,
 and which kinds of panorama labels are shown. Choices persist and also apply
 offline.
@@ -321,6 +368,7 @@ node tests/terra-relay.mjs
 node tests/terra-walking.mjs
 node tests/terra-map-performance.mjs
 node tests/terra-route.mjs
+node tests/terra-places.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-download-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-walking-browser.mjs
@@ -330,7 +378,8 @@ PLAYWRIGHT=/path/to/playwright-core node tests/terra-map-performance-browser.mjs
 The browser check uses synthetic vector and elevation archives and blocks
 external map requests. It exercises paired import, map rendering, contour
 generation through the service worker, independent path colors and persistence,
-offline reload, tap details (archive names stay text), export,
+offline reload, tap details (archive names stay text), saved places (favourite,
+marker, list filters, edit, two-tap removal, GPX export and re-import), export,
 cancellation/failure behavior and deletion. `terra.mjs` also checks path
 classification and that every style expression keeps `zoom` at the top level. It does
 not establish geographic completeness or real-world DEM accuracy.
@@ -340,12 +389,14 @@ four-request limit, stored tile hashes, missing-tile rollback, an online
 panorama from a tapped point (Coelum's builder/renderer, camera and light
 controls), and an offline reload served from saved tiles without any provider
 requests, where a panorama outside panorama coverage is refused and a route
-is computed on the device with its profile.
+is computed on the device with its profile, and an imported two-part GPX track
+is shown, exported and cleared.
 
 `terra-route.mjs` checks the on-device router on synthetic tiles (decoding,
 joins across tile edges, simplified junctions, one-way streets, private ways,
 snapping past isolated stubs, bridges) and the route figures (climb
-hysteresis, walking-time models, the cycling model, GPX).
+hysteresis, walking-time models, the cycling model, GPX) and the track import
+(GPX, KML, KMZ, joining parts, simplification, export).
 `TERRA_MOUNTAIN_SCREENSHOT=/tmp/terra.png` captures the offline map.
 
 The walking tests compare regional source plans with Coelum's actual per-view

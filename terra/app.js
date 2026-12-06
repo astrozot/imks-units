@@ -1,5 +1,6 @@
-import { DEFAULTS, COLOR_KEYS, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows } from './model.js';
+import { COLOR_KEYS, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows } from './model.js';
 import { mapStyle, MAP_CREDIT, DEM_CREDIT } from './style.js';
+import { THEMES, THEME_IDS, theme, lineColor, overlayPaint } from './themes.js';
 import { installIcons } from './icons.js';
 import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
 import { areaBounds, downloadPlan, downloadArea, verifyRegion, tileCacheName } from './download.js';
@@ -14,6 +15,8 @@ import { watchHeading } from './orientation.js';
 import { offlineTerrainStore } from './terrain-source.js';
 import { fetchTerrainNames } from '../js/terrainnames.js';
 import { routePlanner } from './route.js';
+import { placesUI } from './places-ui.js';
+import { placeTitle, placeLabel } from './places.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -63,9 +66,9 @@ function mapNames() {
 $('open-search').onclick = () => {
   if (!map) return;
   const c = visibleCenter();
-  search.open({ center: [c.lat, c.lng], extra: mapNames(), onPick: f => {
+  search.open({ center: [c.lat, c.lng], extra: [...places.searchable(), ...mapNames()], onPick: f => {
     map.jumpTo({ center: [f.lon, f.lat], zoom: Math.max(map.getZoom(), f.group === 'settlements' ? 13 : 14) });
-    showPoint({ lat: f.lat, lon: f.lon, title: f.name, kind: f.kind, elevation: f.elevation });
+    showPoint({ lat: f.lat, lon: f.lon, title: f.name, kind: f.kind, elevation: f.elevation, placeId: f.placeId });
   } });
 };
 document.addEventListener('keydown', event => {
@@ -125,27 +128,50 @@ function currentStyle() {
   const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
   // 3D terrain gets its own DEM source, as MapLibre recommends.
   style.sources.terrain = { ...demSpec };
-  style.sky = { 'sky-color': '#9cc3e4', 'horizon-color': '#e8eef0', 'fog-color': '#f2f2ee', 'sky-horizon-blend': .6, 'horizon-fog-blend': .4, 'fog-ground-blend': .85, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 10, .8, 14, .3] };
   return style;
 }
 
 // --- Settings ----------------------------------------------------------------
+// Map templates: a small preview of each, drawn from its own colours.
+const preview = t => `<svg viewBox="0 0 64 40" aria-hidden="true"><rect width="64" height="40" fill="${t.paper}"/><path d="M0 0h30c-6 10 2 18-8 26S6 30 0 40z" fill="${t.wood}"/><path d="M40 40c2-9 12-12 24-12v12z" fill="${t.water}"/><path d="M36 0c-4 10 6 16 2 26s-8 10-8 14M48 0c-3 8 4 12 2 20" fill="none" stroke="${t.contour}" stroke-width="1"/><path d="M0 22c14-4 26 4 40-6s18-10 24-10" fill="none" stroke="${t.casing.primary}" stroke-width="5"/><path d="M0 22c14-4 26 4 40-6s18-10 24-10" fill="none" stroke="${t.road.primary}" stroke-width="3.4"/><path d="M6 40c4-8 12-10 16-18s10-8 18-6" fill="none" stroke="${t.lines.hiking}" stroke-width="2" stroke-dasharray="3 2"/></svg>`;
+$('templates').innerHTML = THEME_IDS.map(id => `<button type="button" role="radio" data-template="${id}">${preview(THEMES[id])}<span>${THEMES[id].name}</span></button>`).join('');
+for (const button of $('templates').querySelectorAll('button')) button.onclick = () => { settings.template = button.dataset.template; updateSettings(); };
+// Restyle the running map in place (template or cycling map changed): setStyle
+// would drop the route, places and overlays.
+let shownLook = null;
+const look = () => `${settings.template}/${settings.bike}`;
+function restyle() {
+  shownLook = look();
+  const next = currentStyle(), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const layer of next.layers) {
+    if (!map.getLayer(layer.id)) continue;
+    for (const [key, value] of Object.entries(layer.paint || {})) if (!same(map.getPaintProperty(layer.id, key), value)) map.setPaintProperty(layer.id, key, value);
+  }
+  map.setSky(next.sky);
+  for (const [id, paint] of Object.entries(overlayPaint(settings.template))) if (map.getLayer(id)) for (const [key, value] of Object.entries(paint)) map.setPaintProperty(id, key, value);
+}
 function updateSettings() {
   remember('settings', settings);
-  const COLOR_LAYERS = { hiking: ['hiking', 'steps'], cycling: ['cycling'], track: ['tracks'], footway: ['footways'] };
+  const t = theme(settings.template), root = document.documentElement;
+  root.dataset.theme = t.ui;
+  document.querySelector('meta[name="theme-color"]').content = t.ui === 'dark' ? '#1b1d1b' : '#1f4a3f';
+  for (const button of $('templates').querySelectorAll('button')) button.setAttribute('aria-checked', String(button.dataset.template === settings.template));
+  const COLOR_LAYERS = { hiking: ['hiking', 'steps', 'trail-numbers'], cycling: ['cycling'], track: ['tracks', 'tracks-paved', 'unpaved-roads'], footway: ['footways'] };
   for (const key of COLOR_KEYS) {
-    document.documentElement.style.setProperty(`--${key}`, settings[key]);
-    $(`${key}-color`).value = settings[key];
-    for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, 'line-color', settings[key]);
+    const color = lineColor(settings, key);
+    root.style.setProperty(`--${key}`, color);
+    $(`${key}-color`).value = color;
+    for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d', 'skyline', 'center']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'terrain3d', 'skyline', 'center']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('interval').value = settings.interval;
   $('walking').value = settings.walking; $('pace').value = String(settings.pace);
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
   showCenter();
   if (!map?.getLayer('hillshade')) return;
-  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade], [['relief-tint'], settings.relief], [['outdoor-points', 'parking'], settings.pois]]) {
+  if (shownLook !== look()) restyle();
+  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade], [['relief-tint'], settings.relief], [['outdoor-points', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike]]) {
     for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
   }
   const terrainOn = !!map.getTerrain();
@@ -154,8 +180,8 @@ function updateSettings() {
     map.easeTo({ pitch: settings.terrain3d ? 60 : 0, duration: 700 });
   }
 }
-for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { settings[key] = event.target.value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
+for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
@@ -163,12 +189,13 @@ $('interval').onchange = event => {
 };
 $('walking').onchange = event => { settings.walking = event.target.value; updateSettings(); planner.refresh(); };
 $('pace').onchange = event => { settings.pace = Number(event.target.value); updateSettings(); planner.refresh(); };
-$('reset-colors').onclick = () => { for (const key of COLOR_KEYS) settings[key] = DEFAULTS[key]; updateSettings(); };
+// Back to the template's own colours.
+$('reset-colors').onclick = () => { for (const key of COLOR_KEYS) settings[key] = null; updateSettings(); };
 $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updateSettings(); };
 
 // --- Sheets --------------------------------------------------------------------
-const SHEETS = ['point-sheet', 'route-sheet', 'settings-dialog', 'packs-dialog'];
-const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route' };
+const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'settings-dialog', 'packs-dialog'];
+const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places' };
 function openSheet(id) {
   openSheetId = id;
   for (const sheet of SHEETS) $(sheet).hidden = sheet !== id;
@@ -178,6 +205,7 @@ function openSheet(id) {
   if (id === 'packs-dialog') updateFrame(); else map?.getSource('download-preview')?.setData(EMPTY);
   document.body.classList.toggle('routing', id === 'route-sheet');
   if (id === 'route-sheet') planner.opened();
+  if (id === 'places-sheet') places.opened();
 }
 const closeSheet = () => { if (openSheetId) openSheet(null); };
 for (const sheet of SHEETS) $(sheet).querySelector('[data-close]').onclick = closeSheet;
@@ -196,12 +224,12 @@ $('open-packs').onclick = () => {
   // Show the whole download frame above the sheet.
   requestAnimationFrame(() => { try { const c = visibleCenter(); fitFrame(areaBounds([c.lng, c.lat], Number($('area-radius').value))); } catch { /* frame shows its own error */ } });
 };
+$('open-places').onclick = () => openSheet(openSheetId === 'places-sheet' ? null : 'places-sheet');
 $('open-route').onclick = () => {
   if (openSheetId === 'route-sheet') { closeSheet(); return; }
   openSheet('route-sheet');
   if (planner.hasRoute()) requestAnimationFrame(() => planner.fit());
 };
-$('status').onclick = () => $('open-packs').click();
 // The visible part of the map, above (or beside) the open sheet.
 function visibleCenter() {
   const box = map.getContainer().getBoundingClientRect(), sheet = openSheetId && $(openSheetId).getBoundingClientRect();
@@ -218,7 +246,8 @@ function coverageStatus() {
   if (here) { text = `${navigator.onLine ? 'Saved' : 'Offline'} · ${here.name}`; state = 'saved'; }
   else if (navigator.onLine) { text = shellReady ? 'Online map' : 'Online · offline saving unavailable'; state = 'online'; }
   else { text = 'Offline · this area is not saved'; state = 'missing'; }
-  $('connection').textContent = text; $('status').dataset.state = state;
+  $('connection').textContent = text; $('open-packs').dataset.state = state; $('open-packs').title = `${text} · Offline maps`;
+  $('open-packs').querySelector('use').setAttribute('href', state === 'saved' ? '#i-saved' : state === 'missing' ? '#i-cloud-off' : '#i-cloud');
   $('terrain-status').textContent = here?.terrain ? 'Offline panoramas available here' : navigator.onLine ? 'Panoramas computed online' : 'Panoramas need a saved area here';
   $('pack-count').textContent = regions.length; $('pack-count').dataset.n = regions.length;
 }
@@ -234,6 +263,7 @@ let centerFrame = 0, centerQuery = 0;
 function showCenter() {
   const on = !!(map && settings.center);
   $('crosshair').hidden = $('center-readout').hidden = !on;
+  document.querySelector('.top .bar').classList.toggle('centred', on);
   if (!on || centerFrame) return;
   centerFrame = requestAnimationFrame(() => {
     centerFrame = 0;
@@ -248,7 +278,7 @@ function showCenter() {
 $('center-readout').onclick = () => { const [lat, lon] = centerPoint(); showPoint({ lat, lon }); };
 
 // --- Inspecting the map ----------------------------------------------------------
-const PICK = ['peaks', 'outdoor-points', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
+const PICK = ['saved-places', 'peaks', 'outdoor-points', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
 const KIND = { path: 'Trail', track: 'Track', cycleway: 'Cycle path', footway: 'Footpath', steps: 'Steps', bridleway: 'Bridleway', pedestrian: 'Pedestrian street', peak: 'Peak', saddle: 'Mountain pass', volcano: 'Volcano', alpine_hut: 'Alpine hut', wilderness_hut: 'Bivouac / unstaffed hut', drinking_water: 'Drinking water', water_point: 'Water point', spring: 'Spring', viewpoint: 'Viewpoint', camp_site: 'Campsite', guidepost: 'Signpost', aerialway: 'Cable car / lift', motorway: 'Motorway', trunk: 'Trunk road', primary: 'Main road', secondary: 'Secondary road', tertiary: 'Local road', minor: 'Minor road', service: 'Service road', city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', suburb: 'District', river: 'River', stream: 'Stream', lake: 'Lake' };
 function describe(feature) {
   const p = feature.properties, layer = feature.layer.id;
@@ -264,22 +294,30 @@ function inspect(event) {
   let lat = event.lngLat.lat, lon = event.lngLat.lng;
   if (feature?.geometry.type === 'Point') [lon, lat] = feature.geometry.coordinates;
   if (!feature) { showPoint({ lat, lon }); return; }
+  if (feature.layer.id === 'saved-places') { showPoint({ placeId: feature.properties.id }); return; }
   const { title, kind } = describe(feature), p = feature.properties;
   const rows = featureRows(p).filter(([name]) => !['Type', 'Detail', 'Elevation (m)'].includes(name));
   const water = ['drinking_water', 'water_point', 'spring'].includes(p.subclass) || ['drinking_water', 'water_point', 'spring'].includes(p.class);
-  showPoint({ lat, lon, title, kind, rows, elevation: Number.isFinite(+p.ele) && p.ele !== null && p.ele !== '' ? +p.ele : null, note: water ? 'Mapped water point: current supply and potability are not verified.' : '' });
+  showPoint({ lat, lon, title, kind, subclass: p.subclass || p.class, rows, elevation: Number.isFinite(+p.ele) && p.ele !== null && p.ele !== '' ? +p.ele : null, note: water ? 'Mapped water point: current supply and potability are not verified.' : '' });
 }
-function showPoint({ lat, lon, title, kind, rows = [], elevation = null, note = '' }) {
+function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = null, note = '', placeId }) {
+  // A saved place (by id, or the one at this point) shows its own name and type.
+  const saved = placeId ? places.get(placeId) : places.near(lat, lon);
+  if (saved) { lat = saved.lat; lon = saved.lon; if (!Number.isFinite(elevation)) elevation = saved.elevation; }
+  else if (placeId) return;
   pointPlace = [lat, lon];
   pointElevation = Number.isFinite(elevation) ? elevation : null;
   openSheet('point-sheet');
-  pin?.remove();
-  const el = node('div', undefined, 'pin');
-  el.innerHTML = '<svg viewBox="0 0 30 40" aria-hidden="true"><path class="body" d="M15 1.2C7.4 1.2 1.2 7.2 1.2 14.7c0 9.6 11.3 20.8 12.8 22.2a1.4 1.4 0 0 0 2 0c1.5-1.4 12.8-12.6 12.8-22.2C28.8 7.2 22.6 1.2 15 1.2Z"/><circle class="eye" cx="15" cy="14.6" r="5"/></svg>';
-  pin = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 1] }).setLngLat([lon, lat]).addTo(map);
-  $('point-title').textContent = title || 'Selected place';
-  $('point-kind').textContent = kind || 'Point on the map';
-  $('point-kind').hidden = !!title && title === kind;
+  pin?.remove(); pin = null;
+  // Saved places have their own pin on the map.
+  if (!saved) {
+    const el = node('div', undefined, 'pin');
+    el.innerHTML = '<svg viewBox="0 0 30 40" aria-hidden="true"><path class="body" d="M15 1.2C7.4 1.2 1.2 7.2 1.2 14.7c0 9.6 11.3 20.8 12.8 22.2a1.4 1.4 0 0 0 2 0c1.5-1.4 12.8-12.6 12.8-22.2C28.8 7.2 22.6 1.2 15 1.2Z"/><circle class="eye" cx="15" cy="14.6" r="5"/></svg>';
+    pin = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 1] }).setLngLat([lon, lat]).addTo(map);
+  }
+  $('point-title').textContent = saved ? placeTitle(saved) : title || 'Selected place';
+  $('point-kind').textContent = saved ? [placeLabel(saved), saved.kind && saved.kind !== placeTitle(saved) ? saved.kind : null].filter(Boolean).join(' · ') : kind || 'Point on the map';
+  $('point-kind').hidden = !saved && !!title && title === kind;
   const list = $('point-rows'); list.replaceChildren();
   const add = (name, value) => { const dt = node('dt', name), dd = node('dd', value); list.append(dt, dd); return dd; };
   const height = add('Elevation', Number.isFinite(elevation) ? `${Math.round(elevation).toLocaleString()} m` : '…');
@@ -287,7 +325,9 @@ function showPoint({ lat, lon, title, kind, rows = [], elevation = null, note = 
   add('Position', formatPlace([lat, lon]));
   for (const [name, value] of rows) add(name, humanize(value));
   if (lastFix) add('Distance from you', formatDistance(distance(lastFix, [lat, lon])));
+  if (saved) add('Saved', new Date(saved.updated).toLocaleDateString());
   $('point-note').textContent = note;
+  places.show({ lat, lon, title: saved ? null : title, kind, subclass, elevation: pointElevation }, saved);
   const area = panoramaArea([lat, lon]);
   $('point-panorama').disabled = !area;
   $('point-panorama').title = area ? '' : 'Needs a connection or an offline area with panorama terrain';
@@ -345,6 +385,10 @@ async function elevationAt(lat, lon) {
 }
 
 // --- Route planning: online with BRouter, offline from the saved map tiles ---------
+// --- Saved places: favourites and your own markers ------------------------------------
+const places = placesUI({ notice, elevationAt, formatDistance: m => formatDistance(m), showPoint: options => showPoint(options), openSheet, closeSheet: () => closeSheet(),
+  center: () => { const c = map ? map.getCenter() : { lat: 0, lng: 0 }; return [c.lat, c.lng]; } });
+
 const planner = routePlanner({
   notice, elevationAt, remember, remembered,
   walking: () => ({ model: settings.walking, pace: settings.pace }),
@@ -684,7 +728,7 @@ function createMap() {
   map.on('load', () => {
     // Start with the attribution folded into its (i) button on small screens.
     if (innerWidth < 760) document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-    addOverlays(); planner.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
+    addOverlays(); planner.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
   map.on('idle', () => { coverageStatus(); showCenter(); });
   addEventListener('resize', showCenter);
 }
@@ -694,8 +738,10 @@ async function start() {
   try { await renderRegions(); } catch { notice('Device storage is unavailable. Saved areas cannot be opened.'); }
   createMap();
   coverageStatus();
-  for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route']) $(id).disabled = false;
+  for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-places']) $(id).disabled = false;
   navigator.storage?.persisted?.().then(persisted => { if (!persisted && regions.length) navigator.storage.persist?.(); });
+  // Offline maps live behind the status cloud: say so once, until an area is saved.
+  if (!regions.length && !remembered('offline-tip', false)) { remember('offline-tip', true); notice('Tip: tap the cloud at the top left to save maps for offline use.'); }
 }
 start().catch(error => notice(`Could not open the map: ${error.message}`));
 export { map };

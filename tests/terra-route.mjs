@@ -123,3 +123,80 @@ console.log('Terra route planning: tile decoding, cross-tile joins, one-way and 
   assert.deepEqual(marks[2], climb(samples.map(s => s.ele)));
   console.log('Route point climbs passed.');
 }
+
+// Imported tracks: GPX tracks and routes, KML LineStrings and gx:Tracks, KMZ,
+// joining parts, simplification and the GPX written back.
+{
+  const { parseGPX, parseKML, parseTrackFile, buildTrack, recordedSeconds, simplify } = await import('../terra/track-file.js');
+  const { deflateRawSync } = await import('node:zlib');
+  const gpxText = `<?xml version="1.0"?><!-- <trkpt lat="1" lon="1"/> -->
+<gpx xmlns="http://www.topografix.com/GPX/1/1"><metadata><name><![CDATA[Monte & lake]]></name></metadata>
+<trk><name>ignored</name><trkseg>
+  <trkpt lat="45.900" lon="10.800"><ele>100</ele><time>2026-07-01T08:00:00Z</time></trkpt>
+  <trkpt lat='45.901' lon='10.801'><ele>110.5</ele><time>2026-07-01T08:10:00Z</time></trkpt>
+  <trkpt lon="10.802" lat="45.902"/>
+</trkseg><trkseg><trkpt lat="45.95" lon="10.85"><time>2026-07-02T08:00:00Z</time></trkpt><trkpt lat="45.951" lon="10.851"><time>2026-07-02T09:30:00Z</time></trkpt></trkseg></trk>
+<rte><rtept lat="46" lon="11"/><rtept lat="46.01" lon="11.01"/></rte></gpx>`;
+  const g = parseGPX(gpxText);
+  assert.equal(g.name, 'Monte & lake');
+  assert.equal(g.segments.length, 3);
+  assert.deepEqual(g.segments[0][1], [10.801, 45.901, 110.5, Date.parse('2026-07-01T08:10:00Z')]);
+  assert.deepEqual(g.segments[0][2], [10.802, 45.902, null, null]);
+  assert.deepEqual(g.segments[2].map(p => p[1]), [46, 46.01]);
+  // Two days, 5.6 km apart: two parts; recorded time with breaks.
+  const t = buildTrack([{ name: g.name, segments: g.segments.slice(0, 2) }]);
+  assert.equal(t.segments.length, 2);
+  assert.equal(recordedSeconds(t), 600 + 5400);
+  // Prefixed GPX and the time order of separate files.
+  const later = parseGPX('<g:gpx xmlns:g="x"><g:trk><g:trkseg><g:trkpt lat="1" lon="2"><g:time>2026-08-01T00:00:00Z</g:time></g:trkpt><g:trkpt lat="1.001" lon="2"><g:time>2026-08-01T00:01:00Z</g:time></g:trkpt></g:trkseg></g:trk></g:gpx>');
+  assert.equal(later.segments[0].length, 2);
+  const both = buildTrack([{ name: 'B', segments: later.segments }, { name: 'A', segments: g.segments.slice(0, 1) }]);
+  assert.equal(both.segments[0][0][0], 10.8);
+  assert.equal(both.name, 'B + 1 more');
+  // Parts that continue each other within an hour are joined.
+  const joined = buildTrack([{ segments: [[[10, 45, null, 0], [10.001, 45, null, 60e3]], [[10.0011, 45, null, 120e3], [10.002, 45, null, 180e3]]] }]);
+  assert.equal(joined.segments.length, 1);
+  assert.equal(joined.name, 'Imported track');
+
+  const kml = `<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document><name>Ride &amp; hike</name>
+<Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>0,0 1,0 1,1 0,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+<Placemark><MultiGeometry><LineString><coordinates>
+  10.8,45.9,0 10.81,45.9,0
+  10.82,45.91,0</coordinates></LineString></MultiGeometry></Placemark>
+<Placemark><gx:Track><when>2026-07-01T08:00:00Z</when><when>2026-07-01T08:05:00Z</when><gx:coord>10.9 45.9 500</gx:coord><gx:coord>10.91 45.9 520</gx:coord></gx:Track></Placemark>
+</Document></kml>`;
+  const k = parseKML(kml);
+  assert.equal(k.name, 'Ride & hike');
+  assert.equal(k.segments.length, 2);
+  assert.deepEqual(k.segments[0].map(p => p[2]), [null, null, null], 'Zero altitudes mean clamped to the ground');
+  assert.deepEqual(k.segments[1][1], [10.91, 45.9, 520, Date.parse('2026-07-01T08:05:00Z')]);
+
+  // KMZ: a zip with doc.kml, deflated.
+  const zip = (name, text) => {
+    const data = deflateRawSync(Buffer.from(text)), n = Buffer.from(name);
+    const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(text.length, 22); local.writeUInt16LE(n.length, 26);
+    const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(8, 10); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(text.length, 24); central.writeUInt16LE(n.length, 28); central.writeUInt32LE(0, 42);
+    const offset = 30 + n.length + data.length, end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10); end.writeUInt32LE(46 + n.length, 12); end.writeUInt32LE(offset, 16);
+    return new Uint8Array(Buffer.concat([local, n, data, central, n, end]));
+  };
+  const kmz = await parseTrackFile(zip('doc.kml', kml), 'trip.kmz');
+  assert.equal(kmz.segments.length, 2);
+  const unnamed = await parseTrackFile(new TextEncoder().encode('<gpx><trk><trkseg><trkpt lat="1" lon="1"/><trkpt lat="1.1" lon="1"/></trkseg></trk></gpx>'), 'Morning walk.gpx');
+  assert.equal(unnamed.name, 'Morning walk');
+  await assert.rejects(parseTrackFile(new TextEncoder().encode('{"type":"FeatureCollection"}'), 'x.json'), /not a GPX or KML/);
+
+  // Simplification keeps corners and drops points on straight stretches; a
+  // long track is thinned out to the point budget.
+  const line = []; for (let i = 0; i <= 100; i++) line.push([10 + i * 1e-4, 45 + (i > 50 ? (i - 50) * 1e-4 : 0)]);
+  assert.deepEqual(simplify(line, 1).map(p => p[0]), [10, 10.005, 10.01]);
+  const wiggle = []; for (let i = 0; i < 20000; i++) wiggle.push([10 + i * 1e-5, 45 + Math.sin(i / 30) * 1e-4, 100, null]);
+  const thin = buildTrack([{ segments: [wiggle] }], { maxPoints: 3000 });
+  assert.ok(thin.segments[0].length <= 3000 && thin.segments[0].length > 300, `${thin.segments[0].length} points`);
+
+  // Written back with one segment per part, elevations and times.
+  const out = gpx({ name: 'Trip', segments: t.segments.map(s => ({ coords: s, elevations: s.map(p => p[2]), times: s.map(p => p[3]) })) });
+  const again = parseGPX(out);
+  assert.equal(again.segments.length, 2);
+  assert.deepEqual(again.segments[0], t.segments[0]);
+  console.log('Imported tracks (GPX, KML, KMZ, joining, simplification, export) passed.');
+}

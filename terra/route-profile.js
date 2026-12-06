@@ -105,12 +105,15 @@ export function formatDuration(seconds) {
   if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min`;
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
 }
-export function gpx({ name, points, coords, elevations }) {
+// One track segment per entry of `segments` ({ coords, elevations, times },
+// times in ms), or a single one from `coords` and `elevations`.
+export function gpx({ name, points = [], coords, elevations, segments }) {
   const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
   const f = v => v.toFixed(6);
-  const wpt = points.map((p, i) => `  <wpt lat="${f(p[1])}" lon="${f(p[0])}"><name>${i + 1}</name></wpt>`).join('\n');
-  const trk = coords.map((c, i) => `      <trkpt lat="${f(c[1])}" lon="${f(c[0])}">${Number.isFinite(elevations?.[i]) ? `<ele>${elevations[i].toFixed(1)}</ele>` : ''}</trkpt>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Terra" xmlns="http://www.topografix.com/GPX/1/1">\n  <metadata><name>${esc(name)}</name></metadata>\n${wpt}\n  <trk><name>${esc(name)}</name><trkseg>\n${trk}\n  </trkseg></trk>\n</gpx>\n`;
+  const wpt = points.map((p, i) => `  <wpt lat="${f(p[1])}" lon="${f(p[0])}"><name>${i + 1}</name></wpt>\n`).join('');
+  const trkseg = s => `  <trkseg>\n${s.coords.map((c, i) => `      <trkpt lat="${f(c[1])}" lon="${f(c[0])}">${Number.isFinite(s.elevations?.[i]) ? `<ele>${s.elevations[i].toFixed(1)}</ele>` : ''}${Number.isFinite(s.times?.[i]) ? `<time>${new Date(s.times[i]).toISOString()}</time>` : ''}</trkpt>`).join('\n')}\n  </trkseg>`;
+  const trk = (segments || [{ coords, elevations }]).map(trkseg).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Terra" xmlns="http://www.topografix.com/GPX/1/1">\n  <metadata><name>${esc(name)}</name></metadata>\n${wpt}  <trk><name>${esc(name)}</name>${trk}</trk>\n</gpx>\n`;
 }
 // Climb and descent so far at each of the distances `marks` (ascending, in
 // metres along the route), with the same hysteresis as `climb`, so the last

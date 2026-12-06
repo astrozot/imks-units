@@ -91,6 +91,57 @@ try {
   await page.click('#mountain-time'); assert.ok(await page.locator('#time-panel').isVisible());
   await page.locator('#time-slider').evaluate(el => { el.value = '720'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   assert.match(await page.locator('#time-label').textContent(), /Light at 12:00/);
+  await page.click('#mountain-time');
+  // Hold on a slope: a magnifier with elevation and distance while held,
+  // then a card for the ground point.
+  await page.locator('#mountain-north').evaluate(button => button.click());
+  const scene = await page.locator('#mountain-canvas').boundingBox();
+  await page.mouse.move(scene.x + scene.width / 2, scene.y + scene.height * .5); await page.mouse.down();
+  await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.probe === 'holding' && !document.querySelector('#pano-lens').hidden);
+  assert.ok(Number(await page.locator('#pano-lens').getAttribute('data-distance')) > 0, 'The magnifier reads the ground distance');
+  await page.mouse.move(scene.x + scene.width / 2 + 30, scene.y + scene.height * .5, { steps: 3 });
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('#pano-card').dataset.kind === 'terrain' && !document.querySelector('#pano-card').hidden);
+  assert.ok(await page.locator('#pano-lens').isHidden(), 'The magnifier closes on release');
+  assert.match(await page.locator('#pano-card .kicker').textContent(), /Point on the terrain · -?\d+\.\d{6}, -?\d+\.\d{6}/);
+  assert.ok(Number.isFinite(Number(await page.locator('#pano-card').getAttribute('data-elevation'))));
+  await page.locator('#pano-card .close').click();
+  assert.ok(await page.locator('#pano-card').isHidden());
+  // Compass: the view follows the phone's back camera (Coelum's tracker);
+  // a drag recalibrates the heading instead of being overridden.
+  await page.evaluate(() => {
+    DeviceOrientationEvent.requestPermission = () => Promise.resolve('granted');
+    window.panoSensor = setInterval(() => {
+      const event = new Event('deviceorientation');
+      Object.defineProperties(event, { alpha: { value: 0 }, beta: { value: 90 }, gamma: { value: 0 }, webkitCompassHeading: { value: 180 }, webkitCompassAccuracy: { value: 2 } });
+      dispatchEvent(event);
+    }, 16);
+  });
+  await page.click('#mountain-compass');
+  await page.waitForFunction(() => /^S 180°/.test(document.querySelector('#mountain-bearing').textContent));
+  assert.equal(await page.locator('#mountain-compass').getAttribute('aria-pressed'), 'true');
+  await page.mouse.move(scene.x + scene.width / 2, scene.y + scene.height / 2); await page.mouse.down();
+  await page.mouse.move(scene.x + scene.width / 2 + 120, scene.y + scene.height / 2, { steps: 6 }); await page.mouse.up();
+  await page.waitForTimeout(100);
+  const turned = Number((await page.locator('#mountain-bearing').textContent()).match(/(\d+)°/)[1]);
+  assert.ok(turned < 175 && turned > 120, `Dragging right while following turns the view left (got ${turned}°)`);
+  // Camera overlay over a stand-in stream: the panorama becomes see-through
+  // and takes the camera's field of view.
+  await page.evaluate(() => {
+    const source = document.createElement('canvas'); source.width = 640; source.height = 480;
+    const g = source.getContext('2d'); setInterval(() => { g.fillStyle = `hsl(${Date.now() / 20 % 360} 50% 50%)`; g.fillRect(0, 0, 640, 480); }, 50);
+    navigator.mediaDevices.getUserMedia = async () => source.captureStream(20);
+  });
+  await page.click('#pano-camera');
+  await page.waitForFunction(() => document.querySelector('#mountain-dialog').dataset.camera === 'on');
+  assert.ok(await page.locator('#mountain-dialog').evaluate(el => el.classList.contains('camera-on') && getComputedStyle(el.querySelector('#mountain-canvas')).opacity < 1 && !!el.querySelector('canvas.coelum-camera')));
+  assert.equal(await page.locator('#pano-camera').getAttribute('aria-pressed'), 'true');
+  await page.click('#pano-camera');
+  await page.waitForFunction(() => document.querySelector('#mountain-dialog').dataset.camera === 'off' && !document.querySelector('canvas.coelum-camera'));
+  await page.click('#mountain-compass');
+  assert.equal(await page.locator('#mountain-compass').getAttribute('aria-pressed'), 'false');
+  await page.evaluate(() => clearInterval(window.panoSensor));
+  console.log('Panorama ground probe, phone following and camera overlay passed.');
   await page.locator('#mountain-dialog [data-close]').click();
   assert.ok(await page.locator('#map').isVisible());
   buildingMountains = false;
@@ -138,8 +189,38 @@ try {
   await page.waitForFunction(() => !document.querySelector('#route-sheet').classList.contains('busy') && /Routed on this device/.test(document.querySelector('#route-note').textContent));
   await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
   await page.waitForFunction(() => document.querySelectorAll('.route-point').length === 0);
-  await page.locator('#route-sheet [data-close]').click();
   console.log('Offline on-device route with profile passed.');
+  // An imported track takes the route's place: two recorded parts (a day
+  // apart), elevations from the saved terrain, fixed markers, GPX export.
+  const [a, b] = ends, mid = { lng: (a.lng + b.lng) / 2, lat: (a.lat + b.lat) / 2 };
+  const trkpt = (p, t) => `<trkpt lat="${p.lat}" lon="${p.lng}"><time>${t}</time></trkpt>`;
+  const trackGpx = `<?xml version="1.0"?><gpx><trk><name>Two days</name><trkseg>${trkpt(a, '2026-07-01T08:00:00Z')}${trkpt(mid, '2026-07-01T09:00:00Z')}</trkseg><trkseg>${trkpt(mid, '2026-07-02T08:00:00Z')}${trkpt(b, '2026-07-02T08:30:00Z')}</trkseg></trk></gpx>`;
+  await page.locator('#route-file').setInputFiles([{ name: 'two-days.gpx', mimeType: 'application/octet-stream', buffer: Buffer.from(trackGpx) }, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') }]);
+  await page.waitForFunction(() => /Imported “Two days” \(2 parts\).*Recorded: 1 h 30/.test(document.querySelector('#route-note').textContent), null, { timeout: 30000 });
+  assert.match(await page.locator('#notice').textContent(), /Skipped notes\.txt: not a GPX or KML file/);
+  const trackFigures = await page.evaluate(() => ['route-distance', 'route-up', 'route-time'].map(id => document.getElementById(id).textContent));
+  assert.ok(trackFigures.every(text => text !== '–'), `Track figures: ${trackFigures}`);
+  assert.equal(await page.locator('.route-point.fixed').count(), 3);
+  assert.equal(await page.locator('#route-stop-list li').count(), 3);
+  assert.ok(await page.locator('#route-undo').isDisabled() && await page.locator('#route-loop').isDisabled());
+  // Map taps do not add points to a track.
+  await page.evaluate(async lngLat => { const { map } = await import('/terra/app.js'); map.fire('click', { point: map.project(lngLat), lngLat, originalEvent: { target: map.getCanvas() } }); }, mid);
+  assert.equal(await page.locator('.route-point').count(), 3);
+  const download = page.waitForEvent('download');
+  await page.locator('#route-gpx').click();
+  const exported = await fs.readFile(await (await download).path(), 'utf8');
+  assert.equal((await download).suggestedFilename(), 'Two-days.gpx');
+  assert.equal(exported.match(/<trkseg>/g).length, 2);
+  assert.equal(exported.match(/<time>/g).length, 4);
+  assert.equal(exported.match(/<ele>/g).length, 4, 'Export carries the profile elevations');
+  // The track survives a reload of the sheet's state (remembered).
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:route')).track.segments.length), 2);
+  await page.locator('#route-reverse').click();
+  await page.waitForFunction(() => /Imported “Two days”/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'));
+  await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
+  await page.waitForFunction(() => document.querySelectorAll('.route-point').length === 0 && /Tap the map/.test(document.querySelector('#route-note').textContent));
+  await page.locator('#route-sheet [data-close]').click();
+  console.log('Imported GPX track with parts, profile, export and clear passed.');
   assert.equal(providerRequests, before, 'Offline reload must make no provider requests');
   await page.click('#open-packs');
   await page.getByRole('button', { name: 'Remove', exact: true }).click();

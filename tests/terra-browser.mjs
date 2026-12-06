@@ -59,13 +59,25 @@ try {
   for (const id of ['hiking', 'cycling', 'outdoor-points', 'contour-lines', 'landcover', 'water']) assert.ok(visible.includes(id), `${id} must render: ${visible}`);
   await page.click('#open-settings');
   for (const [id, value] of [['hiking-color', '#ff7700'], ['cycling-color', '#0044ff']]) await page.locator(`#${id}`).evaluate((el, color) => { el.value = color; el.dispatchEvent(new Event('input', { bubbles: true })); }, value);
+  // Switching template restyles the running map and the panels; custom path colours stay.
+  const look = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return [document.documentElement.dataset.theme, map.getPaintProperty('background', 'background-color'), map.getPaintProperty('hiking', 'line-color'), map.getPaintProperty('saved-areas', 'line-color')]; });
+  await page.click('[data-template="night"]');
+  assert.deepEqual(await look(), ['dark', '#1b1d1b', '#ff7700', '#5b9bd5']);
+  await page.click('[data-template="classic"]');
+  assert.deepEqual(await look(), ['light', '#f4f2ea', '#ff7700', '#1f6fb5']);
+  // The cycling map restyles in place too.
+  const bikeLook = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return [map.getLayoutProperty('unpaved-roads', 'visibility'), map.getPaintProperty('footways', 'line-opacity')]; });
+  await page.locator('#bike').check();
+  assert.deepEqual(await bikeLook(), ['visible', .3]);
+  await page.locator('#bike').uncheck();
+  assert.deepEqual(await bikeLook(), ['none', .8]);
   await page.selectOption('#interval', '50');
   await page.locator('#settings-dialog [data-close]').click();
   await page.waitForFunction(() => window.terraTestMap.isStyleLoaded());
   const colors = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return ['hiking', 'cycling'].map(id => map.getPaintProperty(id, 'line-color')); });
   assert.deepEqual(await colors(), ['#ff7700', '#0044ff']);
   // Verify selected feature text stays text, including malicious archive names.
-  await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const f = map.queryRenderedFeatures({ layers: ['outdoor-points'] })[0]; const point = map.project(f.geometry.coordinates); map.fire('click', { point, lngLat: map.unproject(point) }); });
+  const poiView = await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const f = map.queryRenderedFeatures({ layers: ['outdoor-points'] })[0]; const point = map.project(f.geometry.coordinates); map.fire('click', { point, lngLat: map.unproject(point) }); return { center: f.geometry.coordinates, zoom: map.getZoom() }; });
   await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden);
   assert.ok((await page.locator('#point-sheet').textContent()).includes('<img src=x onerror=alert(1)>'));
   assert.equal(await page.locator('#point-sheet img').count(), 0);
@@ -130,12 +142,110 @@ try {
   await page.locator('#packs-dialog [data-close]').click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(500);
-  const pill = await page.locator('#center-readout').boundingBox(), fab = await page.locator('#open-search').boundingBox();
-  assert.ok(pill.x + pill.width <= fab.x, 'centre readout must fit beside the buttons on a phone');
+  // One top bar on a phone: status symbol, full centre readout and search on one line, buttons below it.
+  const top = await page.evaluate(() => {
+    const box = id => document.getElementById(id).getBoundingClientRect(), place = document.getElementById('center-place');
+    return { bar: document.querySelector('.top .bar').getBoundingClientRect().toJSON(), status: box('open-packs').toJSON(), readout: box('center-readout').toJSON(), search: box('open-search').toJSON(), north: box('north').toJSON(), clipped: place.scrollWidth > place.clientWidth };
+  });
+  assert.ok(top.bar.height <= 44 && top.bar.right <= 390 - 11, `bar ${JSON.stringify(top.bar)}`);
+  for (const k of ['status', 'readout', 'search']) assert.ok(Math.abs(top[k].top - top.bar.top) < 1, `${k} must be on the bar's line`);
+  assert.ok(top.status.right <= top.readout.left + 1 && top.readout.right <= top.search.left + 1 && !top.clipped, 'status, coordinates and search fit on one line');
+  assert.ok(top.north.top >= top.bar.bottom, 'map buttons start below the bar');
+  // Offline maps open from the status cloud, which shows the saved-area count; the dock has no Offline button.
+  assert.equal(await page.locator('.dock button').count(), 4);
+  assert.ok(await page.locator('#pack-count').isVisible() && (await page.textContent('#pack-count')) === '1');
+  const badge = await page.locator('#pack-count').boundingBox();
+  assert.ok(badge.x + badge.width <= top.readout.left + 1, 'badge must not cover the readout');
+  // Open, the cloud's segment is highlighted edge to edge: the whole left part of the bar.
+  await page.click('#open-packs');
+  const lit = await page.evaluate(() => { const b = document.getElementById('open-packs'), r = b.getBoundingClientRect(), bar = b.parentElement.getBoundingClientRect(); return { bg: getComputedStyle(b).backgroundColor, dx: r.left - bar.left, dy: r.top - bar.top, dh: r.height - bar.height }; });
+  assert.ok(lit.bg !== 'rgba(0, 0, 0, 0)' && Math.abs(lit.dx) < .5 && Math.abs(lit.dy) < .5 && Math.abs(lit.dh) < .5, JSON.stringify(lit));
+  if (process.env.TERRA_OPEN_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_OPEN_SCREENSHOT, clip: { x: 0, y: 0, width: 390, height: 70 } });
+  await page.locator('#packs-dialog [data-close]').click();
+  // The search field opens exactly over the top bar.
+  await page.click('#open-search');
+  const field = await page.locator('#search .search-bar').boundingBox();
+  for (const k of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(field[k] - top.bar[k]) < 1.5, `search bar ${k}: ${field[k]} vs ${top.bar[k]}`);
+  await page.fill('#search-input', 'peak');
+  if (process.env.TERRA_SEARCH_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_SEARCH_SCREENSHOT });
+  await page.click('#search-close');
   if (process.env.TERRA_PHONE_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_PHONE_SCREENSHOT });
+  // Saved places: a mapped point as a favourite (type guessed, comment), a bare point as a marker.
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('terra:places') || '[]'));
+  await page.evaluate(async view => {
+    const { map } = await import('/terra/app.js');
+    map.jumpTo(view); await new Promise(resolve => map.once('idle', resolve));
+    const point = map.project(view.center); map.fire('click', { point, lngLat: map.unproject(point) });
+  }, poiView);
+  await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden && !document.querySelector('#point-save').hidden);
+  await page.click('#point-favourite');
+  assert.ok(await page.locator('#place-form').isVisible() && await page.locator('#point-panorama').isHidden(), 'the form replaces the details');
+  assert.equal(await page.inputValue('#place-name'), '<img src=x onerror=alert(1)>');
+  assert.equal(await page.getAttribute('#place-form [data-favourite="true"]', 'aria-checked'), 'true');
+  await page.fill('#place-comment', 'Water here\nall summer');
+  const form = await page.locator('#point-sheet').boundingBox();
+  assert.ok(form.y >= 0 && form.y + form.height <= 844, `place form fits the phone: ${JSON.stringify(form)}`);
+  if (process.env.TERRA_PLACE_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_PLACE_SCREENSHOT });
+  await page.click('#place-save');
+  await page.waitForFunction(() => !document.querySelector('#point-saved').hidden && document.querySelector('#place-form').hidden);
+  assert.equal(await page.textContent('#point-comment'), 'Water here\nall summer');
+  if (process.env.TERRA_SAVED_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_SAVED_SCREENSHOT });
+  assert.match(await page.textContent('#point-kind'), /^Favourite · /);
+  let saved = await stored();
+  assert.equal(saved.length, 1); assert.equal(saved[0].favourite, true); assert.notEqual(saved[0].type, 'place');
+  // The favourite is drawn on the map.
+  await page.waitForFunction(() => window.terraTestMap.queryRenderedFeatures({ layers: ['saved-places'] }).length === 1, null, { timeout: 5000 });
+  await page.locator('#point-sheet [data-close]').click();
+  await page.evaluate(async () => { const { map } = await import('/terra/app.js'); map.panBy([0, 150], { duration: 0 }); });
+  await page.click('#center-readout');
+  await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden && !document.querySelector('#point-save').hidden);
+  await page.click('#point-marker');
+  assert.equal(await page.getAttribute('#place-form [data-favourite="false"]', 'aria-checked'), 'true');
+  await page.fill('#place-name', 'Car');
+  await page.click('#place-types [data-type="parking"]');
+  await page.click('#place-save');
+  await page.waitForFunction(() => !document.querySelector('#point-saved').hidden);
+  assert.equal(await page.textContent('#point-title'), 'Car');
+  saved = await stored();
+  assert.deepEqual(saved.map(p => [p.type, p.favourite]).at(-1), ['parking', false]);
+  // My places: list (text stays text), filters, tap to show, edit, remove.
+  await page.locator('#point-sheet [data-close]').click();
+  await page.click('#open-places');
+  await page.waitForFunction(() => document.querySelectorAll('#places-list li').length === 2);
+  assert.equal(await page.locator('#places-list img').count(), 0);
+  await page.click('#places-filter [data-filter="favourites"]');
+  assert.equal(await page.locator('#places-list li').count(), 1);
+  await page.click('#places-filter [data-filter="all"]');
+  await page.selectOption('#places-type', 'parking');
+  assert.equal(await page.locator('#places-list li').count(), 1);
+  if (process.env.TERRA_PLACES_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_PLACES_SCREENSHOT });
+  await page.selectOption('#places-type', '');
+  const gpxWait = page.waitForEvent('download');
+  await page.click('#places-export');
+  const gpx = await fs.readFile(await (await gpxWait).path(), 'utf8');
+  assert.equal((gpx.match(/<wpt /g) || []).length, 2); assert.match(gpx, /&lt;img src=x/);
+  await page.locator('#places-list button', { hasText: 'Car' }).click();
+  await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden && document.querySelector('#point-title').textContent === 'Car');
+  await page.click('#point-edit');
+  assert.equal(await page.inputValue('#place-name'), 'Car');
+  await page.fill('#place-comment', 'Free on Sundays');
+  await page.click('#place-save');
+  await page.waitForFunction(() => document.querySelector('#point-comment').textContent === 'Free on Sundays');
+  assert.equal((await stored()).length, 2, 'editing keeps one record');
+  await page.click('#point-remove');
+  assert.equal((await stored()).length, 2, 'one tap does not remove');
+  await page.click('#point-remove');
+  await page.waitForFunction(() => document.querySelector('#point-sheet').hidden);
+  assert.equal((await stored()).length, 1);
+  // Import puts back only what is missing.
+  await page.click('#open-places');
+  await page.setInputFiles('#places-file', { name: 'places.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx) });
+  await page.waitForFunction(() => document.querySelectorAll('#places-list li').length === 2);
+  assert.match(await page.textContent('#notice'), /Imported 1 of 2/);
+  await page.locator('#places-sheet [data-close]').click();
   await page.click('#open-settings');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, [], 'No uncaught errors');
-  console.log('Terra browser: paired import, vector/DEM rendering, generated contours, recoloring, persistence, offline reload, safe details, map centre readout, export, deletion and phone layout passed.');
+  console.log('Terra browser: paired import, vector/DEM rendering, generated contours, recoloring, persistence, offline reload, safe details, map centre readout, saved places, export, deletion and phone layout passed.');
   await context.close();
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

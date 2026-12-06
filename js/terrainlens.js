@@ -63,11 +63,12 @@ export function drawTerrainLens(canvas, source, p, width, height, hit, labels) {
   ctx.stroke();
   const text = hit ? `${labels.elevation} ${(Math.round(hit.elevation) || 0).toLocaleString()} m · ${labels.distance} ${(hit.distance / 1000).toFixed(2)} km` : '—';
   ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'center';
-  const shareWidth = hit ? 88 : 0;
+  // labels.actions === false: readings only (the host shows its own card).
+  const actions = hit && labels.actions !== false, shareWidth = actions ? 88 : 0;
   const tw = Math.min(width - 8, ctx.measureText(text).width + 16 + shareWidth), tx = Math.max(tw / 2 + 4, Math.min(width - tw / 2 - 4, x));
   ctx.fillStyle = '#0b1222ee'; ctx.fillRect(tx - tw / 2, y + r + 6, tw, 36);
   ctx.fillStyle = '#fff'; ctx.fillText(text, tx - shareWidth / 2, y + r + 29, tw - 12 - shareWidth);
-  if (hit) {
+  if (actions) {
     // Keep the glyph in the same canvas as the readings. The transparent
     // HTML button supplies the accessible tap target after release.
     ctx.save();
