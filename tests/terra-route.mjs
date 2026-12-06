@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { fixtures, layer } from './terra-fixtures.mjs';
 import { decodeTransportation, buildGraph, route, legTiles, wayCost, toLonLat, RouteError } from '../terra/route-graph.js';
-import { resample, climb, bridgeGaps, hikingSeconds, walkingSeconds, WALKING_MODELS, bikeSpeed, cyclingSeconds, formatDuration, gpx, lineLength } from '../terra/route-profile.js';
+import { resample, climb, bridgeGaps, hikingSeconds, walkingSeconds, WALKING_MODELS, bikeSpeed, cyclingSeconds, climbAt, formatDuration, gpx, lineLength } from '../terra/route-profile.js';
 
 const X = 8686, Y = 5834; // z14 tiles near Riva del Garda
 const tile = (x, y, ...ways) => ({ z: 14, x, y, data: decodeTransportation(Buffer.concat([layer('water', [[3, [[0, 0], [10, 0], [10, 10], [0, 10]], { class: 'lake' }]]), layer('transportation', ways.map(([points, tags]) => [2, points, tags]))])) });
@@ -113,3 +113,13 @@ const near = (a, b, tolerance) => assert.ok(Math.abs(a - b) <= tolerance, `${a} 
   assert.match(text, /A &amp; B/);
 }
 console.log('Terra route planning: tile decoding, cross-tile joins, one-way and private ways, snapping, figures and GPX passed.');
+
+// Climb so far at each route point, ending at the route's totals.
+{
+  const samples = [0, 100, 200, 300, 300, 400, 500].map((at, i) => ({ at, ele: [1000, 1050, 1100, 1080, 1080, 1030, 1200][i] }));
+  const marks = climbAt(samples, [0, 300, 500]);
+  assert.deepEqual(marks[0], { up: 0, down: 0 });
+  assert.deepEqual(marks[1], { up: 100, down: 20 });
+  assert.deepEqual(marks[2], climb(samples.map(s => s.ele)));
+  console.log('Route point climbs passed.');
+}

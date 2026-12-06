@@ -21,7 +21,7 @@ try{
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:process.env.TERRAIN_BROWSER!=='webkit'});
  await context.clock.setFixedTime(new Date('2026-06-21T12:00Z'));
  await context.route('https://celestrak.org/**',r=>r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'[]'}));
- await context.addInitScript(()=>{if(!localStorage.getItem('terrain-test-initialised')){localStorage.setItem('terrain-test-initialised','yes');localStorage.setItem('imks-terrain-preview','1');localStorage.setItem('imks.coelumPlace',JSON.stringify({lat:45.89617,lon:10.84333,h:90,name:'Riva'}));localStorage.setItem('imks-coelum-mode','sky');localStorage.setItem('imks.settings',JSON.stringify({location:{lat:45.89617,lon:10.84333,h:90,name:'Riva'}}));}});
+ await context.addInitScript(()=>{if(!localStorage.getItem('terrain-test-initialised')){localStorage.setItem('terrain-test-initialised','yes');localStorage.setItem('imks.coelumPlace',JSON.stringify({lat:45.89617,lon:10.84333,h:90,name:'Riva'}));localStorage.setItem('imks-coelum-mode','sky');localStorage.setItem('imks.settings',JSON.stringify({location:{lat:45.89617,lon:10.84333,h:90,name:'Riva'}}));}});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+'/coelum/');await page.waitForSelector('.coelum-full');
  const tile=async height=>Buffer.from((await page.evaluate(h=>{const c=document.createElement('canvas');c.width=c.height=512;const v=h+32768,g=c.getContext('2d');g.fillStyle=`rgb(${Math.floor(v/256)},${v%256},0)`;g.fillRect(0,0,512,512);return c.toDataURL('image/png');},height)).split(',')[1],'base64');
@@ -35,14 +35,10 @@ try{
   const button=document.querySelector('[data-toggle-layer="ground"]');
   window.terrainPhases=[];
   new MutationObserver(()=>{if(button.getAttribute('aria-busy')==='true')window.terrainPhases.push({phase:button.dataset.terrainPhase,duration:getComputedStyle(button.querySelector('svg')).animationDuration});}).observe(button,{attributes:true,attributeFilter:['data-terrain-phase','aria-busy']});
-  // A coarse preview surface is drawn while the job is still busy.
-  const canvas=document.querySelector('.coelum-canvas');window.previewDrawn=false;
-  new MutationObserver(()=>{if(canvas.dataset.terrainSurface==='true'&&button.getAttribute('aria-busy')==='true')window.previewDrawn=true;}).observe(canvas,{attributes:true,attributeFilter:['data-terrain-surface']});
  });
  await toggleLayerSettings(page);await page.selectOption('[data-horizon]','terrain');
  await page.waitForFunction(()=>document.querySelector('.coelum-canvas').dataset.terrainSurface==='true'&&document.querySelector('[data-toggle-layer="ground"]').getAttribute('aria-busy')!=='true',null,{timeout:120000});
  const phases=await page.evaluate(()=>window.terrainPhases);
- assert.ok(await page.evaluate(()=>window.previewDrawn),'A coarse preview is drawn before the full terrain');
  assert.ok(phases.some(p=>p.phase==='download'&&p.duration==='1.8s'),'Download uses the slow pulse');
  assert.ok(phases.some(p=>p.phase==='render'&&p.duration==='0.65s'),'The fast pulse is painted before rendering downloaded terrain');
  assert.match(await page.locator('.coelum-terrain-note').textContent(),/Saved for offline/);assert.ok(requests>100&&requests<700);

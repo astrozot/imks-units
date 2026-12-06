@@ -12,17 +12,6 @@ export const TERRAIN_GEOMETRY_REVISION = 9;
 export const TERRAIN_SURFACE_VERSION = 9;
 // The eye is this far above the place's ground elevation.
 export const EYE_HEIGHT = 2;
-// Coarse previews are OFF by default (2026-12-06): on an iPhone, building
-// views with them repeatedly took down Safari's graphics (lost WebGL, a
-// crashed page); not reproduced in desktop WebKit. ?preview=1 in the address
-// turns them on for that device (remembered), ?preview=0 off again.
-export function terrainPreviewEnabled() {
-  try {
-    const value = new URLSearchParams(globalThis.location?.search).get('preview');
-    if (value === '0' || value === '1') localStorage.setItem('imks-terrain-preview', value);
-    return localStorage.getItem('imks-terrain-preview') === '1';
-  } catch { return false; }
-}
 // Dense mesh cells per ring side (powers of two for the RTIN simplifier):
 // 2 m to 1 km (the ground at your feet), 7.8 m to 4 km, then 31 / 125 / 586 m, so a cell subtends at most about 0.5°
 // at each ring's inner edge. Adaptive triangulation keeps what the view needs.

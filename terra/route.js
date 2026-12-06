@@ -2,7 +2,7 @@
 // cycling or driving, with distance, climb, duration and an elevation profile.
 // Online legs come from BRouter (brouter.de); offline, or when BRouter cannot
 // be reached, Terra routes on the device from the saved map tiles.
-import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, lineLength, formatDuration, gpx, haversine } from './route-profile.js';
+import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine } from './route-profile.js';
 
 const BROUTER = 'https://brouter.de/brouter';
 const PROFILE = { hike: 'hiking-mountain', bike: 'trekking', car: 'car-fast' };
@@ -115,15 +115,22 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
   function totals() {
     const done = legs.filter(l => !l.pending && !l.error);
     if (!legs.length || done.length !== legs.length) return null;
-    let offset = 0, seconds = 0; const samples = [], bounds = [0], walk = walking();
+    let offset = 0, seconds = 0; const samples = [], bounds = [0], times = [0], walk = walking();
     for (const leg of done) {
       const { up, down } = climb(leg.samples.map(s => s.ele));
       seconds += mode === 'hike' ? (walk.model === 'din' ? hikingSeconds(leg.length, up, down) : walkingSeconds(leg.samples, walk.model)) / walk.pace : mode === 'bike' ? cyclingSeconds(leg.samples) : leg.seconds ?? leg.length / (50 / 3.6);
       for (const s of leg.samples) samples.push({ ...s, at: s.at + offset });
-      offset += leg.length; bounds.push(offset);
+      offset += leg.length; bounds.push(offset); times.push(seconds);
     }
     const { up, down } = climb(samples.map(s => s.ele));
-    return { length: offset, up, down, seconds, samples, bounds, sources: new Set(done.map(l => l.source)) };
+    // Each route point (a loop ends at point 1 again): where it is, its
+    // elevation, and the climb and time so far.
+    const climbs = climbAt(samples, bounds), n = bounds.length;
+    const stops = bounds.map((at, i) => {
+      const s = samples.length ? sampleAt(at, samples) : null, label = i === n - 1 && loop ? 1 : i + 1;
+      return { label, end: i === 0 ? (loop ? 'loop' : 'start') : i === n - 1 ? (loop ? 'loop' : 'end') : '', at, lon: legs[Math.max(0, i - 1)][i ? 'to' : 'from'][0], lat: legs[Math.max(0, i - 1)][i ? 'to' : 'from'][1], ele: s?.ele, seconds: times[i], ...climbs[i] };
+    });
+    return { length: offset, up, down, seconds, samples, bounds, stops, sources: new Set(done.map(l => l.source)) };
   }
 
   // --- Drawing ----------------------------------------------------------------------
@@ -161,6 +168,7 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     for (const id of ['route-reverse', 'route-loop', 'route-fit']) $(id).disabled = points.length < 2;
     $('route-loop').setAttribute('aria-pressed', String(loop));
     $('route-gpx').disabled = !profile;
+    drawStops();
     drawProfile();
   }
   function drawMarkers() {
@@ -188,6 +196,33 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     el.dataset.armed = '1'; el.textContent = '×';
     notice(`Tap point ${i + 1} again to remove it.`);
     setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; drawMarkers(); } }, 3000);
+  }
+
+  // --- Partial figures at each route point (a drop-down under the profile) ---------
+  const stopsBox = $('route-stops'), stopList = $('route-stop-list');
+  stopsBox.open = remembered('route-stops', false) === true;
+  stopsBox.addEventListener('toggle', () => { remember('route-stops', stopsBox.open); if (stopsBox.open) requestAnimationFrame(() => stopsBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); });
+  function drawStops() {
+    stopsBox.hidden = !profile || points.length < 2;
+    if (stopsBox.hidden) { stopList.replaceChildren(); return; }
+    const climbed = profile.samples.some(s => Number.isFinite(s.ele)), updown = (up, down) => climbed ? ` ↑${Math.round(up)} ↓${Math.round(down)} m` : '';
+    stopList.replaceChildren(...profile.stops.map((p, i) => {
+      const prev = profile.stops[i - 1], li = document.createElement('li'), row = document.createElement('button');
+      row.type = 'button';
+      row.title = `Show point ${p.label} on the map`;
+      row.onclick = () => { map?.easeTo({ center: [p.lon, p.lat], padding: padding(), duration: 500 }); drawProfile(p.at); setTimeout(() => drawProfile(), 1500); };
+      const badge = document.createElement('span'); badge.className = 'stop-badge'; badge.dataset.end = p.end; badge.textContent = p.label;
+      const here = document.createElement('span'); here.className = 'stop-here';
+      here.innerHTML = '<b></b><small></small>';
+      here.firstChild.textContent = Number.isFinite(p.ele) ? metres(p.ele) : '–';
+      here.lastChild.textContent = prev ? `+${km(p.at - prev.at)}${updown(p.up - prev.up, p.down - prev.down)} · ${formatDuration(p.seconds - prev.seconds)}` : 'Start';
+      const total = document.createElement('span'); total.className = 'stop-total';
+      total.innerHTML = '<b></b><small></small>';
+      total.firstChild.textContent = prev ? formatDuration(p.seconds) : '';
+      total.lastChild.textContent = prev ? `${km(p.at)}${climbed ? ` ↑${Math.round(p.up)} m` : ''}` : '';
+      row.append(badge, here, total); li.append(row);
+      return li;
+    }));
   }
 
   // --- Profile chart ------------------------------------------------------------------
@@ -232,6 +267,16 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       if (i > 0 && i < profile.bounds.length - 1) { g.beginPath(); g.moveTo(px, top); g.lineTo(px, h - bottom); g.stroke(); }
     });
     g.setLineDash([]);
+    // Numbered badges where the route passes each point (crowded ones unlabelled).
+    let lastLabel = -Infinity;
+    g.font = '750 9px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const p of profile.stops) {
+      const px = x(p.at), py = Number.isFinite(p.ele) ? y(p.ele) : h - bottom, labelled = px - lastLabel >= 15;
+      const fill = { start: '#2f8a4f', end: '#c3362d', loop: '#2f8a4f' }[p.end] || '#fff';
+      g.beginPath(); g.arc(px, py, labelled ? 7 : 3.5, 0, 7); g.fillStyle = fill; g.fill();
+      g.lineWidth = 1.5; g.strokeStyle = p.end ? '#fff' : COLOR; g.stroke();
+      if (labelled) { g.fillStyle = p.end ? '#fff' : '#1d2b26'; g.fillText(String(p.label), px, py + .5); lastLabel = px; }
+    }
     if (hoverAt !== null) {
       const p = sampleAt(hoverAt), px = x(p.at);
       g.strokeStyle = '#1d2b26'; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(px) + .5, top); g.lineTo(Math.round(px) + .5, h - bottom); g.stroke();
@@ -241,8 +286,8 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       readout.style.left = `${Math.min(Math.max(px, 60), w - 60)}px`;
     } else readout.textContent = '';
   }
-  function sampleAt(at) {
-    const s = profile.samples; let lo = 0, hi = s.length - 1;
+  function sampleAt(at, s = profile.samples) {
+    let lo = 0, hi = s.length - 1;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s[mid].at <= at) lo = mid; else hi = mid; }
     const a = s[lo], b = s[hi], t = b.at > a.at ? Math.max(0, Math.min(1, (at - a.at) / (b.at - a.at))) : 0;
     return { at, lon: a.lon + (b.lon - a.lon) * t, lat: a.lat + (b.lat - a.lat) * t, ele: Number.isFinite(a.ele) && Number.isFinite(b.ele) ? a.ele + (b.ele - a.ele) * t : a.ele ?? b.ele };
@@ -296,13 +341,16 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     delete clear.dataset.armed; clear.lastChild.textContent = 'Clear';
     points = []; loop = false; compute();
   };
-  function fit(padding) {
+  function fit(pad) {
     const all = legs.flatMap(l => l.coords && !l.error ? l.coords : [l.from, l.to]).concat(points);
     if (!all.length || !map) return;
     const lons = all.map(c => c[0]), lats = all.map(c => c[1]);
+    map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: pad || padding(), maxZoom: 15, duration: 500 });
+  }
+  // The part of the map not covered by the route sheet.
+  function padding() {
     const sheet = $('route-sheet').getBoundingClientRect(), side = !$('route-sheet').hidden && sheet.width < innerWidth * .7;
-    const pad = padding || (side ? { top: 50, bottom: 50, left: sheet.right + 40, right: 70 } : { top: 70, bottom: $('route-sheet').hidden ? 90 : innerHeight - sheet.top + 30, left: 40, right: 70 });
-    map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: pad, maxZoom: 15, duration: 500 });
+    return side ? { top: 50, bottom: 50, left: sheet.right + 40, right: 70 } : { top: 70, bottom: $('route-sheet').hidden ? 90 : innerHeight - sheet.top + 30, left: 40, right: 70 };
   }
 
   return {

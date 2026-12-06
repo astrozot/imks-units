@@ -1,5 +1,5 @@
 import { createTerrainRenderer } from '../js/terrainrender.js';
-import { TERRAIN_SURFACE_VERSION, terrainPreviewEnabled } from '../js/terrainmesh.js';
+import { TERRAIN_SURFACE_VERSION } from '../js/terrainmesh.js';
 import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { EARTH } from '../js/terrainmodel.js';
 import { prefetchTerrainNames } from '../js/terrainnames.js';
@@ -15,7 +15,7 @@ export const cameraRotation = (azimuth, altitude) => {
   // Same zenith-up ENU camera as Coelum's lookAt(), without the sky catalogue.
   return [-Math.cos(a), Math.sin(a), 0, -Math.sin(b) * Math.sin(a), -Math.sin(b) * Math.cos(a), Math.cos(b), Math.cos(b) * Math.sin(a), Math.cos(b) * Math.cos(a), Math.sin(b)];
 };
-function workerJob(url, payload, signal, progress, onPreview = null) {
+function workerJob(url, payload, signal, progress) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = new Worker(url, { type: 'module' });
@@ -26,7 +26,6 @@ function workerJob(url, payload, signal, progress, onPreview = null) {
     worker.onmessage = ({ data }) => {
       if (data.type === 'error' || data.error) finish(reject, new Error(data.text || data.error));
       else if (data.type === 'ready') finish(resolve, data.surface);
-      else if (data.type === 'preview') { if (data.surface?.version === TERRAIN_SURFACE_VERSION) onPreview?.(data.surface); }
       else if (data.groups) finish(resolve, Object.values(data.groups).flatMap(group => group.features));
       else progress(data.text || data.progress || 'Preparing the panorama…', data.fraction);
     };
@@ -43,14 +42,12 @@ export function validMountainView(data, { strict = true } = {}) {
 // phone rebuilds a view in seconds.
 const BUDGET = { divisions: [256, 512, 512, 512, 256], gridSizes: [256, 1024, 1024, 1024, 1024] };
 const GROUPS = ['peaks', 'settlements', 'water', 'cabins'];
-async function buildView(place, { offlineRegion, signal, progress, preview = null }) {
+async function buildView(place, { offlineRegion, signal, progress }) {
   const strict = !!offlineRegion;
   // Online, the name catalogs download while the terrain builds.
   if (!strict) void prefetchTerrainNames(place, { groups: GROUPS, signal });
-  // Online builds first post a coarse surface (no labels) while downloading.
   // Progress: the terrain build fills 90 % of the bar, names the rest.
-  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, preview: !!preview && terrainPreviewEnabled(), sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), ...BUDGET } }, signal, (text, fraction) => progress(text, (fraction ?? 0) * .9),
-    preview && (surface => preview({ surface, labels: [] })));
+  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), ...BUDGET } }, signal, (text, fraction) => progress(text, (fraction ?? 0) * .9));
   const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
   const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(strict ? { offlineRegion } : {}) }, signal, text => progress(text, .95))
     .catch(error => { if (strict) throw error; return []; });
@@ -58,10 +55,10 @@ async function buildView(place, { offlineRegion, signal, progress, preview = nul
   if (!validMountainView(data, { strict })) throw new Error(strict ? 'This offline landscape could not be completed. Download panorama terrain for the area again.' : 'The panorama could not be completed. Check the connection and try again.');
   return data;
 }
-export async function computeWalkingView(region, place, { signal, progress = () => {}, preview = null }) {
-  if (region.online) return buildView(place, { signal, progress, preview });
+export async function computeWalkingView(region, place, { signal, progress = () => {} }) {
+  if (region.online) return buildView(place, { signal, progress });
   if (region.terrain?.version !== TERRAIN_PACKAGE_VERSION || !containsPosition(region.terrain.bounds, place)) throw new Error('This position is outside downloaded panorama terrain.');
-  return buildView(place, { offlineRegion: region.terrain.id, signal, progress, preview });
+  return buildView(place, { offlineRegion: region.terrain.id, signal, progress });
 }
 
 // Label colours over sky and terrain (white halo-less text on a dark shadow).
@@ -374,17 +371,11 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     resolveArea, build: computeWalkingView, onPosition,
     onFollowing: following => { $('mountain-follow').setAttribute('aria-pressed', String(following)); $('mountain-follow').querySelector('span').textContent = following ? 'GPS on' : 'GPS'; },
     onStatus: status,
-    // A coarse view only while nothing is shown: walking updates keep the
-    // last full view until the next one is ready.
-    onPreview: (data, at, area) => { if (!current || current.surface.preview) showView(data, at, area); },
     onView: (data, at, area) => showView(data, at, area),
   });
-  // The facing chosen for a coarse preview is chosen again from the full
-  // view's labels, unless the user has turned meanwhile.
-  let previewAz = null;
   function showView(data, at, area) {
     if (!isOpen()) return;
-    const first = !current || (current.surface.preview && az === previewAz);
+    const first = !current;
     renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes); current = data; place = at;
     canvas.dataset.ready = 'false'; canvas.dataset.place = JSON.stringify(at); canvas.dataset.eye = String(data.surface.eye);
     if (first && facing === null) {
@@ -394,9 +385,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       if (peak) az = peak.az;
       else { let best = 0; data.surface.profile.forEach((v, i) => { if (v > data.surface.profile[best]) best = i; }); az = best / 10; }
     }
-    previewAz = data.surface.preview ? az : null;
     $('mountain-title').textContent = title || area.name;
-    $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)} · ${Math.round(data.surface.eye - 2).toLocaleString()} m · ${area.online ? 'computed online' : `offline · ${area.name}`}${data.surface.preview ? ' · coarse preview' : ''}`;
+    $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)} · ${Math.round(data.surface.eye - 2).toLocaleString()} m · ${area.online ? 'computed online' : `offline · ${area.name}`}`;
     if (selected && !data.labels.some(f => f.key === selected)) select(null);
     requestDraw();
   }

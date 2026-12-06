@@ -112,3 +112,19 @@ export function gpx({ name, points, coords, elevations }) {
   const trk = coords.map((c, i) => `      <trkpt lat="${f(c[1])}" lon="${f(c[0])}">${Number.isFinite(elevations?.[i]) ? `<ele>${elevations[i].toFixed(1)}</ele>` : ''}</trkpt>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Terra" xmlns="http://www.topografix.com/GPX/1/1">\n  <metadata><name>${esc(name)}</name></metadata>\n${wpt}\n  <trk><name>${esc(name)}</name><trkseg>\n${trk}\n  </trkseg></trk>\n</gpx>\n`;
 }
+// Climb and descent so far at each of the distances `marks` (ascending, in
+// metres along the route), with the same hysteresis as `climb`, so the last
+// mark at the route's end matches the route's totals.
+export function climbAt(samples, marks, threshold = 4) {
+  const out = []; let up = 0, down = 0, ref = null, j = 0;
+  for (let i = 0; i < samples.length && j < marks.length; i++) {
+    const e = samples[i].ele;
+    if (Number.isFinite(e)) {
+      if (ref === null) ref = e;
+      else if (e - ref >= threshold) { up += e - ref; ref = e; } else if (ref - e >= threshold) { down += ref - e; ref = e; }
+    }
+    while (j < marks.length && (i === samples.length - 1 || samples[i + 1].at > marks[j] + 1e-6)) { out.push({ up, down }); j++; }
+  }
+  while (out.length < marks.length) out.push({ up, down });
+  return out;
+}

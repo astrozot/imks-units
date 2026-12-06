@@ -79,9 +79,7 @@ export async function forgetTerrain(place){
   const all=readProfiles();delete all[terrainKey(place)];try{localStorage.setItem(PROFILE_KEY,JSON.stringify(all));}catch{}
   try{await transaction('readwrite',store=>store.delete(terrainKey(place)));}catch{}
 }
-// onPreview(surface) receives a coarse provisional surface (surface.preview,
-// never stored) while the full one downloads.
-export async function prepareTerrain(place,{signal,progress=()=>{},refresh=false,onPreview=null}={}){
+export async function prepareTerrain(place,{signal,progress=()=>{},refresh=false}={}){
   if(!Number.isFinite(place[0])||Math.abs(place[0])>80||!Number.isFinite(place[1])||Math.abs(place[1])>180)throw new Error('Local terrain supports latitudes between 80° S and 80° N');
   if(signal?.aborted)throw new DOMException('Terrain cancelled','AbortError');
   if(!refresh){const cached=await restoreTerrain(place);if(signal?.aborted)throw new DOMException('Terrain cancelled','AbortError');if(cached)return cached;}
@@ -91,12 +89,12 @@ export async function prepareTerrain(place,{signal,progress=()=>{},refresh=false
     const abort=()=>finish(reject,new DOMException('Terrain cancelled','AbortError'));
     signal?.addEventListener('abort',abort,{once:true});
     worker.onerror=e=>finish(reject,new Error(e.message||'Terrain computation failed'));
-    worker.onmessage=({data})=>{if(data.type==='progress')progress(data.text,data.fraction);else if(data.type==='preview'){if(data.surface?.version===TERRAIN_SURFACE_VERSION&&validSurface(data.surface))onPreview?.(data.surface);}else if(data.type==='error')finish(reject,new Error(data.text));else if(data.type==='ready'){
+    worker.onmessage=({data})=>{if(data.type==='progress')progress(data.text,data.fraction);else if(data.type==='error')finish(reject,new Error(data.text));else if(data.type==='ready'){
       // A service-worker update while the page is open serves the new worker
       // to the old page (or the reverse): say so instead of "invalid".
       if(data.surface?.version!==TERRAIN_SURFACE_VERSION)finish(reject,Object.assign(new Error('Coelum was updated while open. Close and reopen it (or reload the page), then download the terrain again'),{code:'app-updated'}));
       else if(!validSurface(data.surface))finish(reject,new Error('Invalid terrain surface'));else finish(resolve,data.surface);}};
-    worker.postMessage({place:[...place],options:{preview:!!onPreview}});
+    worker.postMessage({place:[...place]});
   });
   if(signal?.aborted)throw new DOMException('Terrain cancelled','AbortError');
   progress('Saving terrain for offline use…',.99);await saveSurface(surface);

@@ -267,6 +267,19 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 #route-readout { position: absolute; top: -2px; transform: translateX(-50%); padding: 1px 8px; border-radius: 8px; background: #1d2b26e6; color: #fff; font-size: .74rem; font-weight: 650; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
 #route-readout:empty { display: none; }
 .route.busy .route-stats dd, .route.busy .route-chart canvas { opacity: .45; }
+.route-stops summary { padding: 6px 0 4px; font-size: .84rem; font-weight: 650; }
+.route-stops ol { list-style: none; margin: 0 0 4px; padding: 0; }
+.route-stops li + li { border-top: 1px solid #e8ebe3; }
+.route-stops button { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; width: 100%; padding: 6px 2px; border-radius: 8px; text-align: left; color: var(--ink); font-variant-numeric: tabular-nums; }
+.route-stops button:active { background: var(--accent-soft); }
+.route-stops b { display: block; font-size: .9rem; font-weight: 700; }
+.route-stops small { display: block; font-size: .74rem; color: var(--muted); }
+.stop-total { text-align: right; white-space: nowrap; }
+.stop-badge { width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 2px solid #ff6a00; font: 750 11px/18px system-ui, sans-serif; text-align: center; }
+.stop-badge[data-end="start"] { background: #2f8a4f; border-color: #2f8a4f; color: #fff; }
+.stop-badge[data-end="loop"] { background: conic-gradient(#2f8a4f 0 50%, #c3362d 0); border-color: #fff; color: #fff; box-shadow: 0 0 0 1px #c9cfc4; }
+.stop-badge[data-end="end"] { background: #c3362d; border-color: #c3362d; color: #fff; }
+.route.busy .route-stops ol { opacity: .45; }
 .route-actions { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 4px; }
 .route-actions button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 0 4px; border-radius: 10px; font-size: .7rem; font-weight: 650; color: var(--ink); white-space: nowrap; }
 .route-actions button svg { width: 19px; height: 19px; }

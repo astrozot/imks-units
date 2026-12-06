@@ -108,21 +108,6 @@ async function buildMeshes({ encoded, place, eye, rings, divisions, gridSizes, a
   return { meshes, denseTriangles, missingVertices, nearField, horizon, samplingCoverage };
 }
 const transfers = surface => [surface.profile.buffer, ...surface.meshes.flatMap(m => [m.positions.buffer, m.indices.buffer, m.grid.heights.buffer, ...(m.water ? [m.water.levels.buffer] : []), ...(m.cover ? [m.cover.classes.buffer] : [])])];
-// Post a provisional surface (`preview: true`) from the tiles so far. It is
-// never stored; any failure just leaves the page waiting for the full one.
-async function postPreview({ encoded, place, rings, divisions, gridSizes, angularError }) {
-  try {
-    const started = performance.now(), ground = await groundAt(encoded, place);
-    if (ground === null) return;
-    const eye = (Number.isFinite(place[2]) ? place[2] : ground) + EYE_HEIGHT, quarter = sizes => sizes.map(n => Math.max(32, n / 4));
-    const built = await buildMeshes({ encoded, place, eye, rings, divisions: quarter(divisions), gridSizes: quarter(gridSizes), angularError });
-    if (built.missingVertices) return;
-    const surface = { version: TERRAIN_SURFACE_VERSION, preview: true, place, eye, pointGround: ground, profile: built.horizon, meshes: built.meshes,
-      metrics: { source: 'Mapterhorn', preview: true, geometryRevision: TERRAIN_GEOMETRY_REVISION, eyeHeight: EYE_HEIGHT, rings, missingVertices: 0, nearField: built.nearField, radius: 150000, buildMs: performance.now() - started,
-        triangles: built.meshes.reduce((s, m) => s + m.indices.length / 3, 0), sourceUrl: 'https://mapterhorn.com/attribution/' } };
-    self.postMessage({ type: 'preview', surface }, transfers(surface));
-  } catch { /* no preview */ }
-}
 // Parallel requests per source. Both tile servers are latency-bound (about a
 // second per request), not bandwidth-bound.
 const DOWNLOAD_SLOTS = 8;
@@ -146,19 +131,12 @@ self.onmessage = async ({ data }) => {
     const gridSizes = data.options?.gridSizes ?? TERRAIN_GRID_SIZES;
     let fractionDone = 0;
     const progress = (text, fraction) => { fractionDone = Math.max(fractionDone, fraction); self.postMessage({ type: 'progress', text: offline ? text.replace(/^Downloading /, 'Reading saved ') : text, fraction: fractionDone }); };
-    // With a preview, its 18 tiles get the connection first: land cover and
-    // water wait for them (on a phone they otherwise delayed it by seconds).
-    const previewing = !!data.options?.preview;
-    let releaseSources = () => {};
-    const sourcesGate = previewing ? new Promise(resolve => { releaseSources = resolve; }) : null;
     const waterTask = (async () => {
-      await sourcesGate;
       try { const result = await loadWaterMask(place, { fetchImpl: offline ? store.fetch : undefined, progress: text => progress(text, 0) }); return { water: result.mask,
         waterMetrics: { ...result.metrics, available: !result.metrics.missing.length, observer: null } }; }
       catch (e) { return { water: null, waterMetrics: { available: false, error: e.message } }; }
     })();
     const coverTask = (async () => {
-      await sourcesGate;
       try {
         const result = await helper(COVER_WORKER, { place, rings, sizes: gridSizes.map(s => Math.min(1024, s)), offlineRegion: offline || null,
           scheme: data.options?.landcoverScheme ?? 'current', concurrency: data.options?.concurrency ?? DOWNLOAD_SLOTS }, { progress: text => progress(text, 0) });
@@ -184,24 +162,7 @@ self.onmessage = async ({ data }) => {
     let t0 = performance.now();
     // Experiments may override the mesh budget; the app always uses defaults.
     const divisions = data.options?.divisions ?? TERRAIN_DIVISIONS, angularError = data.options?.angularError ?? .05;
-    if (previewing) {
-      // A coarse preview first: every ring two zooms coarser (18 tiles at
-      // Riva, 8 of them reused below), a quarter of the mesh and grid sizes,
-      // no land cover or water. The rest downloads while it is built.
-      const previewRings = rings.map(([z, e]) => [Math.max(0, z - 2), e]), previewJobs = tilesFor(place, previewRings, 150000);
-      const keys = new Set(previewJobs.map(j => j.join('/'))), rest = jobs.filter(j => !keys.has(j.join('/')));
-      requested = previewJobs.length + rest.length;
-      await download(previewJobs);
-      // Preview-only tiles that failed are not failures of the surface.
-      const needed = new Set(jobs.map(j => j.join('/')));
-      for (const list of [errors, unavailable]) for (let i = list.length - 1; i >= 0; i--) if (!needed.has(`${list[i].z}/${list[i].x}/${list[i].y}`)) list.splice(i, 1);
-      releaseSources();
-      const remaining = download(rest);
-      // Even from the local cache, decoding and building take many seconds
-      // on a phone, so the preview is always posted.
-      await postPreview({ encoded, place, rings: previewRings, divisions, gridSizes, angularError });
-      await remaining;
-    } else await download(jobs);
+    await download(jobs);
     // Sparse coverage includes absent open-sea tiles at the outermost zoom,
     // not just missing high-resolution regional data. Load lower whole-area
     // levels until a complete baseline is available. Never invent zero heights

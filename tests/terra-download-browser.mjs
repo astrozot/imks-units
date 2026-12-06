@@ -126,6 +126,14 @@ try {
   assert.match(figures[0], /^\d+ m$|^\d\.\d\d km$/, `Route distance: ${figures}`);
   assert.ok(figures.slice(1).every(text => text !== '–'), `Route figures: ${figures}`);
   assert.ok(await page.locator('#route-profile').isVisible());
+  // Partial figures at each point, on demand.
+  assert.ok(await page.locator('#route-stops').isVisible());
+  await page.locator('#route-stops summary').click();
+  const stops = await page.locator('#route-stop-list li').allTextContents();
+  assert.equal(stops.length, 2, `Route points: ${stops}`);
+  assert.match(stops[1], /^2/, `Last point: ${stops[1]}`);
+  assert.ok(stops[1].includes(figures[0]), `The last point carries the route distance: ${stops[1]} / ${figures[0]}`);
+  if (process.env.TERRA_ROUTE_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_ROUTE_SCREENSHOT });
   await page.click('[data-mode="bike"]');
   await page.waitForFunction(() => !document.querySelector('#route-sheet').classList.contains('busy') && /Routed on this device/.test(document.querySelector('#route-note').textContent));
   await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
