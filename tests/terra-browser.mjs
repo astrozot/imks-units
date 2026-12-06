@@ -78,6 +78,27 @@ try {
   assert.deepEqual(await colors(), ['#ff7700', '#0044ff']);
   assert.match(await page.locator('#connection').textContent(), /Offline · Test mountain region/);
   if (process.env.TERRA_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_SCREENSHOT });
+  // Map centre: a cross on the screen centre and its elevation (saved DEM, offline) and coordinates.
+  await page.waitForFunction(() => /\d m$/.test(document.querySelector('#center-height').textContent), null, { timeout: 15000 });
+  const centre = await page.evaluate(async () => {
+    const { map } = await import('/terra/app.js'), c = map.getCenter(), cross = document.querySelector('#crosshair').getBoundingClientRect();
+    return { lat: c.lat, lon: c.lng, text: document.querySelector('#center-place').textContent, x: cross.left + cross.width / 2 - innerWidth / 2, y: cross.top + cross.height / 2 - innerHeight / 2 };
+  });
+  assert.ok(Math.abs(centre.x) < 1 && Math.abs(centre.y) < 1, `cross must be at the centre: ${centre.x}, ${centre.y}`);
+  const [shownLat, shownLon] = centre.text.match(/[\d.]+/g).map(Number);
+  assert.ok(Math.abs(shownLat - Math.abs(centre.lat)) < 1e-4 && Math.abs(shownLon - Math.abs(centre.lon)) < 1e-4, `readout ${centre.text} vs ${centre.lat}, ${centre.lon}`);
+  const before = await page.locator('#center-place').textContent();
+  await page.evaluate(async () => { const { map } = await import('/terra/app.js'); map.panBy([60, 40], { duration: 0 }); });
+  await page.waitForFunction(old => document.querySelector('#center-place').textContent !== old, before);
+  await page.click('#center-readout');
+  await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden);
+  await page.locator('#point-sheet [data-close]').click();
+  await page.click('#open-settings');
+  await page.uncheck('#center');
+  assert.ok(await page.locator('#crosshair').isHidden() && await page.locator('#center-readout').isHidden());
+  await page.check('#center');
+  assert.ok(await page.locator('#crosshair').isVisible());
+  await page.locator('#settings-dialog [data-close]').click();
   await page.click('#open-settings');
   assert.equal(await page.inputValue('#interval'), '50');
   await page.uncheck('#contours');
@@ -108,9 +129,13 @@ try {
   assert.equal(await page.locator('.pack').count(), 1);
   await page.locator('#packs-dialog [data-close]').click();
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(500);
+  const pill = await page.locator('#center-readout').boundingBox(), fab = await page.locator('#open-search').boundingBox();
+  assert.ok(pill.x + pill.width <= fab.x, 'centre readout must fit beside the buttons on a phone');
+  if (process.env.TERRA_PHONE_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_PHONE_SCREENSHOT });
   await page.click('#open-settings');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, [], 'No uncaught errors');
-  console.log('Terra browser: paired import, vector/DEM rendering, generated contours, recoloring, persistence, offline reload, safe details, export, deletion and phone layout passed.');
+  console.log('Terra browser: paired import, vector/DEM rendering, generated contours, recoloring, persistence, offline reload, safe details, map centre readout, export, deletion and phone layout passed.');
   await context.close();
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

@@ -138,11 +138,12 @@ function updateSettings() {
     $(`${key}-color`).value = settings[key];
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, 'line-color', settings[key]);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d', 'skyline']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d', 'skyline', 'center']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('interval').value = settings.interval;
   $('walking').value = settings.walking; $('pace').value = String(settings.pace);
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
+  showCenter();
   if (!map?.getLayer('hillshade')) return;
   for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade], [['relief-tint'], settings.relief], [['outdoor-points', 'parking'], settings.pois]]) {
     for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
@@ -154,7 +155,7 @@ function updateSettings() {
   }
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { settings[key] = event.target.value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d', 'skyline']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
@@ -222,6 +223,29 @@ function coverageStatus() {
   $('pack-count').textContent = regions.length; $('pack-count').dataset.n = regions.length;
 }
 for (const event of ['online', 'offline']) window.addEventListener(event, coverageStatus);
+
+// --- Map centre: grey cross, elevation and coordinates -----------------------------
+// The point under the cross (with 3D terrain, the ground point there).
+function centerPoint() {
+  const box = map.getContainer().getBoundingClientRect(), p = map.unproject([box.width / 2, box.height / 2]);
+  return [p.lat, ((p.lng + 540) % 360) - 180];
+}
+let centerFrame = 0, centerQuery = 0;
+function showCenter() {
+  const on = !!(map && settings.center);
+  $('crosshair').hidden = $('center-readout').hidden = !on;
+  if (!on || centerFrame) return;
+  centerFrame = requestAnimationFrame(() => {
+    centerFrame = 0;
+    const [lat, lon] = centerPoint(), query = ++centerQuery;
+    $('center-place').textContent = formatPlace([lat, lon]);
+    elevationAt(lat, lon).then(value => {
+      if (query !== centerQuery) return;
+      $('center-height').textContent = Number.isFinite(value) ? `${Math.round(value).toLocaleString()} m` : '– m';
+    });
+  });
+}
+$('center-readout').onclick = () => { const [lat, lon] = centerPoint(); showPoint({ lat, lon }); };
 
 // --- Inspecting the map ----------------------------------------------------------
 const PICK = ['peaks', 'outdoor-points', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
@@ -296,16 +320,23 @@ async function elevationAt(lat, lon) {
   try {
     const z = 12, n = 2 ** z, fx = (lon + 180) / 360 * n, fy = (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n;
     const x = Math.floor(fx), y = Math.floor(fy), key = `${z}/${x}/${y}`;
-    let tile = demTiles.get(key);
-    if (!tile) {
+    // One shared request per tile: the centre readout asks on every frame of a pan.
+    let pending = demTiles.get(key);
+    if (!pending) {
       const url = (shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp').replace('{z}', z).replace('{x}', x).replace('{y}', y);
-      const response = await fetch(url); if (!response.ok) return null;
-      const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), g = canvas.getContext('2d', { willReadFrequently: true });
-      g.drawImage(bitmap, 0, 0); tile = { size: bitmap.width, data: g.getImageData(0, 0, bitmap.width, bitmap.height).data }; bitmap.close();
+      pending = (async () => {
+        const response = await fetch(url); if (!response.ok) throw new Error('no tile');
+        const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), g = canvas.getContext('2d', { willReadFrequently: true });
+        g.drawImage(bitmap, 0, 0); const result = { size: bitmap.width, data: g.getImageData(0, 0, bitmap.width, bitmap.height).data }; bitmap.close();
+        return result;
+      })();
       if (demTiles.size > 16) demTiles.delete(demTiles.keys().next().value);
-      demTiles.set(key, tile);
+      demTiles.set(key, pending);
+      // A failed tile (offline, missing) is not remembered: retry next time.
+      pending.catch(() => { if (demTiles.get(key) === pending) demTiles.delete(key); });
     }
+    const tile = await pending;
     const { size, data } = tile, px = Math.min(size - 1.001, Math.max(0, (fx - x) * size - .5)), py = Math.min(size - 1.001, Math.max(0, (fy - y) * size - .5));
     const h = (i, j) => { const k = (j * size + i) * 4; return data[k] * 256 + data[k + 1] + data[k + 2] / 256 - 32768; };
     const i = Math.floor(px), j = Math.floor(py), u = px - i, v = py - j;
@@ -646,7 +677,7 @@ function createMap() {
     const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
     coverageStatus(); updateFrame();
   });
-  map.on('move', () => { if (openSheetId === 'packs-dialog') updateFrame(); });
+  map.on('move', () => { if (openSheetId === 'packs-dialog') updateFrame(); showCenter(); });
   map.on('rotate', () => { $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
   map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } inspect(event); });
   map.on('error', () => {});
@@ -654,7 +685,8 @@ function createMap() {
     // Start with the attribution folded into its (i) button on small screens.
     if (innerWidth < 760) document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     addOverlays(); planner.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
-  map.on('idle', coverageStatus);
+  map.on('idle', () => { coverageStatus(); showCenter(); });
+  addEventListener('resize', showCenter);
 }
 async function start() {
   updateSettings();

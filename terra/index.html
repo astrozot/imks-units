@@ -43,8 +43,10 @@
 
   <header class="top">
     <button id="status" class="pill" type="button" aria-label="Offline maps status"><span class="dot"></span><span id="connection">Preparing map…</span></button>
+    <button id="center-readout" class="pill readout" type="button" hidden aria-label="Map centre: tap for details"><span id="center-height">–</span><span id="center-place"></span></button>
     <span id="terrain-status" class="sr-only" aria-live="polite"></span>
   </header>
+  <div id="crosshair" class="crosshair" hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2v7m0 6v7M2 12h7m6 0h7"/></svg></div>
 
   <div class="fabs">
     <button id="open-search" class="fab" type="button" aria-label="Search summits, huts and places" title="Search"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
@@ -129,6 +131,7 @@
         <label class="row"><span>Contour interval</span><select id="interval"><option value="20">20 m</option><option value="50">50 m</option><option value="100">100 m</option></select></label>
         <label class="row"><span>Water, huts &amp; viewpoints</span><input id="pois" class="switch" type="checkbox"></label>
         <label class="row"><span>3D terrain</span><input id="terrain3d" class="switch" type="checkbox"></label>
+        <label class="row"><span>Centre cross with elevation</span><input id="center" class="switch" type="checkbox"></label>
       </div>
       <h3>Route times</h3>
       <div class="group">
