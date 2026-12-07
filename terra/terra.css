@@ -204,7 +204,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; paddin
 .maplibregl-ctrl-bottom-right { right: calc(6px + var(--safe-bottom) * .4); }
 .maplibregl-ctrl-bottom-left .maplibregl-ctrl, .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0; }
 /* Credits: a plain line like the scale; tap → Credits in Map layers. */
-.map-credit { border: 0; background: none; padding: 2px 0; color: var(--map-ink); font: inherit; font-size: 10px; opacity: .8; text-shadow: 0 0 2px var(--map-halo), 0 0 3px var(--map-halo); cursor: pointer; }
+.map-credit { max-width: calc(100vw - 130px); text-align: right; border: 0; background: none; padding: 2px 0; color: var(--map-ink); font: inherit; font-size: 10px; opacity: .8; text-shadow: 0 0 2px var(--map-halo), 0 0 3px var(--map-halo); cursor: pointer; }
 /* Scale: just a line with its length, like a printed map. */
 .maplibregl-ctrl-scale { border: 0; border-bottom: 1.5px solid var(--map-ink); background: none; padding: 0 2px 1px; color: var(--map-ink); font-size: 10.5px; font-weight: 600; line-height: 1.2; text-shadow: 0 0 2px var(--map-halo), 0 0 3px var(--map-halo); }
 .maplibregl-ctrl-scale::before, .maplibregl-ctrl-scale::after { content: ""; position: absolute; bottom: -1.5px; height: 5px; border-left: 1.5px solid var(--map-ink); }

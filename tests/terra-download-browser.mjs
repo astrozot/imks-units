@@ -22,7 +22,7 @@ const origin = `http://127.0.0.1:${server.address().port}`, browser = await chro
 try {
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
   let baseRequests = 0, concurrent = 0, maximum = 0, providerRequests = 0, offline = false, failMountains = false, buildingMountains = false, failArea = false;
-  let grass, low, high;
+  let grass, low, high, jpeg, aerialRequests = 0, esriRequests = 0;
   const row = Buffer.from(JSON.stringify([[1, 'Synthetic summit', 45.9, 10.85, 2000, 'PK', 'O']]));
   const checksum = crypto.createHash('sha256').update(row).digest('hex');
   await context.route('**/*', async route => {
@@ -49,6 +49,8 @@ try {
       if (failMountains && pathname.startsWith('/14/')) return route.fulfill({ status: 503, body: 'Synthetic source failure', headers: { 'Access-Control-Allow-Origin': '*' } });
       return route.fulfill({ contentType: 'image/png', body: buildingMountains ? (pathname.startsWith('/10/') ? high : low) : fixture.demTile, headers: { 'Access-Control-Allow-Origin': '*' } });
     }
+    if (url.hostname === 'geoservices.buergernetz.bz.it') { aerialRequests++; return route.fulfill({ contentType: 'image/jpeg', body: jpeg, headers: { 'Access-Control-Allow-Origin': '*' } }); }
+    if (url.hostname === 'server.arcgisonline.com') { esriRequests++; return route.fulfill({ contentType: 'image/jpeg', body: jpeg, headers: { 'Access-Control-Allow-Origin': '*' } }); }
     if (url.hostname === 'planetarycomputer.microsoft.com') return route.fulfill({ contentType: 'image/png', body: grass, headers: { 'Access-Control-Allow-Origin': '*' } });
     return route.abort();
   });
@@ -59,6 +61,7 @@ try {
   await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/terra/sw.js'));
   await page.waitForFunction(() => document.querySelector('#connection').textContent.includes('Online'));
   const png = async (size, color) => Buffer.from((await page.evaluate(([size, color]) => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = size; const ctx = canvas.getContext('2d'); ctx.fillStyle = color; ctx.fillRect(0, 0, size, size); return canvas.toDataURL(); }, [size, color])).split(',')[1], 'base64');
+  jpeg = Buffer.from((await page.evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256; const ctx = canvas.getContext('2d'); ctx.fillStyle = 'rgb(60,110,50)'; ctx.fillRect(0, 0, 256, 256); return canvas.toDataURL('image/jpeg'); })).split(',')[1], 'base64');
   grass = await png(512, 'rgb(30,30,30)'); low = await png(512, 'rgb(128,0,0)'); high = await png(512, 'rgb(135,208,0)');
   await page.click('#open-packs');
   await page.fill('#area-name', 'Direct area'); await page.selectOption('#area-radius', '5'); await page.uncheck('#area-mountains');
@@ -75,6 +78,38 @@ try {
   assert.equal(await page.locator('#saved-packs .pack').count(), 1);
   assert.equal(await page.evaluate(async () => (await caches.keys()).filter(key => key.startsWith('terra-region-')).length), 1, 'Failed area leaves no partial tile cache');
   failArea = false;
+  // Aerial photos: no national imagery around the fixture area, so the option is off;
+  // in South Tyrol the national orthophoto is saved with the area, never Esri.
+  await page.waitForFunction(() => document.querySelector('#area-aerial').disabled && /Not available/.test(document.querySelector('#area-aerial-info').textContent));
+  const camera = await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const c = map.getCenter(), zoom = map.getZoom(); map.jumpTo({ center: [11.35, 46.5], zoom: 12 }); return { center: [c.lng, c.lat], zoom }; });
+  await page.waitForFunction(() => !document.querySelector('#area-aerial').disabled && /South Tyrol/.test(document.querySelector('#area-aerial-info').textContent));
+  await page.fill('#area-name', 'Aerial area'); await page.check('#area-aerial');
+  await page.click('#download-area');
+  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('saved and verified'), null, { timeout: 90000 });
+  const aerialRegion = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.name === 'Aerial area'));
+  assert.ok(aerialRegion.aerialTiles > 100 && aerialRegion.aerialMaxZoom === 16 && aerialRequests >= aerialRegion.aerialTiles, JSON.stringify({ tiles: aerialRegion.aerialTiles, zoom: aerialRegion.aerialMaxZoom, aerialRequests }));
+  assert.equal(esriRequests, 0, 'Esri imagery is never saved');
+  assert.ok(await page.locator('#saved-packs .pack', { hasText: 'Aerial area' }).locator('.badge', { hasText: 'Aerial photos' }).isVisible());
+  const aerialBefore = aerialRequests;
+  const served = await page.evaluate(async () => {
+    const z = 16, n = 2 ** z, x = Math.floor((11.35 + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(46.5 * Math.PI / 180)) / Math.PI) / 2 * n);
+    const inside = await fetch(`/terra/tiles/auto/aerial/${z}/${x}/${y}`), trento = await fetch('/terra/tiles/auto/aerial/14/8698/5835');
+    return { inside: [inside.status, inside.headers.get('Content-Type')], trento: trento.status };
+  });
+  assert.deepEqual(served.inside, [200, 'image/jpeg']); assert.equal(aerialRequests, aerialBefore, 'Saved aerial tile served from the area');
+  assert.equal(served.trento, 200); assert.equal(esriRequests, 1, 'Outside national coverage, online photos come from Esri');
+  // The map layer and its credit line.
+  await page.locator('#packs-dialog [data-close]').click();
+  await page.click('#open-settings'); await page.check('#aerial');
+  assert.equal(await page.evaluate(async () => (await import('/terra/app.js')).map.getLayoutProperty('aerial', 'visibility')), 'visible');
+  assert.match(await page.locator('#map-credit').textContent(), /Bolzano/);
+  await page.uncheck('#aerial'); await page.locator('#settings-dialog [data-close]').click();
+  await page.click('#open-packs');
+  const removeAerial = page.locator('#saved-packs .pack', { hasText: 'Aerial area' }).getByRole('button', { name: 'Remove' });
+  await removeAerial.click(); await page.locator('#saved-packs .pack', { hasText: 'Aerial area' }).getByRole('button', { name: 'Tap again to remove' }).click();
+  await page.waitForFunction(() => ![...document.querySelectorAll('#saved-packs .pack')].some(card => card.textContent.includes('Aerial area')));
+  await page.evaluate(async camera => { const { map } = await import('/terra/app.js'); map.jumpTo(camera); }, camera);
+  console.log('Aerial photos: national tiles saved and served offline, Esri online only, map layer and credit passed.');
   // Online, a panorama can be computed anywhere: tap the map, then "Panorama from here".
   buildingMountains = true;
   await page.locator('#packs-dialog [data-close]').click();

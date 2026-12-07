@@ -3,7 +3,9 @@ import { mapStyle, MAP_CREDIT, DEM_CREDIT } from './style.js';
 import { THEMES, THEME_IDS, theme, lineColor, overlayPaint, isSolid } from './themes.js';
 import { installIcons } from './icons.js';
 import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
-import { areaBounds, downloadPlan, downloadArea, verifyRegion, tileCacheName } from './download.js';
+import { areaBounds, downloadPlan, aerialPlan, downloadArea, verifyRegion, tileCacheName, AERIAL_TILE_BYTES } from './download.js';
+import './aerial-coverage.js';
+import './aerial.js';
 import { mountainViewer } from './mountains.js';
 import { APP_SHELL_VERSION } from './config.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
@@ -125,7 +127,9 @@ function contourUrl() {
 const contourSource = () => ({ type: 'vector', tiles: [contourUrl()], minzoom: 8, maxzoom: 15 });
 function currentStyle() {
   const vector = shellReady ? { type: 'vector', tiles: [autoUrl('base')], minzoom: 0, maxzoom: 14 } : { type: 'vector', url: 'https://tiles.openfreemap.org/planet' };
-  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
+  // Aerial photos through the service worker (national sources, saved tiles); Esri directly before it is ready.
+  const aerial = { type: 'raster', tiles: [shellReady ? autoUrl('aerial') : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19 };
+  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
   // 3D terrain gets its own DEM source, as MapLibre recommends.
   style.sources.terrain = { ...demSpec };
   return style;
@@ -164,15 +168,15 @@ function updateSettings() {
     $(`${key}-color`).value = color;
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'terrain3d', 'skyline', 'center']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'terrain3d', 'skyline', 'center']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('interval').value = settings.interval;
   $('walking').value = settings.walking; $('pace').value = String(settings.pace);
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
-  showCenter();
+  showCenter(); showCredit();
   if (!map?.getLayer('hillshade')) return;
   if (shownLook !== look()) restyle();
-  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade], [['relief-tint'], settings.relief], [['outdoor-points', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike]]) {
+  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['buildings'], !settings.aerial], [['outdoor-points', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike]]) {
     for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
   }
   const terrainOn = !!map.getTerrain();
@@ -182,7 +186,7 @@ function updateSettings() {
   }
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
@@ -412,7 +416,15 @@ function addOverlays() {
   showSavedAreas();
 }
 function showSavedAreas() { map?.getSource('saved-areas')?.setData({ type: 'FeatureCollection', features: regions.map(region => box(region.bounds, { name: region.name })) }); }
-let frameCenter = null;
+let frameCenter = null, aerialTimer = null;
+function aerialInfo(bounds) {
+  const photos = aerialPlan(bounds), aerialBox = $('area-aerial');
+  aerialBox.disabled = !photos.jobs.length;
+  if (!photos.jobs.length) aerialBox.checked = false;
+  $('area-aerial-info').textContent = photos.jobs.length
+    ? `${photos.sources.join(', ')} · about ${formatBytes(photos.jobs.length * AERIAL_TILE_BYTES)}, ${photos.maxzoom >= 16 ? 'about 2 m per pixel' : `to zoom ${photos.maxzoom}; choose a smaller area for more detail`}.`
+    : 'Not available here: open aerial photos can be saved in Switzerland, Austria, France, Spain and South Tyrol. Elsewhere they need a connection.';
+}
 function updateFrame() {
   if (!map || openSheetId !== 'packs-dialog') return;
   const c = visibleCenter(); frameCenter = [c.lng, c.lat];
@@ -420,6 +432,9 @@ function updateFrame() {
     const bounds = areaBounds(frameCenter, Number($('area-radius').value)), plan = downloadPlan(bounds);
     map.getSource('download-preview')?.setData(box(bounds));
     $('area-summary').textContent = `${formatPlace([c.lat, c.lng])} · ${plan.base.length.toLocaleString()} map + ${plan.dem.length.toLocaleString()} elevation tiles`;
+    // Aerial photos: only national orthophotos can be saved, so the option depends on the place.
+    // Planned after the map stops: it tests a few thousand tiles against the outlines.
+    clearTimeout(aerialTimer); aerialTimer = setTimeout(() => aerialInfo(bounds), 150);
     $('download-area').disabled = !!areaController || !shellReady;
     const view = map.getBounds(), b = bounds;
     if (b[0] < view.getWest() || b[2] > view.getEast() || b[1] < view.getSouth() || b[3] > view.getNorth()) $('area-summary').textContent += ' · zoom out to see the whole frame';
@@ -455,6 +470,7 @@ async function renderRegions() {
     const card = node('div', undefined, 'pack'), badges = node('div', undefined, 'badges'), actions = node('div', undefined, 'card-actions');
     card.append(node('strong', region.name), node('p', `${formatBytes(region.bytes)} · saved ${new Date(region.created).toLocaleDateString()}`));
     badges.append(node('span', 'Map & contours', 'badge'));
+    if (region.aerialTiles) badges.append(node('span', 'Aerial photos', 'badge'));
     badges.append(region.terrain?.version === TERRAIN_PACKAGE_VERSION ? node('span', 'Offline panoramas', 'badge') : node('span', 'No panoramas', 'badge off'));
     if (center && containsPosition(region.bounds, [center.lat, center.lng])) badges.append(node('span', 'In view', 'badge'));
     if (region.attribution && region.type !== 'tiles') card.append(node('p', region.attribution));
@@ -517,10 +533,10 @@ $('area-form').onsubmit = async event => {
     if (!shellReady) throw new Error('Offline support is not ready. Reload Terra over HTTPS or localhost.');
     updateFrame();
     const name = $('area-name').value.trim() || placeName();
-    const bounds = areaBounds(frameCenter, Number($('area-radius').value)), walking = $('area-mountains').checked;
-    const region = await downloadArea({ name, bounds, signal, progress, walking });
+    const bounds = areaBounds(frameCenter, Number($('area-radius').value)), walking = $('area-mountains').checked, aerial = $('area-aerial').checked;
+    const region = await downloadArea({ name, bounds, signal, progress, walking, aerial });
     regionsChanged(region.id); await renderRegions(); $('area-name').value = '';
-    progress(`“${name}” is saved and verified${walking ? ', with offline panoramas anywhere inside it' : ''}.`, 1);
+    progress(`“${name}” is saved and verified${walking ? ', with offline panoramas anywhere inside it' : ''}${region.aerialTiles ? ` and ${region.aerialTiles.toLocaleString()} aerial photo tiles` : ''}.`, 1);
     notice(`“${name}” is ready offline.`);
   } catch (error) {
     $('area-progress').textContent = signal.aborted ? 'Download cancelled. Nothing was saved.' : error.name === 'QuotaExceededError' ? 'Device storage is full. Remove an area or choose a smaller one.' : error.message;
@@ -709,10 +725,21 @@ async function offlineShell() {
 // Credits: one plain line on the map; the full list is at the end of Map layers.
 function creditControl() {
   return { onAdd() {
-    const link = node('button', '© OpenStreetMap'); link.type = 'button'; link.className = 'maplibregl-ctrl map-credit'; link.id = 'map-credit';
+    const link = node('button'); link.type = 'button'; link.className = 'maplibregl-ctrl map-credit'; link.id = 'map-credit';
     link.onclick = () => { openSheet('settings-dialog'); $('credits').scrollIntoView({ block: 'start' }); };
+    requestAnimationFrame(showCredit);
     return link;
   }, onRemove() {} };
+}
+// With aerial photos, the credit names the imagery source around the map centre.
+function showCredit() {
+  const link = $('map-credit'); if (!link) return;
+  let text = '© OpenStreetMap';
+  if (settings.aerial && map) {
+    const c = map.getCenter(), z = Math.max(globalThis.TerraAerial.MIN_ZOOM, Math.min(16, Math.round(map.getZoom())));
+    text += ` · ${globalThis.TerraAerial.sourceAt(c.lng, c.lat, z).credit}`;
+  }
+  if (link.textContent !== text) link.textContent = text;
 }
 function createMap() {
   configureTerrain(shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', 12);
@@ -729,7 +756,7 @@ function createMap() {
   geolocate.on('error', error => { locateState(); notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.'); });
   map.on('moveend', () => {
     const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
-    coverageStatus(); updateFrame();
+    coverageStatus(); updateFrame(); showCredit();
   });
   map.on('move', () => { if (openSheetId === 'packs-dialog') updateFrame(); showCenter(); });
   map.on('rotate', () => { $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });

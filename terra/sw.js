@@ -1,7 +1,7 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
-importScripts('vendor/pmtiles.js');
-const VERSION = 'terra-v35';
-const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'places.js', 'places-ui.js', 'storage.js', 'config.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
+importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js');
+const VERSION = 'terra-v36';
+const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'places.js', 'places-ui.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/atmosphere.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
   '../js/astro.js', '../js/vsop87.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../img/moon.webp'];
@@ -101,13 +101,42 @@ const baseTemplate = () => template ||= fetch(OPENFREEMAP).then(r => r.json()).t
   if (!/^https:\/\/tiles\.openfreemap\.org\//.test(url)) throw new Error('Unexpected tile catalogue');
   return url;
 }).catch(error => { template = null; throw error; });
-let browsePuts = 0;
-async function remember(request, response) {
-  const cache = await caches.open(BROWSE);
+const browsePuts = {};
+async function remember(request, response, name = BROWSE, limit = BROWSE_LIMIT) {
+  const cache = await caches.open(name);
   await cache.put(request, response);
-  if (++browsePuts % 300) return;
+  browsePuts[name] = (browsePuts[name] || 0) + 1;
+  if (browsePuts[name] % 100) return;
   const keys = await cache.keys();
-  for (const key of keys.slice(0, Math.max(0, keys.length - BROWSE_LIMIT))) await cache.delete(key);
+  for (const key of keys.slice(0, Math.max(0, keys.length - limit))) await cache.delete(key);
+}
+// Aerial photos: saved national tiles first, then the national source (inside
+// its outline), else Esri. Only national tiles are kept for offline use: Esri's
+// terms do not allow storing its imagery.
+const BROWSE_AERIAL = 'terra-browse-aerial', BROWSE_AERIAL_LIMIT = 1500;
+const photo = data => new Response(data, { headers: { 'Content-Type': 'image/jpeg' } });
+async function aerialTile(event, z, x, y) {
+  const box = tileBounds(z, x, y);
+  for (const region of await savedRegions()) {
+    if (region.type !== 'tiles' || !(z <= region.aerialMaxZoom) || !overlaps(box, region.bounds)) continue;
+    const hit = await (await caches.open(`terra-region-${region.id}`)).match(new URL(`tiles/${region.id}/aerial/${z}/${x}/${y}`, self.registration.scope).href);
+    if (hit) return hit;
+  }
+  const key = event.request.url;
+  if (self.navigator.onLine !== false) {
+    const source = TerraAerial.pick(z, x, y);
+    for (const from of source.offline ? [source, TerraAerial.ESRI] : [source]) {
+      try {
+        const response = await fetch(from.url(z, x, y));
+        if (!response.ok) continue;
+        const data = new Uint8Array(await response.arrayBuffer());
+        if (!TerraAerial.isPhoto(response.headers.get('Content-Type'), data)) continue;
+        if (from.offline) event.waitUntil(remember(key, photo(data), BROWSE_AERIAL, BROWSE_AERIAL_LIMIT).catch(() => {}));
+        return photo(data);
+      } catch { /* next source, then the recently viewed copy */ }
+    }
+  }
+  return (await (await caches.open(BROWSE_AERIAL)).match(key)) || new Response(null, { status: 404 });
 }
 async function autoTile(event, kind, z, x, y) {
   const saved = await savedTile(kind, z, x, y);
@@ -141,9 +170,11 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || url.origin !== scope.origin) return;
   const path = url.pathname.slice(scope.pathname.length);
   if (path.startsWith('tiles/')) {
+    const aerial = /^tiles\/auto\/aerial\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
+    if (aerial) { event.respondWith(aerialTile(event, +aerial[1], +aerial[2], +aerial[3]).catch(() => new Response(null, { status: 404 }))); return; }
     const auto = /^tiles\/auto\/(base|dem)\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
     if (auto) { event.respondWith(autoTile(event, auto[1], +auto[2], +auto[3], +auto[4]).catch(error => new Response(error.message, { status: 500 }))); return; }
-    const match = /^tiles\/([a-z0-9-]+)\/(base|dem)\/\d+\/\d+\/\d+$/.exec(path);
+    const match = /^tiles\/([a-z0-9-]+)\/(base|dem|aerial)\/\d+\/\d+\/\d+$/.exec(path);
     event.respondWith((async () => {
       if (!match) return new Response('Invalid saved tile', { status: 400 });
       const cache = await caches.open(`terra-region-${match[1]}`);

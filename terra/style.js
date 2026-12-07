@@ -32,36 +32,39 @@ const refs = (i, k) => i > ROUTE_SLOTS || k === 0 ? '' : ['case', ['!=', hikingR
 export const TRAIL_NUMBERS = refs(1, 2);
 const plain = (stops, extra = 0) => ['interpolate', ['linear'], ['zoom'], ...ZOOMS.flatMap(z => [z, +(at(stops, z) + extra).toFixed(2)])];
 
-export function mapStyle({ vector, dem, contour, settings, baseAttribution = MAP_CREDIT }) {
+export function mapStyle({ vector, dem, contour, aerial, settings, baseAttribution = MAP_CREDIT }) {
   const T = theme(settings.template), line = key => lineColor(settings, key), lc = T.landcoverOpacity;
   // Map for cycling: tracks and paths count as unpaved unless mapped as paved
   // (most carry no surface); paths closed to bikes fade, open ones stay.
   const bike = !!settings.bike, paved = ['==', ['get', 'surface'], 'paved'];
   const trailOpacity = bike ? ['match', ['get', 'bicycle'], 'no', .2, ['yes', 'permissive', 'designated'], .95, .5] : 1;
   const layers = [], sources = { basemap: { ...vector, attribution: baseAttribution }, dem, contour };
+  // Aerial photos cover the map's areas, relief and buildings; lines and labels stay on top.
+  if (aerial) sources.aerial = aerial;
   const add = (id, type, sourceLayer, paint, extra = {}) => layers.push({ id, type, source: 'basemap', 'source-layer': sourceLayer, paint, ...extra });
   const visible = on => ({ visibility: on ? 'visible' : 'none' });
   const label = (field, size, font = REGULAR, extra = {}) => ({ 'text-field': field, 'text-font': font, 'text-size': size, 'text-max-width': 8, 'text-padding': 3, ...extra });
   const halo = (color, width = 1.4, haloColor = T.halo) => ({ 'text-color': color, 'text-halo-color': haloColor, 'text-halo-width': +(width * T.haloScale).toFixed(2), 'text-halo-blur': .4 });
 
   layers.push({ id: 'background', type: 'background', paint: { 'background-color': T.paper } });
-  layers.push({ id: 'relief-tint', type: 'color-relief', source: 'dem', layout: visible(settings.relief), paint: { 'color-relief-opacity': ['interpolate', ['linear'], ['zoom'], 6, T.reliefOpacity[0], 14, T.reliefOpacity[1]], 'color-relief-color': ['interpolate', ['linear'], ['elevation'], ...T.relief] } });
+  layers.push({ id: 'relief-tint', type: 'color-relief', source: 'dem', layout: visible(settings.relief && !settings.aerial), paint: { 'color-relief-opacity': ['interpolate', ['linear'], ['zoom'], 6, T.reliefOpacity[0], 14, T.reliefOpacity[1]], 'color-relief-color': ['interpolate', ['linear'], ['elevation'], ...T.relief] } });
   add('landcover', 'fill', 'landcover', { 'fill-color': ['match', ['get', 'class'], 'wood', T.wood, 'grass', ['match', ['get', 'subclass'], 'scrub', T.scrub, T.grass], 'farmland', T.farmland, 'wetland', T.wetland, 'ice', T.ice, 'sand', T.sand, 'rock', T.rock, T.grass],
     'fill-opacity': ['match', ['get', 'class'], 'wood', lc.wood, 'ice', lc.ice, 'rock', lc.rock, lc.other], 'fill-antialias': false });
   add('landuse', 'fill', 'landuse', { 'fill-color': ['match', ['get', 'class'], ['residential', 'suburb', 'neighbourhood', 'village'], T.settlement, ['industrial', 'commercial', 'retail', 'railway'], T.industrial, 'cemetery', T.cemetery, ['quarry', 'landfill'], T.quarry, ['pitch', 'playground', 'stadium'], T.pitch, T.settlement], 'fill-opacity': zoom(8, T.landuseOpacity[0], 14, T.landuseOpacity[1]) },
     { filter: ['!', match('class', ['grass', 'farmland', 'forest', 'wood'])] });
   add('park', 'line', 'park', { 'line-color': T.park, 'line-opacity': .55, 'line-width': zoom(8, .8, 14, 2.4), 'line-dasharray': [3, 2] }, { minzoom: 8 });
   add('ice-edge', 'line', 'landcover', { 'line-color': T.iceEdge, 'line-width': zoom(10, .4, 15, 1.2), 'line-dasharray': [2, 1.5] }, { filter: ['==', ['get', 'class'], 'ice'], minzoom: 10 });
-  layers.push({ id: 'hillshade', type: 'hillshade', source: 'dem', layout: visible(settings.hillshade), paint: {
+  layers.push({ id: 'hillshade', type: 'hillshade', source: 'dem', layout: visible(settings.hillshade && !settings.aerial), paint: {
     'hillshade-method': 'multidirectional', 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 6, T.hillshade.exaggeration[0], 12, T.hillshade.exaggeration[1], 16, T.hillshade.exaggeration[2]],
     'hillshade-illumination-direction': [270, 315, 0, 330], 'hillshade-illumination-altitude': [40, 40, 40, 60],
     'hillshade-highlight-color': T.hillshade.highlight, 'hillshade-shadow-color': T.hillshade.shadow,
     'hillshade-accent-color': T.hillshade.accent, 'hillshade-illumination-anchor': 'map' } });
   add('water', 'fill', 'water', { 'fill-color': T.water, 'fill-outline-color': T.waterLine }, { filter: ['!=', ['get', 'brunnel'], 'tunnel'] });
+  if (aerial) layers.push({ id: 'aerial', type: 'raster', source: 'aerial', layout: visible(settings.aerial), paint: { 'raster-fade-duration': 150 } });
   add('waterway', 'line', 'waterway', { 'line-color': T.waterLine, 'line-width': byClass([['river', [8, .7, 12, 1.8, 16, 4.7]], ['canal', [8, .6, 12, 1.4, 16, 3.6]]], [8, .4, 12, 1, 16, 2.6]) }, { filter: ['!=', ['get', 'brunnel'], 'tunnel'], layout: { 'line-cap': 'round' } });
   layers.push({ id: 'contour-lines', type: 'line', source: 'contour', 'source-layer': 'contours', layout: visible(settings.contours), paint: { 'line-color': T.contour, 'line-opacity': ['match', ['get', 'level'], 1, T.contourOpacity[0], T.contourOpacity[1]], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'level'], 1, .8 + T.contourWidth, .4 + T.contourWidth], 16, ['match', ['get', 'level'], 1, 1.4 + T.contourWidth, .8 + T.contourWidth]] } });
   add('boundary', 'line', 'boundary', { 'line-color': T.boundary, 'line-opacity': .7, 'line-width': zoom(4, .8, 12, 2.4), 'line-dasharray': [4, 2, 1, 2] }, { filter: ['all', ['<=', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]] });
-  add('buildings', 'fill', 'building', { 'fill-color': T.building, 'fill-outline-color': T.buildingLine, 'fill-opacity': zoom(13, .5, 16, 1) }, { minzoom: 13 });
+  add('buildings', 'fill', 'building', { 'fill-color': T.building, 'fill-outline-color': T.buildingLine, 'fill-opacity': zoom(13, .5, 16, 1) }, { minzoom: 13, layout: visible(!settings.aerial) });
 
   // Roads: casing below fill, one hierarchy for both.
   const major = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'raceway', 'busway'];
