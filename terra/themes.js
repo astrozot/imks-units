@@ -1,10 +1,17 @@
-// Map templates: complete, pre-packaged colour sets for the map, the 3D sky
-// and the app panels. Users pick one; only the four path colours can be
+// Map templates: complete, pre-packaged colour sets and line patterns for the
+// map, the 3D sky and the app panels. Users pick one; only the four path colours can be
 // changed on top (an unset colour follows the template).
+
+// Line patterns (MapLibre dash arrays, in line widths). Solid is a dash with
+// no gap, so every template keeps the same paint properties and the map
+// restyles in place.
+export const SOLID = [1, 0];
+export const isSolid = dashes => dashes[1] === 0;
 
 const CLASSIC = {
   name: 'Classic', ui: 'light',
   lines: { hiking: '#d0312d', cycling: '#6a3fc1', track: '#8b6a3e', footway: '#857f74' },
+  dashes: { hiking: [2.2, 1.2], track: [4, 2], footway: [1.5, 1.5], steps: [.4, .4] },
   paper: '#f4f2ea', wood: '#bcd7a3', scrub: '#cfe0b0', grass: '#e2edc9', farmland: '#efeed6', wetland: '#cde6dc', ice: '#f4fafc', sand: '#efe6c8', rock: '#e6e2da',
   landcoverOpacity: { wood: .9, ice: .95, rock: .7, other: .6 },
   settlement: '#ebe5dc', industrial: '#e4dde0', cemetery: '#d3e0c8', quarry: '#ddd8cf', pitch: '#d9ebc4', landuseOpacity: [.5, .85],
@@ -33,6 +40,8 @@ const CLASSIC = {
 const CONTRAST = {
   ...CLASSIC, name: 'Contrast',
   lines: { hiking: '#c8102e', cycling: '#5b2bc0', track: '#5e3d17', footway: '#5f584c' },
+  // Printed-map convention: trails solid red.
+  dashes: { ...CLASSIC.dashes, hiking: SOLID },
   paper: '#eef0de', wood: '#9cc879', scrub: '#bcd993', grass: '#d4e6ad', farmland: '#ecebc4', wetland: '#bfe0d2', ice: '#f2f9fd', sand: '#ebdcaa', rock: '#ded7c9',
   landcoverOpacity: { wood: .95, ice: .95, rock: .8, other: .75 },
   relief: [-50, '#d5ebcf', 0, '#dcebc6', 300, '#e2ecc2', 800, '#ebe9c2', 1400, '#e9dcbc', 2000, '#e2d4c0', 2600, '#e0dcd8', 3200, '#eff0f2', 4500, '#ffffff'], reliefOpacity: [.6, .45],

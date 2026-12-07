@@ -1,6 +1,6 @@
 import { COLOR_KEYS, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows } from './model.js';
 import { mapStyle, MAP_CREDIT, DEM_CREDIT } from './style.js';
-import { THEMES, THEME_IDS, theme, lineColor, overlayPaint } from './themes.js';
+import { THEMES, THEME_IDS, theme, lineColor, overlayPaint, isSolid } from './themes.js';
 import { installIcons } from './icons.js';
 import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
 import { areaBounds, downloadPlan, downloadArea, verifyRegion, tileCacheName } from './download.js';
@@ -133,7 +133,7 @@ function currentStyle() {
 
 // --- Settings ----------------------------------------------------------------
 // Map templates: a small preview of each, drawn from its own colours.
-const preview = t => `<svg viewBox="0 0 64 40" aria-hidden="true"><rect width="64" height="40" fill="${t.paper}"/><path d="M0 0h30c-6 10 2 18-8 26S6 30 0 40z" fill="${t.wood}"/><path d="M40 40c2-9 12-12 24-12v12z" fill="${t.water}"/><path d="M36 0c-4 10 6 16 2 26s-8 10-8 14M48 0c-3 8 4 12 2 20" fill="none" stroke="${t.contour}" stroke-width="1"/><path d="M0 22c14-4 26 4 40-6s18-10 24-10" fill="none" stroke="${t.casing.primary}" stroke-width="5"/><path d="M0 22c14-4 26 4 40-6s18-10 24-10" fill="none" stroke="${t.road.primary}" stroke-width="3.4"/><path d="M6 40c4-8 12-10 16-18s10-8 18-6" fill="none" stroke="${t.lines.hiking}" stroke-width="2" stroke-dasharray="3 2"/></svg>`;
+const preview = t => `<svg viewBox="0 0 64 40" aria-hidden="true"><rect width="64" height="40" fill="${t.paper}"/><path d="M0 0h30c-6 10 2 18-8 26S6 30 0 40z" fill="${t.wood}"/><path d="M40 40c2-9 12-12 24-12v12z" fill="${t.water}"/><path d="M36 0c-4 10 6 16 2 26s-8 10-8 14M48 0c-3 8 4 12 2 20" fill="none" stroke="${t.contour}" stroke-width="1"/><path d="M0 22c14-4 26 4 40-6s18-10 24-10" fill="none" stroke="${t.casing.primary}" stroke-width="5"/><path d="M0 22c14-4 26 4 40-6s18-10 24-10" fill="none" stroke="${t.road.primary}" stroke-width="3.4"/><path d="M6 40c4-8 12-10 16-18s10-8 18-6" fill="none" stroke="${t.lines.hiking}" stroke-width="2"${isSolid(t.dashes.hiking) ? '' : ` stroke-dasharray="${t.dashes.hiking.map(v => v * 2).join(' ')}"`}/></svg>`;
 $('templates').innerHTML = THEME_IDS.map(id => `<button type="button" role="radio" data-template="${id}">${preview(THEMES[id])}<span>${THEMES[id].name}</span></button>`).join('');
 for (const button of $('templates').querySelectorAll('button')) button.onclick = () => { settings.template = button.dataset.template; updateSettings(); };
 // Restyle the running map in place (template or cycling map changed): setStyle
@@ -156,6 +156,7 @@ function updateSettings() {
   root.dataset.theme = t.ui;
   document.querySelector('meta[name="theme-color"]').content = t.ui === 'dark' ? '#1b1d1b' : '#1f4a3f';
   for (const button of $('templates').querySelectorAll('button')) button.setAttribute('aria-checked', String(button.dataset.template === settings.template));
+  for (const key of ['hiking', 'track']) $(`${key}-key`).classList.toggle('solid', isSolid(t.dashes[key]));
   const COLOR_LAYERS = { hiking: ['hiking', 'steps', 'trail-numbers'], cycling: ['cycling'], track: ['tracks', 'tracks-paved', 'unpaved-roads'], footway: ['footways'] };
   for (const key of COLOR_KEYS) {
     const color = lineColor(settings, key);
@@ -705,11 +706,20 @@ async function offlineShell() {
   });
   shellReady = true;
 }
+// Credits: one plain line on the map; the full list is at the end of Map layers.
+function creditControl() {
+  return { onAdd() {
+    const link = node('button', '© OpenStreetMap'); link.type = 'button'; link.className = 'maplibregl-ctrl map-credit'; link.id = 'map-credit';
+    link.onclick = () => { openSheet('settings-dialog'); $('credits').scrollIntoView({ block: 'start' }); };
+    return link;
+  }, onRemove() {} };
+}
 function createMap() {
   configureTerrain(shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', 12);
   const camera = remembered('camera', null);
   map = new maplibregl.Map({ container: 'map', style: currentStyle(), center: camera?.center || [10.84, 45.89], zoom: Number.isFinite(camera?.zoom) ? camera.zoom : 12, bearing: camera?.bearing || 0, pitch: settings.terrain3d ? camera?.pitch ?? 60 : 0,
-    pixelRatio: mapPixelRatio(), maxTileCacheSize: 64, fadeDuration: 100, maxZoom: 18, minZoom: 2, maxPitch: 75, attributionControl: { compact: true } });
+    pixelRatio: mapPixelRatio(), maxTileCacheSize: 64, fadeDuration: 100, maxZoom: 18, minZoom: 2, maxPitch: 75, attributionControl: false });
+  map.addControl(creditControl(), 'bottom-right');
   installIcons(map);
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
   geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: false, fitBoundsOptions: { maxZoom: 15 } });
@@ -726,8 +736,6 @@ function createMap() {
   map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } inspect(event); });
   map.on('error', () => {});
   map.on('load', () => {
-    // Start with the attribution folded into its (i) button on small screens.
-    if (innerWidth < 760) document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     addOverlays(); planner.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
   map.on('idle', () => { coverageStatus(); showCenter(); });
   addEventListener('resize', showCenter);

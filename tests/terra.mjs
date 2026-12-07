@@ -55,6 +55,7 @@ for (const layer of style.layers) for (const [key, value] of Object.entries({ ..
   assert.ok(!(top ? value.slice(input + 1) : [value]).some(x => nested(x, false)), `${layer.id} ${key}`);
 }
 assert.ok(style.layers.findIndex(l => l.id === 'contour-lines') < style.layers.findIndex(l => l.id === 'hiking'));
+assert.equal(style.layers.findIndex(l => l.id === 'tracks-halo') + 1, style.layers.findIndex(l => l.id === 'tracks'));
 // Map templates: path colours left unset follow the template; colours saved
 // by older versions (the Classic defaults) count as unset.
 const { THEMES, THEME_IDS, lineColor } = await import('../terra/themes.js');
@@ -70,6 +71,12 @@ for (const id of THEME_IDS) {
   // Same layers and paint properties: switching template only sets paint values.
   assert.deepEqual(paintKeys(st), paintKeys(style), id);
   assert.equal(st.layers.find(l => l.id === 'tracks').paint['line-color'], THEMES[id].lines.track);
+  // Line patterns come from the template (solid = a dash with no gap).
+  for (const [layer, key] of [['hiking', 'hiking'], ['tracks', 'track'], ['footways', 'footway'], ['steps', 'steps']]) {
+    const dashes = st.layers.find(l => l.id === layer).paint['line-dasharray'];
+    assert.deepEqual(dashes, THEMES[id].dashes[key], `${id} ${layer}`);
+    assert.ok(dashes.length === 2 && dashes[0] > 0 && dashes[1] >= 0, `${id} ${layer}`);
+  }
   for (const color of Object.values(THEMES[id].lines)) assert.match(color, /^#[0-9a-f]{6}$/);
 }
 // Cycling map: same layers and paint properties (it restyles in place), extra layers shown.

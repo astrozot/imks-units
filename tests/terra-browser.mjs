@@ -105,6 +105,12 @@ try {
   await page.click('#center-readout');
   await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden);
   await page.locator('#point-sheet [data-close]').click();
+  // Credits: no MapLibre (i) popup; the map line opens Credits in Map layers.
+  assert.equal(await page.locator('.maplibregl-ctrl-attrib').count(), 0);
+  await page.click('#map-credit');
+  await page.waitForFunction(() => !document.querySelector('#settings-dialog').hidden);
+  assert.ok(await page.locator('#credits').isVisible() && /OpenStreetMap contributors/.test(await page.locator('.credits').textContent()));
+  await page.locator('#settings-dialog [data-close]').click();
   await page.click('#open-settings');
   await page.uncheck('#center');
   assert.ok(await page.locator('#crosshair').isHidden() && await page.locator('#center-readout').isHidden());

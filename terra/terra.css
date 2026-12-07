@@ -123,6 +123,7 @@ input[type="color"] { width: 44px; height: 32px; padding: 0; border: 1px solid v
 .swatch { display: inline-block; width: 26px; border-top: 4px solid var(--cycling); border-radius: 2px; }
 .swatch.dash { border-top: 3px dashed var(--hiking); }
 .swatch.dash.track { border-top-color: var(--track); }
+.swatch.dash.solid { border-top-style: solid; }
 .swatch.dot.footway { border-top: 3px dotted var(--footway); }
 .switch { appearance: none; -webkit-appearance: none; position: relative; width: 50px; height: 30px; margin: 0; border-radius: 15px; background: var(--switch-off); transition: background .15s; flex: none; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0003; transition: transform .15s; }
@@ -138,6 +139,7 @@ input[type="color"] { width: 44px; height: 32px; padding: 0; border: 1px solid v
 .templates button { display: grid; justify-items: center; gap: 4px; min-width: 0; padding: 4px 4px 5px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--panel); font-size: .78rem; font-weight: 650; color: var(--muted); }
 .templates button[aria-checked="true"] { border-color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent-2); color: var(--ink); }
 .templates svg { display: block; width: 100%; height: auto; aspect-ratio: 64 / 40; border-radius: 8px; stroke: none; }
+.credits a { color: inherit; }
 .apps { display: flex; gap: 18px; margin-top: 16px; font-size: .9rem; }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; margin: 6px 0 10px; }
@@ -201,11 +203,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; paddin
 .maplibregl-ctrl-bottom-left { left: calc(8px + var(--safe-bottom) * .4); }
 .maplibregl-ctrl-bottom-right { right: calc(6px + var(--safe-bottom) * .4); }
 .maplibregl-ctrl-bottom-left .maplibregl-ctrl, .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0; }
-/* The folded attribution is a 24 px circle with the (i) centred in it. */
-.maplibregl-ctrl-attrib.maplibregl-compact { box-sizing: border-box; min-height: 24px; padding: 0 24px 0 0; border-radius: 12px; }
-.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { width: 24px; height: 24px; }
-.maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { top: 0; right: 0; width: 24px; height: 24px; border-radius: 12px; background-size: 18px; background-position: center; }
-.maplibregl-ctrl-attrib.maplibregl-compact-show { max-width: min(78vw, 420px); padding: 3px 28px 3px 10px; }
+/* Credits: a plain line like the scale; tap → Credits in Map layers. */
+.map-credit { border: 0; background: none; padding: 2px 0; color: var(--map-ink); font: inherit; font-size: 10px; opacity: .8; text-shadow: 0 0 2px var(--map-halo), 0 0 3px var(--map-halo); cursor: pointer; }
 /* Scale: just a line with its length, like a printed map. */
 .maplibregl-ctrl-scale { border: 0; border-bottom: 1.5px solid var(--map-ink); background: none; padding: 0 2px 1px; color: var(--map-ink); font-size: 10.5px; font-weight: 600; line-height: 1.2; text-shadow: 0 0 2px var(--map-halo), 0 0 3px var(--map-halo); }
 .maplibregl-ctrl-scale::before, .maplibregl-ctrl-scale::after { content: ""; position: absolute; bottom: -1.5px; height: 5px; border-left: 1.5px solid var(--map-ink); }
@@ -389,7 +388,4 @@ html.short-view.pano-open { background: #16201e; }
   color-scheme: dark;
 }
 :root[data-theme="dark"] a { color: var(--accent-2); }
-:root[data-theme="dark"] .maplibregl-ctrl-attrib { background: rgba(29, 32, 30, .82); color: var(--muted); }
-:root[data-theme="dark"] .maplibregl-ctrl-attrib a { color: var(--ink); }
-:root[data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(.85); }
 .pano { --ink: #1d2b26; --muted: #5d6a63; --line: #dfe3da; --paper: #fbfaf6; --panel: #ffffff; --accent: #1f4a3f; --accent-2: #2f6d5a; --accent-soft: #e5efe9; --warn: #9d3b1d; --field: #ffffff; --sunken: #eef1ea; color-scheme: light; }

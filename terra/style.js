@@ -21,7 +21,7 @@ const at = (stops, z) => {
 const byClass = (cases, fallback, extra = 0, property = 'class') => ['interpolate', ['linear'], ['zoom'], ...ZOOMS.flatMap(z => [z, ['match', ['get', property], ...cases.flatMap(([k, stops]) => [k, +(at(stops, z) + extra).toFixed(2)]), +(at(fallback, z) + extra).toFixed(2)]])];
 const ROAD = [[['motorway', 'trunk'], [5, .8, 10, 2.2, 14, 5, 18, 22]], ['primary', [7, .6, 10, 1.8, 14, 4.5, 18, 20]], ['secondary', [8, .5, 11, 1.5, 14, 4, 18, 18]], ['tertiary', [9, .4, 12, 1.4, 14, 3.4, 18, 16]], ['service', [13, .3, 15, 1.2, 18, 8]]];
 const ROAD_OTHER = [11, .3, 13, 1.1, 15, 2.8, 18, 13];
-const TRAIL = [10, .9, 13, 1.6, 15, 2.6, 18, 4.5], BIKE = [10, 1.2, 13, 2, 15, 3.2, 18, 5.5];
+const TRAIL = [10, .9, 13, 1.6, 15, 2.6, 18, 4.5], TRACK = [11, .7, 13, 1.3, 15, 2.2, 18, 4], BIKE = [10, 1.2, 13, 2, 15, 3.2, 18, 5.5];
 // Trail numbers: the refs of hiking routes (international to local networks)
 // the way belongs to, at most two ("705/713"). Tiles list up to 21 routes per
 // way, hiking or road; the first four hold nearly all trail numbers (route data only exists at z14).
@@ -72,17 +72,20 @@ export function mapStyle({ vector, dem, contour, settings, baseAttribution = MAP
   add('roads', 'line', 'transportation', { 'line-color': roadColor, 'line-width': roadWidth }, { filter: roads, layout: { 'line-cap': 'round', 'line-join': 'round' } });
   add('unpaved-roads', 'line', 'transportation', { 'line-color': line('track'), 'line-width': zoom(12, .8, 15, 1.8, 18, 4.5), 'line-dasharray': [2, 1.5] }, { minzoom: 12, filter: ['all', roads, match('class', ['secondary', 'tertiary', 'minor', 'service']), ['==', ['get', 'surface'], 'unpaved']], layout: visible(bike) });
   add('tunnels', 'line', 'transportation', { 'line-color': T.tunnel, 'line-width': zoom(10, .5, 16, 2), 'line-dasharray': [2, 2], 'line-opacity': .6 }, { minzoom: 11, filter: ['all', match('class', major), ['==', ['get', 'brunnel'], 'tunnel']] });
-  // Tracks (farm and forest roads): brown dashes; solid when paved on the cycling map.
-  const trackWidth = zoom(11, .6, 14, 1.4, 18, 3.5), tracks = ['all', ['==', ['get', 'class'], 'track'], ['!', cyclingFilter]];
-  add('tracks', 'line', 'transportation', { 'line-color': line('track'), 'line-width': trackWidth, 'line-dasharray': [4, 2], 'line-opacity': bike ? ['case', paved, 0, 1] : 1 }, { minzoom: 11, filter: tracks });
+  // Tracks (farm and forest roads): brown dashes; solid when paved on the cycling
+  // map. Hiking routes often run on them, so they get a halo like trails and
+  // nearly their width, to read as walkable rather than as background.
+  const trackWidth = plain(TRACK, T.trailWidth), tracks = ['all', ['==', ['get', 'class'], 'track'], ['!', cyclingFilter]];
+  add('tracks-halo', 'line', 'transportation', { 'line-color': T.trailHalo, 'line-opacity': +(T.trailHaloOpacity * .8).toFixed(2), 'line-width': plain(TRACK, 2 + T.trailWidth) }, { minzoom: 12, filter: tracks, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+  add('tracks', 'line', 'transportation', { 'line-color': line('track'), 'line-width': trackWidth, 'line-dasharray': T.dashes.track, 'line-opacity': bike ? ['case', paved, 0, 1] : 1 }, { minzoom: 11, filter: tracks });
   add('tracks-paved', 'line', 'transportation', { 'line-color': line('track'), 'line-width': trackWidth }, { minzoom: 11, filter: ['all', tracks, paved], layout: visible(bike) });
-  add('footways', 'line', 'transportation', { 'line-color': line('footway'), 'line-width': zoom(14, .6, 18, 2), 'line-dasharray': [1.5, 1.5], 'line-opacity': bike ? .3 : .8 }, { minzoom: 14, filter: footwayFilter });
+  add('footways', 'line', 'transportation', { 'line-color': line('footway'), 'line-width': zoom(14, .6, 18, 2), 'line-dasharray': T.dashes.footway, 'line-opacity': bike ? .3 : .8 }, { minzoom: 14, filter: footwayFilter });
   // Trails and bike routes: a light halo keeps them readable over relief.
   const bikeExtra = T.trailWidth + (bike ? 1.2 : 0), trailWidth = plain(TRAIL, T.trailWidth), bikeWidth = plain(BIKE, bikeExtra);
   add('hiking-halo', 'line', 'transportation', { 'line-color': T.trailHalo, 'line-opacity': bike ? ['*', T.trailHaloOpacity, trailOpacity] : T.trailHaloOpacity, 'line-width': plain(TRAIL, 2.2 + T.trailWidth) }, { minzoom: 12, filter: hikingFilter, layout: { 'line-cap': 'round', 'line-join': 'round' } });
   add('cycling-halo', 'line', 'transportation', { 'line-color': T.trailHalo, 'line-opacity': Math.min(1, T.trailHaloOpacity + .05), 'line-width': plain(BIKE, 2.4 + bikeExtra) }, { minzoom: 11, filter: cyclingFilter, layout: { 'line-cap': 'round', 'line-join': 'round' } });
-  add('hiking', 'line', 'transportation', { 'line-color': line('hiking'), 'line-width': trailWidth, 'line-dasharray': [2.2, 1.2], 'line-opacity': trailOpacity }, { filter: hikingFilter, layout: { 'line-join': 'round' } });
-  add('steps', 'line', 'transportation', { 'line-color': line('hiking'), 'line-width': zoom(14, 1.5, 18, 5), 'line-dasharray': [.4, .4], 'line-opacity': bike ? .3 : 1 }, { minzoom: 14, filter: ['==', ['get', 'subclass'], 'steps'] });
+  add('hiking', 'line', 'transportation', { 'line-color': line('hiking'), 'line-width': trailWidth, 'line-dasharray': T.dashes.hiking, 'line-opacity': trailOpacity }, { filter: hikingFilter, layout: { 'line-join': 'round' } });
+  add('steps', 'line', 'transportation', { 'line-color': line('hiking'), 'line-width': zoom(14, 1.5, 18, 5), 'line-dasharray': T.dashes.steps, 'line-opacity': bike ? .3 : 1 }, { minzoom: 14, filter: ['==', ['get', 'subclass'], 'steps'] });
   add('cycling', 'line', 'transportation', { 'line-color': line('cycling'), 'line-width': bikeWidth }, { filter: cyclingFilter, layout: { 'line-cap': 'round', 'line-join': 'round' } });
   add('bridges', 'line', 'transportation', { 'line-color': T.bridge, 'line-width': zoom(13, 1, 18, 3), 'line-gap-width': byClass([[['path', 'track'], [13, 2, 18, 6]], ...ROAD], ROAD_OTHER) }, { minzoom: 13, filter: ['all', ['==', ['get', 'brunnel'], 'bridge'], ['==', ['geometry-type'], 'LineString']] });
   add('rail', 'line', 'transportation', { 'line-color': T.rail, 'line-width': zoom(8, .6, 14, 1.6, 18, 3), 'line-dasharray': [5, 2] }, { filter: ['all', match('class', ['rail', 'transit']), ['!=', ['get', 'brunnel'], 'tunnel']] });

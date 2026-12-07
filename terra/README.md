@@ -133,15 +133,19 @@ elevation tint are generated locally from the elevations. Labels use the
 device's own fonts and map pictograms are drawn locally, so nothing besides
 tiles is downloaded.
 
-- **Hiking trails** (dashed, your colour): OpenMapTiles `path` features except
-  urban footways, plazas and steps (drawn separately) and cycle paths.
+- **Hiking trails** (your colour; dashed, solid in Contrast): OpenMapTiles
+  `path` features (OSM `highway=path`, `bridleway`) except urban footways,
+  plazas and steps (drawn separately) and cycle paths.
 - **Cycle paths** (solid, your colour): `subclass=cycleway`, or paths and tracks
   with `bicycle=designated/official`. A shared path uses the cycling colour.
   Other roads may be rideable; this is not a route-relation map.
 - **Trail numbers** from zoom 14: the signposted numbers of the hiking routes
   a trail belongs to (up to two, e.g. `705/713`), in the trail colour. They come
-  from the route relations in the tiles' `transportation_name` layer.
-- **Tracks and farm roads** (brown dashes, your colour), **footways and town
+  from the route relations in the tiles' `transportation_name` layer, which
+  only holds named ways: unnamed stretches of a route carry no number.
+- **Tracks and farm roads** (OSM `highway=track`; brown dashes with a light
+  halo, your colour): signed routes often follow them, so a route can switch
+  between trail and track style along its course. **Footways and town
   paths** from zoom 14 (grey dots, your colour), roads by importance, railways, cable cars and
   ferries, national borders, buildings from zoom 13.
 - **Water, huts & viewpoints**: drinking water, springs, huts and bivouacs,
@@ -153,7 +157,8 @@ tiles is downloaded.
 stronger relief and contours, darker labels, for bright sun), **Muted** (a pale
 base so your routes and markers stand out) and **Night** (dark and dim; the
 panels turn dark too, the panorama keeps its own look). Each style has its own
-trail, cycle-path, track and footway colours; a colour you change stays when
+trail, cycle-path, track and footway colours and line patterns (Contrast draws
+trails solid, as printed hiking maps do); a colour you change stays when
 you switch style, and the restore button returns to the style's colours.
 
 **Map for cycling** marks unpaved roads with brown dashes and draws paved tracks
