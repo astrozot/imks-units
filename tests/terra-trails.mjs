@@ -1,48 +1,121 @@
-// Terra's optional trail layer (signed routes, difficulty): cell format and
-// packaging, cell coverage, style. Run: node tests/terra-trails.mjs
+// Terra's optional signed routes and difficulty: trail cells (packaging and
+// format), tagging the base map's own trails, cell coverage and style.
+// Run: node tests/terra-trails.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
-import { DatabaseSync } from 'node:sqlite';
 import { DEFAULTS, preferences } from '../terra/model.js';
 import { mapStyle } from '../terra/style.js';
 import { THEME_IDS } from '../terra/themes.js';
+import { layer, trailWays } from './terra-fixtures.mjs';
 await import('../terra/trails.js');
 const T = globalThis.TerraTrails;
 const root = path.resolve(new URL('..', import.meta.url).pathname);
+const arrayBuffer = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 
-// --- Packaging round trip: MBTiles (TMS rows) → cell files → tiles -----------------
+// --- A minimal vector tile reader (independent of the code under test) ---------------
+function fields(buf) {
+  const out = []; let p = 0;
+  const varint = () => { let r = 0, s = 1, b; do { b = buf[p++]; r += (b & 127) * s; s *= 128; } while (b & 128); return r; };
+  while (p < buf.length) { const key = varint(), f = Math.floor(key / 8), w = key % 8; if (w === 0) out.push([f, varint()]); else if (w === 2) { const n = varint(); out.push([f, buf.subarray(p, p + n)]); p += n; } else throw new Error('wire ' + w); }
+  return out;
+}
+const packed = b => { const out = []; let p = 0; while (p < b.length) { let r = 0, s = 1, x; do { x = b[p++]; r += (x & 127) * s; s *= 128; } while (x & 128); out.push(r); } return out; };
+function readTile(buf) {
+  const layers = {};
+  for (const [f, l] of fields(buf)) {
+    if (f !== 3) continue;
+    let name, keys = [], values = [], features = [];
+    for (const [g, v] of fields(l)) { if (g === 1) name = Buffer.from(v).toString(); if (g === 3) keys.push(Buffer.from(v).toString()); if (g === 4) { const [[h, x]] = fields(v); values.push(h === 1 ? Buffer.from(x).toString() : x); } if (g === 2) features.push(v); }
+    layers[name] = features.map(fb => {
+      const feature = { props: {}, lines: [] };
+      for (const [g, v] of fields(fb)) {
+        if (g === 1) feature.id = v; if (g === 3) feature.type = v;
+        if (g === 2) { const t = packed(v); for (let i = 0; i < t.length; i += 2) feature.props[keys[t[i]]] = values[t[i + 1]]; }
+        if (g === 4) { const c = packed(v); let x = 0, y = 0, line; for (let i = 0; i < c.length;) { const cmd = c[i++], id = cmd & 7, n = cmd >> 3; for (let j = 0; j < n; j++) { if (id === 7) break; x += (c[i] >>> 1) ^ -(c[i] & 1); y += (c[i + 1] >>> 1) ^ -(c[i + 1] & 1); i += 2; if (id === 1) feature.lines.push(line = []); line.push([x, y]); } } }
+      }
+      return feature;
+    });
+  }
+  return layers;
+}
+
+// --- Fixture: a z12 tile near Riva and trail ways in z14 units -------------------------
+const Z = 12, X = 2171, Y = 1459, S = 4;
+const g = (lx, ly) => [(X * 4096 + lx) * S, (Y * 4096 + ly) * S];       // tile units → z14 units
+const ways = [
+  // A signed route along the middle of the test path, through a junction at 1500 where
+  // a side trail ends; only its first piece holds a witness node (1200 → 1300).
+  { id: 1, rank: 2, sac: 2, refs: '434', nodes: [g(1000, 2200), g(1200, 2200), g(1300, 2200), g(2000, 2200)] },
+  // The side trail (T3, no route) arriving from the north and ending on the route.
+  { id: 2, sac: 3, nodes: [g(1500, 1000), g(1500, 1600), g(1500, 2200)] },
+  // A via ferrata crossing the cycleway at one of its own nodes: must not tag the cycleway.
+  { id: 3, vf: 1, sac: 5, nodes: [g(2600, 2300), g(2600, 2500), g(2600, 2900)] },
+  // A route far away in another z8 cell.
+  { id: 4, rank: 4, refs: 'E5', nodes: [[(2200 * 4096 + 10) * S, (1400 * 4096 + 10) * S], [(2200 * 4096 + 900) * S, (1400 * 4096 + 10) * S]] },
+];
+const tile = Buffer.concat([
+  layer('water', [[3, [[500, 3000], [1500, 3000], [1500, 3800], [500, 3800]], { class: 'lake' }]]),
+  layer('transportation', [
+    [2, [[200, 1800], [3896, 1800]], { class: 'minor', name: 'Test road' }],
+    [2, [[200, 2200], [3896, 2200]], { class: 'path', subclass: 'path', name: 'Test hiking path' }],
+    [2, [[200, 2500], [3896, 2500]], { class: 'path', subclass: 'cycleway', name: 'Test cycleway' }],
+  ]),
+]);
+
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'terra-trails-'));
 try {
-  const mbtiles = path.join(dir, 'in.mbtiles'), db = new DatabaseSync(mbtiles);
-  db.exec('CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB)');
-  // Verruchino (z12 2167/1493) and a neighbour in the same z8 cell, plus one in another cell.
-  const tiles = [[2167, 1493, 'verruchino'], [2160, 1488, 'corner'], [2200, 1400, 'elsewhere']];
-  for (const [x, y, text] of tiles) db.prepare('INSERT INTO tiles VALUES (12, ?, ?, ?)').run(x, 4095 - y, zlib.gzipSync(Buffer.from(text)));
-  db.close();
-  const out = path.join(dir, 'public');
-  const summary = JSON.parse(execFileSync(process.execPath, [path.join(root, 'tools/trails/package.mjs'), mbtiles, out, 'test'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
-  assert.equal(summary.tiles, 3); assert.equal(summary.cells, 2);
-  const manifest = JSON.parse(fs.readFileSync(path.join(out, 'v1/manifest.json'), 'utf8'));
-  assert.deepEqual(Object.keys(manifest.cells).sort(), ['135-93', '137-87']);
+  // --- Packaging: way records → cells -------------------------------------------------
+  const input = path.join(dir, 'in.ways'), out = path.join(dir, 'public');
+  fs.writeFileSync(input, trailWays(ways));
+  fs.mkdirSync(path.join(out, 'v1'), { recursive: true }); fs.writeFileSync(path.join(out, 'v1/old.trl'), 'kept');
+  const summary = JSON.parse(execFileSync(process.execPath, [path.join(root, 'tools/trails/package.mjs'), input, out, 'test'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  assert.equal(summary.ways, 4); assert.equal(summary.cells, 2);
+  const manifest = JSON.parse(fs.readFileSync(path.join(out, 'v2/manifest.json'), 'utf8'));
+  assert.deepEqual(Object.keys(manifest.cells).sort(), ['135-91', '137-87']);
+  assert.equal(fs.readFileSync(path.join(out, 'v1/old.trl'), 'utf8'), 'kept', 'older versions stay for installed apps');
   assert.match(fs.readFileSync(path.join(out, '_headers'), 'utf8'), /Access-Control-Allow-Origin: \*/);
-  const read = file => { const b = fs.readFileSync(file); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
-  for (const [x, y, text] of tiles) {
-    const cell = T.cellOf(x, y), parsed = T.parseCell(read(path.join(out, 'v1', `${cell.x}-${cell.y}.trl`)));
-    assert.equal(new TextDecoder().decode(await T.gunzip(T.tileIn(parsed, x, y))), text);
-  }
-  const verruchino = T.parseCell(read(path.join(out, 'v1/135-93.trl')));
-  assert.equal(verruchino.size, 2); assert.equal(T.tileIn(verruchino, 2161, 1488), null);
-  assert.equal(T.cellUrl(135, 93), `${T.BASE}135-93.trl`);
+  const file = fs.readFileSync(path.join(out, 'v2/135-91.trw')), cell = await T.parseCell(arrayBuffer(file));
+  assert.equal(cell.count, 3); assert.deepEqual(cell.refs, ['434']);
+  assert.equal(T.cellUrl(135, 91), `${T.BASE}135-91.trw`);
+  assert.deepEqual(T.cellOf(12, X, Y), { x: 135, y: 91 }); assert.deepEqual(T.cellOf(14, X * 4 + 3, Y * 4), { x: 135, y: 91 });
+
   // Malformed cells are rejected, never half-read.
-  const good = read(path.join(out, 'v1/135-93.trl'));
-  for (const bad of [new ArrayBuffer(0), new TextEncoder().encode('TRL2\0\0').buffer, good.slice(0, good.byteLength - 1), good.slice(0, 20)])
-    assert.throws(() => T.parseCell(bad), /Invalid trail cell/);
-  const huge = good.slice(0); new DataView(huge).setUint32(6 + 2, 1e9, true);
-  assert.throws(() => T.parseCell(huge), /Invalid trail cell/);
+  const payload = zlib.gunzipSync(file);
+  for (const bad of [new ArrayBuffer(0), arrayBuffer(payload), arrayBuffer(zlib.gzipSync(Buffer.from('TRL1xxxxxxxx'))), arrayBuffer(zlib.gzipSync(payload.subarray(0, payload.length - 3))), arrayBuffer(file.subarray(0, file.length - 9)), arrayBuffer(zlib.gzipSync(Buffer.concat([payload, Buffer.from([0])])))])
+    await assert.rejects(T.parseCell(bad), /Invalid trail cell/);
+
+  // --- Tagging the base tile's own trails ------------------------------------------------
+  const tagged = T.tagTile(new Uint8Array(tile), Z, X, Y, cell);
+  assert.ok(tagged, 'the tile changes');
+  const before = readTile(tile), after = readTile(Buffer.from(tagged));
+  assert.deepEqual(after.water, before.water, 'other layers untouched');
+  const lines = after.transportation.filter(f => f.props.name === 'Test hiking path');
+  const route = lines.find(f => f.props.trail_rank === 2), plain = lines.find(f => !('trail_rank' in f.props));
+  // The route covers 1000-2000 exactly, as one line (propagated past the side trail's end at 1500).
+  assert.deepEqual(route.lines, [[[1000, 2200], [1500, 2200], [2000, 2200]]]);
+  assert.deepEqual({ ...route.props }, { class: 'path', subclass: 'path', name: 'Test hiking path', trail_rank: 2, trail_sac: 2, trail_vf: 0, trail_refs: '434' });
+  assert.deepEqual(plain.lines, [[[200, 2200], [1000, 2200]], [[2000, 2200], [3896, 2200]]]);
+  assert.equal(lines.length, 2);
+  // The side trail is not on the base map, so it adds nothing; the via ferrata only crosses the cycleway.
+  assert.ok(!after.transportation.some(f => f.props.trail_sac === 3 || f.props.trail_vf === 1));
+  assert.deepEqual(after.transportation.filter(f => f.props.name !== 'Test hiking path'), before.transportation.filter(f => f.props.name !== 'Test hiking path'));
+  // Nothing to do: other zooms, no cell, no ways nearby, no transportation layer.
+  assert.equal(T.tagTile(new Uint8Array(tile), 11, X >> 1, Y >> 1, cell), null);
+  assert.equal(T.tagTile(new Uint8Array(tile), Z, X, Y, null), null);
+  assert.equal(T.tagTile(new Uint8Array(tile), Z, X + 3, Y, cell), null);
+  assert.equal(T.tagTile(new Uint8Array(layer('water', [])), Z, X, Y, cell), null);
+  // z14: the same route on a child tile's own grid (x 4X+1, y 4Y+2), clipped at the
+  // tile buffer: it starts before the tile (1000·4 − 4096 = −96) and ends at 3904.
+  const y14 = 2200 * 4 - 2 * 4096, child = layer('transportation', [[2, [[-64, y14], [4160, y14]], { class: 'path' }]]);
+  const t14 = readTile(Buffer.from(T.tagTile(new Uint8Array(child), 14, X * 4 + 1, Y * 4 + 2, cell)));
+  assert.deepEqual(t14.transportation.find(f => f.props.trail_refs === '434').lines, [[[-64, y14], [1904, y14], [3904, y14]]]);
+  assert.deepEqual(t14.transportation.find(f => !('trail_rank' in f.props)).lines, [[[3904, y14], [4160, y14]]]);
+  const elsewhere = layer('transportation', [[2, [[-64, 3200], [4160, 3200]], { class: 'path' }]]);
+  assert.equal(T.tagTile(new Uint8Array(elsewhere), 14, X * 4 + 1, Y * 4 + 2, cell), null, 'a line elsewhere stays as it is');
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 
 // --- Cells for an area --------------------------------------------------------------
@@ -51,31 +124,35 @@ const wide = T.cellsFor([10.2, 43.5, 11.9, 44.3]);
 assert.ok(wide.length >= 4 && wide.length <= 9, String(wide.length));
 assert.ok(wide.every(c => c.key === `8/${c.x}/${c.y}`));
 
-// --- Style: opt-in, drawn over the usual trails, numbers swapped -------------------
+// --- Style: opt-in, on the base map's own trails, numbers swapped --------------------
 assert.equal(DEFAULTS.trails, false);
 assert.equal(preferences({ trails: true }).trails, true);
 assert.equal(preferences({ trails: 'yes' }).trails, false);
 const base = { vector: { type: 'vector', tiles: ['x'] }, dem: { type: 'raster-dem', tiles: ['d'] }, contour: { type: 'vector', tiles: ['c'] } };
-const styleWith = settings => mapStyle({ ...base, trails: { type: 'vector', tiles: ['t'] }, settings: { ...DEFAULTS, ...settings } });
+const styleWith = settings => mapStyle({ ...base, trails: true, settings: { ...DEFAULTS, ...settings } });
 const ROUTES = ['routes-halo', 'routes', 'routes-demanding', 'routes-difficult', 'route-numbers'];
 for (const on of [false, true]) {
   const st = styleWith({ trails: on }), find = id => st.layers.find(l => l.id === id), ids = st.layers.map(l => l.id);
-  assert.deepEqual(st.sources.trails, { type: 'vector', tiles: ['t'], minzoom: 12, maxzoom: 12, attribution: '© OpenStreetMap contributors' });
-  for (const id of ROUTES) assert.equal(find(id).layout.visibility, on ? 'visible' : 'none', id);
+  assert.deepEqual(Object.keys(st.sources).sort(), ['basemap', 'contour', 'dem']);
+  for (const id of ROUTES) {
+    assert.equal(find(id).layout.visibility, on ? 'visible' : 'none', id);
+    assert.deepEqual([find(id).source, find(id)['source-layer']], ['basemap', 'transportation'], id);
+    assert.ok(JSON.stringify(find(id).filter).includes('trail_'), id);
+  }
   assert.equal(find('trail-numbers').layout.visibility, on ? 'none' : 'visible');
   // Above the usual trails and tracks, below the labels.
   assert.ok(ids.indexOf('routes-halo') > ids.indexOf('hiking') && ids.indexOf('routes-halo') > ids.indexOf('tracks'));
   assert.ok(ids.indexOf('routes-difficult') < ids.indexOf('contour-labels'));
   assert.equal(ids.indexOf('route-numbers'), ids.indexOf('trail-numbers') + 1);
 }
-// Without the source (no service worker) nothing changes.
-const plain = mapStyle({ ...base, settings: { ...DEFAULTS, trails: true } });
-assert.ok(!plain.sources.trails && !plain.layers.some(l => ROUTES.includes(l.id)));
-assert.equal(plain.layers.find(l => l.id === 'trail-numbers').layout.visibility, 'visible');
+// Without the service worker nothing changes.
+const plainStyle = mapStyle({ ...base, settings: { ...DEFAULTS, trails: true } });
+assert.ok(!plainStyle.layers.some(l => ROUTES.includes(l.id)));
+assert.equal(plainStyle.layers.find(l => l.id === 'trail-numbers').layout.visibility, 'visible');
 // Templates and the cycling map restyle in place: same layers and paint properties.
 const paintKeys = st => st.layers.map(l => `${l.id}:${Object.keys(l.paint || {}).sort()}`);
 const reference = paintKeys(styleWith({}));
 for (const template of THEME_IDS) assert.deepEqual(paintKeys(styleWith({ template })), reference, template);
 assert.deepEqual(paintKeys(styleWith({ bike: true })), reference);
 assert.ok(!JSON.stringify(styleWith({ trails: true })).match(/null|undefined|NaN/));
-console.log('Terra trails: cell format and packaging, area cells and style checks passed.');
+console.log('Terra trails: cell packaging and format, tagging base trails (cuts, crossings, side trails, z12/z14), area cells and style checks passed.');

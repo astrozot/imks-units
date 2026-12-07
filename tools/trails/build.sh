@@ -36,7 +36,7 @@ DATE=$(date -u -r "$PBF" +%Y-%m-%d 2>/dev/null || date -u +%Y-%m-%d)
 
 # -sourcepath: the jar bundles its sources; compile against its classes only.
 javac -cp "$JAR" -sourcepath "$WORK/empty" -implicit:none -d "$WORK/classes" "$HERE/TrailsProfile.java"
-java -Xmx8g -cp "$JAR:$WORK/classes" TrailsProfile --osm_path="$PBF" --output="$WORK/$NAME.mbtiles" \
-  --minzoom=12 --maxzoom=12 --tmpdir="$WORK/tmp" --force
-node "$HERE/package.mjs" "$WORK/$NAME.mbtiles" "$WORK/public" "geofabrik $REGION $DATE"
+java -Xmx8g -cp "$JAR:$WORK/classes" TrailsProfile --osm_path="$PBF" --ways="$WORK/$NAME.ways" \
+  --output="$WORK/tmp/unused.mbtiles" --tmpdir="$WORK/tmp" --force
+node "$HERE/package.mjs" "$WORK/$NAME.ways" "$WORK/public" "geofabrik $REGION $DATE"
 echo "Ready to publish: $WORK/public (see workers/trails-static/README.md)"

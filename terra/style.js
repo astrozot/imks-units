@@ -41,8 +41,8 @@ export function mapStyle({ vector, dem, contour, aerial, trails, settings, baseA
   const layers = [], sources = { basemap: { ...vector, attribution: baseAttribution }, dem, contour };
   // Aerial photos cover the map's areas, relief and buildings; lines and labels stay on top.
   if (aerial) sources.aerial = aerial;
-  // Signed routes and difficulty (Terra's trail cells, z12 only): drawn over the usual trails.
-  if (trails) sources.trails = { ...trails, minzoom: 12, maxzoom: 12, attribution: '© OpenStreetMap contributors' };
+  // Signed routes and difficulty: with `trails` the service worker can write
+  // them onto the base map's trails (trail_rank, trail_sac, trail_vf, trail_refs, z12+).
   const routesOn = !!(trails && settings.trails);
   const add = (id, type, sourceLayer, paint, extra = {}) => layers.push({ id, type, source: 'basemap', 'source-layer': sourceLayer, paint, ...extra });
   const visible = on => ({ visibility: on ? 'visible' : 'none' });
@@ -98,11 +98,12 @@ export function mapStyle({ vector, dem, contour, aerial, trails, settings, baseA
     // track); the pattern follows difficulty as on printed hiking maps: solid
     // up to T2 (or untagged), dashed T3–T4, dotted T5–T6 and via ferrata.
     // Unsigned paths appear here only from T3, thinner.
-    const route = ['>', ['get', 'rank'], 0], hard = ['any', ['==', ['get', 'vf'], 1], ['>=', ['get', 'sac'], 5]];
-    const medium = ['all', ['!', hard], ['>=', ['get', 'sac'], 3]], easy = ['all', ['!', hard], ['<', ['get', 'sac'], 3]];
+    // The same lines as the usual trails, tagged, so nothing is drawn twice out of place.
+    const route = ['>', ['get', 'trail_rank'], 0], hard = ['any', ['==', ['get', 'trail_vf'], 1], ['>=', ['get', 'trail_sac'], 5]];
+    const medium = ['all', ['!', hard], ['>=', ['get', 'trail_sac'], 3]], easy = ['all', ['!', hard], ['<', ['get', 'trail_sac'], 3]];
     const width = extra => ['interpolate', ['linear'], ['zoom'], ...[[12, 1.8, 1], [15, 3, 1.8], [18, 5.5, 3]].flatMap(([z, signed, unsigned]) => [z, ['case', route, +(signed + T.trailWidth + extra).toFixed(2), +(unsigned + T.trailWidth + extra).toFixed(2)]])];
     const shown = ['any', route, ['!', easy]], round = { 'line-cap': 'round', 'line-join': 'round', ...visible(routesOn) }, opacity = bike ? .5 : 1;
-    const addRoutes = (id, filter, paint, layout = round) => layers.push({ id, type: 'line', source: 'trails', 'source-layer': 'trails', filter: ['all', shown, ...filter], paint: { 'line-opacity': opacity, ...paint }, layout });
+    const addRoutes = (id, filter, paint, layout = round) => layers.push({ id, type: 'line', source: 'basemap', 'source-layer': 'transportation', minzoom: 12, filter: ['all', ['has', 'trail_rank'], shown, ...filter], paint: { 'line-opacity': opacity, ...paint }, layout });
     addRoutes('routes-halo', [], { 'line-color': T.trailHalo, 'line-opacity': +(T.trailHaloOpacity * opacity).toFixed(2), 'line-width': width(2.4) });
     addRoutes('routes', [easy], { 'line-color': line('hiking'), 'line-width': width(0) });
     addRoutes('routes-demanding', [medium], { 'line-color': line('hiking'), 'line-width': width(0), 'line-dasharray': [2.2, 1.2] }, { 'line-join': 'round', ...visible(routesOn) });
@@ -123,7 +124,7 @@ export function mapStyle({ vector, dem, contour, aerial, trails, settings, baseA
   const numbers = field => ({ ...label(field, zoom(14, 10.5, 17, 12.5), BOLD), 'symbol-placement': 'line', 'symbol-spacing': 280, 'text-letter-spacing': .03, 'text-padding': 6 });
   add('trail-numbers', 'symbol', 'transportation_name', { ...halo(line('hiking'), 1.8), 'text-opacity': settings.bike ? .55 : 1 }, { minzoom: 14, filter: ['!=', TRAIL_NUMBERS, ''], layout: { ...numbers(TRAIL_NUMBERS), ...visible(!routesOn) } });
   // With signed routes on, their own numbers replace these: they also label unnamed ways.
-  if (trails) layers.push({ id: 'route-numbers', type: 'symbol', source: 'trails', 'source-layer': 'trails', minzoom: 14, filter: ['!=', ['get', 'refs'], ''], paint: { ...halo(line('hiking'), 1.8), 'text-opacity': settings.bike ? .55 : 1 }, layout: { ...numbers(['get', 'refs']), ...visible(routesOn) } });
+  if (trails) layers.push({ id: 'route-numbers', type: 'symbol', source: 'basemap', 'source-layer': 'transportation', minzoom: 14, filter: ['has', 'trail_refs'], paint: { ...halo(line('hiking'), 1.8), 'text-opacity': settings.bike ? .55 : 1 }, layout: { ...numbers(['get', 'trail_refs']), ...visible(routesOn) } });
   const outdoor = ['drinking_water', 'water_point', 'spring', 'alpine_hut', 'wilderness_hut', 'shelter', 'camp_site', 'viewpoint', 'toilets', 'bicycle_repair_station', 'bicycle_rental', 'information', 'picnic_site', 'waterfall', 'cave_entrance', 'guidepost'];
   const poiFilter = ['any', match('class', outdoor), match('subclass', outdoor)];
   add('outdoor-points', 'symbol', 'poi', halo(T.text.poi), { minzoom: 12, filter: poiFilter, layout: { 'icon-image': ['concat', 'poi-', ['coalesce', ['get', 'subclass'], ['get', 'class']]], 'icon-size': zoom(12, .7, 15, 1), 'icon-padding': 1, 'symbol-sort-key': ['match', ['get', 'subclass'], ['drinking_water', 'alpine_hut', 'wilderness_hut'], 0, ['spring', 'shelter', 'viewpoint'], 1, 2],

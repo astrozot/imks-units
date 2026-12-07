@@ -1,6 +1,6 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
 importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'trails.js');
-const VERSION = 'terra-v37';
+const VERSION = 'terra-v38';
 const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'places.js', 'places-ui.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/atmosphere.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
@@ -140,16 +140,17 @@ async function aerialTile(event, z, x, y) {
 }
 // Trail cells (signed routes, difficulty): saved areas first, then recently
 // viewed cells, then the network. A cell is fetched whole and kept parsed in
-// memory; anything missing answers an empty tile, so the map keeps its usual trails.
+// memory. Base tiles asked for with ?trails=1 get the cell's attributes on
+// their trails; without a cell they are served as they are.
 const BROWSE_TRAILS = 'terra-browse-trails', BROWSE_TRAILS_LIMIT = 60, TRAILS_REFRESH = 7 * 864e5;
-const emptyTile = () => new Response(new ArrayBuffer(0), { headers: { 'Content-Type': 'application/x-protobuf' } });
 const trailCells = new Map(), trailMisses = new Map();
 async function trailCellData(event, x, y) {
   const key = TerraTrails.cellKey(x, y);
   for (const region of await savedRegions()) {
     if (region.type !== 'tiles' || !region.trailCells?.includes(key)) continue;
     const hit = await (await caches.open(`terra-region-${region.id}`)).match(new URL(`tiles/${region.id}/trails/${key}`, self.registration.scope).href);
-    if (hit) return hit.arrayBuffer();
+    // Areas saved before the current format hold cells it cannot read: use the network instead.
+    if (hit) try { return await TerraTrails.parseCell(await hit.arrayBuffer()); } catch { /* next source */ }
   }
   const url = TerraTrails.cellUrl(x, y), browse = await caches.open(BROWSE_TRAILS), cached = await browse.match(url);
   const age = cached ? Date.now() - Number(cached.headers.get('x-terra-fetched') || 0) : Infinity;
@@ -159,36 +160,42 @@ async function trailCellData(event, x, y) {
       // Outside the built area: ask again in an hour, not for every tile.
       if (response.status === 404) { trailMisses.set(key, Date.now() + 36e5); return null; }
       if (response.ok) {
-        const data = await response.arrayBuffer();
-        TerraTrails.parseCell(data);
+        const data = await response.arrayBuffer(), cell = await TerraTrails.parseCell(data);
         event.waitUntil(remember(url, new Response(data, { headers: { 'x-terra-fetched': String(Date.now()) } }), BROWSE_TRAILS, BROWSE_TRAILS_LIMIT).catch(() => {}));
-        return data;
+        return cell;
       }
     } catch { /* the recently viewed copy, if any */ }
   }
-  return cached ? cached.arrayBuffer() : null;
+  return cached ? TerraTrails.parseCell(await cached.arrayBuffer()) : null;
 }
 function trailCell(event, x, y) {
-  // One request per cell, shared by its 256 tiles; a few cells stay parsed.
+  // One request per cell, shared by all its tiles; a few cells stay parsed.
   const key = TerraTrails.cellKey(x, y);
   let found = trailCells.get(key);
   if (!found) {
-    found = trailCellData(event, x, y).then(data => data && TerraTrails.parseCell(data)).catch(() => null);
+    found = trailCellData(event, x, y).catch(() => null);
     trailCells.set(key, found);
-    found.then(tiles => { if (!tiles) trailCells.delete(key); });
+    found.then(cell => { if (!cell) trailCells.delete(key); });
     if (trailCells.size > 12) trailCells.delete(trailCells.keys().next().value);
   }
   return found;
 }
-async function trailTile(event, z, x, y) {
-  if (z !== TerraTrails.ZOOM) return emptyTile();
-  const cell = TerraTrails.cellOf(x, y), tiles = await trailCell(event, cell.x, cell.y), tile = tiles && TerraTrails.tileIn(tiles, x, y);
-  return tile ? new Response(await TerraTrails.gunzip(tile), { headers: { 'Content-Type': 'application/x-protobuf' } }) : emptyTile();
+async function withTrails(event, response, z, x, y) {
+  if (!response.ok || z < TerraTrails.MIN_ZOOM || z > TerraTrails.MAX_ZOOM) return response;
+  try {
+    const at = TerraTrails.cellOf(z, x, y), cell = await trailCell(event, at.x, at.y);
+    if (!cell) return response;
+    let bytes = new Uint8Array(await response.clone().arrayBuffer());
+    if (TerraTrails.isGzip(bytes)) bytes = new Uint8Array(await TerraTrails.gunzip(bytes));
+    const tagged = TerraTrails.tagTile(bytes, z, x, y, cell);
+    return tagged ? new Response(tagged, { headers: { 'Content-Type': 'application/x-protobuf' } }) : response;
+  } catch { return response; }
 }
 async function autoTile(event, kind, z, x, y) {
   const saved = await savedTile(kind, z, x, y);
   if (saved) return saved;
-  const browse = await caches.open(BROWSE), key = event.request.url;
+  // The tile's own address: ?trails=1 asks for the same tile.
+  const browse = await caches.open(BROWSE), key = event.request.url.split('?')[0];
   const fetched = (async () => {
     if (self.navigator.onLine === false) return null;
     const url = kind === 'base' ? (await baseTemplate()).replace('{z}', z).replace('{x}', x).replace('{y}', y) : MAPTERHORN(z, x, y);
@@ -219,10 +226,12 @@ self.addEventListener('fetch', event => {
   if (path.startsWith('tiles/')) {
     const aerial = /^tiles\/auto\/aerial\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
     if (aerial) { event.respondWith(aerialTile(event, +aerial[1], +aerial[2], +aerial[3]).catch(() => new Response(null, { status: 404 }))); return; }
-    const trails = /^tiles\/auto\/trails\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
-    if (trails) { event.respondWith(trailTile(event, +trails[1], +trails[2], +trails[3]).catch(() => emptyTile())); return; }
     const auto = /^tiles\/auto\/(base|dem)\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
-    if (auto) { event.respondWith(autoTile(event, auto[1], +auto[2], +auto[3], +auto[4]).catch(error => new Response(error.message, { status: 500 }))); return; }
+    if (auto) {
+      const [kind, z, x, y] = [auto[1], +auto[2], +auto[3], +auto[4]], trails = kind === 'base' && url.searchParams.has('trails');
+      event.respondWith(autoTile(event, kind, z, x, y).then(response => trails ? withTrails(event, response, z, x, y) : response).catch(error => new Response(error.message, { status: 500 })));
+      return;
+    }
     const match = /^tiles\/([a-z0-9-]+)\/(base|dem|aerial|trails)\/\d+\/\d+\/\d+$/.exec(path);
     event.respondWith((async () => {
       if (!match) return new Response('Invalid saved tile', { status: 400 });

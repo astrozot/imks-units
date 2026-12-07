@@ -66,7 +66,7 @@ async function downloadTrailCells(bounds, id, cache, signal) {
       const response = await fetchTile(cellUrl(cell.x, cell.y), signal, { allowMissing: true, maxBytes: MAX_CELL_BYTES });
       if (!response.ok) continue;
       const data = await response.arrayBuffer();
-      parseCell(data);
+      await parseCell(data);
       await cache.put(tileURL(id, 'trails', cell.key), new Response(data, { headers: { 'Content-Type': 'application/octet-stream' } }));
       saved.push({ kind: 'trails', key: cell.key, bytes: data.byteLength, sha256: await hash(data) });
     } catch (error) { signal.throwIfAborted(); }

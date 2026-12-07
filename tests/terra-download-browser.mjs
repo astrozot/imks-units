@@ -4,7 +4,9 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { fixtures } from './terra-fixtures.mjs';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { fixtures, trailWays } from './terra-fixtures.mjs';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
 if (!chromium) throw new Error('Playwright is required.');
@@ -24,10 +26,14 @@ try {
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
   let baseRequests = 0, concurrent = 0, maximum = 0, providerRequests = 0, offline = false, failMountains = false, buildingMountains = false, failArea = false;
   let grass, low, high, jpeg, aerialRequests = 0, esriRequests = 0, trailRequests = 0, failTrails = false;
-  // One synthetic trail cell (TRL1) around the default map centre (Riva, z12 2171/1459 in z8 cell 135/91).
-  const trailTile = zlib.gzipSync(fixture.vectorTile), trailHead = Buffer.alloc(16);
-  trailHead.write('TRL1', 0, 'latin1'); trailHead.writeUInt16LE(1, 4); trailHead.writeUInt8(11, 6); trailHead.writeUInt8(3, 7); trailHead.writeUInt32LE(16, 8); trailHead.writeUInt32LE(trailTile.length, 12);
-  const trailCell = Buffer.concat([trailHead, trailTile]);
+  // One trail cell around the default map centre (Riva, z12 2171/1459 in z8 cell 135/91),
+  // packed by tools/trails: a signed route along the middle of the fixture's hiking path.
+  const g = lx => [(2171 * 4096 + lx) * 4, (1459 * 4096 + 2200) * 4], ways = path.join(os.tmpdir(), `terra-ways-${process.pid}`);
+  await fs.writeFile(ways, trailWays([{ id: 1, rank: 2, sac: 2, refs: '434', nodes: [g(1000), g(1500), g(2000)] }]));
+  const packed = path.join(os.tmpdir(), `terra-cells-${process.pid}`);
+  execFileSync(process.execPath, [path.join(root, 'tools/trails/package.mjs'), ways, packed, 'test'], { stdio: 'ignore' });
+  const trailCell = await fs.readFile(path.join(packed, 'v2/135-91.trw'));
+  await fs.rm(ways); await fs.rm(packed, { recursive: true });
   const row = Buffer.from(JSON.stringify([[1, 'Synthetic summit', 45.9, 10.85, 2000, 'PK', 'O']]));
   const checksum = crypto.createHash('sha256').update(row).digest('hex');
   await context.route('**/*', async route => {
@@ -60,7 +66,7 @@ try {
     if (url.hostname === 'terra-trails.marco-lombardi.workers.dev') {
       trailRequests++;
       if (failTrails) return route.fulfill({ status: 503, body: 'Synthetic trail failure', headers: { 'Access-Control-Allow-Origin': '*' } });
-      return pathname === '/v1/135-91.trl' ? route.fulfill({ contentType: 'application/octet-stream', body: trailCell, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fulfill({ status: 404, body: '', headers: { 'Access-Control-Allow-Origin': '*' } });
+      return pathname === '/v2/135-91.trw' ? route.fulfill({ contentType: 'application/octet-stream', body: trailCell, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fulfill({ status: 404, body: '', headers: { 'Access-Control-Allow-Origin': '*' } });
     }
     return route.abort();
   });
@@ -83,8 +89,9 @@ try {
   // Trail cells come with the area and are served from it (cells outside the built area are skipped).
   assert.deepEqual(region.trailCells, ['8/135/91']); assert.equal(region.trailBytes, trailCell.length);
   assert.ok(await page.locator('#saved-packs .pack').first().locator('.badge', { hasText: 'Trail routes' }).isVisible());
-  const trailServed = await page.evaluate(async () => { const tile = await fetch('/terra/tiles/auto/trails/12/2171/1459'), empty = await fetch('/terra/tiles/auto/trails/12/2170/1459'); return [tile.status, (await tile.arrayBuffer()).byteLength, (await empty.arrayBuffer()).byteLength]; });
-  assert.deepEqual(trailServed, [200, fixture.vectorTile.length, 0]);
+  // Base tiles asked for with ?trails=1 carry the route on the hiking path; without, they are as saved.
+  const trailServed = () => page.evaluate(async () => { const text = async url => new TextDecoder('latin1').decode(await (await fetch(url)).arrayBuffer()); const tagged = await text('/terra/tiles/auto/base/12/2171/1459?trails=1'), plain = await text('/terra/tiles/auto/base/12/2171/1459'); return [tagged.includes('trail_rank') && tagged.includes('434'), plain.includes('trail_rank'), plain.length]; });
+  assert.deepEqual(await trailServed(), [true, false, fixture.vectorTile.length]);
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('verified'));
   console.log('Direct area download and stored tile verification passed.');
@@ -209,6 +216,16 @@ try {
   await page.waitForFunction(() => document.querySelector('#connection').textContent.startsWith('Offline · Direct area'));
   await page.evaluate(async () => { window.terraTestMap = (await import('/terra/app.js')).map; });
   await page.waitForFunction(() => window.terraTestMap.isStyleLoaded() && window.terraTestMap.queryRenderedFeatures({ layers: ['hiking'] }).length > 0, null, { timeout: 30000 });
+  // Signed routes offline, from the area's saved trail cell: drawn on the base map's own path.
+  assert.deepEqual(await trailServed(), [true, false, fixture.vectorTile.length]);
+  await page.evaluate(() => {
+    const box = document.querySelector('#trails'); box.checked = true; box.dispatchEvent(new Event('change'));
+    // Routes start at z12: the middle of the fixture tile (z12 2171/1459).
+    const n = 4096, lon = 2171.5 / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * 1459.5 / n))) * 180 / Math.PI;
+    window.terraTestMap.jumpTo({ center: [lon, lat], zoom: 12.5 });
+  });
+  await page.waitForFunction(() => window.terraTestMap.queryRenderedFeatures({ layers: ['routes'] }).some(f => f.properties.trail_refs === '434'), null, { timeout: 30000 });
+  await page.evaluate(() => { const box = document.querySelector('#trails'); box.checked = false; box.dispatchEvent(new Event('change')); });
   // Offline, an area saved without panorama terrain cannot compute one.
   await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const point = map.project(map.getCenter()); map.fire('click', { point, lngLat: map.unproject(point) }); });
   await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden);

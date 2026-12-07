@@ -176,13 +176,16 @@ usual trail numbers while the option is on. Tapping a trail shows its routes
 and grade. An ungraded trail is not necessarily easy.
 
 The OpenFreeMap tiles have none of this, so Terra builds its own small trail
-cells from Geofabrik extracts (`tools/trails`, currently Italy: 10 MB) and the
-service worker serves them (`tiles/auto/trails/12/{x}/{y}`, logic in
-`trails.js`): saved areas first, then recently viewed cells (refreshed weekly),
-then online. Saved areas include the cells that cover them. Where a cell is
-missing (outside the built area, offline elsewhere, a failed download) the
-layer is empty and the usual trails show; an area saves without cells that
-cannot be fetched.
+cells from Geofabrik extracts (`tools/trails`, currently Italy: 12 MB): the
+tagged ways, each by a few of its nodes. With the option on, the base map is
+asked for with `?trails=1` and the service worker writes the routes onto the
+base map's own trails at z12–14 (`tagTile` in `trails.js`, explained in
+tools/trails/README.md), so routes and trails are the same lines. Cells come
+from saved areas first, then recently viewed cells (refreshed weekly), then
+online. Saved areas include the cells that cover them. Where a cell is missing
+(outside the built area, offline elsewhere, a failed download) the usual trails
+show; an area saves without cells that cannot be fetched. At z12 OpenFreeMap
+leaves out many paths, so routes appear there only on the paths it draws.
 
 - **Hiking trails** (your colour; dashed, solid in Contrast): OpenMapTiles
   `path` features (OSM `highway=path`, `bridleway`) except urban footways,

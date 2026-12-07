@@ -105,6 +105,9 @@ function openPanorama(place, title) {
 
 // --- Map sources ---------------------------------------------------------------
 const autoUrl = kind => new URL(`tiles/auto/${kind}/`, location.href).href + '{z}/{x}/{y}';
+// Base tiles with signed routes and difficulty written onto their trails (by the service worker).
+const baseUrl = () => autoUrl('base') + (settings.trails ? '?trails=1' : '');
+let shownBase = null;
 function configureTerrain(url, maxzoom) {
   // worker:true keeps DEM decoding and contour generation off the UI thread.
   contourActor = new ContourActor(mlcontour.workerUrl);
@@ -126,12 +129,10 @@ function contourUrl() {
 }
 const contourSource = () => ({ type: 'vector', tiles: [contourUrl()], minzoom: 8, maxzoom: 15 });
 function currentStyle() {
-  const vector = shellReady ? { type: 'vector', tiles: [autoUrl('base')], minzoom: 0, maxzoom: 14 } : { type: 'vector', url: 'https://tiles.openfreemap.org/planet' };
+  const vector = shellReady ? { type: 'vector', tiles: [baseUrl()], minzoom: 0, maxzoom: 14 } : { type: 'vector', url: 'https://tiles.openfreemap.org/planet' };
   // Aerial photos through the service worker (national sources, saved tiles); Esri directly before it is ready.
   const aerial = { type: 'raster', tiles: [shellReady ? autoUrl('aerial') : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19 };
-  // Trail cells come through the service worker (saved areas, then recently viewed, then online).
-  const trails = { type: 'vector', tiles: [autoUrl('trails')] };
-  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, trails, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
+  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, trails: true, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
   // 3D terrain gets its own DEM source, as MapLibre recommends.
   style.sources.terrain = { ...demSpec };
   return style;
@@ -178,6 +179,8 @@ function updateSettings() {
   showCenter(); showCredit();
   if (!map?.getLayer('hillshade')) return;
   if (shownLook !== look()) restyle();
+  // Routes on or off: base tiles with or without the trail attributes.
+  if (shellReady && map.getSource('basemap') && shownBase !== baseUrl()) { shownBase = baseUrl(); map.getSource('basemap').setTiles([shownBase]); }
   for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['buildings'], !settings.aerial], [['outdoor-points', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
     for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
   }
@@ -294,9 +297,9 @@ function routeRows(box) {
   const p = layers.length && map.queryRenderedFeatures(box, { layers })[0]?.properties;
   if (!p) return null;
   const rows = [];
-  if (p.refs) rows.push(['Hiking routes', String(p.refs).replace('/', ' · ')]);
-  if (+p.vf) rows.push(['Difficulty', 'Via ferrata']);
-  else if (SAC_SCALE[+p.sac]) rows.push(['Difficulty', SAC_SCALE[+p.sac]]);
+  if (p.trail_refs) rows.push(['Hiking routes', String(p.trail_refs).replace('/', ' · ')]);
+  if (+p.trail_vf) rows.push(['Difficulty', 'Via ferrata']);
+  else if (SAC_SCALE[+p.trail_sac]) rows.push(['Difficulty', SAC_SCALE[+p.trail_sac]]);
   return rows;
 }
 const PICK = ['saved-places', 'peaks', 'outdoor-points', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
@@ -519,7 +522,7 @@ async function renderRegions() {
 function regionsChanged(id) {
   navigator.serviceWorker?.controller?.postMessage({ type: 'regions-changed', id });
   // Saved tiles replace whatever the map holds for the same place.
-  if (shellReady) map?.getSource('basemap')?.setTiles([autoUrl('base')]);
+  if (shellReady) { shownBase = baseUrl(); map?.getSource('basemap')?.setTiles([shownBase]); }
 }
 async function exportArchive(region, kind) {
   const blob = await read('archives', `${region.id}:${kind}`);
@@ -762,6 +765,7 @@ function showCredit() {
 function createMap() {
   configureTerrain(shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', 12);
   const camera = remembered('camera', null);
+  shownBase = shellReady ? baseUrl() : null;
   map = new maplibregl.Map({ container: 'map', style: currentStyle(), center: camera?.center || [10.84, 45.89], zoom: Number.isFinite(camera?.zoom) ? camera.zoom : 12, bearing: camera?.bearing || 0, pitch: settings.terrain3d ? camera?.pitch ?? 60 : 0,
     pixelRatio: mapPixelRatio(), maxTileCacheSize: 64, fadeDuration: 100, maxZoom: 18, minZoom: 2, maxPitch: 75, attributionControl: false });
   map.addControl(creditControl(), 'bottom-right');

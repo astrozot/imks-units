@@ -66,3 +66,21 @@ export function fixtures(vectorOverride) {
   for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) dem.push([z, x + dx, y + dy, image]);
   return { vectorTile: tile, demTile: image, base: archive([[z, x, y, tile]], 1, bounds, { vector_layers: ['landcover', 'water', 'transportation', 'poi', 'place', 'mountain_peak'].map(id => ({ id, fields: {} })), attribution: 'Synthetic test data' }), dem: archive(dem, 2, [lon(x - 2), lat(y + 3), lon(x + 3), lat(y - 2)], { encoding: 'terrarium' }), bounds };
 }
+
+// Trail way records as tools/trails/TrailsProfile.java writes them, for
+// ways given as z14-unit node lists ({ id, rank, sac, vf, refs, nodes }).
+export function trailWays(ways) {
+  const parts = [], int = v => { const b = Buffer.alloc(4); b.writeInt32BE(v); parts.push(b); };
+  for (const { id, rank = 0, sac = 0, vf = 0, refs = '', nodes } of ways) {
+    const head = Buffer.alloc(11); head.writeBigInt64BE(BigInt(id)); head[8] = rank; head[9] = sac; head[10] = vf; parts.push(head);
+    const text = Buffer.from(refs), length = Buffer.alloc(2); length.writeUInt16BE(text.length); parts.push(length, text);
+    const n = nodes.length; int(n);
+    for (const i of [0, n - 1]) { int(nodes[i][0]); int(nodes[i][1]); }
+    if (n > 2) for (const i of [1, n - 2]) { int(nodes[i][0]); int(nodes[i][1]); }
+    const witnesses = new Map();
+    for (let i = 1; i < n - 1; i++) { const tile = `${nodes[i][0] >> 12},${nodes[i][1] >> 12}`, best = witnesses.get(tile); if (best === undefined || Math.abs(i - (n - 1) / 2) < Math.abs(best - (n - 1) / 2)) witnesses.set(tile, i); }
+    int(witnesses.size);
+    for (const i of witnesses.values()) { int(nodes[i][0]); int(nodes[i][1]); int(nodes[i + 1][0]); int(nodes[i + 1][1]); }
+  }
+  return Buffer.concat(parts);
+}
