@@ -162,6 +162,28 @@ Terra (its terms do not allow it), so outside the national areas photos need
 a connection, and the vector map shows where photos are missing. Recently
 viewed national tiles are also kept (at most 1,500).
 
+### Signed routes & difficulty
+
+Layers → **Signed routes & difficulty** (off by default) draws, over the usual
+trails, the ways of OpenStreetMap hiking routes (`route=hiking|foot`) as one
+continuous line in the trail colour, whatever the way's type: a route stays red
+where OSM maps it as a track. Line patterns follow difficulty, as on printed
+hiking maps: solid for T1–T2 or ungraded, dashed for T3–T4, dotted for T5–T6 and
+vie ferrate (`sac_scale`, `highway=via_ferrata`, `via_ferrata_scale`). Unsigned
+paths graded T3 or harder are added, thinner. Route numbers come from the
+relations themselves, so unnamed stretches are numbered too; they replace the
+usual trail numbers while the option is on. Tapping a trail shows its routes
+and grade. An ungraded trail is not necessarily easy.
+
+The OpenFreeMap tiles have none of this, so Terra builds its own small trail
+cells from Geofabrik extracts (`tools/trails`, currently Italy: 10 MB) and the
+service worker serves them (`tiles/auto/trails/12/{x}/{y}`, logic in
+`trails.js`): saved areas first, then recently viewed cells (refreshed weekly),
+then online. Saved areas include the cells that cover them. Where a cell is
+missing (outside the built area, offline elsewhere, a failed download) the
+layer is empty and the usual trails show; an area saves without cells that
+cannot be fetched.
+
 - **Hiking trails** (your colour; dashed, solid in Contrast): OpenMapTiles
   `path` features (OSM `highway=path`, `bridleway`) except urban footways,
   plazas and steps (drawn separately) and cycle paths.

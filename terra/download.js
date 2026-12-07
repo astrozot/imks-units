@@ -6,6 +6,7 @@ import { downloadWalkingTerrain } from './terrain-region.js';
 import { verifyTerrainPackage, terrainCacheName } from './terrain-source.js';
 import './aerial-coverage.js';
 import './aerial.js';
+import './trails.js';
 
 export const MAX_BASE_TILES = 3000, MAX_BASE_BYTES = 50_000_000, MAX_VECTOR_TILE = 2_000_000;
 export const tileCacheName = id => `terra-region-${id}`;
@@ -53,6 +54,24 @@ export function aerialPlan(bounds) {
   }
   const sources = [...new Set(jobs.map(t => pick(t.z, t.x, t.y).name))];
   return { jobs, maxzoom, sources };
+}
+// Trail cells (signed routes, difficulty) for the area: a few small files. Optional
+// like the layer itself: a cell outside the built area, or one that cannot be
+// fetched, is left out and the area saves without it.
+async function downloadTrailCells(bounds, id, cache, signal) {
+  const { cellsFor, cellUrl, parseCell, MAX_CELL_BYTES } = globalThis.TerraTrails, saved = [];
+  for (const cell of cellsFor(bounds)) {
+    signal.throwIfAborted();
+    try {
+      const response = await fetchTile(cellUrl(cell.x, cell.y), signal, { allowMissing: true, maxBytes: MAX_CELL_BYTES });
+      if (!response.ok) continue;
+      const data = await response.arrayBuffer();
+      parseCell(data);
+      await cache.put(tileURL(id, 'trails', cell.key), new Response(data, { headers: { 'Content-Type': 'application/octet-stream' } }));
+      saved.push({ kind: 'trails', key: cell.key, bytes: data.byteLength, sha256: await hash(data) });
+    } catch (error) { signal.throwIfAborted(); }
+  }
+  return saved;
 }
 export const tileURL = (id, kind, key) => new URL(`tiles/${id}/${kind}/${key}`, import.meta.url).href;
 const hash = async data => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), v => v.toString(16).padStart(2, '0')).join('');
@@ -140,7 +159,11 @@ export async function downloadArea({ name, bounds, signal, progress = () => {}, 
     const failure = results.find(r => r.status === 'rejected');
     if (failure) throw controller.signal.reason || failure.reason;
     signal.throwIfAborted();
+    progress('Downloading trail details…', .9);
+    const trailCells = await downloadTrailCells(bounds, id, cache, workSignal);
+    for (const cell of trailCells) { inventory.push(cell); bytes += cell.bytes; }
     const region = { id, type: 'tiles', name, created: Date.now(), bytes, bounds, demBounds: [-180, -85.0511287, 180, 85.0511287], baseMinZoom: 0, baseMaxZoom: 14, demMinZoom: 0, demMaxZoom: 12, inventory, sourceVersion: version, attribution: 'OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors; Mapterhorn elevations' };
+    if (trailCells.length) Object.assign(region, { trailCells: trailCells.map(cell => cell.key), trailBytes: trailCells.reduce((sum, cell) => sum + cell.bytes, 0) });
     if (aerialTiles) Object.assign(region, { aerialMaxZoom: photos.maxzoom, aerialTiles, aerialBytes, aerialSources: photos.sources });
     await verifyRegion(region, { signal, progress });
     if (walking) {

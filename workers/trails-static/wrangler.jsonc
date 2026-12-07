@@ -1,0 +1,8 @@
+{
+  "name": "terra-trails",
+  "compatibility_date": "2026-12-07",
+  "workers_dev": true,
+  // No main script: every request serves a static asset (free, no Worker invocations).
+  // Deploy the output of tools/trails/build.sh with --assets <its public dir>.
+  "assets": { "directory": "./public", "not_found_handling": "404-page" }
+}

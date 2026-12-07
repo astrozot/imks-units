@@ -1,7 +1,7 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
-importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js');
-const VERSION = 'terra-v36';
-const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'places.js', 'places-ui.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
+importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'trails.js');
+const VERSION = 'terra-v37';
+const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'places.js', 'places-ui.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/atmosphere.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
   '../js/astro.js', '../js/vsop87.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../img/moon.webp'];
@@ -138,6 +138,53 @@ async function aerialTile(event, z, x, y) {
   }
   return (await (await caches.open(BROWSE_AERIAL)).match(key)) || new Response(null, { status: 404 });
 }
+// Trail cells (signed routes, difficulty): saved areas first, then recently
+// viewed cells, then the network. A cell is fetched whole and kept parsed in
+// memory; anything missing answers an empty tile, so the map keeps its usual trails.
+const BROWSE_TRAILS = 'terra-browse-trails', BROWSE_TRAILS_LIMIT = 60, TRAILS_REFRESH = 7 * 864e5;
+const emptyTile = () => new Response(new ArrayBuffer(0), { headers: { 'Content-Type': 'application/x-protobuf' } });
+const trailCells = new Map(), trailMisses = new Map();
+async function trailCellData(event, x, y) {
+  const key = TerraTrails.cellKey(x, y);
+  for (const region of await savedRegions()) {
+    if (region.type !== 'tiles' || !region.trailCells?.includes(key)) continue;
+    const hit = await (await caches.open(`terra-region-${region.id}`)).match(new URL(`tiles/${region.id}/trails/${key}`, self.registration.scope).href);
+    if (hit) return hit.arrayBuffer();
+  }
+  const url = TerraTrails.cellUrl(x, y), browse = await caches.open(BROWSE_TRAILS), cached = await browse.match(url);
+  const age = cached ? Date.now() - Number(cached.headers.get('x-terra-fetched') || 0) : Infinity;
+  if (self.navigator.onLine !== false && age > TRAILS_REFRESH && !(trailMisses.get(key) > Date.now())) {
+    try {
+      const response = await fetch(url);
+      // Outside the built area: ask again in an hour, not for every tile.
+      if (response.status === 404) { trailMisses.set(key, Date.now() + 36e5); return null; }
+      if (response.ok) {
+        const data = await response.arrayBuffer();
+        TerraTrails.parseCell(data);
+        event.waitUntil(remember(url, new Response(data, { headers: { 'x-terra-fetched': String(Date.now()) } }), BROWSE_TRAILS, BROWSE_TRAILS_LIMIT).catch(() => {}));
+        return data;
+      }
+    } catch { /* the recently viewed copy, if any */ }
+  }
+  return cached ? cached.arrayBuffer() : null;
+}
+function trailCell(event, x, y) {
+  // One request per cell, shared by its 256 tiles; a few cells stay parsed.
+  const key = TerraTrails.cellKey(x, y);
+  let found = trailCells.get(key);
+  if (!found) {
+    found = trailCellData(event, x, y).then(data => data && TerraTrails.parseCell(data)).catch(() => null);
+    trailCells.set(key, found);
+    found.then(tiles => { if (!tiles) trailCells.delete(key); });
+    if (trailCells.size > 12) trailCells.delete(trailCells.keys().next().value);
+  }
+  return found;
+}
+async function trailTile(event, z, x, y) {
+  if (z !== TerraTrails.ZOOM) return emptyTile();
+  const cell = TerraTrails.cellOf(x, y), tiles = await trailCell(event, cell.x, cell.y), tile = tiles && TerraTrails.tileIn(tiles, x, y);
+  return tile ? new Response(await TerraTrails.gunzip(tile), { headers: { 'Content-Type': 'application/x-protobuf' } }) : emptyTile();
+}
 async function autoTile(event, kind, z, x, y) {
   const saved = await savedTile(kind, z, x, y);
   if (saved) return saved;
@@ -162,7 +209,7 @@ async function autoTile(event, kind, z, x, y) {
 }
 
 self.addEventListener('message', event => {
-  if (event.data?.type === 'regions-changed' || event.data?.type === 'forget-region') { regionList = null; for (const key of [...archives.keys()]) if (!event.data.id || key.startsWith(event.data.id)) archives.delete(key); }
+  if (event.data?.type === 'regions-changed' || event.data?.type === 'forget-region') { regionList = null; trailCells.clear(); for (const key of [...archives.keys()]) if (!event.data.id || key.startsWith(event.data.id)) archives.delete(key); }
   if (event.data?.type === 'shell-version') event.ports[0]?.postMessage(VERSION);
 });
 self.addEventListener('fetch', event => {
@@ -172,9 +219,11 @@ self.addEventListener('fetch', event => {
   if (path.startsWith('tiles/')) {
     const aerial = /^tiles\/auto\/aerial\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
     if (aerial) { event.respondWith(aerialTile(event, +aerial[1], +aerial[2], +aerial[3]).catch(() => new Response(null, { status: 404 }))); return; }
+    const trails = /^tiles\/auto\/trails\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
+    if (trails) { event.respondWith(trailTile(event, +trails[1], +trails[2], +trails[3]).catch(() => emptyTile())); return; }
     const auto = /^tiles\/auto\/(base|dem)\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
     if (auto) { event.respondWith(autoTile(event, auto[1], +auto[2], +auto[3], +auto[4]).catch(error => new Response(error.message, { status: 500 }))); return; }
-    const match = /^tiles\/([a-z0-9-]+)\/(base|dem|aerial)\/\d+\/\d+\/\d+$/.exec(path);
+    const match = /^tiles\/([a-z0-9-]+)\/(base|dem|aerial|trails)\/\d+\/\d+\/\d+$/.exec(path);
     event.respondWith((async () => {
       if (!match) return new Response('Invalid saved tile', { status: 400 });
       const cache = await caches.open(`terra-region-${match[1]}`);

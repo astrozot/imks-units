@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { fixtures } from './terra-fixtures.mjs';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
@@ -22,7 +23,11 @@ const origin = `http://127.0.0.1:${server.address().port}`, browser = await chro
 try {
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
   let baseRequests = 0, concurrent = 0, maximum = 0, providerRequests = 0, offline = false, failMountains = false, buildingMountains = false, failArea = false;
-  let grass, low, high, jpeg, aerialRequests = 0, esriRequests = 0;
+  let grass, low, high, jpeg, aerialRequests = 0, esriRequests = 0, trailRequests = 0, failTrails = false;
+  // One synthetic trail cell (TRL1) around the default map centre (Riva, z12 2171/1459 in z8 cell 135/91).
+  const trailTile = zlib.gzipSync(fixture.vectorTile), trailHead = Buffer.alloc(16);
+  trailHead.write('TRL1', 0, 'latin1'); trailHead.writeUInt16LE(1, 4); trailHead.writeUInt8(11, 6); trailHead.writeUInt8(3, 7); trailHead.writeUInt32LE(16, 8); trailHead.writeUInt32LE(trailTile.length, 12);
+  const trailCell = Buffer.concat([trailHead, trailTile]);
   const row = Buffer.from(JSON.stringify([[1, 'Synthetic summit', 45.9, 10.85, 2000, 'PK', 'O']]));
   const checksum = crypto.createHash('sha256').update(row).digest('hex');
   await context.route('**/*', async route => {
@@ -52,6 +57,11 @@ try {
     if (url.hostname === 'geoservices.buergernetz.bz.it') { aerialRequests++; return route.fulfill({ contentType: 'image/jpeg', body: jpeg, headers: { 'Access-Control-Allow-Origin': '*' } }); }
     if (url.hostname === 'server.arcgisonline.com') { esriRequests++; return route.fulfill({ contentType: 'image/jpeg', body: jpeg, headers: { 'Access-Control-Allow-Origin': '*' } }); }
     if (url.hostname === 'planetarycomputer.microsoft.com') return route.fulfill({ contentType: 'image/png', body: grass, headers: { 'Access-Control-Allow-Origin': '*' } });
+    if (url.hostname === 'terra-trails.marco-lombardi.workers.dev') {
+      trailRequests++;
+      if (failTrails) return route.fulfill({ status: 503, body: 'Synthetic trail failure', headers: { 'Access-Control-Allow-Origin': '*' } });
+      return pathname === '/v1/135-91.trl' ? route.fulfill({ contentType: 'application/octet-stream', body: trailCell, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fulfill({ status: 404, body: '', headers: { 'Access-Control-Allow-Origin': '*' } });
+    }
     return route.abort();
   });
   const page = await context.newPage(), errors = [];
@@ -70,6 +80,11 @@ try {
   assert.ok(baseRequests > 10 && baseRequests <= 3000); assert.ok(maximum <= 4);
   const region = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.type === 'tiles'));
   assert.ok(region.inventory.length > baseRequests && region.inventory.every(tile => tile.sha256.length === 64));
+  // Trail cells come with the area and are served from it (cells outside the built area are skipped).
+  assert.deepEqual(region.trailCells, ['8/135/91']); assert.equal(region.trailBytes, trailCell.length);
+  assert.ok(await page.locator('#saved-packs .pack').first().locator('.badge', { hasText: 'Trail routes' }).isVisible());
+  const trailServed = await page.evaluate(async () => { const tile = await fetch('/terra/tiles/auto/trails/12/2171/1459'), empty = await fetch('/terra/tiles/auto/trails/12/2170/1459'); return [tile.status, (await tile.arrayBuffer()).byteLength, (await empty.arrayBuffer()).byteLength]; });
+  assert.deepEqual(trailServed, [200, fixture.vectorTile.length, 0]);
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('verified'));
   console.log('Direct area download and stored tile verification passed.');
@@ -83,12 +98,16 @@ try {
   await page.waitForFunction(() => document.querySelector('#area-aerial').disabled && /Not available/.test(document.querySelector('#area-aerial-info').textContent));
   const camera = await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const c = map.getCenter(), zoom = map.getZoom(); map.jumpTo({ center: [11.35, 46.5], zoom: 12 }); return { center: [c.lng, c.lat], zoom }; });
   await page.waitForFunction(() => !document.querySelector('#area-aerial').disabled && /South Tyrol/.test(document.querySelector('#area-aerial-info').textContent));
+  failTrails = true; const trailsBefore = trailRequests;
   await page.fill('#area-name', 'Aerial area'); await page.check('#area-aerial');
   await page.click('#download-area');
   await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('saved and verified'), null, { timeout: 90000 });
   const aerialRegion = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.name === 'Aerial area'));
   assert.ok(aerialRegion.aerialTiles > 100 && aerialRegion.aerialMaxZoom === 16 && aerialRequests >= aerialRegion.aerialTiles, JSON.stringify({ tiles: aerialRegion.aerialTiles, zoom: aerialRegion.aerialMaxZoom, aerialRequests }));
   assert.equal(esriRequests, 0, 'Esri imagery is never saved');
+  // Trail cells are optional: a failing trail server leaves the area saved without them.
+  assert.ok(trailRequests > trailsBefore && !aerialRegion.trailCells, 'Area saved without unavailable trail cells');
+  failTrails = false;
   assert.ok(await page.locator('#saved-packs .pack', { hasText: 'Aerial area' }).locator('.badge', { hasText: 'Aerial photos' }).isVisible());
   const aerialBefore = aerialRequests;
   const served = await page.evaluate(async () => {

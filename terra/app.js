@@ -129,7 +129,9 @@ function currentStyle() {
   const vector = shellReady ? { type: 'vector', tiles: [autoUrl('base')], minzoom: 0, maxzoom: 14 } : { type: 'vector', url: 'https://tiles.openfreemap.org/planet' };
   // Aerial photos through the service worker (national sources, saved tiles); Esri directly before it is ready.
   const aerial = { type: 'raster', tiles: [shellReady ? autoUrl('aerial') : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19 };
-  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
+  // Trail cells come through the service worker (saved areas, then recently viewed, then online).
+  const trails = { type: 'vector', tiles: [autoUrl('trails')] };
+  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, trails, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
   // 3D terrain gets its own DEM source, as MapLibre recommends.
   style.sources.terrain = { ...demSpec };
   return style;
@@ -161,14 +163,14 @@ function updateSettings() {
   document.querySelector('meta[name="theme-color"]').content = t.ui === 'dark' ? '#1b1d1b' : '#1f4a3f';
   for (const button of $('templates').querySelectorAll('button')) button.setAttribute('aria-checked', String(button.dataset.template === settings.template));
   for (const key of ['hiking', 'track']) $(`${key}-key`).classList.toggle('solid', isSolid(t.dashes[key]));
-  const COLOR_LAYERS = { hiking: ['hiking', 'steps', 'trail-numbers'], cycling: ['cycling'], track: ['tracks', 'tracks-paved', 'unpaved-roads'], footway: ['footways'] };
+  const COLOR_LAYERS = { hiking: ['hiking', 'steps', 'trail-numbers', ...ROUTE_LAYERS.filter(id => id !== 'routes-halo')], cycling: ['cycling'], track: ['tracks', 'tracks-paved', 'unpaved-roads'], footway: ['footways'] };
   for (const key of COLOR_KEYS) {
     const color = lineColor(settings, key);
     root.style.setProperty(`--${key}`, color);
     $(`${key}-color`).value = color;
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'terrain3d', 'skyline', 'center']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'terrain3d', 'skyline', 'center']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('interval').value = settings.interval;
   $('walking').value = settings.walking; $('pace').value = String(settings.pace);
@@ -176,7 +178,7 @@ function updateSettings() {
   showCenter(); showCredit();
   if (!map?.getLayer('hillshade')) return;
   if (shownLook !== look()) restyle();
-  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['buildings'], !settings.aerial], [['outdoor-points', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike]]) {
+  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['buildings'], !settings.aerial], [['outdoor-points', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
     for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
   }
   const terrainOn = !!map.getTerrain();
@@ -186,7 +188,7 @@ function updateSettings() {
   }
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
@@ -283,6 +285,20 @@ function showCenter() {
 $('center-readout').onclick = () => { const [lat, lon] = centerPoint(); showPoint({ lat, lon }); };
 
 // --- Inspecting the map ----------------------------------------------------------
+const ROUTE_LAYERS = ['routes-halo', 'routes', 'routes-demanding', 'routes-difficult', 'route-numbers'];
+// Trail difficulty (OSM sac_scale), as shown when a trail is tapped.
+const SAC_SCALE = ['', 'T1 · hiking', 'T2 · mountain hiking', 'T3 · demanding mountain hiking', 'T4 · alpine hiking', 'T5 · demanding alpine hiking', 'T6 · difficult alpine hiking'];
+function routeRows(box) {
+  if (!settings.trails) return null;
+  const layers = ['routes', 'routes-demanding', 'routes-difficult'].filter(id => map.getLayer(id));
+  const p = layers.length && map.queryRenderedFeatures(box, { layers })[0]?.properties;
+  if (!p) return null;
+  const rows = [];
+  if (p.refs) rows.push(['Hiking routes', String(p.refs).replace('/', ' · ')]);
+  if (+p.vf) rows.push(['Difficulty', 'Via ferrata']);
+  else if (SAC_SCALE[+p.sac]) rows.push(['Difficulty', SAC_SCALE[+p.sac]]);
+  return rows;
+}
 const PICK = ['saved-places', 'peaks', 'outdoor-points', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
 const KIND = { path: 'Trail', track: 'Track', cycleway: 'Cycle path', footway: 'Footpath', steps: 'Steps', bridleway: 'Bridleway', pedestrian: 'Pedestrian street', peak: 'Peak', saddle: 'Mountain pass', volcano: 'Volcano', alpine_hut: 'Alpine hut', wilderness_hut: 'Bivouac / unstaffed hut', drinking_water: 'Drinking water', water_point: 'Water point', spring: 'Spring', viewpoint: 'Viewpoint', camp_site: 'Campsite', guidepost: 'Signpost', aerialway: 'Cable car / lift', motorway: 'Motorway', trunk: 'Trunk road', primary: 'Main road', secondary: 'Secondary road', tertiary: 'Local road', minor: 'Minor road', service: 'Service road', city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', suburb: 'District', river: 'River', stream: 'Stream', lake: 'Lake' };
 function describe(feature) {
@@ -293,15 +309,16 @@ function describe(feature) {
 }
 function inspect(event) {
   const layers = PICK.filter(id => map.getLayer(id)), r = 10;
-  const features = map.queryRenderedFeatures([[event.point.x - r, event.point.y - r], [event.point.x + r, event.point.y + r]], { layers });
+  const box = [[event.point.x - r, event.point.y - r], [event.point.x + r, event.point.y + r]];
+  const features = map.queryRenderedFeatures(box, { layers });
   features.sort((a, b) => layers.indexOf(a.layer.id) - layers.indexOf(b.layer.id));
-  const feature = features[0];
+  const feature = features[0], route = !feature || feature.geometry.type !== 'Point' ? routeRows(box) : null;
   let lat = event.lngLat.lat, lon = event.lngLat.lng;
   if (feature?.geometry.type === 'Point') [lon, lat] = feature.geometry.coordinates;
-  if (!feature) { showPoint({ lat, lon }); return; }
+  if (!feature) { showPoint(route ? { lat, lon, title: 'Trail', kind: 'Trail', rows: route } : { lat, lon }); return; }
   if (feature.layer.id === 'saved-places') { showPoint({ placeId: feature.properties.id }); return; }
   const { title, kind } = describe(feature), p = feature.properties;
-  const rows = featureRows(p).filter(([name]) => !['Type', 'Detail', 'Elevation (m)'].includes(name));
+  const rows = [...featureRows(p).filter(([name]) => !['Type', 'Detail', 'Elevation (m)'].includes(name)), ...(route || [])];
   const water = ['drinking_water', 'water_point', 'spring'].includes(p.subclass) || ['drinking_water', 'water_point', 'spring'].includes(p.class);
   showPoint({ lat, lon, title, kind, subclass: p.subclass || p.class, rows, elevation: Number.isFinite(+p.ele) && p.ele !== null && p.ele !== '' ? +p.ele : null, note: water ? 'Mapped water point: current supply and potability are not verified.' : '' });
 }
@@ -471,6 +488,7 @@ async function renderRegions() {
     card.append(node('strong', region.name), node('p', `${formatBytes(region.bytes)} · saved ${new Date(region.created).toLocaleDateString()}`));
     badges.append(node('span', 'Map & contours', 'badge'));
     if (region.aerialTiles) badges.append(node('span', 'Aerial photos', 'badge'));
+    if (region.trailCells?.length) badges.append(node('span', 'Trail routes', 'badge'));
     badges.append(region.terrain?.version === TERRAIN_PACKAGE_VERSION ? node('span', 'Offline panoramas', 'badge') : node('span', 'No panoramas', 'badge off'));
     if (center && containsPosition(region.bounds, [center.lat, center.lng])) badges.append(node('span', 'In view', 'badge'));
     if (region.attribution && region.type !== 'tiles') card.append(node('p', region.attribution));
