@@ -68,6 +68,11 @@ the service worker ([terra/trails.js](../../terra/trails.js), `tagTile`):
 4. writes `trail_rank`, `trail_sac`, `trail_vf` and `trail_refs` on the
    pieces; everything else in the tile stays as it was.
 
+Via ferratas mapped as `highway=via_ferrata` are not in the OpenFreeMap
+tiles at all (OpenMapTiles has no class for them; about 280 km in Italy), so
+their records carry all their nodes and their name, and the service worker
+adds them as lines of their own (`class=path`, `subclass=via_ferrata`).
+
 Measured on real tiles (Riva, Dolomites, Apuan Alps, Valle d'Aosta) against
 the exact way geometry: 97–99.5 % of route length tagged correctly at
 z13–14 and 94–99.8 % at z12, with almost no wrong tags; the rest stays an
@@ -78,7 +83,7 @@ milliseconds.
 
 ## Cell files
 
-One file per z8 tile: `v2/<x>-<y>.trw`, gzipped, format `TRW1` (described in
+One file per z8 tile: `v2/<x>-<y>.trw`, gzipped, format `TRW2` (described in
 `parseCell` in terra/trails.js). A way goes into every cell its stored
 nodes lie in or near. A cell is fetched whole, so the host needs no range
 requests. `v2/manifest.json` lists the cells and their sizes; `_headers`

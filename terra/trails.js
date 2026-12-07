@@ -4,7 +4,8 @@
 // tools/trails) list the tagged ways by a few of their nodes, and tagTile cuts
 // the base tile's transportation lines where those ways end and adds
 // trail_rank, trail_sac, trail_vf and trail_refs to the pieces they cover.
-// No second geometry: the routes are the base map's lines. Optional: without a
+// No second geometry: the routes are the base map's lines. Only via ferratas
+// (highway=via_ferrata), which the base map leaves out, come as lines of their own. Optional: without a
 // cell (outside the built area, offline without a saved area, a failed
 // download) the map simply shows its usual trails.
 // A plain script (no import/export) so the service worker can importScripts it;
@@ -79,19 +80,21 @@
   const message = (field, bytes) => writer().varint(field * 8 + 2).varint(bytes.length).bytes(bytes).done();
 
   // --- Trail cells -----------------------------------------------------------------
-  // Cell file: gzip of "TRW1", varint refs count, refs (varint length + UTF-8),
+  // Cell file: gzip of "TRW2", varint strings count, strings (varint length + UTF-8),
   // varint way count, then per way: varint flags (rank | sac << 3 | vf << 6 |
   // two-node << 7), varint ref index + 1 (0: none), and its points as zigzag
   // deltas from the previous point (x, y in z14 units): both ends; the node
   // next to each end unless the way has only two nodes; varint witness count
   // and each witness (one inner node per z14 tile the way crosses) with the node
-  // after it. A way is listed in every cell its points lie in or near.
+  // after it. Then varint count of lines of their own (ways the base map lacks):
+  // varint way index, varint name index + 1, varint node count, the nodes as
+  // further deltas. A way is listed in every cell its points lie in or near.
   async function parseCell(buffer) {
     if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < 10 || buffer.byteLength > MAX_CELL_BYTES) throw invalid();
     let bytes = new Uint8Array(buffer);
     if (!isGzip(bytes)) throw invalid();
     try { bytes = new Uint8Array(await gunzip(bytes)); } catch { throw invalid(); }
-    if (bytes.length > MAX_PAYLOAD || bytes[0] !== 84 || bytes[1] !== 82 || bytes[2] !== 87 || bytes[3] !== 49) throw invalid();
+    if (bytes.length > MAX_PAYLOAD || bytes[0] !== 84 || bytes[1] !== 82 || bytes[2] !== 87 || bytes[3] !== 50) throw invalid();
     const r = reader(bytes, 4), decoder = new TextDecoder();
     const refCount = r.varint(), refs = [];
     if (refCount > bytes.length) throw invalid();
@@ -115,6 +118,14 @@
       for (let j = 0; j < n; j++) wit.push(...point(), ...point());
     }
     witStart[count] = wit.length / 4;
+    const lines = [];
+    for (let k = r.varint(); k > 0; k--) {
+      const way = r.varint(), name = r.varint(), n = r.varint();
+      if (way >= count || name > refs.length || n < 2 || n > bytes.length) throw invalid();
+      const pts = new Int32Array(n * 2); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < n; i++) { const [x, y] = point(); pts[i * 2] = x; pts[i * 2 + 1] = y; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      lines.push({ way, name: name ? refs[name - 1] : '', pts, box: [x0, y0, x1, y1] });
+    }
     if (!r.done) throw invalid();
     // Ways by the z14 tiles their points lie in.
     const grid = new Map(), add = (x, y, i) => { const key = (x >> TILE_SHIFT) * 16384 + (y >> TILE_SHIFT), list = grid.get(key); if (!list) grid.set(key, [i]); else if (list.at(-1) !== i) list.push(i); };
@@ -123,7 +134,7 @@
       for (let j = 0; j < 4; j += 2) { add(ends[i * 4 + j], ends[i * 4 + j + 1], i); add(seconds[i * 4 + j], seconds[i * 4 + j + 1], i); }
       for (let j = witStart[i]; j < witStart[i + 1]; j++) add(witness[j * 4], witness[j * 4 + 1], i);
     }
-    return { refs, flags, ref, ends, seconds, witStart, witness, grid, count };
+    return { refs, flags, ref, ends, seconds, witStart, witness, grid, count, lines };
   }
 
   // --- Cutting and identifying ----------------------------------------------------------
@@ -141,13 +152,40 @@
     const seen = new Set();
     for (let tx = t0x; tx <= t1x; tx++) for (let ty = t0y; ty <= t1y; ty++) for (const i of cell.grid.get(tx * 16384 + ty) || []) seen.add(i);
     const local = (gx, gy) => [(gx - ox) / S, (gy - oy) / S];
-    const ways = [], ends = grid(), witnesses = grid();
+    const ways = [], ends = grid(), witnesses = grid(), own = [];
+    for (const line of cell.lines) {
+      const [x0, y0, x1, y1] = line.box;
+      if (x1 < ox - margin || y1 < oy - margin || x0 > ox + UNITS * S + margin || y0 > oy + UNITS * S + margin) continue;
+      const pts = []; for (let i = 0; i < line.pts.length; i += 2) pts.push(local(line.pts[i], line.pts[i + 1]));
+      for (const part of clip(pts)) own.push({ way: { index: line.way }, name: line.name, part });
+    }
     for (const i of seen) {
       const e = cell.ends, s = cell.seconds, w = { index: i, two: !!(cell.flags[i] & 128), ends: [local(e[i * 4], e[i * 4 + 1]), local(e[i * 4 + 2], e[i * 4 + 3])], seconds: [local(s[i * 4], s[i * 4 + 1]), local(s[i * 4 + 2], s[i * 4 + 3])] };
       ways.push(w); ends.add([...w.ends[0], w, 0]); ends.add([...w.ends[1], w, 1]);
       for (let j = cell.witStart[i]; j < cell.witStart[i + 1]; j++) { const v = cell.witness; witnesses.add([...local(v[j * 4], v[j * 4 + 1]), ...local(v[j * 4 + 2], v[j * 4 + 3]), w]); }
     }
-    return { ways, ends, witnesses };
+    return { ways, ends, witnesses, own };
+  }
+  // A polyline cut to the tile and its buffer: the parts inside.
+  function clip(pts) {
+    const lo = -BUFFER, hi = UNITS + BUFFER, parts = [];
+    let part = null;
+    for (let i = 1; i < pts.length; i++) {
+      let [ax, ay] = pts[i - 1], [bx, by] = pts[i], t0 = 0, t1 = 1;
+      const dx = bx - ax, dy = by - ay;
+      let inside = true;
+      for (const [p, q] of [[-dx, ax - lo], [dx, hi - ax], [-dy, ay - lo], [dy, hi - ay]]) {
+        if (p === 0) { if (q < 0) { inside = false; break; } continue; }
+        const t = q / p;
+        if (p < 0) { if (t > t1) { inside = false; break; } if (t > t0) t0 = t; } else { if (t < t0) { inside = false; break; } if (t < t1) t1 = t; }
+      }
+      if (!inside) { part = null; continue; }
+      const a = [ax + dx * t0, ay + dy * t0], b = [ax + dx * t1, ay + dy * t1];
+      if (!part || t0 > 0) { part = [a]; parts.push(part); }
+      part.push(b);
+      if (t1 < 1) part = null;
+    }
+    return parts;
   }
   // Points bucketed by position (tile units), looked up along a segment.
   const BUCKET = 128;
@@ -244,7 +282,7 @@
   function tagTile(bytes, z, x, y, cell) {
     if (z < MIN_ZOOM || z > MAX_ZOOM || !cell?.count) return null;
     const near = candidates(cell, z, x, y);
-    if (!near.ways.length) return null;
+    if (!near.ways.length && !near.own.length) return null;
     const top = reader(bytes), layers = [];
     let target = null;
     while (!top.done) {
@@ -255,9 +293,11 @@
         while (!r.done) { const g = r.field(); if (g.field === 1 && g.wire === 2 && new TextDecoder().decode(bytes.subarray(g.from, g.to)) === LAYER) { target = f; break; } }
       }
     }
-    if (!target) return null;
-    // The layer's parts: keys, values and features; anything else is copied.
-    const r = reader(bytes, target.from, target.to), keys = [], values = [], features = [], other = [];
+    if (!target && !near.own.length) return null;
+    // The layer's parts: keys, values and features; anything else is copied
+    // (a tile without the layer gets a new one for the via ferratas).
+    const r = target ? reader(bytes, target.from, target.to) : reader(new Uint8Array(0)), keys = [], values = [], features = [], other = [];
+    if (!target) other.push(writer().varint(15 * 8).varint(2).done(), message(1, new TextEncoder().encode(LAYER)), writer().varint(5 * 8).varint(UNITS).done());
     while (!r.done) {
       const g = r.field();
       if (g.field === 3 && g.wire === 2) keys.push(new TextDecoder().decode(bytes.subarray(g.from, g.to)));
@@ -319,6 +359,15 @@
         out.push(message(2, w.done()));
       }
     }
+    // Via ferratas: not on the base map, so drawn from their own nodes.
+    for (const { way, name, part } of near.own) {
+      const pts = clean(part); if (!pts) continue;
+      const tags = [keyIndex('class'), valueIndex('path'), keyIndex('subclass'), valueIndex('via_ferrata'), ...(name ? [keyIndex('name'), valueIndex(name)] : []), ...trailTags(way)];
+      const w = writer(), packed = writer();
+      for (const v of tags) packed.varint(v);
+      w.bytes(message(2, packed.done())).varint(3 * 8).varint(2).bytes(message(4, encodeGeometry([pts])));
+      out.push(message(2, w.done())); changed = true;
+    }
     if (!changed) return null;
     const layer = writer();
     for (const part of other) layer.bytes(part);
@@ -328,6 +377,7 @@
     for (const f of out) layer.bytes(f);
     const tile = writer();
     for (const f of layers) tile.bytes(f === target ? message(3, layer.done()) : bytes.subarray(f.start, f.end));
+    if (!target) tile.bytes(message(3, layer.done()));
     return tile.done();
   }
 

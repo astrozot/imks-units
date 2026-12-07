@@ -180,7 +180,8 @@ cells from Geofabrik extracts (`tools/trails`, currently Italy: 12 MB): the
 tagged ways, each by a few of its nodes. With the option on, the base map is
 asked for with `?trails=1` and the service worker writes the routes onto the
 base map's own trails at z12–14 (`tagTile` in `trails.js`, explained in
-tools/trails/README.md), so routes and trails are the same lines. Cells come
+tools/trails/README.md), so routes and trails are the same lines. Via ferratas,
+which the base map leaves out, are added as lines of their own. Cells come
 from saved areas first, then recently viewed cells (refreshed weekly), then
 online. Saved areas include the cells that cover them. Where a cell is missing
 (outside the built area, offline elsewhere, a failed download) the usual trails

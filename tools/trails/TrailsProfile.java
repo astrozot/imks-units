@@ -18,9 +18,14 @@
 // one inner node per z14 tile the way crosses (the one nearest its middle)
 // with the node after it.
 //
-// Record (big endian): long way id, byte rank, byte sac, byte vf, UTF refs,
-// int node count, 4 ints ends, 4 ints next-to-end nodes (only if more than two
-// nodes), int witness count, 4 ints per witness (node, next node).
+// highway=via_ferrata ways are not in the OpenFreeMap tiles at all (the
+// OpenMapTiles schema has no class for them), so they also carry all their
+// nodes and their name, and Terra adds them as lines of their own.
+//
+// Record (big endian): long way id, byte rank, byte sac, byte vf, byte own
+// (1: all nodes follow), UTF refs, UTF name (empty unless own), int node count,
+// 4 ints ends, 4 ints next-to-end nodes (only if more than two nodes), int
+// witness count, 4 ints per witness (node, next node), then if own 2 ints per node.
 
 import com.onthegomap.planetiler.FeatureCollector;
 import com.onthegomap.planetiler.Planetiler;
@@ -95,17 +100,21 @@ public class TrailsProfile implements Profile {
       Integer best = witnesses.get(tile);
       if (best == null || Math.abs(i - (n - 1) / 2.0) < Math.abs(best - (n - 1) / 2.0)) witnesses.put(tile, i);
     }
-    write(sf.id(), rank, sac, vf, String.join("/", refs), x, y, witnesses.values());
+    boolean own = sf.hasTag("highway", "via_ferrata");
+    Object name = own ? sf.getTag("name") : null;
+    write(sf.id(), rank, sac, vf, own, String.join("/", refs), name == null ? "" : name.toString(), x, y, witnesses.values());
   }
 
-  synchronized void write(long id, int rank, int sac, boolean vf, String refs, int[] x, int[] y, java.util.Collection<Integer> witnesses) {
+  synchronized void write(long id, int rank, int sac, boolean vf, boolean own, String refs, String name, int[] x, int[] y, java.util.Collection<Integer> witnesses) {
     int n = x.length;
     try {
-      out.writeLong(id); out.writeByte(rank); out.writeByte(sac); out.writeByte(vf ? 1 : 0); out.writeUTF(refs); out.writeInt(n);
+      out.writeLong(id); out.writeByte(rank); out.writeByte(sac); out.writeByte(vf ? 1 : 0); out.writeByte(own ? 1 : 0);
+      out.writeUTF(refs); out.writeUTF(name.length() > 200 ? name.substring(0, 200) : name); out.writeInt(n);
       out.writeInt(x[0]); out.writeInt(y[0]); out.writeInt(x[n - 1]); out.writeInt(y[n - 1]);
       if (n > 2) { out.writeInt(x[1]); out.writeInt(y[1]); out.writeInt(x[n - 2]); out.writeInt(y[n - 2]); }
       out.writeInt(witnesses.size());
       for (int i : witnesses) { out.writeInt(x[i]); out.writeInt(y[i]); out.writeInt(x[i + 1]); out.writeInt(y[i + 1]); }
+      if (own) for (int i = 0; i < n; i++) { out.writeInt(x[i]); out.writeInt(y[i]); }
       count++;
     } catch (IOException e) { throw new UncheckedIOException(e); }
   }

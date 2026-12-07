@@ -1,4 +1,4 @@
-// Packs the way records written by TrailsProfile into one gzipped "TRW1" cell
+// Packs the way records written by TrailsProfile into one gzipped "TRW2" cell
 // file per z8 tile, plus manifest.json and the _headers file for
 // workers/trails-static. Static hosting, no range requests needed.
 //
@@ -23,21 +23,24 @@ const MARGIN = 512;
 const buf = fs.readFileSync(input), ways = [];
 for (let p = 0; p < buf.length;) {
   const id = buf.readBigInt64BE(p); p += 8;
-  const rank = buf[p], sac = buf[p + 1], vf = buf[p + 2]; p += 3;
-  const n = buf.readUInt16BE(p); p += 2;
-  const refs = buf.toString('utf8', p, p + n); p += n;
+  const rank = buf[p], sac = buf[p + 1], vf = buf[p + 2], own = buf[p + 3]; p += 4;
+  const text = () => { const n = buf.readUInt16BE(p); p += 2; const t = buf.toString('utf8', p, p + n); p += n; return t; };
+  const refs = text(), name = text();
   const nodes = buf.readInt32BE(p); p += 4;
   const int = () => { const v = buf.readInt32BE(p); p += 4; return v; };
   const ends = [int(), int(), int(), int()], seconds = nodes > 2 ? [int(), int(), int(), int()] : null;
   const witnesses = []; for (let k = int(); k > 0; k--) witnesses.push([int(), int(), int(), int()]);
-  if (rank > 4 || sac > 6 || vf > 1) throw new Error(`Way ${id}: unexpected attributes`);
-  ways.push({ flags: rank | sac << 3 | vf << 6 | (seconds ? 0 : 128), refs, ends, seconds, witnesses });
+  const line = own ? Array.from({ length: nodes }, () => [int(), int()]) : null;
+  if (rank > 4 || sac > 6 || vf > 1 || own > 1) throw new Error(`Way ${id}: unexpected attributes`);
+  ways.push({ flags: rank | sac << 3 | vf << 6 | (seconds ? 0 : 128), refs, name, ends, seconds, witnesses, line });
 }
 
 // --- Cells -------------------------------------------------------------------------------
 const cells = new Map();
 for (const way of ways) {
   const keys = new Set(), points = [way.ends, way.seconds || [], ...way.witnesses].flatMap(q => [[q[0], q[1]], [q[2], q[3]]]).filter(q => q.length && q[0] !== undefined);
+  // Lines of their own go into every cell they pass through (nodes of long segments in between too).
+  if (way.line) way.line.forEach(([x, y], i) => { points.push([x, y]); const [px, py] = way.line[i - 1] || [x, y], steps = Math.ceil(Math.hypot(x - px, y - py) / MARGIN); for (let k = 1; k < steps; k++) points.push([Math.round(px + (x - px) * k / steps), Math.round(py + (y - py) * k / steps)]); });
   for (const [x, y] of points)
     for (const cx of new Set([(x - MARGIN) >> CELL_SHIFT, x >> CELL_SHIFT, (x + MARGIN) >> CELL_SHIFT]))
       for (const cy of new Set([(y - MARGIN) >> CELL_SHIFT, y >> CELL_SHIFT, (y + MARGIN) >> CELL_SHIFT])) keys.add(`${cx}-${cy}`);
@@ -48,11 +51,11 @@ const zz = v => v < 0 ? -2 * v - 1 : 2 * v;
 const dir = path.join(publicDir, VERSION);
 fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
-const manifest = { format: 'TRW1', version: VERSION, source, built: new Date().toISOString(), cellZoom: CELL_ZOOM, cells: {} };
+const manifest = { format: 'TRW2', version: VERSION, source, built: new Date().toISOString(), cellZoom: CELL_ZOOM, cells: {} };
 for (const [key, list] of [...cells].sort()) {
   list.sort((a, b) => a.ends[1] - b.ends[1] || a.ends[0] - b.ends[0]);
-  const refs = [...new Set(list.map(w => w.refs).filter(Boolean))].sort(), refIndex = new Map(refs.map((r, i) => [r, i + 1]));
-  const out = [...Buffer.from('TRW1')];
+  const refs = [...new Set(list.flatMap(w => [w.refs, w.name]).filter(Boolean))].sort(), refIndex = new Map(refs.map((r, i) => [r, i + 1]));
+  const out = [...Buffer.from('TRW2')];
   varint(out, refs.length);
   for (const r of refs) { const b = Buffer.from(r); varint(out, b.length); out.push(...b); }
   varint(out, list.length);
@@ -64,6 +67,13 @@ for (const [key, list] of [...cells].sort()) {
     if (w.seconds) { point(w.seconds[0], w.seconds[1]); point(w.seconds[2], w.seconds[3]); }
     varint(out, w.witnesses.length);
     for (const q of w.witnesses) { point(q[0], q[1]); point(q[2], q[3]); }
+  }
+  // Ways missing from the base map (via ferratas): their full lines and names.
+  const own = list.map((w, i) => [w, i]).filter(([w]) => w.line);
+  varint(out, own.length);
+  for (const [w, i] of own) {
+    varint(out, i); varint(out, refIndex.get(w.name) || 0); varint(out, w.line.length);
+    for (const [x, y] of w.line) point(x, y);
   }
   const file = zlib.gzipSync(Buffer.from(out), { level: 9 });
   if (file.length > MAX_CELL_BYTES) throw new Error(`Cell ${key} is ${file.length} bytes, over the ${MAX_CELL_BYTES} limit Terra accepts`);

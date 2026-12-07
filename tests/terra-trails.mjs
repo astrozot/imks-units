@@ -54,6 +54,9 @@ const ways = [
   { id: 2, sac: 3, nodes: [g(1500, 1000), g(1500, 1600), g(1500, 2200)] },
   // A via ferrata crossing the cycleway at one of its own nodes: must not tag the cycleway.
   { id: 3, vf: 1, sac: 5, nodes: [g(2600, 2300), g(2600, 2500), g(2600, 2900)] },
+  // A via ferrata the base map lacks (highway=via_ferrata): added as a line of its own,
+  // from inside the tile to beyond its buffer.
+  { id: 5, rank: 1, sac: 5, vf: 1, refs: '404B', own: true, name: "Ferrata dell'Amicizia", nodes: [g(3000, 3000), g(3500, 3400), g(4600, 3400)] },
   // A route far away in another z8 cell.
   { id: 4, rank: 4, refs: 'E5', nodes: [[(2200 * 4096 + 10) * S, (1400 * 4096 + 10) * S], [(2200 * 4096 + 900) * S, (1400 * 4096 + 10) * S]] },
 ];
@@ -73,13 +76,13 @@ try {
   fs.writeFileSync(input, trailWays(ways));
   fs.mkdirSync(path.join(out, 'v1'), { recursive: true }); fs.writeFileSync(path.join(out, 'v1/old.trl'), 'kept');
   const summary = JSON.parse(execFileSync(process.execPath, [path.join(root, 'tools/trails/package.mjs'), input, out, 'test'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
-  assert.equal(summary.ways, 4); assert.equal(summary.cells, 2);
+  assert.equal(summary.ways, 5); assert.equal(summary.cells, 2);
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'v2/manifest.json'), 'utf8'));
   assert.deepEqual(Object.keys(manifest.cells).sort(), ['135-91', '137-87']);
   assert.equal(fs.readFileSync(path.join(out, 'v1/old.trl'), 'utf8'), 'kept', 'older versions stay for installed apps');
   assert.match(fs.readFileSync(path.join(out, '_headers'), 'utf8'), /Access-Control-Allow-Origin: \*/);
   const file = fs.readFileSync(path.join(out, 'v2/135-91.trw')), cell = await T.parseCell(arrayBuffer(file));
-  assert.equal(cell.count, 3); assert.deepEqual(cell.refs, ['434']);
+  assert.equal(cell.count, 4); assert.deepEqual(cell.refs, ['404B', '434', "Ferrata dell'Amicizia"]); assert.equal(cell.lines.length, 1);
   assert.equal(T.cellUrl(135, 91), `${T.BASE}135-91.trw`);
   assert.deepEqual(T.cellOf(12, X, Y), { x: 135, y: 91 }); assert.deepEqual(T.cellOf(14, X * 4 + 3, Y * 4), { x: 135, y: 91 });
 
@@ -100,14 +103,22 @@ try {
   assert.deepEqual({ ...route.props }, { class: 'path', subclass: 'path', name: 'Test hiking path', trail_rank: 2, trail_sac: 2, trail_vf: 0, trail_refs: '434' });
   assert.deepEqual(plain.lines, [[[200, 2200], [1000, 2200]], [[2000, 2200], [3896, 2200]]]);
   assert.equal(lines.length, 2);
-  // The side trail is not on the base map, so it adds nothing; the via ferrata only crosses the cycleway.
-  assert.ok(!after.transportation.some(f => f.props.trail_sac === 3 || f.props.trail_vf === 1));
-  assert.deepEqual(after.transportation.filter(f => f.props.name !== 'Test hiking path'), before.transportation.filter(f => f.props.name !== 'Test hiking path'));
+  // The side trail is not on the base map, so it adds nothing; the crossing via ferrata
+  // tags nothing; the via ferrata missing from the base map comes as its own line, clipped at the buffer.
+  assert.ok(!after.transportation.some(f => f.props.trail_sac === 3 || (f.props.trail_vf === 1 && f.props.subclass !== 'via_ferrata')));
+  const ferrata = after.transportation.filter(f => f.props.subclass === 'via_ferrata');
+  assert.equal(ferrata.length, 1);
+  assert.deepEqual({ ...ferrata[0].props }, { class: 'path', subclass: 'via_ferrata', name: "Ferrata dell'Amicizia", trail_rank: 1, trail_sac: 5, trail_vf: 1, trail_refs: '404B' });
+  assert.deepEqual(ferrata[0].lines, [[[3000, 3000], [3500, 3400], [4160, 3400]]]);
+  assert.deepEqual(after.transportation.filter(f => f.props.name !== 'Test hiking path' && f.props.subclass !== 'via_ferrata'), before.transportation.filter(f => f.props.name !== 'Test hiking path'));
   // Nothing to do: other zooms, no cell, no ways nearby, no transportation layer.
   assert.equal(T.tagTile(new Uint8Array(tile), 11, X >> 1, Y >> 1, cell), null);
   assert.equal(T.tagTile(new Uint8Array(tile), Z, X, Y, null), null);
   assert.equal(T.tagTile(new Uint8Array(tile), Z, X + 3, Y, cell), null);
-  assert.equal(T.tagTile(new Uint8Array(layer('water', [])), Z, X, Y, cell), null);
+  assert.equal(T.tagTile(new Uint8Array(layer('water', [])), 14, X * 4 + 3, Y * 4, cell), null);
+  // A tile without the layer gets one for the via ferrata.
+  const bare = readTile(Buffer.from(T.tagTile(new Uint8Array(layer('water', [])), Z, X, Y, cell)));
+  assert.deepEqual(bare.transportation.map(f => f.props.subclass), ['via_ferrata']);
   // z14: the same route on a child tile's own grid (x 4X+1, y 4Y+2), clipped at the
   // tile buffer: it starts before the tile (1000·4 − 4096 = −96) and ends at 3904.
   const y14 = 2200 * 4 - 2 * 4096, child = layer('transportation', [[2, [[-64, y14], [4160, y14]], { class: 'path' }]]);
