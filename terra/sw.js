@@ -114,7 +114,14 @@ async function remember(request, response, name = BROWSE, limit = BROWSE_LIMIT) 
 // its outline), else Esri. Only national tiles are kept for offline use: Esri's
 // terms do not allow storing its imagery.
 const BROWSE_AERIAL = 'terra-browse-aerial', BROWSE_AERIAL_LIMIT = 1500;
-const photo = data => new Response(data, { headers: { 'Content-Type': 'image/jpeg' } });
+const photo = (data, type = 'image/jpeg') => new Response(data, { headers: { 'Content-Type': type } });
+// A missing tile is null; other failures throw (so a failing source falls back to Esri).
+const getImage = async url => {
+  const response = await fetch(url);
+  if (response.status === 404 || response.status === 204) return null;
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return { data: new Uint8Array(await response.arrayBuffer()), type: response.headers.get('Content-Type') };
+};
 async function aerialTile(event, z, x, y) {
   const box = tileBounds(z, x, y);
   for (const region of await savedRegions()) {
@@ -125,16 +132,19 @@ async function aerialTile(event, z, x, y) {
   const key = event.request.url;
   if (self.navigator.onLine !== false) {
     const source = TerraAerial.pick(z, x, y);
-    for (const from of source.offline ? [source, TerraAerial.ESRI] : [source]) {
+    if (source.offline) {
       try {
-        const response = await fetch(from.url(z, x, y));
-        if (!response.ok) continue;
-        const data = new Uint8Array(await response.arrayBuffer());
-        if (!TerraAerial.isPhoto(response.headers.get('Content-Type'), data)) continue;
-        if (from.offline) event.waitUntil(remember(key, photo(data), BROWSE_AERIAL, BROWSE_AERIAL_LIMIT).catch(() => {}));
-        return photo(data);
-      } catch { /* next source, then the recently viewed copy */ }
+        const image = await TerraAerial.loadTile(source, z, x, y, getImage);
+        if (image) { event.waitUntil(remember(key, photo(image.data, image.type), BROWSE_AERIAL, BROWSE_AERIAL_LIMIT).catch(() => {})); return photo(image.data, image.type); }
+      } catch { /* Esri, then the recently viewed copy */ }
     }
+    try {
+      const response = await fetch(TerraAerial.ESRI.url(z, x, y));
+      if (response.ok) {
+        const data = new Uint8Array(await response.arrayBuffer());
+        if (TerraAerial.isPhoto(response.headers.get('Content-Type'), data)) return photo(data);
+      }
+    } catch { /* the recently viewed copy */ }
   }
   return (await (await caches.open(BROWSE_AERIAL)).match(key)) || new Response(null, { status: 404 });
 }

@@ -518,7 +518,7 @@ function aerialInfo(bounds) {
   if (!photos.jobs.length) aerialBox.checked = false;
   $('area-aerial-info').textContent = photos.jobs.length
     ? `${photos.sources.join(', ')} · about ${formatBytes(photos.jobs.length * AERIAL_TILE_BYTES)}, ${photos.maxzoom >= 16 ? 'about 2 m per pixel' : `to zoom ${photos.maxzoom}; choose a smaller area for more detail`}.`
-    : 'Not available here: open aerial photos can be saved in Switzerland, Austria, France, Spain and South Tyrol. Elsewhere they need a connection.';
+    : 'Not available here: open aerial photos can be saved in Italy, Switzerland, Austria, France and Spain. Elsewhere they need a connection.';
 }
 function updateFrame() {
   if (!map || openSheetId !== 'packs-dialog') return;

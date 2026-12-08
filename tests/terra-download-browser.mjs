@@ -25,7 +25,7 @@ const origin = `http://127.0.0.1:${server.address().port}`, browser = await chro
 try {
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
   let baseRequests = 0, concurrent = 0, maximum = 0, providerRequests = 0, offline = false, failMountains = false, buildingMountains = false, failArea = false;
-  let grass, low, high, jpeg, aerialRequests = 0, esriRequests = 0, trailRequests = 0, failTrails = false;
+  let grass, low, high, jpeg, aerialRequests = 0, esriRequests = 0, ageaRequests = 0, trailRequests = 0, failTrails = false;
   // One trail cell around the default map centre (Riva, z12 2171/1459 in z8 cell 135/91),
   // packed by tools/trails: a signed route along the middle of the fixture's hiking path.
   const g = lx => [(2171 * 4096 + lx) * 4, (1459 * 4096 + 2200) * 4], ways = path.join(os.tmpdir(), `terra-ways-${process.pid}`);
@@ -61,6 +61,8 @@ try {
       return route.fulfill({ contentType: 'image/png', body: buildingMountains ? (pathname.startsWith('/10/') ? high : low) : fixture.demTile, headers: { 'Access-Control-Allow-Origin': '*' } });
     }
     if (url.hostname === 'geoservices.buergernetz.bz.it') { aerialRequests++; return route.fulfill({ contentType: 'image/jpeg', body: jpeg, headers: { 'Access-Control-Allow-Origin': '*' } }); }
+    // AgEA: Trentino is in the 2023 flight; other years have nothing there.
+    if (url.hostname === 'geoportale.agea.gov.it') { ageaRequests++; return pathname.includes('AgEA_2023') ? route.fulfill({ contentType: 'image/jpeg', body: jpeg, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fulfill({ status: 404, body: '', headers: { 'Access-Control-Allow-Origin': '*' } }); }
     if (url.hostname === 'server.arcgisonline.com') { esriRequests++; return route.fulfill({ contentType: 'image/jpeg', body: jpeg, headers: { 'Access-Control-Allow-Origin': '*' } }); }
     if (url.hostname === 'planetarycomputer.microsoft.com') return route.fulfill({ contentType: 'image/png', body: grass, headers: { 'Access-Control-Allow-Origin': '*' } });
     if (url.hostname === 'terra-trails.marco-lombardi.workers.dev') {
@@ -100,17 +102,19 @@ try {
   assert.equal(await page.locator('#saved-packs .pack').count(), 1);
   assert.equal(await page.evaluate(async () => (await caches.keys()).filter(key => key.startsWith('terra-region-')).length), 1, 'Failed area leaves no partial tile cache');
   failArea = false;
-  // Aerial photos: no national imagery around the fixture area, so the option is off;
+  // Aerial photos: AgEA around the fixture area (Italy), none in Slovenia, so the option is off there;
   // in South Tyrol the national orthophoto is saved with the area, never Esri.
+  await page.waitForFunction(() => !document.querySelector('#area-aerial').disabled && /AgEA/.test(document.querySelector('#area-aerial-info').textContent));
+  const camera = await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const c = map.getCenter(), zoom = map.getZoom(); map.jumpTo({ center: [14.5, 46.05], zoom: 12 }); return { center: [c.lng, c.lat], zoom }; });
   await page.waitForFunction(() => document.querySelector('#area-aerial').disabled && /Not available/.test(document.querySelector('#area-aerial-info').textContent));
-  const camera = await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const c = map.getCenter(), zoom = map.getZoom(); map.jumpTo({ center: [11.35, 46.5], zoom: 12 }); return { center: [c.lng, c.lat], zoom }; });
+  await page.evaluate(async () => { const { map } = await import('/terra/app.js'); map.jumpTo({ center: [11.35, 46.5], zoom: 12 }); });
   await page.waitForFunction(() => !document.querySelector('#area-aerial').disabled && /South Tyrol/.test(document.querySelector('#area-aerial-info').textContent));
   failTrails = true; const trailsBefore = trailRequests;
   await page.fill('#area-name', 'Aerial area'); await page.check('#area-aerial');
   await page.click('#download-area');
   await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('saved and verified'), null, { timeout: 90000 });
   const aerialRegion = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.name === 'Aerial area'));
-  assert.ok(aerialRegion.aerialTiles > 100 && aerialRegion.aerialMaxZoom === 16 && aerialRequests >= aerialRegion.aerialTiles, JSON.stringify({ tiles: aerialRegion.aerialTiles, zoom: aerialRegion.aerialMaxZoom, aerialRequests }));
+  assert.ok(aerialRegion.aerialTiles > 100 && aerialRegion.aerialMaxZoom === 16 && aerialRequests + ageaRequests >= aerialRegion.aerialTiles, JSON.stringify({ tiles: aerialRegion.aerialTiles, zoom: aerialRegion.aerialMaxZoom, aerialRequests, ageaRequests }));
   assert.equal(esriRequests, 0, 'Esri imagery is never saved');
   // Trail cells are optional: a failing trail server leaves the area saved without them.
   assert.ok(trailRequests > trailsBefore && !aerialRegion.trailCells, 'Area saved without unavailable trail cells');
@@ -119,11 +123,12 @@ try {
   const aerialBefore = aerialRequests;
   const served = await page.evaluate(async () => {
     const z = 16, n = 2 ** z, x = Math.floor((11.35 + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(46.5 * Math.PI / 180)) / Math.PI) / 2 * n);
-    const inside = await fetch(`/terra/tiles/auto/aerial/${z}/${x}/${y}`), trento = await fetch('/terra/tiles/auto/aerial/14/8698/5835');
-    return { inside: [inside.status, inside.headers.get('Content-Type')], trento: trento.status };
+    const inside = await fetch(`/terra/tiles/auto/aerial/${z}/${x}/${y}`), trento = await fetch('/terra/tiles/auto/aerial/14/8698/5835'), slovenia = await fetch('/terra/tiles/auto/aerial/14/8851/5825');
+    return { inside: [inside.status, inside.headers.get('Content-Type')], trento: trento.status, slovenia: slovenia.status };
   });
   assert.deepEqual(served.inside, [200, 'image/jpeg']); assert.equal(aerialRequests, aerialBefore, 'Saved aerial tile served from the area');
-  assert.equal(served.trento, 200); assert.equal(esriRequests, 1, 'Outside national coverage, online photos come from Esri');
+  assert.equal(served.trento, 200); assert.ok(ageaRequests > 0, 'Trento comes from AgEA');
+  assert.equal(served.slovenia, 200); assert.equal(esriRequests, 1, 'Outside national coverage, online photos come from Esri');
   // The map layer and its credit line.
   await page.locator('#packs-dialog [data-close]').click();
   await page.click('#open-settings'); await page.check('#aerial');

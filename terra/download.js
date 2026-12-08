@@ -124,14 +124,18 @@ export async function downloadArea({ name, bounds, signal, progress = () => {}, 
         }
         try {
           if (tile.kind === 'aerial') {
-            // A missing or non-photo national tile is skipped: online, the map shows Esri there.
-            const response = await fetchTile(globalThis.TerraAerial.pick(tile.z, tile.x, tile.y).url(tile.z, tile.x, tile.y), workSignal, { allowMissing: true, maxBytes: MAX_AERIAL_TILE })
-              .catch(error => { if (error.status >= 400 && error.status < 500 && error.status !== 429) return new Response(null, { status: 404 }); throw error; });
-            const data = response.ok ? await response.arrayBuffer() : null;
+            // A missing national tile is skipped: online, the map shows Esri there.
+            const get = async url => {
+              const response = await fetchTile(url, workSignal, { allowMissing: true, maxBytes: MAX_AERIAL_TILE })
+                .catch(error => { if (error.status >= 400 && error.status < 500 && error.status !== 429) return null; throw error; });
+              return response?.ok ? { data: new Uint8Array(await response.arrayBuffer()), type: response.headers.get('Content-Type') } : null;
+            };
+            const { TerraAerial } = globalThis, image = await TerraAerial.loadTile(TerraAerial.pick(tile.z, tile.x, tile.y), tile.z, tile.x, tile.y, get);
             workSignal.throwIfAborted();
-            if (data && globalThis.TerraAerial.isPhoto(response.headers.get('Content-Type'), new Uint8Array(data))) {
+            if (image) {
+              const data = image.data;
               bytes += data.byteLength; aerialBytes += data.byteLength; aerialTiles++;
-              await cache.put(tileURL(id, 'aerial', tile.key), new Response(data, { headers: { 'Content-Type': 'image/jpeg' } }));
+              await cache.put(tileURL(id, 'aerial', tile.key), new Response(data, { headers: { 'Content-Type': image.type } }));
               inventory.push({ kind: 'aerial', key: tile.key, bytes: data.byteLength, sha256: await hash(data) });
             }
             progress(`Downloading tiles… ${++done}/${total} · ${(bytes / 1e6).toFixed(1)} MB`, done / total * .9);

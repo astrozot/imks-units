@@ -2,19 +2,36 @@
 // uses a national open orthophoto instead of Esri World Imagery (and may save
 // it for offline use). Outlines are OpenStreetMap administrative boundaries
 // (© OpenStreetMap contributors, ODbL) simplified by Nominatim (~400 m).
+// Italy (AgEA) also gets one outline per flight year ('it2022', …): the
+// regions AgEA lists in that year's Quadro_Unione service, so the year of a
+// tile follows from where it lies.
 // Usage: node tools/terra-aerial.mjs
 import { writeFileSync } from 'node:fs';
 
-const AREAS = { ch: 'R51701', at: 'R16239', fr: 'R1403916', es: 'R1311341', bz: 'R47046' };
+const AREAS = { ch: 'R51701', at: 'R16239', fr: 'R1403916', es: 'R1311341', bz: 'R47046', it: 'R365331' };
 const THRESHOLD = { bz: 0.003 };
+// AgEA layer names → OpenStreetMap region relations.
+const REGIONS = { 'Piemonte': 44874, "Valle d'Aosta": 45155, 'Lombardia': 44879, 'Trentino Alto Adige': 45757, 'Veneto': 43648, 'Friuli Venezia Giulia': 179296,
+  'Liguria': 301482, 'Emilia Romagna': 42611, 'Toscana': 41977, 'Umbria': 42004, 'Marche': 53060, 'Lazio': 40784, 'Abruzzo': 53937, 'Molise': 41256,
+  'Campania': 40218, 'Puglia': 40095, 'Basilicata': 40137, 'Calabria': 1783980, 'Sicilia': 39152, 'Sardegna': 7361997 };
+const YEARS = [2022, 2023, 2024];
+const seen = new Set();
+for (const year of YEARS) {
+  const service = await (await fetch(`https://geoportale.agea.gov.it/server/rest/services/AgEA/Quadro_Unione_${year}/FeatureServer?f=json`)).json();
+  const ids = service.layers.map(layer => { const id = REGIONS[layer.name]; if (!id) throw new Error(`Unknown AgEA region “${layer.name}”`); seen.add(layer.name); return `R${id}`; });
+  AREAS[`it${year}`] = ids.join(','); THRESHOLD[`it${year}`] = 0.008;
+  console.log(year, service.layers.map(layer => layer.name).join(', '));
+}
+for (const name of Object.keys(REGIONS)) if (!seen.has(name)) console.warn(`No AgEA flight year for ${name}: Esri is used there`);
 const ringArea = r => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); };
 const out = {};
 for (const [id, relation] of Object.entries(AREAS)) {
   const url = `https://nominatim.openstreetmap.org/lookup?osm_ids=${relation}&format=geojson&polygon_geojson=1&polygon_threshold=${THRESHOLD[id] ?? 0.004}`;
   const response = await fetch(url, { headers: { 'User-Agent': 'terra-map-build-tool/1.0' } });
   if (!response.ok) throw new Error(`${id}: HTTP ${response.status}`);
-  const geometry = (await response.json()).features[0].geometry;
-  const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
+  const features = (await response.json()).features;
+  if (features.length !== relation.split(',').length) throw new Error(`${id}: ${features.length} outlines for ${relation}`);
+  const polygons = features.flatMap(({ geometry }) => geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates);
   // Every ring (holes too, for the even-odd test); islands under ~2 km² are dropped.
   out[id] = polygons.filter(p => ringArea(p[0]) > 2e-4).flat().map(ring => ring.flatMap(([lon, lat]) => [+lon.toFixed(4), +lat.toFixed(4)]));
   console.log(id, out[id].length, 'rings', out[id].reduce((n, r) => n + r.length / 2, 0), 'points');

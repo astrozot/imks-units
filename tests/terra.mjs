@@ -109,15 +109,28 @@ assert.throws(() => areaBounds([0, 85], 10), /80°/);
 assert.throws(() => downloadPlan([-20, -20, 20, 20]), /too many|limit/);
 // Aerial photos: national orthophotos inside their outlines (with a margin), Esri elsewhere.
 await import('../terra/aerial-coverage.js'); await import('../terra/aerial.js');
-const { sourceAt, pick, isPhoto } = globalThis.TerraAerial;
-for (const [lon, lat, id] of [[7.447, 46.948, 'ch'], [16.37, 48.21, 'at'], [2.29, 48.86, 'fr'], [-3.7, 40.42, 'es'], [11.35, 46.5, 'bz'], [11.12, 46.07, 'esri'], [9.19, 45.46, 'esri'], [8.97, 45.97, 'esri']]) assert.equal(sourceAt(lon, lat).id, id, `${lon}, ${lat}`);
+const { sourceAt, pick, isPhoto, tileUrls, loadTile, NATIONAL } = globalThis.TerraAerial;
+for (const [lon, lat, id] of [[7.447, 46.948, 'ch'], [16.37, 48.21, 'at'], [2.29, 48.86, 'fr'], [-3.7, 40.42, 'es'], [11.35, 46.5, 'bz'], [11.12, 46.07, 'it'], [9.19, 45.46, 'it'], [13.14, 46.33, 'it'], [8.97, 45.97, 'esri'], [14.5, 46.05, 'esri'], [12.45, 43.94, 'esri']]) assert.equal(sourceAt(lon, lat).id, id, `${lon}, ${lat}`);
+// AgEA: the flight year follows from the region; across a region border, every year that reaches the tile.
+const agea = NATIONAL.find(s => s.id === 'it'), tileAt = (lon, lat, z) => { const n = 2 ** z; return [z, Math.floor((lon + 180) / 360 * n), Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n)]; };
+const years = (lon, lat, z = 15) => tileUrls(agea, ...tileAt(lon, lat, z)).map(url => +/AgEA_(\d{4})/.exec(url)[1]);
+assert.deepEqual(years(11.12, 46.07), [2023]); assert.deepEqual(years(13.14, 46.33), [2023]); assert.deepEqual(years(12.14, 46.54), [2024]);
+assert.deepEqual(years(9.19, 45.46), [2024]); assert.deepEqual(years(12.5, 41.9), [2023]); assert.deepEqual(years(13.36, 38.12), [2022]);
+assert.deepEqual(years(11.9, 46.36, 9).sort(), [2023, 2024], 'Trentino/Veneto border');
+// Parts: a JPEG is used as it is; empty PNGs and missing tiles give nothing.
+const jpegPart = { data: new Uint8Array([0xff, 0xd8, 0xff, 1]), type: 'image/jpeg' }, emptyPng = { data: new Uint8Array(876).fill(1).map((v, i) => i === 0 ? 0x89 : i === 1 ? 0x50 : v), type: 'image/png' };
+assert.equal((await loadTile(agea, ...tileAt(11.12, 46.07, 15), async () => jpegPart)).type, 'image/jpeg');
+assert.equal(await loadTile(agea, ...tileAt(11.12, 46.07, 15), async () => null), null);
+assert.equal(await loadTile(agea, ...tileAt(11.12, 46.07, 15), async () => emptyPng), null);
 assert.equal(pick(5, 16, 11).id, 'esri');
 assert.ok(isPhoto('image/jpeg') && isPhoto('', new Uint8Array([0xff, 0xd8, 0xff])) && !isPhoto('image/png', new Uint8Array([0x89, 0x50])));
 const { aerialPlan, MAX_AERIAL_TILES } = await import('../terra/download.js');
 const bz = aerialPlan(areaBounds([11.35, 46.5], 10));
-assert.ok(bz.jobs.length > 1000 && bz.jobs.length <= MAX_AERIAL_TILES && bz.maxzoom === 16 && bz.jobs.every(t => pick(t.z, t.x, t.y).id === 'bz'));
+assert.ok(bz.jobs.length > 1000 && bz.jobs.length <= MAX_AERIAL_TILES && bz.maxzoom === 16 && bz.jobs.every(t => ['bz', 'it'].includes(pick(t.z, t.x, t.y).id)) && bz.jobs.filter(t => t.z === 16 && pick(t.z, t.x, t.y).id === 'bz').length > 2000);
 assert.ok(aerialPlan(areaBounds([11.35, 46.6], 40)).maxzoom < 16);
-assert.equal(aerialPlan(b).jobs.length, 0);
+const riva = aerialPlan(b);
+assert.ok(riva.jobs.length > 500 && riva.maxzoom === 16 && riva.jobs.every(t => pick(t.z, t.x, t.y).id === 'it') && riva.sources.join() === 'AgEA orthophotos');
+assert.equal(aerialPlan(areaBounds([14.5, 46.05], 5)).jobs.length, 0, 'Slovenia: nothing to save');
 const aerialStyle = on => mapStyle({ vector: { type: 'vector', tiles: ['x'] }, dem: { type: 'raster-dem', tiles: ['d'] }, contour: { type: 'vector', tiles: ['c'] }, aerial: { type: 'raster', tiles: ['a'], tileSize: 256 }, settings: { ...DEFAULTS, aerial: on } });
 const ids = aerialStyle(true).layers.map(l => l.id), layer = id => aerialStyle(true).layers.find(l => l.id === id);
 assert.ok(ids.indexOf('aerial') > ids.indexOf('water') && ids.indexOf('aerial') < ids.indexOf('roads'));
