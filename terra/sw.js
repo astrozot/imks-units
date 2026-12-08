@@ -1,6 +1,6 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
 importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'trails.js');
-const VERSION = 'terra-v48';
+const VERSION = 'terra-v49';
 const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'places.js', 'places-ui.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/atmosphere.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
@@ -142,7 +142,10 @@ async function aerialTile(event, z, x, y) {
 // viewed cells, then the network. A cell is fetched whole and kept parsed in
 // memory. Base tiles asked for with ?trails=1 get the cell's attributes on
 // their trails; without a cell they are served as they are.
-const BROWSE_TRAILS = 'terra-browse-trails', BROWSE_TRAILS_LIMIT = 60, TRAILS_REFRESH = 7 * 864e5;
+// Viewed cells are checked daily: the browser revalidates its copy (ETag), so
+// an unchanged cell costs no download. A copy that cannot be read (an older
+// cell format) is dropped and fetched again.
+const BROWSE_TRAILS = 'terra-browse-trails', BROWSE_TRAILS_LIMIT = 60, TRAILS_REFRESH = 864e5;
 const trailCells = new Map(), trailMisses = new Map();
 async function trailCellData(event, x, y) {
   const key = TerraTrails.cellKey(x, y);
@@ -153,12 +156,14 @@ async function trailCellData(event, x, y) {
     if (hit) try { return await TerraTrails.parseCell(await hit.arrayBuffer()); } catch { /* next source */ }
   }
   const url = TerraTrails.cellUrl(x, y), browse = await caches.open(BROWSE_TRAILS), cached = await browse.match(url);
-  const age = cached ? Date.now() - Number(cached.headers.get('x-terra-fetched') || 0) : Infinity;
+  let kept = null;
+  if (cached) try { kept = await TerraTrails.parseCell(await cached.arrayBuffer()); } catch { await browse.delete(url).catch(() => {}); }
+  const age = kept ? Date.now() - Number(cached.headers.get('x-terra-fetched') || 0) : Infinity;
   if (self.navigator.onLine !== false && age > TRAILS_REFRESH && !(trailMisses.get(key) > Date.now())) {
     try {
-      const response = await fetch(url);
+      const response = await fetch(url, { cache: 'no-cache' });
       // Outside the built area: ask again in an hour, not for every tile.
-      if (response.status === 404) { trailMisses.set(key, Date.now() + 36e5); return null; }
+      if (response.status === 404) { trailMisses.set(key, Date.now() + 36e5); if (cached) await browse.delete(url).catch(() => {}); return null; }
       if (response.ok) {
         const data = await response.arrayBuffer(), cell = await TerraTrails.parseCell(data);
         event.waitUntil(remember(url, new Response(data, { headers: { 'x-terra-fetched': String(Date.now()) } }), BROWSE_TRAILS, BROWSE_TRAILS_LIMIT).catch(() => {}));
@@ -166,7 +171,7 @@ async function trailCellData(event, x, y) {
       }
     } catch { /* the recently viewed copy, if any */ }
   }
-  return cached ? TerraTrails.parseCell(await cached.arrayBuffer()) : null;
+  return kept;
 }
 function trailCell(event, x, y) {
   // One request per cell, shared by all its tiles; a few cells stay parsed.
