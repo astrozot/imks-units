@@ -73,6 +73,11 @@ try {
     return route.abort();
   });
   const page = await context.newPage(), errors = [];
+  // The screen is kept on during downloads (a recording stand-in for the Screen Wake Lock API).
+  await page.addInitScript(() => {
+    window.__wake = { requests: 0, held: 0 };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { __wake.requests++; __wake.held++; const lock = new EventTarget(); lock.release = async () => { __wake.held--; lock.dispatchEvent(new Event('release')); }; return lock; } } });
+  });
   page.on('pageerror', error => errors.push(error.message));
   if (process.env.TERRA_DEBUG) page.on('console', message => console.log(message.type(), message.text()));
   await page.goto(origin + '/terra/');
@@ -86,6 +91,8 @@ try {
   await page.click('#download-area');
   await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('saved and verified'), null, { timeout: 90000 });
   assert.ok(baseRequests > 10 && baseRequests <= 3000); assert.ok(maximum <= 4);
+  await page.waitForFunction(() => __wake.held === 0);
+  assert.equal(await page.evaluate(() => __wake.requests), 1, 'The screen stayed on during the download, then the lock was released');
   const region = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.type === 'tiles'));
   assert.ok(region.inventory.length > baseRequests && region.inventory.every(tile => tile.sha256.length === 64));
   // Trail cells come with the area and are served from it (cells outside the built area are skipped).

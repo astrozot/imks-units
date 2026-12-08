@@ -216,7 +216,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; paddin
 .maplibregl-ctrl-top-right .maplibregl-ctrl-group:has(.maplibregl-ctrl-geolocate) { display: none; }
 /* Your position (app.js updatePositionMarker); MapLibre's own dot is hidden, its accuracy circle kept. */
 .maplibregl-user-location-dot { display: none; }
-.me { position: relative; z-index: 2; width: 24px; height: 24px; pointer-events: none; }
+.me { z-index: 2; width: 24px; height: 24px; pointer-events: none; }
 .me-dot { position: absolute; inset: 0; box-sizing: border-box; border-radius: 50%; background: #1f6fb5; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); }
 .me-dot::before { content: ""; position: absolute; inset: -3px; border-radius: 50%; background: #1f6fb5; animation: me-pulse 2s infinite; z-index: -1; }
 .me-stem, .me-shadow { display: none; }
@@ -227,7 +227,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; paddin
 .me.stale .me-dot::before { animation: none; }
 @keyframes me-pulse { from { transform: scale(1); opacity: .6; } 70%, to { transform: scale(2.4); opacity: 0; } }
 /* The selected place: a map pin that drops in, with a shadow on the ground. */
-.pin { position: relative; width: 30px; height: 40px; pointer-events: none; }
+.pin { width: 30px; height: 40px; pointer-events: none; }
 .pin svg { width: 30px; height: 40px; stroke: none; overflow: visible; filter: drop-shadow(0 2px 3px rgba(20, 40, 30, .35)); animation: pin-drop .28s cubic-bezier(.3, 1.5, .6, 1); transform-origin: 50% 100%; }
 .pin .body { fill: #d2452f; stroke: #fff; stroke-width: 2.2; }
 .pin .eye { fill: #fff; }

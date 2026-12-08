@@ -9,6 +9,10 @@ import { decodeTerrainNameResponse, validateTerrainNameRows } from '../js/terrai
 // Files another saved area already holds are reused without a request (a
 // neighbouring area shares most of its distant terrain). Callers hold
 // holdingStore() until the package is committed, and sweep afterwards.
+// Requests in flight. OpenFreeMap's cap of four applies to map tiles only;
+// these come from Mapterhorn, the land-cover tiler and Terra's own data, and
+// slow land-cover tiles otherwise hold up most of the slots.
+const TERRAIN_CONCURRENCY = 8;
 export async function downloadWalkingTerrain({ bounds, signal, progress = () => {} }) {
   const jobs = terrainTilePlan(bounds), id = crypto.randomUUID();
   const own = await caches.open(terrainCacheName(id)), fresh = new Set(), resources = [];
@@ -64,7 +68,7 @@ export async function downloadWalkingTerrain({ bounds, signal, progress = () => 
         jobs.push({ kind: 'names', info, url: new URL(`${key}.json.gz?v=${info.sha256}`, root).href });
       }
     }
-    const results = await Promise.allSettled(Array.from({ length: 4 }, async () => {
+    const results = await Promise.allSettled(Array.from({ length: TERRAIN_CONCURRENCY }, async () => {
       while (index < jobs.length) {
         localSignal.throwIfAborted();
         try { await read(jobs[index++]); } catch (error) { controller.abort(error); throw error; }

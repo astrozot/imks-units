@@ -626,10 +626,25 @@ function progressReporter() {
     fill.style.width = value === null ? '' : `${Math.round(Math.min(1, value) * 100)}%`;
   };
 }
-function downloadFinished() { areaController = null; $('cancel-area').hidden = true; $('area-bar').hidden = true; updateFrame(); }
+function downloadFinished() { areaController = null; keepAwake(busyDownload()); $('cancel-area').hidden = true; $('area-bar').hidden = true; updateFrame(); }
+// The screen stays on while a download runs: a phone that locks suspends the
+// page, and the download with it. The lock lapses when the page is hidden and
+// is taken again when it is shown.
+let wakeLock = null, wakeWanted = false;
+async function keepAwake(on) {
+  wakeWanted = on;
+  if (!on) { const lock = wakeLock; wakeLock = null; await lock?.release().catch(() => {}); return; }
+  if (wakeLock || document.hidden || !navigator.wakeLock) return;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (!wakeWanted) { await lock.release(); return; }
+    wakeLock = lock; lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+  } catch { /* not allowed (e.g. battery saver): the download simply runs without it */ }
+}
+document.addEventListener('visibilitychange', () => { if (wakeWanted && !document.hidden) keepAwake(true); });
 $('area-form').onsubmit = async event => {
   event.preventDefault(); if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
-  areaController = new AbortController(); const { signal } = areaController;
+  areaController = new AbortController(); const { signal } = areaController; keepAwake(true);
   $('download-area').disabled = true; $('cancel-area').hidden = false;
   const progress = progressReporter();
   try {
@@ -650,7 +665,7 @@ $('cancel-area').onclick = () => areaController?.abort();
 async function upgradeWalkingTerrain(region) {
   if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
   if (!shellReady) throw new Error('Offline support is not ready. Reload Terra first.');
-  areaController = new AbortController(); const { signal } = areaController; let pkg, committed = false;
+  areaController = new AbortController(); const { signal } = areaController; let pkg, committed = false; keepAwake(true);
   upgradingRegionId = region.id;
   $('download-area').disabled = true; $('cancel-area').hidden = false;
   const progress = progressReporter();
@@ -702,7 +717,7 @@ async function inspectArchive(blob, kind) {
 $('pack-form').onsubmit = async event => {
   event.preventDefault();
   if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
-  saveController = new AbortController(); const { signal } = saveController;
+  saveController = new AbortController(); const { signal } = saveController; keepAwake(true);
   $('save-pack').disabled = true; $('cancel-download').hidden = false;
   try {
     if (!shellReady) throw new Error('Offline support is not ready. Open Terra over HTTPS or localhost and reload.');
@@ -728,7 +743,7 @@ $('pack-form').onsubmit = async event => {
     $('pack-form').reset(); notice('Region saved. You can now use it offline.');
   } catch (error) {
     $('download-status').textContent = error.name === 'AbortError' ? 'Download canceled. No partial region was saved.' : error.name === 'QuotaExceededError' ? 'Device storage is full. Remove a region or prepare a smaller one.' : error.message;
-  } finally { saveController = null; $('save-pack').disabled = false; $('cancel-download').hidden = true; }
+  } finally { saveController = null; keepAwake(busyDownload()); $('save-pack').disabled = false; $('cancel-download').hidden = true; }
 };
 $('cancel-download').onclick = () => saveController?.abort();
 

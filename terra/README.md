@@ -265,7 +265,9 @@ at most 3,000 vector tiles and 50 MB per user-started download, with at most
 four concurrent requests and an app-specific User-Agent. Terra limits each
 download accordingly and uses the small `workers/terra-tiles` relay to set
 that header reliably. Requests are pinned to the returned source snapshot.
-Large regions can be saved as separate downloads.
+Large regions can be saved as separate downloads. Panorama terrain comes from other sources
+(Mapterhorn, the land-cover tiler, Terra's own data) and downloads eight files
+at a time.
 
 Saved areas share one store of files, keyed by what each file is (its source
 address, with the map snapshot version), so overlapping and neighbouring areas
