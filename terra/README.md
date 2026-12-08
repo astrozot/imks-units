@@ -220,7 +220,12 @@ leaves out many paths, so routes appear there only on the paths it draws.
   ferries, national borders, buildings from zoom 13.
 - **Water, huts & viewpoints**: drinking water, springs, huts and bivouacs,
   shelters, viewpoints, campsites, signposts, toilets, bike services, and
-  trailhead parking from zoom 16. Mapped water is not a guarantee of supply or
+  trailhead parking from zoom 16. **Huts show early**, as hints of where one
+  could walk to: staffed alpine huts from zoom 9, bivouacs and unstaffed huts
+  from zoom 10, basic shelters from zoom 12 (names of staffed huts from zoom
+  11, the others from 12). They come from Terra's hut files (built with the
+  trail cells, see [tools/trails](../tools/trails/README.md)) where these
+  exist; elsewhere the base map's own huts show from zoom 12–14. Mapped water is not a guarantee of supply or
   potability. Peaks (▲) and passes (`)(`) show their mapped elevation.
 
 **Layers** offers four map styles: **Classic**, **Contrast** (deeper colours,

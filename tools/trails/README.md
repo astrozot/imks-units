@@ -132,6 +132,31 @@ weekly planet and the extract. At z12 OpenFreeMap leaves out many paths, so
 routes show only where the base map draws one. A tile takes a few
 milliseconds.
 
+## Huts and bivouacs
+
+OpenFreeMap shows huts only from z12–14 (by its own POI ranks), too late to
+see at a glance where one could walk to. TrailsProfile also writes every
+`tourism=alpine_hut` (kind 1), `tourism=wilderness_hut` (2: bivouacs,
+unstaffed huts) and `amenity=shelter` + `shelter_type=basic_hut` (3), as a
+node or a point on its area, with name and elevation, to `<region>.huts`.
+package.mjs keeps each element once (and a hut mapped twice, node and
+building, once: same kind within about 30 m) and writes one small file per z8
+cell, `v3/<x>-<y>.huts` (format `TRH1`, see `parseHuts` in
+[terra/trails.js](../../terra/trails.js); a hut within one z14 tile of a cell
+edge is in both cells). Kept apart from the trail cells, so the map can show
+huts at low zoom without fetching the larger cells.
+
+For base tiles from z9 asked for with `?huts=1` (the app asks while Points
+of interest is on), the service worker (`addHuts`) adds the huts to the
+tile's `poi` layer, by priority: kind 1 from z9, kind 2 from z10, kind 3
+from z12. They carry `class`/`subclass` (`alpine_hut`, `wilderness_hut`,
+`shelter` + `shelter_type=basic_hut`), `name`, `ele` and `terra_hut` (the
+kind); the base map's own hut or shelter within about 40 m of one of them is
+left out. The style draws them in a layer of their own (`huts`) above the
+other points.
+
+Default regions, build of 2026-12-08: 10,170 huts (Italy 4,111, Switzerland 986, Austria 1,730, Norway 1,613, New Zealand 2,007, before removing the ones in two extracts) in 243 files, 183 KB in all, the largest 12 KB.
+
 ## Cell files
 
 One file per z8 tile: `v3/<x>-<y>.trw`, gzipped, format `TRW3` (described in

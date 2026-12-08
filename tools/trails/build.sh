@@ -52,7 +52,7 @@ for REGION in "$@"; do
   got=$(md5 -q "$PBF" 2>/dev/null || md5sum "$PBF" | cut -d' ' -f1)
   [ "$want" = "$got" ] || { echo "Extract checksum mismatch (Geofabrik may be updating it: retry later)" >&2; rm -f "$PBF"; exit 1; }
   DATE=$(date -u -r "$PBF" +%Y-%m-%d 2>/dev/null || date -u +%Y-%m-%d)
-  java -Xmx8g -cp "$JAR:$WORK/classes" TrailsProfile --osm_path="$PBF" --ways="$WORK/$NAME.ways" $OFFICIAL_ARG \
+  java -Xmx8g -cp "$JAR:$WORK/classes" TrailsProfile --osm_path="$PBF" --ways="$WORK/$NAME.ways" --huts="$WORK/$NAME.huts" $OFFICIAL_ARG \
     --output="$WORK/tmp/unused.mbtiles" --tmpdir="$WORK/tmp" --force
   WAYS="$WAYS $WORK/$NAME.ways" LABEL="${LABEL:+$LABEL, }$REGION $DATE"
 done

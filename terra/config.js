@@ -3,4 +3,4 @@
 export const TILE_RELAY = 'https://terra-tiles.marco-lombardi.workers.dev';
 // Keep in step with VERSION in sw.js: verify the current shell, not merely
 // an older controlling service worker, before publishing an offline download.
-export const APP_SHELL_VERSION = 'terra-v60';
+export const APP_SHELL_VERSION = 'terra-v61';

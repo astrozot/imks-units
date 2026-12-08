@@ -12,6 +12,7 @@
     // Aerial tiles can be drawn from several national sources: not one URL.
     if (kind === 'aerial') return `https://terra.invalid/aerial/${tile}`;
     if (kind === 'trails') { const [, x, y] = tile.split('/').map(Number); return globalThis.TerraTrails.cellUrl(x, y); }
+    if (kind === 'huts') { const [, x, y] = tile.split('/').map(Number); return globalThis.TerraTrails.hutsUrl(x, y); }
     throw new Error(`Unknown saved file kind: ${kind}`);
   }
   globalThis.TerraStore = Object.freeze({ SAVED, key });

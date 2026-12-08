@@ -26,7 +26,14 @@
 // nodes and their name (or, when unnamed, their via ferrata route's name), and
 // Terra adds them as lines of their own.
 //
-// Record (big endian): long way id, byte rank, byte sac, byte vf, byte own
+// Huts (--huts): tourism=alpine_hut (1), tourism=wilderness_hut (2: bivouacs,
+// unstaffed huts) and amenity=shelter + shelter_type=basic_hut (3), as nodes or
+// areas (a point on the area). The base map shows them only from z12-14; Terra
+// shows them from z9 (terra/trails.js addHuts). Record (big endian): byte
+// element type (0 node, 1 way, 2 relation), long id, byte kind, int ele (metres,
+// HUT_NO_ELE if unknown), UTF name, int x, int y (z14 units).
+//
+// Way record (big endian): long way id, byte rank, byte sac, byte vf, byte own
 // (1: all nodes follow), byte off, UTF refs, UTF name (empty unless own), int node count,
 // 4 ints ends, 4 ints next-to-end nodes (only if more than two nodes), int
 // witness count, 4 ints per witness (node, next node), then if own 2 ints per node.
@@ -61,11 +68,47 @@ public class TrailsProfile implements Profile {
   record Route(long id, int rank, String ref, String name) implements OsmRelationInfo {}
   static final java.util.regex.Pattern FERRATA_NAME = java.util.regex.Pattern.compile("ferrat|attrezzat|klettersteig", java.util.regex.Pattern.CASE_INSENSITIVE);
 
-  final DataOutputStream out;
+  final DataOutputStream out, huts;
   final OfficialIndex official;
-  long count = 0;
+  long count = 0, hutCount = 0;
+  static final int HUT_NO_ELE = Integer.MIN_VALUE;
+  static final java.util.regex.Pattern ELE = java.util.regex.Pattern.compile("^\\s*(-?\\d+(?:[.,]\\d+)?)\\s*(m|metres|meters)?\\s*$");
 
-  TrailsProfile(DataOutputStream out, OfficialIndex official) { this.out = out; this.official = official; }
+  TrailsProfile(DataOutputStream out, DataOutputStream huts, OfficialIndex official) { this.out = out; this.huts = huts; this.official = official; }
+
+  static int hutKind(SourceFeature sf) {
+    if (sf.hasTag("tourism", "alpine_hut")) return 1;
+    if (sf.hasTag("tourism", "wilderness_hut")) return 2;
+    if (sf.hasTag("amenity", "shelter") && sf.hasTag("shelter_type", "basic_hut")) return 3;
+    return 0;
+  }
+  static int elevation(Object tag) {
+    if (tag == null) return HUT_NO_ELE;
+    var m = ELE.matcher(tag.toString());
+    if (!m.matches()) return HUT_NO_ELE;
+    double v = Double.parseDouble(m.group(1).replace(',', '.'));
+    return v < -500 || v > 9000 ? HUT_NO_ELE : (int) Math.round(v);
+  }
+  void hut(SourceFeature sf, int kind) {
+    org.locationtech.jts.geom.Coordinate c;
+    try {
+      if (sf.isPoint()) c = sf.worldGeometry().getCoordinate();
+      else if (sf.canBePolygon()) c = sf.pointOnSurface().getCoordinate();
+      else return;
+    } catch (GeometryException e) { return; }
+    if (c == null) return;
+    Object name = sf.getTag("name");
+    String text = name == null ? "" : name.toString().trim();
+    Object element = sf instanceof com.onthegomap.planetiler.reader.osm.OsmSourceFeature<?> osm ? osm.originalElement() : null;
+    int type = element instanceof OsmElement.Relation ? 2 : element instanceof OsmElement.Way ? 1 : 0;
+    writeHut(type, sf.id(), kind, elevation(sf.getTag("ele")), text.length() > 200 ? text.substring(0, 200) : text, (int) Math.round(c.x * UNITS), (int) Math.round(c.y * UNITS));
+  }
+  synchronized void writeHut(int type, long id, int kind, int ele, String name, int x, int y) {
+    try {
+      huts.writeByte(type); huts.writeLong(id); huts.writeByte(kind); huts.writeInt(ele); huts.writeUTF(name); huts.writeInt(x); huts.writeInt(y);
+      hutCount++;
+    } catch (IOException e) { throw new UncheckedIOException(e); }
+  }
 
   // Roads no trail runs along.
   static final java.util.Set<String> NOT_WALKED = java.util.Set.of("motorway", "motorway_link", "trunk", "trunk_link",
@@ -81,6 +124,8 @@ public class TrailsProfile implements Profile {
 
   @Override
   public void processFeature(SourceFeature sf, FeatureCollector features) {
+    int kind = huts == null ? 0 : hutKind(sf);
+    if (kind > 0) { hut(sf, kind); return; }
     if (sf.isPoint() || !sf.canBeLine() || !sf.hasTag("highway")) return;
     var routes = new ArrayList<Route>();
     for (var member : sf.relationInfo(Route.class)) routes.add(member.relation());
@@ -148,14 +193,16 @@ public class TrailsProfile implements Profile {
     Path ways = Path.of(arguments.getString("ways", "way records output", "out/trails.ways"));
     String officialPath = arguments.getString("official", "graded official lines (tools/trails/official.mjs)", "");
     var official = officialPath.isEmpty() ? null : OfficialIndex.load(Path.of(officialPath));
-    try (var out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(ways.toFile()), 1 << 20))) {
-      var profile = new TrailsProfile(out, official);
+    String hutsPath = arguments.getString("huts", "hut records output (none if empty)", "");
+    try (var out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(ways.toFile()), 1 << 20));
+         var huts = hutsPath.isEmpty() ? null : new DataOutputStream(new BufferedOutputStream(new FileOutputStream(hutsPath), 1 << 16))) {
+      var profile = new TrailsProfile(out, huts, official);
       Planetiler.create(arguments)
         .setProfile(profile)
         .addOsmSource("osm", Path.of(arguments.getString("osm_path", "OSM input", "osm/input.osm.pbf")))
         .overwriteOutput(Path.of(arguments.getString("output", "unused tile output", "out/unused.mbtiles")))
         .run();
-      System.out.println("Trail ways written: " + profile.count);
+      System.out.println("Trail ways written: " + profile.count + ", huts: " + profile.hutCount);
       if (official != null) official.report();
     }
   }

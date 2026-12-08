@@ -29,7 +29,7 @@ function readTile(buf) {
   for (const [f, l] of fields(buf)) {
     if (f !== 3) continue;
     let name, keys = [], values = [], features = [];
-    for (const [g, v] of fields(l)) { if (g === 1) name = Buffer.from(v).toString(); if (g === 3) keys.push(Buffer.from(v).toString()); if (g === 4) { const [[h, x]] = fields(v); values.push(h === 1 ? Buffer.from(x).toString() : x); } if (g === 2) features.push(v); }
+    for (const [g, v] of fields(l)) { if (g === 1) name = Buffer.from(v).toString(); if (g === 3) keys.push(Buffer.from(v).toString()); if (g === 4) { const [[h, x]] = fields(v); values.push(h === 1 ? Buffer.from(x).toString() : h === 6 ? (x % 2 ? -(x + 1) / 2 : x / 2) : x); } if (g === 2) features.push(v); }
     layers[name] = features.map(fb => {
       const feature = { props: {}, lines: [] };
       for (const [g, v] of fields(fb)) {
@@ -72,18 +72,45 @@ const tile = Buffer.concat([
   ]),
 ]);
 
+// Hut records as TrailsProfile --huts writes them.
+function hutRecords(huts) {
+  return Buffer.concat(huts.map(({ type = 0, id, kind, ele = -2147483648, name = '', at: [x, y] }) => {
+    const head = Buffer.alloc(14), text = Buffer.from(name), length = Buffer.alloc(2), pos = Buffer.alloc(8);
+    head[0] = type; head.writeBigInt64BE(BigInt(id), 1); head[9] = kind; head.writeInt32BE(ele, 10); length.writeUInt16BE(text.length); pos.writeInt32BE(x); pos.writeInt32BE(y, 4);
+    return Buffer.concat([head, length, text, pos]);
+  }));
+}
+const huts = [
+  { id: 11, kind: 1, ele: 2100, name: 'Rifugio Test', at: g(500, 500) },
+  // The same hut mapped again as its building (an area, no name): kept once.
+  { type: 1, id: 11, kind: 1, at: g(510, 500) },
+  { id: 12, kind: 2, ele: 2900, name: 'Bivacco Test', at: g(600, 600) },
+  { id: 13, kind: 3, ele: -5, at: g(700, 700) },
+  { id: 14, kind: 1, name: 'Far hut', at: [(2200 * 4096 + 10) * S, (1400 * 4096 + 10) * S] },
+];
+const poiTile = Buffer.concat([
+  layer('poi', [
+    [1, [[501, 501]], { class: 'lodging', subclass: 'alpine_hut', name: 'Rifugio Test' }],
+    [1, [[500, 520]], { class: 'drinking_water', subclass: 'drinking_water' }],
+    [1, [[2000, 2000]], { class: 'shelter', subclass: 'shelter' }],
+  ]),
+  layer('water', []),
+]);
+
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'terra-trails-'));
 try {
   // --- Packaging: way records → cells -------------------------------------------------
   const input = path.join(dir, 'in.ways'), out = path.join(dir, 'public');
   fs.writeFileSync(input, trailWays(ways));
+  fs.writeFileSync(path.join(dir, 'in.huts'), hutRecords(huts));
   fs.mkdirSync(path.join(out, 'v1'), { recursive: true }); fs.writeFileSync(path.join(out, 'v1/old.trl'), 'kept');
   // A second extract repeats way 1 (crossing its border) without its route: kept once, with the route.
   const second = path.join(dir, 'second.ways'), officialJson = path.join(dir, 'official.json');
   fs.writeFileSync(second, trailWays([{ ...ways[0], rank: 0, refs: '' }]));
+  fs.writeFileSync(path.join(dir, 'second.huts'), hutRecords([huts[0]]));
   fs.writeFileSync(officialJson, JSON.stringify({ sources: [{ name: 'switzerland', label: 'swisstopo', attribution: '© swisstopo', date: '2026-07-28', lines: 1, km: {} }] }));
   const summary = JSON.parse(execFileSync(process.execPath, [path.join(root, 'tools/trails/package.mjs'), `--official=${officialJson}`, second, input, out, 'test'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
-  assert.equal(summary.ways, 6); assert.equal(summary.graded, 1); assert.equal(summary.cells, 2);
+  assert.equal(summary.ways, 6); assert.equal(summary.graded, 1); assert.equal(summary.cells, 2); assert.equal(summary.huts, 4);
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'v3/manifest.json'), 'utf8'));
   assert.equal(manifest.format, 'TRW3'); assert.deepEqual(manifest.official.map(o => o.attribution), ['© swisstopo']);
   assert.deepEqual(Object.keys(manifest.cells).sort(), ['135-91', '137-87']);
@@ -177,8 +204,17 @@ for (const on of [false, true]) {
   assert.ok(ids.indexOf('routes-difficult') < ids.indexOf('contour-labels'));
   assert.equal(ids.indexOf('route-numbers'), ids.indexOf('trail-numbers') + 1);
 }
+// Huts: their own layer above the other points, which leave them out; with the points of interest.
+{
+  const st = styleWith({}), ids = st.layers.map(l => l.id), hutLayer = st.layers.find(l => l.id === 'huts');
+  assert.deepEqual([hutLayer.minzoom, hutLayer.filter, hutLayer.layout.visibility], [9, ['has', 'terra_hut'], 'visible']);
+  assert.ok(ids.indexOf('huts') > ids.indexOf('outdoor-points') && ids.indexOf('huts') < ids.indexOf('peaks'));
+  assert.ok(JSON.stringify(st.layers.find(l => l.id === 'outdoor-points').filter).includes('"!",["has","terra_hut"]'));
+  assert.equal(styleWith({ pois: false }).layers.find(l => l.id === 'huts').layout.visibility, 'none');
+}
 // Without the service worker nothing changes.
 const plainStyle = mapStyle({ ...base, settings: { ...DEFAULTS, trails: true } });
+assert.ok(!plainStyle.layers.some(l => l.id === 'huts'));
 assert.ok(!plainStyle.layers.some(l => ROUTES.includes(l.id)));
 assert.equal(plainStyle.layers.find(l => l.id === 'trail-numbers').layout.visibility, 'visible');
 // Templates and the cycling map restyle in place: same layers and paint properties.
@@ -237,4 +273,4 @@ for (const f of sources.geojson.features.filter(f => f.geometry.type === 'Point'
 // Official grades: unique ids, every grade named by a known source.
 assert.equal(new Set(T.OFFICIAL.slice(1).map(o => o.id)).size, T.OFFICIAL.length - 1);
 
-console.log('Terra trails: cell packaging and format, tagging base trails (cuts, crossings, side trails, z12/z14), official grades, area cells, style and data-sources map checks passed.');
+console.log('Terra trails: cell packaging and format, huts (packing, zoom priority, base-map copies), tagging base trails (cuts, crossings, side trails, z12/z14), official grades, area cells, style and data-sources map checks passed.');

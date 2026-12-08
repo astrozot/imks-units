@@ -141,9 +141,16 @@ export function mapStyle({ vector, dem, contour, aerial, trails, settings, baseA
   // With signed routes on, their own numbers replace these: they also label unnamed ways.
   if (trails) layers.push({ id: 'route-numbers', type: 'symbol', source: 'basemap', 'source-layer': 'transportation', minzoom: 14, filter: ['has', 'trail_refs'], paint: { ...halo(line('hiking'), 1.8), 'text-opacity': settings.bike ? .55 : 1 }, layout: { ...numbers(['get', 'trail_refs']), ...visible(routesOn) } });
   const outdoor = ['drinking_water', 'water_point', 'spring', 'alpine_hut', 'wilderness_hut', 'shelter', 'camp_site', 'viewpoint', 'toilets', 'bicycle_repair_station', 'bicycle_rental', 'information', 'picnic_site', 'waterfall', 'cave_entrance', 'guidepost'];
-  const poiFilter = ['any', match('class', outdoor), match('subclass', outdoor)];
+  // Huts added by the service worker (terra_hut) have a layer of their own, from z9.
+  const poiFilter = ['all', ['any', match('class', outdoor), match('subclass', outdoor)], ['!', ['has', 'terra_hut']]];
   add('outdoor-points', 'symbol', 'poi', halo(T.text.poi), { minzoom: 12, filter: poiFilter, layout: { 'icon-image': ['concat', 'poi-', ['coalesce', ['get', 'subclass'], ['get', 'class']]], 'icon-size': zoom(12, .7, 15, 1), 'icon-padding': 1, 'symbol-sort-key': ['match', ['get', 'subclass'], ['drinking_water', 'alpine_hut', 'wilderness_hut'], 0, ['spring', 'shelter', 'viewpoint'], 1, 2],
     ...label(['step', ['zoom'], '', 14, NAME], 10.5, MEDIUM, { 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true }), ...visible(settings.pois) } });
+  // Huts, bivouacs and basic shelters from Terra's hut files (trails.js addHuts),
+  // which choose the kinds per zoom: staffed huts from z9, bivouacs from z10,
+  // shelters from z12. Above the other points, so they keep their place; names
+  // of staffed huts from z11, the others from z12.
+  if (trails) add('huts', 'symbol', 'poi', halo(T.text.poi), { minzoom: 9, filter: ['has', 'terra_hut'], layout: { 'icon-image': ['concat', 'poi-', ['get', 'subclass']], 'icon-size': zoom(9, .6, 15, 1), 'icon-padding': 1, 'symbol-sort-key': ['get', 'terra_hut'],
+    ...label(['step', ['zoom'], '', 11, ['case', ['==', ['get', 'terra_hut'], 1], NAME, ''], 12, NAME], zoom(11, 10, 15, 10.5), MEDIUM, { 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true }), ...visible(settings.pois) } });
   add('parking', 'symbol', 'poi', halo(T.text.parking), { minzoom: 16, filter: ['==', ['get', 'class'], 'parking'], layout: { 'icon-image': 'poi-parking', 'icon-size': .75, ...visible(settings.pois) } });
   add('peaks', 'symbol', 'mountain_peak', halo(T.text.peak, 1.6), { minzoom: 9, filter: ['any', ['has', 'name'], ['has', 'ele']], layout: {
     'icon-image': ['match', ['get', 'class'], 'saddle', 'saddle', 'volcano', 'peak', 'peak'], 'icon-size': zoom(9, .6, 14, .9), 'symbol-sort-key': ['-', 0, ['to-number', ['get', 'ele'], 0]],

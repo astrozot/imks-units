@@ -116,7 +116,9 @@ function openPanorama(place, title) {
 // --- Map sources ---------------------------------------------------------------
 const autoUrl = kind => new URL(`tiles/auto/${kind}/`, location.href).href + '{z}/{x}/{y}';
 // Base tiles with signed routes and difficulty written onto their trails (by the service worker).
-const baseUrl = () => autoUrl('base') + (settings.trails ? '?trails=1' : '');
+// The service worker writes signed routes onto the trails (?trails=1) and adds
+// huts and bivouacs from z9 (?huts=1, with the points of interest).
+const baseUrl = () => { const params = [settings.trails && 'trails=1', settings.pois && 'huts=1'].filter(Boolean); return autoUrl('base') + (params.length ? `?${params.join('&')}` : ''); };
 let shownBase = null;
 function configureTerrain(url, maxzoom) {
   // worker:true keeps DEM decoding and contour generation off the UI thread.
@@ -196,7 +198,7 @@ function updateSettings() {
   if (shownLook !== look()) restyle();
   // Routes on or off: base tiles with or without the trail attributes.
   if (shellReady && map.getSource('basemap') && shownBase !== baseUrl()) { shownBase = baseUrl(); map.getSource('basemap').setTiles([shownBase]); }
-  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['buildings'], !settings.aerial], [['outdoor-points', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
+  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['buildings'], !settings.aerial], [['outdoor-points', 'huts', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
     for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
   }
   const terrainOn = !!map.getTerrain();
@@ -327,11 +329,11 @@ function routeRows(box) {
   for (const row of settings.official ? [officialRow, osmRow] : [osmRow, officialRow]) if (row) rows.push(row);
   return rows;
 }
-const PICK = ['saved-places', 'peaks', 'outdoor-points', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
+const PICK = ['saved-places', 'peaks', 'huts', 'outdoor-points', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
 const KIND = { path: 'Trail', track: 'Track', cycleway: 'Cycle path', footway: 'Footpath', steps: 'Steps', via_ferrata: 'Via ferrata', bridleway: 'Bridleway', pedestrian: 'Pedestrian street', peak: 'Peak', saddle: 'Mountain pass', volcano: 'Volcano', alpine_hut: 'Alpine hut', wilderness_hut: 'Bivouac / unstaffed hut', drinking_water: 'Drinking water', water_point: 'Water point', spring: 'Spring', viewpoint: 'Viewpoint', camp_site: 'Campsite', guidepost: 'Signpost', aerialway: 'Cable car / lift', motorway: 'Motorway', trunk: 'Trunk road', primary: 'Main road', secondary: 'Secondary road', tertiary: 'Local road', minor: 'Minor road', service: 'Service road', city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', suburb: 'District', river: 'River', stream: 'Stream', lake: 'Lake' };
 function describe(feature) {
   const p = feature.properties, layer = feature.layer.id;
-  const kind = KIND[p.subclass] || KIND[p.class] || humanize(p.subclass || p.class || layer);
+  const kind = p.shelter_type === 'basic_hut' ? 'Basic hut / shelter' : KIND[p.subclass] || KIND[p.class] || humanize(p.subclass || p.class || layer);
   const bike = layer === 'cycling' ? 'Cycle path' : null;
   return { title: p['name:latin'] || p.name || p.ref || bike || kind, kind: bike && p.name ? `${kind} · cycling` : kind };
 }

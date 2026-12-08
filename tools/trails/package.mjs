@@ -9,7 +9,12 @@
 // knows more of its routes. --official lists the official sources (written by
 // official.mjs) in the manifest.
 //
-// Output: <public dir>/v3/<x>-<y>.trw, <public dir>/v3/manifest.json,
+// Huts and bivouacs: a <name>.huts file beside a <name>.ways input (written by
+// TrailsProfile --huts) is packed into one small gzipped "TRH1" file per z8
+// cell, <x>-<y>.huts, read by terra/trails.js (parseHuts), apart from the
+// trail cells so the map can show huts from z9 without the larger trail cells.
+//
+// Output: <public dir>/v3/<x>-<y>.trw and .huts, <public dir>/v3/manifest.json,
 // <public dir>/_headers. Other version folders already there are kept
 // (installed apps may still read them). The format is read by terra/trails.js
 // (parseCell), which describes it.
@@ -49,6 +54,35 @@ for (const input of inputs) {
   }
 }
 const ways = [...byId.values()];
+
+// --- Huts ----------------------------------------------------------------------------------
+// Kept once per OSM element; a hut mapped twice (a node inside its building
+// area) is kept once too: the same kind within HUT_SAME z14 units (about 30 m),
+// preferring the record with a name, then one with an elevation.
+const HUT_SAME = 64, NO_ELE = -2147483648;
+const hutsById = new Map();
+for (const input of inputs) {
+  const file = input.replace(/\.ways$/, '.huts');
+  if (file === input || !fs.existsSync(file)) continue;
+  const buf = fs.readFileSync(file);
+  for (let p = 0; p < buf.length;) {
+    const type = buf[p], id = buf.readBigInt64BE(p + 1), kind = buf[p + 9], ele = buf.readInt32BE(p + 10); p += 14;
+    const n = buf.readUInt16BE(p); p += 2; const name = buf.toString('utf8', p, p + n); p += n;
+    const x = buf.readInt32BE(p), y = buf.readInt32BE(p + 4); p += 8;
+    if (type > 2 || kind < 1 || kind > 3) throw new Error(`Hut ${type}/${id}: unexpected attributes`);
+    hutsById.set(`${type}/${id}`, { kind, ele: ele === NO_ELE ? null : ele, name, x, y });
+  }
+}
+const huts = [], hutGrid = new Map(), hutKey = (x, y) => `${Math.floor(x / HUT_SAME)},${Math.floor(y / HUT_SAME)}`;
+const score = h => (h.name ? 2 : 0) + (h.ele !== null ? 1 : 0);
+for (const hut of [...hutsById.values()].sort((a, b) => score(b) - score(a))) {
+  let twin = null;
+  for (let dx = -1; dx <= 1 && !twin; dx++) for (let dy = -1; dy <= 1 && !twin; dy++)
+    twin = (hutGrid.get(hutKey(hut.x + dx * HUT_SAME, hut.y + dy * HUT_SAME)) || []).find(h => h.kind === hut.kind && Math.hypot(h.x - hut.x, h.y - hut.y) <= HUT_SAME && (!h.name || !hut.name || h.name === hut.name));
+  if (twin) continue;
+  huts.push(hut);
+  const k = hutKey(hut.x, hut.y); if (!hutGrid.has(k)) hutGrid.set(k, []); hutGrid.get(k).push(hut);
+}
 
 // --- Cells -------------------------------------------------------------------------------
 const cells = new Map();
@@ -96,9 +130,34 @@ for (const [key, list] of [...cells].sort()) {
   fs.writeFileSync(path.join(dir, `${key}.trw`), file);
   manifest.cells[key] = file.length;
 }
+// Huts: each in its own cell and in any neighbour within HUT_MARGIN (z14 units, one
+// z14 tile: more than a tile's clipping buffer at z9 and above), sorted by kind
+// then position, as zigzag deltas.
+const HUT_MARGIN = 4096, hutCells = new Map();
+for (const hut of huts) {
+  const keys = new Set();
+  for (const dx of [-HUT_MARGIN, 0, HUT_MARGIN]) for (const dy of [-HUT_MARGIN, 0, HUT_MARGIN]) keys.add(`${(hut.x + dx) >> CELL_SHIFT}-${(hut.y + dy) >> CELL_SHIFT}`);
+  for (const key of keys) { if (!hutCells.has(key)) hutCells.set(key, []); hutCells.get(key).push(hut); }
+}
+manifest.huts = {};
+for (const [key, list] of [...hutCells].sort()) {
+  list.sort((a, b) => a.kind - b.kind || a.y - b.y || a.x - b.x);
+  const out = [...Buffer.from('TRH1')];
+  varint(out, list.length);
+  let px = 0, py = 0;
+  for (const h of list) {
+    const name = Buffer.from(h.name);
+    varint(out, h.kind); varint(out, h.ele === null ? 0 : zz(h.ele) + 1); varint(out, name.length); out.push(...name);
+    varint(out, zz(h.x - px)); varint(out, zz(h.y - py)); px = h.x; py = h.y;
+  }
+  const file = zlib.gzipSync(Buffer.from(out), { level: 9 });
+  fs.writeFileSync(path.join(dir, `${key}.huts`), file);
+  manifest.huts[key] = file.length;
+}
 fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
 // Any origin may read the cells (the app, localhost, tests). Rebuilds keep the
 // same URLs, so caches expire within a day; the app refreshes weekly anyway.
 fs.writeFileSync(path.join(publicDir, '_headers'), `/*\n  Access-Control-Allow-Origin: *\n  Cache-Control: public, max-age=86400\n`);
 const sizes = Object.values(manifest.cells).sort((a, b) => a - b), total = sizes.reduce((a, b) => a + b, 0);
-console.log(JSON.stringify({ ways: ways.length, graded: ways.filter(w => w.off).length, cells: sizes.length, totalMB: +(total / 1e6).toFixed(1), medianKB: Math.round(sizes[sizes.length >> 1] / 1e3), maxKB: Math.round(sizes.at(-1) / 1e3) }));
+const hutBytes = Object.values(manifest.huts);
+console.log(JSON.stringify({ ways: ways.length, graded: ways.filter(w => w.off).length, huts: huts.length, hutCells: hutBytes.length, hutMaxKB: Math.round(Math.max(0, ...hutBytes) / 1e3), cells: sizes.length, totalMB: +(total / 1e6).toFixed(1), medianKB: Math.round(sizes[sizes.length >> 1] / 1e3), maxKB: Math.round(sizes.at(-1) / 1e3) }));

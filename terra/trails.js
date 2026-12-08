@@ -72,6 +72,7 @@
   const cellOf = (z, x, y) => ({ x: x >> (z - CELL_ZOOM), y: y >> (z - CELL_ZOOM) });
   const cellKey = (x, y) => `${CELL_ZOOM}/${x}/${y}`;
   const cellUrl = (x, y, base = BASE) => `${base}${x}-${y}.trw`;
+  const hutsUrl = (x, y, base = BASE) => `${base}${x}-${y}.huts`;
 
   // z8 cells covering [west, south, east, north].
   function cellsFor(bounds) {
@@ -433,5 +434,138 @@
     return tile.done();
   }
 
-  globalThis.TerraTrails = Object.freeze({ BASE, OFFICIAL, SOURCES, CELL_ZOOM, MIN_ZOOM, MAX_ZOOM, MAX_CELL_BYTES, KEYS, cellOf, cellKey, cellUrl, cellsFor, parseCell, tagTile, gunzip, isGzip });
+  // --- Huts and bivouacs ------------------------------------------------------------------
+  // The base map shows huts only from z12-14 (by its own POI ranks), too late to
+  // see where one could walk to. Terra's hut files (one per z8 cell, built with
+  // the trail cells) add every alpine hut, bivouac and basic hut to the base
+  // tiles' poi layer from z9, by priority: staffed huts first, bivouacs and
+  // unstaffed huts from z10, basic shelters from z12. They carry
+  // terra_hut (the kind, 1-3) and replace the base map's own copy of the same hut.
+  const HUT_KINDS = Object.freeze([null, 'alpine_hut', 'wilderness_hut', 'basic_hut']);
+  const HUT_MIN_ZOOM = Object.freeze([Infinity, 9, 10, 12]);
+  const HUT_FIRST_ZOOM = 9, POI = 'poi', MAX_HUT_BYTES = 2_000_000;
+  // The base map's hut features this close (z14 units, about 40 m) to one of ours are the same hut.
+  const HUT_SAME = 100, HUT_TWINS = new Set(['alpine_hut', 'wilderness_hut', 'shelter']);
+  const invalidHuts = () => new Error('Invalid hut file');
+  // Hut file: gzip of "TRH1", varint count, then per hut: varint kind (1-3),
+  // varint elevation (0 unknown, else zigzag metres + 1), varint name length
+  // and UTF-8 name, and its position (x, y in z14 units) as zigzag deltas from
+  // the previous hut.
+  async function parseHuts(buffer) {
+    if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < 10 || buffer.byteLength > MAX_HUT_BYTES) throw invalidHuts();
+    let bytes = new Uint8Array(buffer);
+    if (!isGzip(bytes)) throw invalidHuts();
+    try { bytes = new Uint8Array(await gunzip(bytes)); } catch { throw invalidHuts(); }
+    if (bytes.length > MAX_PAYLOAD || bytes[0] !== 84 || bytes[1] !== 82 || bytes[2] !== 72 || bytes[3] !== 49) throw invalidHuts();
+    const decoder = new TextDecoder(), huts = [];
+    try {
+      const r = reader(bytes, 4), count = r.varint();
+      if (count > bytes.length / 4) throw invalidHuts();
+      let x = 0, y = 0;
+      for (let i = 0; i < count; i++) {
+        const kind = r.varint(), ele = r.varint(), n = r.varint(), at = r.pos;
+        if (kind < 1 || kind > 3) throw invalidHuts();
+        r.skip(n);
+        x += zigzag(r.varint()); y += zigzag(r.varint());
+        if (x < 0 || y < 0 || x >= 2 ** 26 || y >= 2 ** 26) throw invalidHuts();
+        huts.push({ kind, ele: ele ? zigzag(ele - 1) : null, name: decoder.decode(bytes.subarray(at, at + n)), x, y });
+      }
+      if (!r.done) throw invalidHuts();
+    } catch { throw invalidHuts(); }
+    return { huts, count: huts.length };
+  }
+
+  // Returns the tile (uncompressed MVT bytes) with the huts shown at zoom z
+  // added to its poi layer, and the base map's copies of them left out; null
+  // when nothing changes.
+  function addHuts(bytes, z, x, y, file) {
+    if (z < HUT_FIRST_ZOOM || !file?.count) return null;
+    const S = 2 ** (MAX_ZOOM - z), ox = x * UNITS * S, oy = y * UNITS * S;
+    const shown = [];
+    for (const hut of file.huts) {
+      if (z < HUT_MIN_ZOOM[hut.kind]) continue;
+      const lx = (hut.x - ox) / S, ly = (hut.y - oy) / S;
+      if (lx >= -BUFFER && ly >= -BUFFER && lx <= UNITS + BUFFER && ly <= UNITS + BUFFER) shown.push({ ...hut, lx: Math.round(lx), ly: Math.round(ly) });
+    }
+    if (!shown.length) return null;
+    const decoder = new TextDecoder(), top = reader(bytes), layers = [];
+    let target = null;
+    while (!top.done) {
+      const f = top.field();
+      layers.push(f);
+      if (f.field === 3 && f.wire === 2 && !target) {
+        const r = reader(bytes, f.from, f.to);
+        while (!r.done) { const g = r.field(); if (g.field === 1 && g.wire === 2 && decoder.decode(bytes.subarray(g.from, g.to)) === POI) { target = f; break; } }
+      }
+    }
+    const r = target ? reader(bytes, target.from, target.to) : reader(new Uint8Array(0)), keys = [], values = [], features = [], other = [];
+    if (!target) other.push(writer().varint(15 * 8).varint(2).done(), message(1, new TextEncoder().encode(POI)), writer().varint(5 * 8).varint(UNITS).done());
+    while (!r.done) {
+      const g = r.field();
+      if (g.field === 3 && g.wire === 2) keys.push(decoder.decode(bytes.subarray(g.from, g.to)));
+      else if (g.field === 4 && g.wire === 2) values.push(bytes.subarray(g.start, g.end));
+      else if (g.field === 2 && g.wire === 2) features.push(g);
+      else other.push(bytes.subarray(g.start, g.end));
+    }
+    // A string value of the layer (null for numbers and the like).
+    const text = i => {
+      const v = values[i]; if (!v) return null;
+      const outer = reader(v).field(), inner = reader(v, outer.from, outer.to).field();
+      return inner.field === 1 && inner.wire === 2 ? decoder.decode(v.subarray(inner.from, inner.to)) : null;
+    };
+    const subclassKey = keys.indexOf('subclass'), near = HUT_SAME / S;
+    const out = [];
+    for (const g of features) {
+      if (subclassKey >= 0) {
+        const fr = reader(bytes, g.from, g.to);
+        let tags = null, geometry = null;
+        while (!fr.done) {
+          const h = fr.field();
+          if (h.field === 2 && h.wire === 2) { tags = []; const tr = reader(bytes, h.from, h.to); while (!tr.done) tags.push(tr.varint()); }
+          else if (h.field === 4 && h.wire === 2) geometry = bytes.subarray(h.from, h.to);
+        }
+        let subclass = null;
+        for (let i = 0; tags && i < tags.length; i += 2) if (tags[i] === subclassKey) subclass = text(tags[i + 1]);
+        if (HUT_TWINS.has(subclass) && geometry) {
+          const [[point] = []] = decodeGeometry(geometry);
+          if (point && shown.some(h => Math.hypot(h.lx - point[0], h.ly - point[1]) <= near)) continue;
+        }
+      }
+      out.push(bytes.subarray(g.start, g.end));
+    }
+    const keyIndex = name => { let i = keys.indexOf(name); if (i < 0) i = keys.push(name) - 1; return i; };
+    const valueCache = new Map(), newValues = [];
+    const valueIndex = value => {
+      const id = typeof value === 'number' ? `n${value}` : `s${value}`;
+      if (!valueCache.has(id)) {
+        // Numbers as sint (zigzag): elevations can be below sea level.
+        const encoded = typeof value === 'number' ? writer().varint(6 * 8).varint(unzigzag(value)).done() : message(1, new TextEncoder().encode(value));
+        newValues.push(message(4, encoded)); valueCache.set(id, values.length + newValues.length - 1);
+      }
+      return valueCache.get(id);
+    };
+    for (const hut of shown) {
+      const kind = HUT_KINDS[hut.kind], subclass = hut.kind === 3 ? 'shelter' : kind;
+      const tags = [keyIndex('class'), valueIndex(subclass), keyIndex('subclass'), valueIndex(subclass), keyIndex('terra_hut'), valueIndex(hut.kind)];
+      if (hut.kind === 3) tags.push(keyIndex('shelter_type'), valueIndex('basic_hut'));
+      if (hut.name) tags.push(keyIndex('name'), valueIndex(hut.name));
+      if (hut.ele !== null) tags.push(keyIndex('ele'), valueIndex(hut.ele));
+      const packed = writer(); for (const v of tags) packed.varint(v);
+      const geometry = writer().varint(9).varint(unzigzag(hut.lx)).varint(unzigzag(hut.ly)).done();
+      out.push(message(2, writer().bytes(message(2, packed.done())).varint(3 * 8).varint(1).bytes(message(4, geometry)).done()));
+    }
+    const layer = writer();
+    for (const part of other) layer.bytes(part);
+    for (const k of keys) layer.bytes(message(3, new TextEncoder().encode(k)));
+    for (const v of values) layer.bytes(v);
+    for (const v of newValues) layer.bytes(v);
+    for (const f of out) layer.bytes(f);
+    const tile = writer();
+    for (const f of layers) tile.bytes(f === target ? message(3, layer.done()) : bytes.subarray(f.start, f.end));
+    if (!target) tile.bytes(message(3, layer.done()));
+    return tile.done();
+  }
+
+  globalThis.TerraTrails = Object.freeze({ BASE, OFFICIAL, SOURCES, CELL_ZOOM, MIN_ZOOM, MAX_ZOOM, MAX_CELL_BYTES, KEYS, cellOf, cellKey, cellUrl, cellsFor, parseCell, tagTile, gunzip, isGzip,
+    HUT_KINDS, HUT_MIN_ZOOM, HUT_FIRST_ZOOM, MAX_HUT_BYTES, hutsUrl, parseHuts, addHuts });
 })();
