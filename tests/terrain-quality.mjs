@@ -2,9 +2,24 @@ import assert from 'node:assert/strict';
 import { makeRing, makeGrid, packGrid, compactMesh, GRID_MISSING, meshHeightAt, meshHorizon, terrainForeground } from '../js/terrainmesh.js';
 import { waterLevels } from '../js/terrainwater.js';
 import { resampleGrid, tileSampler, tileXY } from '../js/terrainmodel.js';
-import { simplifyTerrainRTIN } from '../js/terrainlod.js';
+import { simplifyTerrainRTIN, rtinTriangles } from '../js/terrainlod.js';
 import { terrainGpuMesh } from '../js/terrainlighting.js';
 
+// The RTIN triangle table, built top-down, equals decoding every id from the root.
+for (const tile of [2, 4, 8, 64, 256]) {
+  const { count, parents, coords } = rtinTriangles(tile);
+  assert.equal(count, tile * tile * 2 - 2); assert.equal(parents, count - tile * tile);
+  for (let i = 0; i < count; i++) {
+    let id = i + 2, ax = 0, ay = 0, bx = 0, by = 0, cx = 0, cy = 0;
+    if (id & 1) bx = by = cx = tile; else ax = ay = cy = tile;
+    while ((id >>= 1) > 1) {
+      const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
+      if (id & 1) { bx = ax; by = ay; ax = cx; ay = cy; } else { ax = bx; ay = by; bx = cx; by = cy; }
+      cx = mx; cy = my;
+    }
+    assert.deepEqual([...coords.subarray(i * 4, i * 4 + 4)], [ax, ay, bx, by], `RTIN triangle ${i} of tile ${tile}`);
+  }
+}
 // A known plane: maximum slope is at the far edge, not the near cutoff.
 const plane=makeRing({place:[0,0,100],sample:()=>0,extent:16000,divisions:128});
 const horizon=meshHorizon([plane],{step:1,radius:10000});

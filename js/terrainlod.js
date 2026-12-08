@@ -64,22 +64,44 @@ export function simplifyTerrain(mesh, { angularError = 0.005, maxBlock = 32 } = 
 // T-junctions. Ring edges and the hollow's boundary keep every vertex, so
 // neighbouring rings meet without cracks; triangles inside the hollow drop.
 const rtinCoords = new Map();
-function rtinTriangles(tile) {
+export function rtinTriangles(tile) {
   if (rtinCoords.has(tile)) return rtinCoords.get(tile);
+  // Triangle ids (index + 2): a leading 1, then the path from the root, the
+  // root's choice in bit 0. A triangle at depth L (ids 2^L … 2^(L+1) − 1) has
+  // children id + 2^L (a ← b, b ← c) and id + 2^(L+1) (a ← c, b ← a), where
+  // c = m + rot90(a − m) is its right-angle apex, as in the error pass below.
+  // Built top-down, one step per triangle: decoding every id from the root
+  // took ~70 ms per 1024² ring, paid again in every fresh ring helper.
   const count = tile * tile * 2 - 2, coords = new Uint16Array(count * 4);
-  for (let i = 0; i < count; i++) {
-    let id = i + 2, ax = 0, ay = 0, bx = 0, by = 0, cx = 0, cy = 0;
-    if (id & 1) bx = by = cx = tile; else ax = ay = cy = tile;
-    while ((id >>= 1) > 1) {
-      const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
-      if (id & 1) { bx = ax; by = ay; ax = cx; ay = cy; } else { ax = bx; ay = by; bx = cx; by = cy; }
-      cx = mx; cy = my;
+  coords[0] = coords[1] = tile; coords[6] = coords[7] = tile;
+  for (let start = 2; start * 2 < count + 2; start *= 2) {
+    for (let id = start; id < start * 2; id++) {
+      const k = (id - 2) * 4, ax = coords[k], ay = coords[k + 1], bx = coords[k + 2], by = coords[k + 3];
+      const mx = (ax + bx) >> 1, my = (ay + by) >> 1, cx = mx + my - ay, cy = my + ax - mx;
+      const k0 = (id + start - 2) * 4, k1 = (id + 2 * start - 2) * 4;
+      coords[k0] = bx; coords[k0 + 1] = by; coords[k0 + 2] = cx; coords[k0 + 3] = cy;
+      coords[k1] = cx; coords[k1 + 1] = cy; coords[k1 + 2] = ax; coords[k1 + 3] = ay;
     }
-    coords[i * 4] = ax; coords[i * 4 + 1] = ay; coords[i * 4 + 2] = bx; coords[i * 4 + 3] = by;
   }
   const result = { count, parents: count - tile * tile, coords };
   rtinCoords.clear(); rtinCoords.set(tile, result);
   return result;
+}
+// Finest triangles first, so each midpoint's error includes its subtree.
+// A standalone function with no closures: inside simplifyTerrainRTIN, Safari
+// ran this loop ~3× slower on every call after a helper's first (2.2 s instead
+// of 0.3–0.4 s for a 1024² ring); here it stays fast. Same arithmetic.
+function rtinErrors(p, errors, coords, count, parents, n, extent, step, tolerance, bend) {
+  for (let i = count - 1; i >= 0; i--) {
+    const k = i * 4, ax = coords[k], ay = coords[k + 1], bx = coords[k + 2], by = coords[k + 3];
+    const mx = (ax + bx) >> 1, my = (ay + by) >> 1, cx = mx + my - ay, cy = my + ax - mx, middle = my * n + mx;
+    // The diamond around edge ab: a, b and the two apexes m ± rot90(a - m).
+    const dx = Math.abs(ax - mx) + Math.abs(ay - my), x0 = -extent + (mx - dx) * step, x1 = -extent + (mx + dx) * step, y0 = -extent + (my - dx) * step, y1 = -extent + (my + dx) * step;
+    const distance = Math.hypot(Math.max(0, x0, -x1), Math.max(0, y0, -y1));
+    let e = Math.max(errors[middle], Math.abs((p[(ay * n + ax) * 3 + 2] + p[(by * n + bx) * 3 + 2]) / 2 - p[middle * 3 + 2]) / Math.max(0.05, distance * tolerance), (x1 - x0) / (Math.max(2, distance) * bend));
+    if (i < parents) e = Math.max(e, errors[((ay + cy) >> 1) * n + ((ax + cx) >> 1)], errors[((by + cy) >> 1) * n + ((bx + cx) >> 1)]);
+    errors[middle] = e;
+  }
 }
 // `scratch` ({ errors: Float32Array, out: Uint32Array }) lends reusable
 // buffers; the returned indices are then a view of `out`, valid until reuse.
@@ -92,17 +114,7 @@ export function simplifyTerrainRTIN(mesh, { angularError = 0.005, scratch = null
   const holeLo = inner ? Math.round((extent - inner) / step) : -1, holeHi = inner ? tile - holeLo : -1;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++)
     if (i === 0 || j === 0 || i === tile || j === tile || inner && ((i === holeLo || i === holeHi) && j >= holeLo && j <= holeHi || (j === holeLo || j === holeHi) && i >= holeLo && i <= holeHi)) errors[j * n + i] = Infinity;
-  const h = k => p[k * 3 + 2];
-  for (let i = count - 1; i >= 0; i--) {
-    const k = i * 4, ax = coords[k], ay = coords[k + 1], bx = coords[k + 2], by = coords[k + 3];
-    const mx = (ax + bx) >> 1, my = (ay + by) >> 1, cx = mx + my - ay, cy = my + ax - mx, middle = my * n + mx;
-    // The diamond around edge ab: a, b and the two apexes m ± rot90(a - m).
-    const dx = Math.abs(ax - mx) + Math.abs(ay - my), x0 = -extent + (mx - dx) * step, x1 = -extent + (mx + dx) * step, y0 = -extent + (my - dx) * step, y1 = -extent + (my + dx) * step;
-    const distance = Math.hypot(Math.max(0, x0, -x1), Math.max(0, y0, -y1));
-    let e = Math.max(errors[middle], Math.abs((h(ay * n + ax) + h(by * n + bx)) / 2 - h(middle)) / Math.max(0.05, distance * tolerance), (x1 - x0) / (Math.max(2, distance) * bend));
-    if (i < parents) e = Math.max(e, errors[((ay + cy) >> 1) * n + ((ax + cx) >> 1)], errors[((by + cy) >> 1) * n + ((bx + cx) >> 1)]);
-    errors[middle] = e;
-  }
+  rtinErrors(p, errors, coords, count, parents, n, extent, step, tolerance, bend);
   // At most two triangles per cell.
   const out = scratch?.out?.length >= tile * tile * 6 ? scratch.out : null, list = out ? null : [], coordinate = i => -extent + i * step;
   let written = 0;
