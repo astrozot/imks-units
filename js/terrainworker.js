@@ -11,7 +11,10 @@ import { terrainDrawGroups } from './terrainlighting.js';
 // one zoom group at a time, and land cover in another (terrainlandcoverworker.js).
 // When a helper ends, Safari frees all its memory at once: one long build
 // left hundreds of MB of uncollected garbage, enough to crash an iPhone page.
-const RING_WORKER = new URL('./terrainringworker.js', import.meta.url), COVER_WORKER = new URL('./terrainlandcoverworker.js', import.meta.url);
+// An app may pass its own helper URLs (options.helperWorkers): Safari loads a
+// nested worker through the service worker only if the helper's own URL lies
+// in the app's scope, which js/ does not for Terra.
+let RING_WORKER = new URL('./terrainringworker.js', import.meta.url), COVER_WORKER = new URL('./terrainlandcoverworker.js', import.meta.url);
 // One request to a fresh helper worker; it is terminated on the reply.
 function helper(url, message, { progress = null } = {}) {
   return new Promise((resolve, reject) => {
@@ -114,6 +117,9 @@ const DOWNLOAD_SLOTS = 8;
 self.onmessage = async ({ data }) => {
   try {
     const started = performance.now(), { place } = data;
+    const helperWorkers = data.options?.helperWorkers;
+    if (helperWorkers?.ring) RING_WORKER = helperWorkers.ring;
+    if (helperWorkers?.cover) COVER_WORKER = helperWorkers.cover;
     // Experiments may override the ring zooms; the app always uses defaults.
     const rings = data.options?.rings ?? PANORAMA_RINGS;
     // Per-stage timings (ms). Fetch and decode are summed over the parallel

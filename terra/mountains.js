@@ -45,13 +45,16 @@ export function validMountainView(data, { strict = true } = {}) {
 // phone rebuilds a view in seconds.
 const BUDGET = { divisions: [256, 512, 512, 512, 256], gridSizes: [256, 1024, 1024, 1024, 1024] };
 const GROUPS = ['peaks', 'settlements', 'water', 'cabins'];
+// The coordinator's own helpers, also inside Terra's service-worker scope, or
+// Safari cannot start them offline.
+const HELPER_WORKERS = { ring: new URL('./mountain-ring-worker.js', import.meta.url).href, cover: new URL('./mountain-cover-worker.js', import.meta.url).href };
 async function buildView(place, { offlineRegion, signal, progress }) {
   const strict = !!offlineRegion;
   // Online, the name catalogs download while the terrain builds.
   if (!strict) void prefetchTerrainNames(place, { groups: GROUPS, signal });
   // Progress: the terrain build fills 90 % of the bar, names the rest.
   await openTerrainCaches();
-  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), ...BUDGET } }, signal, (text, fraction) => progress(text, (fraction ?? 0) * .9));
+  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), helperWorkers: HELPER_WORKERS, ...BUDGET } }, signal, (text, fraction) => progress(text, (fraction ?? 0) * .9));
   const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
   const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(strict ? { offlineRegion } : {}) }, signal, text => progress(text, .95))
     .catch(error => { if (strict) throw error; return []; });

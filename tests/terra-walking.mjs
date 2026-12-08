@@ -72,3 +72,23 @@ try {
   assert.equal((await (await offlineTerrainStore('test-package')).fetch(absentURL)).status, 404, 'A saved source 404 is distinct from a missing cached resource');
 } finally { globalThis.caches = previousCaches; globalThis.fetch = previousFetch; }
 console.log('Terra walking: cache-only source reads, package hashes, corruption/missing rejection and recorded sparse tiles passed.');
+
+// Safari (following the spec) loads a nested worker through the service
+// worker only if the worker's own URL is inside Terra's scope; Chromium lets
+// it inherit the parent's controller, so the browser tests cannot catch this.
+// Every worker the offline panorama starts must be a terra/ file in the shell.
+{
+  const fs = await import('node:fs');
+  const read = file => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const shell = read('terra/sw.js'), mountains = read('terra/mountains.js'), coordinator = read('js/terrainworker.js');
+  const workers = [...mountains.matchAll(/new URL\('\.\/(mountain-[a-z-]+\.js)'/g)].map(m => m[1]);
+  for (const name of ['mountain-worker.js', 'mountain-names-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js']) {
+    assert.ok(workers.includes(name), `mountains.js must start ${name}`);
+    assert.ok(shell.includes(`'${name}'`), `${name} must be in Terra's shell`);
+  }
+  assert.match(read('terra/mountain-ring-worker.js'), /import '\.\.\/js\/terrainringworker\.js'/);
+  assert.match(read('terra/mountain-cover-worker.js'), /import '\.\.\/js\/terrainlandcoverworker\.js'/);
+  assert.match(mountains, /helperWorkers: HELPER_WORKERS/);
+  assert.deepEqual([...coordinator.matchAll(/new Worker\(([A-Za-z_]+)/g)].map(m => m[1]).sort(), ['RING_WORKER', 'url'], 'The coordinator starts only overridable helpers');
+}
+console.log('Terra walking: panorama helper workers stay inside the service-worker scope.');
