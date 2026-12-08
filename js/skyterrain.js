@@ -80,26 +80,43 @@ export async function forgetTerrain(place){
   const all=readProfiles();delete all[terrainKey(place)];try{localStorage.setItem(PROFILE_KEY,JSON.stringify(all));}catch{}
   try{await transaction('readwrite',store=>store.delete(terrainKey(place)));}catch{}
 }
-export async function prepareTerrain(place,{signal,progress=()=>{},refresh=false}={}){
+// The surface is returned as soon as its meshes are built. Land cover still
+// downloading follows: it is attached to the meshes (coverRevision counts
+// these updates, for the renderer) and onCover(surface) is called; the
+// surface is saved for offline use after that, so a saved surface is
+// complete. onSaved(surface) reports the save (surface.persisted).
+export async function prepareTerrain(place,{signal,progress=()=>{},refresh=false,onCover=()=>{},onSaved=()=>{}}={}){
   if(!Number.isFinite(place[0])||Math.abs(place[0])>80||!Number.isFinite(place[1])||Math.abs(place[1])>180)throw new Error('Local terrain supports latitudes between 80° S and 80° N');
   if(signal?.aborted)throw new DOMException('Terrain cancelled','AbortError');
   if(!refresh){const cached=await restoreTerrain(place);if(signal?.aborted)throw new DOMException('Terrain cancelled','AbortError');if(cached)return cached;}
   await openTerrainCaches();
+  let coverDone;const coverSettled=new Promise(r=>{coverDone=r;});
   const surface=await new Promise((resolve,reject)=>{
     const worker=new Worker(new URL('./terrainworker.js',import.meta.url),{type:'module'});
+    let built=null;
     const finish=(fn,value)=>{worker.terminate();signal?.removeEventListener('abort',abort);fn(value);};
-    const abort=()=>finish(reject,new DOMException('Terrain cancelled','AbortError'));
+    // Cancelled while land cover downloads: the shown surface keeps its slope
+    // colours and is not saved (the next build reads the cached tiles).
+    const abort=()=>{if(built){worker.terminate();coverDone(false);}else finish(reject,new DOMException('Terrain cancelled','AbortError'));};
     signal?.addEventListener('abort',abort,{once:true});
-    worker.onerror=e=>finish(reject,new Error(e.message||'Terrain computation failed'));
-    worker.onmessage=({data})=>{if(data.type==='progress')progress(data.text,data.fraction);else if(data.type==='error')finish(reject,new Error(data.text));else if(data.type==='ready'){
+    worker.onerror=e=>{if(built){worker.terminate();coverDone(true);}else finish(reject,new Error(e.message||'Terrain computation failed'));};
+    worker.onmessage=({data})=>{if(data.type==='progress'){if(!built)progress(data.text,data.fraction);}else if(data.type==='error')finish(reject,new Error(data.text));else if(data.type==='cover'){
+      finish(()=>{},null);
+      if(data.cover)built.meshes.forEach((m,i)=>{if(validCover(data.cover[i]))m.cover=data.cover[i];});
+      built.metrics.landCover=data.coverMetrics;built.coverRevision=(built.coverRevision||0)+1;
+      coverDone(true);
+    }else if(data.type==='ready'){
       // A service-worker update while the page is open serves the new worker
       // to the old page (or the reverse): say so instead of "invalid".
       if(data.surface?.version!==TERRAIN_SURFACE_VERSION)finish(reject,Object.assign(new Error('Coelum was updated while open. Close and reopen it (or reload the page), then download the terrain again'),{code:'app-updated'}));
-      else if(!validSurface(data.surface))finish(reject,new Error('Invalid terrain surface'));else finish(resolve,data.surface);}};
-    worker.postMessage({place:[...place]});
+      else if(!validSurface(data.surface))finish(reject,new Error('Invalid terrain surface'));
+      else if(data.coverPending){built=data.surface;resolve(built);}
+      else finish(resolve,data.surface);}};
+    worker.postMessage({place:[...place],options:{deferCover:true}});
   });
-  if(signal?.aborted)throw new DOMException('Terrain cancelled','AbortError');
-  progress('Saving terrain for offline use…',.99);await saveSurface(surface);
-  if(signal?.aborted)throw new DOMException('Terrain cancelled','AbortError');
+  if(signal?.aborted&&!surface.metrics.landCover?.pending)throw new DOMException('Terrain cancelled','AbortError');
+  const save=async()=>{await saveSurface(surface);onSaved(surface);};
+  if(surface.metrics.landCover?.pending)coverSettled.then(ok=>{if(!ok)return;onCover(surface);return save();});
+  else void save();
   return surface;
 }

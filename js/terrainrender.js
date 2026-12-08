@@ -535,6 +535,18 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     return done;
   }
   return {
+    // Land cover that arrives after the meshes (one grid per mesh, or null):
+    // only its textures are uploaded; until then the slope colours show.
+    setCover(grids) {
+      gl.activeTexture(gl.TEXTURE8); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      grids.forEach((g, i) => {
+        const m = meshes[i];
+        if (!m || !g) return;
+        if (m.cover) gl.deleteTexture(m.cover);
+        m.cover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, g.size, g.size, { data: g.classes });
+      });
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); lastSceneKey = null;
+    },
     setMeshes(data) {
       disposeMeshes(); shownKey = ''; job = null; lastSceneKey = null;
       if (data.filter(m => m.grid).length > 5) throw new Error('At most five terrain rings are supported');

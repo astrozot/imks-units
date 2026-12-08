@@ -28,9 +28,35 @@ function workerJob(url, payload, signal, progress) {
     worker.onerror = event => finish(reject, new Error(event.message || 'Panorama preparation failed'));
     worker.onmessage = ({ data }) => {
       if (data.type === 'error' || data.error) finish(reject, new Error(data.text || data.error));
-      else if (data.type === 'ready') finish(resolve, data.surface);
       else if (data.groups) finish(resolve, Object.values(data.groups).flatMap(group => group.features));
       else progress(data.text || data.progress || 'Preparing the panorama…', data.fraction);
+    };
+    worker.postMessage(payload);
+  });
+}
+// The terrain build. Online, land cover may come after the surface: the
+// worker then stays alive for it, and `cover` resolves with its grids (or
+// null, also when cancelled).
+function terrainJob(payload, signal, progress) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./mountain-worker.js', import.meta.url), { type: 'module' });
+    let settleCover = null;
+    const stop = () => { signal.removeEventListener('abort', abort); worker.terminate(); };
+    const fail = error => { stop(); if (settleCover) settleCover(null); else reject(error); };
+    const abort = () => fail(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    worker.onerror = event => fail(new Error(event.message || 'Panorama preparation failed'));
+    worker.onmessage = ({ data }) => {
+      if (data.type === 'error') fail(new Error(data.text));
+      else if (data.type === 'ready' && data.coverPending) {
+        signal.removeEventListener('abort', abort);
+        const cover = new Promise(r => { settleCover = r; });
+        resolve({ surface: data.surface, cover, cancelCover: () => { worker.terminate(); settleCover(null); } });
+      } else if (data.type === 'ready') { stop(); resolve({ surface: data.surface }); }
+      else if (data.type === 'cover') { stop(); settleCover(data); }
+      // Land-cover progress after the view is shown is not a build stage.
+      else if (!settleCover) progress(data.text || 'Preparing the panorama…', data.fraction);
     };
     worker.postMessage(payload);
   });
@@ -54,8 +80,8 @@ async function buildView(place, { offlineRegion, signal, progress }) {
   // themselves are added to the view afterwards (computeViewLabels).
   if (!strict) void prefetchTerrainNames(place, { groups: GROUPS, signal });
   await openTerrainCaches();
-  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), helperWorkers: HELPER_WORKERS, ...BUDGET } }, signal, (text, fraction) => progress(text, fraction ?? 0));
-  const data = { surface, labels: [] };
+  const { surface, cover, cancelCover } = await terrainJob({ place, options: { strictOffline: strict, retainTiles: !strict, deferCover: !strict, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), helperWorkers: HELPER_WORKERS, ...BUDGET } }, signal, (text, fraction) => progress(text, fraction ?? 0));
+  const data = { surface, labels: [], ...(cover ? { cover, cancelCover } : {}) };
   if (!validMountainView(data, { strict })) throw new Error(strict ? 'This offline landscape could not be completed. Download panorama terrain for the area again.' : 'The panorama could not be completed. Check the connection and try again.');
   return data;
 }
@@ -544,6 +570,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     const first = !current;
     // Walking on: the previous labels (tens of metres away) stay until this
     // view's own are computed.
+    if (current !== data) current?.cancelCover?.();
     if (current && !data.labels.length && walkingDistance(current.surface.place, data.surface.place) < NEAR_LABELS) data.labels = current.labels;
     renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes); current = data; place = at;
     canvas.dataset.ready = 'false'; canvas.dataset.place = JSON.stringify(at); canvas.dataset.eye = String(data.surface.eye);
@@ -557,6 +584,13 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)} · ${Math.round(data.surface.eye - 2).toLocaleString()} m · ${area.online ? 'computed online' : `offline · ${area.name}`}`;
     if (selected && !data.labels.some(f => f.key === selected)) select(null);
     queueLabels(data, area);
+    // Land cover still downloading: slope colours until it arrives.
+    data.cover?.then(result => {
+      if (current !== data || !renderer || !result?.cover) return;
+      data.surface.meshes.forEach((m, i) => { m.cover = result.cover[i]; });
+      data.surface.metrics.landCover = result.coverMetrics;
+      renderer.setCover(result.cover); requestDraw();
+    });
     requestDraw();
   }
 
@@ -597,7 +631,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   let facing = null, pushed = false;
   function close() {
     if (!isOpen()) return;
-    root.hidden = true; walking.close(); cancelLabels(); endCompass(); search?.close(); onVisibility(false);
+    root.hidden = true; walking.close(); cancelLabels(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
     $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false'); $('mountain-busy').hidden = true;
     canvas.dataset.ready = 'false';
@@ -615,7 +649,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     redraw: requestDraw,
     open(at, { title: name = '', facing: direction = null } = {}) {
       const area = resolveArea(at);
-      walking.close(); cancelLabels(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
+      walking.close(); cancelLabels(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
       place = at; title = name; facing = direction;
       az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
       canvas.dataset.ready = 'false';

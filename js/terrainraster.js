@@ -23,7 +23,9 @@ export function terrainRaster(ctx,surface,{W,H,radius,rotation,moving=false,sun,
   }
   if(entry.canvas.getContext('webgl2').isContextLost())return null;
   try{
-    if(entry.surface!==surface){entry.renderer.setMeshes(surface.meshes);entry.surface=surface;}
+    if(entry.surface!==surface){entry.renderer.setMeshes(surface.meshes);entry.surface=surface;entry.coverRevision=surface.coverRevision;}
+    // Land cover that arrived after the meshes (skyterrain.js prepareTerrain).
+    else if(entry.coverRevision!==surface.coverRevision){entry.renderer.setCover(surface.meshes.map(m=>m.cover??null));entry.coverRevision=surface.coverRevision;}
     const preferences=appearance||terrainAppearance(),night=sun.alt < -6;
 
     const air=atmosphericState(atmosphereSettings,surface.eye||0);

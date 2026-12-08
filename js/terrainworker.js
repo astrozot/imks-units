@@ -188,12 +188,21 @@ self.onmessage = async ({ data }) => {
     // is EYE_HEIGHT above it. Without one, use the terrain model's own ground.
     const eye = (Number.isFinite(place[2]) ? place[2] : pointGround) + EYE_HEIGHT;
     t0 = performance.now();
-    const [{ water, waterMetrics }, { cover, coverMetrics }] = await Promise.all([waterTask, coverTask]);
+    // deferCover: land cover (tens of tiles rendered on the fly by the tiler,
+    // often the slowest source by far) does not hold the view back. If it is
+    // not ready when the meshes are, the surface goes out without it and the
+    // classes follow in a 'cover' message.
+    const deferCover = !!data.options?.deferCover && !data.options?.strictOffline;
+    let coverResult = null; coverTask.then(result => { coverResult = result; });
+    const { water, waterMetrics } = await waterTask;
+    if (!deferCover) await coverTask;
     stages.waitSources = performance.now() - t0;
+    const coverNow = () => coverResult && { cover: coverResult.cover, coverMetrics: coverResult.coverMetrics };
+    const { cover, coverMetrics } = coverNow() || { cover: null, coverMetrics: { available: false, pending: true } };
     // Terra saves self-contained panoramas. Coelum retains its existing
     // graceful colour/water fallback; a strict offline download must finish
     // every required source before it can be advertised as complete.
-    if (data.options?.strictOffline && (!waterMetrics.available || !coverMetrics.available || coverMetrics.failed)) throw new Error('Mountain download is incomplete: water or land-cover data is unavailable. Try again when online.');
+    if (data.options?.strictOffline && (!waterMetrics.available || !coverMetrics?.available || coverMetrics.failed)) throw new Error('Mountain download is incomplete: water or land-cover data is unavailable. Try again when online.');
     const loadMs = performance.now() - started;
     const tileCount = encoded.size;
     const { meshes, denseTriangles, missingVertices, nearField, horizon, samplingCoverage, heightKeys, heightStats } = await buildMeshes({ encoded, place, eye, rings, divisions, gridSizes, angularError, cover, stages, progress, helpers: data.options?.ringHelpers ?? RING_HELPERS });
@@ -208,7 +217,20 @@ self.onmessage = async ({ data }) => {
     const surface = { version: TERRAIN_SURFACE_VERSION, place, eye, pointGround, profile: horizon, meshes, metrics: { source: 'Mapterhorn', geometryRevision:TERRAIN_GEOMETRY_REVISION,eyeHeight:EYE_HEIGHT,gridTexels:meshes.reduce((s,m)=>s+m.grid.heights.length,0), divisions, angularError, denseTriangles, water:waterMetrics, landCover:coverMetrics, bytes, bytesByZoom, stages, rings, tiles: tileCount, requested, errors, unavailable, downloaded: store.stats.bytes, cachedTiles: store.stats.cached, loadMs, buildMs: performance.now() - started - loadMs, triangles: meshes.reduce((s,m)=>s+m.indices.length/3,0), vertices: meshes.reduce((s,m)=>s+m.positions.length/3,0), missingVertices, samplingCoverage, decodedTiles: { cached: heightStats.cached + heights.stats.cached, decoded: heightStats.decoded + heights.stats.decoded }, sourceUrl: 'https://mapterhorn.com/attribution/', nearField, radius:150000 } };
     if (surface.metrics.missingVertices) throw new Error('Terrain surface coverage is incomplete. Try again when online');
     if (data.options?.strictOffline && (surface.profile.some(v => !Number.isFinite(v)) || meshes.some(m => m.grid.heights.some(v => v === 65535)))) throw new Error('Mountain elevation coverage is incomplete. It has not been saved.');
-    if (data.options?.retainTiles !== false) { await store.commit(); await commitTerrainHeights([...heights.keys, ...heightKeys]); }
-    self.postMessage({ type:'ready', surface }, transfers(surface));
+    // Land cover that arrived while the rings were built is attached now.
+    const late = !cover && coverNow();
+    if (late) { if (late.cover) meshes.forEach((m, i) => { m.cover = late.cover[i]; }); surface.metrics.landCover = late.coverMetrics; }
+    const pending = surface.metrics.landCover.pending;
+    if (data.options?.retainTiles !== false) await commitTerrainHeights([...heights.keys, ...heightKeys]);
+    if (!pending) {
+      if (data.options?.retainTiles !== false) await store.commit();
+      self.postMessage({ type:'ready', surface }, transfers(surface)); return;
+    }
+    self.postMessage({ type:'ready', surface, coverPending: true }, transfers(surface));
+    const { cover: grids, coverMetrics: later } = await coverTask;
+    // One commit, after the land-cover tiles are marked used: pruning first
+    // could drop cached tiles the land-cover helper is about to read.
+    if (data.options?.retainTiles !== false) await store.commit();
+    self.postMessage({ type: 'cover', cover: grids, coverMetrics: later }, grids ? grids.map(g => g.classes.buffer) : []);
   } catch(e) { self.postMessage({type:'error',text:e.message}); }
 };

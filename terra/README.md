@@ -288,7 +288,9 @@ paths, without retaining user data. See its [deployment notes](../workers/terra-
 location button has found it in the last five minutes), otherwise from the map
 centre; **Panorama** in a tapped place's panel opens it from there. Opening it from a
 summit or hut uses its mapped elevation for the eye when it is not below the
-terrain model. The view appears as soon as the terrain is ready; names are
+terrain model. The view appears as soon as the terrain is ready. Online,
+land cover (rendered on the fly by its tile server, often the slowest
+download) may follow: until it arrives the ground is coloured by slope. Names are
 added a moment later ("Adding names…"), and while walking the previous labels
 stay until the new position's are computed. The view first faces the skyline's
 highest point, then turns to the highest named summit on it when the names
