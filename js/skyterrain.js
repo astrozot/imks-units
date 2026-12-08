@@ -1,4 +1,5 @@
 import { TERRAIN_SURFACE_VERSION } from './terrainmesh.js';
+import { openTerrainCaches } from './terrainheights.js';
 // Local terrain lifecycle: exact viewpoint keys, bounded offline surfaces, and
 // cancellable worker jobs. A surface is never reused at another eye elevation.
 // style: landcover (WorldCover materials), natural (muted earth, by slope) or
@@ -83,6 +84,7 @@ export async function prepareTerrain(place,{signal,progress=()=>{},refresh=false
   if(!Number.isFinite(place[0])||Math.abs(place[0])>80||!Number.isFinite(place[1])||Math.abs(place[1])>180)throw new Error('Local terrain supports latitudes between 80° S and 80° N');
   if(signal?.aborted)throw new DOMException('Terrain cancelled','AbortError');
   if(!refresh){const cached=await restoreTerrain(place);if(signal?.aborted)throw new DOMException('Terrain cancelled','AbortError');if(cached)return cached;}
+  await openTerrainCaches();
   const surface=await new Promise((resolve,reject)=>{
     const worker=new Worker(new URL('./terrainworker.js',import.meta.url),{type:'module'});
     const finish=(fn,value)=>{worker.terminate();signal?.removeEventListener('abort',abort);fn(value);};

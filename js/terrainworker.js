@@ -1,6 +1,7 @@
 // Decode elevation and construct surfaces off the UI thread. Terminating this
 // worker aborts fetches and computation; no app state is written here.
-import { providers, tilesFor, tileSampler, tileXY, decodeTerrainPixels } from './terrainmodel.js';
+import { providers, tilesFor, tileSampler, tileXY } from './terrainmodel.js';
+import { terrainHeights, commitTerrainHeights } from './terrainheights.js';
 import { loadWaterMask, waterLevels, WATER_TOLERANCE } from './terrainwater.js';
 import { PANORAMA_RINGS, TERRAIN_GEOMETRY_REVISION, TERRAIN_SURFACE_VERSION, nearFieldFor, EYE_HEIGHT, TERRAIN_GRID_SIZES, TERRAIN_DIVISIONS, meshHorizon } from './terrainmesh.js';
 import { terrainTileStore } from './terraintiles.js';
@@ -27,9 +28,8 @@ function helper(url, message, { progress = null } = {}) {
 const zoomOf = key => Number(key.slice(0, key.indexOf('/')));
 // Ground height at the place (bilinear, finest zoom first, as the full
 // sampler would): only the tiles around it are decoded.
-async function groundAt(encoded, place) {
-  const tiles = new Map(), canvas = new OffscreenCanvas(512, 512), g = canvas.getContext('2d', { willReadFrequently: true });
-  g.globalCompositeOperation = 'copy';
+async function groundAt(encoded, place, heights) {
+  const tiles = new Map();
   const zooms = [...new Set([...encoded.keys()].map(zoomOf))].sort((a, b) => b - a);
   for (const z of zooms) {
     if (z > 14) continue;
@@ -37,9 +37,7 @@ async function groundAt(encoded, place) {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const key = `${z}/${((Math.floor(fx) + dx) % n + n) % n}/${Math.floor(fy) + dy}`, bytes = encoded.get(key);
       if (!bytes || tiles.has(key)) continue;
-      const bitmap = await createImageBitmap(new Blob([bytes]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-      g.drawImage(bitmap, 0, 0); bitmap.close();
-      tiles.set(key, decodeTerrainPixels(g.getImageData(0, 0, 512, 512).data, 512));
+      tiles.set(key, await heights.decode(bytes));
     }
     const value = tileSampler(tiles, false, true)(place[0], place[1], 14);
     if (value !== null) return value;
@@ -72,6 +70,7 @@ async function buildMeshes({ encoded, place, eye, rings, divisions, gridSizes, a
   for (let i = rings.length - 1; i >= 0; i--) {
     if (groups.length && rings[groups.at(-1)[0]][0] === rings[i][0]) groups.at(-1).push(i); else groups.push([i]);
   }
+  const heightKeys = [], heightStats = { cached: 0, decoded: 0 };
   const meshes = new Array(rings.length), samplingCoverage = { queries: 0, fallbackSamples: 0, missingSamples: 0, fallbackZooms: {} };
   // bands[g]: the band group g gives group g + 1 (its outer seam).
   const bands = groups.map(() => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; });
@@ -90,6 +89,7 @@ async function buildMeshes({ encoded, place, eye, rings, divisions, gridSizes, a
       }
       progress(`Building terrain… ${rings[group.at(-1)][1] / 1000} km`, .65 + .2 * built / rings.length);
       if (stages) for (const [k, v] of Object.entries(reply.stages)) stages[k] = (stages[k] || 0) + v;
+      heightKeys.push(...(reply.heightKeys || [])); for (const k in heightStats) heightStats[k] += reply.heights?.[k] || 0;
       for (const k of ['queries', 'fallbackSamples', 'missingSamples']) samplingCoverage[k] += reply.stats[k] || 0;
       for (const [k, v] of Object.entries(reply.stats.fallbackZooms || {})) samplingCoverage.fallbackZooms[k] = (samplingCoverage.fallbackZooms[k] || 0) + v;
     } finally { bands[g].resolve(null); }
@@ -105,7 +105,7 @@ async function buildMeshes({ encoded, place, eye, rings, divisions, gridSizes, a
   const time = (stage, fn) => { const t = performance.now(), value = fn(); if (stages) stages[stage] = (stages[stage] || 0) + performance.now() - t; return value; };
   const nearField = nearFieldFor(meshes[0].grid), horizon = time('horizon', () => meshHorizon(meshes, { nearField }));
   time('groups', () => { for (const mesh of meshes) { const grouped = terrainDrawGroups({ vertices: mesh.positions, indices: mesh.indices }, 32, 3); mesh.indices = grouped.indices; mesh.groups = grouped.groups; } });
-  return { meshes, denseTriangles, missingVertices, nearField, horizon, samplingCoverage };
+  return { meshes, denseTriangles, missingVertices, nearField, horizon, samplingCoverage, heightKeys, heightStats };
 }
 const transfers = surface => [surface.profile.buffer, ...surface.meshes.flatMap(m => [m.positions.buffer, m.indices.buffer, m.grid.heights.buffer, ...(m.water ? [m.water.levels.buffer] : []), ...(m.cover ? [m.cover.classes.buffer] : [])])];
 // Parallel requests per source. Both tile servers are latency-bound (about a
@@ -176,7 +176,7 @@ self.onmessage = async ({ data }) => {
     stages.download = performance.now() - t0;
     if (errors.length > requested / 4) throw new Error('Could not download enough terrain. Check your connection');
     if (data.options?.strictOffline && errors.length) throw new Error(offline ? 'Saved walking terrain is incomplete. Download this area again.' : 'Some mountain elevation downloads failed. Try again when online.');
-    const pointGround = await groundAt(encoded, place);
+    const heights = terrainHeights(), pointGround = await groundAt(encoded, place, heights);
     if (pointGround === null) throw new Error('Elevation at this viewpoint is unavailable');
     // place[2] is the ground elevation (looked up or set by the user); the eye
     // is EYE_HEIGHT above it. Without one, use the terrain model's own ground.
@@ -190,7 +190,7 @@ self.onmessage = async ({ data }) => {
     if (data.options?.strictOffline && (!waterMetrics.available || !coverMetrics.available || coverMetrics.failed)) throw new Error('Mountain download is incomplete: water or land-cover data is unavailable. Try again when online.');
     const loadMs = performance.now() - started;
     const tileCount = encoded.size;
-    const { meshes, denseTriangles, missingVertices, nearField, horizon, samplingCoverage } = await buildMeshes({ encoded, place, eye, rings, divisions, gridSizes, angularError, cover, stages, progress, helpers: data.options?.ringHelpers ?? RING_HELPERS });
+    const { meshes, denseTriangles, missingVertices, nearField, horizon, samplingCoverage, heightKeys, heightStats } = await buildMeshes({ encoded, place, eye, rings, divisions, gridSizes, angularError, cover, stages, progress, helpers: data.options?.ringHelpers ?? RING_HELPERS });
     encoded.clear();
     t0 = performance.now();
     // Water: each lake's DEM level, searched for near its (coarse) outline.
@@ -199,10 +199,10 @@ self.onmessage = async ({ data }) => {
       const centre = result.maps[0], level = centre.levels[(centre.size >> 1) * centre.size + (centre.size >> 1)] + eye;
       waterMetrics.observer = Number.isFinite(level) && Math.abs(pointGround - level) < WATER_TOLERANCE ? (Math.abs(level) < WATER_TOLERANCE ? 'ocean' : 'lake') : null; }
     stages.water = performance.now() - t0;
-    const surface = { version: TERRAIN_SURFACE_VERSION, place, eye, pointGround, profile: horizon, meshes, metrics: { source: 'Mapterhorn', geometryRevision:TERRAIN_GEOMETRY_REVISION,eyeHeight:EYE_HEIGHT,gridTexels:meshes.reduce((s,m)=>s+m.grid.heights.length,0), divisions, angularError, denseTriangles, water:waterMetrics, landCover:coverMetrics, bytes, bytesByZoom, stages, rings, tiles: tileCount, requested, errors, unavailable, downloaded: store.stats.bytes, cachedTiles: store.stats.cached, loadMs, buildMs: performance.now() - started - loadMs, triangles: meshes.reduce((s,m)=>s+m.indices.length/3,0), vertices: meshes.reduce((s,m)=>s+m.positions.length/3,0), missingVertices, samplingCoverage, sourceUrl: 'https://mapterhorn.com/attribution/', nearField, radius:150000 } };
+    const surface = { version: TERRAIN_SURFACE_VERSION, place, eye, pointGround, profile: horizon, meshes, metrics: { source: 'Mapterhorn', geometryRevision:TERRAIN_GEOMETRY_REVISION,eyeHeight:EYE_HEIGHT,gridTexels:meshes.reduce((s,m)=>s+m.grid.heights.length,0), divisions, angularError, denseTriangles, water:waterMetrics, landCover:coverMetrics, bytes, bytesByZoom, stages, rings, tiles: tileCount, requested, errors, unavailable, downloaded: store.stats.bytes, cachedTiles: store.stats.cached, loadMs, buildMs: performance.now() - started - loadMs, triangles: meshes.reduce((s,m)=>s+m.indices.length/3,0), vertices: meshes.reduce((s,m)=>s+m.positions.length/3,0), missingVertices, samplingCoverage, decodedTiles: { cached: heightStats.cached + heights.stats.cached, decoded: heightStats.decoded + heights.stats.decoded }, sourceUrl: 'https://mapterhorn.com/attribution/', nearField, radius:150000 } };
     if (surface.metrics.missingVertices) throw new Error('Terrain surface coverage is incomplete. Try again when online');
     if (data.options?.strictOffline && (surface.profile.some(v => !Number.isFinite(v)) || meshes.some(m => m.grid.heights.some(v => v === 65535)))) throw new Error('Mountain elevation coverage is incomplete. It has not been saved.');
-    if (data.options?.retainTiles !== false) await store.commit();
+    if (data.options?.retainTiles !== false) { await store.commit(); await commitTerrainHeights([...heights.keys, ...heightKeys]); }
     self.postMessage({ type:'ready', surface }, transfers(surface));
   } catch(e) { self.postMessage({type:'error',text:e.message}); }
 };

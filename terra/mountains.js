@@ -2,6 +2,7 @@ import { createTerrainRenderer } from '../js/terrainrender.js';
 import { TERRAIN_SURFACE_VERSION } from '../js/terrainmesh.js';
 import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { EARTH } from '../js/terrainmodel.js';
+import { openTerrainCaches } from '../js/terrainheights.js';
 import { prefetchTerrainNames } from '../js/terrainnames.js';
 import { PhoneCamera } from '../js/phonecamera.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from '../js/terrainlens.js';
@@ -49,6 +50,7 @@ async function buildView(place, { offlineRegion, signal, progress }) {
   // Online, the name catalogs download while the terrain builds.
   if (!strict) void prefetchTerrainNames(place, { groups: GROUPS, signal });
   // Progress: the terrain build fills 90 % of the bar, names the rest.
+  await openTerrainCaches();
   const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), ...BUDGET } }, signal, (text, fraction) => progress(text, (fraction ?? 0) * .9));
   const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
   const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(strict ? { offlineRegion } : {}) }, signal, text => progress(text, .95))

@@ -5,19 +5,18 @@
 // only if some texel lacks data), the band of the next outer ring for the
 // outermost seam. Out: compacted rings with packed height grids, and the band
 // that the next inner ring (in another worker) stitches to.
-import { tileSampler, resampleGrid, decodeTerrainPixels } from './terrainmodel.js';
+import { tileSampler, resampleGrid } from './terrainmodel.js';
+import { terrainHeights } from './terrainheights.js';
 import { makeRing, packGrid, compactMesh, stitchRing, ringBand, bandLattice } from './terrainmesh.js';
 import { simplifyTerrainRTIN } from './terrainlod.js';
 
+// Decoded heights come from the heights cache when this tile was decoded before.
+const heights = terrainHeights();
 async function decodeAll(entries, tiles, stages) {
-  const canvas = new OffscreenCanvas(512, 512), g = canvas.getContext('2d', { willReadFrequently: true });
-  g.globalCompositeOperation = 'copy';
   for (const [key, bytes] of entries) {
     if (tiles.has(key)) continue;
-    const t = performance.now(), bitmap = await createImageBitmap(new Blob([bytes]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-    if (bitmap.width !== 512 || bitmap.height !== 512) { bitmap.close(); throw new Error('Unexpected tile dimensions'); }
-    g.drawImage(bitmap, 0, 0); bitmap.close();
-    tiles.set(key, decodeTerrainPixels(g.getImageData(0, 0, 512, 512).data, 512));
+    const t = performance.now();
+    tiles.set(key, await heights.decode(bytes));
     stages.decode += performance.now() - t;
   }
 }
@@ -72,6 +71,6 @@ async function build(data) {
       results.push({ index: ring.index, mesh: { positions: compact.positions, indices: compact.indices, missing: compact.missing, step: compact.step, extent, inner, compact: true }, grid: packed, denseTriangles: dense });
       transfer.push(compact.positions.buffer, compact.indices.buffer, packed.heights.buffer);
     }
-    self.postMessage({ results, stages, stats }, transfer);
+    self.postMessage({ results, stages, stats, heightKeys: heights.keys, heights: heights.stats }, transfer);
   } catch (e) { self.postMessage({ error: e.message }); }
 }
