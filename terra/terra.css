@@ -78,8 +78,9 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .dock button.open { background: var(--accent-soft); color: var(--accent); }
 
 /* Notices */
-#notice { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(var(--dock-bottom) + 52px); max-width: min(92vw, 440px); padding: 11px 16px; border-radius: 14px; background: #1d2b26f2; color: #fff; font-size: .92rem; box-shadow: var(--shadow); }
+#notice { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); width: max-content; bottom: calc(var(--dock-bottom) + 52px); max-width: min(92vw, 440px); padding: 11px 16px; border-radius: 14px; background: #1d2b26f2; color: #fff; font-size: .92rem; box-shadow: var(--shadow); }
 #notice:empty { display: none; }
+#notice button { margin-left: 14px; padding: 2px 4px; color: #9fe0c4; font-weight: 700; text-transform: uppercase; font-size: .85rem; letter-spacing: .03em; }
 body.sheet-open #notice { bottom: auto; top: calc(var(--safe-top) + 60px); }
 
 /* Sheets */
@@ -393,8 +394,11 @@ html.short-view.pano-open { background: #16201e; }
 #places-type { width: 100%; min-height: 40px; margin: 2px 0 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
 .places-list { list-style: none; margin: 0; padding: 0; }
 .places-list li + li { border-top: 1px solid var(--divider); }
-.places-list button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 4px; border-radius: 10px; text-align: left; color: var(--ink); }
-.places-list button:active, .places-list button:hover { background: var(--accent-soft); }
+.places-list .place-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 4px; border-radius: 10px; text-align: left; color: var(--ink); background: var(--paper); touch-action: pan-y; }
+.places-list .place-row:active, .places-list .place-row:hover { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--paper); }
+/* Swipe left to uncover Remove (places-ui.js). */
+.places-list li.swipe { position: relative; overflow: hidden; }
+.places-list .swipe-remove { position: absolute; inset: 1px 0 1px auto; width: 100%; display: flex; align-items: center; justify-content: flex-end; padding-right: 18px; border-radius: 10px; background: #c62f2f; color: #fff; font-weight: 650; }
 .places-list span { display: grid; min-width: 0; }
 .places-list b { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .places-list small { color: var(--muted); font-size: .8rem; }

@@ -32,10 +32,16 @@ const formatBytes = n => n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${(n / 1e6).
 const formatPlace = ([lat, lon]) => `${Math.abs(lat).toFixed(5)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(5)}° ${lon < 0 ? 'W' : 'E'}`;
 const humanize = value => { const s = String(value || '').replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
 
-function notice(message) {
-  $('notice').textContent = message;
+// `action`: optional { label, run } shown as a button after the message (e.g. Undo).
+function notice(message, action) {
+  const el = $('notice'); el.textContent = message;
+  if (action && message) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = action.label;
+    b.onclick = () => { el.textContent = ''; action.run(); };
+    el.append(b);
+  }
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { $('notice').textContent = ''; }, 6500);
+  noticeTimer = setTimeout(() => { el.textContent = ''; }, action ? 8000 : 6500);
 }
 function node(tag, text, className) {
   const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (className) el.className = className; return el;
@@ -176,6 +182,8 @@ function updateSettings() {
   $('interval').value = settings.interval;
   $('walking').value = settings.walking; $('pace').value = String(settings.pace);
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
+  $('toggle-aerial').setAttribute('aria-pressed', String(settings.aerial));
+  $('toggle-aerial').title = settings.aerial ? 'Show the map' : 'Show aerial photos';
   showCenter(); showCredit();
   if (!map?.getLayer('hillshade')) return;
   if (shownLook !== look()) restyle();
@@ -204,6 +212,7 @@ $('pace').onchange = event => { settings.pace = Number(event.target.value); upda
 // Back to the template's own colours.
 $('reset-colors').onclick = () => { for (const key of COLOR_KEYS) settings[key] = null; updateSettings(); };
 $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updateSettings(); };
+$('toggle-aerial').onclick = () => { settings.aerial = !settings.aerial; updateSettings(); };
 
 // --- Sheets --------------------------------------------------------------------
 const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'settings-dialog', 'packs-dialog'];
@@ -215,6 +224,7 @@ function openSheet(id) {
   document.body.classList.toggle('sheet-open', !!id);
   if (id !== 'point-sheet') { pin?.remove(); pin = null; }
   if (id === 'packs-dialog') updateFrame(); else map?.getSource('download-preview')?.setData(EMPTY);
+  showSavedAreas();
   document.body.classList.toggle('routing', id === 'route-sheet');
   if (id === 'route-sheet') planner.opened();
   if (id === 'places-sheet') places.opened();
@@ -266,7 +276,7 @@ function coverageStatus() {
   $('terrain-status').textContent = here?.terrain ? 'Offline panoramas available here' : navigator.onLine ? 'Panoramas computed online' : 'Panoramas need a saved area here';
   $('pack-count').textContent = regions.length; $('pack-count').dataset.n = regions.length;
 }
-for (const event of ['online', 'offline']) window.addEventListener(event, coverageStatus);
+for (const event of ['online', 'offline']) window.addEventListener(event, () => { coverageStatus(); showSavedAreas(); });
 
 // --- Map centre: grey cross, elevation and coordinates -----------------------------
 // The point under the cross (with 3D terrain, the ground point there).
@@ -438,12 +448,17 @@ function addOverlays() {
   // Under the labels, like the route: with 3D terrain, lines and fills above a symbol layer
   // start a second draped stack, i.e. a second 2048 px render target per terrain tile.
   const beforeId = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
-  map.addLayer({ id: 'saved-areas', type: 'line', source: 'saved-areas', paint: { 'line-color': '#1f6fb5', 'line-width': 1.6, 'line-opacity': .65, 'line-dasharray': [4, 3] } }, beforeId);
+  map.addLayer({ id: 'saved-areas', type: 'line', source: 'saved-areas', layout: { visibility: 'none' }, paint: { 'line-color': '#1f6fb5', 'line-width': 2, 'line-opacity': .8 } }, beforeId);
   map.addLayer({ id: 'download-preview-fill', type: 'fill', source: 'download-preview', paint: { 'fill-color': '#1f4a3f', 'fill-opacity': .07 } }, beforeId);
   map.addLayer({ id: 'download-preview', type: 'line', source: 'download-preview', paint: { 'line-color': '#1f4a3f', 'line-width': 2.5 } }, beforeId);
   showSavedAreas();
 }
-function showSavedAreas() { map?.getSource('saved-areas')?.setData({ type: 'FeatureCollection', features: regions.map(region => box(region.bounds, { name: region.name })) }); }
+// The frames of saved areas only show while Offline maps is open, or when offline (where the map works).
+function showSavedAreas() {
+  if (!map?.getLayer('saved-areas')) return;
+  map.getSource('saved-areas').setData({ type: 'FeatureCollection', features: regions.map(region => box(region.bounds, { name: region.name })) });
+  map.setLayoutProperty('saved-areas', 'visibility', openSheetId === 'packs-dialog' || !navigator.onLine ? 'visible' : 'none');
+}
 let frameCenter = null, aerialTimer = null;
 function aerialInfo(bounds) {
   const photos = aerialPlan(bounds), aerialBox = $('area-aerial');
@@ -493,7 +508,7 @@ async function renderRegions() {
   regions = records.filter(record => record.type !== 'panorama');
   coverageStatus(); showSavedAreas();
   const list = $('saved-packs'); list.replaceChildren();
-  if (!regions.length) list.append(node('p', 'Nothing saved yet. Saved areas show as blue dashed frames on the map.', 'hint'));
+  if (!regions.length) list.append(node('p', 'Nothing saved yet. Saved areas show as blue frames on the map while this sheet is open, and when offline.', 'hint'));
   const center = map?.getCenter();
   for (const region of regions) {
     const card = node('div', undefined, 'pack'), badges = node('div', undefined, 'badges'), actions = node('div', undefined, 'card-actions');

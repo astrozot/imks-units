@@ -248,7 +248,41 @@ try {
   await page.setInputFiles('#places-file', { name: 'places.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx) });
   await page.waitForFunction(() => document.querySelectorAll('#places-list li').length === 2);
   assert.match(await page.textContent('#notice'), /Imported 1 of 2/);
+  // Swipe left: a long swipe removes, Undo puts the place back where it was.
+  const swipe = async (text, fraction) => {
+    const row = await page.locator('#places-list .place-row', { hasText: text }).boundingBox();
+    const y = row.y + row.height / 2, x0 = row.x + row.width - 20;
+    await page.mouse.move(x0, y); await page.mouse.down();
+    for (let i = 1; i <= 8; i++) await page.mouse.move(x0 - row.width * fraction * i / 8, y);
+    await page.mouse.up();
+  };
+  await swipe('Car', .3);
+  await page.waitForFunction(() => document.querySelector('#places-list li.open'));
+  assert.equal((await stored()).length, 2, 'a short swipe only uncovers Remove');
+  assert.equal(await page.isHidden('#point-sheet'), true, 'a swipe is not a tap');
+  const uncovered = await page.locator('#places-list li.open .swipe-remove').boundingBox();
+  await page.mouse.click(uncovered.x + uncovered.width - 30, uncovered.y + uncovered.height / 2);
+  await page.waitForFunction(() => document.querySelectorAll('#places-list li').length === 1);
+  const order = (await stored()).map(p => p.id);
+  await page.locator('#notice button', { hasText: 'Undo' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('#places-list li').length === 2);
+  await swipe('Car', .75);
+  await page.waitForFunction(() => document.querySelectorAll('#places-list li').length === 1);
+  assert.match(await page.textContent('#notice'), /removed/);
+  assert.deepEqual((await stored()).map(p => p.id), order);
   await page.locator('#places-sheet [data-close]').click();
+  // Saved-area frames only while Offline maps is open; the photo button switches to aerial photos.
+  const frames = () => page.evaluate(() => window.terraTestMap.getLayoutProperty('saved-areas', 'visibility'));
+  assert.equal(await frames(), 'none');
+  await page.click('#open-packs');
+  assert.equal(await frames(), 'visible');
+  await page.locator('#packs-dialog [data-close]').click();
+  assert.equal(await frames(), 'none');
+  await page.click('#toggle-aerial');
+  assert.equal(await page.evaluate(() => window.terraTestMap.getLayoutProperty('aerial', 'visibility')), 'visible');
+  assert.equal(await page.getAttribute('#toggle-aerial', 'aria-pressed'), 'true');
+  await page.click('#toggle-aerial');
+  assert.equal(await page.evaluate(() => window.terraTestMap.getLayoutProperty('aerial', 'visibility')), 'none');
   await page.click('#open-settings');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, [], 'No uncaught errors');

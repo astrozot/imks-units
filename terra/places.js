@@ -83,7 +83,16 @@ export function placeStore({ load, save }) {
       commit(old ? places.map(p => p.id === place.id ? place : p) : [...places, place]);
       return place;
     },
-    remove(id) { commit(places.filter(p => p.id !== id)); },
+    // Returns what restore() needs to undo the removal.
+    remove(id) {
+      const index = places.findIndex(p => p.id === id), place = places[index];
+      commit(places.filter(p => p.id !== id));
+      return place ? { place, index } : null;
+    },
+    restore({ place, index }) {
+      if (places.some(p => p.id === place.id)) return;
+      commit([...places.slice(0, index), place, ...places.slice(index)]);
+    },
     // Adds imported places, skipping those already saved (same name, ≤ 25 m).
     merge(list) {
       const added = [];

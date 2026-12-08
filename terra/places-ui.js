@@ -123,12 +123,68 @@ export function placesUI({ notice, elevationAt, formatDistance, showPoint, openS
       text.append(name, meta);
       if (p.comment) text.append(Object.assign(document.createElement('i'), { textContent: p.comment }));
       b.append(placeIconCanvas(p.type, p.favourite, 26), text);
-      b.onclick = () => { map.jumpTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 14) }); showPoint({ placeId: p.id }); };
+      b.className = 'place-row';
+      b.onclick = () => {
+        if (Date.now() < swipedUntil) return;
+        if (li.classList.contains('open')) { closeRow(li); return; }
+        map.jumpTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 14) }); showPoint({ placeId: p.id });
+      };
       li.append(b); list.append(li);
+      swipeToRemove(li, b, () => removeFromList(p));
     }
     $('places-empty').textContent = !all.length ? 'Nothing saved yet. Tap a place on the map (or the centre readout at the top), then “Favourite” or “Add marker”.'
-      : shown.length ? '' : 'No saved places match.';
+      : shown.length ? 'Swipe a place to the left to remove it.' : 'No saved places match.';
     $('places-export').disabled = !all.length;
+  }
+  function removeFromList(p) {
+    let removed;
+    try { removed = store.remove(p.id); } catch (error) { notice(error.message); renderList(); return; }
+    refresh();
+    if (removed) notice(`“${placeTitle(p)}” removed.`, { label: 'Undo', run: () => { try { store.restore(removed); } catch (error) { notice(error.message); } refresh(); } });
+  }
+  // Swipe left: a short swipe uncovers a Remove button, a long one removes at once.
+  // The row only follows horizontal drags, so the list still scrolls.
+  let swipedUntil = 0;
+  const OPEN = 92;
+  const slide = (li, x, animate) => {
+    const row = li.querySelector('.place-row');
+    row.style.transition = animate ? 'transform .18s ease-out' : 'none';
+    row.style.transform = x ? `translateX(${x}px)` : '';
+  };
+  function closeRow(li) { li.classList.remove('open'); slide(li, 0, true); }
+  function swipeToRemove(li, row, removeIt) {
+    const remove = document.createElement('button');
+    remove.type = 'button'; remove.className = 'swipe-remove'; remove.textContent = 'Remove'; remove.tabIndex = -1;
+    remove.onclick = removeIt;
+    li.classList.add('swipe'); li.prepend(remove);
+    let start = null, base = 0, x = 0, swiping = false;
+    row.addEventListener('pointerdown', event => {
+      if (event.button) return;
+      start = [event.clientX, event.clientY]; base = li.classList.contains('open') ? -OPEN : 0; x = base; swiping = false;
+    });
+    row.addEventListener('pointermove', event => {
+      if (!start) return;
+      const dx = event.clientX - start[0], dy = event.clientY - start[1];
+      if (!swiping) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { start = null; return; }
+        if (Math.abs(dx) < 10) return;
+        swiping = true; row.setPointerCapture?.(event.pointerId);
+        for (const other of li.parentNode.querySelectorAll('li.open')) if (other !== li) closeRow(other);
+      }
+      x = Math.min(0, base + dx); slide(li, x);
+    });
+    const end = () => {
+      if (!start) return;
+      start = null;
+      if (!swiping) return;
+      swipedUntil = Date.now() + 350;
+      const width = li.offsetWidth;
+      if (x < -width * .5) { slide(li, -width, true); setTimeout(removeIt, 180); }
+      else if (x < -OPEN / 2) { li.classList.add('open'); slide(li, -OPEN, true); }
+      else closeRow(li);
+    };
+    row.addEventListener('pointerup', end);
+    row.addEventListener('pointercancel', () => { if (start && swiping) { start = null; closeRow(li); } start = null; });
   }
   $('places-export').onclick = async () => {
     const file = new File([placesGPX(store.all())], `terra-places-${new Date().toISOString().slice(0, 10)}.gpx`, { type: 'application/gpx+xml' });

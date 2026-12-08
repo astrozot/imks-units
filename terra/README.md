@@ -39,7 +39,8 @@ for mapped huts, springs, summits and so on. Saved places are drawn as pins in
 their type's colour, favourites with a small heart; tapping one shows its
 comment with **Edit** and **Remove** (tap twice). **Places** in the bottom bar
 lists them nearest the map centre first, filtered by favourites/markers and by
-type, and they come first in name search. Places are kept in this browser's
+type; swipe a place left to uncover **Remove** (a long swipe removes it at
+once, with **Undo** in the notice). Places come first in name search. Places are kept in this browser's
 storage only: **Export GPX** writes them as GPX waypoints (type in `<type>`,
 comment in `<desc>`, favourites in a Terra extension) and **Import** reads
 waypoints from GPX, KML or KMZ files (e.g. Google My Maps), skipping places
@@ -135,7 +136,7 @@ tiles is downloaded.
 
 ### Aerial photos
 
-Layers → **Aerial photos** puts photos under the trails, roads, contours and
+The photo button under **3D** (or Layers → **Aerial photos**) puts photos under the trails, roads, contours and
 labels (shaded relief, elevation tint and buildings are hidden under them).
 The service worker (`tiles/auto/aerial/{z}/{x}/{y}`, logic in `aerial.js`)
 picks a source per tile:
@@ -237,7 +238,8 @@ land cover, water and names. **Download** fetches map tiles through zoom 14 and
 elevations through zoom 12 (with a one-tile margin for contours). Closer zooms
 overzoom the saved tiles.
 
-Saved areas are drawn as blue dashed frames. They are not "opened": the map
+Saved areas are drawn as blue frames while Offline maps is open, and always
+when the device is offline. They are not "opened": the map
 always prefers saved tiles, from any saved area (adjacent downloads join
 seamlessly), then fetches online. Tiles viewed online are also kept in a
 bounded browsing cache (about 6,000 tiles), so recently viewed places often
