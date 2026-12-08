@@ -6,6 +6,8 @@
 // figures and profile, but its line comes from the file.
 import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine } from './route-profile.js';
 import { parseTrackFile, buildTrack, recordedSeconds } from './track-file.js';
+import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stats.js';
+import { distance as fixDistance } from './position-log.js';
 
 const BROUTER = 'https://brouter.de/brouter';
 const PROFILE = { hike: 'hiking-mountain', bike: 'trekking', car: 'car-fast' };
@@ -15,8 +17,16 @@ const EMPTY = { type: 'FeatureCollection', features: [] };
 const $ = id => document.getElementById(id);
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
 const metres = m => `${Math.round(m).toLocaleString()} m`;
+const clockTime = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// A rebuilt position log gets a new route point once ten minutes have passed;
+// fixes in between only carry their times along the line.
+const STOP_EVERY = 600000;
+// Logged fixes closer than this are joined by a straight line, not routed.
+const ROUTE_FROM = 200;
+const ROUTE_CONCURRENCY = 4;
+const PACE_MODELS = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' };
 
-export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds, remember, remembered, walking }) {
+export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds, remember, remembered, walking, paces = [], setPace = () => {} }) {
   let map = null, worker = null, nextId = 1, generation = 0, hoverMarker = null, lastTap = 0;
   const saved = remembered('route', {});
   let mode = PROFILE[saved.mode] ? saved.mode : 'hike';
@@ -24,6 +34,8 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
   let points = Array.isArray(saved.points) ? saved.points.filter(p => Array.isArray(p) && p.every(Number.isFinite)).slice(0, 60) : [];
   let markers = [], legs = [], profile = null;
   // The imported track ({ name, segments, recorded }) and its legs with profiles.
+  // A track rebuilt from the position log also has `joined` (joined[i]: part i
+  // continues part i - 1, no gap between them) and `log: true`.
   const validTrack = t => t && Array.isArray(t.segments) && t.segments.length && t.segments.every(s => Array.isArray(s) && s.length > 1 && s.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) ? t : null;
   let track = validTrack(saved.track), trackLegs = null;
   const routed = () => !!track || points.length > 1;
@@ -80,7 +92,7 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     cache.set(key, job);
     const result = await job;
     if (result.error) cache.delete(key);
-    if (cache.size > 200) cache.delete(cache.keys().next().value);
+    if (cache.size > 1000) cache.delete(cache.keys().next().value);
     return result;
   }
   // Elevations from the same terrain model as the map (saved or online);
@@ -134,13 +146,20 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       render();
     }
   }
+  // The model's time for a stretch at 100 % pace (cars: BRouter's own time when known).
+  function modelSeconds(samples, length, up, down, given = null) {
+    if (mode === 'bike') return cyclingSeconds(samples);
+    if (mode === 'car') return given ?? length / (50 / 3.6);
+    const model = walking().model;
+    return model === 'din' ? hikingSeconds(length, up, down) : walkingSeconds(samples, model);
+  }
   function totals() {
     const done = legs.filter(l => !l.pending && !l.error);
     if (!legs.length || done.length !== legs.length) return null;
     let offset = 0, seconds = 0; const samples = [], bounds = [0], times = [0], walk = walking();
     for (const leg of done) {
       const { up, down } = climb(leg.samples.map(s => s.ele));
-      seconds += mode === 'hike' ? (walk.model === 'din' ? hikingSeconds(leg.length, up, down) : walkingSeconds(leg.samples, walk.model)) / walk.pace : mode === 'bike' ? cyclingSeconds(leg.samples) : leg.seconds ?? leg.length / (50 / 3.6);
+      seconds += modelSeconds(leg.samples, leg.length, up, down, leg.seconds) / (mode === 'hike' ? walk.pace : 1);
       for (const s of leg.samples) samples.push({ ...s, at: s.at + offset });
       offset += leg.length; bounds.push(offset); times.push(seconds);
     }
@@ -150,7 +169,10 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     const climbs = climbAt(samples, bounds), n = bounds.length;
     const stops = bounds.map((at, i) => {
       const s = samples.length ? sampleAt(at, samples) : null, label = i === n - 1 && loop ? 1 : i + 1;
-      return { label, end: i === 0 ? (loop ? 'loop' : 'start') : i === n - 1 ? (loop ? 'loop' : 'end') : '', at, lon: legs[Math.max(0, i - 1)][i ? 'to' : 'from'][0], lat: legs[Math.max(0, i - 1)][i ? 'to' : 'from'][1], ele: s?.ele, seconds: times[i], ...climbs[i] };
+      const end = legs[Math.max(0, i - 1)][i ? 'to' : 'from'];
+      // Tracks with times: the clock time at the point.
+      const clock = track && Number.isFinite(end[3]) ? end[3] : null;
+      return { label, end: i === 0 ? (loop ? 'loop' : 'start') : i === n - 1 ? (loop ? 'loop' : 'end') : '', at, lon: end[0], lat: end[1], ele: s?.ele, seconds: times[i], clock, ...climbs[i] };
     });
     return { length: offset, up, down, seconds, samples, bounds, stops, sources: new Set(done.map(l => l.source)) };
   }
@@ -166,7 +188,9 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       if (haversine(point, end) > 3) features.push({ type: 'Feature', properties: { state: 'gap' }, geometry: { type: 'LineString', coordinates: [point, [end[0], end[1]]] } });
     }
     // Between the parts of a track: where recording stopped and started again.
-    if (track) for (let i = 1; i < legs.length; i++) features.push({ type: 'Feature', properties: { state: 'gap' }, geometry: { type: 'LineString', coordinates: [legs[i - 1].to.slice(0, 2), legs[i].from.slice(0, 2)] } });
+    if (track) for (let i = 1; i < legs.length; i++) if (!track.joined?.[i]) features.push({ type: 'Feature', properties: { state: 'gap' }, geometry: { type: 'LineString', coordinates: [legs[i - 1].to.slice(0, 2), legs[i].from.slice(0, 2)] } });
+    // A rebuilt log: every logged position as a small dot (there are often hundreds).
+    if (track?.fixes) features.push({ type: 'Feature', properties: { state: 'fix' }, geometry: { type: 'MultiPoint', coordinates: track.fixes } });
     map?.getSource('route')?.setData({ type: 'FeatureCollection', features });
     // While legs are being routed again, the previous figures stay (dimmed).
     const busy = legs.some(l => l.pending), fresh = totals();
@@ -183,7 +207,10 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     let note;
     if (track) {
       const recorded = Number.isFinite(track.recorded) && track.recorded > 0 ? ` Recorded: ${formatDuration(track.recorded)} with breaks.` : '';
-      note = busy ? `Reading the elevations of “${track.name}”…` : `Imported “${track.name}”${legs.length > 1 ? ` (${legs.length} parts)` : ''}. ${estimate}${recorded}`;
+      const gaps = track.rides ?? legs.filter((l, i) => i && !track.joined?.[i]).length;
+      if (busy) note = `Reading the elevations of “${track.name}”…`;
+      else if (track.log) note = `“${track.name}”: the likely track between your logged positions${track.guessed ? `, ${track.guessed === 1 ? 'one stretch' : `${track.guessed} stretches`} drawn straight` : ''}${gaps ? `, ${gaps === 1 ? 'one ride' : `${gaps} rides`} left out` : ''}. ${estimate}${recorded}`;
+      else note = `Imported “${track.name}”${legs.length > 1 ? ` (${legs.length} parts)` : ''}. ${estimate}${recorded}`;
     } else if (points.length < 2) note = points.length ? 'Tap the map for the next point.' : 'Tap the map to add points in order. Drag a point to move it; tap it twice to remove it.';
     else if (busy) note = `Routing ${legs.filter(l => !l.pending).length + 1} of ${legs.length}…`;
     else if (failed.length) note = `No route for leg ${failed.join(' ')}`;
@@ -199,11 +226,35 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     $('route-loop').setAttribute('aria-pressed', String(loop));
     $('route-gpx').disabled = !profile;
     drawStops();
+    drawRecord(busy);
     drawProfile();
+  }
+  // --- What a track with times says about your walking ---------------------------
+  const record = $('route-record');
+  function drawRecord(busy) {
+    const stats = track && profile && !busy ? trackStats(timedStretches(legs.filter(l => !l.error && l.samples), (samples, length, up, down) => modelSeconds(samples, length, up, down)), { mode }) : null;
+    record.hidden = !(stats?.moving > 0);
+    if (record.hidden) return;
+    const rows = [['On the move', formatDuration(stats.moving)], ['Breaks', stats.breaks >= 60 ? formatDuration(stats.breaks) : '–'], ['Speed', `${stats.speed.toFixed(1)} km/h`]];
+    if (stats.ascent) rows.push(['Uphill', `${Math.round(stats.ascent / 10) * 10} m/h`]);
+    if (stats.descent) rows.push(['Downhill', `${Math.round(stats.descent / 10) * 10} m/h`]);
+    if (stats.flat) rows.push(['On the flat', `${stats.flat.toFixed(1)} km/h`]);
+    $('record-stats').replaceChildren(...rows.map(([label, value]) => { const div = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = label; dd.textContent = value; div.append(dt, dd); return div; }));
+    const walk = walking(), suggested = mode === 'hike' ? nearestPace(stats.pace, paces) : null, use = $('record-use');
+    $('record-pace').hidden = !suggested;
+    if (suggested) {
+      const outside = stats.pace < paces[0] - .05 || stats.pace > paces.at(-1) + .05;
+      $('record-pace-text').textContent = `Your pace on this track: ${Math.round(stats.pace * 100)} % of ${PACE_MODELS[walk.model]}${outside ? ' (beyond the settings)' : ''}.${track.log ? ' Breaks between logged positions count as walking.' : ''}`;
+      use.hidden = suggested === walk.pace;
+      use.textContent = `Use ${Math.round(suggested * 100)} %`;
+      use.onclick = () => { setPace(suggested); notice(`Walking pace set to ${Math.round(suggested * 100)} %.`); };
+    }
   }
   // A track shows where its parts start and end; these markers cannot be moved.
   function drawMarkers() {
-    const list = track ? [track.segments[0][0], ...track.segments.map(s => s.at(-1))].map(p => [p[0], p[1]]) : points;
+    // A rebuilt log has a point every ten minutes: only its start and end get markers.
+    const ends = track?.log ? [track.segments[0][0], track.segments.at(-1).at(-1)] : track ? [track.segments[0][0], ...track.segments.map(s => s.at(-1))] : null;
+    const list = ends ? ends.map(p => [p[0], p[1]]) : points;
     while (markers.length > list.length) markers.pop().remove();
     list.forEach((p, i) => {
       let m = markers[i];
@@ -219,7 +270,7 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       }
       m.setLngLat(p);
       const el = m.getElement();
-      el.textContent = i + 1; el.dataset.end = i === 0 ? (loop && list.length > 1 ? 'loop' : 'start') : i === list.length - 1 && !loop ? 'end' : '';
+      el.textContent = track?.log ? '' : i + 1; el.dataset.end = i === 0 ? (loop && list.length > 1 ? 'loop' : 'start') : i === list.length - 1 && !loop ? 'end' : '';
       el.setAttribute('aria-label', track ? `Track point ${i + 1}` : `Route point ${i + 1}. Tap twice to remove.`);
     });
   }
@@ -248,10 +299,12 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       const here = document.createElement('span'); here.className = 'stop-here';
       here.innerHTML = '<b></b><small></small>';
       here.firstChild.textContent = Number.isFinite(p.ele) ? metres(p.ele) : '–';
-      here.lastChild.textContent = prev ? `+${km(p.at - prev.at)}${updown(p.up - prev.up, p.down - prev.down)} · ${formatDuration(p.seconds - prev.seconds)}` : 'Start';
+      // With times (a recorded or rebuilt track): the time you took and the clock.
+      const timed = Number.isFinite(p.clock) && Number.isFinite(prev?.clock);
+      here.lastChild.textContent = prev ? `+${km(p.at - prev.at)}${updown(p.up - prev.up, p.down - prev.down)} · ${formatDuration(timed ? (p.clock - prev.clock) / 1000 : p.seconds - prev.seconds)}` : 'Start';
       const total = document.createElement('span'); total.className = 'stop-total';
       total.innerHTML = '<b></b><small></small>';
-      total.firstChild.textContent = prev ? formatDuration(p.seconds) : '';
+      total.firstChild.textContent = Number.isFinite(p.clock) ? clockTime(p.clock) : prev ? formatDuration(p.seconds) : '';
       total.lastChild.textContent = prev ? `${km(p.at)}${climbed ? ` ↑${Math.round(p.up)} m` : ''}` : '';
       row.append(badge, here, total); li.append(row);
       return li;
@@ -299,14 +352,15 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     g.setLineDash([2, 3]); g.strokeStyle = ink; g.globalAlpha = .5; g.lineWidth = 1;
     profile.bounds.forEach((d, i) => {
       const px = Math.round(x(d)) + .5;
-      if (i > 0 && i < profile.bounds.length - 1) { g.beginPath(); g.moveTo(px, top); g.lineTo(px, h - bottom); g.stroke(); }
+      if (i > 0 && i < profile.bounds.length - 1 && !track?.log) { g.beginPath(); g.moveTo(px, top); g.lineTo(px, h - bottom); g.stroke(); }
     });
     g.setLineDash([]); g.globalAlpha = 1;
     // Numbered badges where the route passes each point (crowded ones unlabelled).
     let lastLabel = -Infinity;
     g.font = '750 9px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const p of profile.stops) {
-      const px = x(p.at), py = Number.isFinite(p.ele) ? y(p.ele) : h - bottom, labelled = px - lastLabel >= 15;
+      const px = x(p.at), py = Number.isFinite(p.ele) ? y(p.ele) : h - bottom, labelled = px - lastLabel >= 15 && (!track?.log || !!p.end);
+      if (track?.log && !p.end) { g.beginPath(); g.arc(px, py, 2, 0, 7); g.fillStyle = COLOR; g.fill(); continue; }
       const fill = { start: '#2f8a4f', end: '#c3362d', loop: '#2f8a4f' }[p.end] || badge;
       g.beginPath(); g.arc(px, py, labelled ? 7 : 3.5, 0, 7); g.fillStyle = fill; g.fill();
       g.lineWidth = 1.5; g.strokeStyle = p.end ? '#fff' : COLOR; g.stroke();
@@ -358,7 +412,10 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
   // A loop keeps its start and runs the other way round.
   $('route-reverse').onclick = () => {
     // A reversed track keeps its recorded time but loses its timestamps.
-    if (track) { track = { ...track, segments: track.segments.slice().reverse().map(s => s.map(p => [p[0], p[1], p[2], null]).reverse()) }; trackLegs = null; compute(); return; }
+    if (track) {
+      const n = track.segments.length, joined = track.joined && track.segments.map((s, i) => i > 0 && !!track.joined[n - i]);
+      track = { ...track, segments: track.segments.slice().reverse().map(s => s.map(p => [p[0], p[1], p[2], null]).reverse()), joined }; trackLegs = null; compute(); return;
+    }
     points = loop ? [points[0], ...points.slice(1).reverse()] : points.reverse(); compute();
   };
   $('route-loop').onclick = () => { loop = !loop; compute(); };
@@ -411,6 +468,53 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     compute(); fit();
     if (problems.length) notice(`Skipped ${problems.join('; ')}.`);
   };
+  // A trip from the position log ({ name, fixes: [[time, lon, lat, accuracy]] }):
+  // each pair of fixes is routed along the trails (close ones joined straight);
+  // pairs too far apart to have walked (or ridden) are left out as rides.
+  async function rebuild({ name, fixes }) {
+    if (fixes.length < 2) { notice('A trip needs at least two logged positions.'); return; }
+    const run = ++generation, max = MAX_SPEED[mode], lonLat = e => [e[1], e[2]];
+    dropTrack(); points = []; loop = false; legs = []; profile = null; render();
+    $('route-sheet').classList.add('busy');
+    // Each pair of fixes: a ride (left out), a straight line, or a route. Hundreds
+    // of fixes are usual; close ones need no routing, the rest go four at a time.
+    const pairs = fixes.slice(1).map((b, i) => {
+      const a = fixes[i], seconds = Math.max(1, (b[0] - a[0]) / 1000), straight = fixDistance(a, b);
+      return { a, b, seconds, ride: straight / seconds * 3.6 > max, route: straight > ROUTE_FROM };
+    });
+    const todo = pairs.filter(p => !p.ride && p.route);
+    let next = 0, done = 0;
+    const progress = () => { $('route-note').textContent = `Rebuilding the track along the trails: ${done} of ${todo.length}…`; };
+    progress();
+    await Promise.all(Array.from({ length: Math.min(ROUTE_CONCURRENCY, todo.length) }, async () => {
+      while (next < todo.length && run === generation) {
+        const pair = todo[next++];
+        pair.leg = await computeLeg(lonLat(pair.a), lonLat(pair.b));
+        done++; if (run === generation) progress();
+      }
+    }));
+    if (run !== generation) return;
+    const segments = [], joined = [];
+    let current = null, currentStart = 0, guessed = 0;
+    let rides = 0;
+    for (const { a, b, seconds, ride, route: routedPair, leg } of pairs) {
+      if (ride) { if (current !== null || !segments.length) rides++; current = null; continue; }
+      let line = [lonLat(a), lonLat(b)];
+      if (routedPair) {
+        // A route slower to cover than the time you took is a detour: drawn straight.
+        if (!leg.error && leg.length / seconds * 3.6 <= max) line = [lonLat(a), ...leg.coords.map(c => [c[0], c[1]]), lonLat(b)];
+        else guessed++;
+      }
+      const coords = line.map(c => [c[0], c[1], null, null]); coords[0][3] = a[0]; coords.at(-1)[3] = b[0];
+      if (current && a[0] - currentStart < STOP_EVERY) current.push(...coords.slice(1));
+      else { joined.push(current !== null); current = coords; currentStart = a[0]; segments.push(current); }
+    }
+    if (run !== generation) return;
+    $('route-sheet').classList.remove('busy');
+    if (!segments.length) { notice('These positions are too far apart to have been walked.'); render(); return; }
+    track = { name, segments, joined, recorded: (fixes.at(-1)[0] - fixes[0][0]) / 1000, log: true, guessed, rides, fixes: fixes.map(e => [e[1], e[2]]) };
+    compute(); fit();
+  }
   function fit(pad) {
     const all = legs.flatMap(l => l.coords && !l.error ? l.coords : [l.from, l.to]).concat(points);
     if (!all.length || !map) return;
@@ -420,7 +524,8 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
   // The part of the map not covered by the route sheet.
   function padding() {
     const sheet = $('route-sheet').getBoundingClientRect(), side = !$('route-sheet').hidden && sheet.width < innerWidth * .7;
-    return side ? { top: 50, bottom: 50, left: sheet.right + 40, right: 70 } : { top: 70, bottom: $('route-sheet').hidden ? 90 : innerHeight - sheet.top + 30, left: 40, right: 70 };
+    // At least 200 px of map stay above a tall sheet (it may still be growing).
+    return side ? { top: 50, bottom: 50, left: sheet.right + 40, right: 70 } : { top: 70, bottom: $('route-sheet').hidden ? 90 : Math.max(90, Math.min(innerHeight - sheet.top + 30, innerHeight - 270)), left: 40, right: 70 };
   }
 
   return {
@@ -430,7 +535,8 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       map.addSource('route', { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'ok'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 15, 10], 'line-opacity': .9 } }, beforeId);
       map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'ok'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 15, 6] } }, beforeId);
-      map.addLayer({ id: 'route-pending', type: 'line', source: 'route', filter: ['!=', ['get', 'state'], 'ok'], paint: { 'line-color': ['match', ['get', 'state'], 'error', '#c3362d', 'gap', COLOR, '#5d6a63'], 'line-width': ['match', ['get', 'state'], 'gap', 2, 2.5], 'line-dasharray': [1.5, 1.5] } }, beforeId);
+      map.addLayer({ id: 'route-fixes', type: 'circle', source: 'route', filter: ['==', ['get', 'state'], 'fix'], minzoom: 13, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, .8, 17, 2.2], 'circle-color': '#7a3000', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 13, .25, 16, .55] } }, beforeId);
+      map.addLayer({ id: 'route-pending', type: 'line', source: 'route', filter: ['match', ['get', 'state'], ['ok', 'fix'], false, true], paint: { 'line-color': ['match', ['get', 'state'], 'error', '#c3362d', 'gap', COLOR, '#5d6a63'], 'line-width': ['match', ['get', 'state'], 'gap', 2, 2.5], 'line-dasharray': [1.5, 1.5] } }, beforeId);
       setMode(mode);
     },
     add(lngLat) {
@@ -443,5 +549,6 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     refresh() { render(); },
     fit,
     hasRoute: () => points.length > 0 || !!track,
+    rebuild,
   };
 }

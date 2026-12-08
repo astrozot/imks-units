@@ -344,12 +344,30 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .stop-badge[data-end="loop"] { background: conic-gradient(#2f8a4f 0 50%, #c3362d 0); border-color: #fff; color: #fff; box-shadow: 0 0 0 1px #c9cfc4; }
 .stop-badge[data-end="end"] { background: #c3362d; border-color: #c3362d; color: #fff; }
 .route.busy .route-stops ol { opacity: .45; }
-.route-actions { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 4px; }
+.route-actions { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 4px; }
 .route-actions button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 0 4px; border-radius: 10px; font-size: .7rem; font-weight: 650; color: var(--ink); white-space: nowrap; }
 .route-actions button svg { width: 19px; height: 19px; }
 .route-actions button:not(:disabled):active { background: var(--accent-soft); }
 .route-actions button.danger { color: var(--warn); }
 .route-actions button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.route-record { margin: 4px 0 2px; padding: 8px 10px; border-radius: 12px; background: var(--sunken); }
+.route-record dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 8px; margin: 0; }
+.route-record dt { font-size: .7rem; color: var(--muted); }
+.route-record dd { margin: 0; font-weight: 700; font-size: .9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#record-pace { margin: 8px 0 0; font-size: .8rem; color: var(--muted); }
+#record-use { margin-left: 4px; padding: 3px 10px; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 650; font-size: .8rem; }
+.route.busy .route-record { opacity: .45; }
+.fab.logging { position: relative; }
+.fab.logging::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #d0342c; box-shadow: 0 0 0 1.5px #fff; }
+.log-list { list-style: none; margin: 0; padding: 0; }
+.log-list li { display: flex; align-items: center; gap: 4px; }
+.log-list li + li { border-top: 1px solid var(--divider); }
+.log-list .log-trip { flex: 1; display: grid; gap: 1px; min-width: 0; padding: 9px 4px; border-radius: 10px; text-align: left; color: var(--ink); }
+.log-list .log-trip:not(:disabled):active { background: var(--accent-soft); }
+.log-list .log-trip b { font-weight: 650; }
+.log-list .log-trip small { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.log-list .log-remove { flex: none; padding: 8px 10px; border-radius: 10px; color: var(--warn); font-size: .8rem; font-weight: 650; }
+.log-list .log-remove[data-armed] { background: var(--warn); color: #fff; }
 .route-point { width: 26px; height: 26px; padding: 0; border-radius: 50%; background: #fff; border: 2.5px solid #ff6a00; color: #1d2b26; font: 750 12px/21px system-ui, sans-serif; text-align: center; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); cursor: grab; touch-action: none; }
 .route-point[data-end="start"] { background: #2f8a4f; border-color: #fff; color: #fff; }
 .route-point[data-end="loop"] { background: conic-gradient(#2f8a4f 0 50%, #c3362d 0); border-color: #fff; color: #fff; }

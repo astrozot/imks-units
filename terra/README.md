@@ -84,6 +84,40 @@ accepts any file, because iOS greys out `.gpx` files it does not recognise.
 Apple Health has no GPX export per workout: *Export All Health Data* writes
 one GPX file per workout route under `apple_health_export/workout-routes/`.
 
+### Position log
+
+**Log** (in the route sheet) keeps a position, with its time, only while
+Terra is open, so the GPS never runs in the background and costs no battery
+between looks at the map. Off by default; *When I show it* logs the first good
+fix after each tap of the location button and then, while Terra shows your
+location, one every two minutes when you move (every quarter of an hour when
+you do not); *Also when Terra opens* adds one fix whenever Terra comes to the
+front, but only once location access is allowed for good (it never asks).
+Fixes worse than ±150 m are skipped, and a clearly better one taken moments
+later replaces the first. **Log here now** takes one fix on demand. The log
+stays in this browser (`terra:log`, at most 20 000 fixes) and can be exported
+as GPX.
+
+The log is grouped by day (split after four hours without fixes). Tapping a
+day rebuilds the likely track in the route sheet: each pair of fixes more than
+200 m apart is routed along the trails like a planned leg (four at a time), closer
+ones are joined straight; a routed leg longer than you could have walked in the
+time between the fixes is drawn straight, and pairs faster than walking
+(12 km/h; 45 km/h for Bike) count as rides and are left out. Hundreds of fixes
+are expected: they are drawn as faint dots (from zoom 13), only the start and
+end are markers, and a point in *Points along the route* (with its clock time)
+is added every ten minutes.
+
+For any track with times (a rebuilt log or a recorded GPX), Terra cuts the
+track into stretches of at least five minutes between timed points: slower
+than 0.5 km/h with little climbing is a break, faster than walking is a ride.
+It shows the time on the move, the breaks, the speed, the climbing and
+descending rates (stretches mostly up or down, at least ten minutes of each)
+and, for hikes, your pace: the weighted median of the model's time over the
+time you took, with a button to set **My walking pace** to the nearest value.
+With a sparse log, breaks between two fixes count as walking, so the pace comes
+out slow unless you log a position when you stop.
+
 Where routes come from:
 
 - **Online**: [BRouter](https://brouter.de/) (the public server at
@@ -492,7 +526,10 @@ panorama from a tapped point (Coelum's builder/renderer, camera and light
 controls), and an offline reload served from saved tiles without any provider
 requests, where a panorama outside panorama coverage is refused and a route
 is computed on the device with its profile, and an imported two-part GPX track
-is shown, exported and cleared.
+is shown, exported and cleared, and a position log of 275 fixes (a walk, a
+break, routed stretches back and a car ride) is rebuilt with its statistics.
+`terra-log.mjs` checks the log's throttling, trips and GPX, and the track
+statistics on a synthetic day with hundreds of fixes.
 
 `terra-route.mjs` checks the on-device router on synthetic tiles (decoding,
 joins across tile edges, simplified junctions, one-way streets, private ways,

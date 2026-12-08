@@ -360,6 +360,37 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.route-point').length === 0 && /Tap the map/.test(document.querySelector('#route-note').textContent));
   await page.locator('#route-sheet [data-close]').click();
   console.log('Imported GPX track with parts, profile, export and clear passed.');
+  // The position log: hundreds of fixes (walking out, a break, routed stretches
+  // back, then a car ride) rebuilt along the saved trails, offline.
+  const logged = (() => {
+    const t0 = Date.parse('2026-07-03T07:00:00Z'), m = 60000, out = [];
+    const along = f => [a.lng + (b.lng - a.lng) * f, a.lat + (b.lat - a.lat) * f];
+    for (let i = 0; i <= 250; i++) out.push([t0 + i * 0.4 * m, ...along(i / 250), 8]);
+    for (let i = 1; i <= 20; i++) out.push([t0 + (100 + i * 2) * m, ...along(1), 12]);
+    for (let i = 1; i <= 3; i++) out.push([t0 + (140 + i * 8) * m, ...along(1 - i / 3), 10]);
+    out.push([t0 + 175 * m, a.lng + .3, a.lat + .1, 10]);
+    return out;
+  })();
+  await page.evaluate(log => { localStorage.setItem('terra:log', JSON.stringify(log)); localStorage.setItem('terra:log-mode', '"locate"'); }, logged);
+  await page.click('#open-route'); await page.click('[data-mode="hike"]'); await page.click('#route-log');
+  await page.waitForFunction(() => document.querySelectorAll('#log-list .log-trip').length === 1);
+  assert.match(await page.locator('#log-list .log-trip').textContent(), /275 positions/);
+  await page.locator('#log-list .log-trip').click();
+  await page.waitForFunction(() => /likely track between your logged positions.*one ride left out/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 60000 }).catch(async error => { throw new Error(`${error.message}: ${await page.locator('#route-note').textContent()} | ${await page.locator('#notice').textContent()}`); });
+  assert.ok(!(await page.locator('#route-sheet').isHidden()));
+  assert.equal(await page.locator('.route-point').count(), 2, 'Only the start and the end are markers');
+  const logStops = await page.locator('#route-stop-list li').count();
+  assert.ok(logStops >= 10 && logStops <= 25, `A route point every ten minutes: ${logStops}`);
+  assert.match(await page.locator('#route-stop-list li').first().textContent(), /\d\d:\d\d/, 'Points carry their clock times');
+  const recordText = await page.locator('#route-record').textContent();
+  assert.ok(await page.locator('#route-record').isVisible(), 'Track statistics');
+  assert.match(recordText, /On the move.*Breaks\s*(\d+ min|\d h \d\d)/, recordText);
+  assert.equal(await page.evaluate(async () => { const { map } = await import('/terra/app.js'); return (await map.getSource('route').getData()).features.filter(f => f.properties.state === 'fix')[0].geometry.coordinates.length; }), 275);
+  if (process.env.TERRA_LOG_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_LOG_SCREENSHOT });
+  await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
+  await page.waitForFunction(() => document.querySelectorAll('.route-point').length === 0);
+  await page.locator('#route-sheet [data-close]').click();
+  console.log('Position log rebuilt offline with statistics passed.');
   assert.equal(providerRequests, before, 'Offline reload must make no provider requests');
   await page.click('#open-packs');
   await page.getByRole('button', { name: 'Remove', exact: true }).click();

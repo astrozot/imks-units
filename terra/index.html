@@ -45,6 +45,7 @@
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z"/><path d="M12 7v5m-2.5-2.5h5"/></symbol>
     <symbol id="i-places" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
   </svg>
 
@@ -138,6 +139,10 @@
         <div><dt>Time</dt><dd id="route-time">–</dd></div>
       </dl>
       <div id="route-chart" class="route-chart empty"><canvas id="route-profile" aria-label="Elevation profile. Drag along it to see the place on the map."></canvas><span id="route-readout" aria-live="polite"></span></div>
+      <div id="route-record" class="route-record" hidden>
+        <dl id="record-stats"></dl>
+        <p id="record-pace" hidden><span id="record-pace-text"></span> <button id="record-use" type="button">Use</button></p>
+      </div>
       <details id="route-stops" class="route-stops" hidden><summary>Points along the route</summary><ol id="route-stop-list"></ol></details>
       <p id="route-note" class="hint" role="status"></p>
       <input id="route-file" type="file" multiple hidden>
@@ -145,8 +150,9 @@
         <button id="route-undo" type="button"><svg aria-hidden="true"><use href="#i-undo"/></svg><span>Undo</span></button>
         <button id="route-reverse" type="button"><svg aria-hidden="true"><use href="#i-swap"/></svg><span>Reverse</span></button>
         <button id="route-loop" type="button" aria-pressed="false" title="Return to the first point (loop)"><svg aria-hidden="true"><use href="#i-loop"/></svg><span>Loop</span></button>
-        <button id="route-fit" type="button" title="Show the whole route"><svg aria-hidden="true"><use href="#i-fit"/></svg><span>Show all</span></button>
+        <button id="route-fit" type="button" title="Show the whole route"><svg aria-hidden="true"><use href="#i-fit"/></svg><span>All</span></button>
         <button id="route-import" type="button" title="Import a track (GPX, KML or KMZ)"><svg aria-hidden="true"><use href="#i-saved"/></svg><span>Import</span></button>
+        <button id="route-log" type="button" title="Position log: rebuild where you went"><svg aria-hidden="true"><use href="#i-log"/></svg><span>Log</span></button>
         <button id="route-gpx" type="button" title="Export as GPX"><svg aria-hidden="true"><use href="#i-share"/></svg><span>Export</span></button>
         <button id="route-clear" class="danger" type="button"><svg aria-hidden="true"><use href="#i-trash"/></svg><span>Clear</span></button>
       </div>
@@ -167,6 +173,23 @@
         <button id="places-export" type="button" title="Export as GPX waypoints"><svg aria-hidden="true"><use href="#i-share"/></svg>Export GPX</button>
       </div>
       <p class="hint">Places are kept in this browser only. Export them as GPX to keep a copy or to move them to another device or app.</p>
+    </div>
+  </section>
+
+  <section id="log-sheet" class="sheet" hidden aria-labelledby="log-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="log-title">Position log</h2><button class="icon" data-close type="button" aria-label="Close position log"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <div class="group">
+        <label class="row"><span>Log my position</span><select id="log-mode"><option value="off">Off</option><option value="locate">When I show it</option><option value="open">Also when Terra opens</option></select></label>
+      </div>
+      <p id="log-hint" class="hint"></p>
+      <ul id="log-list" class="log-list"></ul>
+      <p id="log-empty" class="hint"></p>
+      <div class="actions pair">
+        <button id="log-now" type="button"><svg aria-hidden="true"><use href="#i-locate"/></svg>Log here now</button>
+        <button id="log-export" type="button" title="Export the logged positions as GPX"><svg aria-hidden="true"><use href="#i-share"/></svg>Export GPX</button>
+      </div>
+      <p class="hint">Terra logs where you are only while it is open: it never keeps the GPS on in the background. Tap a day to rebuild the likely track along the trails, with your speeds, climbing rates and pace. The log stays in this browser only.</p>
     </div>
   </section>
 

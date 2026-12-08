@@ -1,4 +1,4 @@
-import { COLOR_KEYS, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows } from './model.js';
+import { COLOR_KEYS, PACES, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows } from './model.js';
 import { mapStyle, MAP_CREDIT, DEM_CREDIT } from './style.js';
 import { THEMES, THEME_IDS, theme, lineColor, overlayPaint, isSolid } from './themes.js';
 import { installIcons } from './icons.js';
@@ -19,6 +19,7 @@ import { offlineTerrainStore } from './terrain-source.js';
 import { fetchTerrainNames } from '../js/terrainnames.js';
 import { routePlanner } from './route.js';
 import { placesUI } from './places-ui.js';
+import { positionLog } from './log-ui.js';
 import { dataSources, SOURCE_KINDS } from './sources-map.js';
 import { placeTitle, placeLabel } from './places.js';
 
@@ -224,7 +225,7 @@ $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updat
 $('toggle-aerial').onclick = () => { settings.aerial = !settings.aerial; updateSettings(); };
 
 // --- Sheets --------------------------------------------------------------------
-const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet'];
+const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet'];
 const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places' };
 function openSheet(id) {
   openSheetId = id;
@@ -238,6 +239,7 @@ function openSheet(id) {
   document.body.classList.toggle('routing', id === 'route-sheet');
   if (id === 'route-sheet') planner.opened();
   if (id === 'places-sheet') places.opened();
+  if (id === 'log-sheet') positions.opened();
 }
 const closeSheet = () => { if (openSheetId) openSheet(null); };
 for (const sheet of SHEETS) $(sheet).querySelector('[data-close]').onclick = closeSheet;
@@ -448,7 +450,14 @@ const planner = routePlanner({
   // first). Without the service worker only online routing is available.
   tileTemplate: () => shellReady ? autoUrl('base') : null,
   offlineBounds: () => regions.map(region => region.bounds),
+  paces: PACES,
+  setPace: pace => { settings.pace = pace; updateSettings(); planner.refresh(); },
 });
+// --- Position log: fixes taken only while Terra is open ---------------------------------
+const positions = positionLog({ notice, remember, remembered, openSheet,
+  locationShown: () => !!geolocate?._watchState && geolocate._watchState !== 'OFF',
+  showTrip: trip => { openSheet('route-sheet'); planner.rebuild(trip); } });
+$('route-log').onclick = () => openSheet('log-sheet');
 
 // --- Overlays: saved areas and the download frame ---------------------------------
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -814,7 +823,7 @@ let frameQueued = false;
 $('locate').onclick = () => {
   if (!geolocate) return;
   // Orientation permission must be requested within the tap (iOS).
-  if (geolocate._watchState === 'OFF' || !geolocate._watchState) startHeading();
+  if (geolocate._watchState === 'OFF' || !geolocate._watchState) { startHeading(); positions.asked(); }
   geolocate.trigger(); setTimeout(locateState, 0);
 };
 $('north').onclick = () => map?.easeTo({ bearing: 0, pitch: settings.terrain3d ? map.getPitch() : 0, duration: 400 });
@@ -902,7 +911,7 @@ function createMap() {
   geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: false, fitBoundsOptions: { maxZoom: 15 } });
   map.addControl(geolocate, 'top-right');
   for (const event of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationfocus', 'userlocationlostfocus']) geolocate.on(event, () => setTimeout(locateState, 0));
-  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); if (!stopHeading) startHeading(); locateState(); updatePositionMarker(false); });
+  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); positions.located(position); if (!stopHeading) startHeading(); locateState(); updatePositionMarker(false); });
   geolocate.on('error', error => { locateState(); updatePositionMarker(true); notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.'); });
   map.on('moveend', () => {
     const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
@@ -928,6 +937,7 @@ async function start() {
   createMap();
   coverageStatus();
   for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-places']) $(id).disabled = false;
+  positions.start();
   navigator.storage?.persisted?.().then(persisted => { if (!persisted && regions.length) navigator.storage.persist?.(); });
   // Offline maps live behind the status cloud: say so once, until an area is saved.
   if (!regions.length && !remembered('offline-tip', false)) { remember('offline-tip', true); notice('Tip: tap the cloud at the top left to save maps for offline use.'); }
