@@ -74,6 +74,7 @@ try {
   assert.equal(await page.locator('.coelum-canvas').evaluate(el=>getComputedStyle(el).opacity),'0.46');
   assert.deepEqual(await page.evaluate(()=>cameraRequests[0].video.facingMode),{exact:'environment'});
   assert.equal(await page.evaluate(()=>cameraRequests[0].audio),false);
+  assert.deepEqual(await page.evaluate(()=>[cameraRequests[0].video.width,cameraRequests[0].video.height]),[{ideal:1080},{ideal:1920}],'Portrait asks for a portrait frame (iOS squashes a landscape request)');
   const initialScale=Number(await sky.getAttribute('data-scale'));assert.ok(initialScale>1 && initialScale<10);
   const sensorStart=await sky.getAttribute('data-rotation');
   await page.evaluate(()=>{sensorAlpha=35;sensorBeta=95;sensorGamma=15;});

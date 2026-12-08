@@ -64,6 +64,15 @@ function renderer(canvas) {
     },
   };
 }
+// Ask for a frame shaped like the screen. Phones rotate the sensor's
+// landscape frames in portrait; a fixed 1920×1080 request then makes iOS
+// Safari scale the upright portrait image into a landscape frame, squashing
+// it vertically (the panorama overlay then looks stretched by ~3×).
+const portrait = () => {
+  const type = screen.orientation?.type;
+  return type ? type.startsWith('portrait') : innerHeight > innerWidth;
+};
+const frameSize = () => portrait() ? { width: { ideal: 1080 }, height: { ideal: 1920 } } : { width: { ideal: 1920 }, height: { ideal: 1080 } };
 export class PhoneCamera {
   constructor(container, changed) {
     this.container=container; this.changed=changed; this.generation=0; this.stream=null; this.pending=false;
@@ -76,7 +85,7 @@ export class PhoneCamera {
     let stream;
     try {
       // Require an outward-facing camera; never silently show a mirrored selfie.
-      stream=await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{exact:'environment'}, width:{ideal:1920}, height:{ideal:1080} } });
+      stream=await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{exact:'environment'}, ...frameSize() } });
       if (generation!==this.generation) { stream.getTracks().forEach(t=>t.stop()); return false; }
       this.stream=stream;
       // Some phones default to an ultra-wide/triple camera. Prefer a named
@@ -86,7 +95,7 @@ export class PhoneCamera {
       const main=devices.find(d=>d.kind==='videoinput' && /back camera|rear camera|back main|rear main/i.test(d.label) && !/ultra|wide|tele|dual|triple/i.test(d.label));
       if (main && main.deviceId!==stream.getVideoTracks()[0]?.getSettings().deviceId) {
         stream.getTracks().forEach(t=>t.stop());
-        stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:main.deviceId},width:{ideal:1920},height:{ideal:1080}}});
+        stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:main.deviceId},...frameSize()}});
       }
       if (generation!==this.generation) { stream.getTracks().forEach(t=>t.stop()); return false; }
       this.stream=stream;
@@ -98,6 +107,10 @@ export class PhoneCamera {
       await video.play();
       if (generation!==this.generation) return false;
       for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{ if (generation===this.generation) this.stop(); },{once:true});
+      // Turning the phone flips the frame's shape: ask again so it is never
+      // scaled into the old orientation's aspect.
+      this.rotated=()=>{ if (generation===this.generation) for (const track of stream.getVideoTracks()) track.applyConstraints({...track.getConstraints(),...frameSize()}).catch(()=>{}); };
+      this.orientation=matchMedia('(orientation: portrait)'); this.orientation.addEventListener('change',this.rotated);
       this.pending=false; this.changed();
       const frame=()=>{
         if (generation!==this.generation) return;
@@ -123,6 +136,7 @@ export class PhoneCamera {
   geometry(width,height) { return cameraGeometry(this.video.videoWidth,this.video.videoHeight,width,height); }
   stop() {
     this.generation++; this.pending=false;
+    this.orientation?.removeEventListener('change',this.rotated); this.orientation=this.rotated=null;
     this.stream?.getTracks().forEach(t=>t.stop()); this.stream=null;
     if (this.videoFrame) this.video?.cancelVideoFrameCallback(this.videoFrame);
     cancelAnimationFrame(this.animation); this.videoFrame=this.animation=0;
