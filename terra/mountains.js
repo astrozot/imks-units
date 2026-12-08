@@ -8,7 +8,7 @@ import { PhoneCamera } from '../js/phonecamera.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from '../js/terrainlens.js';
 import { followPhone, screenAngle, unproject, rotateView, lookOf, IDENTITY } from './pano-phone.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
-import { WalkingView } from './walking.js';
+import { WalkingView, walkingDistance } from './walking.js';
 import { sunPosition } from './sun.js';
 
 const $ = id => document.getElementById(id);
@@ -50,17 +50,20 @@ const GROUPS = ['peaks', 'settlements', 'water', 'cabins'];
 const HELPER_WORKERS = { ring: new URL('./mountain-ring-worker.js', import.meta.url).href, cover: new URL('./mountain-cover-worker.js', import.meta.url).href };
 async function buildView(place, { offlineRegion, signal, progress }) {
   const strict = !!offlineRegion;
-  // Online, the name catalogs download while the terrain builds.
+  // Online, the name catalogs download while the terrain builds; the names
+  // themselves are added to the view afterwards (computeViewLabels).
   if (!strict) void prefetchTerrainNames(place, { groups: GROUPS, signal });
-  // Progress: the terrain build fills 90 % of the bar, names the rest.
   await openTerrainCaches();
-  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), helperWorkers: HELPER_WORKERS, ...BUDGET } }, signal, (text, fraction) => progress(text, (fraction ?? 0) * .9));
-  const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
-  const labels = await workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(strict ? { offlineRegion } : {}) }, signal, text => progress(text, .95))
-    .catch(error => { if (strict) throw error; return []; });
-  const data = { surface, labels };
+  const surface = await workerJob(new URL('./mountain-worker.js', import.meta.url), { place, options: { strictOffline: strict, retainTiles: !strict, sharedDem: new URL('tiles/auto/dem/', location.href).href, ...(strict ? { offlineRegion } : {}), helperWorkers: HELPER_WORKERS, ...BUDGET } }, signal, (text, fraction) => progress(text, fraction ?? 0));
+  const data = { surface, labels: [] };
   if (!validMountainView(data, { strict })) throw new Error(strict ? 'This offline landscape could not be completed. Download panorama terrain for the area again.' : 'The panorama could not be completed. Check the connection and try again.');
   return data;
+}
+// Names, summit snapping and sightlines for a view already on screen.
+export function computeViewLabels(surface, area, { signal }) {
+  const offlineRegion = area.online ? null : area.terrain?.id;
+  const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
+  return workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(offlineRegion ? { offlineRegion } : {}) }, signal, () => {});
 }
 export async function computeWalkingView(region, place, { signal, progress = () => {} }) {
   if (region.online) return buildView(place, { signal, progress });
@@ -514,36 +517,75 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     bar.hidden = !building; bar.title = building ? message : '';
     bar.firstElementChild.style.width = `${Math.round(shown * 100)}%`;
     $('mountain-progress').classList.toggle('error', ['outside', 'error', 'accuracy'].includes(kind));
-    const working = ['building', 'locating'].includes(kind);
+    const working = ['building', 'locating', 'labelling'].includes(kind);
     busy.hidden = false;
     busy.classList.toggle('error', ['outside', 'error'].includes(kind));
     busy.classList.toggle('quiet', !!current || !working);
-    busy.querySelector('.spinner').hidden = kind !== 'locating';
+    busy.querySelector('.spinner').hidden = !['locating', 'labelling'].includes(kind);
     busy.classList.toggle('progressing', building);
     if (kind === 'ready' || kind === 'note' || kind === 'accuracy' || (current && ['outside', 'error'].includes(kind))) statusTimer = setTimeout(() => { busy.hidden = true; }, kind === 'ready' ? 2500 : 6000);
   }
 
+  // While names are pending for a view without labels, the walking view's
+  // "ready" waits as "Adding names…" and is shown once they arrive.
+  let readyStatus = null;
   const walking = new WalkingView({
     resolveArea, build: computeWalkingView, onPosition,
     onFollowing: following => { $('mountain-follow').setAttribute('aria-pressed', String(following)); $('mountain-follow').querySelector('span').textContent = following ? 'GPS on' : 'GPS'; },
-    onStatus: status,
+    onStatus: s => {
+      readyStatus = s.kind === 'ready' ? s : null;
+      status(readyStatus && namesPending() ? { kind: 'labelling', message: 'Adding names…' } : s);
+    },
     onView: (data, at, area) => showView(data, at, area),
   });
+  const highestPeak = labels => labels.filter(f => f.skyline && terrainFeatureGroup(f) === 'peaks' && f.distance > 150 && Number.isFinite(f.elevation)).sort((a, b) => b.elevation - a.elevation)[0];
   function showView(data, at, area) {
     if (!isOpen()) return;
     const first = !current;
+    // Walking on: the previous labels (tens of metres away) stay until this
+    // view's own are computed.
+    if (current && !data.labels.length && walkingDistance(current.surface.place, data.surface.place) < NEAR_LABELS) data.labels = current.labels;
     renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes); current = data; place = at;
     canvas.dataset.ready = 'false'; canvas.dataset.place = JSON.stringify(at); canvas.dataset.eye = String(data.surface.eye);
     if (first && facing === null) {
-      // Face the highest named summit on the skyline (else the skyline's
-      // highest point).
-      const peak = data.labels.filter(f => f.skyline && terrainFeatureGroup(f) === 'peaks' && f.distance > 150 && Number.isFinite(f.elevation)).sort((a, b) => b.elevation - a.elevation)[0];
-      if (peak) az = peak.az;
-      else { let best = 0; data.surface.profile.forEach((v, i) => { if (v > data.surface.profile[best]) best = i; }); az = best / 10; }
+      // Face the skyline's highest point, then the highest named summit on
+      // the skyline when names arrive, unless the view was turned meanwhile.
+      let best = 0; data.surface.profile.forEach((v, i) => { if (v > data.surface.profile[best]) best = i; }); az = best / 10;
+      autoFacing = az;
     }
     $('mountain-title').textContent = title || area.name;
     $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)} · ${Math.round(data.surface.eye - 2).toLocaleString()} m · ${area.online ? 'computed online' : `offline · ${area.name}`}`;
     if (selected && !data.labels.some(f => f.key === selected)) select(null);
+    queueLabels(data, area);
+    requestDraw();
+  }
+
+  // --- Names after the view. One job at a time: while walking, a running
+  // job finishes (its labels suit the next view too) and the newest view
+  // is labelled next, rather than restarting with every GPS step.
+  const NEAR_LABELS = 1000;
+  let labelJob = null, labelTarget = null, autoFacing = null;
+  const namesPending = () => !!current && !current.labels.length && (labelJob?.data === current || labelTarget?.data === current);
+  function queueLabels(data, area) { labelTarget = { data, area }; if (!labelJob) runLabels(); }
+  function runLabels() {
+    const target = labelTarget; labelTarget = null;
+    if (!target || !isOpen()) return;
+    const job = labelJob = { data: target.data, controller: new AbortController() };
+    computeViewLabels(target.data.surface, target.area, { signal: job.controller.signal })
+      .then(labels => { if (labelJob === job) applyLabels(target.data, labels); })
+      .catch(error => {
+        if (labelJob !== job || job.controller.signal.aborted || current !== target.data) return;
+        status({ kind: 'note', message: `Names unavailable: ${error.message}` });
+      })
+      .finally(() => { if (labelJob !== job) return; labelJob = null; runLabels(); });
+  }
+  function cancelLabels() { labelJob?.controller.abort(); labelJob = null; labelTarget = null; autoFacing = null; }
+  function applyLabels(source, labels) {
+    if (!current || (current !== source && walkingDistance(current.surface.place, source.surface.place) >= NEAR_LABELS)) return;
+    current.labels = labels;
+    if (autoFacing !== null && az === autoFacing && !following()) { const peak = highestPeak(labels); if (peak) az = peak.az; }
+    autoFacing = null;
+    if (canvas.dataset.state === 'labelling' && readyStatus) status(readyStatus);
     requestDraw();
   }
   $('mountain-follow').onclick = () => walking.follow();
@@ -555,7 +597,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   let facing = null, pushed = false;
   function close() {
     if (!isOpen()) return;
-    root.hidden = true; walking.close(); endCompass(); search?.close(); onVisibility(false);
+    root.hidden = true; walking.close(); cancelLabels(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
     $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false'); $('mountain-busy').hidden = true;
     canvas.dataset.ready = 'false';
@@ -573,7 +615,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     redraw: requestDraw,
     open(at, { title: name = '', facing: direction = null } = {}) {
       const area = resolveArea(at);
-      walking.close(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
+      walking.close(); cancelLabels(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
       place = at; title = name; facing = direction;
       az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
       canvas.dataset.ready = 'false';

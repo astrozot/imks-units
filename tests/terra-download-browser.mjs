@@ -146,8 +146,12 @@ try {
   await page.locator('#packs-dialog [data-close]').click();
   await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const point = map.project(map.getCenter()); map.fire('click', { point, lngLat: map.unproject(point) }); });
   await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden && !document.querySelector('#point-panorama').disabled);
+  await page.evaluate(() => { window.__panoStates = []; new MutationObserver(() => { const c = document.querySelector('#mountain-canvas'), s = c.dataset.state; if (window.__panoStates.at(-1) !== s) window.__panoStates.push(s); }).observe(document.querySelector('#mountain-canvas'), { attributes: true, attributeFilter: ['data-state'] }); });
   await page.click('#point-panorama');
   await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.ready === 'true', null, { timeout: 180000 });
+  // Names come after the view: it is shown with "Adding names…", then ready.
+  await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.state === 'ready', null, { timeout: 60000 });
+  assert.deepEqual((await page.evaluate(() => window.__panoStates)).slice(-2), ['labelling', 'ready'], 'The panorama is shown before its names');
   assert.ok(await page.locator('#mountain-dialog').isVisible());
   assert.match(await page.locator('#mountain-note').textContent(), /computed online/);
   const bearing = await page.locator('#mountain-bearing').textContent();

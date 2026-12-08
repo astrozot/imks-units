@@ -288,7 +288,11 @@ paths, without retaining user data. See its [deployment notes](../workers/terra-
 location button has found it in the last five minutes), otherwise from the map
 centre; **Panorama** in a tapped place's panel opens it from there. Opening it from a
 summit or hut uses its mapped elevation for the eye when it is not below the
-terrain model. The view first faces the highest named summit on the skyline.
+terrain model. The view appears as soon as the terrain is ready; names are
+added a moment later ("Adding names…"), and while walking the previous labels
+stay until the new position's are computed. The view first faces the skyline's
+highest point, then turns to the highest named summit on it when the names
+arrive, unless you have already turned it.
 
 Terra uses Coelum's actual terrain builder, renderer, land-cover colours,
 water and label-visibility algorithms (five rings to a 150 km horizon, with a
