@@ -72,8 +72,8 @@ export function fixtures(vectorOverride) {
 // own: a highway=via_ferrata way, which carries all its nodes).
 export function trailWays(ways) {
   const parts = [], int = v => { const b = Buffer.alloc(4); b.writeInt32BE(v); parts.push(b); };
-  for (const { id, rank = 0, sac = 0, vf = 0, refs = '', nodes, own = false, name = '' } of ways) {
-    const head = Buffer.alloc(12); head.writeBigInt64BE(BigInt(id)); head[8] = rank; head[9] = sac; head[10] = vf; head[11] = own ? 1 : 0; parts.push(head);
+  for (const { id, rank = 0, sac = 0, vf = 0, refs = '', nodes, own = false, name = '', off = 0 } of ways) {
+    const head = Buffer.alloc(13); head.writeBigInt64BE(BigInt(id)); head[8] = rank; head[9] = sac; head[10] = vf; head[11] = own ? 1 : 0; head[12] = off; parts.push(head);
     for (const value of [refs, own ? name : '']) { const text = Buffer.from(value), length = Buffer.alloc(2); length.writeUInt16BE(text.length); parts.push(length, text); }
     const n = nodes.length; int(n);
     for (const i of [0, n - 1]) { int(nodes[i][0]); int(nodes[i][1]); }

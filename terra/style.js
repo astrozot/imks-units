@@ -1,5 +1,7 @@
 import { cyclingFilter, hikingFilter, footwayFilter } from './model.js';
 import { theme, lineColor } from './themes.js';
+import './trails.js';
+const { OFFICIAL } = globalThis.TerraTrails;
 
 export const MAP_CREDIT = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a>';
 export const DEM_CREDIT = '<a href="https://mapterhorn.com/attribution/">Mapterhorn & elevation sources</a>';
@@ -32,6 +34,16 @@ const refs = (i, k) => i > ROUTE_SLOTS || k === 0 ? '' : ['case', ['!=', hikingR
 export const TRAIL_NUMBERS = refs(1, 2);
 const plain = (stops, extra = 0) => ['interpolate', ['linear'], ['zoom'], ...ZOOMS.flatMap(z => [z, +(at(stops, z) + extra).toFixed(2)])];
 
+// Which trails count as signed routes, and their grade on the T1–T6 scale:
+// OpenStreetMap's, or with settings.official the official network's where a
+// trail has one (OFFICIAL[trail_off].sac).
+export function routeGrades(settings) {
+  const osmRoute = ['>', ['get', 'trail_rank'], 0], osmSac = ['get', 'trail_sac'];
+  if (!settings.official) return { route: osmRoute, sac: osmSac };
+  const off = ['coalesce', ['get', 'trail_off'], 0];
+  return { route: ['any', osmRoute, ['>', off, 0]], sac: ['match', off, ...OFFICIAL.flatMap((o, i) => o ? [i, o.sac] : []), osmSac] };
+}
+
 export function mapStyle({ vector, dem, contour, aerial, trails, settings, baseAttribution = MAP_CREDIT }) {
   const T = theme(settings.template), line = key => lineColor(settings, key), lc = T.landcoverOpacity;
   // Map for cycling: tracks and paths count as unpaved unless mapped as paved
@@ -42,7 +54,8 @@ export function mapStyle({ vector, dem, contour, aerial, trails, settings, baseA
   // Aerial photos cover the map's areas, relief and buildings; lines and labels stay on top.
   if (aerial) sources.aerial = aerial;
   // Signed routes and difficulty: with `trails` the service worker can write
-  // them onto the base map's trails (trail_rank, trail_sac, trail_vf, trail_refs, z12+).
+  // them onto the base map's trails (trail_rank, trail_sac, trail_vf, trail_refs,
+  // trail_off, z12+).
   const routesOn = !!(trails && settings.trails);
   const add = (id, type, sourceLayer, paint, extra = {}) => layers.push({ id, type, source: 'basemap', 'source-layer': sourceLayer, paint, ...extra });
   const visible = on => ({ visibility: on ? 'visible' : 'none' });
@@ -99,8 +112,10 @@ export function mapStyle({ vector, dem, contour, aerial, trails, settings, baseA
     // up to T2 (or untagged), dashed T3–T4, dotted T5–T6 and via ferrata.
     // Unsigned paths appear here only from T3, thinner.
     // The same lines as the usual trails, tagged, so nothing is drawn twice out of place.
-    const route = ['>', ['get', 'trail_rank'], 0], hard = ['any', ['==', ['get', 'trail_vf'], 1], ['>=', ['get', 'trail_sac'], 5]];
-    const medium = ['all', ['!', hard], ['>=', ['get', 'trail_sac'], 3]], easy = ['all', ['!', hard], ['<', ['get', 'trail_sac'], 3]];
+    // With official grades on, a trail of an official network counts as signed
+    // and its official grade replaces OSM's sac_scale.
+    const { route, sac } = routeGrades(settings), hard = ['any', ['==', ['get', 'trail_vf'], 1], ['>=', sac, 5]];
+    const medium = ['all', ['!', hard], ['>=', sac, 3]], easy = ['all', ['!', hard], ['<', sac, 3]];
     const width = extra => ['interpolate', ['linear'], ['zoom'], ...[[12, 1.8, 1], [15, 3, 1.8], [18, 5.5, 3]].flatMap(([z, signed, unsigned]) => [z, ['case', route, +(signed + T.trailWidth + extra).toFixed(2), +(unsigned + T.trailWidth + extra).toFixed(2)]])];
     const shown = ['any', route, ['!', easy]], round = { 'line-cap': 'round', 'line-join': 'round', ...visible(routesOn) }, opacity = bike ? .5 : 1;
     const addRoutes = (id, filter, paint, layout = round) => layers.push({ id, type: 'line', source: 'basemap', 'source-layer': 'transportation', minzoom: 12, filter: ['all', ['has', 'trail_rank'], shown, ...filter], paint: { 'line-opacity': opacity, ...paint }, layout });

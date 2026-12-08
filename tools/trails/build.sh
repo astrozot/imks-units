@@ -2,17 +2,21 @@
 # Builds Terra's trail cells (signed hiking routes, difficulty) from a Geofabrik
 # OpenStreetMap extract. Run from the repository root:
 #
-#   tools/trails/build.sh [geofabrik region]     # default: europe/italy
+#   tools/trails/build.sh [geofabrik region ...]
 #
-# Needs Java 21+ and Node 22+. Work files (extract, Planetiler, tiles) go to
+# Default regions: europe/italy europe/switzerland europe/liechtenstein. Each
+# extract is read on its own; package.mjs merges them (ways crossing a border
+# are kept once). Official networks (official.mjs; TERRA_TRAILS_OFFICIAL, default
+# all sources, "none" to skip) give OSM ways their official grade.
+#
+# Needs Java 21+, Node 22+ and unzip. Work files (extract, Planetiler, tiles) go to
 # $TERRA_TRAILS_WORK (default: $TMPDIR/terra-trails), outside the repository.
 # The result, ready for workers/trails-static, is in $TERRA_TRAILS_WORK/public.
 set -eu
-REGION=${1:-europe/italy}
+[ $# -gt 0 ] || set -- europe/italy europe/switzerland europe/liechtenstein
 WORK=${TERRA_TRAILS_WORK:-${TMPDIR:-/tmp}/terra-trails}
 PLANETILER=0.11.1
 HERE=$(cd "$(dirname "$0")" && pwd)
-NAME=$(basename "$REGION")
 mkdir -p "$WORK/bin" "$WORK/classes" "$WORK/osm" "$WORK/tmp" "$WORK/empty"
 
 # Planetiler, checked against the release's published SHA-256.
@@ -25,18 +29,32 @@ if [ ! -f "$JAR" ]; then
   mv "$JAR.part" "$JAR"
 fi
 
-# The extract, refreshed when Geofabrik has a newer one, checked against its MD5.
-PBF="$WORK/osm/$NAME.osm.pbf"
-URL="https://download.geofabrik.de/$REGION-latest.osm.pbf"
-if [ -f "$PBF" ]; then curl -fL -z "$PBF" -o "$PBF" "$URL"; else curl -fL -o "$PBF" "$URL"; fi
-want=$(curl -fsL "$URL.md5" | cut -d' ' -f1)
-got=$(md5 -q "$PBF" 2>/dev/null || md5sum "$PBF" | cut -d' ' -f1)
-[ "$want" = "$got" ] || { echo "Extract checksum mismatch (Geofabrik may be updating it: retry later)" >&2; rm -f "$PBF"; exit 1; }
-DATE=$(date -u -r "$PBF" +%Y-%m-%d 2>/dev/null || date -u +%Y-%m-%d)
+# Official networks, matched to OSM ways by TrailsProfile.
+OFFICIAL_ARG=
+if [ "${TERRA_TRAILS_OFFICIAL:-}" != none ]; then
+  # shellcheck disable=SC2086
+  node "$HERE/official.mjs" "$WORK" ${TERRA_TRAILS_OFFICIAL:-}
+  OFFICIAL_ARG="--official=$WORK/official.lines"
+fi
 
 # -sourcepath: the jar bundles its sources; compile against its classes only.
 javac -cp "$JAR" -sourcepath "$WORK/empty" -implicit:none -d "$WORK/classes" "$HERE/TrailsProfile.java"
-java -Xmx8g -cp "$JAR:$WORK/classes" TrailsProfile --osm_path="$PBF" --ways="$WORK/$NAME.ways" \
-  --output="$WORK/tmp/unused.mbtiles" --tmpdir="$WORK/tmp" --force
-node "$HERE/package.mjs" "$WORK/$NAME.ways" "$WORK/public" "geofabrik $REGION $DATE"
+
+WAYS= LABEL=
+for REGION in "$@"; do
+  NAME=$(basename "$REGION")
+  # The extract, refreshed when Geofabrik has a newer one, checked against its MD5.
+  PBF="$WORK/osm/$NAME.osm.pbf"
+  URL="https://download.geofabrik.de/$REGION-latest.osm.pbf"
+  if [ -f "$PBF" ]; then curl -fL -z "$PBF" -o "$PBF" "$URL"; else curl -fL -o "$PBF" "$URL"; fi
+  want=$(curl -fsL "$URL.md5" | cut -d' ' -f1)
+  got=$(md5 -q "$PBF" 2>/dev/null || md5sum "$PBF" | cut -d' ' -f1)
+  [ "$want" = "$got" ] || { echo "Extract checksum mismatch (Geofabrik may be updating it: retry later)" >&2; rm -f "$PBF"; exit 1; }
+  DATE=$(date -u -r "$PBF" +%Y-%m-%d 2>/dev/null || date -u +%Y-%m-%d)
+  java -Xmx8g -cp "$JAR:$WORK/classes" TrailsProfile --osm_path="$PBF" --ways="$WORK/$NAME.ways" $OFFICIAL_ARG \
+    --output="$WORK/tmp/unused.mbtiles" --tmpdir="$WORK/tmp" --force
+  WAYS="$WAYS $WORK/$NAME.ways" LABEL="${LABEL:+$LABEL, }$REGION $DATE"
+done
+# shellcheck disable=SC2086
+node "$HERE/package.mjs" ${OFFICIAL_ARG:+--official=$WORK/official.json} $WAYS "$WORK/public" "geofabrik $LABEL"
 echo "Ready to publish: $WORK/public (see workers/trails-static/README.md)"

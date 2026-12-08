@@ -32,7 +32,7 @@ try {
   await fs.writeFile(ways, trailWays([{ id: 1, rank: 2, sac: 2, refs: '434', nodes: [g(1000), g(1500), g(2000)] }]));
   const packed = path.join(os.tmpdir(), `terra-cells-${process.pid}`);
   execFileSync(process.execPath, [path.join(root, 'tools/trails/package.mjs'), ways, packed, 'test'], { stdio: 'ignore' });
-  const trailCell = await fs.readFile(path.join(packed, 'v2/135-91.trw'));
+  const trailCell = await fs.readFile(path.join(packed, 'v3/135-91.trw'));
   await fs.rm(ways); await fs.rm(packed, { recursive: true });
   const row = Buffer.from(JSON.stringify([[1, 'Synthetic summit', 45.9, 10.85, 2000, 'PK', 'O']]));
   const checksum = crypto.createHash('sha256').update(row).digest('hex');
@@ -66,7 +66,7 @@ try {
     if (url.hostname === 'terra-trails.marco-lombardi.workers.dev') {
       trailRequests++;
       if (failTrails) return route.fulfill({ status: 503, body: 'Synthetic trail failure', headers: { 'Access-Control-Allow-Origin': '*' } });
-      return pathname === '/v2/135-91.trw' ? route.fulfill({ contentType: 'application/octet-stream', body: trailCell, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fulfill({ status: 404, body: '', headers: { 'Access-Control-Allow-Origin': '*' } });
+      return pathname === '/v3/135-91.trw' ? route.fulfill({ contentType: 'application/octet-stream', body: trailCell, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fulfill({ status: 404, body: '', headers: { 'Access-Control-Allow-Origin': '*' } });
     }
     return route.abort();
   });

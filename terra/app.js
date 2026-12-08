@@ -152,12 +152,14 @@ for (const button of $('templates').querySelectorAll('button')) button.onclick =
 // Restyle the running map in place (template or cycling map changed): setStyle
 // would drop the route, places and overlays.
 let shownLook = null;
-const look = () => `${settings.template}/${settings.bike}`;
+const look = () => `${settings.template}/${settings.bike}/${settings.official}`;
 function restyle() {
   shownLook = look();
   const next = currentStyle(), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   for (const layer of next.layers) {
     if (!map.getLayer(layer.id)) continue;
+    // Official grades change which trails the route layers draw.
+    if (layer.filter && !same(map.getFilter(layer.id), layer.filter)) map.setFilter(layer.id, layer.filter);
     for (const [key, value] of Object.entries(layer.paint || {})) if (!same(map.getPaintProperty(layer.id, key), value)) map.setPaintProperty(layer.id, key, value);
   }
   map.setSky(next.sky);
@@ -177,8 +179,9 @@ function updateSettings() {
     $(`${key}-color`).value = color;
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'terrain3d', 'skyline', 'center']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'official', 'terrain3d', 'skyline', 'center']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
+  $('official').disabled = !settings.trails;
   $('interval').value = settings.interval;
   $('walking').value = settings.walking; $('pace').value = String(settings.pace);
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
@@ -201,7 +204,7 @@ function updateSettings() {
   updatePositionMarker(null);
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'official', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
@@ -313,8 +316,10 @@ function routeRows(box) {
   if (!p) return null;
   const rows = [];
   if (p.trail_refs) rows.push(['Hiking routes', String(p.trail_refs).replace('/', ' · ')]);
-  if (+p.trail_vf) rows.push(['Difficulty', 'Via ferrata']);
-  else if (SAC_SCALE[+p.trail_sac]) rows.push(['Difficulty', SAC_SCALE[+p.trail_sac]]);
+  // The grade the map shows first; the other source's, when it has one, after it.
+  const official = globalThis.TerraTrails.OFFICIAL[+p.trail_off], osm = +p.trail_vf ? 'Via ferrata' : SAC_SCALE[+p.trail_sac];
+  const officialRow = official && [`Official grade (${official.source})`, official.label], osmRow = osm && [settings.official && official ? 'Difficulty (OpenStreetMap)' : 'Difficulty', osm];
+  for (const row of settings.official ? [officialRow, osmRow] : [osmRow, officialRow]) if (row) rows.push(row);
   return rows;
 }
 const PICK = ['saved-places', 'peaks', 'outdoor-points', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];

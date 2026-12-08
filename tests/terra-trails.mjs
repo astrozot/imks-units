@@ -57,6 +57,9 @@ const ways = [
   // A via ferrata the base map lacks (highway=via_ferrata): added as a line of its own,
   // from inside the tile to beyond its buffer.
   { id: 5, rank: 1, sac: 5, vf: 1, refs: '404B', own: true, name: "Ferrata dell'Amicizia", nodes: [g(3000, 3000), g(3500, 3400), g(4600, 3400)] },
+  // The test road is part of an official network (Swiss white-red-white
+  // mountain trail, grade 2) without any OSM route or sac_scale.
+  { id: 6, off: 2, nodes: [g(400, 1800), g(900, 1800), g(1400, 1800)] },
   // A route far away in another z8 cell.
   { id: 4, rank: 4, refs: 'E5', nodes: [[(2200 * 4096 + 10) * S, (1400 * 4096 + 10) * S], [(2200 * 4096 + 900) * S, (1400 * 4096 + 10) * S]] },
 ];
@@ -75,16 +78,29 @@ try {
   const input = path.join(dir, 'in.ways'), out = path.join(dir, 'public');
   fs.writeFileSync(input, trailWays(ways));
   fs.mkdirSync(path.join(out, 'v1'), { recursive: true }); fs.writeFileSync(path.join(out, 'v1/old.trl'), 'kept');
-  const summary = JSON.parse(execFileSync(process.execPath, [path.join(root, 'tools/trails/package.mjs'), input, out, 'test'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
-  assert.equal(summary.ways, 5); assert.equal(summary.cells, 2);
-  const manifest = JSON.parse(fs.readFileSync(path.join(out, 'v2/manifest.json'), 'utf8'));
+  // A second extract repeats way 1 (crossing its border) without its route: kept once, with the route.
+  const second = path.join(dir, 'second.ways'), officialJson = path.join(dir, 'official.json');
+  fs.writeFileSync(second, trailWays([{ ...ways[0], rank: 0, refs: '' }]));
+  fs.writeFileSync(officialJson, JSON.stringify({ sources: [{ name: 'switzerland', label: 'swisstopo', attribution: '© swisstopo', date: '2026-07-28', lines: 1, km: {} }] }));
+  const summary = JSON.parse(execFileSync(process.execPath, [path.join(root, 'tools/trails/package.mjs'), `--official=${officialJson}`, second, input, out, 'test'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  assert.equal(summary.ways, 6); assert.equal(summary.graded, 1); assert.equal(summary.cells, 2);
+  const manifest = JSON.parse(fs.readFileSync(path.join(out, 'v3/manifest.json'), 'utf8'));
+  assert.equal(manifest.format, 'TRW3'); assert.deepEqual(manifest.official.map(o => o.attribution), ['© swisstopo']);
   assert.deepEqual(Object.keys(manifest.cells).sort(), ['135-91', '137-87']);
   assert.equal(fs.readFileSync(path.join(out, 'v1/old.trl'), 'utf8'), 'kept', 'older versions stay for installed apps');
   assert.match(fs.readFileSync(path.join(out, '_headers'), 'utf8'), /Access-Control-Allow-Origin: \*/);
-  const file = fs.readFileSync(path.join(out, 'v2/135-91.trw')), cell = await T.parseCell(arrayBuffer(file));
-  assert.equal(cell.count, 4); assert.deepEqual(cell.refs, ['404B', '434', "Ferrata dell'Amicizia"]); assert.equal(cell.lines.length, 1);
+  const file = fs.readFileSync(path.join(out, 'v3/135-91.trw')), cell = await T.parseCell(arrayBuffer(file));
+  assert.equal(cell.count, 5); assert.deepEqual([...cell.off].sort(), [0, 0, 0, 0, 2]); assert.deepEqual(cell.refs, ['404B', '434', "Ferrata dell'Amicizia"]); assert.equal(cell.lines.length, 1);
   assert.equal(T.cellUrl(135, 91), `${T.BASE}135-91.trw`);
   assert.deepEqual(T.cellOf(12, X, Y), { x: 135, y: 91 }); assert.deepEqual(T.cellOf(14, X * 4 + 3, Y * 4), { x: 135, y: 91 });
+
+  // Cells of the previous format (areas saved before official grades) still read.
+  const v2 = zlib.gzipSync(Buffer.from([...Buffer.from('TRW2'), 0, 1, 0x82, 1, 0, 20, 30, 40, 0, 0, 0]));
+  const old = await T.parseCell(arrayBuffer(v2));
+  assert.equal(old.count, 1); assert.equal(old.off[0], 0); assert.deepEqual([...old.ends], [10, 15, 30, 15]);
+  // Unknown official grades are rejected.
+  await assert.rejects(T.parseCell(arrayBuffer(zlib.gzipSync(Buffer.from([...Buffer.from('TRW3'), 0, 1, 0x82, 1, 0, 99, 20, 30, 40, 0, 0, 0])))), /Invalid trail cell/);
+  assert.ok(T.OFFICIAL.length < 128 && T.OFFICIAL.every((o, i) => i ? o.id && o.label && o.sac >= 1 && o.sac <= 6 && o.source : o === null));
 
   // Malformed cells are rejected, never half-read.
   const payload = zlib.gunzipSync(file);
@@ -110,7 +126,12 @@ try {
   assert.equal(ferrata.length, 1);
   assert.deepEqual({ ...ferrata[0].props }, { class: 'path', subclass: 'via_ferrata', name: "Ferrata dell'Amicizia", trail_rank: 1, trail_sac: 5, trail_vf: 1, trail_refs: '404B' });
   assert.deepEqual(ferrata[0].lines, [[[3000, 3000], [3500, 3400], [4160, 3400]]]);
-  assert.deepEqual(after.transportation.filter(f => f.props.name !== 'Test hiking path' && f.props.subclass !== 'via_ferrata'), before.transportation.filter(f => f.props.name !== 'Test hiking path'));
+  // The official way grades its stretch of the road (400-1400): trail_off, no route, no sac.
+  const road = after.transportation.filter(f => f.props.name === 'Test road');
+  assert.deepEqual(road.find(f => f.props.trail_off === 2).lines, [[[400, 1800], [1400, 1800]]]);
+  assert.deepEqual({ ...road.find(f => f.props.trail_off === 2).props }, { class: 'minor', name: 'Test road', trail_rank: 0, trail_sac: 0, trail_vf: 0, trail_off: 2 });
+  assert.ok(!lines.some(f => 'trail_off' in f.props), 'no trail_off where there is no official grade');
+  assert.deepEqual(after.transportation.filter(f => !['Test hiking path', 'Test road'].includes(f.props.name) && f.props.subclass !== 'via_ferrata'), before.transportation.filter(f => !['Test hiking path', 'Test road'].includes(f.props.name)));
   // Nothing to do: other zooms, no cell, no ways nearby, no transportation layer.
   assert.equal(T.tagTile(new Uint8Array(tile), 11, X >> 1, Y >> 1, cell), null);
   assert.equal(T.tagTile(new Uint8Array(tile), Z, X, Y, null), null);
@@ -166,4 +187,36 @@ const reference = paintKeys(styleWith({}));
 for (const template of THEME_IDS) assert.deepEqual(paintKeys(styleWith({ template })), reference, template);
 assert.deepEqual(paintKeys(styleWith({ bike: true })), reference);
 assert.ok(!JSON.stringify(styleWith({ trails: true })).match(/null|undefined|NaN/));
-console.log('Terra trails: cell packaging and format, tagging base trails (cuts, crossings, side trails, z12/z14), area cells and style checks passed.');
+
+// --- Official grades: which route layer draws a trail ----------------------------------
+assert.equal(DEFAULTS.official, false);
+assert.equal(preferences({ official: true }).official, true);
+assert.equal(preferences({ official: 1 }).official, false);
+assert.deepEqual(paintKeys(styleWith({ trails: true, official: true })), reference, 'official grades restyle in place');
+// A small evaluator for the expressions the route filters use.
+function evaluate(e, props) {
+  if (!Array.isArray(e)) return e;
+  const [op, ...a] = e, v = x => evaluate(x, props);
+  switch (op) {
+    case 'get': return props[a[0]] ?? null;
+    case 'has': return a[0] in props;
+    case 'coalesce': for (const x of a) { const r = v(x); if (r !== null) return r; } return null;
+    case 'match': { const input = v(a[0]); for (let i = 1; i < a.length - 1; i += 2) if ((Array.isArray(a[i]) ? a[i] : [a[i]]).includes(input)) return v(a[i + 1]); return v(a.at(-1)); }
+    case 'all': return a.every(v); case 'any': return a.some(v); case '!': return !v(a[0]);
+    case '==': return v(a[0]) === v(a[1]); case '>': return v(a[0]) > v(a[1]); case '>=': return v(a[0]) >= v(a[1]); case '<': return v(a[0]) < v(a[1]);
+    default: throw new Error(`Unsupported expression ${op}`);
+  }
+}
+const drawnBy = (settings, props) => ['routes', 'routes-demanding', 'routes-difficult'].filter(id => evaluate(styleWith({ trails: true, ...settings }).layers.find(l => l.id === id).filter, props));
+const osmOnly = { trail_rank: 0, trail_sac: 0, trail_vf: 0 };
+// An official mountain trail (grade 2, OSM: no route, no sac_scale): hidden with OSM grades, dashed with official ones.
+assert.deepEqual(drawnBy({}, { ...osmOnly, trail_off: 2 }), []);
+assert.deepEqual(drawnBy({ official: true }, { ...osmOnly, trail_off: 2 }), ['routes-demanding']);
+// Official grade wins over sac_scale; without one, sac_scale stays.
+assert.deepEqual(drawnBy({ official: true }, { trail_rank: 2, trail_sac: 2, trail_vf: 0, trail_off: 3 }), ['routes-difficult']);
+assert.deepEqual(drawnBy({}, { trail_rank: 2, trail_sac: 2, trail_vf: 0, trail_off: 3 }), ['routes']);
+assert.deepEqual(drawnBy({ official: true }, { trail_rank: 1, trail_sac: 4, trail_vf: 0 }), ['routes-demanding']);
+assert.deepEqual(drawnBy({ official: true }, { trail_rank: 0, trail_sac: 6, trail_vf: 0, trail_off: 1 }), ['routes']);
+// A via ferrata stays dotted whatever the grade.
+assert.deepEqual(drawnBy({ official: true }, { trail_rank: 1, trail_sac: 0, trail_vf: 1, trail_off: 1 }), ['routes-difficult']);
+console.log('Terra trails: cell packaging and format, tagging base trails (cuts, crossings, side trails, z12/z14), official grades, area cells and style checks passed.');

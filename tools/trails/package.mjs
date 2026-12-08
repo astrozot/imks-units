@@ -1,39 +1,54 @@
-// Packs the way records written by TrailsProfile into one gzipped "TRW2" cell
+// Packs the way records written by TrailsProfile into one gzipped "TRW3" cell
 // file per z8 tile, plus manifest.json and the _headers file for
 // workers/trails-static. Static hosting, no range requests needed.
 //
-//   node tools/trails/package.mjs <trails.ways> <public dir> <source label>
+//   node tools/trails/package.mjs [--official=official.json] <trails.ways>... <public dir> <source label>
 //
-// Output: <public dir>/v2/<x>-<y>.trw, <public dir>/v2/manifest.json,
+// Several way files (one per extract) are merged; a way in more than one
+// (crossing a border between extracts) is kept once, from the extract that
+// knows more of its routes. --official lists the official sources (written by
+// official.mjs) in the manifest.
+//
+// Output: <public dir>/v3/<x>-<y>.trw, <public dir>/v3/manifest.json,
 // <public dir>/_headers. Other version folders already there are kept
 // (installed apps may still read them). The format is read by terra/trails.js
 // (parseCell), which describes it.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+await import('../../terra/trails.js');
+const { OFFICIAL } = globalThis.TerraTrails;
 
-const [input, publicDir, source] = process.argv.slice(2);
-if (!input || !publicDir || !source) { console.error('Usage: node tools/trails/package.mjs <trails.ways> <public dir> <source label>'); process.exit(2); }
-const VERSION = 'v2', CELL_ZOOM = 8, CELL_SHIFT = 26 - CELL_ZOOM, MAX_CELL_BYTES = 8_000_000;
+const args = process.argv.slice(2), officialFile = args.find(a => a.startsWith('--official='))?.slice(11);
+const positional = args.filter(a => !a.startsWith('--')), [publicDir, source] = positional.slice(-2), inputs = positional.slice(0, -2);
+if (!inputs.length || !publicDir || !source) { console.error('Usage: node tools/trails/package.mjs [--official=official.json] <trails.ways>... <public dir> <source label>'); process.exit(2); }
+const VERSION = 'v3', CELL_ZOOM = 8, CELL_SHIFT = 26 - CELL_ZOOM, MAX_CELL_BYTES = 8_000_000;
 // A way goes into every cell any of its points lies in or within this many z14
 // units of (more than a z12 tile's clipping buffer).
 const MARGIN = 512;
 
 // --- Read the records -----------------------------------------------------------------
-const buf = fs.readFileSync(input), ways = [];
-for (let p = 0; p < buf.length;) {
-  const id = buf.readBigInt64BE(p); p += 8;
-  const rank = buf[p], sac = buf[p + 1], vf = buf[p + 2], own = buf[p + 3]; p += 4;
-  const text = () => { const n = buf.readUInt16BE(p); p += 2; const t = buf.toString('utf8', p, p + n); p += n; return t; };
-  const refs = text(), name = text();
-  const nodes = buf.readInt32BE(p); p += 4;
-  const int = () => { const v = buf.readInt32BE(p); p += 4; return v; };
-  const ends = [int(), int(), int(), int()], seconds = nodes > 2 ? [int(), int(), int(), int()] : null;
-  const witnesses = []; for (let k = int(); k > 0; k--) witnesses.push([int(), int(), int(), int()]);
-  const line = own ? Array.from({ length: nodes }, () => [int(), int()]) : null;
-  if (rank > 4 || sac > 6 || vf > 1 || own > 1) throw new Error(`Way ${id}: unexpected attributes`);
-  ways.push({ flags: rank | sac << 3 | vf << 6 | (seconds ? 0 : 128), refs, name, ends, seconds, witnesses, line });
+const byId = new Map();
+for (const input of inputs) {
+  const buf = fs.readFileSync(input);
+  for (let p = 0; p < buf.length;) {
+    const id = buf.readBigInt64BE(p); p += 8;
+    const rank = buf[p], sac = buf[p + 1], vf = buf[p + 2], own = buf[p + 3], off = buf[p + 4]; p += 5;
+    const text = () => { const n = buf.readUInt16BE(p); p += 2; const t = buf.toString('utf8', p, p + n); p += n; return t; };
+    const refs = text(), name = text();
+    const nodes = buf.readInt32BE(p); p += 4;
+    const int = () => { const v = buf.readInt32BE(p); p += 4; return v; };
+    const ends = [int(), int(), int(), int()], seconds = nodes > 2 ? [int(), int(), int(), int()] : null;
+    const witnesses = []; for (let k = int(); k > 0; k--) witnesses.push([int(), int(), int(), int()]);
+    const line = own ? Array.from({ length: nodes }, () => [int(), int()]) : null;
+    if (rank > 4 || sac > 6 || vf > 1 || own > 1 || off >= OFFICIAL.length) throw new Error(`Way ${id}: unexpected attributes`);
+    const way = { rank, flags: rank | sac << 3 | vf << 6 | (seconds ? 0 : 128), off, refs, name, ends, seconds, witnesses, line };
+    // At a border both extracts hold the way, each with the routes it has in full.
+    const other = byId.get(id);
+    if (!other || rank > other.rank || (rank === other.rank && refs.length > other.refs.length)) byId.set(id, other ? { ...way, off: way.off || other.off } : way);
+  }
 }
+const ways = [...byId.values()];
 
 // --- Cells -------------------------------------------------------------------------------
 const cells = new Map();
@@ -51,18 +66,19 @@ const zz = v => v < 0 ? -2 * v - 1 : 2 * v;
 const dir = path.join(publicDir, VERSION);
 fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
-const manifest = { format: 'TRW2', version: VERSION, source, built: new Date().toISOString(), cellZoom: CELL_ZOOM, cells: {} };
+const official = officialFile ? JSON.parse(fs.readFileSync(officialFile, 'utf8')).sources.map(({ name, label, attribution, date }) => ({ name, label, attribution, date })) : [];
+const manifest = { format: 'TRW3', version: VERSION, source, official, built: new Date().toISOString(), cellZoom: CELL_ZOOM, cells: {} };
 for (const [key, list] of [...cells].sort()) {
   list.sort((a, b) => a.ends[1] - b.ends[1] || a.ends[0] - b.ends[0]);
   const refs = [...new Set(list.flatMap(w => [w.refs, w.name]).filter(Boolean))].sort(), refIndex = new Map(refs.map((r, i) => [r, i + 1]));
-  const out = [...Buffer.from('TRW2')];
+  const out = [...Buffer.from('TRW3')];
   varint(out, refs.length);
   for (const r of refs) { const b = Buffer.from(r); varint(out, b.length); out.push(...b); }
   varint(out, list.length);
   let px = 0, py = 0;
   const point = (x, y) => { varint(out, zz(x - px)); varint(out, zz(y - py)); px = x; py = y; };
   for (const w of list) {
-    varint(out, w.flags); varint(out, refIndex.get(w.refs) || 0);
+    varint(out, w.flags); varint(out, refIndex.get(w.refs) || 0); varint(out, w.off);
     point(w.ends[0], w.ends[1]); point(w.ends[2], w.ends[3]);
     if (w.seconds) { point(w.seconds[0], w.seconds[1]); point(w.seconds[2], w.seconds[3]); }
     varint(out, w.witnesses.length);
@@ -85,4 +101,4 @@ fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
 // same URLs, so caches expire within a day; the app refreshes weekly anyway.
 fs.writeFileSync(path.join(publicDir, '_headers'), `/*\n  Access-Control-Allow-Origin: *\n  Cache-Control: public, max-age=86400\n`);
 const sizes = Object.values(manifest.cells).sort((a, b) => a - b), total = sizes.reduce((a, b) => a + b, 0);
-console.log(JSON.stringify({ ways: ways.length, cells: sizes.length, totalMB: +(total / 1e6).toFixed(1), medianKB: Math.round(sizes[sizes.length >> 1] / 1e3), maxKB: Math.round(sizes.at(-1) / 1e3) }));
+console.log(JSON.stringify({ ways: ways.length, graded: ways.filter(w => w.off).length, cells: sizes.length, totalMB: +(total / 1e6).toFixed(1), medianKB: Math.round(sizes[sizes.length >> 1] / 1e3), maxKB: Math.round(sizes.at(-1) / 1e3) }));

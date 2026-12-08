@@ -3,7 +3,8 @@
 // missing from the OpenFreeMap tiles; Terra's trail cells (built by
 // tools/trails) list the tagged ways by a few of their nodes, and tagTile cuts
 // the base tile's transportation lines where those ways end and adds
-// trail_rank, trail_sac, trail_vf and trail_refs to the pieces they cover.
+// trail_rank, trail_sac, trail_vf, trail_refs and trail_off (official grade)
+// to the pieces they cover.
 // No second geometry: the routes are the base map's lines. Only via ferratas
 // (highway=via_ferrata), which the base map leaves out, come as lines of their own. Optional: without a
 // cell (outside the built area, offline without a saved area, a failed
@@ -13,14 +14,24 @@
 (() => {
   // Hosted by workers/trails-static. The version folder changes only when the
   // cell format or the attributes change, not on monthly rebuilds.
-  const BASE = 'https://terra-trails.marco-lombardi.workers.dev/v2/';
+  const BASE = 'https://terra-trails.marco-lombardi.workers.dev/v3/';
   // One cell per z8 tile; base tiles z12-14 are tagged (MapLibre overzooms z14).
   const CELL_ZOOM = 8, MIN_ZOOM = 12, MAX_ZOOM = 14, MAX_CELL_BYTES = 8_000_000, MAX_PAYLOAD = 64_000_000;
   // Node coordinates are z14 tile units: 4096 per z14 tile, 2^26 around the world.
   const UNITS = 4096, TILE_SHIFT = 12;
   // Matching tolerance and the base tiles' clipping buffer, in units of the tile being tagged.
   const TOL = 1.5, BUFFER = 64;
-  const LAYER = 'transportation', KEYS = ['trail_rank', 'trail_sac', 'trail_vf', 'trail_refs'];
+  const LAYER = 'transportation', KEYS = ['trail_rank', 'trail_sac', 'trail_vf', 'trail_refs', 'trail_off'];
+  // Official trail grades from regional authorities, matched to OSM ways when
+  // the cells are built (tools/trails/official.mjs): trail_off is the index in
+  // this list (0: none). Codes are never reused or reordered; new sources append.
+  // `sac` places the grade on the T1–T6 scale for styling (solid up to T2,
+  // dashed T3–T4, dotted T5–T6), `source` names the authority.
+  const OFFICIAL = Object.freeze([null,
+    { id: 'ch-wanderweg', label: 'Hiking trail (yellow signs)', sac: 1, source: 'swisstopo' },
+    { id: 'ch-bergwanderweg', label: 'Mountain hiking trail (white-red-white)', sac: 3, source: 'swisstopo' },
+    { id: 'ch-alpinwanderweg', label: 'Alpine hiking trail (white-blue-white)', sac: 5, source: 'swisstopo' },
+  ].map(o => o && Object.freeze(o)));
 
   const cellOf = (z, x, y) => ({ x: x >> (z - CELL_ZOOM), y: y >> (z - CELL_ZOOM) });
   const cellKey = (x, y) => `${CELL_ZOOM}/${x}/${y}`;
@@ -80,9 +91,10 @@
   const message = (field, bytes) => writer().varint(field * 8 + 2).varint(bytes.length).bytes(bytes).done();
 
   // --- Trail cells -----------------------------------------------------------------
-  // Cell file: gzip of "TRW2", varint strings count, strings (varint length + UTF-8),
+  // Cell file: gzip of "TRW3", varint strings count, strings (varint length + UTF-8),
   // varint way count, then per way: varint flags (rank | sac << 3 | vf << 6 |
-  // two-node << 7), varint ref index + 1 (0: none), and its points as zigzag
+  // two-node << 7), varint ref index + 1 (0: none), varint official grade
+  // (OFFICIAL index, 0: none; absent in the older "TRW2"), and its points as zigzag
   // deltas from the previous point (x, y in z14 units): both ends; the node
   // next to each end unless the way has only two nodes; varint witness count
   // and each witness (one inner node per z14 tile the way crosses) with the node
@@ -94,20 +106,23 @@
     let bytes = new Uint8Array(buffer);
     if (!isGzip(bytes)) throw invalid();
     try { bytes = new Uint8Array(await gunzip(bytes)); } catch { throw invalid(); }
-    if (bytes.length > MAX_PAYLOAD || bytes[0] !== 84 || bytes[1] !== 82 || bytes[2] !== 87 || bytes[3] !== 50) throw invalid();
+    // "TRW3", or "TRW2" (no official grades) in areas saved before it.
+    if (bytes.length > MAX_PAYLOAD || bytes[0] !== 84 || bytes[1] !== 82 || bytes[2] !== 87 || (bytes[3] !== 50 && bytes[3] !== 51)) throw invalid();
+    const graded = bytes[3] === 51;
     const r = reader(bytes, 4), decoder = new TextDecoder();
     const refCount = r.varint(), refs = [];
     if (refCount > bytes.length) throw invalid();
     for (let i = 0; i < refCount; i++) { const n = r.varint(), at = r.pos; r.skip(n); refs.push(decoder.decode(bytes.subarray(at, at + n))); }
     const count = r.varint();
     if (count > bytes.length / 4) throw invalid();
-    const flags = new Uint8Array(count), ref = new Uint32Array(count), ends = new Int32Array(count * 4), seconds = new Int32Array(count * 4), witStart = new Uint32Array(count + 1), wit = [];
+    const flags = new Uint8Array(count), ref = new Uint32Array(count), off = new Uint8Array(count), ends = new Int32Array(count * 4), seconds = new Int32Array(count * 4), witStart = new Uint32Array(count + 1), wit = [];
     let px = 0, py = 0;
     const point = () => { px += zigzag(r.varint()); py += zigzag(r.varint()); if (px < 0 || py < 0 || px >= 2 ** 26 || py >= 2 ** 26) throw invalid(); return [px, py]; };
     for (let i = 0; i < count; i++) {
       const f = r.varint(), k = r.varint();
       if (f > 255 || (f & 7) > 4 || ((f >> 3) & 7) > 6 || k > refs.length) throw invalid();
       flags[i] = f; ref[i] = k;
+      if (graded) { const o = r.varint(); if (o >= OFFICIAL.length) throw invalid(); off[i] = o; }
       const a = point(), b = point();
       ends.set([...a, ...b], i * 4);
       if (f & 128) seconds.set([...b, ...a], i * 4);
@@ -134,7 +149,7 @@
       for (let j = 0; j < 4; j += 2) { add(ends[i * 4 + j], ends[i * 4 + j + 1], i); add(seconds[i * 4 + j], seconds[i * 4 + j + 1], i); }
       for (let j = witStart[i]; j < witStart[i + 1]; j++) add(witness[j * 4], witness[j * 4 + 1], i);
     }
-    return { refs, flags, ref, ends, seconds, witStart, witness, grid, count, lines };
+    return { refs, flags, ref, off, ends, seconds, witStart, witness, grid, count, lines };
   }
 
   // --- Cutting and identifying ----------------------------------------------------------
@@ -318,6 +333,7 @@
     const trailTags = way => {
       const i = way.index, f = cell.flags[i], k = cell.ref[i], tags = [keyIndex(KEYS[0]), valueIndex(f & 7), keyIndex(KEYS[1]), valueIndex((f >> 3) & 7), keyIndex(KEYS[2]), valueIndex((f >> 6) & 1)];
       if (k) tags.push(keyIndex(KEYS[3]), valueIndex(cell.refs[k - 1]));
+      if (cell.off[i]) tags.push(keyIndex(KEYS[4]), valueIndex(cell.off[i]));
       return tags;
     };
     let changed = false;
@@ -341,7 +357,7 @@
         let run = null, runKey = null, runWay = null;
         const close = () => { const pts = run && clean(run); if (pts) { if (!groups.has(runKey)) groups.set(runKey, { way: runWay, parts: [] }); groups.get(runKey).parts.push(pts); } };
         for (const piece of tagLine(line, near)) {
-          const key = piece.way ? `${cell.flags[piece.way.index]}:${cell.ref[piece.way.index]}` : '';
+          const key = piece.way ? `${cell.flags[piece.way.index]}:${cell.ref[piece.way.index]}:${cell.off[piece.way.index]}` : '';
           if (piece.way) any = true;
           if (run && key === runKey) run.push(...piece.pts.slice(1));
           else { close(); run = piece.pts.slice(); runKey = key; runWay = piece.way; }
@@ -381,5 +397,5 @@
     return tile.done();
   }
 
-  globalThis.TerraTrails = Object.freeze({ BASE, CELL_ZOOM, MIN_ZOOM, MAX_ZOOM, MAX_CELL_BYTES, KEYS, cellOf, cellKey, cellUrl, cellsFor, parseCell, tagTile, gunzip, isGzip });
+  globalThis.TerraTrails = Object.freeze({ BASE, OFFICIAL, CELL_ZOOM, MIN_ZOOM, MAX_ZOOM, MAX_CELL_BYTES, KEYS, cellOf, cellKey, cellUrl, cellsFor, parseCell, tagTile, gunzip, isGzip });
 })();
