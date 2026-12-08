@@ -1,5 +1,6 @@
 import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, WEATHER_ATTRIBUTION } from './weather.js';
 import {detailRiseSet} from './detailriseset.js';
 import {trajectoryCoordinates,relativeTrajectoryVector} from './skytrajectory.js';
 import { loadOpenNGC, downloadOpenNGC, removeOpenNGC, openNGCCount } from './deepcatalog.js';
@@ -319,11 +320,13 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         <p class="coelum-panel-note">Peak names identify visible summits from OpenStreetMap and GeoNames, placed on the terrain model’s summit nearest to each catalogued point; tap a summit or its name for elevation and distance. Coverage varies. Land cover colours come from ESA WorldCover; muted earth colours by slope only. While time runs, shadows normally catch up a moment later to keep the motion smooth; in sync, they are redrawn with every frame, at a lower frame rate on phones.</p>
         <p class="coelum-panel-note">The centre keeps the recommended brightness, including visible moonlight. Night exposure is used automatically after twilight. These options affect local terrain and are saved on this device.</p>
 `],
-    ['atmosphere', 'Atmosphere', 'sky', `${layerSwitch('atmosphere')}<p class="coelum-panel-note">Stars fade with twilight, moonlight and toward the horizon. Positions include refraction. Pressure and temperature set refraction. Humidity swells aerosols, softening distant mountains and broadening the Moon’s glow. Sky and mountain haze use physical Rayleigh and aerosol scattering, with ozone absorption and an approximate second scattering order. Clouds are not simulated.</p><div class="coelum-selects">
+    ['atmosphere', 'Atmosphere', 'sky', `${layerSwitch('atmosphere')}<p class="coelum-panel-note">Stars fade with twilight, moonlight and toward the horizon. Positions include refraction. Pressure and temperature set refraction. Humidity swells aerosols, softening distant mountains and broadening the Moon’s glow. Sky and mountain haze use physical Rayleigh and aerosol scattering, with ozone absorption and an approximate second scattering order. Clouds are not simulated.</p>
+        <div class="coelum-switches"><label><input type="checkbox" role="switch" data-atmosphere-forecast><span>From the weather forecast</span></label></div>
+        <p class="coelum-panel-note" data-atmosphere-forecast-note></p><div class="coelum-selects">
         <label>Pressure (hPa) <input type="number" min="0" max="1100" step="1" placeholder="Auto from elevation" data-atmosphere-setting="pressure"></label>
         <label>Temperature (°C) <input type="number" min="-80" max="60" step="1" data-atmosphere-setting="temperature"></label></div>
         <div class="coelum-terrain-exposure">${[['humidity', 'Relative humidity', 0, 100, 1], ['aerosol', 'Aerosol haze', 0, 5, 0.1], ['lightPollution', 'Light pollution', 0, 9, 1]].map(([key, label, min, max, step]) => `<label>${label} <input type="range" min="${min}" max="${max}" step="${step}" data-atmosphere-setting="${key}"><output data-atmosphere-output="${key}"></output></label>`).join('')}</div>
-        <p class="coelum-panel-note">Leave pressure empty to follow elevation. Aerosol haze: 0 pristine, 1 clear, 5 hazy. Light pollution: 0 dark sky, 9 inner city. Applies to Sky; rise and set calculations use standard refraction.</p>`],
+        <p class="coelum-panel-note">From the weather forecast, pressure, temperature, humidity and haze follow the forecast for the place and the chart’s hour (Open-Meteo; haze from the Copernicus CAMS aerosol optical depth), from yesterday to 7 days ahead; at other times, and offline without a saved forecast, the values set here apply. With local terrain, the forecast also puts snow on the ground above the snow line of the places around. Leave pressure empty to follow elevation. Aerosol haze: 0 pristine, 1 clear, 5 hazy. Light pollution: 0 dark sky, 9 inner city. Applies to Sky; rise and set calculations use standard refraction.</p>`],
     ['milkyway', 'Milky Way', 'chart sky', `${layerSwitch('milkyway')}<div class="coelum-selects"><label data-modes="chart">Stars to magnitude <select data-limit>${[3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => `<option value="${n}" ${n === 6 ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><div class="coelum-downloads coelum-star-downloads"><h3>Fainter stars</h3><p class="coelum-panel-note coelum-faint-note"></p>
           <div class="coelum-catalog-choices" role="radiogroup" aria-label="Downloaded star catalog">${Object.keys(STAR_FILES).map((k) => `<label><span><input type="radio" name="${id}-catalog" value="${k}" data-download="${k}"> ${k}</span><small data-catalog-space="${k}"></small></label>`).join('')}</div><label class="coelum-catalog-select">Magnitude limit <select data-catalog-select><option value="" disabled>Choose a catalog</option>${Object.keys(STAR_FILES).map((k) => `<option value="${k}">${k}</option>`).join('')}</select></label><button type="button" class="coelum-chip" data-download="refresh" hidden>Update star motions</button> <button type="button" class="coelum-chip" data-download="remove">Remove</button></div><div class="coelum-downloads"><h3>Moon detail</h3><p class="coelum-panel-note" data-moon-detail-note>${MOON_DETAIL_NOTE}</p><button type="button" class="coelum-chip" data-moon-detail="download">Download high resolution</button> <button type="button" class="coelum-chip" data-moon-detail="remove" hidden>Remove download</button></div>`],
     ['constellations', 'Constellations', 'chart sky', `${layerSwitch('constellations')}`],
@@ -523,25 +526,81 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   let airPreferences = atmosphereSettings();
   try { airPreferences = atmosphereSettings(JSON.parse(localStorage.getItem('imks-coelum-atmosphere') || '{}')); } catch { /* private mode */ }
   layers.sky.atmosphereSettings = airPreferences;
-  const airControls = () => {
-    for (const el of root.querySelectorAll('[data-atmosphere-setting]')) el.value = airPreferences[el.dataset.atmosphereSetting] ?? '';
-    for (const el of root.querySelectorAll('[data-atmosphere-output]')) {
-      const key = el.dataset.atmosphereOutput;
-      el.value = `${airPreferences[key]}${key === 'humidity' ? '%' : key === 'aerosol' ? '×' : ''}`;
+  // Air from the forecast (weather.js): the forecast's values replace the
+  // set ones (not light pollution) for the chart's hour, at the place, when
+  // the forecast covers it. Snow on local terrain from the snow line of the
+  // places around.
+  let airForecast = true;
+  try { airForecast = localStorage.getItem('imks-coelum-air-forecast') !== 'false'; } catch { /* private mode */ }
+  let skyForecast = null, skyForecastKey = '', snowSamples = null, snowKey = '', snowMemo = null, forecastAir = null;
+  const ensureForecast = () => {
+    const p = observerOrigin(place) === 'topocentric' ? place : null;
+    const key = p ? `${p[0].toFixed(2)},${p[1].toFixed(2)},${Number.isFinite(p[2]) ? Math.round(p[2] / 10) : ''}` : '';
+    if (key !== skyForecastKey) {
+      skyForecastKey = key; skyForecast = null;
+      if (p) loadForecast(p, { elevation: Number.isFinite(p[2]) ? p[2] : null }).then(f => { if (skyForecastKey === key) { skyForecast = f; draw(); } })
+        .catch(error => { if (skyForecastKey === key) { skyForecast = { error: error.message }; airControls(); } });
+    }
+    const area = p && horizon === 'terrain' ? `${p[0].toFixed(1)},${p[1].toFixed(1)}` : '';
+    if (area !== snowKey) {
+      snowKey = area; snowSamples = null;
+      if (area) snowForecasts(p).then(list => { if (snowKey === area) { snowSamples = list; draw(); } }).catch(() => {});
     }
   };
+  const effectiveAir = () => {
+    forecastAir = null;
+    if (!airForecast || observerOrigin(place) !== 'topocentric') return airPreferences;
+    ensureForecast();
+    const a = skyForecast?.time && atmosphereFromForecast(skyForecast, Math.round(t / 3600) * 3600e3);
+    if (!a) return airPreferences;
+    forecastAir = atmosphereSettings({ ...airPreferences, temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? airPreferences.pressure : Math.round(a.pressure), aerosol: a.aerosol == null ? airPreferences.aerosol : Math.round(a.aerosol * 20) / 20 });
+    return forecastAir;
+  };
+  const skySnow = () => {
+    if (!airForecast || !snowSamples || horizon !== 'terrain') return null;
+    const hour = Math.round(t / 3600);
+    if (snowMemo?.hour !== hour || snowMemo.samples !== snowSamples) snowMemo = { hour, samples: snowSamples, snow: snowLineFrom(snowSamples, hour * 3600e3) };
+    return snowMemo.snow;
+  };
+  let airControlsKey = '';
+  const airControls = () => {
+    const shown = forecastAir || airPreferences, snow = skySnow();
+    const k = JSON.stringify([shown, !!forecastAir, airForecast, skyForecast?.fetched, skyForecast?.error, snow?.line, snow?.snowy]);
+    if (k === airControlsKey) return;
+    airControlsKey = k;
+    for (const el of root.querySelectorAll('[data-atmosphere-setting]')) {
+      el.value = shown[el.dataset.atmosphereSetting] ?? '';
+      el.disabled = !!forecastAir && el.dataset.atmosphereSetting !== 'lightPollution';
+    }
+    for (const el of root.querySelectorAll('[data-atmosphere-output]')) {
+      const key = el.dataset.atmosphereOutput;
+      el.value = `${shown[key]}${key === 'humidity' ? '%' : key === 'aerosol' ? '×' : ''}`;
+    }
+    for (const el of root.querySelectorAll('[data-atmosphere-forecast]')) el.checked = airForecast;
+    const age = skyForecast?.fetched ? Math.round((Date.now() - skyForecast.fetched) / 60000) : null;
+    const snowText = snow ? (snow.snowy ? ` Snow on the terrain above about ${Math.round(snow.line / 50) * 50} m.` : ' No snow on the terrain.') : '';
+    const note = !airForecast ? '' : forecastAir ? `Forecast for this place and hour, updated ${age < 90 ? `${age} min` : `${Math.round(age / 60)} h`} ago${skyForecast.stale ? ' (saved; may be outdated)' : ''}${skyForecast.nearby ? `, from a saved forecast ${skyForecast.nearby.km.toFixed(0)} km away` : ''}.${snowText} ${WEATHER_ATTRIBUTION}.`
+      : skyForecast?.error ? `No forecast: ${skyForecast.error}. The values below apply.` : skyForecast?.time ? 'The chart’s time is outside the forecast (yesterday to 7 days ahead): the values below apply.' : observerOrigin(place) === 'topocentric' ? 'Loading the forecast…' : '';
+    for (const el of root.querySelectorAll('[data-atmosphere-forecast-note]')) el.textContent = note;
+  };
   const saveAir = () => {
-    layers.sky.atmosphereSettings = airPreferences;
+    layers.sky.atmosphereSettings = effectiveAir();
     try { localStorage.setItem('imks-coelum-atmosphere', JSON.stringify(airPreferences)); } catch { /* private mode */ }
     airControls();
   };
-  airControls();
+  // (The controls are first filled by draw(), once the place and time exist.)
   root.addEventListener('input', ev => {
     const key = ev.target.dataset.atmosphereSetting;
     if (!key || !ev.target.validity.valid) return;
     if (ev.target.value === '' && key !== 'pressure') return;
     airPreferences = atmosphereSettings({ ...airPreferences, [key]: ev.target.value === '' ? null : Number(ev.target.value) });
     saveAir(); updateUI(true); draw();
+  });
+  root.addEventListener('change', ev => {
+    if (!ev.target.matches('[data-atmosphere-forecast]')) return;
+    airForecast = ev.target.checked;
+    try { localStorage.setItem('imks-coelum-air-forecast', String(airForecast)); } catch { /* private mode */ }
+    layers.sky.atmosphereSettings = effectiveAir(); airControls(); updateUI(true); draw();
   });
   let labelPreferences = {}, layerColors = { ...TERRAIN_NAME_COLORS };
   try {
@@ -882,6 +941,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     // the planet's close-up covers the view: the sky is not drawn
     if (moons) { hideTerrainLens(); moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
     applyLock();
+    // The air (set or forecast) and snow for this place and hour.
+    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); airControls();
     const view = mark(), F = mountMatrix();
     // the camera in the horizon's frame, for drawing
     const shown = { ...view, selected: longSelection ? trajectoryReference : selected, tracked: new Set(trajectories.keys()), revealed, unlitLunar, labelHistory: labelHistory[mode], gridHistory: gridHistory[mode], rotation: orient?.tracker.filtered ? phoneCamera() : mode === 'sky' ? F && horizonCamera(lookAt(view.az, view.alt), F) : horizonCamera(view.rotation, F) };

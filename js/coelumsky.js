@@ -140,7 +140,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   const skySun={alt:sun.alt,vector:pointVector(sun),flux:1-eclipsed};
   const skyMoon={alt:moonAlt,illum,flux:moon?lunarIrradiance(moon.phase,moon.dist)*moonDim(moon):0,vector:moon?pointVector(moon):[0,0,-1]};
   const sky=opts.atmosphere?skyColours({sun:skySun,moon:skyMoon,atmosphere:true,atmosphereSettings:opts.atmosphereSettings,eyeElevation:height}):null;
-  const surface = opts.ground && opts.horizon === 'terrain' && opts.terrainSurface ? terrainRaster(ctx, opts.terrainSurface, { W, H, radius, rotation, moving: !!(view.moving || view.animating), sun, lightingSunAlt: sunAlt, solarFlux: 1 - eclipsed, moon, appearance: opts.terrainAppearance, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, sky, onRedraw: opts.onTerrainRedraw }) : null;
+  const surface = opts.ground && opts.horizon === 'terrain' && opts.terrainSurface ? terrainRaster(ctx, opts.terrainSurface, { W, H, radius, rotation, moving: !!(view.moving || view.animating), sun, lightingSunAlt: sunAlt, solarFlux: 1 - eclipsed, moon, appearance: opts.terrainAppearance, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, snow: opts.terrainSnow, sky, onRedraw: opts.onTerrainRedraw }) : null;
   const bg = skyRaster(ctx, {
     W, H, radius, camera: { rotation, stereographic: true }, samples: view.moving ? 22000 : 45000, toJ2000: horizonToJ2000(frame), kind: 'sky',
     milkyWay: opts.milkyway, ground: opts.ground, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, eyeElevation: frame.place[2] || 0, hill: surface ? terrainForeground(opts.terrainSurface) : hill,

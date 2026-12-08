@@ -97,8 +97,10 @@ export function createSky() {
   };
 
   // Positions for this minute and place; the table follows the Sun and Moon.
-  function update(date, place, eye) {
-    const t = Math.floor(date.getTime() / 60000) * 60, key = `${t}:${place[0].toFixed(4)}:${place[1].toFixed(4)}:${Math.round(eye)}`;
+  // `air`: atmosphere settings (atmosphere.js), e.g. from the forecast;
+  // null for the standard clear sky.
+  function update(date, place, eye, air = null) {
+    const t = Math.floor(date.getTime() / 60000) * 60, key = `${t}:${place[0].toFixed(4)}:${place[1].toFixed(4)}:${Math.round(eye)}:${air ? JSON.stringify(air) : ''}`;
     if (state?.key === key) return state;
     const where = [place[0], place[1], eye], bodies = {};
     for (const body of BODIES) {
@@ -109,7 +111,7 @@ export function createSky() {
     moon.phase = aspect('moon', t, where).phase; moon.illum = (1 + Math.cos(moon.phase * RAD)) / 2;
     sun.radius = 0.2666 * RAD * 149597870.7 / sun.dist; moon.radius = Math.asin(1737.4 / moon.dist);
     // The renderer computes the same physical sky from these arguments (cached).
-    const physical = physicalSky(null, eye, { alt: sun.alt, vector: lightVector(sun.az, sun.alt), flux: 1 }, { alt: moon.alt, vector: lightVector(moon.az, moon.alt), illum: moon.illum });
+    const physical = physicalSky(air, eye, { alt: sun.alt, vector: lightVector(sun.az, sun.alt), flux: 1 }, { alt: moon.alt, vector: lightVector(moon.az, moon.alt), illum: moon.illum });
     const table = skyTable(physical, lightVector(sun.az, sun.alt), lightVector(moon.az, moon.alt), sun, moon);
     const M = starMatrix(t, place), extinction = 0.2 * Math.exp(-eye / 8000);
     // The scattering model's moonlit sky is faint: moonlight still hides faint

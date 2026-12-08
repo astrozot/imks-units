@@ -242,6 +242,9 @@ precision highp usampler2D;
 uniform highp usampler2D coverMap,nextCoverMap;
 uniform bool hasCover,nextHasCover;
 uniform vec2 noiseOrigin;
+// Seasonal snow (weather.js snowLineFrom): x line (m), y half-width of the
+// transition (m), z rise of the line on south faces (m); w > 0 enables it.
+uniform vec4 snow;
 out vec4 colour;
 // Surface albedo per class: unknown, tree cover, shrubland, grassland,
 // cropland, built-up, bare/sparse, snow and ice, water, wetland, mangroves,
@@ -329,6 +332,15 @@ void main(){
   albedo*=1.0+0.13*variation.x;
   float hue=0.14*surface.a*variation.y;
   albedo*=vec3(1.0+hue,1.0,1.0-hue);
+  if(snow.w>0.0){
+   // Above the snow line, rising on sunny (south) faces and ragged with the
+   // ground noise; cliffs steeper than ~50° shed it, and forest canopy (the
+   // darkest cover) hides half of it.
+   float line=snow.x-snow.z*n.y+0.6*snow.y*variation.x;
+   float cover=smoothstep(line-snow.y,line+snow.y,height)*smoothstep(0.6,0.75,n.z);
+   cover*=mix(0.5,1.0,smoothstep(0.11,0.15,surface.g));
+   albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.04*variation.x),cover);
+  }
  }
  if(lake)albedo=waterColor?vec3(0.035,0.14,0.34):(paper?vec3(0.83):vec3(0.10,0.19,0.21));
  // Night adaptation applies to weak moonlight/ambient light, never sunlight
@@ -627,7 +639,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null }) {
+    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null }) {
       if (destroyed || gl.isContextLost()) return;
       const start = performance.now(), scale = moving ? Math.min(1, Math.sqrt(900000 / (W * H))) : Math.min(1.5, devicePixelRatio || 1), width = Math.max(1,Math.round(W * scale)), height = Math.max(1,Math.round(H * scale));
       if (width !== w || height !== h) {
@@ -677,7 +689,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
       const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
-        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,shownKey,
+        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,snow,shownKey,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
       const sceneReused=sceneKey===lastSceneKey;
@@ -700,6 +712,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       ['normalMap','nextNormalMap','shadowMap','nextShadowMap','heights','levelMap','skyMap','nextSkyMap','coverMap','nextCoverMap','noiseMap'].forEach((name,i)=>gl.uniform1i(u(scene,name),i));
       gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, noise);
       gl.uniform2fv(u(scene,'noiseOrigin'),noiseOrigin);
+      gl.uniform4f(u(scene,'snow'),snow?.line??0,snow?.width??0,snow?.south??0,snow&&Number.isFinite(snow.line)?1:0);
 
       if(physical){transport.set(physical,11);if(!paper)aerial.bind(scene);}
       const skyColour=sky||{zenith:[0.13,0.32,0.72],horizon:[0.6,0.73,0.88]};

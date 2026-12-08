@@ -97,6 +97,12 @@
       <p id="point-comment" class="place-comment" hidden></p>
       <dl id="point-rows" class="rows"></dl>
       <p id="point-note" class="hint"></p>
+      <details id="point-weather" class="weather" hidden>
+        <summary><span class="wx-now"></span></summary>
+        <ol class="wx-hours" aria-label="Next 48 hours"></ol>
+        <ol class="wx-days" aria-label="Next days"></ol>
+        <p class="hint wx-source"></p>
+      </details>
       <div id="point-actions">
         <div class="actions pair">
           <button id="point-panorama" class="primary" type="button"><svg aria-hidden="true"><use href="#i-mountain"/></svg>Panorama</button>
@@ -231,7 +237,9 @@
       <h3>Panorama</h3>
       <div class="group">
         <label class="row"><span>Skyline outline</span><input id="skyline" class="switch" type="checkbox"></label>
+        <label class="row"><span>Air from the forecast</span><input id="weather" class="switch" type="checkbox"></label>
       </div>
+      <p class="hint">Air from the forecast sets the panorama's haze, humidity, temperature and pressure from the weather forecast for its time (Open-Meteo, CAMS aerosols). Clouds are not drawn yet.</p>
       <h3>Panorama labels</h3>
       <div class="chips" id="label-chips">
         <label class="chip peaks"><input type="checkbox" data-label="peaks">Peaks</label>

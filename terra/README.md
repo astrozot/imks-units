@@ -22,6 +22,16 @@ ground — for its name, type, mapped details, coordinates and elevation (mapped
 elevation for summits, the terrain model elsewhere), plus **Panorama** (from that place)
 and **Coordinates** (copies them).
 
+**Weather.** The panel also gives the forecast for the place, at its
+elevation: a line for now (weather, temperature, wind, freezing level); tap it
+for the next 48 hours (weather, temperature, precipitation in mm with its
+chance, wind and gusts in km/h; scroll sideways) and the next days (lowest and
+highest temperature, precipitation, strong gusts). Forecasts come from
+Open-Meteo (best available model for the place: MeteoSwiss ICON-CH, DWD ICON,
+ECMWF…), are kept on the device for 40 places and refreshed after an hour;
+offline, the last one is shown with its age. The module (`../js/weather.js`)
+is shared with Coelum.
+
 **Search** (magnifier, or `/` on a keyboard) finds summits, passes, huts,
 towns, lakes and rivers within 150 km of the map centre, ignoring accents and
 matching word beginnings, nearest first. Names come from the same catalogue as
@@ -283,6 +293,14 @@ offline.
 
 ## Offline maps
 
+**Forecasts for saved areas.** Each saved area also keeps a weather forecast:
+a grid of places over it (at most 7 × 7, about 8 km apart; 49 forecasts in one
+request), refreshed while online when older than 3 hours (on start, on
+returning to the app and when the connection comes back). Offline, a place's
+sheet and panorama use the nearest grid place within 15 km, brought to the
+place's elevation (temperature by 6.5 °C per km, pressure by the barometric
+law). The area's card shows the forecast's age; removing the area removes it.
+
 Open **Offline**. A frame appears on the map above the panel; move the map to
 place it and choose its size (10, 20, 40 or 80 km across). The name is
 optional (by default, the nearest place). Leave **Offline panoramas anywhere
@@ -350,6 +368,26 @@ water and label-visibility algorithms (five rings to a 150 km horizon, with a
 lighter mesh budget for phones). The sky and the lighting are those of the
 current time (night is night: moonlit, or a silhouette under the stars).
 **Light** opens a slider for any time of day today.
+
+With **Air from the forecast** (Panorama in Layers, on by default) the air of
+the view follows the forecast for the chosen time: temperature, humidity and
+pressure at the eye, and the haze from the CAMS aerosol optical depth (brought
+to the scattering model's aerosol setting, swollen by the humidity), so a
+clear winter morning shows far ridges sharp and a humid summer afternoon
+softens them. The Light line shows the forecast temperature and humidity.
+
+**Snow.** With the same switch, the ground is snowy above the snow line of the
+chosen hour: snow depths are fetched for a grid of 49 places around the eye
+(42 km across, 7 km apart; offline, a saved area's grid), and the line is the
+elevation that best separates the snowy places (3 cm or more) from the bare
+ones, with a wider transition where they overlap. It lies 250 m higher on
+south faces, is ragged with the ground's noise, leaves cliffs steeper than
+about 50° bare, and shows half as bright through forest. The Light line gives
+the line ("snow above 1450 m"). Beyond the first day or two the forecast comes
+from coarser models, and the line is rougher. Glaciers (WorldCover snow and
+ice) are always white.
+Clouds are not drawn yet. Without a forecast (offline and none saved for the
+place) the standard clear air is used.
 
 The sky uses Coelum's physical scattering model, the same one that hazes the
 distant terrain, so far ridges meet a matching horizon; it is never shown
@@ -473,6 +511,11 @@ adapter in `contour-actor.js` implements the vendored maplibre-contour 0.1.0
 worker protocol; run its browser checks when upgrading that dependency.
 
 ## Dependencies and attribution
+
+Weather: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, free for
+non-commercial use), from MeteoSwiss, DWD, ECMWF and other national weather
+services; aerosols from Copernicus CAMS. Commercial use needs an Open-Meteo
+subscription or a self-hosted instance (only `../js/weather.js` changes).
 
 Vendored browser distributions, with no runtime CDN dependency:
 

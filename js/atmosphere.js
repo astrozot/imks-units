@@ -19,6 +19,12 @@ export function atmosphericRefractionScale(settings, height = 0) {
   const temperature = bounded(settings?.temperature, 10, -80, 60);
   return pressure / 1013.25 * 283.15 / (273.15 + temperature);
 }
+// Hygroscopic swelling of the aerosol at a relative humidity (%), relative
+// to RH=40% (weather.js inverts it to read forecast optical depths).
+export const aerosolGrowth = humidity => (0.6 / Math.max(0.05, 1 - humidity / 100)) ** 0.65;
+// Aerosol optical depth at 550 nm, from sea level, per unit of the aerosol
+// setting at RH=40% (scattering.js: 3e-5 /m with a 1500 m scale height).
+export const AEROSOL_DEPTH = 0.045;
 export function atmosphericState(settings, height = 0) {
   const p = atmosphereSettings(settings), pressure = p.pressure ?? standardPressure(height);
   const rayleigh = pressure / 1013.25 * 283.15 / (273.15 + p.temperature);
@@ -26,7 +32,7 @@ export function atmosphericState(settings, height = 0) {
   // does not make visible fog. Actual growth depends on aerosol composition:
   // https://acp.copernicus.org/articles/13/10609/2013/
   // Cap at RH=95%: saturation/cloud microphysics is outside this model.
-  const growth = (0.6 / Math.max(0.05, 1 - p.humidity / 100)) ** 0.65;
+  const growth = aerosolGrowth(p.humidity);
   const aerosol = p.aerosol * growth * Math.exp(-Math.max(0, height) / 1500);
   const pollution = (10 ** (0.16 * p.lightPollution) - 1) / (10 ** 1.44 - 1);
   return { ...p, pressure, rayleigh, aerosol, growth, pollution,

@@ -11,7 +11,7 @@ const renderers=new WeakMap();
 // Diagnostics (?perf): GPU-synchronised timings of the latest terrain frame.
 export const terrainStats={profile:false,last:null};
 export function releaseTerrainRaster(ctx){const entry=renderers.get(ctx);entry?.renderer?.destroy();renderers.delete(ctx);}
-export function terrainRaster(ctx,surface,{W,H,radius,rotation,moving=false,sun,moon,lightingSunAlt=sun.alt,solarFlux=1,appearance=null,atmosphere=true,atmosphereSettings=null,sky=null,onRedraw=null}){
+export function terrainRaster(ctx,surface,{W,H,radius,rotation,moving=false,sun,moon,lightingSunAlt=sun.alt,solarFlux=1,appearance=null,atmosphere=true,atmosphereSettings=null,snow=null,sky=null,onRedraw=null}){
   if(!surface)return null;
   let entry=renderers.get(ctx);
   if(!entry){
@@ -33,7 +33,7 @@ export function terrainRaster(ctx,surface,{W,H,radius,rotation,moving=false,sun,
     const result=entry.renderer.draw({W,H,radius,rotation,moving,sun,lightingSunAlt,solarFlux,moon:moon||{az:0,alt:-90},flux,paper:preferences.style==='paper',waterColor:preferences.waterColor,landCover:preferences.style==='landcover',shadows:preferences.shadows,outlines:preferences.outlines,exposure:terrainExposure(preferences[night?'nightExposure':'exposure'],night),nearField:surface.metrics?.nearField??100,profile:terrainStats.profile,
       // Shadows catch up over a few frames (smooth playback), or are redrawn
       // whole whenever the light moves (in sync, slower).
-      progressive:!preferences.shadowSync,atmosphere,atmosphereSettings,eyeElevation:surface.eye,
+      progressive:!preferences.shadowSync,atmosphere,atmosphereSettings,snow,eyeElevation:surface.eye,
       // Ground-anchored noise: the place in metres, folded to keep precision.
       noiseOrigin:surface.place?[(surface.place[1]*111320*Math.cos(surface.place[0]*Math.PI/180))%100000,(surface.place[0]*110574)%100000]:[0,0],
       // The sky's own colours, so haze and sky light match the visible sky.

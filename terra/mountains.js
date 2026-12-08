@@ -10,6 +10,7 @@ import { followPhone, screenAngle, unproject, rotateView, lookOf, IDENTITY } fro
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView, walkingDistance } from './walking.js';
 import { sunPosition } from './sun.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom } from '../js/weather.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -105,7 +106,7 @@ const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m 
 const compassName = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((az % 360) + 360) % 360 / 45) % 8];
 const pad = n => String(n).padStart(2, '0');
 
-export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false } = {}) {
+export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
   let selected = null, hits = [], labelsOn = true, lightMinutes = null, placements = new Map();
@@ -131,19 +132,53 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     if (lightMinutes !== null) { const d = new Date(now); d.setHours(0, lightMinutes, 0, 0); return d; }
     return now;
   };
+  // --- Air: haze, humidity, temperature and pressure from the forecast
+  // for the light's time (weather.js), else the standard clear sky. The
+  // nearest forecast hour is used, rounded, so that moving the time
+  // rebuilds the scattering tables (~60 ms on a desktop) at most once an hour.
+  // Snow: the snow line fitted to the snow depths of places around (a
+  // light grid, or a saved area's offline), at the same hour.
+  let forecast = null, forecastKey = '', snowSamples = null, snowKey = '';
+  const loadWeather = (at, eye) => {
+    const key = `${at[0].toFixed(2)},${at[1].toFixed(2)},${Math.round(eye / 10)}`;
+    if (key === forecastKey) return;
+    forecastKey = key; forecast = null;
+    loadForecast(at, { elevation: eye }).then(f => { if (forecastKey !== key) return; forecast = f; if (!$('time-panel').hidden) timeLabel(); requestDraw(); })
+      .catch(error => { if (forecastKey === key) console.info('No forecast for the panorama:', error.message); });
+    const area = `${at[0].toFixed(1)},${at[1].toFixed(1)}`;
+    if (area === snowKey) return;
+    snowKey = area; snowSamples = null;
+    snowForecasts(at).then(list => { if (snowKey !== area) return; snowSamples = list; requestDraw(); })
+      .catch(error => { if (snowKey === area) console.info('No snow forecast for the panorama:', error.message); });
+  };
+  // Fitted once per forecast hour (draw runs every frame while dragging).
+  let snowMemo = null;
+  const snowAt = date => {
+    if (!weatherOn() || !snowSamples) return null;
+    const hour = Math.round(+date / 3600e3);
+    if (snowMemo?.hour !== hour || snowMemo.samples !== snowSamples) snowMemo = { hour, samples: snowSamples, snow: snowLineFrom(snowSamples, hour * 3600e3) };
+    return snowMemo.snow;
+  };
+  const airAt = date => {
+    const a = weatherOn() && forecast && atmosphereFromForecast(forecast, Math.round(+date / 3600e3) * 3600e3);
+    if (!a) return null;
+    return { temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? null : Math.round(a.pressure), ...(a.aerosol == null ? {} : { aerosol: Math.round(a.aerosol * 20) / 20 }) };
+  };
   const sunNow = () => {
-    const where = current?.surface.place || place, date = lightDate();
+    const where = current?.surface.place || place, date = lightDate(), air = airAt(date);
     if (sky) {
-      sky.update(date, where, current?.surface.eye ?? where[2] ?? 0);
+      sky.update(date, where, current?.surface.eye ?? where[2] ?? 0, air);
       const { sun, moon, illum, physical } = sky.lighting();
-      return { sun, moon, illum, physical, date };
+      return { sun, moon, illum, physical, date, air };
     }
-    return { sun: sunPosition(date, where[0], where[1]), moon: { az: 0, alt: -90 }, date };
+    return { sun: sunPosition(date, where[0], where[1]), moon: { az: 0, alt: -90 }, date, air };
   };
   const timeLabel = () => {
-    const { sun, moon, illum, date } = sunNow();
+    const { sun, moon, illum, date, air } = sunNow();
     const moonText = moon.alt > 0 && illum !== undefined ? ` · Moon ${Math.round(illum * 100)}%` : '';
-    $('time-label').textContent = `Light at ${pad(date.getHours())}:${pad(date.getMinutes())} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}`;
+    const snow = snowAt(date), snowText = snow && snow.snowy ? ` · snow above ${Math.round(snow.line / 50) * 50} m` : '';
+    const airText = air ? ` · ${air.temperature} °C, ${air.humidity}%${snowText}${forecast.stale ? ' (old forecast)' : ''}` : snowText;
+    $('time-label').textContent = `Light at ${pad(date.getHours())}:${pad(date.getMinutes())} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}${airText}`;
     $('time-slider').value = String(date.getHours() * 60 + date.getMinutes());
   };
 
@@ -285,12 +320,12 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     frame = 0; if (!current || !isOpen() || !renderer) return;
     const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = viewRotation(), radius = W / (2 * Math.tan(fov * Math.PI / 720));
     view = { W, H, radius, rotation };
-    const s = current.surface, { sun, moon, physical } = sunNow(), moving = pointers.size > 0;
+    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0, snow = snowAt(date);
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
       // page's gradient shows through).
       const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn }) || null;
-      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
+      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
       const horizon = H / 2 + radius * Math.tan(alt * RAD / 2);
@@ -580,6 +615,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       let best = 0; data.surface.profile.forEach((v, i) => { if (v > data.surface.profile[best]) best = i; }); az = best / 10;
       autoFacing = az;
     }
+    loadWeather(data.surface.place, data.surface.eye);
     $('mountain-title').textContent = title || area.name;
     $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)} · ${Math.round(data.surface.eye - 2).toLocaleString()} m · ${area.online ? 'computed online' : `offline · ${area.name}`}`;
     if (selected && !data.labels.some(f => f.key === selected)) select(null);
@@ -646,7 +682,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const api = {
     isOpen,
     close,
-    redraw: requestDraw,
+    redraw: () => { if (!$('time-panel').hidden) timeLabel(); requestDraw(); },
     open(at, { title: name = '', facing: direction = null } = {}) {
       const area = resolveArea(at);
       walking.close(); cancelLabels(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;

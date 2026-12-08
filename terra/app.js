@@ -22,6 +22,8 @@ import { placesUI } from './places-ui.js';
 import { positionLog } from './log-ui.js';
 import { dataSources, SOURCE_KINDS } from './sources-map.js';
 import { placeTitle, placeLabel } from './places.js';
+import { weatherPanel } from './weather-ui.js';
+import { loadForecastGrid, deleteForecastGrid } from '../js/weather.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -93,6 +95,7 @@ const viewer = mountainViewer({
   search,
   labels: () => settings.labels,
   skyline: () => settings.skyline,
+  weather: () => settings.weather,
   onPosition: place => { if (map && !viewer.isOpen()) map.jumpTo({ center: [place[1], place[0]] }); else pendingCenter = place; },
   onShowOnMap: feature => { viewer.close(); map.jumpTo({ center: [feature.lon, feature.lat], zoom: Math.max(map.getZoom(), 13) }); showPoint({ lat: feature.lat, lon: feature.lon, title: feature.name, kind: feature.kind, elevation: feature.elevation }); },
   onVisibility: visible => {
@@ -186,7 +189,7 @@ function updateSettings() {
     $(`${key}-color`).value = color;
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'official', 'terrain3d', 'skyline', 'center']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('official').disabled = !settings.trails;
   $('interval').value = settings.interval;
@@ -211,7 +214,7 @@ function updateSettings() {
   updatePositionMarker(null);
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'official', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline' || key === 'weather') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
@@ -354,6 +357,7 @@ function inspect(event) {
   const water = ['drinking_water', 'water_point', 'spring'].includes(p.subclass) || ['drinking_water', 'water_point', 'spring'].includes(p.class);
   showPoint({ lat, lon, title, kind, subclass: p.subclass || p.class, rows, elevation: Number.isFinite(+p.ele) && p.ele !== null && p.ele !== '' ? +p.ele : null, note: water ? 'Mapped water point: current supply and potability are not verified.' : '' });
 }
+const pointWeather = weatherPanel($('point-weather'));
 function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = null, note = '', placeId }) {
   // A saved place (by id, or the one at this point) shows its own name and type.
   const saved = placeId ? places.get(placeId) : places.near(lat, lon);
@@ -375,7 +379,9 @@ function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = nul
   const list = $('point-rows'); list.replaceChildren();
   const add = (name, value) => { const dt = node('dt', name), dd = node('dd', value); list.append(dt, dd); return dd; };
   const height = add('Elevation', Number.isFinite(elevation) ? `${Math.round(elevation).toLocaleString()} m` : '…');
-  if (!Number.isFinite(elevation)) elevationAt(lat, lon).then(value => { if (pointPlace?.[0] === lat) height.textContent = Number.isFinite(value) ? `≈ ${Math.round(value).toLocaleString()} m (terrain model)` : 'Unavailable offline here'; });
+  const ground = Number.isFinite(elevation) ? Promise.resolve(elevation) : elevationAt(lat, lon).catch(() => null);
+  if (!Number.isFinite(elevation)) ground.then(value => { if (pointPlace?.[0] === lat) height.textContent = Number.isFinite(value) ? `≈ ${Math.round(value).toLocaleString()} m (terrain model)` : 'Unavailable offline here'; });
+  pointWeather.show(lat, lon, ground);
   add('Position', formatPlace([lat, lon]));
   for (const [name, value] of rows) add(name, humanize(value));
   if (lastFix) add('Distance from you', formatDistance(distance(lastFix, [lat, lon])));
@@ -584,6 +590,8 @@ async function renderRegions() {
     if (region.trailCells?.length) badges.append(node('span', 'Trail routes', 'badge'));
     badges.append(region.terrain?.version === TERRAIN_PACKAGE_VERSION ? node('span', 'Offline panoramas', 'badge') : node('span', 'No panoramas', 'badge off'));
     if (center && containsPosition(region.bounds, [center.lat, center.lng])) badges.append(node('span', 'In view', 'badge'));
+    const forecastBadge = node('span', 'Forecast', 'badge off'); forecastBadge.hidden = true; badges.append(forecastBadge);
+    areaForecastBadge(region, forecastBadge);
     if (region.attribution && region.type !== 'tiles') card.append(node('p', region.attribution));
     actions.append(button('Show', () => {
       closeSheet();
@@ -599,6 +607,7 @@ async function renderRegions() {
       await storageReady;
       await removeRegion(region.id);
       await caches.delete(tileCacheName(region.id));
+      await deleteForecastGrid(`area-${region.id}`);
       if (region.terrain) await caches.delete(terrainCacheName(region.terrain.id));
       regionsChanged(region.id);
       await renderRegions();
@@ -609,8 +618,36 @@ async function renderRegions() {
     actions.append(remove);
     card.append(badges, actions); list.append(card);
   }
+  refreshAreaForecasts();
   const estimate = await navigator.storage?.estimate?.();
   $('storage-info').textContent = estimate?.quota ? `${formatBytes(estimate.usage || 0)} used of about ${formatBytes(estimate.quota)} available to Terra in this browser.` : '';
+}
+// --- Forecasts for saved areas: a grid of full forecasts over each area (7×7
+// places at most, about 8 km apart), refreshed when older than 3 hours while
+// online, so the place sheet and panoramas have a forecast offline anywhere
+// in the area (the nearest grid place, brought to the point's elevation).
+const forecastTried = new Map();
+async function refreshAreaForecasts() {
+  if (!navigator.onLine) return;
+  let changed = false;
+  for (const region of [...regions]) {
+    if (Date.now() - (forecastTried.get(region.id) || 0) < 30 * 60e3) continue;
+    forecastTried.set(region.id, Date.now());
+    try { const grid = await loadForecastGrid(`area-${region.id}`, region.bounds); changed ||= !grid.stale && Date.now() - grid.fetched < 60e3; } catch (error) { console.info(`No forecast for ${region.name}:`, error.message); }
+  }
+  // Show the new forecasts' age (renderRegions calls back here, but every area was just tried).
+  if (changed) renderRegions().catch(() => {});
+}
+addEventListener('online', () => { forecastTried.clear(); refreshAreaForecasts(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAreaForecasts(); });
+async function areaForecastBadge(region, badge) {
+  const ago = ms => ms < 90 * 60e3 ? `${Math.max(1, Math.round(ms / 60e3))} min` : ms < 48 * 3600e3 ? `${Math.round(ms / 3600e3)} h` : `${Math.round(ms / 86400e3)} days`;
+  try {
+    const grid = await loadForecastGrid(`area-${region.id}`, region.bounds, { offline: true, maxAge: Infinity });
+    badge.textContent = `Forecast · ${ago(Date.now() - grid.fetched)} old`;
+    badge.className = Date.now() - grid.fetched < 24 * 3600e3 ? 'badge' : 'badge off';
+    badge.hidden = false;
+  } catch { /* not fetched yet */ }
 }
 function regionsChanged(id) {
   navigator.serviceWorker?.controller?.postMessage({ type: 'regions-changed', id });

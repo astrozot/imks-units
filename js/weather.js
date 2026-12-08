@@ -1,0 +1,355 @@
+// Weather forecasts for a place, shared by Terra and Coelum: Open-Meteo's
+// forecast API (best available model for the place: MeteoSwiss ICON-CH,
+// DWD ICON, ECMWF IFS…, downscaled to the requested elevation) and its
+// air-quality API (CAMS aerosol optical depth and dust). Both are free for
+// non-commercial use, CC BY 4.0, keyless and CORS-enabled. This module is
+// the only place that knows the provider: callers see the normalised
+// forecast below, so a paid plan, a self-hosted Open-Meteo or another
+// provider only changes this file.
+//
+// Forecasts are kept in Cache Storage (imks-data-weather, left alone by the
+// apps' updates), refreshed after an hour, and served stale (with their age)
+// when the network fails, so a forecast fetched before going offline stays
+// usable.
+import { aerosolGrowth, AEROSOL_DEPTH } from './atmosphere.js';
+
+export const WEATHER_CACHE = 'imks-data-weather';
+const FORMAT = 1, KEEP = 40, HOUR = 3600e3, TIMEOUT = 20000;
+export const WEATHER_MAX_AGE = HOUR;
+export const WEATHER_ATTRIBUTION = 'Weather: Open-Meteo (CC BY 4.0), from MeteoSwiss, DWD, ECMWF and other national services; aerosols: Copernicus CAMS';
+export const WEATHER_SOURCE_URL = 'https://open-meteo.com/';
+
+// Forecast series: our name → Open-Meteo's hourly variable.
+const HOURLY = {
+  temperature: 'temperature_2m', humidity: 'relative_humidity_2m', pressure: 'surface_pressure',
+  precipitation: 'precipitation', precipitationProbability: 'precipitation_probability', code: 'weather_code',
+  cloud: 'cloud_cover', cloudLow: 'cloud_cover_low', cloudMid: 'cloud_cover_mid', cloudHigh: 'cloud_cover_high',
+  wind: 'wind_speed_10m', gusts: 'wind_gusts_10m', windDirection: 'wind_direction_10m',
+  freezingLevel: 'freezing_level_height', snowDepth: 'snow_depth', visibility: 'visibility', cape: 'cape', day: 'is_day',
+};
+const AIR = { aod: 'aerosol_optical_depth', dust: 'dust' };
+// Interpolated linearly in time; the rest are taken from the hour they belong to.
+const CONTINUOUS = ['temperature', 'humidity', 'pressure', 'cloud', 'cloudLow', 'cloudMid', 'cloudHigh', 'wind', 'gusts', 'freezingLevel', 'snowDepth', 'visibility', 'cape'];
+
+// Places are rounded to 0.01° (about 1 km, finer than the best model) and
+// elevations to 10 m, so nearby requests share one forecast.
+const round = (x, step) => Math.round(x / step) * step;
+const key = (lat, lon, elevation) => `${round(lat, .01).toFixed(2)},${round(lon, .01).toFixed(2)}${Number.isFinite(elevation) ? `,${Math.round(elevation / 10) * 10}` : ''}`;
+const cacheURL = k => `https://weather.imks.invalid/v${FORMAT}/${k}`;
+
+// One request for many places (Open-Meteo takes lists of coordinates and
+// answers with a list). Elevations: one per place, or null for the
+// provider's terrain model at each place.
+const BATCH = 50;
+function forecastURL(points, elevations, hourly) {
+  const q = new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(hourly).join(','), models: 'best_match', timezone: 'GMT', timeformat: 'unixtime', past_days: '1', forecast_days: '7' });
+  if (elevations) q.set('elevation', elevations.map(h => String(Math.round(h))).join(','));
+  return `https://api.open-meteo.com/v1/forecast?${q}`;
+}
+const airURL = points => `https://air-quality-api.open-meteo.com/v1/air-quality?${new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(AIR).join(','), timezone: 'GMT', timeformat: 'unixtime', past_days: '1', forecast_days: '5' })}`;
+
+async function getJSON(url, signal) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), TIMEOUT);
+  const abort = () => ctl.abort(); signal?.addEventListener('abort', abort);
+  try {
+    const response = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(body?.reason || `HTTP ${response.status}`);
+    return body;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error(`Could not reach Open-Meteo (${error.name === 'AbortError' ? 'timed out' : error.message})`);
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
+}
+const series = (hourly, names) => Object.fromEntries(Object.entries(names).map(([ours, theirs]) => [ours, hourly?.[theirs] || []]));
+const list = body => Array.isArray(body) ? body : [body];
+
+// Forecasts for places ([[lat, lon], …]), in batches; air quality only
+// when `air` (haze is a refinement: a forecast without it is still one).
+async function download(points, { elevations = null, hourly = HOURLY, air = true, signal } = {}) {
+  const out = [], fetched = Date.now();
+  for (let i = 0; i < points.length; i += BATCH) {
+    const part = points.slice(i, i + BATCH), heights = elevations?.slice(i, i + BATCH) ?? null;
+    const [forecasts, airs] = await Promise.all([
+      getJSON(forecastURL(part, heights, hourly), signal).then(list),
+      air ? getJSON(airURL(part), signal).then(list).catch(error => { if (signal?.aborted) throw error; return []; }) : [],
+    ]);
+    part.forEach((place, j) => {
+      const f = forecasts[j], a = airs[j];
+      if (!Array.isArray(f?.hourly?.time) || !f.hourly.time.length) throw new Error('Open-Meteo returned no forecast');
+      out.push({
+        format: FORMAT, place, elevation: Number.isFinite(heights?.[j]) ? heights[j] : f.elevation,
+        fetched, provider: 'Open-Meteo', model: 'best match',
+        time: f.hourly.time, ...series(f.hourly, hourly),
+        // The air-quality API's elevation is the terrain model at the point.
+        air: Array.isArray(a?.hourly?.time) ? { time: a.hourly.time, ground: a.elevation, ...series(a.hourly, AIR) } : null,
+      });
+    });
+  }
+  return out;
+}
+
+async function readCached(k, cacheName = WEATHER_CACHE) {
+  try {
+    const response = await (await caches.open(cacheName)).match(cacheURL(k));
+    const value = response && await response.json();
+    return value?.format === FORMAT ? value : null;
+  } catch { return null; }
+}
+// Store, then keep only the newest `keep` entries that `prunable` accepts
+// (Cache Storage lists in insertion order).
+async function store(k, value, { cacheName = WEATHER_CACHE, keep = KEEP, prunable = () => true } = {}) {
+  try {
+    const cache = await caches.open(cacheName);
+    await cache.put(cacheURL(k), new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } }));
+    const keys = (await cache.keys()).filter(r => prunable(decodeURIComponent(new URL(r.url).pathname.split('/').pop())));
+    for (const old of keys.slice(0, Math.max(0, keys.length - keep))) await cache.delete(old);
+  } catch { /* kept for this session only */ }
+}
+// Automated browsers (tests) never call the weather service, so their sky
+// and controls do not change with the weather; a page can opt in by
+// setting globalThis.IMKS_WEATHER_ONLINE.
+const automated = () => typeof navigator !== 'undefined' && navigator.webdriver === true && !globalThis.IMKS_WEATHER_ONLINE;
+const isOffline = offline => offline || automated() || (typeof navigator !== 'undefined' && navigator.onLine === false);
+
+const pending = new Map();
+// The forecast for [lat, lon] at an elevation (metres; omitted: the
+// provider's terrain model). Fresh cached forecasts are returned without
+// a request; offline or on failure the last one is returned with
+// stale: true, else the nearest saved one within 15 km (a saved area's grid
+// or another place), brought to this elevation, with `nearby`; without any,
+// it throws. { maxAge, offline, signal }.
+export async function loadForecast([lat, lon], { elevation = null, maxAge = WEATHER_MAX_AGE, offline = false, signal } = {}) {
+  const k = key(lat, lon, elevation);
+  const cached = await readCached(k);
+  const age = cached ? Date.now() - cached.fetched : Infinity;
+  if (cached && (age < maxAge || offline)) return { ...cached, stale: age >= maxAge };
+  const fallback = async error => {
+    if (cached) return { ...cached, stale: true, ...(error ? { error } : {}) };
+    const near = await nearbyForecast([lat, lon], elevation);
+    if (near) return { ...near, stale: Date.now() - near.fetched >= maxAge, ...(error ? { error } : {}) };
+    throw new Error(error ? `No forecast: ${error}` : 'No forecast saved for this place (offline)');
+  };
+  if (isOffline(offline)) return fallback(null);
+  if (!pending.has(k)) pending.set(k, download([[round(lat, .01), round(lon, .01)]], { elevations: Number.isFinite(elevation) ? [elevation] : null, signal })
+    .then(([value]) => { store(k, value); return value; }).finally(() => pending.delete(k)));
+  try { return { ...await pending.get(k), stale: false }; }
+  catch (error) { if (signal?.aborted) throw error; return fallback(error.message); }
+}
+// A forecast already in the cache (any age), without the network.
+export const cachedForecast = ([lat, lon], { elevation = null } = {}) => readCached(key(lat, lon, elevation));
+
+// --- Grids: forecasts for many places, fetched and kept together.
+// Saved areas keep a full forecast grid ('area-<id>', never pruned here:
+// the app deletes it with the area); panoramas fetch a light grid of snow
+// depth and freezing level around the eye ('pano-…', newest 6 kept).
+export const WEATHER_GRID_CACHE = 'imks-data-weather-grids';
+const SNOW_HOURLY = { snowDepth: 'snow_depth', freezingLevel: 'freezing_level_height' };
+const KM = 111.32;
+// Places on a square grid over bounds [west, south, east, north] about
+// `spacing` km apart, at most max×max (the spacing grows for big areas).
+export function gridPoints([west, south, east, north], { spacing = 8, max = 7 } = {}) {
+  const midLat = (south + north) / 2, w = (east - west) * KM * Math.cos(midLat * Math.PI / 180), h = (north - south) * KM;
+  const nx = Math.max(1, Math.min(max, Math.round(w / spacing) + 1)), ny = Math.max(1, Math.min(max, Math.round(h / spacing) + 1));
+  const out = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) out.push([south + (ny > 1 ? j / (ny - 1) : .5) * (north - south), west + (nx > 1 ? i / (nx - 1) : .5) * (east - west)].map(v => +v.toFixed(4)));
+  return out;
+}
+// Bounds of a square of half-side `km` around a place.
+export function boundsAround([lat, lon], km) {
+  const dLat = km / KM, dLon = km / (KM * Math.cos(lat * Math.PI / 180));
+  return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+}
+const gridPending = new Map();
+// The grid `id` over `bounds` (see gridPoints). kind 'full' (every
+// variable, with haze) or 'snow'. Returns { id, kind, bounds, fetched,
+// forecasts, stale }; offline or on failure the saved one (stale) or throws.
+export async function loadForecastGrid(id, bounds, { kind = 'full', spacing = 8, max = 7, maxAge = 3 * HOUR, offline = false, signal } = {}) {
+  const cached = await readCached(`grid/${id}`, WEATHER_GRID_CACHE);
+  const age = cached ? Date.now() - cached.fetched : Infinity;
+  if (cached && (age < maxAge || isOffline(offline))) return { ...cached, stale: age >= maxAge };
+  if (isOffline(offline)) throw new Error('No forecast saved for this area (offline)');
+  if (!gridPending.has(id)) gridPending.set(id, download(gridPoints(bounds, { spacing, max }), { hourly: kind === 'snow' ? SNOW_HOURLY : HOURLY, air: kind !== 'snow', signal }).then(async forecasts => {
+    const value = { format: FORMAT, id, kind, bounds, fetched: Date.now(), forecasts };
+    await store(`grid/${id}`, value, { cacheName: WEATHER_GRID_CACHE, keep: 6, prunable: k => !k.startsWith('area-') });
+    return value;
+  }).finally(() => gridPending.delete(id)));
+  try { return { ...await gridPending.get(id), stale: false }; }
+  catch (error) { if (cached && !signal?.aborted) return { ...cached, stale: true, error: error.message }; throw error; }
+}
+export async function deleteForecastGrid(id) {
+  try { await (await caches.open(WEATHER_GRID_CACHE)).delete(cacheURL(`grid/${id}`)); } catch { /* nothing kept */ }
+}
+// Every saved grid (for offline fallbacks), optionally only those whose
+// bounds come within `km` of a place.
+async function savedGrids(place = null, km = 0) {
+  const out = [];
+  try {
+    const cache = await caches.open(WEATHER_GRID_CACHE);
+    for (const request of await cache.keys()) {
+      const value = await (await cache.match(request))?.json().catch(() => null);
+      if (value?.format !== FORMAT) continue;
+      if (place) {
+        const [w, s, e, n] = boundsAround(place, km), b = value.bounds;
+        if (b[0] > e || b[2] < w || b[1] > n || b[3] < s) continue;
+      }
+      out.push(value);
+    }
+  } catch { /* none */ }
+  return out;
+}
+const distanceKm = (a, b) => Math.hypot((a[0] - b[0]) * KM, (a[1] - b[1]) * KM * Math.cos((a[0] + b[0]) * Math.PI / 360));
+
+// The nearest saved full forecast within `km` (single places and full
+// grids), brought to `elevation`: temperature by the standard lapse rate
+// (6.5 °C/km), pressure by the barometric law; marked `nearby`.
+export async function nearbyForecast(place, elevation = null, km = 15) {
+  let best = null, bestKm = km;
+  try {
+    const cache = await caches.open(WEATHER_CACHE);
+    for (const request of await cache.keys()) {
+      const [lat, lon] = decodeURIComponent(new URL(request.url).pathname.split('/').pop()).split(',').map(Number);
+      const d = distanceKm(place, [lat, lon]);
+      if (d < bestKm) { const f = await readCached(decodeURIComponent(new URL(request.url).pathname.split('/').pop())); if (f) { best = f; bestKm = d; } }
+    }
+  } catch { /* none */ }
+  for (const grid of await savedGrids(place, km)) {
+    if (grid.kind !== 'full') continue;
+    for (const f of grid.forecasts) { const d = distanceKm(place, f.place); if (d < bestKm) { best = f; bestKm = d; } }
+  }
+  if (!best) return null;
+  return { ...atElevation(best, elevation), nearby: { km: bestKm, place: best.place, elevation: best.elevation } };
+}
+export function atElevation(f, elevation) {
+  if (!Number.isFinite(elevation) || !Number.isFinite(f.elevation)) return f;
+  const dh = elevation - f.elevation;
+  return {
+    ...f, elevation,
+    temperature: f.temperature.map(t => t == null ? t : t - 0.0065 * dh),
+    pressure: f.pressure.map((p, i) => p == null ? p : p * Math.exp(-dh * 9.80665 * 0.0289644 / (8.31446 * (273.15 + (f.temperature[i] ?? 10) - 0.00325 * dh)))),
+  };
+}
+
+// Forecasts of snow depth around a place for snowLineFrom: a light grid
+// 42 km wide (7×7 places, 7 km apart) fetched for it, else, offline or on
+// failure, the places of any saved grid within 25 km. Null without any.
+export async function snowForecasts(place, { offline = false, signal } = {}) {
+  const id = `pano-${place[0].toFixed(1)},${place[1].toFixed(1)}`;
+  try { return (await loadForecastGrid(id, boundsAround([+place[0].toFixed(1), +place[1].toFixed(1)], 21), { kind: 'snow', spacing: 7, max: 7, offline, signal })).forecasts; }
+  catch (error) {
+    if (signal?.aborted) throw error;
+    const near = (await savedGrids(place, 25)).flatMap(g => g.forecasts).filter(f => distanceKm(place, f.place) <= 25);
+    return near.length ? near : null;
+  }
+}
+
+// --- Snow line: the elevation above which the ground is snowy, from the
+// snow depths of a grid's places (each at its own terrain elevation) at a
+// moment. The line minimises how far snowy places (≥ 3 cm) lie below it and
+// bare places above it (robust to a few odd places: it settles where those
+// two counts balance); the transition widens with that misfit. With no
+// snowy place, the line is above the highest place and the freezing level;
+// with all snowy, below the lowest. `south`: how much higher it lies on
+// sunny south faces.
+export function snowLineFrom(forecasts, date) {
+  const t = Math.round(+date / HOUR) * HOUR, samples = [], freezing = [];
+  for (const f of forecasts || []) {
+    const w = forecastAt(f, t);
+    if (!w || w.snowDepth == null || !Number.isFinite(f.elevation)) continue;
+    samples.push({ h: f.elevation, snowy: w.snowDepth >= 0.03 });
+    if (w.freezingLevel != null) freezing.push(w.freezingLevel);
+  }
+  if (samples.length < 4) return null;
+  samples.sort((a, b) => a.h - b.h); freezing.sort((a, b) => a - b);
+  const n = samples.length, snowy = samples.filter(s => s.snowy).length, south = 250;
+  const result = (line, misfit) => ({ line: Math.round(line), width: Math.round(Math.min(450, 120 + 4 * misfit)), south, samples: n, snowy });
+  if (!snowy) return result(Math.max(samples[n - 1].h + 300, (freezing[freezing.length >> 1] ?? 0) + 300), 0);
+  if (snowy === n) return result(samples[0].h - 200, 0);
+  const cost = L => samples.reduce((c, s) => c + (s.snowy ? Math.max(0, L - s.h) : Math.max(0, s.h - L)), 0);
+  // Piecewise linear: the minimum is at a sample's elevation (or a flat
+  // stretch between two, then its middle).
+  let best = Infinity, lo = 0, hi = 0;
+  for (const { h } of samples) {
+    const c = cost(h);
+    if (c < best - 1e-6) { best = c; lo = hi = h; } else if (Math.abs(c - best) <= 1e-6) hi = h;
+  }
+  return result((lo + hi) / 2, best / n);
+}
+
+// Index and fraction of a time (seconds) in a series, or null outside it.
+function bracket(times, t) {
+  const n = times.length;
+  if (!n || t < times[0] || t > times[n - 1]) return null;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (times[mid] <= t) lo = mid; else hi = mid; }
+  const span = times[hi] - times[lo];
+  return { i: lo, j: hi, f: span > 0 ? (t - times[lo]) / span : 0 };
+}
+const lerp = (a, b, f) => a == null ? b : b == null ? a : a + (b - a) * f;
+
+// The weather at a moment (Date or ms): continuous values interpolated
+// between hours; precipitation, its probability, the weather code and
+// day/night from the hour that contains it (Open-Meteo's precipitation is
+// the sum over the preceding hour). Null outside the forecast.
+export function forecastAt(forecast, date) {
+  const t = +date / 1000, b = forecast && bracket(forecast.time, t);
+  if (!b) return null;
+  const out = { time: t };
+  for (const name of CONTINUOUS) out[name] = lerp(forecast[name]?.[b.i] ?? null, forecast[name]?.[b.j] ?? null, b.f);
+  const hour = t > forecast.time[b.i] ? b.j : b.i;
+  for (const name of ['precipitation', 'precipitationProbability', 'code', 'day']) out[name] = forecast[name]?.[hour] ?? null;
+  const w = Math.round(b.f) ? b.j : b.i;
+  out.windDirection = forecast.windDirection?.[w] ?? null;
+  const a = forecast.air && bracket(forecast.air.time, t);
+  out.aod = a ? lerp(forecast.air.aod[a.i], forecast.air.aod[a.j], a.f) : null;
+  out.dust = a ? lerp(forecast.air.dust[a.i], forecast.air.dust[a.j], a.f) : null;
+  return out;
+}
+
+// The forecast's hours from a moment on (every `step` hours), for strips.
+export function forecastHours(forecast, from = Date.now(), { hours = 48, step = 1 } = {}) {
+  const t0 = Math.floor(+from / HOUR) * 3600, out = [];
+  for (let i = 0; i < forecast.time.length && out.length * step < hours; i++) {
+    const t = forecast.time[i];
+    if (t < t0 || Math.round((t - t0) / 3600) % step) continue;
+    const row = { time: t };
+    for (const name of Object.keys(HOURLY)) row[name] = forecast[name]?.[i] ?? null;
+    // Precipitation over the step, not just its last hour.
+    if (step > 1) row.precipitation = forecast.precipitation.slice(Math.max(0, i - step + 1), i + 1).reduce((s, v) => s + (v || 0), 0);
+    out.push(row);
+  }
+  return out;
+}
+
+// The atmosphere settings (atmosphere.js) for a moment of the forecast:
+// station pressure, 2 m temperature and humidity, and the aerosol setting
+// that reproduces CAMS's optical depth. CAMS's depth is the column above the
+// ground of its model cell (already swollen by the humidity), taken here as
+// the point's terrain, capped at 1500 m since CAMS's coarse cells smooth the
+// mountains away: the setting is that column brought to sea level, without
+// the growth that atmosphere.js adds back. Null outside the forecast.
+export function atmosphereFromForecast(forecast, date) {
+  const w = forecastAt(forecast, date);
+  if (!w || w.temperature == null) return null;
+  const humidity = Math.max(0, Math.min(100, w.humidity ?? 40));
+  const settings = { temperature: w.temperature, humidity, pressure: w.pressure ?? null };
+  if (w.aod != null) {
+    const ground = Math.max(0, Math.min(1500, forecast.air?.ground ?? 0));
+    settings.aerosol = Math.max(0, Math.min(5, w.aod * Math.exp(ground / 1500) / (AEROSOL_DEPTH * aerosolGrowth(humidity))));
+  }
+  return settings;
+}
+
+// WMO weather codes as a few kinds of sky, for symbols and words.
+const CODES = [
+  [0, 'clear', 'Clear'], [1, 'mostly-clear', 'Mostly clear'], [2, 'partly-cloudy', 'Partly cloudy'], [3, 'overcast', 'Overcast'],
+  [45, 'fog', 'Fog'], [48, 'fog', 'Rime fog'],
+  [51, 'drizzle', 'Light drizzle'], [53, 'drizzle', 'Drizzle'], [55, 'drizzle', 'Heavy drizzle'], [56, 'sleet', 'Freezing drizzle'], [57, 'sleet', 'Freezing drizzle'],
+  [61, 'rain', 'Light rain'], [63, 'rain', 'Rain'], [65, 'rain', 'Heavy rain'], [66, 'sleet', 'Freezing rain'], [67, 'sleet', 'Freezing rain'],
+  [71, 'snow', 'Light snow'], [73, 'snow', 'Snow'], [75, 'snow', 'Heavy snow'], [77, 'snow', 'Snow grains'],
+  [80, 'showers', 'Showers'], [81, 'showers', 'Showers'], [82, 'showers', 'Violent showers'], [85, 'snow', 'Snow showers'], [86, 'snow', 'Heavy snow showers'],
+  [95, 'thunder', 'Thunderstorm'], [96, 'thunder', 'Thunderstorm, hail'], [99, 'thunder', 'Thunderstorm, heavy hail'],
+];
+const BY_CODE = new Map(CODES.map(([code, kind, label]) => [code, { kind, label }]));
+export const weatherKind = code => BY_CODE.get(code) || { kind: 'unknown', label: 'Unknown' };
+
