@@ -20,7 +20,8 @@
 //
 // highway=via_ferrata ways are not in the OpenFreeMap tiles at all (the
 // OpenMapTiles schema has no class for them), so they also carry all their
-// nodes and their name, and Terra adds them as lines of their own.
+// nodes and their name (or, when unnamed, their via ferrata route's name), and
+// Terra adds them as lines of their own.
 //
 // Record (big endian): long way id, byte rank, byte sac, byte vf, byte own
 // (1: all nodes follow), UTF refs, UTF name (empty unless own), int node count,
@@ -54,7 +55,8 @@ public class TrailsProfile implements Profile {
     "alpine_hiking", 4, "demanding_alpine_hiking", 5, "difficult_alpine_hiking", 6);
   static final double UNITS = 1 << 26;
 
-  record Route(long id, int rank, String ref) implements OsmRelationInfo {}
+  record Route(long id, int rank, String ref, String name) implements OsmRelationInfo {}
+  static final java.util.regex.Pattern FERRATA_NAME = java.util.regex.Pattern.compile("ferrat|attrezzat|klettersteig", java.util.regex.Pattern.CASE_INSENSITIVE);
 
   final DataOutputStream out;
   long count = 0;
@@ -64,9 +66,9 @@ public class TrailsProfile implements Profile {
   @Override
   public List<OsmRelationInfo> preprocessOsmRelation(OsmElement.Relation relation) {
     if (!relation.hasTag("type", "route") || !relation.hasTag("route", "hiking", "foot")) return null;
-    Object network = relation.getTag("network"), ref = relation.getTag("ref");
+    Object network = relation.getTag("network"), ref = relation.getTag("ref"), name = relation.getTag("name");
     int rank = network == null ? 1 : RANK.getOrDefault(network.toString(), 1);
-    return List.of(new Route(relation.id(), rank, ref == null ? "" : ref.toString().trim()));
+    return List.of(new Route(relation.id(), rank, ref == null ? "" : ref.toString().trim(), name == null ? "" : name.toString().trim()));
   }
 
   @Override
@@ -102,6 +104,13 @@ public class TrailsProfile implements Profile {
     }
     boolean own = sf.hasTag("highway", "via_ferrata");
     Object name = own ? sf.getTag("name") : null;
+    // An unnamed via ferrata way takes its route's name ("Via ferrata dell'Amicizia"):
+    // a route named as a via ferrata, else its only route (a ferrata stretch of a
+    // long-distance trail is not named after the whole trail).
+    if (own && (name == null || name.toString().isBlank())) {
+      name = routes.stream().map(Route::name).filter(t -> FERRATA_NAME.matcher(t).find()).findFirst()
+        .orElse(routes.size() == 1 ? routes.get(0).name() : null);
+    }
     write(sf.id(), rank, sac, vf, own, String.join("/", refs), name == null ? "" : name.toString(), x, y, witnesses.values());
   }
 
