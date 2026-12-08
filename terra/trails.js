@@ -27,11 +27,47 @@
   // this list (0: none). Codes are never reused or reordered; new sources append.
   // `sac` places the grade on the T1–T6 scale for styling (solid up to T2,
   // dashed T3–T4, dotted T5–T6), `source` names the authority.
+  // CAI scale (Italy): T tourist, E hiking, EE experienced hikers, EEA equipped.
+  const cai = (prefix, source) => [
+    { id: `${prefix}-t`, label: 'T · tourist path', sac: 1, source },
+    { id: `${prefix}-e`, label: 'E · hiking trail', sac: 2, source },
+    { id: `${prefix}-ee`, label: 'EE · for experienced hikers', sac: 3, source },
+    { id: `${prefix}-eea`, label: 'EEA · equipped trail, via ferrata', sac: 5, source },
+  ];
   const OFFICIAL = Object.freeze([null,
     { id: 'ch-wanderweg', label: 'Hiking trail (yellow signs)', sac: 1, source: 'swisstopo' },
     { id: 'ch-bergwanderweg', label: 'Mountain hiking trail (white-red-white)', sac: 3, source: 'swisstopo' },
     { id: 'ch-alpinwanderweg', label: 'Alpine hiking trail (white-blue-white)', sac: 5, source: 'swisstopo' },
+    { id: 'vbg-wanderweg', label: 'Walking trail (yellow-white)', sac: 1, source: 'Land Vorarlberg' },
+    { id: 'vbg-bergwanderweg', label: 'Mountain hiking trail (white-red-white)', sac: 3, source: 'Land Vorarlberg' },
+    { id: 'vbg-alpinsteig', label: 'Alpine route (white-blue-white)', sac: 5, source: 'Land Vorarlberg' },
+    ...cai('er', 'Regione Emilia-Romagna'),
+    ...cai('sat', 'SAT Trentino'),
+    ...cai('rel', 'Regione Lombardia'),
+    // Norway: the DNT colour grades on signposts.
+    { id: 'no-green', label: 'Green · easy', sac: 1, source: 'Kartverket' },
+    { id: 'no-blue', label: 'Blue · moderate', sac: 2, source: 'Kartverket' },
+    { id: 'no-red', label: 'Red · demanding', sac: 3, source: 'Kartverket' },
+    { id: 'no-black', label: 'Black · expert', sac: 5, source: 'Kartverket' },
+    // New Zealand: DOC track categories.
+    { id: 'nz-short-walk', label: 'Short walk', sac: 1, source: 'DOC' },
+    { id: 'nz-walking-track', label: 'Walking track', sac: 1, source: 'DOC' },
+    { id: 'nz-great-walk', label: 'Great Walk', sac: 1, source: 'DOC' },
+    { id: 'nz-easy-tramping', label: 'Easy tramping track', sac: 2, source: 'DOC' },
+    { id: 'nz-tramping', label: 'Tramping track', sac: 3, source: 'DOC' },
+    { id: 'nz-route', label: 'Route (unformed, for experienced trampers)', sac: 5, source: 'DOC' },
   ].map(o => o && Object.freeze(o)));
+  // The official networks (built by tools/trails/official.mjs, keyed by its
+  // source names): credits, the Layers hint and the map of data sources.
+  const SOURCES = Object.freeze({
+    switzerland: { name: 'swisstopo swissTLM3D hiking trails', area: 'Switzerland and Liechtenstein', credit: '© swisstopo', licence: 'open use with attribution', link: 'https://www.swisstopo.admin.ch/en/landscape-model-swisstlm3d' },
+    vorarlberg: { name: 'Vorarlberg hiking network (VoGIS)', area: 'Vorarlberg', credit: '© Land Vorarlberg', licence: 'CC BY 4.0', link: 'https://vogis.cnv.at/' },
+    'emilia-romagna': { name: 'Rete Escursionistica Emilia-Romagna', area: 'Emilia-Romagna', credit: '© Regione Emilia-Romagna', licence: 'CC BY 4.0', link: 'https://dati.emilia-romagna.it/dataset/r_emiro_2014-12-19t155500' },
+    trentino: { name: 'SAT trail register', area: 'Trentino', credit: '© SAT – Società degli Alpinisti Tridentini', licence: 'ODbL 1.0', link: 'https://sentieri.sat.tn.it/' },
+    lombardia: { name: 'Rete Escursionistica Lombarda (REL)', area: 'Lombardy', credit: '© Regione Lombardia', licence: 'CC BY 4.0', link: 'https://www.geoportale.regione.lombardia.it/' },
+    norway: { name: 'Kartverket Tur- og friluftsruter', area: 'Norway (graded routes)', credit: '© Kartverket', licence: 'CC BY 4.0', link: 'https://www.kartverket.no/' },
+    'new-zealand': { name: 'DOC Tracks', area: 'New Zealand conservation land', credit: 'DOC, © Crown', licence: 'CC BY 4.0', link: 'https://doc-deptconservation.opendata.arcgis.com/' },
+  });
 
   const cellOf = (z, x, y) => ({ x: x >> (z - CELL_ZOOM), y: y >> (z - CELL_ZOOM) });
   const cellKey = (x, y) => `${CELL_ZOOM}/${x}/${y}`;
@@ -397,5 +433,5 @@
     return tile.done();
   }
 
-  globalThis.TerraTrails = Object.freeze({ BASE, OFFICIAL, CELL_ZOOM, MIN_ZOOM, MAX_ZOOM, MAX_CELL_BYTES, KEYS, cellOf, cellKey, cellUrl, cellsFor, parseCell, tagTile, gunzip, isGzip });
+  globalThis.TerraTrails = Object.freeze({ BASE, OFFICIAL, SOURCES, CELL_ZOOM, MIN_ZOOM, MAX_ZOOM, MAX_CELL_BYTES, KEYS, cellOf, cellKey, cellUrl, cellsFor, parseCell, tagTile, gunzip, isGzip });
 })();

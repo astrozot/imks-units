@@ -163,19 +163,20 @@ public class TrailsProfile implements Profile {
   // Official trail lines (graded) and the matching of OSM ways to them. A way
   // takes the grade of the official lines that run along it: it is walked in
   // steps of STEP metres, and each step counts for the grade of the nearest
-  // official segment within RADIUS metres whose direction is within ANGLE
+  // official segment within its line's radius (metres, set per source or line
+  // by official.mjs, at most MAX_RADIUS) whose direction is within 30
   // degrees (so a crossing or a parallel road at a junction does not count).
   // The way gets the grade covering most of its length, if that covers at
   // least SHARE of it; a long way with mixed grades takes the main one.
   static final class OfficialIndex {
-    static final double STEP = 5, RADIUS = 10, SHARE = 0.6, MIN_COS = Math.cos(Math.toRadians(30));
-    final int[] start; final int[] xs, ys; final byte[] grades;
+    static final double STEP = 5, MAX_RADIUS = 25, SHARE = 0.6, MIN_COS = Math.cos(Math.toRadians(30));
+    final int[] start; final int[] xs, ys; final byte[] grades, radii;
     final org.locationtech.jts.index.strtree.STRtree tree = new org.locationtech.jts.index.strtree.STRtree();
     final java.util.concurrent.atomic.AtomicLongArray matchedMm = new java.util.concurrent.atomic.AtomicLongArray(256), matchedWays = new java.util.concurrent.atomic.AtomicLongArray(256);
     final java.util.concurrent.atomic.AtomicLong partialWays = new java.util.concurrent.atomic.AtomicLong(), nearMm = new java.util.concurrent.atomic.AtomicLong(), offGradeMm = new java.util.concurrent.atomic.AtomicLong(), missedMm = new java.util.concurrent.atomic.AtomicLong(), nearSamples = new java.util.concurrent.atomic.AtomicLong();
 
-    OfficialIndex(int[] start, int[] xs, int[] ys, byte[] grades) {
-      this.start = start; this.xs = xs; this.ys = ys; this.grades = grades;
+    OfficialIndex(int[] start, int[] xs, int[] ys, byte[] grades, byte[] radii) {
+      this.start = start; this.xs = xs; this.ys = ys; this.grades = grades; this.radii = radii;
       for (int i = 0; i < grades.length; i++) {
         var env = new org.locationtech.jts.geom.Envelope();
         for (int j = start[i]; j < start[i + 1]; j++) env.expandToInclude(xs[j], ys[j]);
@@ -188,14 +189,15 @@ public class TrailsProfile implements Profile {
 
     static OfficialIndex load(Path file) throws IOException {
       var in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(file.toFile()), 1 << 20));
-      var starts = new java.util.ArrayList<Integer>(); var grades = new java.io.ByteArrayOutputStream();
+      var starts = new java.util.ArrayList<Integer>(); var grades = new java.io.ByteArrayOutputStream(); var radii = new java.io.ByteArrayOutputStream();
       int[] xs = new int[1 << 20], ys = new int[1 << 20]; int count = 0;
       try (in) {
         while (true) {
           int grade = in.read();
           if (grade < 0) break;
-          int n = in.readInt();
-          starts.add(count); grades.write(grade);
+          int radius = in.read(), n = in.readInt();
+          if (radius < 1 || radius > MAX_RADIUS) throw new IOException("Official line radius " + radius + " m");
+          starts.add(count); grades.write(grade); radii.write(radius);
           if (count + n > xs.length) { int size = Math.max(xs.length * 2, count + n); xs = java.util.Arrays.copyOf(xs, size); ys = java.util.Arrays.copyOf(ys, size); }
           for (int i = 0; i < n; i++) { xs[count] = in.readInt(); ys[count] = in.readInt(); count++; }
         }
@@ -203,7 +205,7 @@ public class TrailsProfile implements Profile {
       starts.add(count);
       int[] start = starts.stream().mapToInt(Integer::intValue).toArray();
       System.out.println("Official lines: " + (start.length - 1) + ", nodes: " + count);
-      return new OfficialIndex(start, xs, ys, grades.toByteArray());
+      return new OfficialIndex(start, xs, ys, grades.toByteArray(), radii.toByteArray());
     }
 
     static double metresPerUnit(double y) {
@@ -213,7 +215,7 @@ public class TrailsProfile implements Profile {
 
     int grade(int[] x, int[] y) {
       int n = x.length;
-      double scale = metresPerUnit(y[0]), radius = RADIUS / scale, step = STEP / scale;
+      double scale = metresPerUnit(y[0]), radius = MAX_RADIUS / scale, step = STEP / scale;
       var box = new org.locationtech.jts.geom.Envelope();
       for (int i = 0; i < n; i++) box.expandToInclude(x[i], y[i]);
       box.expandBy(radius);
@@ -228,21 +230,22 @@ public class TrailsProfile implements Profile {
         int steps = Math.max(1, (int) Math.ceil(length / step));
         double ux = dx / length, uy = dy / length, piece = length / steps;
         for (int k = 0; k < steps; k++) {
-          double px = ax + dx * (k + 0.5) / steps, py = ay + dy * (k + 0.5) / steps, best = radius;
+          double px = ax + dx * (k + 0.5) / steps, py = ay + dy * (k + 0.5) / steps, best = Double.MAX_VALUE;
           int bestGrade = 0;
           probe.init(px - radius, px + radius, py - radius, py + radius);
           @SuppressWarnings("unchecked") List<Integer> near = tree.query(probe);
           for (int line : near) {
+            double reach = Math.min(best, radii[line] / scale);
             for (int j = start[line] + 1; j < start[line + 1]; j++) {
               double bx = xs[j - 1], by = ys[j - 1], vx = xs[j] - bx, vy = ys[j] - by, l2 = vx * vx + vy * vy;
               if (l2 == 0) continue;
               // Cheap reject before the exact distance.
-              if (px < Math.min(bx, xs[j]) - best || px > Math.max(bx, xs[j]) + best || py < Math.min(by, ys[j]) - best || py > Math.max(by, ys[j]) + best) continue;
+              if (px < Math.min(bx, xs[j]) - reach || px > Math.max(bx, xs[j]) + reach || py < Math.min(by, ys[j]) - reach || py > Math.max(by, ys[j]) + reach) continue;
               double t = Math.max(0, Math.min(1, ((px - bx) * vx + (py - by) * vy) / l2));
               double d = Math.hypot(px - bx - t * vx, py - by - t * vy);
-              if (d >= best) continue;
+              if (d >= reach) continue;
               if (Math.abs(ux * vx + uy * vy) / Math.sqrt(l2) < MIN_COS) continue;
-              best = d; bestGrade = grades[line] & 255;
+              best = reach = d; bestGrade = grades[line] & 255;
             }
           }
           if (bestGrade > 0) { byGrade[bestGrade] += piece; nearMm.addAndGet(Math.round(best * scale * 1000)); nearSamples.incrementAndGet(); }

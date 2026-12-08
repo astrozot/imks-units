@@ -18,7 +18,7 @@ without it: where a cell is missing, the map shows its usual trails.
 ## Build
 
 ```sh
-tools/trails/build.sh                                  # Italy, Switzerland, Liechtenstein
+tools/trails/build.sh                                  # Italy, CH, LI, Austria, Norway, New Zealand
 tools/trails/build.sh europe/austria europe/slovenia   # any Geofabrik region paths
 TERRA_TRAILS_OFFICIAL=none tools/trails/build.sh       # without official networks
 ```
@@ -32,8 +32,9 @@ record per tagged way, and packs the records with [package.mjs](package.mjs)
 into `$TERRA_TRAILS_WORK/public`. A way that crosses a border is in both
 extracts; it is kept once, from the extract that knows more of its routes.
 
-Switzerland (550 MB extract) builds in about 30 s on an M-series Mac, with the
-official matching; Italy (2.3 GB, 580,000 tagged ways) in about a minute.
+All six default regions (5.4 GB of extracts) build in about 7 minutes on an
+M-series Mac, with the official matching: 252 cells, 26.9 MB in total, the
+largest 1.8 MB.
 
 ## Data
 
@@ -59,27 +60,41 @@ categories as open data, more complete and consistent than OSM's `sac_scale`.
 [official.mjs](official.mjs) downloads and converts them into graded lines;
 TrailsProfile gives each OSM way the grade of the official lines running along
 it: the way is walked in 5 m steps, each step counts for the nearest official
-segment within 10 m running in the same direction (within 30°), and the way
-takes the grade covering most of it if that is at least 60 % of its length.
-The geometry stays OSM's (the base map's lines); only the grade is added.
+segment within the line's radius (10 m, more for coarser sources) running in
+the same direction (within 30°), and the way takes the grade covering most of
+it if that is at least 60 % of its length. The geometry stays OSM's (the base
+map's lines); only the grade is added. Grades are per route in several
+sources, so roads a route follows get its grade too.
 
-| Source | Area | Grades | Licence |
+| Source (key in official.mjs) | Grades → T scale for styling | Radius | Licence |
 | --- | --- | --- | --- |
-| swisstopo [swissTLM3D Wanderwege](https://www.swisstopo.admin.ch/en/landscape-model-swisstlm3d) (yearly) | Switzerland, Liechtenstein | yellow → T1, white-red-white → T3, white-blue-white → T5 | open use, credit “© swisstopo” |
+| `switzerland`: swisstopo swissTLM3D Wanderwege, Switzerland and Liechtenstein, yearly | yellow T1, white-red-white T3, white-blue-white T5 | 10 m | open use, “© swisstopo” |
+| `vorarlberg`: VoGIS Wanderwegenetz (WFS) | yellow-white T1, white-red-white T3, white-blue-white T5 | 10 m | CC BY 4.0 |
+| `emilia-romagna`: REER routes (WFS), with CAI | CAI T T1, E T2, EE T3, EEA T5 | 10 m | CC BY 4.0 |
+| `trentino`: SAT trail register, daily | CAI (EEA-F…MD → EEA) | 10 m | ODbL 1.0 |
+| `lombardia`: REL routes and vie ferrate | CAI (EA → EEA) | 15 m (dated geometry) | CC BY 4.0 |
+| `norway`: Kartverket Tur- og friluftsruter, foot routes with a DNT grade (about a quarter) | green T1, blue T2, red T3, black T5 | 1.5 × stated accuracy, 10–20 m | CC BY 4.0, “© Kartverket” |
+| `new-zealand`: DOC Tracks (ArcGIS), by asset subtype | short walk, walking track, Great Walk T1; easy tramping T2; tramping T3; route T5 | 15 m (script-generated geometry) | CC BY 4.0, “DOC, © Crown”, may be out of date |
 
-Switzerland (2026-07 release, OSM 2026-12-08): 67,000 km official network;
-302,000 OSM ways graded (41,100 km yellow, 23,500 km white-red-white, 990 km
-white-blue-white); mean offset OSM–official 1.4 m. About 2,100 km of graded
-ways' length is not along a line of their grade (ways only partly on the
-network), and 5,000 km along official lines stays ungraded (ways less than 60 %
-on it, including roads that only touch or cross the network). Of the ways
-graded white-red-white, 38,700 have no `sac_scale` in OSM.
+Matching, build of 2026-12-08 (OSM length graded / official length; official
+routes that share segments count each, so shares are lower bounds):
 
-To add a source: append its grades to `OFFICIAL` in terra/trails.js (codes are
-never reused or reordered), add a reader to `SOURCES` in official.mjs, credit
-it in Terra's Credits and the Layers hint. Candidates checked 2026-12: South
-Tyrol (CC0, numbers but no grades), Vorarlberg (CC BY, categories), Emilia-
-Romagna and Lombardy (CAI grades T/E/EE/EEA), Trentino SAT (ODbL).
+| Source | Graded | Mean offset | Graded length off its grade | Left ungraded |
+| --- | --- | --- | --- | --- |
+| Switzerland | 65,600 / 67,000 km | 1.4 m | 2,100 km | 5,100 km |
+| Vorarlberg | 6,200 / 6,300 km | 1.4 m | 300 km | 570 km |
+| Trentino | 5,450 / 5,470 km | 2.0 m (Italy) | — | — |
+| Emilia-Romagna | 12,700 / 17,500 km | 2.0 m (Italy) | — | — |
+| Lombardy | 12,700 / 19,600 km | 2.0 m (Italy) | — | — |
+| Italy together | | 2.0 m | 1,060 km | 1,880 km |
+| Norway | 9,900 / 14,700 km | 2.0 m | 820 km | 1,640 km |
+| New Zealand | 8,800 / 11,700 km | 4.5 m | 1,110 km | 1,490 km |
+
+To add a source: append its grades to `OFFICIAL` and its credits to `SOURCES`
+in terra/trails.js (codes are never reused or reordered), add a reader under
+the same key to `SOURCES` in official.mjs, its OSM extract to build.sh, its
+outline to tools/terra-sources.mjs (the map of data sources), and its credit to
+Terra's Credits. South Tyrol (CC0) has official numbers but no grades.
 
 ## How Terra uses it
 

@@ -4,7 +4,8 @@
 #
 #   tools/trails/build.sh [geofabrik region ...]
 #
-# Default regions: europe/italy europe/switzerland europe/liechtenstein. Each
+# Default regions: Italy, Switzerland, Liechtenstein, Austria, Norway, New
+# Zealand (the areas of the official networks in official.mjs). Each
 # extract is read on its own; package.mjs merges them (ways crossing a border
 # are kept once). Official networks (official.mjs; TERRA_TRAILS_OFFICIAL, default
 # all sources, "none" to skip) give OSM ways their official grade.
@@ -13,7 +14,7 @@
 # $TERRA_TRAILS_WORK (default: $TMPDIR/terra-trails), outside the repository.
 # The result, ready for workers/trails-static, is in $TERRA_TRAILS_WORK/public.
 set -eu
-[ $# -gt 0 ] || set -- europe/italy europe/switzerland europe/liechtenstein
+[ $# -gt 0 ] || set -- europe/italy europe/switzerland europe/liechtenstein europe/austria europe/norway australia-oceania/new-zealand
 WORK=${TERRA_TRAILS_WORK:-${TMPDIR:-/tmp}/terra-trails}
 PLANETILER=0.11.1
 HERE=$(cd "$(dirname "$0")" && pwd)

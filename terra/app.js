@@ -18,6 +18,7 @@ import { offlineTerrainStore } from './terrain-source.js';
 import { fetchTerrainNames } from '../js/terrainnames.js';
 import { routePlanner } from './route.js';
 import { placesUI } from './places-ui.js';
+import { dataSources, SOURCE_KINDS } from './sources-map.js';
 import { placeTitle, placeLabel } from './places.js';
 
 const $ = id => document.getElementById(id);
@@ -218,7 +219,7 @@ $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updat
 $('toggle-aerial').onclick = () => { settings.aerial = !settings.aerial; updateSettings(); };
 
 // --- Sheets --------------------------------------------------------------------
-const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'settings-dialog', 'packs-dialog'];
+const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet'];
 const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places' };
 function openSheet(id) {
   openSheetId = id;
@@ -228,6 +229,7 @@ function openSheet(id) {
   if (id !== 'point-sheet') { pin?.remove(); pin = null; }
   if (id === 'packs-dialog') updateFrame(); else map?.getSource('download-preview')?.setData(EMPTY);
   showSavedAreas();
+  showSources(id === 'sources-sheet');
   document.body.classList.toggle('routing', id === 'route-sheet');
   if (id === 'route-sheet') planner.opened();
   if (id === 'places-sheet') places.opened();
@@ -458,6 +460,51 @@ function addOverlays() {
   map.addLayer({ id: 'download-preview', type: 'line', source: 'download-preview', paint: { 'line-color': '#1f4a3f', 'line-width': 2.5 } }, beforeId);
   showSavedAreas();
 }
+
+// --- Map of data sources ------------------------------------------------------------
+// Where Terra uses data beyond OpenStreetMap: official trail grades, national
+// aerial photos, and the areas with signed routes; shown while its sheet is open.
+const SOURCE_LAYERS = ['sources-fill', 'sources-line', 'sources-routes', 'sources-labels'];
+let sources = null;
+function showSources(on) {
+  if (!map?.getStyle()) return;
+  if (on && !map.getSource('data-sources')) {
+    sources ||= dataSources();
+    map.addSource('data-sources', { type: 'geojson', data: sources.geojson });
+    const beforeId = map.getStyle().layers.find(l => l.type === 'symbol')?.id, color = ['match', ['get', 'kind'], ...Object.entries(SOURCE_KINDS).flatMap(([kind, k]) => [kind, k.color]), '#555'];
+    const areas = kind => ['all', ['==', ['geometry-type'], 'Polygon'], ['==', ['get', 'kind'], kind]];
+    map.addLayer({ id: 'sources-fill', type: 'fill', source: 'data-sources', filter: ['all', ['==', ['geometry-type'], 'Polygon'], ['!=', ['get', 'kind'], 'routes']], paint: { 'fill-color': color, 'fill-opacity': .16 } }, beforeId);
+    map.addLayer({ id: 'sources-line', type: 'line', source: 'data-sources', filter: ['any', areas('trails'), areas('aerial')], paint: { 'line-color': color, 'line-width': 2, 'line-dasharray': ['match', ['get', 'kind'], 'aerial', ['literal', [2, 1.5]], ['literal', [1, 0]]] } }, beforeId);
+    map.addLayer({ id: 'sources-routes', type: 'line', source: 'data-sources', filter: areas('routes'), paint: { 'line-color': color, 'line-width': 1.5, 'line-dasharray': [0.5, 2], 'line-opacity': .9 }, layout: { 'line-cap': 'round' } }, beforeId);
+    map.addLayer({ id: 'sources-labels', type: 'symbol', source: 'data-sources', filter: ['==', ['geometry-type'], 'Point'], layout: { 'text-field': ['get', 'name'], 'text-font': ['Bold'], 'text-size': 12.5, 'text-max-width': 9, 'text-allow-overlap': false }, paint: { 'text-color': color, 'text-halo-color': '#fff', 'text-halo-width': 1.6 } });
+  }
+  for (const id of SOURCE_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+}
+function renderSources() {
+  sources ||= dataSources();
+  const list = $('sources-list');
+  list.replaceChildren();
+  for (const group of sources.groups) {
+    const head = document.createElement('li');
+    head.className = 'sources-group';
+    head.innerHTML = `<i class="source-key ${group.kind}"></i>`;
+    head.append(group.title);
+    list.append(head);
+    for (const item of group.items) {
+      const li = document.createElement('li'), row = document.createElement('button'), text = document.createElement('span'), name = document.createElement('b'), detail = document.createElement('small');
+      row.type = 'button'; row.className = 'place-row'; row.disabled = !item.bounds;
+      name.textContent = item.name; detail.textContent = item.detail;
+      text.append(name, detail); row.append(text); li.append(row); list.append(li);
+      if (item.bounds) row.onclick = () => fitFrame(item.bounds, $('sources-sheet'));
+    }
+  }
+}
+$('open-sources').onclick = () => {
+  renderSources();
+  openSheet('sources-sheet');
+  // Europe's sources at a glance, mainland only (no Canary Islands); New Zealand is a tap away.
+  fitFrame([-9.5, 36, 31, 71], $('sources-sheet'));
+};
 // The frames of saved areas only show while Offline maps is open, or when offline (where the map works).
 function showSavedAreas() {
   if (!map?.getLayer('saved-areas')) return;
@@ -494,8 +541,8 @@ $('area-radius').onchange = () => {
   const b = frameCenter && areaBounds(frameCenter, Number($('area-radius').value));
   if (b) fitFrame(b);
 };
-function fitFrame(b) {
-  const el = $('packs-dialog'), sheet = el.getBoundingClientRect(), wide = sheet.width < innerWidth * .7;
+function fitFrame(b, el = $('packs-dialog')) {
+  const sheet = el.getBoundingClientRect(), wide = sheet.width < innerWidth * .7;
   // Symmetric padding keeps the frame centred where visibleCenter() looks. The height, not the
   // rectangle, gives the sheet's resting top: just after opening, its rise animation shifts it down.
   map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: wide ? { top: 40, bottom: 40, left: sheet.right + 30, right: 30 } : { top: topBarBottom() + 16, bottom: el.offsetHeight + 16, left: 30, right: 30 }, duration: 400 });

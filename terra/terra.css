@@ -418,3 +418,12 @@ html.short-view.pano-open { background: #16201e; }
 }
 :root[data-theme="dark"] a { color: var(--accent-2); }
 .pano { --ink: #1d2b26; --muted: #5d6a63; --line: #dfe3da; --paper: #fbfaf6; --panel: #ffffff; --accent: #1f4a3f; --accent-2: #2f6d5a; --accent-soft: #e5efe9; --warn: #9d3b1d; --field: #ffffff; --sunken: #eef1ea; color-scheme: light; }
+/* Map of data sources */
+.sources-list .sources-group { display: flex; align-items: center; gap: 8px; padding: 12px 4px 4px; font-weight: 700; font-size: .86rem; color: var(--muted); border-top: 0; }
+.sources-list .sources-group + li { border-top: 0; }
+.sources-list .place-row:disabled { opacity: 1; }
+.source-key { flex: none; width: 18px; height: 12px; border-radius: 3px; }
+.source-key.trails { background: #d9480f33; border: 2px solid #d9480f; }
+.source-key.aerial { background: #1971c233; border: 2px dashed #1971c2; }
+.source-key.routes { border: 2px dotted #2b8a3e; }
+#sources-sheet { max-height: min(44dvh, 430px); }

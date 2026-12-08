@@ -219,4 +219,22 @@ assert.deepEqual(drawnBy({ official: true }, { trail_rank: 1, trail_sac: 4, trai
 assert.deepEqual(drawnBy({ official: true }, { trail_rank: 0, trail_sac: 6, trail_vf: 0, trail_off: 1 }), ['routes']);
 // A via ferrata stays dotted whatever the grade.
 assert.deepEqual(drawnBy({ official: true }, { trail_rank: 1, trail_sac: 0, trail_vf: 1, trail_off: 1 }), ['routes-difficult']);
-console.log('Terra trails: cell packaging and format, tagging base trails (cuts, crossings, side trails, z12/z14), official grades, area cells and style checks passed.');
+// --- Map of data sources --------------------------------------------------------------
+const { dataSources, SOURCE_KINDS } = await import('../terra/sources-map.js');
+const sources = dataSources();
+assert.deepEqual(sources.groups.map(g => g.kind), Object.keys(SOURCE_KINDS));
+// Every official network and national aerial source has an outline to show; only Esri is worldwide.
+for (const group of sources.groups) for (const item of group.items) assert.ok(item.bounds || item.key === 'aerial:esri', item.key);
+assert.deepEqual(sources.groups[0].items.map(i => i.key.split(':')[1]), Object.keys(T.SOURCES));
+for (const [key, s] of Object.entries(T.SOURCES)) assert.ok(s.name && s.area && s.credit && s.licence && s.link.startsWith('https://'), key);
+// Polygons with their holes (San Marino inside Emilia-Romagna), labels inside the box.
+const er = sources.geojson.features.find(f => f.properties.key === 'trails:emilia-romagna' && f.geometry.type === 'MultiPolygon');
+assert.ok(er.geometry.coordinates.some(p => p.length === 2), 'Emilia-Romagna has San Marino as a hole');
+for (const f of sources.geojson.features.filter(f => f.geometry.type === 'Point')) {
+  const item = sources.groups.flatMap(g => g.items).find(i => i.key === f.properties.key), [x, y] = f.geometry.coordinates;
+  assert.ok(x >= item.bounds[0] && x <= item.bounds[2] && y >= item.bounds[1] && y <= item.bounds[3], item.key);
+}
+// Official grades: unique ids, every grade named by a known source.
+assert.equal(new Set(T.OFFICIAL.slice(1).map(o => o.id)).size, T.OFFICIAL.length - 1);
+
+console.log('Terra trails: cell packaging and format, tagging base trails (cuts, crossings, side trails, z12/z14), official grades, area cells, style and data-sources map checks passed.');
