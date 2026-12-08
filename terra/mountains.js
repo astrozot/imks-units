@@ -179,7 +179,17 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     const snow = snowAt(date), snowText = snow && snow.snowy ? ` · snow above ${Math.round(snow.line / 50) * 50} m` : '';
     const airText = air ? ` · ${air.temperature} °C, ${air.humidity}%${snowText}${forecast.stale ? ' (old forecast)' : ''}` : snowText;
     $('time-label').textContent = `Light at ${pad(date.getHours())}:${pad(date.getMinutes())} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}${airText}`;
-    $('time-slider').value = String(date.getHours() * 60 + date.getMinutes());
+    // Never move the thumb under the finger.
+    if (!sliding) $('time-slider').value = String(date.getHours() * 60 + date.getMinutes());
+  };
+  // The slider answers at once (thumb and time); the view, whose sky and
+  // shadows take tens of milliseconds per new time, follows when the
+  // slider pauses (90 ms), at least every 300 ms while it moves, and on
+  // release, always with the latest time.
+  let sliding = false, slideTimer = 0, slideApplied = 0;
+  const applySlide = () => {
+    clearTimeout(slideTimer); slideTimer = 0; slideApplied = performance.now();
+    lightMinutes = Number($('time-slider').value); timeLabel(); requestDraw();
   };
 
   // --- Labels: stacked above their points with leader lines, as on
@@ -485,7 +495,15 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     panel.hidden = !show; $('mountain-time').setAttribute('aria-pressed', String(show));
     if (show) { select(null); timeLabel(); }
   };
-  $('time-slider').oninput = event => { lightMinutes = Number(event.target.value); timeLabel(); requestDraw(); };
+  $('time-slider').oninput = event => {
+    sliding = true;
+    const m = Number(event.target.value);
+    $('time-label').textContent = `Light at ${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+    clearTimeout(slideTimer);
+    slideTimer = setTimeout(applySlide, performance.now() - slideApplied > 300 ? 0 : 90);
+  };
+  $('time-slider').onchange = () => { sliding = false; applySlide(); };
+  for (const type of ['pointerup', 'pointercancel', 'blur']) $('time-slider').addEventListener(type, () => { if (sliding) { sliding = false; applySlide(); } });
   $('time-now').onclick = () => { lightMinutes = null; timeLabel(); requestDraw(); };
   $('mountain-labels-toggle').onclick = () => { labelsOn = !labelsOn; $('mountain-labels-toggle').setAttribute('aria-pressed', String(labelsOn)); if (!labelsOn) select(null); requestDraw(); };
 

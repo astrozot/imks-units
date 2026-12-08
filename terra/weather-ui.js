@@ -1,6 +1,6 @@
 // The forecast in a place's sheet: a one-line summary for now, and when
-// opened, the next 48 hours hour by hour and the next days. Data from
-// js/weather.js (shared with Coelum).
+// opened, the days; tapping a day shows its hours (today: the next 24
+// hours), one day at a time. Data from js/weather.js (shared with Coelum).
 import { loadForecast, forecastAt, forecastHours, weatherKind, WEATHER_ATTRIBUTION, WEATHER_SOURCE_URL } from '../js/weather.js';
 
 const HOUR = 3600e3;
@@ -64,30 +64,48 @@ const age = ms => ms < 90e3 ? 'just now' : ms < 90 * 60e3 ? `${Math.round(ms / 6
 
 // root: the <details> element. show(lat, lon, elevation promise) fills it.
 export function weatherPanel(root) {
-  const summary = root.querySelector('summary .wx-now'), strip = root.querySelector('.wx-hours'), list = root.querySelector('.wx-days'), source = root.querySelector('.wx-source');
-  let job = 0;
+  const summary = root.querySelector('summary .wx-now'), list = root.querySelector('.wx-days'), source = root.querySelector('.wx-source');
+  let job = 0, forecast = null;
+  const LEGEND = '<li class="wx-legend" aria-hidden="true"><time>h</time><span class="wx-icon"></span><b>°C</b><span class="wx-rain">mm<small>chance</small></span><span class="wx-wind">km/h<small>gusts</small></span></li>';
+  const hourCells = (f, from, hours) => LEGEND + forecastHours(f, from, { hours }).map((h, i) => {
+    // Midnight inside a strip (today's next 24 hours) starts the next day.
+    const d = new Date(h.time * 1000), first = i > 0 && d.getHours() === 0 ? ` data-day="${DAY.format(d)}"` : '';
+    const rain = h.precipitation >= 0.1 ? `${h.precipitation < 10 ? h.precipitation.toFixed(1) : Math.round(h.precipitation)}` : '';
+    const chance = h.precipitationProbability >= 20 ? `${h.precipitationProbability}%` : '';
+    return `<li${first}><time>${pad(d.getHours())}</time>${weatherIcon(h.code, h.day !== 0)}<b>${temp(h.temperature)}</b><span class="wx-rain">${rain}<small>${chance}</small></span><span class="wx-wind" title="Wind ${Math.round(h.wind)} km/h, gusts ${Math.round(h.gusts)} km/h, from ${compass(h.windDirection)}">${Math.round(h.wind)}<small>${Math.round(h.gusts)}</small></span></li>`;
+  }).join('');
+  // Open one day's hours (closing the others); a second tap closes it.
+  function toggleDay(item, open = item.querySelector('.wx-day').getAttribute('aria-expanded') !== 'true') {
+    for (const other of list.querySelectorAll('.wx-day[aria-expanded="true"]')) {
+      other.setAttribute('aria-expanded', 'false'); other.nextElementSibling.hidden = true;
+    }
+    if (!open || !forecast) return;
+    const button = item.querySelector('.wx-day'), strip = button.nextElementSibling, today = item.dataset.today === 'true';
+    if (!strip.childElementCount) strip.innerHTML = today ? hourCells(forecast, Date.now(), 24) : hourCells(forecast, Number(item.dataset.start), 24);
+    button.setAttribute('aria-expanded', 'true'); strip.hidden = false; strip.scrollLeft = 0;
+  }
+  list.addEventListener('click', event => { const item = event.target.closest('.wx-day')?.parentElement; if (item) toggleDay(item); });
   function render(f) {
+    forecast = f;
     const now = Date.now(), w = forecastAt(f, now);
     if (!w) throw new Error('The saved forecast has expired');
     const { label } = weatherKind(w.code);
     const freezing = w.freezingLevel != null ? ` · 0 °C at ${Math.round(w.freezingLevel / 50) * 50} m` : '';
     summary.innerHTML = `${weatherIcon(w.code, w.day !== 0)}<span><b>${label}, ${temp(w.temperature)}</b> · wind ${Math.round(w.wind ?? 0)} km/h${freezing}</span>`;
-    const legend = '<li class="wx-legend" aria-hidden="true"><time>h</time><span class="wx-icon"></span><b>°C</b><span class="wx-rain">mm<small>chance</small></span><span class="wx-wind">km/h<small>gusts</small></span></li>';
-    strip.innerHTML = legend + forecastHours(f, now, { hours: 48 }).map(h => {
-      const d = new Date(h.time * 1000), first = d.getHours() === 0 ? ` data-day="${DAY.format(d)}"` : '';
-      const rain = h.precipitation >= 0.1 ? `${h.precipitation < 10 ? h.precipitation.toFixed(1) : Math.round(h.precipitation)}` : '';
-      const chance = h.precipitationProbability >= 20 ? `${h.precipitationProbability}%` : '';
-      return `<li${first}><time>${pad(d.getHours())}</time>${weatherIcon(h.code, h.day !== 0)}<b>${temp(h.temperature)}</b><span class="wx-rain">${rain}<small>${chance}</small></span><span class="wx-wind" title="Wind ${Math.round(h.wind)} km/h, gusts ${Math.round(h.gusts)} km/h, from ${compass(h.windDirection)}">${Math.round(h.wind)}<small>${Math.round(h.gusts)}</small></span></li>`;
+    const todayKey = new Date(now).toDateString();
+    list.innerHTML = days(f, now).map(d => {
+      const today = d.date.toDateString() === todayKey, start = new Date(d.date); start.setHours(0, 0, 0, 0);
+      return `<li data-start="${+start}" data-today="${today}"><button type="button" class="wx-day" aria-expanded="false"><span>${today ? 'Today' : `${DAY.format(d.date)} ${d.date.getDate()}`}</span>${weatherIcon(d.code, true)}<b>${temp(d.min)} / ${temp(d.max)}</b><span class="wx-rain">${d.precipitation >= 0.1 ? `${d.precipitation.toFixed(d.precipitation < 10 ? 1 : 0)} mm` : ''}</span><span class="wx-wind">${d.gusts >= 40 ? `gusts ${Math.round(d.gusts)}` : ''}</span></button><ol class="wx-hours" hidden aria-label="${today ? 'Next 24 hours' : `Hours of ${DAY.format(d.date)} ${d.date.getDate()}`}"></ol></li>`;
     }).join('');
-    list.innerHTML = days(f, now).map(d => `<li><span>${DAY.format(d.date)} ${d.date.getDate()}</span>${weatherIcon(d.code, true)}<b>${temp(d.min)} / ${temp(d.max)}</b><span class="wx-rain">${d.precipitation >= 0.1 ? `${d.precipitation.toFixed(d.precipitation < 10 ? 1 : 0)} mm` : ''}</span><span class="wx-wind">${d.gusts >= 40 ? `gusts ${Math.round(d.gusts)}` : ''}</span></li>`).join('');
+    if (list.firstElementChild) toggleDay(list.firstElementChild, true);
     const near = f.nearby ? ` (from the saved area's forecast ${f.nearby.km < 1 ? 'here' : `${f.nearby.km.toFixed(0)} km away`}, adjusted for elevation)` : '';
-    source.innerHTML = `Forecast for ${Math.round(f.elevation).toLocaleString()} m${near}, updated ${age(now - f.fetched)}${f.stale ? ' (may be outdated)' : ''}. Hours: precipitation in mm and its chance, wind and gusts in km/h. <a href="${WEATHER_SOURCE_URL}" target="_blank" rel="noopener">${WEATHER_ATTRIBUTION}</a>.`;
+    source.innerHTML = `Forecast for ${Math.round(f.elevation).toLocaleString()} m${near}, updated ${age(now - f.fetched)}${f.stale ? ' (may be outdated)' : ''}. Tap a day for its hours (today: the next 24). Hours: precipitation in mm and its chance, wind and gusts in km/h. <a href="${WEATHER_SOURCE_URL}" target="_blank" rel="noopener">${WEATHER_ATTRIBUTION}</a>.`;
     root.dataset.state = f.stale ? 'stale' : 'ready';
   }
   async function show(lat, lon, elevation) {
     const mine = ++job;
-    root.hidden = false; root.dataset.state = 'loading';
-    summary.textContent = 'Loading the forecast…'; strip.replaceChildren(); list.replaceChildren(); source.textContent = '';
+    root.hidden = false; root.dataset.state = 'loading'; forecast = null;
+    summary.textContent = 'Loading the forecast…'; list.replaceChildren(); source.textContent = '';
     try {
       const h = await elevation;
       const f = await loadForecast([lat, lon], { elevation: Number.isFinite(h) ? h : null });

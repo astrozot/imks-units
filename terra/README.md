@@ -24,9 +24,10 @@ and **Coordinates** (copies them).
 
 **Weather.** The panel also gives the forecast for the place, at its
 elevation: a line for now (weather, temperature, wind, freezing level); tap it
-for the next 48 hours (weather, temperature, precipitation in mm with its
-chance, wind and gusts in km/h; scroll sideways) and the next days (lowest and
-highest temperature, precipitation, strong gusts). Forecasts come from
+for the days (lowest and highest temperature, precipitation, strong gusts).
+Tap a day for its hours (weather, temperature, precipitation in mm with its
+chance, wind and gusts in km/h; scroll sideways); today opens on its own and
+shows the next 24 hours, and opening a day closes the one open before. Forecasts come from
 Open-Meteo (best available model for the place: MeteoSwiss ICON-CH, DWD ICON,
 ECMWF…), are kept on the device for 40 places and refreshed after an hour;
 offline, the last one is shown with its age. The module (`../js/weather.js`)
@@ -367,7 +368,7 @@ Terra uses Coelum's actual terrain builder, renderer, land-cover colours,
 water and label-visibility algorithms (five rings to a 150 km horizon, with a
 lighter mesh budget for phones). The sky and the lighting are those of the
 current time (night is night: moonlit, or a silhouette under the stars).
-**Light** opens a slider for any time of day today.
+**Light** opens a slider for any time of day today. The thumb and the time follow the finger at once; the view (sky, shadows, air and snow) follows a moment later, a few times a second while dragging, and settles on release.
 
 With **Air from the forecast** (Panorama in Layers, on by default) the air of
 the view follows the forecast for the chosen time: temperature, humidity and
