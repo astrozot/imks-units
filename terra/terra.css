@@ -212,7 +212,18 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; paddin
 .maplibregl-ctrl-scale { position: relative; }
 .maplibregl-ctrl-top-right .maplibregl-ctrl-geolocate { display: none; }
 .maplibregl-ctrl-top-right .maplibregl-ctrl-group:has(.maplibregl-ctrl-geolocate) { display: none; }
-.maplibregl-user-location-dot, .maplibregl-user-location-dot::before { background-color: #1f6fb5; }
+/* Your position (app.js updatePositionMarker); MapLibre's own dot is hidden, its accuracy circle kept. */
+.maplibregl-user-location-dot { display: none; }
+.me { position: relative; z-index: 2; width: 24px; height: 24px; pointer-events: none; }
+.me-dot { position: absolute; inset: 0; box-sizing: border-box; border-radius: 50%; background: #1f6fb5; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); }
+.me-dot::before { content: ""; position: absolute; inset: -3px; border-radius: 50%; background: #1f6fb5; animation: me-pulse 2s infinite; z-index: -1; }
+.me-stem, .me-shadow { display: none; }
+/* Raised (3D): the marker is offset 34px up; the stem reaches down to the ground point. */
+.me.raised .me-stem { display: block; position: absolute; left: 50%; top: 12px; width: 3px; height: 34px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 0 1px rgba(31, 111, 181, .8); z-index: -1; }
+.me.raised .me-shadow { display: block; position: absolute; left: 50%; top: 46px; width: 16px; height: 7px; margin: -3.5px 0 0 -8px; z-index: -1; border-radius: 50%; background: radial-gradient(rgba(20, 30, 25, .55), rgba(20, 30, 25, 0) 70%); }
+.me.stale .me-dot, .me.stale .me-dot::before { background: #9aa3a8; }
+.me.stale .me-dot::before { animation: none; }
+@keyframes me-pulse { from { transform: scale(1); opacity: .6; } 70%, to { transform: scale(2.4); opacity: 0; } }
 /* The selected place: a map pin that drops in, with a shadow on the ground. */
 .pin { position: relative; width: 30px; height: 40px; pointer-events: none; }
 .pin svg { width: 30px; height: 40px; stroke: none; overflow: visible; filter: drop-shadow(0 2px 3px rgba(20, 40, 30, .35)); animation: pin-drop .28s cubic-bezier(.3, 1.5, .6, 1); transform-origin: 50% 100%; }
@@ -275,6 +286,19 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .time-panel { position: absolute; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 96px); max-width: 420px; margin: 0 auto; padding: 12px 16px 14px; border-radius: 18px; background: rgba(22, 32, 30, .62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .time-head { display: flex; justify-content: space-between; align-items: center; font-size: .9rem; font-weight: 600; margin-bottom: 6px; }
 .time-head button { padding: 4px 12px; border-radius: 12px; background: #ffffff2a; color: #fff; font-weight: 650; }
+/* Offline maps on phones: a low sheet, so the frame above it stays large; Download stays in reach while the options scroll. */
+@media (max-width: 759.98px) {
+  #packs-dialog { max-height: min(46dvh, 430px); }
+  #packs-dialog .sheet-head { padding: 14px 10px 0 18px; }
+  #packs-dialog .sheet-head h2 { font-size: 1.08rem; }
+  #packs-dialog .sheet-head .icon { width: 34px; height: 34px; }
+  #packs-dialog .sheet-body { padding: 0 14px 14px; }
+  #area-form { margin-top: 4px; padding: 10px 14px 0; }
+  #area-form .field-row { margin-top: 6px; }
+  #area-form .hint { margin: 6px 0; font-size: .8rem; }
+  #area-form .row.check { padding-top: 8px; }
+  #area-form .actions { position: sticky; bottom: -14px; margin: 8px -14px 0; padding: 8px 14px 10px; background: var(--panel); border-radius: 0 0 18px 18px; }
+}
 #time-slider { width: 100%; accent-color: #f0b44c; height: 28px; }
 
 /* Wide screens: sheets become a side panel on the left. */

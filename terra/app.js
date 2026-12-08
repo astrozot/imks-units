@@ -10,7 +10,7 @@ import { mountainViewer } from './mountains.js';
 import { APP_SHELL_VERSION } from './config.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './terrain-source.js';
-import { mapPixelRatio, contourCacheSize, whenMapSettles } from './map-performance.js';
+import { mapPixelRatio, contourCacheSize, whenMapSettles, patchTerrain } from './map-performance.js';
 import { ContourActor } from './contour-actor.js';
 import { createSearch, tileFeature } from './search.js';
 import { watchHeading } from './orientation.js';
@@ -25,7 +25,7 @@ const RAD = Math.PI / 180;
 const remembered = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`terra:${key}`)) ?? fallback; } catch { return fallback; } };
 const remember = (key, value) => { try { localStorage.setItem(`terra:${key}`, JSON.stringify(value)); } catch { /* Map remains usable when preferences cannot be saved. */ } };
 let settings = preferences(remembered('settings', {}));
-let regions = [], map, demSource, demSpec, contourSpec, contourActor, geolocate, lastFix = null;
+let regions = [], map, demSource, demSpec, contourSpec, contourActor, geolocate, lastFix = null, positionMarker = null;
 let shellReady = false, noticeTimer, saveController, areaController, upgradingRegionId = null;
 let openSheetId = null, pin = null, pointPlace = null, pointElevation = null, pendingCenter = null;
 const formatBytes = n => n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
@@ -188,7 +188,9 @@ function updateSettings() {
   if (settings.terrain3d !== terrainOn) {
     map.setTerrain(settings.terrain3d ? { source: 'terrain', exaggeration: 1.25 } : null);
     map.easeTo({ pitch: settings.terrain3d ? 60 : 0, duration: 700 });
+    patchTerrain(map);
   }
+  updatePositionMarker(null);
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
 for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'terrain3d', 'skyline', 'center']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline') viewer.redraw(); };
@@ -230,6 +232,7 @@ $('open-settings').onclick = () => openSheet(openSheetId === 'settings-dialog' ?
 $('open-packs').onclick = () => {
   if (openSheetId === 'packs-dialog') { closeSheet(); return; }
   openSheet('packs-dialog');
+  if ($('notice').textContent.startsWith('Tip: tap the cloud')) $('notice').textContent = '';
   renderRegions().catch(error => notice(error.message));
   // Show the whole download frame above the sheet.
   requestAnimationFrame(() => { try { const c = visibleCenter(); fitFrame(areaBounds([c.lng, c.lat], Number($('area-radius').value))); } catch { /* frame shows its own error */ } });
@@ -241,11 +244,13 @@ $('open-route').onclick = () => {
   if (planner.hasRoute()) requestAnimationFrame(() => planner.fit());
 };
 // The visible part of the map, above (or beside) the open sheet.
+const topBarBottom = () => document.querySelector('.top').getBoundingClientRect().bottom;
 function visibleCenter() {
   const box = map.getContainer().getBoundingClientRect(), sheet = openSheetId && $(openSheetId).getBoundingClientRect();
   if (!sheet) return map.getCenter();
   if (sheet.width < box.width * .7) return map.unproject([(sheet.right + box.width) / 2, box.height / 2]);
-  return map.unproject([box.width / 2, Math.max(60, sheet.top / 2)]);
+  // Halfway between the top bar and the sheet.
+  return map.unproject([box.width / 2, Math.max(60, (topBarBottom() + sheet.top) / 2)]);
 }
 
 // --- Status --------------------------------------------------------------------
@@ -430,9 +435,12 @@ function addOverlays() {
   if (map.getSource('saved-areas')) return;
   map.addSource('saved-areas', { type: 'geojson', data: EMPTY });
   map.addSource('download-preview', { type: 'geojson', data: EMPTY });
-  map.addLayer({ id: 'saved-areas', type: 'line', source: 'saved-areas', paint: { 'line-color': '#1f6fb5', 'line-width': 1.6, 'line-opacity': .65, 'line-dasharray': [4, 3] } });
-  map.addLayer({ id: 'download-preview-fill', type: 'fill', source: 'download-preview', paint: { 'fill-color': '#1f4a3f', 'fill-opacity': .07 } });
-  map.addLayer({ id: 'download-preview', type: 'line', source: 'download-preview', paint: { 'line-color': '#1f4a3f', 'line-width': 2.5 } });
+  // Under the labels, like the route: with 3D terrain, lines and fills above a symbol layer
+  // start a second draped stack, i.e. a second 2048 px render target per terrain tile.
+  const beforeId = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+  map.addLayer({ id: 'saved-areas', type: 'line', source: 'saved-areas', paint: { 'line-color': '#1f6fb5', 'line-width': 1.6, 'line-opacity': .65, 'line-dasharray': [4, 3] } }, beforeId);
+  map.addLayer({ id: 'download-preview-fill', type: 'fill', source: 'download-preview', paint: { 'fill-color': '#1f4a3f', 'fill-opacity': .07 } }, beforeId);
+  map.addLayer({ id: 'download-preview', type: 'line', source: 'download-preview', paint: { 'line-color': '#1f4a3f', 'line-width': 2.5 } }, beforeId);
   showSavedAreas();
 }
 function showSavedAreas() { map?.getSource('saved-areas')?.setData({ type: 'FeatureCollection', features: regions.map(region => box(region.bounds, { name: region.name })) }); }
@@ -467,9 +475,10 @@ $('area-radius').onchange = () => {
   if (b) fitFrame(b);
 };
 function fitFrame(b) {
-  const sheet = $('packs-dialog').getBoundingClientRect(), wide = sheet.width < innerWidth * .7;
-  // Symmetric padding keeps the frame centred where visibleCenter() looks.
-  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: wide ? { top: 40, bottom: 40, left: sheet.right + 30, right: 30 } : { top: 40, bottom: innerHeight - sheet.top + 40, left: 30, right: 30 }, duration: 400 });
+  const el = $('packs-dialog'), sheet = el.getBoundingClientRect(), wide = sheet.width < innerWidth * .7;
+  // Symmetric padding keeps the frame centred where visibleCenter() looks. The height, not the
+  // rectangle, gives the sheet's resting top: just after opening, its rise animation shifts it down.
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: wide ? { top: 40, bottom: 40, left: sheet.right + 30, right: 30 } : { top: topBarBottom() + 16, bottom: el.offsetHeight + 16, left: 30, right: 30 }, duration: 400 });
 }
 function placeName() {
   const c = map.getCenter(), at = map.project(c);
@@ -657,7 +666,27 @@ function locateState() {
   $('locate').classList.toggle('tracking', state === 'BACKGROUND' || state === 'WAITING_ACTIVE');
   $('locate').setAttribute('aria-label', state === 'ACTIVE_LOCK' ? 'Stop following my location' : 'Show my location');
   if (!state || state === 'OFF') endHeading();
+  updatePositionMarker(null);
   updateHeadingMarker();
+}
+// Your position: our own dot instead of MapLibre's small one, which in 3D was a tiny
+// disc flush with the ground (and faded by the depth bug, see fixTerrainDepthReadback).
+// With terrain it stands on a short stem above the ground point.
+function updatePositionMarker(stale = false) {
+  const on = lastFix && geolocate?._watchState && geolocate._watchState !== 'OFF';
+  if (!on) { positionMarker?.remove(); positionMarker = null; return; }
+  if (!positionMarker) {
+    const el = node('div', undefined, 'me');
+    el.append(node('span', undefined, 'me-shadow'), node('span', undefined, 'me-stem'), node('span', undefined, 'me-dot'));
+    positionMarker = new maplibregl.Marker({ element: el, opacity: '1', opacityWhenCovered: '0.6' });
+  }
+  const el = positionMarker.getElement();
+  // Raised with an offset (not a CSS shift): MapLibre's occlusion test then probes the
+  // lifted dot, which the ground-level point, flush with the terrain, often fails.
+  if (el.classList.toggle('raised', !!settings.terrain3d) !== (positionMarker.getOffset().y < 0)) positionMarker.setOffset([0, settings.terrain3d ? -34 : 0]);
+  if (stale !== null) el.classList.toggle('stale', stale);
+  positionMarker.setLngLat([lastFix[1], lastFix[0]]);
+  if (!positionMarker._map) positionMarker.addTo(map);
 }
 // The phone's direction, drawn as a cone on your position.
 function updateHeadingMarker() {
@@ -666,7 +695,7 @@ function updateHeadingMarker() {
   if (!headingMarker) {
     const el = node('div', undefined, 'heading-cone');
     el.innerHTML = '<svg viewBox="0 0 120 120" aria-hidden="true"><defs><radialGradient id="cone-fill" cx="60" cy="60" r="58" gradientUnits="userSpaceOnUse"><stop offset=".15" stop-color="#1f6fb5" stop-opacity=".75"/><stop offset="1" stop-color="#1f6fb5" stop-opacity="0"/></radialGradient></defs><path d="M60 60 L33 6 A58 58 0 0 1 87 6 Z" fill="url(#cone-fill)"/></svg>';
-    headingMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' });
+    headingMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map', opacity: '1', opacityWhenCovered: '0.6' });
   }
   headingMarker.setLngLat([lastFix[1], lastFix[0]]).setRotation(heading);
   if (!headingMarker._map) headingMarker.addTo(map);
@@ -774,8 +803,8 @@ function createMap() {
   geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: false, fitBoundsOptions: { maxZoom: 15 } });
   map.addControl(geolocate, 'top-right');
   for (const event of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationfocus', 'userlocationlostfocus']) geolocate.on(event, () => setTimeout(locateState, 0));
-  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); if (!stopHeading) startHeading(); locateState(); });
-  geolocate.on('error', error => { locateState(); notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.'); });
+  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); if (!stopHeading) startHeading(); locateState(); updatePositionMarker(false); });
+  geolocate.on('error', error => { locateState(); updatePositionMarker(true); notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.'); });
   map.on('moveend', () => {
     const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
     coverageStatus(); updateFrame(); showCredit();
