@@ -22,7 +22,7 @@ const origin = `http://127.0.0.1:${server.address().port}`, browser = await chro
 try {
   const context = await browser.newContext({ viewport: { width: 900, height: 800 }, geolocation: { latitude: 45.89, longitude: 10.84, accuracy: 10 } });
   await context.grantPermissions(['geolocation'], { origin });
-  let offline = false, failTerrain = false, providerRequests = 0, localDataRequests = 0;
+  let offline = false, failTerrain = false, providerRequests = 0, localDataRequests = 0, terrainRequests = 0;
   const unexpected = [], images = new Map(); let grass;
   const row = Buffer.from(JSON.stringify([[1, 'Synthetic summit', 45.9, 10.85, 2000, 'PK', 'O']])), checksum = crypto.createHash('sha256').update(row).digest('hex');
   await context.route('**/*', async route => {
@@ -39,6 +39,7 @@ try {
       return route.continue();
     }
     providerRequests++;
+    if (['tiles.mapterhorn.com', 'planetarycomputer.microsoft.com'].includes(url.hostname)) terrainRequests++;
     if (offline) { unexpected.push(url.href); return route.abort(); }
     if (url.hostname === 'terra-tiles.marco-lombardi.workers.dev') {
       if (pathname === '/tilejson') return route.fulfill({ json: { tiles: ['https://tiles.openfreemap.org/planet/walking_test/{z}/{x}/{y}.pbf'] }, headers: { 'Access-Control-Allow-Origin': '*' } });
@@ -79,10 +80,22 @@ try {
   assert.ok(region.terrain.resources.some(r => r.url.includes('planetarycomputer')));
   // New area downloads must also prepare reusable terrain in the primary
   // download flow, without creating or depending on any fixed snapshots.
+  // Its terrain overlaps the first area's: those files are reused, not downloaded or stored again.
+  const firstTerrain = region.terrain, terrainBefore = terrainRequests;
+  const savedFiles = () => page.evaluate(async () => (await (await caches.open('terra-saved')).keys()).map(r => r.url));
+  const filesBefore = new Set(await savedFiles());
   await page.fill('#area-name', 'New walking download'); await page.check('#area-mountains'); await page.click('#download-area');
   await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('“New walking download” is saved and verified'), null, { timeout: 120000 });
   region = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.name === 'New walking download'));
   assert.ok(region.terrain); assert.equal(await page.locator('#saved-views .pack').count(), 0);
+  const firstURLs = new Set(firstTerrain.resources.map(r => r.url)), shared = region.terrain.resources.filter(r => firstURLs.has(r.url));
+  assert.ok(shared.length > region.terrain.resources.length / 2, `${shared.length} of ${region.terrain.resources.length} terrain files shared`);
+  assert.ok(terrainRequests - terrainBefore <= region.terrain.resources.length - shared.length, `${terrainRequests - terrainBefore} terrain requests`);
+  const filesAfter = await savedFiles();
+  assert.equal(filesAfter.length, new Set(filesAfter).size);
+  assert.ok(shared.every(r => r.url.endsWith('/index.json') || filesBefore.has(new URL(r.url).href)), 'Shared terrain files are stored once');
+  // Each package keeps only its catalogue indexes in its own cache.
+  assert.deepEqual(await page.evaluate(async id => (await (await caches.open(`terra-terrain-${id}`)).keys()).map(r => new URL(r.url).pathname.split('/').pop()), region.terrain.id), Array(5).fill('index.json'));
   // Remove every other source cache, then force a cold offline worker start.
   await page.evaluate(async () => { for (const key of await caches.keys()) if (key.startsWith('imks-data-')) await caches.delete(key); });
   offline = true; await context.setOffline(true); const before = [providerRequests, localDataRequests];
@@ -136,6 +149,7 @@ try {
   }
   assert.equal(await page.evaluate(async id => (await caches.keys()).includes(`terra-terrain-${id}`), region.terrain.id), false);
   assert.equal(await page.evaluate(async () => (await caches.keys()).filter(key => key.startsWith('terra-terrain-')).length), 0);
+  await page.waitForFunction(() => caches.open('terra-saved').then(c => c.keys()).then(keys => keys.length === 0));
   assert.deepEqual(errors, []);
   console.log('Terra walking browser: map upgrade/rollback, verified reusable data, cold offline rebuilds at center/GPS/edge, changed ground elevation, coverage exit/re-entry, zero source requests and package deletion passed.');
   await context.close();

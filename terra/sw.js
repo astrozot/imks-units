@@ -1,7 +1,7 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
-importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'trails.js');
-const VERSION = 'terra-v56';
-const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'places.js', 'places-ui.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
+importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'trails.js', 'tile-store.js');
+const VERSION = 'terra-v57';
+const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'places.js', 'places-ui.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/atmosphere.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
   '../js/astro.js', '../js/vsop87.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../img/moon.webp'];
@@ -70,6 +70,13 @@ const tileBounds = (z, x, y) => {
   return [x / n * 360 - 180, lat(y + 1), (x + 1) / n * 360 - 180, lat(y)];
 };
 const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+// A saved area's file: in the shared cache (tile-store.js), or, for an area
+// saved before it and not yet moved, in the area's own cache.
+let savedCache = null;
+async function savedFile(region, kind, key) {
+  if (region.store === 'shared') return (await (savedCache ||= caches.open(TerraStore.SAVED))).match(TerraStore.key(kind, key, region.sourceVersion));
+  return caches.match(new URL(`tiles/${region.id}/${kind}/${key}`, self.registration.scope).href, { cacheName: `terra-region-${region.id}` });
+}
 
 // Saved areas first (any of them, so adjacent downloads join seamlessly),
 // then walking-terrain and recently viewed tiles, then the network.
@@ -81,8 +88,8 @@ async function savedTile(kind, z, x, y) {
     if (kind === 'base' || region.type !== 'tiles') { if (!overlaps(box, kind === 'base' ? region.bounds : region.demBounds || region.bounds)) continue; }
     if (region.type === 'tiles') {
       if (z > (kind === 'base' ? region.baseMaxZoom ?? 14 : region.demMaxZoom ?? 12)) continue;
-      const hit = await (await caches.open(`terra-region-${region.id}`)).match(new URL(`tiles/${region.id}/${kind}/${z}/${x}/${y}`, self.registration.scope).href);
-      if (hit) return hit;
+      const hit = await savedFile(region, kind, `${z}/${x}/${y}`);
+      if (hit?.ok) return hit;
     } else if (z >= (kind === 'base' ? region.baseMinZoom : region.demMinZoom) && z <= (kind === 'base' ? region.baseMaxZoom : region.demMaxZoom)) {
       const hit = await fromArchive(region.id, kind, z, x, y).catch(() => null);
       if (hit) return hit;
@@ -126,7 +133,7 @@ async function aerialTile(event, z, x, y) {
   const box = tileBounds(z, x, y);
   for (const region of await savedRegions()) {
     if (region.type !== 'tiles' || !(z <= region.aerialMaxZoom) || !overlaps(box, region.bounds)) continue;
-    const hit = await (await caches.open(`terra-region-${region.id}`)).match(new URL(`tiles/${region.id}/aerial/${z}/${x}/${y}`, self.registration.scope).href);
+    const hit = await savedFile(region, 'aerial', `${z}/${x}/${y}`);
     if (hit) return hit;
   }
   const key = event.request.url;
@@ -161,7 +168,7 @@ async function trailCellData(event, x, y) {
   const key = TerraTrails.cellKey(x, y);
   for (const region of await savedRegions()) {
     if (region.type !== 'tiles' || !region.trailCells?.includes(key)) continue;
-    const hit = await (await caches.open(`terra-region-${region.id}`)).match(new URL(`tiles/${region.id}/trails/${key}`, self.registration.scope).href);
+    const hit = await savedFile(region, 'trails', key);
     // Areas saved before the current format hold cells it cannot read: use the network instead.
     if (hit) try { return await TerraTrails.parseCell(await hit.arrayBuffer()); } catch { /* next source */ }
   }
@@ -250,8 +257,7 @@ self.addEventListener('fetch', event => {
     const match = /^tiles\/([a-z0-9-]+)\/(base|dem|aerial|trails)\/\d+\/\d+\/\d+$/.exec(path);
     event.respondWith((async () => {
       if (!match) return new Response('Invalid saved tile', { status: 400 });
-      const cache = await caches.open(`terra-region-${match[1]}`);
-      return await cache.match(url.href) || new Response('Tile is outside the saved area or missing. Download the area again.', { status: 404 });
+      return await caches.match(url.href, { cacheName: `terra-region-${match[1]}` }) || new Response('Tile is outside the saved area or missing. Download the area again.', { status: 404 });
     })());
     return;
   }

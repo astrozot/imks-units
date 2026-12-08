@@ -10,6 +10,7 @@ import { mountainViewer } from './mountains.js';
 import { APP_SHELL_VERSION } from './config.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './terrain-source.js';
+import { holdingStore, sweepSavedTiles, migrateSavedAreas } from './saved-tiles.js';
 import { mapPixelRatio, contourCacheSize, whenMapSettles, patchTerrain } from './map-performance.js';
 import { ContourActor } from './contour-actor.js';
 import { createSearch, tileFeature } from './search.js';
@@ -28,6 +29,8 @@ const remember = (key, value) => { try { localStorage.setItem(`terra:${key}`, JS
 let settings = preferences(remembered('settings', {}));
 let regions = [], map, demSource, demSpec, contourSpec, contourActor, geolocate, lastFix = null, positionMarker = null;
 let shellReady = false, noticeTimer, saveController, areaController, upgradingRegionId = null;
+// Moving areas saved before the shared file cache, then removing files no area lists.
+let storageReady = Promise.resolve();
 let openSheetId = null, pin = null, pointPlace = null, pointElevation = null, pendingCenter = null;
 const formatBytes = n => n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
 const formatPlace = ([lat, lon]) => `${Math.abs(lat).toFixed(5)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(5)}° ${lon < 0 ? 'W' : 'E'}`;
@@ -582,11 +585,14 @@ async function renderRegions() {
       if (upgradingRegionId === region.id) { notice("Cancel this area's panorama download before removing it."); return; }
       // Two taps, without a blocking browser dialog.
       if (!remove.dataset.armed) { remove.dataset.armed = '1'; remove.textContent = 'Tap again to remove'; setTimeout(() => { delete remove.dataset.armed; remove.textContent = 'Remove'; }, 4000); return; }
+      await storageReady;
       await removeRegion(region.id);
       await caches.delete(tileCacheName(region.id));
       if (region.terrain) await caches.delete(terrainCacheName(region.terrain.id));
       regionsChanged(region.id);
       await renderRegions();
+      // Files shared with other saved areas stay (skipped while a download runs: it sweeps when done).
+      await sweepSavedTiles();
       notice('Area removed from this device.');
     }, 'danger');
     actions.append(remove);
@@ -631,6 +637,7 @@ $('area-form').onsubmit = async event => {
     updateFrame();
     const name = $('area-name').value.trim() || placeName();
     const bounds = areaBounds(frameCenter, Number($('area-radius').value)), walking = $('area-mountains').checked, aerial = $('area-aerial').checked;
+    await storageReady;
     const region = await downloadArea({ name, bounds, signal, progress, walking, aerial });
     regionsChanged(region.id); await renderRegions(); $('area-name').value = '';
     progress(`“${name}” is saved and verified${walking ? ', with offline panoramas anywhere inside it' : ''}${region.aerialTiles ? ` and ${region.aerialTiles.toLocaleString()} aerial photo tiles` : ''}.`, 1);
@@ -649,14 +656,22 @@ async function upgradeWalkingTerrain(region) {
   const progress = progressReporter();
   $('area-form').scrollIntoView({ behavior: 'smooth' });
   try {
-    pkg = await downloadWalkingTerrain({ bounds: region.bounds, signal, progress, mapCacheId: region.type === 'tiles' ? region.id : null });
-    signal.throwIfAborted();
-    const updated = { ...region, terrain: pkg, bytes: region.bytes - (region.terrain?.bytes || 0) + pkg.bytes };
-    await saveTileRegion(updated); committed = true;
+    await storageReady;
+    // Files the area's map (or a neighbouring area) already saved are reused.
+    await holdingStore(async () => {
+      pkg = await downloadWalkingTerrain({ bounds: region.bounds, signal, progress });
+      signal.throwIfAborted();
+      const updated = { ...region, terrain: pkg, bytes: region.bytes - (region.terrain?.bytes || 0) + pkg.bytes };
+      await saveTileRegion(updated); committed = true;
+    });
     if (region.terrain) await caches.delete(terrainCacheName(region.terrain.id));
     regionsChanged(region.id); await renderRegions(); progress(`“${region.name}” now has offline panoramas.`, 1);
   } catch (error) { $('area-progress').textContent = signal.aborted ? 'Panorama download cancelled. The saved map is unchanged.' : error.message; }
-  finally { if (pkg && !committed) await caches.delete(terrainCacheName(pkg.id)); upgradingRegionId = null; downloadFinished(); }
+  finally {
+    if (pkg && !committed) await caches.delete(terrainCacheName(pkg.id));
+    await sweepSavedTiles().catch(() => {});
+    upgradingRegionId = null; downloadFinished();
+  }
 }
 
 // --- Importing prepared archives (advanced) -------------------------------------------
@@ -889,6 +904,10 @@ async function start() {
   updateSettings();
   try { await offlineShell(); } catch (error) { notice(error.message); }
   try { await renderRegions(); } catch { notice('Device storage is unavailable. Saved areas cannot be opened.'); }
+  storageReady = migrateSavedAreas({ progress: notice }).then(async moved => {
+    if (moved?.length) { regionsChanged(); await renderRegions(); notice('Offline storage updated: overlapping areas now share their files.'); }
+    await sweepSavedTiles();
+  }).catch(error => console.warn('Offline storage update', error));
   createMap();
   coverageStatus();
   for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-places']) $(id).disabled = false;

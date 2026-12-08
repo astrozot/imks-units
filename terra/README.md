@@ -267,10 +267,18 @@ download accordingly and uses the small `workers/terra-tiles` relay to set
 that header reliably. Requests are pinned to the returned source snapshot.
 Large regions can be saved as separate downloads.
 
-Every downloaded tile is checked, stored in a separate regional cache, read
-back and checked against its size and SHA-256 hash. An area appears only when
-all its tiles (and panorama terrain, if requested) are complete; failed or
-cancelled downloads leave nothing behind. Each saved area has **Show**,
+Saved areas share one store of files, keyed by what each file is (its source
+address, with the map snapshot version), so overlapping and neighbouring areas
+keep each tile once. A download reuses whatever is already saved, without a
+request: a second area next to the first fetches only its new map tiles and
+little of its panorama terrain, which reaches 150 km around. Each area lists
+its files with their size and SHA-256 hash; a file stays while any saved area
+lists it, so **Remove** deletes only what no other area uses. Every downloaded
+file is checked, saved, read back and checked against its size and hash
+(reused ones are checked when reused). An area appears only when all its tiles
+(and panorama terrain, if requested) are complete; failed or cancelled
+downloads leave nothing behind. Areas saved by earlier versions, one store
+each, are moved into the shared one when Terra starts. Each saved area has **Show**,
 **Add panoramas** (when saved without them), **Check** (re-verifies without
 the network) and **Remove** (tap twice). Downloads retry transient network,
 429 and 5xx errors up to three times, bound each request to 30 seconds, and can

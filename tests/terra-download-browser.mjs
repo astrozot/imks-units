@@ -97,11 +97,63 @@ try {
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('verified'));
   console.log('Direct area download and stored tile verification passed.');
+  // Saved areas share one file cache: the same area again needs no map
+  // requests and stores nothing new; removing it keeps the files the other lists.
+  const savedFiles = () => page.evaluate(async () => (await (await caches.open('terra-saved')).keys()).length);
+  const packCard = name => page.locator('#saved-packs .pack', { hasText: name });
+  const removeArea = async name => {
+    await packCard(name).getByRole('button', { name: 'Remove' }).click(); await packCard(name).getByRole('button', { name: 'Tap again to remove' }).click();
+    await page.waitForFunction(name => ![...document.querySelectorAll('#saved-packs .pack')].some(card => card.textContent.includes(name)), name);
+    await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('removed'));
+  };
+  const filesBefore = await savedFiles(), requestsBefore = baseRequests;
+  // Reopening the sheet after a reload moves the map: the camera is put back at the end.
+  const home = await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const c = map.getCenter(); return { center: [c.lng, c.lat], zoom: map.getZoom() }; });
+  assert.equal(await page.evaluate(async () => (await caches.keys()).filter(key => key.startsWith('terra-region-')).length), 0, 'No per-area tile cache');
+  await page.fill('#area-name', 'Same area'); await page.click('#download-area');
+  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('“Same area” is saved and verified'), null, { timeout: 90000 });
+  // The frame may have moved a little: only tiles the first area lacks are new.
+  const same = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.name === 'Same area'));
+  const listedKeys = area => new Set(area.inventory.map(t => `${t.kind}/${t.key}`)), first = listedKeys(region), added = [...listedKeys(same)].filter(key => !first.has(key));
+  assert.equal(same.store, 'shared'); assert.ok(added.length < same.inventory.length / 4, `${added.length} new files`);
+  assert.equal(baseRequests - requestsBefore, added.filter(key => key.startsWith('base/')).length, 'Tiles saved by another area are not requested again');
+  assert.equal(await savedFiles(), filesBefore + added.length, 'Overlapping areas store each file once');
+  await removeArea('Same area');
+  assert.equal(await savedFiles(), filesBefore, 'Removing an area keeps files another area lists');
+  await packCard('Direct area').getByRole('button', { name: 'Check', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('verified'));
+  // Areas saved with one cache each (before the shared cache) are moved into it at start.
+  await page.evaluate(async () => {
+    const { read, saveTileRegion } = await import('/terra/storage.js'), { savedKey } = await import('/terra/saved-tiles.js');
+    const direct = (await read('regions')).find(record => record.name === 'Direct area'), id = 'legacy-area';
+    const legacy = await caches.open(`terra-region-${id}`), shared = await caches.open('terra-saved');
+    for (const t of direct.inventory) {
+      const saved = await shared.match(savedKey(t.kind, t.key, direct.sourceVersion));
+      await legacy.put(new URL(`/terra/tiles/${id}/${t.kind}/${t.key}`, location.href).href, new Response(await saved.arrayBuffer(), { headers: { 'Content-Type': saved.headers.get('Content-Type') } }));
+    }
+    const { store, ...old } = direct;
+    await saveTileRegion({ ...old, id, name: 'Legacy area', inventory: direct.inventory.map(t => ({ ...t })) });
+  });
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('Offline storage updated'), null, { timeout: 60000 });
+  assert.equal(await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.id === 'legacy-area').store), 'shared');
+  assert.equal(await page.evaluate(async () => (await caches.keys()).includes('terra-region-legacy-area')), false, 'The old per-area cache is gone');
+  assert.equal(await savedFiles(), filesBefore, 'Moved files already saved by another area are not stored twice');
+  assert.equal(await page.evaluate(async () => (await fetch('/terra/tiles/auto/base/12/2171/1459')).headers.get('x-terra-missing')), null);
+  await page.click('#open-packs');
+  await packCard('Legacy area').getByRole('button', { name: 'Check', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('verified'));
+  await removeArea('Legacy area');
+  assert.equal(await savedFiles(), filesBefore);
+  console.log('Shared saved files: overlapping area without requests, removal keeping shared files, migration of per-area caches passed.');
+  // A failed download leaves nothing behind (elsewhere: here every tile is already saved).
+  await page.evaluate(async () => { const { map } = await import('/terra/app.js'); map.jumpTo({ center: [9.6, 46.2], zoom: 12 }); });
   failArea = true; await page.fill('#area-name', 'Incomplete area'); await page.click('#download-area');
   await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('HTTP 404'));
   assert.equal(await page.locator('#saved-packs .pack').count(), 1);
-  assert.equal(await page.evaluate(async () => (await caches.keys()).filter(key => key.startsWith('terra-region-')).length), 1, 'Failed area leaves no partial tile cache');
+  await page.waitForFunction(count => caches.open('terra-saved').then(c => c.keys()).then(keys => keys.length === count), filesBefore);
   failArea = false;
+  await page.evaluate(async camera => { const { map } = await import('/terra/app.js'); map.jumpTo(camera); }, home);
   // Aerial photos: AgEA around the fixture area (Italy), none in Slovenia, so the option is off there;
   // in South Tyrol the national orthophoto is saved with the area, never Esri.
   await page.waitForFunction(() => !document.querySelector('#area-aerial').disabled && /AgEA/.test(document.querySelector('#area-aerial-info').textContent));
@@ -307,6 +359,7 @@ try {
   await page.getByRole('button', { name: 'Tap again to remove', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('#saved-packs .pack').length === 0);
   assert.equal(await page.evaluate(async id => (await caches.keys()).includes(`terra-region-${id}`), region.id), false);
+  await page.waitForFunction(() => caches.open('terra-saved').then(c => c.keys()).then(keys => keys.length === 0));
   assert.deepEqual(errors, []);
   console.log('Terra: direct download, bounded requests, offline map reload from saved tiles without network, offline panorama refusal and deletion passed.');
   await context.close();

@@ -3,7 +3,8 @@ export { fetchTile } from './fetch.js';
 import { TILE_RELAY } from './config.js';
 import { saveTileRegion } from './storage.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
-import { verifyTerrainPackage, terrainCacheName } from './terrain-source.js';
+import { verifyTerrainPackage, terrainCacheName, sourceHash as hash } from './terrain-source.js';
+import { savedKey, sharedTiles, savedWriter, holdingStore, sweepSavedTiles } from './saved-tiles.js';
 import './aerial-coverage.js';
 import './aerial.js';
 import './trails.js';
@@ -58,32 +59,33 @@ export function aerialPlan(bounds) {
 // Trail cells (signed routes, difficulty) for the area: a few small files. Optional
 // like the layer itself: a cell outside the built area, or one that cannot be
 // fetched, is left out and the area saves without it.
-async function downloadTrailCells(bounds, id, cache, signal) {
-  const { cellsFor, cellUrl, parseCell, MAX_CELL_BYTES } = globalThis.TerraTrails, saved = [];
+async function downloadTrailCells(bounds, file, signal) {
+  const { cellsFor, cellUrl, parseCell, MAX_CELL_BYTES } = globalThis.TerraTrails;
   for (const cell of cellsFor(bounds)) {
     signal.throwIfAborted();
     try {
+      if (await file.reuse('trails', cell.key)) continue;
       const response = await fetchTile(cellUrl(cell.x, cell.y), signal, { allowMissing: true, maxBytes: MAX_CELL_BYTES });
       if (!response.ok) continue;
       const data = await response.arrayBuffer();
       await parseCell(data);
-      await cache.put(tileURL(id, 'trails', cell.key), new Response(data, { headers: { 'Content-Type': 'application/octet-stream' } }));
-      saved.push({ kind: 'trails', key: cell.key, bytes: data.byteLength, sha256: await hash(data) });
+      await file.put('trails', cell.key, data, 'application/octet-stream');
     } catch (error) { signal.throwIfAborted(); }
   }
-  return saved;
 }
+// Areas saved before the shared cache (see saved-tiles.js) keep one cache each
+// until they are moved; these name it and its files.
 export const tileURL = (id, kind, key) => new URL(`tiles/${id}/${kind}/${key}`, import.meta.url).href;
-const hash = async data => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), v => v.toString(16).padStart(2, '0')).join('');
-export async function verifyRegion(region, { signal, progress = () => {} } = {}) {
-  const cache = await caches.open(tileCacheName(region.id)); let done = 0;
-  for (const tile of region.inventory) {
+// `only` limits the check to some files (those a download just wrote).
+export async function verifyRegion(region, { signal, progress = () => {}, only = null } = {}) {
+  const shared = region.store === 'shared', cache = shared ? await sharedTiles() : await caches.open(tileCacheName(region.id)), tiles = only ? region.inventory.filter(t => only.has(t)) : region.inventory; let done = 0;
+  for (const tile of tiles) {
     signal?.throwIfAborted();
-    const response = await cache.match(tileURL(region.id, tile.kind, tile.key));
+    const response = await cache.match(shared ? savedKey(tile.kind, tile.key, region.sourceVersion) : tileURL(region.id, tile.kind, tile.key));
     if (!response) throw new Error(`Offline tile is missing: ${tile.kind} ${tile.key}. Download this area again.`);
     const data = await response.arrayBuffer();
     if (data.byteLength !== tile.bytes || await hash(data) !== tile.sha256) throw new Error('An offline tile failed verification. Download this area again.');
-    progress(`Checking saved tiles… ${++done}/${region.inventory.length}`);
+    progress(`Checking saved tiles… ${++done}/${tiles.length}`);
   }
   if (region.terrain) await verifyTerrainPackage(region.terrain, { signal, progress });
   return true;
@@ -94,20 +96,41 @@ export function validateVectorTile(bytes) {
   const value = () => { let n = 0, scale = 1; for (let k = 0; k < 8; k++) { if (offset >= bytes.length) throw new Error('Incomplete vector tile'); const b = bytes[offset++]; n += (b & 127) * scale; if (!(b & 128)) return n; scale *= 128; } throw new Error('Invalid vector tile'); };
   while (offset < bytes.length) { if (value() !== 26) throw new Error('The map source returned an invalid vector tile.'); const size = value(); if (size < 1 || offset + size > bytes.length) throw new Error('Incomplete vector tile'); offset += size; }
 }
-export async function downloadArea({ name, bounds, signal, progress = () => {}, relay = TILE_RELAY, beforeCommit = async () => {}, walking = false, aerial = false }) {
-  const plan = downloadPlan(bounds), photos = aerial ? aerialPlan(bounds) : { jobs: [], maxzoom: null }, id = crypto.randomUUID(), cache = await caches.open(tileCacheName(id));
+// Files another saved area already holds are reused without a request, so
+// overlapping or neighbouring areas download (and store) only what is new.
+// The store lock is held until the area is committed; afterwards, files no
+// saved area lists (a failed or cancelled download) are swept away.
+export async function downloadArea(options) {
+  try { return await holdingStore(() => saveArea(options)); }
+  finally { await sweepSavedTiles().catch(() => {}); }
+}
+async function saveArea({ name, bounds, signal, progress = () => {}, relay = TILE_RELAY, beforeCommit = async () => {}, walking = false, aerial = false }) {
+  const plan = downloadPlan(bounds), photos = aerial ? aerialPlan(bounds) : { jobs: [], maxzoom: null }, id = crypto.randomUUID(), writer = savedWriter(await sharedTiles());
   const controller = new AbortController(), abort = () => controller.abort(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
   const workSignal = controller.signal;
-  let done = 0, bytes = 0, baseBytes = 0, reserved = 0, index = 0, aerialBytes = 0, aerialTiles = 0;
+  let done = 0, fetched = 0, reused = 0, baseBytes = 0, reserved = 0, index = 0, aerialBytes = 0, aerialTiles = 0, version;
   const total = plan.total + photos.jobs.length;
-  const inventory = [];
+  // Written files are read back before committing; reused ones were checked when reused.
+  const inventory = [], fresh = new Set();
+  const file = {
+    async reuse(kind, key) {
+      const kept = await writer.reuse(savedKey(kind, key, version)); if (!kept) return null;
+      const entry = { kind, key, bytes: kept.bytes, sha256: kept.sha256 }; inventory.push(entry); reused++; return entry;
+    },
+    async put(kind, key, data, type) {
+      const kept = await writer.put(savedKey(kind, key, version), data, { 'Content-Type': type });
+      const entry = { kind, key, bytes: kept.bytes, sha256: kept.sha256 }; inventory.push(entry); fresh.add(entry); fetched += kept.bytes; return entry;
+    },
+  };
+  const step = () => progress(`Downloading tiles… ${++done}/${total} · ${(fetched / 1e6).toFixed(1)} MB${reused ? ` · ${reused.toLocaleString()} already saved` : ''}`, done / total * .9);
   let terrain;
   try {
     signal.throwIfAborted();
     progress('Reading the map tile catalogue…');
     const metadata = await (await fetchTile(`${relay}/tilejson`, workSignal)).json();
-    const template = metadata.tiles?.[0], version = template && /^https:\/\/tiles\.openfreemap\.org\/planet\/([a-zA-Z0-9_]+)\//.exec(template)?.[1];
+    const template = metadata.tiles?.[0];
+    version = template && /^https:\/\/tiles\.openfreemap\.org\/planet\/([a-zA-Z0-9_]+)\//.exec(template)?.[1];
     if (!version) throw new Error('The map source returned an unsupported tile catalogue.');
     await navigator.storage?.persist?.();
     progress(`Downloading tiles… 0/${total}`, 0);
@@ -118,11 +141,13 @@ export async function downloadArea({ name, bounds, signal, progress = () => {}, 
       while (index < jobs.length) {
         workSignal.throwIfAborted();
         const tile = jobs[index++];
-        if (tile.kind === 'base') {
-          if (baseBytes + reserved + MAX_VECTOR_TILE > MAX_BASE_BYTES) { controller.abort(new Error('The map approaches its 50 MB download limit. Choose a smaller area.')); throw workSignal.reason; }
-          reserved += MAX_VECTOR_TILE;
-        }
+        let reserving = false;
         try {
+          if (await file.reuse(tile.kind, tile.key)) { step(); continue; }
+          if (tile.kind === 'base') {
+            if (baseBytes + reserved + MAX_VECTOR_TILE > MAX_BASE_BYTES) { controller.abort(new Error('The map approaches its 50 MB download limit. Choose a smaller area.')); throw workSignal.reason; }
+            reserved += MAX_VECTOR_TILE; reserving = true;
+          }
           if (tile.kind === 'aerial') {
             // A missing national tile is skipped: online, the map shows Esri there.
             const get = async url => {
@@ -132,13 +157,8 @@ export async function downloadArea({ name, bounds, signal, progress = () => {}, 
             };
             const { TerraAerial } = globalThis, image = await TerraAerial.loadTile(TerraAerial.pick(tile.z, tile.x, tile.y), tile.z, tile.x, tile.y, get);
             workSignal.throwIfAborted();
-            if (image) {
-              const data = image.data;
-              bytes += data.byteLength; aerialBytes += data.byteLength; aerialTiles++;
-              await cache.put(tileURL(id, 'aerial', tile.key), new Response(data, { headers: { 'Content-Type': image.type } }));
-              inventory.push({ kind: 'aerial', key: tile.key, bytes: data.byteLength, sha256: await hash(data) });
-            }
-            progress(`Downloading tiles… ${++done}/${total} · ${(bytes / 1e6).toFixed(1)} MB`, done / total * .9);
+            if (image) { await file.put('aerial', tile.key, image.data, image.type); aerialTiles++; aerialBytes += image.data.byteLength; }
+            step();
             continue;
           }
           const url = tile.kind === 'base' ? `${relay}/tiles/${version}/${tile.key}.pbf` : `https://tiles.mapterhorn.com/${tile.key}.webp`;
@@ -152,32 +172,33 @@ export async function downloadArea({ name, bounds, signal, progress = () => {}, 
             const valid = bitmap.width === 512 && bitmap.height === 512; bitmap.close();
             if (!valid) throw new Error('An elevation tile has invalid dimensions.');
           }
-          bytes += data.byteLength;
-          await cache.put(tileURL(id, tile.kind, tile.key), new Response(data, { headers: { 'Content-Type': tile.kind === 'base' ? 'application/x-protobuf' : 'image/webp' } }));
-          inventory.push({ kind: tile.kind, key: tile.key, bytes: data.byteLength, sha256: await hash(data) });
-          progress(`Downloading tiles… ${++done}/${total} · ${(bytes / 1e6).toFixed(1)} MB`, done / total * .9);
+          await file.put(tile.kind, tile.key, data, tile.kind === 'base' ? 'application/x-protobuf' : 'image/webp');
+          step();
         } catch (error) { controller.abort(error); throw error; }
-        finally { if (tile.kind === 'base') reserved -= MAX_VECTOR_TILE; }
+        finally { if (reserving) reserved -= MAX_VECTOR_TILE; }
       }
     }));
     const failure = results.find(r => r.status === 'rejected');
     if (failure) throw controller.signal.reason || failure.reason;
     signal.throwIfAborted();
     progress('Downloading trail details…', .9);
-    const trailCells = await downloadTrailCells(bounds, id, cache, workSignal);
-    for (const cell of trailCells) { inventory.push(cell); bytes += cell.bytes; }
-    const region = { id, type: 'tiles', name, created: Date.now(), bytes, bounds, demBounds: [-180, -85.0511287, 180, 85.0511287], baseMinZoom: 0, baseMaxZoom: 14, demMinZoom: 0, demMaxZoom: 12, inventory, sourceVersion: version, attribution: 'OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors; Mapterhorn elevations' };
+    await downloadTrailCells(bounds, file, workSignal);
+    const trailCells = inventory.filter(entry => entry.kind === 'trails');
+    // Aerial totals count reused photos too.
+    for (const entry of inventory) if (entry.kind === 'aerial' && !fresh.has(entry)) { aerialTiles++; aerialBytes += entry.bytes; }
+    const bytes = inventory.reduce((sum, entry) => sum + entry.bytes, 0);
+    const region = { id, type: 'tiles', store: 'shared', name, created: Date.now(), bytes, bounds, demBounds: [-180, -85.0511287, 180, 85.0511287], baseMinZoom: 0, baseMaxZoom: 14, demMinZoom: 0, demMaxZoom: 12, inventory, sourceVersion: version, attribution: 'OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors; Mapterhorn elevations' };
     if (trailCells.length) Object.assign(region, { trailCells: trailCells.map(cell => cell.key), trailBytes: trailCells.reduce((sum, cell) => sum + cell.bytes, 0) });
     if (aerialTiles) Object.assign(region, { aerialMaxZoom: photos.maxzoom, aerialTiles, aerialBytes, aerialSources: photos.sources });
-    await verifyRegion(region, { signal, progress });
+    await verifyRegion(region, { signal, progress, only: fresh });
     if (walking) {
-      terrain = await downloadWalkingTerrain({ bounds, signal, progress, mapCacheId: id });
+      terrain = await downloadWalkingTerrain({ bounds, signal, progress });
       region.terrain = terrain; region.bytes += terrain.bytes;
     }
     await beforeCommit(region);
     signal.throwIfAborted();
     await saveTileRegion(region);
     return region;
-  } catch (error) { await caches.delete(tileCacheName(id)); if (terrain) await caches.delete(terrainCacheName(terrain.id)); throw error; }
+  } catch (error) { if (terrain) await caches.delete(terrainCacheName(terrain.id)); throw error; }
   finally { signal.removeEventListener('abort', abort); }
 }
