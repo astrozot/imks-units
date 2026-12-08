@@ -26,7 +26,10 @@
     // edge, an empty PNG or 404 outside). The year of a tile follows from the
     // region outlines 'it<year>' in aerial-coverage.js; a tile across a region
     // border is put together from both years.
-    { id: 'it', name: 'AgEA orthophotos', place: 'Italy', credit: 'AgEA (CC BY 4.0)', link: 'https://geoportale.agea.gov.it/', years: [2024, 2023, 2022],
+    // From z12 only: zoomed out, its images are hazy, differ in colour from year to
+    // year, and its tiles would sit among Esri tiles near the border. Nothing at
+    // z19: the z18 tile is enlarged there, so zooming in never switches to Esri.
+    { id: 'it', name: 'AgEA orthophotos', place: 'Italy', credit: 'AgEA (CC BY 4.0)', link: 'https://geoportale.agea.gov.it/', years: [2024, 2023, 2022], minZoom: 12, maxZoom: 18,
       yearUrl: (year, z, x, y) => `https://geoportale.agea.gov.it/image/rest/services/AgEA/Ortofoto_AgEA_${year}/ImageServer/tile/${z}/${y}/${x}` },
   ].map(source => ({ ...source, offline: true }));
   const MIN_ZOOM = 8, MAX_ZOOM = 19, MARGIN_KM = 1.5, YEAR_MARGIN_KM = 2;
@@ -71,6 +74,7 @@
     const [w, s, e, n] = tileBox(z, x, y), corners = [[w, s], [e, s], [e, n], [w, n]];
     found = ESRI;
     for (const { source, rings, box } of prepared()) {
+      if (z < (source.minZoom ?? MIN_ZOOM)) continue;
       if (w < box[0] || e > box[2] || s < box[1] || n > box[3]) continue;
       if (corners.every(([lon, lat]) => inside(rings, lon, lat) && !nearEdge(rings, lon, lat, MARGIN_KM)) && inside(rings, (w + e) / 2, (s + n) / 2)) { found = source; break; }
     }
@@ -108,6 +112,7 @@
   // covered tile; PNG parts (edges of a flight) are drawn together, newest on
   // top, and stay transparent where no part has imagery.
   async function loadTile(source, z, x, y, get) {
+    if (source.maxZoom && z > source.maxZoom) return enlarged(source, z, x, y, get);
     const parts = [];
     for (const url of tileUrls(source, z, x, y)) {
       const part = await get(url);
@@ -134,6 +139,17 @@
     const full = opaque === 256 * 256;
     const blob = await canvas.convertToBlob(full ? { type: 'image/jpeg', quality: .88 } : { type: 'image/png' });
     return { data: new Uint8Array(await blob.arrayBuffer()), type: full ? 'image/jpeg' : 'image/png' };
+  }
+  // A tile beyond the source's deepest zoom: the matching part of its deepest tile, enlarged.
+  async function enlarged(source, z, x, y, get) {
+    const d = z - source.maxZoom, parent = await loadTile(source, source.maxZoom, x >> d, y >> d, get);
+    if (!parent || typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function') return null;
+    const image = await createImageBitmap(new Blob([parent.data], { type: parent.type })), size = 256 >> d;
+    const canvas = new OffscreenCanvas(256, 256), context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(image, (x - ((x >> d) << d)) * size, (y - ((y >> d) << d)) * size, size, size, 0, 0, 256, 256); image.close?.();
+    const blob = await canvas.convertToBlob(parent.type === 'image/png' ? { type: 'image/png' } : { type: 'image/jpeg', quality: .88 });
+    return { data: new Uint8Array(await blob.arrayBuffer()), type: blob.type };
   }
   // The source used around a place (for the credit line).
   function sourceAt(lon, lat, z = 14) {

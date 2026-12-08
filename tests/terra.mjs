@@ -117,6 +117,8 @@ const years = (lon, lat, z = 15) => tileUrls(agea, ...tileAt(lon, lat, z)).map(u
 assert.deepEqual(years(11.12, 46.07), [2023]); assert.deepEqual(years(13.14, 46.33), [2023]); assert.deepEqual(years(12.14, 46.54), [2024]);
 assert.deepEqual(years(9.19, 45.46), [2024]); assert.deepEqual(years(12.5, 41.9), [2023]); assert.deepEqual(years(13.36, 38.12), [2022]);
 assert.deepEqual(years(11.9, 46.36, 9).sort(), [2023, 2024], 'Trentino/Veneto border');
+// AgEA from z12 (zoomed out, Esri everywhere: no patchwork); z19 still AgEA (its z18 tile, enlarged).
+assert.equal(pick(...tileAt(11.12, 46.07, 11)).id, 'esri'); assert.equal(pick(...tileAt(11.12, 46.07, 12)).id, 'it'); assert.equal(pick(...tileAt(11.12, 46.07, 19)).id, 'it');
 // Parts: a JPEG is used as it is; empty PNGs and missing tiles give nothing.
 const jpegPart = { data: new Uint8Array([0xff, 0xd8, 0xff, 1]), type: 'image/jpeg' }, emptyPng = { data: new Uint8Array(876).fill(1).map((v, i) => i === 0 ? 0x89 : i === 1 ? 0x50 : v), type: 'image/png' };
 assert.equal((await loadTile(agea, ...tileAt(11.12, 46.07, 15), async () => jpegPart)).type, 'image/jpeg');

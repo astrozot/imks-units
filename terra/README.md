@@ -145,7 +145,9 @@ picks a source per tile:
   at least 1.5 km from the edge, at z8–19: swisstopo SWISSIMAGE
   (Switzerland), basemap.at Orthofoto (Austria), IGN orthophotos (France),
   PNOA (Spain), the 2023 orthophoto of the Province of Bolzano (South Tyrol),
-  and the AgEA orthophotos for the rest of Italy (20 cm, CC BY 4.0).
+  and the AgEA orthophotos for the rest of Italy (20 cm, CC BY 4.0) from z12
+  (zoomed out its images are hazy and differ by year; at z19, where AgEA has
+  no tiles, its z18 tile is enlarged).
   If the national server fails, Esri is used for that tile;
 - otherwise **Esri World Imagery**.
 
