@@ -191,6 +191,8 @@ const LAYER_ICONS = {
   ground: icon('<path d="M3 14h18M5 18h14"/>'),
   terrain: icon('<path d="m2 18 6-10 4 6 3-4 7 8H2Z"/>'),
   atmosphere: icon('<path d="M3 19h18M4 15a8 8 0 0 1 16 0M7 15a5 5 0 0 1 10 0"/>'),
+  atmosphereClouds: icon('<path d="M3 21h18M4 17a8 8 0 0 1 5.5-7.6M7 17a5 5 0 0 1 2.6-4.4"/><path d="M12.5 13h7a2.5 2.5 0 0 0 .2-5 3.6 3.6 0 0 0-6.9-.6 2.8 2.8 0 0 0-.3 5.6Z"/>'),
+  atmosphereOff: icon('<path d="M3 19h18M4 15a8 8 0 0 1 16 0M7 15a5 5 0 0 1 10 0" stroke-dasharray="2 2.5"/><path d="m4 4 16 16"/>'),
   milkyway: icon('<g fill="currentColor" stroke="none"><circle cx="4" cy="20" r="0.8"/><circle cx="7" cy="20" r="0.65"/><circle cx="5" cy="16" r="1"/><circle cx="8" cy="17" r="0.85"/><circle cx="8" cy="13" r="1.1"/><circle cx="11" cy="15" r="0.7"/><circle cx="11" cy="11" r="1.1"/><circle cx="14" cy="12" r="0.85"/><circle cx="14" cy="8" r="1.1"/><circle cx="17" cy="9" r="0.9"/><circle cx="16" cy="5" r="0.8"/><circle cx="19" cy="6" r="0.75"/><circle cx="20" cy="3" r="0.65"/></g><path d="M4 5v4M2 7h4M20 16v4M18 18h4" stroke-width="1.4"/>'),
   constellations: icon('<path d="M13.755 8.450 L13.897 3.500 L17.491 5.471 L13.755 8.450 L8.982 10.172 L6.509 20.500 L11.119 18.905 L13.755 8.450" stroke-width="1.15"/><circle cx="13.755241445928794" cy="8.450244173188208" r="1.05" fill="currentColor" stroke="none"/><circle cx="13.89700424885961" cy="3.5" r="1.05" fill="currentColor" stroke="none"/><circle cx="17.49112298124157" cy="5.470524749194598" r="1.55" fill="currentColor" stroke="none"/><circle cx="8.981994998729107" cy="10.172223208699972" r="1.05" fill="currentColor" stroke="none"/><circle cx="6.50887701875843" cy="20.5" r="1.05" fill="currentColor" stroke="none"/><circle cx="11.118642905905341" cy="18.90516538031108" r="1.05" fill="currentColor" stroke="none"/>'),
   boundaries: icon('<path d="M4 4h9v4h7v12H8v-5H4Z" stroke-dasharray="3 3"/>'),
@@ -320,7 +322,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         <p class="coelum-panel-note">Peak names identify visible summits from OpenStreetMap and GeoNames, placed on the terrain model’s summit nearest to each catalogued point; tap a summit or its name for elevation and distance. Coverage varies. Land cover colours come from ESA WorldCover; muted earth colours by slope only. While time runs, shadows normally catch up a moment later to keep the motion smooth; in sync, they are redrawn with every frame, at a lower frame rate on phones.</p>
         <p class="coelum-panel-note">The centre keeps the recommended brightness, including visible moonlight. Night exposure is used automatically after twilight. These options affect local terrain and are saved on this device.</p>
 `],
-    ['atmosphere', 'Atmosphere', 'sky', `${layerSwitch('atmosphere')}<p class="coelum-panel-note">Stars fade with twilight, moonlight and toward the horizon. Positions include refraction. Pressure and temperature set refraction. Humidity swells aerosols, softening distant mountains and broadening the Moon’s glow. Sky and mountain haze use physical Rayleigh and aerosol scattering, with ozone absorption and an approximate second scattering order. Clouds come only from the weather forecast.</p>
+    ['atmosphere', 'Atmosphere', 'sky', `${layerSwitch('atmosphere')}<div class="coelum-switches"><label><input type="checkbox" role="switch" data-clouds-shown><span>Show clouds (from the forecast)</span></label></div><p class="coelum-panel-note">Stars fade with twilight, moonlight and toward the horizon. Positions include refraction. Pressure and temperature set refraction. Humidity swells aerosols, softening distant mountains and broadening the Moon’s glow. Sky and mountain haze use physical Rayleigh and aerosol scattering, with ozone absorption and an approximate second scattering order. Clouds come only from the weather forecast.</p>
         <div class="coelum-switches"><label><input type="checkbox" role="switch" data-atmosphere-forecast><span>From the weather forecast</span></label></div>
         <p class="coelum-panel-note" data-atmosphere-forecast-note></p><div class="coelum-selects">
         <label>Pressure (hPa) <input type="number" min="0" max="1100" step="1" placeholder="Auto from elevation" data-atmosphere-setting="pressure"></label>
@@ -530,8 +532,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   // set ones (not light pollution) for the chart's hour, at the place, when
   // the forecast covers it. Snow on local terrain from the snow line of the
   // places around.
-  let airForecast = true;
-  try { airForecast = localStorage.getItem('imks-coelum-air-forecast') !== 'false'; } catch { /* private mode */ }
+  let airForecast = true, cloudsShown = true;
+  try { airForecast = localStorage.getItem('imks-coelum-air-forecast') !== 'false'; cloudsShown = localStorage.getItem('imks-coelum-clouds') !== 'false'; } catch { /* private mode */ }
+  const showClouds = on => { cloudsShown = on; try { localStorage.setItem('imks-coelum-clouds', String(on)); } catch { /* private mode */ } };
   let skyForecast = null, skyForecastKey = '', snowSamples = null, snowKey = '', snowMemo = null, forecastAir = null;
   let cloudProfile = null, cloudKey = '', cloudMemo = null;
   const ensureForecast = () => {
@@ -565,7 +568,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   // The forecast's cloud layers for the chart's hour, carried by the wind
   // minute by minute (cloudlayer.js draws them in Sky).
   const skyClouds = () => {
-    if (!airForecast || observerOrigin(place) !== 'topocentric' || (!cloudProfile && !skyForecast?.time)) return null;
+    if (!airForecast || !cloudsShown || observerOrigin(place) !== 'topocentric' || (!cloudProfile && !skyForecast?.time)) return null;
     const minute = Math.round(t / 60);
     if (cloudMemo?.minute !== minute || cloudMemo.profile !== cloudProfile || cloudMemo.forecast !== skyForecast) {
       const layersNow = cloudLayersAt(cloudProfile, skyForecast?.time ? skyForecast : null, t * 1000, Number.isFinite(place[2]) ? place[2] : 0);
@@ -1403,9 +1406,19 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       box.disabled = !surface && ['ground','atmosphere','horizontal'].includes(box.dataset.layer);
       box.checked = !box.disabled && Boolean(layers[mode][box.dataset.layer]);
     }
+    for (const box of root.querySelectorAll('[data-clouds-shown]')) { box.disabled = !surface || !layers.sky.atmosphere; box.checked = !box.disabled && cloudsShown; }
     for (const button of root.querySelectorAll('[data-toggle-layer]')) {
       const key = button.dataset.toggleLayer;
       button.disabled = !surface && ['ground', 'atmosphere', 'horizontal'].includes(key);
+      if (key === 'atmosphere') {
+        // Three states: atmosphere and clouds, atmosphere only, off.
+        const state = button.disabled || !layers.sky.atmosphere ? 'off' : cloudsShown ? 'clouds' : 'air';
+        const names = { clouds: 'Atmosphere and clouds', air: 'Atmosphere only', off: 'Off' }, next = { clouds: 'air', air: 'off', off: 'clouds' }[state];
+        button.setAttribute('aria-pressed', String(state !== 'off'));
+        if (button.dataset.atmosphereState !== state) { button.innerHTML = LAYER_ICONS[state === 'clouds' ? 'atmosphereClouds' : state === 'air' ? 'atmosphere' : 'atmosphereOff']; button.dataset.atmosphereState = state; }
+        button.setAttribute('aria-label', `Atmosphere: ${names[state]}. Next: ${names[next].toLowerCase()}`); button.title = `Atmosphere: ${names[state]} · Hold to configure`;
+        continue;
+      }
       const on = !button.disabled && Boolean(key === 'peakNames' ? appearance.peakNames : layers[mode][key]);
       button.setAttribute('aria-pressed', String(on));
       if (key === 'peakNames') {
@@ -2329,6 +2342,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       moonSize = ev.target.value === 'actual' ? 'actual' : 'magnitude';
       try { localStorage.setItem('imks-coelum-moon-size', moonSize); } catch { /* private mode */ }
     }
+    if (ev.target.matches('[data-clouds-shown]')) showClouds(ev.target.checked);
     if (ev.target.matches('[data-orient-level]')) { phoneLevel = ev.target.checked; try { localStorage.setItem('imks-phone-level', String(phoneLevel)); } catch { /* private mode */ } if (orient) applyPhone(); }
     if (ev.target.dataset.layer) {
       L[ev.target.dataset.layer] = ev.target.checked;
@@ -2492,6 +2506,11 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       } else if (key === 'peakNames') {
         choosePeakDisplay(peakDisplay() === 'labels' ? 'positions' : peakDisplay() === 'positions' ? 'off' : 'labels');
         return;
+      } else if (key === 'atmosphere') {
+        // Atmosphere and clouds → atmosphere only → off → atmosphere and clouds.
+        if (!layers.sky.atmosphere) { layers.sky.atmosphere = true; showClouds(true); }
+        else if (cloudsShown) showClouds(false);
+        else layers.sky.atmosphere = false;
       } else {
         const box = $(`[data-layer="${key}"]`);
         box.checked = !layers[mode][key];
@@ -2546,7 +2565,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       Object.assign(layers.chart, DEFAULT_LAYERS, { starBoost: 0 });
       Object.assign(layers.sky, SKY_LAYERS, { starBoost: 0 });
       appearance = terrainAppearance(TERRAIN_DEFAULTS); appearanceControls();
-      airPreferences = atmosphereSettings(ATMOSPHERE_DEFAULTS); saveAir();
+      airPreferences = atmosphereSettings(ATMOSPHERE_DEFAULTS); showClouds(true); saveAir();
       phoneLevel = false; $('[data-orient-level]').checked = false;
       try { localStorage.setItem('imks-phone-level', 'false'); } catch { /* private mode */ }
       if (orient) applyPhone();

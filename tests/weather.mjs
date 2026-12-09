@@ -163,9 +163,9 @@ assert.ok(Math.abs(W.cloudDrift(drifting, (T0 + 3600) * 1000)[850][0] - 36000) <
 
 // Cloud cover thresholds and light (cloudlayer.js, without WebGL).
 const C = await import('../js/cloudlayer.js');
-assert.ok(C.coverThreshold(.2, .5) > C.coverThreshold(.5, .5) && C.coverThreshold(.5, .5) > C.coverThreshold(.8, .5));
-assert.ok(Math.abs(C.coverThreshold(.5, .5) - .5) < .02);
-assert.equal(C.coverThreshold(0, .5), 2); assert.equal(C.coverThreshold(1, .5), -1);
+for (const kind of ['cumulus', 'stratus', 'cirrus']) assert.ok(C.coverThreshold(.2, kind) > C.coverThreshold(.5, kind) && C.coverThreshold(.5, kind) > C.coverThreshold(.8, kind), kind);
+assert.ok(Math.abs(C.coverThreshold(.5, 'stratus')) < .02);   // gradient noise: centred on 0
+assert.equal(C.coverThreshold(0, 'cumulus'), 9); assert.equal(C.coverThreshold(1, 'cumulus'), -9);
 const { physicalSky } = await import('../js/scattering.js');
 const noon = physicalSky(null, 100, { alt: 40, vector: [0, -0.77, 0.64], flux: 1 }, null);
 const overcast = C.cloudLight([{ kind: 'nimbostratus', base: 800, top: 3000, cover: 1 }], noon), thin = C.cloudLight([{ kind: 'cirrus', base: 8000, top: 9000, cover: .5 }], noon);

@@ -110,7 +110,7 @@ const pad = n => String(n).padStart(2, '0');
 export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
-  let selected = null, hits = [], labelsOn = true, lightMinutes = null, placements = new Map();
+  let selected = null, hits = [], labelsOn = true, lightMinutes = null, lightDay = 0, placements = new Map();
   const pointers = new Map(); let pinch = null, tap = null;
   // Phone following (Coelum's tracker) and the camera overlay under the view.
   let phone = null, phoneRequest = 0;
@@ -130,8 +130,11 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // --- Light: the real sky now, or at a chosen time today.
   const lightDate = () => {
     const now = new Date();
-    if (lightMinutes !== null) { const d = new Date(now); d.setHours(0, lightMinutes, 0, 0); return d; }
-    return now;
+    // Another day (lightDay days ahead, for the forecast's weather), at the
+    // slider's time, or now.
+    const d = new Date(now); d.setDate(d.getDate() + lightDay);
+    if (lightMinutes !== null) d.setHours(0, lightMinutes, 0, 0);
+    return d;
   };
   // --- Air: haze, humidity, temperature and pressure from the forecast
   // for the light's time (weather.js), else the standard clear sky. The
@@ -198,7 +201,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     const moonText = moon.alt > 0 && illum !== undefined ? ` · Moon ${Math.round(illum * 100)}%` : '';
     const snow = snowAt(date), clouds = cloudsAt(date), snowText = (clouds ? ` · ${clouds.layers.map(l => `${CLOUD_ABBR[l.kind]} ${Math.round(l.cover * 100)}%`).join(', ')}` : weatherOn() && (profile || forecast) ? ' · clear' : '') + (snow && snow.snowy ? ` · snow above ${Math.round(snow.line / 50) * 50} m` : '');
     const airText = air ? ` · ${air.temperature} °C, ${air.humidity}%${snowText}${forecast.stale ? ' (old forecast)' : ''}` : snowText;
-    $('time-label').textContent = `Light at ${pad(date.getHours())}:${pad(date.getMinutes())} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}${airText}`;
+    $('time-label').textContent = `Light at ${pad(date.getHours())}:${pad(date.getMinutes())}${dayName(lightDay)} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}${airText}`;
     // Never move the thumb under the finger.
     if (!sliding) $('time-slider').value = String(date.getHours() * 60 + date.getMinutes());
   };
@@ -510,21 +513,39 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   }
 
   // --- Light panel.
+  // Days: today and the next six (the forecast's range); another day keeps
+  // the time of day.
+  const DAY_NAME = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+  const dayLabel = offset => { if (!offset) return 'Today'; const d = new Date(); d.setDate(d.getDate() + offset); return `${DAY_NAME.format(d)} ${d.getDate()}`; };
+  const dayName = offset => offset ? `, ${dayLabel(offset)}` : '';
+  const renderDays = () => {
+    $('time-days').replaceChildren(...Array.from({ length: 7 }, (_, k) => {
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.day = String(k);
+      b.textContent = dayLabel(k); b.setAttribute('aria-pressed', String(k === lightDay));
+      return b;
+    }));
+  };
+  $('time-days').onclick = event => {
+    const b = event.target.closest('button[data-day]'); if (!b) return;
+    lightDay = Number(b.dataset.day);
+    if (lightDay && lightMinutes === null) { const now = new Date(); lightMinutes = now.getHours() * 60 + now.getMinutes(); }
+    renderDays(); timeLabel(); requestDraw();
+  };
   $('mountain-time').onclick = () => {
     const panel = $('time-panel'), show = panel.hidden;
     panel.hidden = !show; $('mountain-time').setAttribute('aria-pressed', String(show));
-    if (show) { select(null); timeLabel(); }
+    if (show) { select(null); renderDays(); timeLabel(); }
   };
   $('time-slider').oninput = event => {
     sliding = true;
     const m = Number(event.target.value);
-    $('time-label').textContent = `Light at ${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+    $('time-label').textContent = `Light at ${pad(Math.floor(m / 60))}:${pad(m % 60)}${dayName(lightDay)}`;
     clearTimeout(slideTimer);
     slideTimer = setTimeout(applySlide, performance.now() - slideApplied > 300 ? 0 : 90);
   };
   $('time-slider').onchange = () => { sliding = false; applySlide(); };
   for (const type of ['pointerup', 'pointercancel', 'blur']) $('time-slider').addEventListener(type, () => { if (sliding) { sliding = false; applySlide(); } });
-  $('time-now').onclick = () => { lightMinutes = null; timeLabel(); requestDraw(); };
+  $('time-now').onclick = () => { lightMinutes = null; lightDay = 0; renderDays(); timeLabel(); requestDraw(); };
   $('mountain-labels-toggle').onclick = () => { labelsOn = !labelsOn; $('mountain-labels-toggle').setAttribute('aria-pressed', String(labelsOn)); if (!labelsOn) select(null); requestDraw(); };
 
   // --- Compass: the view follows where the phone's back points (Coelum's

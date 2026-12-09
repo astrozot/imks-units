@@ -368,7 +368,7 @@ Terra uses Coelum's actual terrain builder, renderer, land-cover colours,
 water and label-visibility algorithms (five rings to a 150 km horizon, with a
 lighter mesh budget for phones). The sky and the lighting are those of the
 current time (night is night: moonlit, or a silhouette under the stars).
-**Light** opens a slider for any time of day today. The thumb and the time follow the finger at once; the view (sky, shadows, air and snow) follows a moment later, a few times a second while dragging, and settles on release.
+**Light** opens a slider for any time of day, and a row of days: today and the next six, the forecast's range, so a panorama shows the forecast weather (air, snow, clouds) and the Sun of the day chosen; **Now** returns to the present. The thumb and the time follow the finger at once; the view (sky, shadows, air and snow) follows a moment later, a few times a second while dragging, and settles on release.
 
 With **Weather from the forecast** (Panorama in Layers, on by default) the air of
 the view follows the forecast for the chosen time: temperature, humidity and
@@ -409,7 +409,13 @@ near the Sun. The clouds hide the stars, Sun and Moon, and dim the terrain's
 direct light and change its diffuse light (expected values over the cover).
 The Light line lists the layers in WMO abbreviations (Cu, Cb, Sc, St, Ns, Ac,
 As, Ci, Cs) with their cover. Not yet: a sea of clouds below the eye, fog,
-cloud shadows, clouds in front of distant mountains. Without a forecast (offline and none saved for the
+cloud shadows, clouds in front of distant mountains. Heaped clouds with height
+(cumulus, cumulonimbus) are stepped through: each heap is a dome on a flat
+base, its height from the same field (with smaller bubbles on top), its
+density thinning toward the surface so edges are wispy; lit more on its top
+and its sunward side. Other kinds are thin shells; all use gradient noise
+with turned octaves (no grid) plus a large-scale field that gathers them
+into patches; heaped kinds add cellular noise that makes separate heaps. Without a forecast (offline and none saved for the
 place) the standard clear air is used.
 
 The sky uses Coelum's physical scattering model, the same one that hazes the

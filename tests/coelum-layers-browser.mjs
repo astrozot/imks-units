@@ -64,7 +64,18 @@ try {
   });
   let g = await geometry();
   assert.ok(g.left >= 8 && g.right < g.anchorLeft && g.delta < 1 && g.rows === 1 && !g.scroll, JSON.stringify(g));
-  for (const key of ['milkyway', 'constellations', 'boundaries', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'minor', 'satellites', 'labels', 'atmosphere']) {
+  // Atmosphere: three states, atmosphere and clouds → atmosphere only → off.
+  {
+    const button = page.locator('[data-toggle-layer="atmosphere"]'), air = page.locator('[data-layer="atmosphere"]'), clouds = page.locator('[data-clouds-shown]');
+    const state = async () => [await button.getAttribute('data-atmosphere-state'), await button.getAttribute('aria-pressed'), await air.isChecked(), await clouds.isChecked()];
+    assert.deepEqual(await state(), ['clouds', 'true', true, true]);
+    await button.click(); assert.deepEqual(await state(), ['air', 'true', true, false]);
+    await button.click(); assert.deepEqual(await state(), ['off', 'false', false, false]);
+    assert.equal(await clouds.isDisabled(), true, 'Clouds need the atmosphere');
+    await button.click(); assert.deepEqual(await state(), ['clouds', 'true', true, true]);
+    assert.ok(await bar.isVisible(), 'Toggling leaves the bar open');
+  }
+  for (const key of ['milkyway', 'constellations', 'boundaries', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'minor', 'satellites', 'labels']) {
     const button = page.locator(`[data-toggle-layer="${key}"]`), checkbox = page.locator(`[data-layer="${key}"]`);
     const before = await checkbox.isChecked();
     await button.click();
