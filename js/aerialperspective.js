@@ -78,10 +78,10 @@ export function createAerialPerspective(gl){
  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Aerial volume framebuffer is unavailable');
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);let previous=null,far=150000,builds=0;
  const loc=n=>gl.getUniformLocation(program,n);
- return {render(sky,{W,H,radius,rotation,farField}){
-  far=farField;const key=[sky.medium.key,sky.height,...sky.sun,...sky.moon,sky.moonFlux,sky.solarFlux,sky.exposure,W,H,radius,...rotation,far].join(':');
+ return {render(sky,{W,H,radius,rotation,farField,shade=null}){
+  far=farField;const key=[sky.medium.key,sky.height,...sky.sun,...sky.moon,sky.moonFlux,sky.solarFlux,sky.exposure,W,H,radius,...rotation,far,JSON.stringify(shade||[])].join(':');
   if(key===previous)return;previous=key;builds++;
-  gl.useProgram(program);transport.set(sky,0);gl.bindVertexArray(vao);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
+  gl.useProgram(program);transport.set(sky,0,shade);gl.bindVertexArray(vao);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
   gl.uniform3fv(loc('cameraRight'),rotation.slice(0,3));gl.uniform3fv(loc('cameraUp'),rotation.slice(3,6));gl.uniform3fv(loc('cameraForward'),rotation.slice(6,9));
   gl.uniform2f(loc('cameraSize'),W,H);gl.uniform1f(loc('cameraRadius'),radius);gl.uniform1f(loc('aerialFar'),far);
   gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,WIDTH,HEIGHT);gl.drawArrays(gl.TRIANGLES,0,3);gl.bindFramebuffer(gl.FRAMEBUFFER,null);

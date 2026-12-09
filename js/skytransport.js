@@ -57,11 +57,12 @@ export function createSkyTransport(gl){
  gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,floating?gl.RGBA16F:gl.RGBA8,2*W,H,0,gl.RGBA,floating?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,null);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Sky transport target unavailable');gl.bindFramebuffer(gl.FRAMEBUFFER,null);
  let previous=null,builds=0,state=null;
- return {render(sky){
+ // shade: cloudlayer.js cloudShade() (the air under forecast clouds), or null.
+ return {render(sky,shade=null){
   state=sky;
-  const key=[sky.medium.key,sky.height,...sky.sun,...sky.moon,sky.solarFlux.toPrecision(4),sky.moonFlux.toPrecision(4),sky.exposure.toPrecision(4)].join(':');
+  const key=[sky.medium.key,sky.height,...sky.sun,...sky.moon,sky.solarFlux.toPrecision(4),sky.moonFlux.toPrecision(4),sky.exposure.toPrecision(4),JSON.stringify(shade||[])].join(':');
   if(key===previous)return;previous=key;builds++;
-  gl.useProgram(p);transport.set(sky,2);gl.uniform1i(gl.getUniformLocation(p,'encoded'),!floating);
+  gl.useProgram(p);transport.set(sky,2,shade);gl.uniform1i(gl.getUniformLocation(p,'encoded'),!floating);
   gl.bindVertexArray(vao);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,sky.moonFlux>0?2*W:W,H);
   gl.drawArrays(gl.TRIANGLES,0,3);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
  },bind(program){

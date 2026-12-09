@@ -322,14 +322,14 @@ export function snowLineFrom(forecasts, date) {
   return result((lo + hi) / 2, best / n);
 }
 
-// --- Clouds: a vertical profile (cloud cover and height at 13 pressure
-// levels, wind at four, convection) for a place, turned into cloud layers
+// --- Clouds: a vertical profile (cloud cover, height and temperature at 14
+// pressure levels, wind at four, convection) for a place, turned into cloud layers
 // for an hour. Kept in its own cache (newest 12 places), refreshed hourly.
 export const WEATHER_PROFILE_CACHE = 'imks-data-weather-profiles';
-const LEVELS = [1000, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200];
+const LEVELS = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200];
 const WIND_LEVELS = [850, 700, 500, 300];
 const PROFILE_HOURLY = {
-  ...Object.fromEntries(LEVELS.flatMap(l => [[`cc${l}`, `cloud_cover_${l}hPa`], [`z${l}`, `geopotential_height_${l}hPa`]])),
+  ...Object.fromEntries(LEVELS.flatMap(l => [[`cc${l}`, `cloud_cover_${l}hPa`], [`z${l}`, `geopotential_height_${l}hPa`], [`t${l}`, `temperature_${l}hPa`]])),
   ...Object.fromEntries(WIND_LEVELS.flatMap(l => [[`ws${l}`, `wind_speed_${l}hPa`], [`wd${l}`, `wind_direction_${l}hPa`]])),
   convectiveBase: 'convective_cloud_base', convectiveTop: 'convective_cloud_top', cape: 'cape', precipitation: 'precipitation',
   cloudLow: 'cloud_cover_low', cloudMid: 'cloud_cover_mid', cloudHigh: 'cloud_cover_high',
@@ -374,11 +374,10 @@ function windAt(profile, i, h) {
 // level }) at the hour nearest `date`, lowest first. From the profile:
 // runs of levels with ≥ 10 % cloud (above the ground) make a layer, its
 // cover the largest of its levels; low (base below 2500 m and below 2 km
-// over the ground), middle (below 6000 m) or high. Low layers are cumulus
-// where the air is unstable and convection reaches 1 km above them
-// (cumulonimbus past 7 km with CAPE ≥ 800), nimbostratus with steady
-// precipitation, else stratus (≥ 80 %) or stratocumulus; middle ones
-// altostratus (≥ 80 %) or altocumulus; high ones cirrostratus or cirrus.
+// over the ground), middle (below 6000 m) or high. The kind (cloudKind)
+// follows from the band, the cover, the depth and, where the profile has
+// temperatures, the layer's stability, whether an inversion caps it and
+// whether it is cold enough to be ice.
 // Without a profile, `forecast` (a point forecast) gives three layers at
 // typical heights from its low, middle and high cover. Null if neither
 // covers the time.
@@ -400,7 +399,7 @@ export function cloudLayersAt(profile, forecast, date, ground = 0) {
   // clouds lie below it (a sea of clouds). ground0, the lower of the eye's and
   // the point's ground, only sets where low clouds end.
   const ground0 = Math.min(ground, profile.elevation ?? ground) - 50;
-  const levels = LEVELS.map(l => ({ z: profile[`z${l}`]?.[i], c: (profile[`cc${l}`]?.[i] ?? 0) / 100 })).filter(v => v.z != null && v.z > 0).sort((a, b) => a.z - b.z);
+  const levels = LEVELS.map(l => ({ z: profile[`z${l}`]?.[i], c: (profile[`cc${l}`]?.[i] ?? 0) / 100, t: profile[`t${l}`]?.[i] ?? null })).filter(v => v.z != null && v.z > 0).sort((a, b) => a.z - b.z);
   // Runs of cloudy levels, split where they cross from low to middle or
   // middle to high, so a deep system becomes stratus under altostratus
   // under cirrostratus.
@@ -411,7 +410,13 @@ export function cloudLayersAt(profile, forecast, date, ground = 0) {
     const b = band(levels[k].z), floor = [-Infinity, lowTop, 6000][b], ceiling = [lowTop, 6000, Infinity][b];
     const base = Math.max(floor, k ? (levels[k - 1].z + levels[k].z) / 2 : Math.max(0, levels[k].z - 150));
     const top = Math.min(ceiling, e + 1 < levels.length ? (levels[e].z + levels[e + 1].z) / 2 : levels[e].z + 500);
-    layers.push({ base, top, cover: Math.min(1, Math.max(...levels.slice(k, e + 1).map(v => v.c))) });
+    // Depth of the run's core (levels with at least half its largest cover):
+    // a weakly cloudy level at either end must not make a thin deck deep.
+    const cover = Math.min(1, Math.max(...levels.slice(k, e + 1).map(v => v.c))), core = [];
+    for (let j = k; j <= e; j++) if (levels[j].c >= cover / 2) core.push(j);
+    const ka = core[0], ea = core[core.length - 1];
+    const depth = Math.min(top, ea < e ? (levels[ea].z + levels[ea + 1].z) / 2 : top) - Math.max(base, ka > k ? (levels[ka - 1].z + levels[ka].z) / 2 : base);
+    layers.push({ base, top, cover, depth, air: airOf(levels, k, e) });
     k = e;
   }
   const cape = profile.cape?.[i] ?? 0, precipitation = profile.precipitation?.[i] ?? 0;
@@ -420,15 +425,49 @@ export function cloudLayersAt(profile, forecast, date, ground = 0) {
   if (ct > 0 && ct < cb) ct += ground0;
   const convective = cape >= 100 && cb > 0 && ct - cb >= 1000;
   for (const l of layers) {
-    const low = l.base < lowTop, high = l.base >= 6000;
-    if (low && convective && l.top >= cb - 300) l.kind = ct >= 7000 && cape >= 800 ? 'cumulonimbus' : 'cumulus';
-    else if (low) l.kind = precipitation >= .5 && l.cover >= .8 ? 'nimbostratus' : l.cover >= .8 ? 'stratus' : 'stratocumulus';
-    else if (!high) l.kind = l.cover >= .8 ? 'altostratus' : 'altocumulus';
-    else l.kind = l.cover >= .8 ? 'cirrostratus' : 'cirrus';
-    if (l.kind === 'cumulus' || l.kind === 'cumulonimbus') { l.base = Math.max(l.base, cb); l.top = Math.max(l.top, ct); }
+    const band = l.base < lowTop ? 0 : l.base < 6000 ? 1 : 2;
+    if (band === 0 && convective && l.top >= cb - 300) l.kind = ct >= 7000 && cape >= 800 ? 'cumulonimbus' : 'cumulus';
+    else l.kind = cloudKind(band, l, { precipitation, ground: ground0 });
+    if ((l.kind === 'cumulus' || l.kind === 'cumulonimbus') && convective) { l.base = Math.max(l.base, cb); l.top = Math.max(l.top, ct); }
+    delete l.air; delete l.depth;
     Object.assign(l, windAt(profile, i, (l.base + l.top) / 2));
   }
   return layers;
+}
+// The air in and around a run of levels k…e: lapse rate inside (K/km, from
+// the neighbours for a single level), lapse rate from its top to the level
+// above (null at the top of the profile), mean and top temperature (°C).
+// Null without temperatures.
+function airOf(levels, k, e) {
+  const run = levels.slice(k, e + 1);
+  if (run.some(v => v.t == null)) return null;
+  const lapse = (a, b) => a && b && a.t != null && b.t != null && b.z > a.z ? (a.t - b.t) / (b.z - a.z) * 1000 : null;
+  const inside = e > k ? lapse(levels[k], levels[e]) : lapse(levels[k - 1] || levels[k], levels[e + 1] || levels[e]);
+  return { lapse: inside, cap: lapse(levels[e], levels[e + 1]), mean: run.reduce((a, v) => a + v.t, 0) / run.length, top: levels[e].t };
+}
+// The kind of a layer (not convective) in band 0 (low), 1 (middle) or 2
+// (high). With temperatures: ice (mean ≤ −30 °C, or top ≤ −38 °C) makes the
+// cirrus family at any height; low layers are fair-weather cumulus where
+// the layer is unstable (lapse ≥ 6.5 K/km), deep enough and broken,
+// stratus where they touch the ground in stable air, stratocumulus under an
+// inversion (the common grey deck, even when overcast); middle ones are
+// altostratus when deep (≥ 2 km) or stable and overcast without a cap, else
+// altocumulus (thin decks under an inversion, the cellular kind); warm high
+// layers (mean above −20 °C) are altocumulus. Without temperatures: by cover.
+export function cloudKind(band, { base, top, cover, air, depth = top - base }, { precipitation = 0, ground = 0 } = {}) {
+  if (band === 0 && precipitation >= .5 && cover >= .8 && (!air || depth >= 1000)) return 'nimbostratus';
+  if (!air) return band === 0 ? (cover >= .8 ? 'stratus' : 'stratocumulus') : band === 1 ? (cover >= .8 ? 'altostratus' : 'altocumulus') : (cover >= .8 ? 'cirrostratus' : 'cirrus');
+  const ice = air.mean <= -30 || (air.top <= -38 && air.mean <= -25), capped = air.cap != null && air.cap < 2, stable = air.lapse != null && air.lapse < 4;
+  const unstable = air.lapse != null && air.lapse >= 6.5;
+  if (ice && band > 0) return cover >= .8 || depth >= 2000 ? 'cirrostratus' : 'cirrus';
+  if (band === 0) {
+    if (unstable && !capped && depth >= 500 && cover < .7) return 'cumulus';
+    if (base <= ground + 250 && !unstable) return 'stratus';
+    if (capped) return 'stratocumulus';
+    return cover >= .8 && stable ? 'stratus' : 'stratocumulus';
+  }
+  if (band === 1) return depth >= 2000 || (stable && cover >= .8 && !capped) ? 'altostratus' : 'altocumulus';
+  return air.mean > -20 ? 'altocumulus' : cover >= .8 || depth >= 2000 ? 'cirrostratus' : 'cirrus';
 }
 // Layers between forecast hours: those of the hours before and after,
 // matched by group (low, middle, high; in order within a group), their

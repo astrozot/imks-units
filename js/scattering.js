@@ -76,9 +76,24 @@ function multipleSample(m,h,mu,out) {
 }
 // Integrate L = integral T_eye * (sigma_s * phase * T_light + j_order2) ds.
 // A closed-form homogeneous segment integral avoids overbright opaque haze.
-export function integrateScattering(m,height,view,source,{distance=Infinity,steps=32,multiple=true,direct=null,transfer=null}={}) {
+// Mean light on the air under forecast clouds (cloudlayer.js cloudShade):
+// layers highest first, each { base, top, direct, diffuse }, the factors on
+// direct sunlight and on skylight below its base (cumulative), changing
+// linearly through the layer. [direct, diffuse] at height h.
+export function shadeAt(shade,h,out=[1,1]) {
+  out[0]=1;out[1]=1;let above0=1,above1=1;
+  for(const l of shade||[]){
+    if(h>=l.top)break;
+    const f=clamp((l.top-h)/Math.max(l.top-l.base,1));
+    out[0]=above0+(l.direct-above0)*f;out[1]=above1+(l.diffuse-above1)*f;
+    if(h>=l.base)break;
+    above0=l.direct;above1=l.diffuse;
+  }
+  return out;
+}
+export function integrateScattering(m,height,view,source,{distance=Infinity,steps=32,multiple=true,direct=null,transfer=null,shade=null}={}) {
   height=clamp(height,0,ATMOSPHERE_HEIGHT);const r=EARTH_RADIUS+height,mu=clamp(view[2],-1,1),end=Math.min(distance,boundary(height,mu));
-  const L=[0,0,0],T=[1,1,1],light=[0,0,0],second=[0,0,0];
+  const L=[0,0,0],T=[1,1,1],light=[0,0,0],second=[0,0,0],shaded=[1,1];
   const nu=clamp(dot(view,source),-1,1),pr=rayleighPhase(nu),pa=aerosolPhase(nu,m.g);
   // Terrain shadows are not applied here: the terrain renderer applies them
   // per pixel to the single-scattering part (see aerialperspective.js).
@@ -88,6 +103,7 @@ export function integrateScattering(m,height,view,source,{distance=Infinity,step
     const dr=Math.exp(-h/8000)*m.molecular,da=Math.exp(-h/1500)*m.aerosol,dO=ozoneDensity(h);
     transmission(m,h,mus,true,light);
     if(multiple&&m.multiple)multipleSample(m,h,mus,second);
+    if(shade){shadeAt(shade,h,shaded);for(let k=0;k<3;k++){light[k]*=shaded[0];second[k]*=shaded[1];}}
     for(let k=0;k<3;k++) {
       const ext=RAYLEIGH[k]*dr+AEROSOL*da+OZONE[k]*dO,tr=Math.exp(-ext*ds);
       const j=(RAYLEIGH[k]*dr*pr+AEROSOL*ALBEDO*da*pa)*light[k]+(RAYLEIGH[k]*dr+AEROSOL*ALBEDO*da)*second[k];
@@ -146,7 +162,12 @@ export function physicalSky(settings,height,sun,moon=null) {
   const solar=integrateScattering(medium,sky.height,[0,0,1],sunDirection).radiance;
   const solarLuminance=(0.2126*solar[0]+0.7152*solar[1]+0.0722*solar[2])*sky.solarFlux;
   // Exposure is a display adaptation, not an extra atmospheric light source.
-  sky.exposure=0.8/(Math.sqrt(Math.max(0,solarLuminance))+0.05*Math.sqrt(Math.max(0,luminance-solarLuminance))+0.00002);
+  // Above ~10° of solar elevation brightness follows the square root of the
+  // zenith luminance; below, the eye adapts much more (power 0.85), so a
+  // twilight sky stays coloured and bright toward the Sun instead of turning
+  // black while it is still a thousand times brighter than the night.
+  const ADAPT=6e-3,solarTerm=solarLuminance>=ADAPT?Math.sqrt(solarLuminance):Math.sqrt(ADAPT)*(Math.max(0,solarLuminance)/ADAPT)**0.85;
+  sky.exposure=0.8/(solarTerm+0.05*Math.sqrt(Math.max(0,luminance-solarLuminance))+0.00002);
   sky.pollution=pollution;
   sky.irradiance=[0,0,0];
   // Cosine-weighted hemisphere quadrature aligned to each source's azimuth.
@@ -163,9 +184,10 @@ export function physicalSky(settings,height,sun,moon=null) {
   skyCache.set(cacheKey,sky);if(skyCache.size>6)skyCache.delete(skyCache.keys().next().value);
   return sky;
 }
-export function skyRadiance(sky,view,distance=Infinity) {
-  const sun=integrateScattering(sky.medium,sky.height,view,sky.sun,{distance}).radiance;
-  const moon=sky.moonFlux?integrateScattering(sky.medium,sky.height,view,sky.moon,{distance}).radiance:[0,0,0];
+// shade: cloud shading of the air (shadeAt), or null for a clear sky.
+export function skyRadiance(sky,view,distance=Infinity,shade=null) {
+  const sun=integrateScattering(sky.medium,sky.height,view,sky.sun,{distance,shade}).radiance;
+  const moon=sky.moonFlux?integrateScattering(sky.medium,sky.height,view,sky.moon,{distance,shade}).radiance:[0,0,0];
   return sun.map((v,k)=>v*sky.solarFlux+moon[k]*sky.moonFlux);
 }
 export function displayRadiance(rgb,exposure) {
@@ -181,6 +203,9 @@ export const SCATTERING_GLSL=`
 uniform sampler2D opticalColumns, multipleScattering;
 uniform vec3 mediumParameters, scatteringSun, scatteringMoon;
 uniform float scatteringHeight, scatteringExposure, scatteringMoonFlux, scatteringSolarFlux, scatteringPollution;
+// Cloud shading of the air (shadeAt): highest layer first, base, top and the
+// direct and diffuse factors below it.
+uniform int atmShadeCount;uniform vec4 atmShadeLayer[4];
 const float ATM_R=6371000.0,ATM_H=100000.0;
 const vec3 ATM_B_R=vec3(5.802e-6,13.558e-6,33.1e-6),ATM_B_O=vec3(0.650e-6,1.881e-6,0.085e-6);
 vec2 atmUV(vec2 uv,vec2 size){return (clamp(uv,0.0,1.0)*(size-1.0)+0.5)/size;}
@@ -188,6 +213,16 @@ float atmHorizon(float h){return -sqrt(max(0.0,1.0-pow(ATM_R/(ATM_R+h),2.0)));}
 float atmBoundary(float h,float mu){float r=ATM_R+h;if(mu<atmHorizon(h))return max(0.0,-r*mu-sqrt(max(0.0,r*r*(mu*mu-1.0)+ATM_R*ATM_R)));return -r*mu+sqrt(max(0.0,r*r*(mu*mu-1.0)+pow(ATM_R+ATM_H,2.0)));}
 vec3 atmTransmission(float h,float mu){h=clamp(h,0.0,ATM_H);float mh=atmHorizon(h),visible=smoothstep(-0.00465,0.00465,mu-mh);if(visible<=0.0)return vec3(0);vec3 d=texture(opticalColumns,atmUV(vec2(sqrt(clamp((mu-mh)/(1.0-mh),0.0,1.0)),sqrt(h/ATM_H)),vec2(128,48))).rgb;d*=100000.0;return visible*exp(-(ATM_B_R*mediumParameters.x*d.r+3e-5*mediumParameters.y*d.g+ATM_B_O*d.b));}
 vec3 atmSecond(float h,float mu){return texture(multipleScattering,atmUV(vec2((sign(mu)*sqrt(abs(mu))+1.0)*0.5,sqrt(clamp(h/ATM_H,0.0,1.0))),vec2(48,20))).rgb;}
+vec2 atmShade(float h){
+ vec2 above=vec2(1),s=vec2(1);
+ for(int i=0;i<4;i++){
+  if(i>=atmShadeCount)break;vec4 l=atmShadeLayer[i];
+  if(h>=l.y)break;
+  s=mix(above,l.zw,clamp((l.y-h)/max(l.y-l.x,1.0),0.0,1.0));
+  if(h>=l.x)break;above=l.zw;
+ }
+ return s;
+}
 // Lsingle receives the single-scattering (direct-light) part of the result,
 // the only part a terrain shadow can remove.
 vec3 atmIntegrate(vec3 v,vec3 source,float distanceLimit,out vec3 T,out vec3 Lsingle){
@@ -199,9 +234,10 @@ vec3 atmIntegrate(vec3 v,vec3 source,float distanceLimit,out vec3 T,out vec3 Lsi
   vec3 p=vec3(0,0,r)+v*t;float rp=length(p),h=max(0.0,rp-ATM_R),mus=dot(p,source)/rp;
   float dr=exp(-h/8000.0)*mediumParameters.x,da=exp(-h/1500.0)*mediumParameters.y,dO=max(0.0,1.0-abs(h-25000.0)/15000.0);
   vec3 ext=ATM_B_R*dr+3e-5*da+ATM_B_O*dO,tr=exp(-ext*ds);
-  vec3 single=(ATM_B_R*dr*pr+3e-5*0.9*da*pa)*atmTransmission(h,mus);
+  vec2 sh=atmShadeCount>0?atmShade(h):vec2(1);
+  vec3 single=(ATM_B_R*dr*pr+3e-5*0.9*da*pa)*atmTransmission(h,mus)*sh.x;
   vec3 w=T*mix(vec3(ds),(1.0-tr)/max(ext,vec3(1e-20)),step(vec3(1e-12),ext));
-  L+=(single+(ATM_B_R*dr+3e-5*0.9*da)*atmSecond(h,mus))*w;Lsingle+=single*w;T*=tr;
+  L+=(single+(ATM_B_R*dr+3e-5*0.9*da)*atmSecond(h,mus)*sh.y)*w;Lsingle+=single*w;T*=tr;
  }
  return L;
 }
@@ -217,7 +253,11 @@ export function scatteringUniforms(gl,program){
   const textures=[gl.createTexture(),gl.createTexture()];let last=null;
   const scaledColumns=Float32Array.from(opticalColumns(),v=>v/100000);
   const loc=n=>gl.getUniformLocation(program,n);
-  return {set(sky,firstUnit){
+  // shade: cloudShade() layers (highest first) or null.
+  return {set(sky,firstUnit,shade=null){
+    const list=(shade||[]).slice(-4);
+    gl.uniform1i(loc('atmShadeCount'),list.length);
+    if(list.length)gl.uniform4fv(loc('atmShadeLayer'),[...list.flatMap(l=>[l.base,l.top,l.direct,l.diffuse]),...new Array(16-4*list.length).fill(0)]);
     [scaledColumns,sky.medium.multiple].forEach((data,i)=>{
       gl.activeTexture(gl.TEXTURE0+firstUnit+i);gl.bindTexture(gl.TEXTURE_2D,textures[i]);
       if(last!==sky.medium){const [w,h]=i?multipleDimensions:opticalDimensions;gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,w,h,0,gl.RGBA,gl.FLOAT,data);}

@@ -194,12 +194,50 @@ vec2 clSlab(vec3 o,vec3 v,float lo,float hi,float maxDist){
 // path inside the slab (looking up at a base, down at a top, through fog,
 // or up to the terrain), the field read where the ray enters (or a little
 // ahead inside it); lit as a base from below, a top from above, a side far off.
-vec4 clLayer(int i,vec3 o,vec3 v,float maxDist){
+// From inside a layer (fog, or a low deck around the eye): the ray is
+// marched, each cloudy patch a bank whose top rises with the field above the
+// threshold and thins to nothing at its edge, so patches never stand as
+// flat-topped walls; denser toward the bank's middle, brighter toward its top.
+vec4 clInside(int i,vec3 o,vec3 v,float maxDist,float jitter){
+ float base=clGeo[i].x,top=clGeo[i].y,thick=max(top-base,10.0),soft=clShape[i].z;
+ vec2 iv=clSlab(o,v,base,top,maxDist);
+ float end=min(iv.y,60000.0);
+ if(end<=0.0)return vec4(0);
+ float sigma=clGeo[i].w/thick,cosSun=dot(v,clSun);
+ vec3 baseL=(clSunX[i]*max(clSun.z,0.0)+clSkyX[i])/(1.0+0.1125*clGeo[i].w),topL=clSunX[i]*max(clSun.z,0.0)+clSkyX[i];
+ vec3 acc=vec3(0);float alpha=0.0;
+ const int N=28;
+ for(int k=0;k<N;k++){
+  if(alpha>0.98)break;
+  float a0=(float(k)+jitter)/float(N),a1=(float(k)+1.0)/float(N),s=end*a0*a0,ds=end*(a1*a1-(float(k)/float(N))*(float(k)/float(N)));
+  vec3 p=o+s*v;float z=(length(p)-CL_EARTH-base)/thick;
+  if(z<0.0||z>1.0)continue;
+  vec2 xy=s*v.xy,nq=clLocal(i,xy);
+  // Details finer than the step would only add noise: blur them away.
+  float footprint=max(s*clPixelAngle,ds)*clShape[i].y;
+  float e=clField(i,nq,footprint,3)-clThr(i,xy),m=smoothstep(-0.3*soft,soft,e);
+  if(m<=0.0)continue;
+  // The bank's top, softened by the height the step spans (long grazing
+  // steps would otherwise flip in and out from pixel to pixel).
+  float dz=abs(dot(v,normalize(p)))*ds/thick;
+  float tf=m*(0.35+0.65*smoothstep(0.0,0.4,e)),inside=smoothstep(-0.5*dz,0.25+0.5*dz,tf-z);
+  if(inside<=0.0)continue;
+  // Wisps where the view is close enough to show them.
+  float detail=clGradient(clTurn(3,nq*8.0)+clOff(i,3))*(1.0-smoothstep(0.3,0.8,footprint*8.0));
+  float a=1.0-exp(-sigma*(0.4+0.6*m)*inside*(0.8+0.5*detail)*ds),haze=1.0-exp(-clBeta[i]*s);
+  vec3 X=mix(baseL,topL,clamp(z/max(tf,0.05),0.0,1.0))*(0.93+0.2*detail)+clCityX[i];
+  X=mix(X+clSunX[i]*0.06*(1.0+cosSun),clSkyX[i]*1.1,haze);
+  acc+=(1.0-alpha)*a*clSrgb(1.0-exp(-max(X,vec3(0))));alpha+=(1.0-alpha)*a;
+ }
+ return vec4(acc,alpha);
+}
+vec4 clLayer(int i,vec3 o,vec3 v,float maxDist,float jitter){
  float base=clGeo[i].x,top=clGeo[i].y,thick=max(top-base,10.0);
+ bool below=clEye<base,above=clEye>top;
+ if(!below&&!above)return clInside(i,o,v,maxDist,jitter);
  vec2 iv=clSlab(o,v,base,top,maxDist);
  if(iv.y<=iv.x)return vec4(0);
- bool below=clEye<base,above=clEye>top;
- float L=iv.y-iv.x,s=below||above?iv.x:iv.x+min(L,3000.0)*0.5;
+ float L=iv.y-iv.x,s=iv.x;
  vec3 p=o+s*v;float mu=abs(dot(v,normalize(p)));
  vec2 nq=clLocal(i,s*v.xy);
  float footprint=s*clPixelAngle*clShape[i].y/max(mu,0.1);
@@ -286,7 +324,7 @@ vec4 clAlong(vec3 o,vec3 v,float maxDist,float jitter){
  for(int n=0;n<${MAX_LAYERS};n++){
   if(n>=clCount||alpha>0.995)break;
   int i=v.z>=0.0?n:clCount-1-n;
-  vec4 c=clTower[i]>0.0?clHeaps(i,o,v,maxDist,jitter):clLayer(i,o,v,maxDist);
+  vec4 c=clTower[i]>0.0?clHeaps(i,o,v,maxDist,jitter):clLayer(i,o,v,maxDist,jitter);
   acc+=(1.0-alpha)*c.rgb;alpha+=(1.0-alpha)*c.a;
  }
  return vec4(acc,alpha);
@@ -338,13 +376,16 @@ export function cloudUniforms(layers, { physical, eye, origin, drift, cover = nu
   const exposure = physical.exposure / Math.PI, sun = physical.sun;
   const ox = origin[1] * 111320 * Math.cos(origin[0] * Math.PI / 180), oy = origin[0] * 110574;
   const fold = v => ((v % PERIOD) + PERIOD) % PERIOD;
+  // Light left by the layers above each one (its own shading excluded).
+  const shade = cloudShade(layers, physical), aboveOf = base => { let f = { direct: 1, diffuse: 1 }; for (const x of shade) { if (x.base <= base) break; f = x; } return f; };
   for (const l of layers.filter(l => l.cover > .02).slice(0, MAX_LAYERS)) {
     const shape = SHAPES[l.kind] || SHAPES.stratocumulus, tau = CLOUD_KINDS[l.kind]?.tau ?? 10, h = (l.base + l.top) / 2;
     // Direct sunlight reaching the layer's height (zero in the Earth's
     // shadow); the sky's irradiance (with the Moon's at night) as ambient.
     sourceTransmission(physical.medium, h, sun[2], true, T);
-    const sunX = T.map(v => physical.solarFlux * v * exposure);
-    const skyX = physical.irradiance.map(v => v * exposure);
+    const above = aboveOf(l.base);
+    const sunX = T.map(v => physical.solarFlux * v * exposure * above.direct);
+    const skyX = physical.irradiance.map(v => v * exposure * above.diffuse);
     // City light on the base, mostly for low clouds.
     const cityX = [3e-6, 2.3e-6, 1.6e-6].map(v => (physical.pollution || 0) * v * 4 * Math.exp(-(l.base - eye) / 3000) * physical.exposure);
     // Noise coordinates: the wind frame (x along it), cells of `scale`.
@@ -408,19 +449,29 @@ export function setCloudUniforms(gl, program, list, { sun = [0, 0, 1], eye = 0, 
 // Sun's path), diffuse light from the gaps plus the two-stream light through
 // the clouds. { direct, diffuse } for terrainrender's `clouds`.
 export function cloudLight(layers, physical) {
-  if (!layers?.length || !physical) return null;
+  const shade = cloudShade(layers, physical);
+  if (!shade.length) return null;
+  const { direct, diffuse } = shade[shade.length - 1];
+  return { direct, diffuse };
+}
+// The same, below each layer: layers highest first, each { base, top,
+// direct, diffuse } with the factors under its base (all layers above
+// included). Shades the air (scattering.js shadeAt) and the lower layers.
+export function cloudShade(layers, physical) {
+  if (!layers?.length || !physical) return [];
   const mu = Math.max(physical.sun[2], .02), T = [0, 0, 0];
   sourceTransmission(physical.medium, 0, physical.sun[2], true, T);
   let dir = physical.solarFlux * T[1] * Math.max(physical.sun[2], 0), sky = physical.irradiance[1];
-  const dir0 = dir, sky0 = Math.max(sky, 1e-9);
-  for (const l of [...layers].sort((a, b) => b.base - a.base)) {
+  const dir0 = dir, sky0 = Math.max(sky, 1e-30), out = [];
+  for (const l of layers.filter(l => l.cover > .02).sort((a, b) => b.base - a.base)) {
     const tau = CLOUD_KINDS[l.kind]?.tau ?? 10, c = Math.max(0, Math.min(1, l.cover)), tc = 1 / (1 + .1125 * tau);
     const through = Math.exp(-tau / mu);
     const diffuse = sky * (1 - c) + c * ((dir + sky) * tc - dir * through);
     dir = dir * (1 - c * (1 - through));
     sky = Math.max(0, diffuse);
+    out.push({ base: l.base, top: l.top, direct: dir0 > 0 ? dir / dir0 : 1, diffuse: sky0 > 1e-30 ? sky / sky0 : 1 });
   }
-  return { direct: dir0 > 0 ? dir / dir0 : 1, diffuse: sky / sky0 };
+  return out;
 }
 
 export function createCloudRenderer() {

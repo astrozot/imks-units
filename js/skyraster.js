@@ -215,7 +215,7 @@ function setup(g, gl) {
   Object.assign(g, { gl, u, program, milkyTexture, hillTexture, hill: hillAt, transport:createSkyTransport(gl) });
   return true;
 }
-function gpuRaster(g, { W, H, radius, camera, toJ2000, kind, milkyWay, ground, atmosphere, sun, moon, groundColor, hill, atmosphereSettings, eyeElevation, samples=45000, colours=null }) {
+function gpuRaster(g, { W, H, radius, camera, toJ2000, kind, milkyWay, ground, atmosphere, sun, moon, groundColor, hill, atmosphereSettings, eyeElevation, samples=45000, colours=null, shade=null }) {
   const { gl, u, canvas } = g, sky = kind === 'sky', k = sky && atmosphere ? Math.min(1,Math.sqrt(samples/(W*H))) : Math.min(2, Math.max(1, window.devicePixelRatio || 1));
   const w = Math.ceil(W * k), h = Math.ceil(H * k), rows = sky && ground ? 2 * h : h;
   if (canvas.width !== w || canvas.height !== rows) { canvas.width = w; canvas.height = rows; }
@@ -228,7 +228,7 @@ function gpuRaster(g, { W, H, radius, camera, toJ2000, kind, milkyWay, ground, a
     g.hill = hill;
   }
   let colourState=null;
-  if(sky){colourState=colours||skyColours({sun,moon,atmosphere,groundColor,atmosphereSettings,eyeElevation});if(atmosphere)g.transport.render(colourState.physical);}
+  if(sky){colourState=colours||skyColours({sun,moon,atmosphere,groundColor,atmosphereSettings,eyeElevation});if(atmosphere)g.transport.render(colourState.physical,shade);}
   gl.useProgram(g.program);gl.viewport(0,0,w,rows);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,g.milkyTexture);
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,g.hillTexture);

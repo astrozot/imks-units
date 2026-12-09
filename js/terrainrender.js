@@ -3,7 +3,7 @@ import { physicalSky, SCATTERING_GLSL, scatteringUniforms } from './scattering.j
 import { terrainGpuMesh, terrainDrawGroups, TERRAIN_VERTEX_STRIDE } from './terrainlighting.js';
 import { lightVector } from './terrainmesh.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
-import { CLOUD_GLSL, cloudUniforms, setCloudUniforms } from './cloudlayer.js';
+import { CLOUD_GLSL, cloudUniforms, setCloudUniforms, cloudShade } from './cloudlayer.js';
 // Geometry only carries shape. Shading normals and Sun/Moon shadows are
 // per-pixel lookups into per-ring textures derived from the height grids, so
 // triangle edges and mesh simplification never show in the lighting.
@@ -721,6 +721,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const cloudSpec = clouds && !paper && atmosphere && clouds.layers?.length ? clouds : null;
       const physical=atmosphere?(sky?.physical||physicalSky(atmosphereSettings,eyeElevation,{alt:sun.alt,vector:lightVector(sun.az,sun.alt),flux:solarFlux},moon?{alt:moon.alt,vector:lightVector(moon.az,moon.alt),illum:(1+Math.cos((moon.phase??180)*Math.PI/180))/2}:null)):null;
       const cloudList=cloudSpec&&physical?cloudUniforms(cloudSpec.layers,{physical,eye:eyeElevation,origin:cloudSpec.origin||[0,0],drift:cloudSpec.drift,cover:cloudSpec.cover}):null;
+      // The haze under the clouds gets the light they let through.
+      const airShade=cloudSpec&&physical?cloudShade(cloudSpec.layers,physical):null;
       // Old form: clouds = { direct, diffuse } only (no pattern).
       const cloudFactors=cloudSpec?.light||(clouds&&'diffuse' in clouds?clouds:null);
       // Camera/lighting-independent UI redraws and unfinished shadow bands
@@ -728,7 +730,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
       const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
-        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,
+        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
       const sceneReused=sceneKey===lastSceneKey;
@@ -736,7 +738,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const sceneStart=performance.now();
       if(!sceneReused){
       const aerialStart=performance.now();
-      if(physical&&!paper)aerial.render(physical,{W,H,radius,rotation,farField});
+      if(physical&&!paper)aerial.render(physical,{W,H,radius,rotation,farField,shade:airShade});
       if(profile)sync();aerialMs=performance.now()-aerialStart;
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer); gl.viewport(0,0,w,h); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       const r=rotation.slice(0,3), up=rotation.slice(3,6), forward=rotation.slice(6,9);
@@ -756,7 +758,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       setCloudUniforms(gl,scene,cloudList,{sun:physical?.sun||light,eye:eyeElevation,pixelAngle:1/radius});
       gl.uniform4f(u(scene,'snow'),snow?.line??0,snow?.width??0,snow?.south??0,snow&&Number.isFinite(snow.line)?1:0);
 
-      if(physical){transport.set(physical,11);if(!paper)aerial.bind(scene);}
+      if(physical){transport.set(physical,11,airShade);if(!paper)aerial.bind(scene);}
       const skyColour=sky||{zenith:[0.13,0.32,0.72],horizon:[0.6,0.73,0.88]};
       gl.uniform3fv(u(scene,'skyIrradiance'),physical?.irradiance||[0,0,0]);
       gl.uniform3fv(u(scene,'skyZenith'),skyColour.zenith);gl.uniform3fv(u(scene,'skyHorizon'),skyColour.horizon);

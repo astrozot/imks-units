@@ -191,7 +191,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const sunNow = () => {
     const where = current?.surface.place || place, date = lightDate(), air = airAt(date);
     if (sky) {
-      sky.update(date, where, current?.surface.eye ?? where[2] ?? 0, air);
+      sky.update(date, where, current?.surface.eye ?? where[2] ?? 0, air, cloudsAt(date));
       const { sun, moon, illum, physical } = sky.lighting();
       return { sun, moon, illum, physical, date, air };
     }

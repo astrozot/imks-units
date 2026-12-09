@@ -4,7 +4,7 @@
 // Coelum's ephemerides. Drawn on a canvas that the terrain renderer uses as
 // its opaque backdrop, so everything here stays behind the mountains.
 import { physicalSky, skyRadiance, sourceTransmission } from '../js/scattering.js';
-import { createCloudRenderer } from '../js/cloudlayer.js';
+import { createCloudRenderer, cloudShade } from '../js/cloudlayer.js';
 import { lightVector } from '../js/terrainmesh.js';
 import { horizontal, magnitude, aspect, siderealTime, precessVector, centuries } from '../js/astro.js';
 import { STARS } from './stars.js';
@@ -25,7 +25,11 @@ for (let i = 0; i <= 720; i++) {
 }
 const rowOf = alt => ROW_OF[Math.max(0, Math.min(720, Math.round((alt + 90) * 4)))];
 // Night-sky floor and display curve of the terrain shader (atmBackground).
-const FLOOR = [1e-7, 1.8e-7, 2.4e-7], DARK_SKY = 1.7e-7;
+// The floor is a display choice (a moonless night is not drawn black) and
+// lies ~130 times above the real natural night sky (~2e-4 cd/m², ~1.3e-9 of
+// the Sun's illuminance per steradian). For the stars the twilight is compared
+// with the real night sky, the floor and skyglow scaled down to match it.
+const FLOOR = [1e-7, 1.8e-7, 2.4e-7], DARK_SKY = 1.3e-9, FLOOR_TO_DARK = DARK_SKY / 1.7e-7;
 const SRGB = new Uint8ClampedArray(1025);
 for (let i = 0; i <= 1024; i++) { const x = i / 1024; SRGB[i] = Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)); }
 const display = X => SRGB[Math.round(1024 * (1 - Math.exp(-Math.max(0, X))))];
@@ -66,26 +70,30 @@ export function createSky() {
   let state = null, version = 0, buffer = null, cloudRenderer = null;
 
   // Sky radiance (exposed, linear) and luminance (physical) in each table cell.
-  function skyTable(sky, sunVector, moonVector, sun, moon) {
+  // shade: cloudShade() of the forecast clouds (the air under them is lit
+  // by what they let through), or null.
+  function skyTable(sky, sunVector, moonVector, sun, moon, shade = null) {
     const X = new Float32Array(COLS * ROWS * 3), Y = new Float32Array(COLS * ROWS);
     // Lambertian ground under the sky's diffuse light and the direct Sun/Moon.
-    const albedo = [0.1, 0.11, 0.07], T = [0, 0, 0], ground = [0, 0, 0];
+    const albedo = [0.1, 0.11, 0.07], T = [0, 0, 0], ground = [0, 0, 0], under = shade?.length ? shade[shade.length - 1] : { direct: 1, diffuse: 1 };
     for (const [o, v, flux] of [[sun, sunVector, sky.solarFlux], [moon, moonVector, sky.moonFlux]]) {
       if (!flux || o.trueAlt <= 0) continue;
       sourceTransmission(sky.medium, sky.height, v[2], true, T);
-      for (let k = 0; k < 3; k++) ground[k] += flux * T[k] * v[2];
+      for (let k = 0; k < 3; k++) ground[k] += flux * T[k] * v[2] * under.direct;
     }
-    for (let k = 0; k < 3; k++) ground[k] = albedo[k] / Math.PI * (ground[k] + sky.irradiance[k]);
+    for (let k = 0; k < 3; k++) ground[k] = albedo[k] / Math.PI * (ground[k] + sky.irradiance[k] * under.diffuse);
     for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
-      const alt = ALTS[j], L = skyRadiance(sky, lightVector(i * AZ_STEP, Math.max(alt, -0.3))), o = j * COLS + i;
+      const alt = ALTS[j], L = skyRadiance(sky, lightVector(i * AZ_STEP, Math.max(alt, -0.3)), Infinity, shade), o = j * COLS + i;
       // Below the horizon (only seen under the nearest terrain): ground, lightly hazed.
-      const g = Math.max(0, Math.min(1, -alt / 2));
+      const g = Math.max(0, Math.min(1, -alt / 2)), light = [0, 0, 0], night = [0, 0, 0];
       for (let k = 0; k < 3; k++) {
-        const value = L[k] * (1 - 0.97 * g) + ground[k] * g + FLOOR[k] + sky.pollution * [3e-6, 2.3e-6, 1.6e-6][k] * (1 + 3 * Math.exp(-Math.max(alt, 0) / 8.6));
+        light[k] = L[k] * (1 - 0.97 * g) + ground[k] * g;
+        night[k] = FLOOR[k] + sky.pollution * [3e-6, 2.3e-6, 1.6e-6][k] * (1 + 3 * Math.exp(-Math.max(alt, 0) / 8.6));
         // Never darker than the moonless night sky, so silhouettes stay visible.
-        X[o * 3 + k] = Math.max(value * sky.exposure, FLOOR[k] * 40000);
+        X[o * 3 + k] = Math.max((light[k] + night[k]) * sky.exposure, FLOOR[k] * 40000);
       }
-      Y[o] = luminance(X[o * 3], X[o * 3 + 1], X[o * 3 + 2]) / sky.exposure;
+      // Physical luminance for the stars (see FLOOR).
+      Y[o] = luminance(...light) + luminance(...night) * FLOOR_TO_DARK;
     }
     return { X, Y };
   }
@@ -100,8 +108,10 @@ export function createSky() {
   // Positions for this minute and place; the table follows the Sun and Moon.
   // `air`: atmosphere settings (atmosphere.js), e.g. from the forecast;
   // null for the standard clear sky.
-  function update(date, place, eye, air = null) {
-    const t = Math.floor(date.getTime() / 60000) * 60, key = `${t}:${place[0].toFixed(4)}:${place[1].toFixed(4)}:${Math.round(eye)}:${air ? JSON.stringify(air) : ''}`;
+  // clouds: { layers } from the forecast, or null (clear sky).
+  function update(date, place, eye, air = null, clouds = null) {
+    const layers = clouds?.layers?.length ? clouds.layers : null;
+    const t = Math.floor(date.getTime() / 60000) * 60, key = `${t}:${place[0].toFixed(4)}:${place[1].toFixed(4)}:${Math.round(eye)}:${air ? JSON.stringify(air) : ''}:${layers ? JSON.stringify(layers.map(l => [Math.round(l.base / 20), Math.round(l.top / 20), Math.round(l.cover * 50), l.kind])) : ''}`;
     if (state?.key === key) return state;
     const where = [place[0], place[1], eye], bodies = {};
     for (const body of BODIES) {
@@ -113,7 +123,7 @@ export function createSky() {
     sun.radius = 0.2666 * RAD * 149597870.7 / sun.dist; moon.radius = Math.asin(1737.4 / moon.dist);
     // The renderer computes the same physical sky from these arguments (cached).
     const physical = physicalSky(air, eye, { alt: sun.alt, vector: lightVector(sun.az, sun.alt), flux: 1 }, { alt: moon.alt, vector: lightVector(moon.az, moon.alt), illum: moon.illum });
-    const table = skyTable(physical, lightVector(sun.az, sun.alt), lightVector(moon.az, moon.alt), sun, moon);
+    const table = skyTable(physical, lightVector(sun.az, sun.alt), lightVector(moon.az, moon.alt), sun, moon, layers ? cloudShade(layers, physical) : null);
     const M = starMatrix(t, place), extinction = 0.2 * Math.exp(-eye / 8000);
     // The scattering model's moonlit sky is faint: moonlight still hides faint
     // stars, up to ~1.5 magnitudes at full Moon and more close to it.

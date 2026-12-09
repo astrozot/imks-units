@@ -1,6 +1,6 @@
 import { terrainFeatureEnabled, terrainFeatureGroup, terrainFeatureColor } from './terrainfeatures.js';
 import { atmosphericState, atmosphericExtinction, atmosphericTransmission } from './atmosphere.js';
-import { createCloudRenderer, cloudLight } from './cloudlayer.js';
+import { createCloudRenderer, cloudLight, cloudShade } from './cloudlayer.js';
 // One cloud renderer per drawing context (weather.js layers, cloudlayer.js).
 const cloudRenderers = new WeakMap();
 import { showDeepObject } from './deepcatalog.js';
@@ -151,7 +151,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     W, H, radius, camera: { rotation, stereographic: true }, samples: view.moving ? 22000 : 45000, toJ2000: horizonToJ2000(frame), kind: 'sky',
     milkyWay: opts.milkyway, ground: opts.ground, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, eyeElevation: frame.place[2] || 0, hill: surface ? terrainForeground(opts.terrainSurface) : hill,
     groundColor: opts.horizon === 'terrain' && opts.terrainSurface?.metrics.water?.observer && opts.terrainAppearance?.waterColor !== false ? [0.035,0.11,0.22].map(v => v*light.day+.003*light.twilight+.001) : null,
-    sun: skySun, moon: skyMoon, colours: sky,
+    sun: skySun, moon: skyMoon, colours: sky, shade: clouds ? cloudShade(clouds.layers, sky.physical) : null,
   });
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(bg.sky, 0, 0, bg.w, bg.h, 0, 0, bg.width, bg.height);

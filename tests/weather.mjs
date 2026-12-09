@@ -189,4 +189,32 @@ const noon = physicalSky(null, 100, { alt: 40, vector: [0, -0.77, 0.64], flux: 1
 const overcast = C.cloudLight([{ kind: 'nimbostratus', base: 800, top: 3000, cover: 1 }], noon), thin = C.cloudLight([{ kind: 'cirrus', base: 8000, top: 9000, cover: .5 }], noon);
 assert.ok(overcast.direct < 1e-6 && overcast.diffuse < 2, JSON.stringify(overcast));
 assert.ok(thin.direct > .6 && thin.direct < 1 && thin.diffuse > 1, JSON.stringify(thin));
+// Cloud kinds from the air: a thin deck under an inversion at 4 km is
+// altocumulus even when overcast; a deep stable one altostratus; ice at any
+// height the cirrus family; fog touching the ground stratus; a low deck under
+// an inversion stratocumulus; an unstable broken low layer cumulus.
+const airIn = (lapse, cap, mean, top = mean) => ({ lapse, cap, mean, top });
+assert.equal(W.cloudKind(1, { base: 3700, top: 4500, cover: .95, air: airIn(5, -1, -14) }), 'altocumulus');
+assert.equal(W.cloudKind(1, { base: 3000, top: 5800, cover: .95, air: airIn(3, 5, -15) }), 'altostratus');
+assert.equal(W.cloudKind(1, { base: 5000, top: 5900, cover: .5, air: airIn(7, 6, -32) }), 'cirrus');
+assert.equal(W.cloudKind(0, { base: 50, top: 600, cover: 1, air: airIn(-3, 1, 4) }, { ground: 100 }), 'stratus');
+assert.equal(W.cloudKind(0, { base: 900, top: 1500, cover: 1, air: airIn(5, -2, 2) }, { ground: 100 }), 'stratocumulus');
+assert.equal(W.cloudKind(0, { base: 1200, top: 2200, cover: .4, air: airIn(8, 6, 8) }, { ground: 100 }), 'cumulus');
+assert.equal(W.cloudKind(1, { base: 3700, top: 4500, cover: .95, air: null }), 'altostratus');
+// The air under clouds: an overcast deck takes the direct light from the air
+// below it (not above), and the low sky toward the Sun darkens under it.
+const { shadeAt, skyRadiance } = await import('../js/scattering.js');
+const shade = C.cloudShade([{ kind: 'altostratus', base: 3000, top: 4000, cover: 1 }], noon);
+assert.equal(shade.length, 1); assert.ok(shade[0].direct < .01, JSON.stringify(shade));
+assert.deepEqual(shadeAt(shade, 5000), [1, 1]); assert.ok(shadeAt(shade, 1000)[0] < .01 && Math.abs(shadeAt(shade, 3500)[0] - (1 + shade[0].direct) / 2) < 1e-9);
+// (With a low Sun the glow toward it goes; at noon the air under an overcast
+// is lit by the bright cloud base instead and the horizon stays bright.)
+const low = physicalSky(null, 100, { alt: 10, vector: [0, -1, 0], flux: 1 }, null), lowShade = C.cloudShade([{ kind: 'altostratus', base: 3000, top: 4000, cover: 1 }], low);
+const toward = [0, -0.9962, 0.0872], clearY = skyRadiance(low, toward)[1], shadedY = skyRadiance(low, toward, Infinity, lowShade)[1];
+assert.ok(shadedY < clearY * .4, `${shadedY} ${clearY}`);
+// Twilight stays visible: 6° below the horizon the sky toward the Sun is
+// still bright on screen (display, not black).
+const { displayRadiance } = await import('../js/scattering.js');
+const dusk = physicalSky(null, 100, { alt: -6, vector: [0, -1, 0], flux: 1 }, null);
+assert.ok(displayRadiance(skyRadiance(dusk, [0, -0.9986, 0.0523]), dusk.exposure)[0] > .7);
 console.log('weather: ok');
