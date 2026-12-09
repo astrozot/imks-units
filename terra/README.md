@@ -405,11 +405,20 @@ Opacity grows with the path through the layer (veils thicken toward the
 horizon) and fades with the haze. The light is the same physical sky as the
 terrain's: sunlight reaching the layer's height (high clouds stay pink after
 sunset), the sky's light, the light let through a thick base, silver linings
-near the Sun. The clouds hide the stars, Sun and Moon, and dim the terrain's
-direct light and change its diffuse light (expected values over the cover).
+near the Sun. The clouds hide the stars, Sun and Moon, and change the
+terrain's diffuse light (expected values over the cover).
 The Light line lists the layers in WMO abbreviations (Cu, Cb, Sc, St, Ns, Ac,
-As, Ci, Cs) with their cover. Not yet: a sea of clouds below the eye, fog,
-cloud shadows, clouds in front of distant mountains. Heaped clouds with height
+As, Ci, Cs) with their cover.
+
+Each layer is a slab between its base and top, and each view ray is followed
+through it up to the terrain (the terrain renderer draws the clouds in their
+own pass, at reduced resolution while moving, reading its depth): so a layer
+below a summit is a sea of clouds with the peaks rising out of it (its sunlit
+top seen from above, gently undulating), a layer you stand in is fog, and
+clouds hide the mountains behind them and the mountainsides inside them.
+Distant clouds turn toward the sky's light with the haze. The terrain gets
+the clouds' shadows: each point looks through the same pattern toward the
+Sun, so shadows match the clouds above (and drift with them). Heaped clouds with height
 (cumulus, cumulonimbus) are stepped through: each heap is a dome on a flat
 base, its height from the same field (with smaller bubbles on top), its
 density thinning toward the surface so edges are wispy; lit more on its top

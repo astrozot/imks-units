@@ -3,6 +3,7 @@ import { physicalSky, SCATTERING_GLSL, scatteringUniforms } from './scattering.j
 import { terrainGpuMesh, terrainDrawGroups, TERRAIN_VERTEX_STRIDE } from './terrainlighting.js';
 import { lightVector } from './terrainmesh.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
+import { CLOUD_GLSL, cloudUniforms, setCloudUniforms } from './cloudlayer.js';
 // Geometry only carries shape. Shading normals and Sun/Moon shadows are
 // per-pixel lookups into per-ring textures derived from the height grids, so
 // triangle edges and mesh simplification never show in the lighting.
@@ -290,6 +291,7 @@ vec3 srgb(vec3 c){return mix(12.92*c,1.055*pow(max(c,vec3(0)),vec3(1.0/2.4))-0.0
 // and aerial perspective, including the planet's shadow and ozone.
 vec3 sunlight(float alt,float h){return atmTransmission(h,sin(alt));}
 vec3 unpackNormal(vec2 v){v=v*2.0-1.0;return vec3(v,sqrt(max(0.0,1.0-dot(v,v))));}
+${CLOUD_GLSL}
 void main(){
  if(length(P.xy)<nearField || length(P.xy)>farField || dot(P,forward)<-0.2*length(P))discard;
  // Inverse-distance depth lost hundreds of metres of precision on distant
@@ -322,6 +324,8 @@ void main(){
  float strength=moonSource?moonFlux:solarFlux;
  // Absolute height of this point (P.z includes the curvature drop).
  float d2=dot(P.xy,P.xy),height=eyeElevation+P.z+0.87*d2/(2.0*EARTH);
+ // The forecast clouds' shadow (sunlight only).
+ if(!moonSource&&!paper)direct*=clShadow(P.xy,height,sqrt(d2)/radius);
  vec3 radial=normalize(vec3(P.xy,ATM_R+eyeElevation+P.z));
  vec3 tint=atmosphere&&!paper?sunlight(asin(clamp(dot(radial,light),-1.0,1.0)),height):vec3(1);
  vec3 albedo=vec3(0.79);
@@ -379,12 +383,29 @@ void main(){
  c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))))-0.5)/255.0;
  colour=vec4(c,1);
 }`;
+// Forecast clouds in front of the terrain or the sky: each ray (at reduced
+// resolution) stops at the terrain's depth.
+const cloudFragment = `#version 300 es
+precision highp float;precision highp int;
+in vec2 uv;
+uniform vec2 size;uniform float radius,scale;
+uniform vec3 right,up,forward;
+uniform highp sampler2D depth;
+out vec4 colour;
+${CLOUD_GLSL}
+void main(){
+ vec2 px=vec2(gl_FragCoord.x,size.y*scale-gl_FragCoord.y)/scale;
+ float sx=(size.x*0.5-px.x)/radius,sy=(size.y*0.5-px.y)/radius,q=sx*sx+sy*sy;
+ vec3 v=normalize(2.0*sx*right+2.0*sy*up+(1.0-q)*forward);
+ float dd=texture(depth,uv).r,dist=dd<1.0?exp2(dd*log2(1000001.0))-1.0:1e12;
+ colour=clAlong(vec3(0,0,CL_EARTH+clEye),v,dist,fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))));
+}`;
 const postFragment = `#version 300 es
 precision highp float;
 in vec2 uv;
 uniform highp sampler2D image,depth;
-uniform sampler2D backdrop;
-uniform bool outlines,edgeAA,hasBackdrop;
+uniform sampler2D backdrop,clouds;
+uniform bool outlines,edgeAA,hasBackdrop,hasClouds;
 out vec4 colour;
 float distanceAt(vec2 p){return exp2(texture(depth,p).r*log2(1000001.0))-1.0;}
 void main(){vec4 sampleColor=texture(image,uv);
@@ -404,8 +425,12 @@ for(int k=0;k<4;k++){vec2 o=k==0?vec2(1,0):k==1?vec2(-1,0):k==2?vec2(0,1):vec2(0
 c*=1.0-edge*0.58;}
 // An opaque backdrop (a sky drawn by the caller) under the terrain's coverage:
 // the canvas then has no partly transparent silhouette pixels to composite.
-if(hasBackdrop){colour=vec4(mix(texture(backdrop,uv).rgb,c,sampleColor.a),1);return;}
-colour=vec4(c,sampleColor.a);}`;
+// Clouds (premultiplied) over both: in front of the terrain where they are
+// nearer, and over the sky.
+vec4 k=hasClouds?texture(clouds,uv):vec4(0);
+if(hasBackdrop){colour=vec4(k.rgb+(1.0-k.a)*mix(texture(backdrop,uv).rgb,c,sampleColor.a),1);return;}
+float a=k.a+(1.0-k.a)*sampleColor.a;
+colour=vec4(a>0.0?(k.rgb+(1.0-k.a)*c*sampleColor.a)/a:vec3(0),a);}`;
 function program(gl, vs, fs) {
   const shaders = [vs, fs].map((code, i) => { const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER); if (!s) throw new Error('WebGL unavailable (context lost)'); gl.shaderSource(s, code); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; });
   const p = gl.createProgram(); shaders.forEach((s) => gl.attachShader(p, s)); gl.linkProgram(p); shaders.forEach((s) => gl.deleteShader(s)); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p;
@@ -418,7 +443,7 @@ export const terrainShadowSize = gridSize => Math.min(1024, gridSize);
 export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0.0125 } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false });
   if (!gl) throw new Error('Terrain shading requires WebGL2');
-  const scene = program(gl, vertex, fragment), post = program(gl, screenVertex, postFragment);
+  const scene = program(gl, vertex, fragment), post = program(gl, screenVertex, postFragment), cloudPass = program(gl, screenVertex, cloudFragment);
   const transport=scatteringUniforms(gl,scene),aerial=createAerialPerspective(gl);
   const normalPass = program(gl, screenVertex, normalFragment), shadowPass = program(gl, screenVertex, shadowFragment), skyPass = program(gl, screenVertex, skyFragment), ceilingPass = program(gl, screenVertex, ceilingFragment);
   // Shadow ceilings need half-float render targets; without them the air is unshadowed.
@@ -427,6 +452,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   const empty = gl.createVertexArray(), anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
   const maxAnisotropy = anisotropy ? Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
   let lastSceneKey = null, lastDrawnTriangles = 0, backdropTexture = null, backdropVersion = null;
+  // The cloud pass's target (reduced resolution) and what it last showed.
+  let cloudTarget = null, cloudTexture = null, cloudW = 0, cloudH = 0, lastCloudKey = null;
   let meshes = [], heights = null, maxHeight = 0, framebuffer, image, depth, w = 0, h = 0, destroyed = false;
   const locations=new Map();
   const u = (p, name) => {let names=locations.get(p);if(!names){names=new Map();locations.set(p,names);}if(!names.has(name))names.set(name,gl.getUniformLocation(p,name));return names.get(name);};
@@ -689,13 +716,19 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         if (profile) { sync(); shadowGpuMs = performance.now() - t0; }
         shadowMs = performance.now() - t0;
       }
+      // clouds: { layers, origin, drift, light: cloudLight(), scale } from the
+      // forecast; their pattern also shades the terrain (shadows).
+      const cloudSpec = clouds && !paper && atmosphere && clouds.layers?.length ? clouds : null;
       const physical=atmosphere?(sky?.physical||physicalSky(atmosphereSettings,eyeElevation,{alt:sun.alt,vector:lightVector(sun.az,sun.alt),flux:solarFlux},moon?{alt:moon.alt,vector:lightVector(moon.az,moon.alt),illum:(1+Math.cos((moon.phase??180)*Math.PI/180))/2}:null)):null;
+      const cloudList=cloudSpec&&physical?cloudUniforms(cloudSpec.layers,{physical,eye:eyeElevation,origin:cloudSpec.origin||[0,0],drift:cloudSpec.drift}):null;
+      // Old form: clouds = { direct, diffuse } only (no pattern).
+      const cloudFactors=cloudSpec?.light||(clouds&&'diffuse' in clouds?clouds:null);
       // Camera/lighting-independent UI redraws and unfinished shadow bands
       // leave the visible terrain unchanged. Keep its shaded colour/depth
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
       const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
-        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,snow,clouds,shownKey,
+        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,snow,cloudFactors,cloudList,shownKey,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
       const sceneReused=sceneKey===lastSceneKey;
@@ -718,7 +751,9 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       ['normalMap','nextNormalMap','shadowMap','nextShadowMap','heights','levelMap','skyMap','nextSkyMap','coverMap','nextCoverMap','noiseMap'].forEach((name,i)=>gl.uniform1i(u(scene,name),i));
       gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, noise);
       gl.uniform2fv(u(scene,'noiseOrigin'),noiseOrigin);
-      gl.uniform2f(u(scene,'cloudLight'),clouds?.direct??1,clouds?.diffuse??1);
+      // With the cloud pattern, direct light is shaded per pixel (clShadow).
+      gl.uniform2f(u(scene,'cloudLight'),cloudList?.length?1:cloudFactors?.direct??1,cloudFactors?.diffuse??1);
+      setCloudUniforms(gl,scene,cloudList,{sun:physical?.sun||light,eye:eyeElevation,pixelAngle:1/radius});
       gl.uniform4f(u(scene,'snow'),snow?.line??0,snow?.width??0,snow?.south??0,snow&&Number.isFinite(snow.line)?1:0);
 
       if(physical){transport.set(physical,11);if(!paper)aerial.bind(scene);}
@@ -731,7 +766,31 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       drawnTriangles=drawMeshes(cull?forward:null,2*Math.atan(Math.hypot(W,H)/(2*radius))); gl.disable(gl.DEPTH_TEST);
       lastDrawnTriangles=drawnTriangles;lastSceneKey=sceneKey;
       }
+      // Clouds: their own pass at reduced resolution, redone when the view,
+      // the terrain or the clouds change.
+      const hasClouds=!!cloudList?.length;
+      if(hasClouds){
+        const cs=moving?0.4:1,cw=Math.max(1,Math.round(W*cs)),ch=Math.max(1,Math.round(H*cs));
+        if(!cloudTarget||cw!==cloudW||ch!==cloudH){
+          if(cloudTarget){gl.deleteFramebuffer(cloudTarget);gl.deleteTexture(cloudTexture);}
+          cloudTexture=texture(gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,cw,ch,{filter:gl.LINEAR});cloudW=cw;cloudH=ch;
+          cloudTarget=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,cloudTarget);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,cloudTexture,0);
+          lastCloudKey=null;
+        }
+        const cloudKey=JSON.stringify([sceneKey,cw,ch,cloudList]);
+        if(cloudKey!==lastCloudKey){
+          gl.bindFramebuffer(gl.FRAMEBUFFER,cloudTarget);gl.viewport(0,0,cw,ch);gl.bindVertexArray(empty);gl.useProgram(cloudPass);
+          gl.uniform2f(u(cloudPass,'size'),W,H);gl.uniform1f(u(cloudPass,'radius'),radius);gl.uniform1f(u(cloudPass,'scale'),cw/W);
+          gl.uniform3fv(u(cloudPass,'right'),rotation.slice(0,3));gl.uniform3fv(u(cloudPass,'up'),rotation.slice(3,6));gl.uniform3fv(u(cloudPass,'forward'),rotation.slice(6,9));
+          gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,depth);gl.uniform1i(u(cloudPass,'depth'),0);
+          setCloudUniforms(gl,cloudPass,cloudList,{sun:physical.sun,eye:eyeElevation,pixelAngle:1/radius});
+          gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,3);
+          lastCloudKey=cloudKey;
+        }
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0,0,w,h); gl.bindVertexArray(empty); gl.useProgram(post);
+      gl.uniform1i(u(post,'hasClouds'),hasClouds);
+      if(hasClouds){gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);gl.uniform1i(u(post,'clouds'),3);}
       for (const [i, tex] of [image, depth].entries()) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u(post, i ? 'depth' : 'image'), i); }
       gl.uniform1i(u(post, 'outlines'), outlines);gl.uniform1i(u(post,'edgeAA'),antialias===true);
       // backdrop: { canvas, version }; uploaded again only when its version changes.
@@ -775,6 +834,6 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       for (let i = 0; i < values.length; i++) { values[i] = rgba[i * 4]; distance[i] = rgba[i * 4 + 1] * 1000; }
       return { size: n, extent: meshes.filter(m => m.grid)[k].grid.extent, values, distance };
     },
-    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); [scene, post, normalPass, shadowPass, skyPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); },
+    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); [scene, post, cloudPass, normalPass, shadowPass, skyPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); },
   };
 }

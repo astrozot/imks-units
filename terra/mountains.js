@@ -357,8 +357,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
       // page's gradient shows through).
-      const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn, clouds }) || null;
-      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: light, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
+      const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn }) || null;
+      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
       const horizon = H / 2 + radius * Math.tan(alt * RAD / 2);

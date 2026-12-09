@@ -1,6 +1,7 @@
 // Forecast clouds (js/cloudlayer.js) in a real WebGL2 context: the cloudy
-// fraction overhead follows the forecast cover, layers below the eye are not
-// drawn, overcast hides the sky, high clouds stay lit after sunset, and the
+// fraction overhead follows the forecast cover, a layer below the eye is a
+// sunlit sea of clouds seen from above (and nothing looking up), inside one
+// is fog, overcast hides the sky, high clouds stay lit after sunset, and the
 // drift moves the pattern. Run with: node tests/clouds-browser.mjs
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -33,7 +34,7 @@ try {
     const sky = sunAlt => physicalSky(null, 100, { alt: sunAlt, vector: lv(180, sunAlt), flux: 1 }, null);
     const renderer = createCloudRenderer(), W = 400, H = 300;
     // Looking straight up (right = east, up = north) or toward the west, low.
-    const zenith = [1, 0, 0, 0, 1, 0, 0, 0, 1], west = [0, 1, 0, 0, 0, 1, -1, 0, 0];
+    const zenith = [1, 0, 0, 0, 1, 0, 0, 0, 1], west = [0, 1, 0, 0, 0, 1, -1, 0, 0], nadir = [1, 0, 0, 0, -1, 0, 0, 0, -1];
     const read = (layers, { sunAlt = 40, rotation = zenith, fov = 50, eye = 100, drift = null } = {}) => {
       const radius = W / (2 * Math.tan(fov * RAD / 4));
       const canvas = renderer.draw({ W, H, radius, rotation, layers, physical: sky(sunAlt), eye, origin: [45.9, 10.8], drift, scale: 1 });
@@ -55,7 +56,9 @@ try {
       }
       cover.push([c, sum / 4]);
     }
-    const below = read([L('stratus', 500, 900, 1)], { eye: 1500 });
+    const belowUp = fraction(read([L('stratus', 500, 900, 1)], { eye: 1500 }));
+    const sea = read([L('stratus', 500, 900, 1)], { eye: 1500, rotation: nadir });
+    const fog = fraction(read([L('stratus', 500, 900, 1)], { eye: 700, rotation: west, fov: 60 }));
     const overcast = read([L('nimbostratus', 900, 3000, 1)]);
     // After sunset (Sun 1.5° below the horizon), toward the west: cirrus at 9 km
     // is still in sunlight and reddish; a low stratocumulus is not.
@@ -66,14 +69,16 @@ try {
     const drifted = l => read([{ ...L('altocumulus', 4000, 4800, .5), level: 700 }], { drift: { 700: [l, 0] } });
     const a = drifted(0), b = drifted(30000);
     let changed = 0; for (let i = 3; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) > 60) changed++;
-    return { cover, below, overcast: fraction(overcast), cirrus, low, changed: changed / (a.length / 4) };
+    return { cover, belowUp, sea: fraction(sea), seaColour: mean(sea), fog, overcast: fraction(overcast), cirrus, low, changed: changed / (a.length / 4) };
   });
   for (const [c, measured] of result.cover) assert.ok(Math.abs(measured - c) < 0.12, `cover ${c}: measured ${measured.toFixed(2)}`);
-  assert.equal(result.below, null, 'a layer below the eye is not drawn here');
+  assert.equal(result.belowUp, 0, 'looking up from above a layer: nothing');
+  assert.ok(result.sea > 0.99 && result.seaColour[0] > 150, `sea of clouds below: ${result.sea}, ${result.seaColour}`);
+  assert.ok(result.fog > 0.9, `fog inside a layer: ${result.fog}`);
   assert.ok(result.overcast > 0.99, `overcast fraction ${result.overcast}`);
   assert.ok(result.cirrus && result.cirrus[0] > result.cirrus[2], `high cloud after sunset is reddish: ${result.cirrus}`);
   assert.ok(result.low && (result.cirrus[0] + result.cirrus[1] + result.cirrus[2]) > 1.5 * (result.low[0] + result.low[1] + result.low[2]), `high cloud brighter than low after sunset: ${result.cirrus} vs ${result.low}`);
   assert.ok(result.changed > 0.2, `drift moves the pattern (${result.changed})`);
   assert.deepEqual(errors, []);
   console.log('Clouds browser: cover calibration, layers below the eye, overcast, sunset light and drift passed', JSON.stringify(result.cover));
-} finally { await browser.close(); server.close(); }
+} finally { await browser.close(); server.closeAllConnections(); server.close(); }

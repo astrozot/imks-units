@@ -350,8 +350,11 @@ export function cloudLayersAt(profile, forecast, date, ground = 0) {
     if (c('cloudHigh') >= .05) out.push({ base: 8000, top: 9500, cover: c('cloudHigh'), kind: c('cloudHigh') >= .8 ? 'cirrostratus' : 'cirrus' });
     return out.map(l => ({ ...l, wind: [0, 0], level: null }));
   }
-  const ground0 = Math.max(ground, profile.elevation ?? 0) - 50;
-  const levels = LEVELS.map(l => ({ z: profile[`z${l}`]?.[i], c: (profile[`cc${l}`]?.[i] ?? 0) / 100 })).filter(v => v.z != null && v.z > ground0).sort((a, b) => a.z - b.z);
+  // Every level above sea level counts: under a summit's eye the valleys'
+  // clouds lie below it (a sea of clouds). ground0, the lower of the eye's and
+  // the point's ground, only sets where low clouds end.
+  const ground0 = Math.min(ground, profile.elevation ?? ground) - 50;
+  const levels = LEVELS.map(l => ({ z: profile[`z${l}`]?.[i], c: (profile[`cc${l}`]?.[i] ?? 0) / 100 })).filter(v => v.z != null && v.z > 0).sort((a, b) => a.z - b.z);
   // Runs of cloudy levels, split where they cross from low to middle or
   // middle to high, so a deep system becomes stratus under altostratus
   // under cirrostratus.
@@ -360,7 +363,7 @@ export function cloudLayersAt(profile, forecast, date, ground = 0) {
     if (levels[k].c < .1) continue;
     let e = k; while (e + 1 < levels.length && levels[e + 1].c >= .1 && band(levels[e + 1].z) === band(levels[k].z)) e++;
     const b = band(levels[k].z), floor = [-Infinity, lowTop, 6000][b], ceiling = [lowTop, 6000, Infinity][b];
-    const base = Math.max(floor, k ? (levels[k - 1].z + levels[k].z) / 2 : Math.max(ground0 + 50, levels[k].z - 150));
+    const base = Math.max(floor, k ? (levels[k - 1].z + levels[k].z) / 2 : Math.max(0, levels[k].z - 150));
     const top = Math.min(ceiling, e + 1 < levels.length ? (levels[e].z + levels[e + 1].z) / 2 : levels[e].z + 500);
     layers.push({ base, top, cover: Math.min(1, Math.max(...levels.slice(k, e + 1).map(v => v.c))) });
     k = e;

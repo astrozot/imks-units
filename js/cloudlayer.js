@@ -3,9 +3,9 @@
 // (after the stars, Sun and Moon, before the ground). Shared by Terra's
 // panoramas and Coelum's Sky view.
 //
-// Each layer is a shell around the Earth at its middle height. Every pixel
-// follows its view ray to each layer above the eye and reads a noise field
-// there: gradient-noise fBm with each octave turned (no lattice grid), mixed
+// Each layer is a slab between its base and top. Every pixel follows its view
+// ray through each slab (up to the terrain, where the terrain renderer draws
+// them) and reads a noise field there: gradient-noise fBm with each octave turned (no lattice grid), mixed
 // for heaped kinds (cumulus, stratocumulus, altocumulus) with cellular noise
 // that makes separate heaps, anchored to the ground, stretched along the wind
 // (cirrus) and carried by it (cloudDrift); heaps are brighter on their
@@ -17,8 +17,8 @@
 // the Sun (and Moon) as transmitted to the layer's height, so high clouds
 // stay coloured after sunset, and the sky's irradiance; a thick cloud's base
 // shows the light it lets through (two-stream), sides seen far away the
-// light they reflect, thin edges near the Sun a silver lining. Layers below
-// the eye (a sea of clouds) are not drawn here.
+// light they reflect, thin edges near the Sun a silver lining; from above, a
+// sunlit top (a sea of clouds); from inside, fog.
 import { sourceTransmission } from './scattering.js';
 import { CLOUD_KINDS } from './weather.js';
 
@@ -98,171 +98,228 @@ export function coverThreshold(cover, kind) {
   return q[i] + (q[Math.min(q.length - 1, i + 1)] - q[i]) * (x - i);
 }
 
-const VERTEX = `#version 300 es
-void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0-1.0,0.0,1.0);}`;
-const FRAGMENT = `#version 300 es
-precision highp float;precision highp int;
-uniform vec2 size;uniform float radius,scale,eye;
-uniform vec3 right,up,forward,sunDir;
-uniform int count;
-uniform vec4 geo[${MAX_LAYERS}];    // base, top, threshold, tau
-uniform vec4 shape[${MAX_LAYERS}];  // 1/(scale·stretch), 1/scale, soft, gain
-uniform vec4 look[${MAX_LAYERS}];   // wind direction, cellular weight, lit
-uniform float cluster[${MAX_LAYERS}],tower[${MAX_LAYERS}];
-uniform float pixelAngle;
-uniform vec4 offs[${(SLOTS / 2) * MAX_LAYERS}]; // per-slot noise offsets (folded)
-uniform float beta[${MAX_LAYERS}];
-uniform vec3 sunX[${MAX_LAYERS}],skyX[${MAX_LAYERS}],cityX[${MAX_LAYERS}];
-out vec4 colour;
-const float ANGLES[${SLOTS}]=float[${SLOTS}](${ANGLES.slice(0, SLOTS).map(a => a.toFixed(2)).join(',')});
-vec2 turn(int k,vec2 p){float c=cos(ANGLES[k]),s=sin(ANGLES[k]);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
-uint hash(uint x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return x;}
-ivec2 wrap(ivec2 c){return ((c%${PERIOD})+${PERIOD})%${PERIOD};}
-uint cellHash(ivec2 c){c=wrap(c);return hash(uint(c.x)+hash(uint(c.y)));}
-float grad(ivec2 c,vec2 d){float a=float(cellHash(c))/4294967296.0*6.283185307179586;return cos(a)*d.x+sin(a)*d.y;}
-float gradient(vec2 p){
+// The cloud model as a GLSL library (names prefixed cl), shared by the
+// standalone pass below and terrainrender.js (clouds composited with the
+// terrain by depth, and cloud shadows on it). Set with setCloudUniforms.
+export const CLOUD_GLSL = `
+uniform int clCount;
+uniform vec4 clGeo[${MAX_LAYERS}];    // base, top, threshold, tau
+uniform vec4 clShape[${MAX_LAYERS}];  // 1/(scale·stretch), 1/scale, soft, gain
+uniform vec4 clLook[${MAX_LAYERS}];   // wind direction, cellular weight, lit
+uniform float clCluster[${MAX_LAYERS}],clTower[${MAX_LAYERS}],clBeta[${MAX_LAYERS}];
+uniform vec4 clOffs[${(SLOTS / 2) * MAX_LAYERS}]; // per-slot noise offsets (folded)
+uniform vec3 clSunX[${MAX_LAYERS}],clSkyX[${MAX_LAYERS}],clCityX[${MAX_LAYERS}];
+uniform vec3 clSun;uniform float clEye,clPixelAngle;
+const float CL_EARTH=${EARTH}.0;
+const float CL_ANGLES[${SLOTS}]=float[${SLOTS}](${ANGLES.slice(0, SLOTS).map(a => a.toFixed(2)).join(',')});
+vec2 clTurn(int k,vec2 p){float c=cos(CL_ANGLES[k]),s=sin(CL_ANGLES[k]);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
+uint clHash(uint x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return x;}
+uint clCellHash(ivec2 c){c=((c%${PERIOD})+${PERIOD})%${PERIOD};return clHash(uint(c.x)+clHash(uint(c.y)));}
+float clGrad(ivec2 c,vec2 d){float a=float(clCellHash(c))/4294967296.0*6.283185307179586;return cos(a)*d.x+sin(a)*d.y;}
+float clGradient(vec2 p){
  vec2 i=floor(p),f=p-i,u=f*f*f*(f*(f*6.0-15.0)+10.0);ivec2 c=ivec2(i);
- float a=grad(c,f),b=grad(c+ivec2(1,0),f-vec2(1,0)),d=grad(c+ivec2(0,1),f-vec2(0,1)),e=grad(c+ivec2(1,1),f-vec2(1,1));
+ float a=clGrad(c,f),b=clGrad(c+ivec2(1,0),f-vec2(1,0)),d=clGrad(c+ivec2(0,1),f-vec2(0,1)),e=clGrad(c+ivec2(1,1),f-vec2(1,1));
  return mix(mix(a,b,u.x),mix(d,e,u.x),u.y);
 }
-float cellular(vec2 p){
+float clCellular(vec2 p){
  vec2 i=floor(p);ivec2 c=ivec2(i);float best=9.0;
  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-  uint h=cellHash(c+ivec2(x,y));vec2 q=i+vec2(x,y)+vec2(float(h&0xffffu),float(h>>16))/65536.0;
+  uint h=clCellHash(c+ivec2(x,y));vec2 q=i+vec2(x,y)+vec2(float(h&0xffffu),float(h>>16))/65536.0;
   best=min(best,length(p-q));
  }
  return 0.35-best*best;
 }
-vec2 offAt(int i,int k){vec4 v=offs[i*${SLOTS / 2}+k/2];return (k&1)==0?v.xy:v.zw;}
-// The field: rotated gradient-noise octaves (those finer than the pixel fade
-// out, the rest rescaled to keep the spread, so the cover holds at any
-// distance) mixed with cellular heaps.
-float field(int i,vec2 q,float footprint,int octaves){
- float gain=shape[i].w,cells=look[i].z,dev=0.0,amp=1.0,total=0.0,full=0.0,kept=0.0;
+vec2 clOff(int i,int k){vec4 v=clOffs[i*${SLOTS / 2}+k/2];return (k&1)==0?v.xy:v.zw;}
+// The field: turned gradient-noise octaves (those finer than the footprint
+// fade out, the rest rescaled to keep the spread, so the cover holds at any
+// distance), cellular heaps read through a warp, and a large-scale field
+// that gathers clouds into patches.
+float clField(int i,vec2 q,float footprint,int octaves){
+ float gain=clShape[i].w,cells=clLook[i].z,dev=0.0,amp=1.0,total=0.0,full=0.0,kept=0.0;
  for(int k=0;k<${OCTAVES};k++){
   float f=exp2(float(k)),w=k<octaves?1.0-smoothstep(0.25,0.7,footprint*f):0.0;
-  if(w>0.0)dev+=w*amp*gradient(turn(k,q*f)+offAt(i,k));
+  if(w>0.0)dev+=w*amp*clGradient(clTurn(k,q*f)+clOff(i,k));
   total+=amp;full+=amp*amp;kept+=w*w*amp*amp;amp*=gain;
  }
  float fbm=dev/total*1.6*sqrt(full/max(kept,1e-6));
- float clusterField=gradient(turn(${OCTAVES + 1},q*${CLUSTER})+offAt(i,${OCTAVES + 1}));
+ float patches=clGradient(clTurn(${OCTAVES + 1},q*${CLUSTER})+clOff(i,${OCTAVES + 1}));
  float heap=0.0;
  if(cells>0.0){
-  // Heaps with ragged outlines: the cells read through a warp.
-  vec2 warp=0.45*vec2(fbm,gradient(turn(${OCTAVES + 2},q*${WARP})+offAt(i,${OCTAVES + 2})));
-  heap=cellular(turn(${OCTAVES},q)+offAt(i,${OCTAVES})+warp)*(1.0-smoothstep(0.3,0.8,footprint));
+  vec2 warp=0.45*vec2(fbm,clGradient(clTurn(${OCTAVES + 2},q*${WARP})+clOff(i,${OCTAVES + 2})));
+  heap=clCellular(clTurn(${OCTAVES},q)+clOff(i,${OCTAVES})+warp)*(1.0-smoothstep(0.3,0.8,footprint));
  }
- return (1.0-cells)*fbm+cells*heap+cluster[i]*clusterField;
+ return (1.0-cells)*fbm+cells*heap+clCluster[i]*patches;
 }
-vec3 srgb(vec3 x){return mix(12.92*x,1.055*pow(max(x,vec3(0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),x));}
-float sphereExit(vec3 o,vec3 v,float h){float r=${EARTH}.0+h,b=dot(o,v),c=dot(o,o)-r*r;return -b+sqrt(max(b*b-c,0.0));}
-// Heaped clouds with height (cumulus, cumulonimbus): each column of the field
-// above the threshold rises from the flat base as a dome, up to the layer's
-// top where the field is strongest. The ray steps through the layer (steps
-// growing with distance, jittered per pixel), so heaps far away show flat
-// bases and rounded sides, nearer ones their grey bases; each sample is lit by
-// its height in the heap and by whether the column toward the Sun is lower.
-// Density inside a heap, 0–1: thin near its surface (the top's dome eroded by
-// fine noise, the flat base softened), full deep inside, so edges are wispy
-// and let the sky through.
-float fluff(int i,vec2 nq,float footprint,float z,float hf){
+vec3 clSrgb(vec3 x){return mix(12.92*x,1.055*pow(max(x,vec3(0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),x));}
+// Noise coordinates of a horizontal offset (m east, north of the eye).
+vec2 clLocal(int i,vec2 xy){vec2 w=clLook[i].xy;return vec2(dot(xy,w),dot(xy,vec2(-w.y,w.x)))*clShape[i].xy;}
+// Where a ray (from o, |o| = Earth radius + eye height) meets the sphere at
+// height h: both roots (near, far), stable for long rays; far < near if none.
+vec2 clSphere(float b,float r0,float h){
+ float r=CL_EARTH+h,X=(r-r0)*(r+r0),disc=b*b+X;
+ if(disc<0.0)return vec2(1.0,0.0);
+ float q=b<0.0?-b+sqrt(disc):-b-sqrt(disc);   // the root without cancellation
+ float other=q!=0.0?-X/q:0.0;
+ return b<0.0?vec2(other,q):vec2(q,other);
+}
+// The part of a ray inside the slab between heights lo and hi, before
+// maxDist and before it meets sea level (empty: y <= x).
+vec2 clSlab(vec3 o,vec3 v,float lo,float hi,float maxDist){
+ float r0=length(o),b=dot(o,v),h0=r0-CL_EARTH,s0,s1;
+ vec2 L=clSphere(b,r0,lo),H=clSphere(b,r0,hi);
+ if(h0<lo){s0=L.y;s1=H.y;}
+ else if(h0<=hi){s0=0.0;s1=H.y;if(L.y>=L.x&&L.x>0.0)s1=min(s1,L.x);}
+ else{if(H.y<H.x||H.x<0.0)return vec2(1.0,0.0);s0=H.x;s1=H.y;if(L.y>=L.x&&L.x>0.0)s1=min(s1,L.x);}
+ vec2 S=clSphere(b,r0,0.0);if(S.y>=S.x&&S.x>0.0)s1=min(s1,S.x);
+ return vec2(s0,min(s1,maxDist));
+}
+// A stratiform layer (or the far parts of any) along a ray: opacity from the
+// path inside the slab (looking up at a base, down at a top, through fog,
+// or up to the terrain), the field read where the ray enters (or a little
+// ahead inside it); lit as a base from below, a top from above, a side far off.
+vec4 clLayer(int i,vec3 o,vec3 v,float maxDist){
+ float base=clGeo[i].x,top=clGeo[i].y,thick=max(top-base,10.0);
+ vec2 iv=clSlab(o,v,base,top,maxDist);
+ if(iv.y<=iv.x)return vec4(0);
+ bool below=clEye<base,above=clEye>top;
+ float L=iv.y-iv.x,s=below||above?iv.x:iv.x+min(L,3000.0)*0.5;
+ vec3 p=o+s*v;float mu=abs(dot(v,normalize(p)));
+ vec2 nq=clLocal(i,s*v.xy);
+ float footprint=s*clPixelAngle*clShape[i].y/max(mu,0.1);
+ float d=clField(i,nq,footprint,${OCTAVES}),thr=clGeo[i].z,soft=clShape[i].z;
+ float m=smoothstep(thr-0.3*soft,thr+soft,d),dens=clamp((d-thr)/0.3,0.0,1.0);
+ float tau=clGeo[i].w*m*(0.25+0.75*dens);
+ // Haze between the eye and the cloud: its colour turns toward the sky's
+ // light (alpha kept, so a far deck still hides what is behind it).
+ float a=1.0-exp(-tau/thick*min(L,thick*12.0)),haze=1.0-exp(-clBeta[i]*s);
+ if(a<0.002)return vec4(0);
+ float lit=1.0;
+ if(clLook[i].w>0.0&&clSun.z>-0.05){
+  vec2 sl=clLocal(i,clSun.xy);float n=length(sl);
+  if(n>0.0){float d2=clField(i,nq+sl/n*0.12,footprint,${OCTAVES});lit=mix(0.55,1.45,clamp(0.5+(d-d2)*5.0,0.0,1.0));}
+ }
+ float tc=1.0/(1.0+0.1125*tau),cosSun=dot(v,clSun),thin=exp(-tau)*(1.0-exp(-tau));
+ vec3 baseL=(clSunX[i]*max(clSun.z,0.0)*lit+clSkyX[i])*tc;
+ vec3 topL=clSunX[i]*max(clSun.z,0.0)*lit+clSkyX[i];
+ vec3 sideL=clSunX[i]*(0.12+0.5*(0.5-0.5*cosSun))*lit+clSkyX[i]*0.8;
+ // A deck's top undulates: brighter where the field is denser.
+ vec3 face=below?baseL:above?topL*(0.88+0.24*dens):0.5*(baseL+topL);
+ // Far bases seen from below show their sides; a top seen from above stays a
+ // sunlit top even at grazing angles (a sea of clouds).
+ vec3 X=mix(face,sideL,below?pow(1.0-mu,2.0):0.0)+clCityX[i];
+ float g=0.75,hg=(1.0-g*g)/pow(1.0+g*g-2.0*g*cosSun,1.5);
+ X+=clSunX[i]*hg*thin*0.12;
+ X=mix(X,clSkyX[i]*1.1,haze);
+ return vec4(clSrgb(1.0-exp(-max(X,vec3(0))))*a,a);
+}
+// Heaped clouds with height (cumulus, cumulonimbus): each column above the
+// threshold rises from the flat base as a dome (with bubbles on top); the ray
+// steps through the slab (steps growing with distance; the first contact is
+// refined by bisection), density thinning toward the surface so edges are
+// wispy; lit by height in the heap and by whether the column toward the Sun
+// is lower.
+float clFluff(int i,vec2 nq,float footprint,float z,float hf){
  if(hf<1e-3||z<0.0)return 0.0;
- float detail=gradient(turn(3,nq*8.0)+offAt(i,3))*(1.0-smoothstep(0.3,0.8,footprint*8.0));
+ float detail=clGradient(clTurn(3,nq*8.0)+clOff(i,3))*(1.0-smoothstep(0.3,0.8,footprint*8.0));
  float depth=hf-0.08*(0.6+detail*0.9)-z;
  return smoothstep(0.0,0.3,depth)*smoothstep(0.0,0.08,z)*smoothstep(0.0,0.25,hf);
 }
-vec4 heaps(int i,vec3 o,vec3 v,float jitter){
- float base=geo[i].x,top=geo[i].y,thick=top-base,thr=geo[i].z,span=tower[i];
- float s=sphereExit(o,v,base),end=sphereExit(o,v,top);
- vec2 w=look[i].xy,sl=vec2(dot(sunDir.xy,w),dot(sunDir.xy,vec2(-w.y,w.x)))*shape[i].xy;
- float sn=length(sl);sl=sn>0.0?sl/sn*0.1:vec2(0);
- float sigma=geo[i].w/thick,cosSun=dot(v,sunDir);
+float clHeight(int i,vec2 nq,float footprint){
+ return sqrt(clamp((clField(i,nq,footprint,3)-clGeo[i].z)/clTower[i],0.0,1.0))*(0.7+0.45*(clCellular(clTurn(${OCTAVES + 3},nq*${BUBBLES})+clOff(i,${OCTAVES + 3}))+0.2)*(1.0-smoothstep(0.3,0.8,footprint*${BUBBLES})));
+}
+vec4 clHeaps(int i,vec3 o,vec3 v,float maxDist,float jitter){
+ float base=clGeo[i].x,top=clGeo[i].y,thick=top-base,thr=clGeo[i].z,span=clTower[i];
+ vec2 iv=clSlab(o,v,base,top,maxDist);
+ if(iv.y<=iv.x)return vec4(0);
+ float s=iv.x,end=iv.y;
+ vec2 sl=clLocal(i,clSun.xy);float sn=length(sl);sl=sn>0.0?sl/sn*0.1:vec2(0);
+ float sigma=clGeo[i].w/thick,cosSun=dot(v,clSun);
  vec3 acc=vec3(0);float alpha=0.0;bool found=false;
  s+=jitter*0.25*max(80.0,0.03*s);
  for(int k=0;k<56;k++){
   if(s>end||alpha>0.98)break;
-  float dt=max(80.0,0.03*s);
-  float z,hf;vec2 nq;float footprint;
-  // Height of the heap under the sample, as a dome rising from the base.
-  #define SAMPLE(S) { vec3 p=o+(S)*v;z=(length(p)-${EARTH}.0-base)/thick;vec2 xy=(S)*v.xy;nq=vec2(dot(xy,w),dot(xy,vec2(-w.y,w.x)))*shape[i].xy;footprint=(S)*pixelAngle*shape[i].y;hf=sqrt(clamp((field(i,nq,footprint,3)-thr)/span,0.0,1.0))*(0.7+0.45*(cellular(turn(${OCTAVES + 3},nq*${BUBBLES})+offAt(i,${OCTAVES + 3}))+0.2)*(1.0-smoothstep(0.3,0.8,footprint*${BUBBLES}))); }
-  SAMPLE(s)
-  float inside=fluff(i,nq,footprint,z,hf);
+  float dt=found?max(40.0,0.012*s):max(80.0,0.03*s);
+  vec3 p=o+s*v;float z=(length(p)-CL_EARTH-base)/thick;
+  vec2 nq=clLocal(i,s*v.xy);float footprint=s*clPixelAngle*clShape[i].y,hf=clHeight(i,nq,footprint);
+  float inside=clFluff(i,nq,footprint,z,hf);
   if(inside>0.0&&!found){
    // First contact: find the surface between the last step and this one.
-   found=true;float lo=s-dt,hi=s;
-   for(int b=0;b<5;b++){float m=(lo+hi)*0.5;SAMPLE(m) if(z<hf&&z>=0.0)hi=m;else lo=m;}
-   s=hi;SAMPLE(s)
-   inside=fluff(i,nq,footprint,z,hf);
-   dt=max(40.0,0.012*s);
+   found=true;float lo=max(iv.x,s-dt),hi=s;
+   for(int b=0;b<5;b++){float m=(lo+hi)*0.5;vec3 pm=o+m*v;float zm=(length(pm)-CL_EARTH-base)/thick;vec2 qm=clLocal(i,m*v.xy);if(zm>=0.0&&zm<clHeight(i,qm,footprint))hi=m;else lo=m;}
+   s=hi;p=o+s*v;z=(length(p)-CL_EARTH-base)/thick;nq=clLocal(i,s*v.xy);hf=clHeight(i,nq,footprint);
+   inside=clFluff(i,nq,footprint,z,hf);dt=max(40.0,0.012*s);
   }
   if(inside>0.0){
-   float a=(1.0-exp(-sigma*dt*inside))*exp(-beta[i]*s);
-   float hs=sqrt(clamp((field(i,nq+sl,footprint,3)-thr)/span,0.0,1.0));
-   float lit=clamp(0.5+(z-hs)*3.0,0.0,1.0)*step(0.0,sunDir.z+0.02),e=clamp(z*1.6,0.0,1.0);
-   vec3 baseL=(sunX[i]*max(sunDir.z,0.0)+skyX[i])*0.37;
-   vec3 sideL=sunX[i]*(0.1+0.9*lit)*(0.45+0.25*(0.5-0.5*cosSun))+skyX[i]*(0.6+0.3*e);
-   vec3 X=mix(baseL,sideL,smoothstep(0.0,0.35,e))+cityX[i];
-   acc+=(1.0-alpha)*a*srgb(1.0-exp(-max(X,vec3(0))));alpha+=(1.0-alpha)*a;
+   float a=1.0-exp(-sigma*dt*inside),haze=1.0-exp(-clBeta[i]*s);
+   float hs=sqrt(clamp((clField(i,nq+sl,footprint,3)-thr)/span,0.0,1.0));
+   float lit=clamp(0.5+(z-hs)*3.0,0.0,1.0)*step(0.0,clSun.z+0.02),e=clamp(z*1.6,0.0,1.0);
+   vec3 baseL=(clSunX[i]*max(clSun.z,0.0)+clSkyX[i])*0.37;
+   vec3 sideL=clSunX[i]*(0.1+0.9*lit)*(0.45+0.25*(0.5-0.5*cosSun))+clSkyX[i]*(0.6+0.3*e);
+   vec3 X=mix(mix(baseL,sideL,smoothstep(0.0,0.35,e))+clCityX[i],clSkyX[i]*1.1,haze);
+   acc+=(1.0-alpha)*a*clSrgb(1.0-exp(-max(X,vec3(0))));alpha+=(1.0-alpha)*a;
   }
-  if(found)dt=max(40.0,0.012*s);
   s+=dt;
  }
  return vec4(acc,alpha);
 }
+// All layers along a ray up to maxDist (m; terrain or infinity), front to
+// back (lowest first looking up, highest first looking down). Premultiplied.
+vec4 clAlong(vec3 o,vec3 v,float maxDist,float jitter){
+ vec3 acc=vec3(0);float alpha=0.0;
+ for(int n=0;n<${MAX_LAYERS};n++){
+  if(n>=clCount||alpha>0.995)break;
+  int i=v.z>=0.0?n:clCount-1-n;
+  vec4 c=clTower[i]>0.0?clHeaps(i,o,v,maxDist,jitter):clLayer(i,o,v,maxDist);
+  acc+=(1.0-alpha)*c.rgb;alpha+=(1.0-alpha)*c.a;
+ }
+ return vec4(acc,alpha);
+}
+// Direct sunlight reaching a point (xy: m east, north of the eye; h: height
+// above sea level) through the layers above it: each layer's opacity where
+// the Sun's ray crosses it (heaps block where they stand).
+float clShadow(vec2 xy,float h,float footprint){
+ if(clCount==0||clSun.z<=0.0)return 1.0;
+ float T=1.0,mu=max(clSun.z,0.05);
+ for(int i=0;i<${MAX_LAYERS};i++){
+  if(i>=clCount)break;
+  float base=clGeo[i].x,top=clGeo[i].y;
+  if(top<=h)continue;
+  float hm=max(h,(base+top)*0.5),part=clamp((top-max(h,base))/max(top-base,10.0),0.0,1.0);
+  vec2 nq=clLocal(i,xy+(hm-h)/mu*clSun.xy);
+  float d=clField(i,nq,footprint*clShape[i].y,3),thr=clGeo[i].z,soft=clShape[i].z;
+  float m=smoothstep(thr-0.3*soft,thr+soft,d);
+  if(clTower[i]>0.0)T*=1.0-0.9*m*part;
+  else T*=exp(-clGeo[i].w*m*part/mu);
+ }
+ return T;
+}
+`;
+
+const VERTEX = `#version 300 es
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0-1.0,0.0,1.0);}`;
+// The standalone pass (Coelum's flat horizon): every ray to infinity.
+const FRAGMENT = `#version 300 es
+precision highp float;precision highp int;
+uniform vec2 size;uniform float radius,scale;
+uniform vec3 right,up,forward;
+out vec4 colour;
+${CLOUD_GLSL}
 void main(){
  vec2 px=vec2(gl_FragCoord.x,size.y*scale-gl_FragCoord.y)/scale;
  float sx=(size.x*0.5-px.x)/radius,sy=(size.y*0.5-px.y)/radius,q=sx*sx+sy*sy;
  vec3 v=normalize(2.0*sx*right+2.0*sy*up+(1.0-q)*forward);
- vec3 o=vec3(0,0,${EARTH}.0+eye);
- vec3 acc=vec3(0);float alpha=0.0;
- for(int i=0;i<${MAX_LAYERS};i++){
-  if(i>=count||alpha>0.995)break;
-  float base=geo[i].x,top=geo[i].y;
-  if(eye>=base)continue;
-  float h=(base+top)*0.5,r=${EARTH}.0+h,b=dot(o,v),c=dot(o,o)-r*r,s=-b+sqrt(max(b*b-c,0.0));
-  if(tower[i]>0.0){
-   vec4 hp=heaps(i,o,v,fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))));
-   acc+=(1.0-alpha)*hp.rgb;alpha+=(1.0-alpha)*hp.a;
-   continue;
-  }
-  vec3 hit=o+s*v;float mu=max(dot(v,normalize(hit)),0.0);
-  vec2 w=look[i].xy,xy=s*v.xy,local=vec2(dot(xy,w),dot(xy,vec2(-w.y,w.x)));
-  vec2 nq=local*shape[i].xy;
-  float footprint=max(length(dFdx(nq)),length(dFdy(nq)));
-  float d=field(i,nq,footprint,${OCTAVES}),thr=geo[i].z,soft=shape[i].z;
-  float m=smoothstep(thr-0.3*soft,thr+soft,d),dens=clamp((d-thr)/0.3,0.0,1.0);
-  float tau=geo[i].w*m*(0.25+0.75*dens);
-  float a=(1.0-exp(-tau*min(1.0/max(mu,0.02),12.0)))*exp(-beta[i]*s);
-  if(a<0.002)continue;
-  // Heaps: lit on the side toward the Sun (the field falls that way).
-  float lit=1.0;
-  if(look[i].w>0.0&&sunDir.z>-0.05){
-   vec2 sl=vec2(dot(sunDir.xy,w),dot(sunDir.xy,vec2(-w.y,w.x)))*shape[i].xy;
-   float n=length(sl);
-   if(n>0.0){float d2=field(i,nq+sl/n*0.12,footprint,${OCTAVES});lit=mix(0.55,1.45,clamp(0.5+(d-d2)*5.0,0.0,1.0));}
-  }
-  // Base (looking up): the light let through; far sides: the light reflected.
-  float tc=1.0/(1.0+0.1125*tau),cosSun=dot(v,sunDir),thin=exp(-tau)*(1.0-exp(-tau));
-  vec3 baseL=(sunX[i]*max(sunDir.z,0.0)*lit+skyX[i])*tc;
-  vec3 sideL=sunX[i]*(0.12+0.5*(0.5-0.5*cosSun))*lit+skyX[i]*0.8;
-  vec3 X=mix(baseL,sideL,pow(1.0-mu,2.0))+cityX[i];
-  float g=0.75,hg=(1.0-g*g)/pow(1.0+g*g-2.0*g*cosSun,1.5);
-  X+=sunX[i]*hg*thin*0.12;
-  vec3 display=srgb(1.0-exp(-max(X,vec3(0))));
-  acc+=(1.0-alpha)*a*display;alpha+=(1.0-alpha)*a;
- }
- colour=vec4(acc,alpha);
+ colour=clAlong(vec3(0,0,CL_EARTH+clEye),v,1e12,fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))));
 }`;
 
 // Per-layer lighting and shape uniforms. physical: physicalSky() of the
 // sky being drawn (its exposure, irradiance, sources and pollution);
 // drift: cloudDrift() (metres per wind level); origin: [lat, lon].
-function layerUniforms(layers, { physical, eye, origin, drift }) {
+export function cloudUniforms(layers, { physical, eye, origin, drift }) {
   const out = [], T = [0, 0, 0];
   const exposure = physical.exposure / Math.PI, sun = physical.sun;
   const ox = origin[1] * 111320 * Math.cos(origin[0] * Math.PI / 180), oy = origin[0] * 110574;
   const fold = v => ((v % PERIOD) + PERIOD) % PERIOD;
-  for (const l of layers.filter(l => l.top > eye && l.base > eye && l.cover > .02).slice(0, MAX_LAYERS)) {
+  for (const l of layers.filter(l => l.cover > .02).slice(0, MAX_LAYERS)) {
     const shape = SHAPES[l.kind] || SHAPES.stratocumulus, tau = CLOUD_KINDS[l.kind]?.tau ?? 10, h = (l.base + l.top) / 2;
     // Direct sunlight reaching the layer's height (zero in the Earth's
     // shadow); the sky's irradiance (with the Moon's at night) as ambient.
@@ -288,6 +345,22 @@ function layerUniforms(layers, { physical, eye, origin, drift }) {
   }
   // Nearest first: lower layers are in front when looking up.
   return out.sort((a, b) => a.geo[0] - b.geo[0]);
+}
+
+// Set CLOUD_GLSL's uniforms on a program: the list from cloudUniforms (or
+// none), the Sun's direction, the eye's height and the angle of a pixel.
+const cloudLocations = new WeakMap();
+export function setCloudUniforms(gl, program, list, { sun = [0, 0, 1], eye = 0, pixelAngle = 0.001 } = {}) {
+  if (!cloudLocations.has(program)) cloudLocations.set(program, new Map());
+  const cache = cloudLocations.get(program), u = name => { if (!cache.has(name)) cache.set(name, gl.getUniformLocation(program, name)); return cache.get(name); };
+  list = list || [];
+  const flat = name => list.flatMap(l => l[name]), pad = (a, n) => [...a, ...new Array(n * MAX_LAYERS - a.length).fill(0)];
+  gl.uniform1i(u('clCount'), list.length);
+  gl.uniform4fv(u('clGeo'), pad(flat('geo'), 4)); gl.uniform4fv(u('clShape'), pad(flat('shape'), 4)); gl.uniform4fv(u('clLook'), pad(flat('look'), 4));
+  gl.uniform4fv(u('clOffs'), pad(flat('offs'), SLOTS * 2));
+  gl.uniform1fv(u('clCluster'), pad(list.map(l => l.cluster), 1)); gl.uniform1fv(u('clTower'), pad(list.map(l => l.tower), 1)); gl.uniform1fv(u('clBeta'), pad(list.map(l => l.beta), 1));
+  gl.uniform3fv(u('clSunX'), pad(flat('sunX'), 3)); gl.uniform3fv(u('clSkyX'), pad(flat('skyX'), 3)); gl.uniform3fv(u('clCityX'), pad(flat('cityX'), 3));
+  gl.uniform3fv(u('clSun'), sun); gl.uniform1f(u('clEye'), eye); gl.uniform1f(u('clPixelAngle'), pixelAngle);
 }
 
 // Expected light on the ground under the layers, relative to the clear sky:
@@ -332,7 +405,7 @@ export function createCloudRenderer() {
     if (failed || !layers?.length || !physical) return null;
     try { if (!prog) setup(); } catch (error) { failed = true; console.warn('Clouds unavailable:', error.message); return null; }
     if (gl.isContextLost()) return null;
-    const list = layerUniforms(layers, { physical, eye, origin, drift });
+    const list = cloudUniforms(layers, { physical, eye, origin, drift });
     if (!list.length) return null;
     const w = Math.max(1, Math.round(W * scale)), h = Math.max(1, Math.round(H * scale));
     const key = JSON.stringify([w, h, radius, rotation, list, physical.sun, eye]);
@@ -340,17 +413,9 @@ export function createCloudRenderer() {
     lastKey = key;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h); gl.useProgram(prog);
-    gl.uniform2f(u('size'), W, H); gl.uniform1f(u('radius'), radius); gl.uniform1f(u('scale'), w / W); gl.uniform1f(u('eye'), eye);
+    gl.uniform2f(u('size'), W, H); gl.uniform1f(u('radius'), radius); gl.uniform1f(u('scale'), w / W);
     gl.uniform3fv(u('right'), rotation.slice(0, 3)); gl.uniform3fv(u('up'), rotation.slice(3, 6)); gl.uniform3fv(u('forward'), rotation.slice(6, 9));
-    gl.uniform3fv(u('sunDir'), physical.sun);
-    gl.uniform1i(u('count'), list.length);
-    const flat = name => list.flatMap(l => l[name]), pad = (a, n) => [...a, ...new Array(n * MAX_LAYERS - a.length).fill(0)];
-    gl.uniform4fv(u('geo'), pad(flat('geo'), 4)); gl.uniform4fv(u('shape'), pad(flat('shape'), 4)); gl.uniform4fv(u('look'), pad(flat('look'), 4));
-    gl.uniform4fv(u('offs'), pad(flat('offs'), SLOTS * 2));
-    gl.uniform1fv(u('cluster'), pad(list.map(l => l.cluster), 1)); gl.uniform1fv(u('tower'), pad(list.map(l => l.tower), 1));
-    gl.uniform1f(u('pixelAngle'), 1 / radius);
-    gl.uniform1fv(u('beta'), pad(list.map(l => l.beta), 1));
-    gl.uniform3fv(u('sunX'), pad(flat('sunX'), 3)); gl.uniform3fv(u('skyX'), pad(flat('skyX'), 3)); gl.uniform3fv(u('cityX'), pad(flat('cityX'), 3));
+    setCloudUniforms(gl, prog, list, { sun: physical.sun, eye, pixelAngle: 1 / radius });
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return canvas;

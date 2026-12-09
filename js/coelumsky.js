@@ -146,7 +146,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   // Forecast clouds (opts.clouds: { layers, origin, drift }): over the sky's
   // objects, under the ground; they also dim the terrain's light.
   const clouds = opts.atmosphere && sky?.physical && opts.clouds?.layers?.length ? opts.clouds : null, cloudLit = clouds ? cloudLight(clouds.layers, sky.physical) : null;
-  const surface = opts.ground && opts.horizon === 'terrain' && opts.terrainSurface ? terrainRaster(ctx, opts.terrainSurface, { W, H, radius, rotation, moving: !!(view.moving || view.animating), sun, lightingSunAlt: sunAlt, solarFlux: 1 - eclipsed, moon, appearance: opts.terrainAppearance, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, snow: opts.terrainSnow, clouds: cloudLit, sky, onRedraw: opts.onTerrainRedraw }) : null;
+  const surface = opts.ground && opts.horizon === 'terrain' && opts.terrainSurface ? terrainRaster(ctx, opts.terrainSurface, { W, H, radius, rotation, moving: !!(view.moving || view.animating), sun, lightingSunAlt: sunAlt, solarFlux: 1 - eclipsed, moon, appearance: opts.terrainAppearance, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, snow: opts.terrainSnow, clouds: clouds && { ...clouds, light: cloudLit }, sky, onRedraw: opts.onTerrainRedraw }) : null;
   const bg = skyRaster(ctx, {
     W, H, radius, camera: { rotation, stereographic: true }, samples: view.moving ? 22000 : 45000, toJ2000: horizonToJ2000(frame), kind: 'sky',
     milkyWay: opts.milkyway, ground: opts.ground, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, eyeElevation: frame.place[2] || 0, hill: surface ? terrainForeground(opts.terrainSurface) : hill,
@@ -430,7 +430,9 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     objects.push({ ...o, x: q.x, y: q.y, radius: Math.max(r, 4), ...hit, pickable: o.lit && hit.pickable });
     if (chosen || o.satellite.group === 'stations' || o.mag < 1) labels.push({ labelKind: 'satellites', ...q, name: o.name, color: '#cfe9ff', r: Math.max(r, 3), priority: chosen ? 0 : 2, mag: o.mag });
   }
-  if (clouds) {
+  // With local terrain the terrain renderer draws the clouds (by depth);
+  // otherwise a separate cloud image over the sky.
+  if (clouds && !surface) {
     if (!cloudRenderers.has(ctx)) cloudRenderers.set(ctx, createCloudRenderer());
     const layer = cloudRenderers.get(ctx).draw({ W, H, radius, rotation, layers: clouds.layers, physical: sky.physical, eye: height, origin: frame.place, drift: clouds.drift, scale: view.moving || view.animating ? 0.4 : 0.6 });
     if (layer) ctx.drawImage(layer, 0, 0, layer.width, layer.height, 0, 0, W, H);
