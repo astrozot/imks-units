@@ -371,10 +371,10 @@ try {
     out.push([t0 + 175 * m, a.lng + .3, a.lat + .1, 10]);
     return out;
   })();
-  await page.evaluate(log => { localStorage.setItem('terra:log', JSON.stringify(log)); localStorage.setItem('terra:log-mode', '"locate"'); }, logged);
-  await page.click('#open-route'); await page.click('[data-mode="hike"]'); await page.click('#route-log');
+  await page.evaluate(log => { localStorage.setItem('terra:log', JSON.stringify(log)); }, logged);
+  await page.click('#open-route'); await page.click('[data-mode="hike"]'); await page.click('#open-track');
   await page.waitForFunction(() => document.querySelectorAll('#log-list .log-trip').length === 1);
-  assert.match(await page.locator('#log-list .log-trip').textContent(), /275 positions/);
+  assert.match(await page.locator('#log-list .log-trip').textContent(), /275 points/);
   await page.locator('#log-list .log-trip').click();
   await page.waitForFunction(() => /likely track between your logged positions.*one ride left out/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 60000 }).catch(async error => { throw new Error(`${error.message}: ${await page.locator('#route-note').textContent()} | ${await page.locator('#notice').textContent()}`); });
   assert.ok(!(await page.locator('#route-sheet').isHidden()));

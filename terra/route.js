@@ -8,12 +8,13 @@ import { routeWeather } from './route-weather.js';
 import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine, timeShape } from './route-profile.js';
 import { parseTrackFile, buildTrack, recordedSeconds } from './track-file.js';
 import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stats.js';
-import { distance as fixDistance } from './position-log.js';
+import { planPairs, assemble } from './log-trace.js';
 
 const BROUTER = 'https://brouter.de/brouter';
 const PROFILE = { hike: 'hiking-mountain', bike: 'trekking', car: 'car-fast' };
 const MODE_NAME = { hike: 'Hiking', bike: 'Cycling', car: 'Driving' };
 const COLOR = '#ff6a00';
+const LIVE_COLOR = '#d0213f';
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const $ = id => document.getElementById(id);
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
@@ -22,8 +23,6 @@ const clockTime = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', min
 // A rebuilt position log gets a new route point once ten minutes have passed;
 // fixes in between only carry their times along the line.
 const STOP_EVERY = 600000;
-// Logged fixes closer than this are joined by a straight line, not routed.
-const ROUTE_FROM = 200;
 const ROUTE_CONCURRENCY = 4;
 const PACE_MODELS = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' };
 
@@ -482,52 +481,64 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     compute(); fit();
     if (problems.length) notice(`Skipped ${problems.join('; ')}.`);
   };
-  // A trip from the position log ({ name, fixes: [[time, lon, lat, accuracy]] }):
-  // each pair of fixes is routed along the trails (close ones joined straight);
-  // pairs too far apart to have walked (or ridden) are left out as rides.
-  async function rebuild({ name, fixes }) {
-    if (fixes.length < 2) { notice('A trip needs at least two logged positions.'); return; }
-    const run = ++generation, max = MAX_SPEED[mode], lonLat = e => [e[1], e[2]];
-    dropTrack(); points = []; loop = false; legs = []; profile = null; render();
-    $('route-sheet').classList.add('busy');
-    // Each pair of fixes: a ride (left out), a straight line, or a route. Hundreds
-    // of fixes are usual; close ones need no routing, the rest go four at a time.
-    const pairs = fixes.slice(1).map((b, i) => {
-      const a = fixes[i], seconds = Math.max(1, (b[0] - a[0]) / 1000), straight = fixDistance(a, b);
-      return { a, b, seconds, ride: straight / seconds * 3.6 > max, route: straight > ROUTE_FROM };
-    });
-    const todo = pairs.filter(p => !p.ride && p.route);
+  // The likely track between logged fixes ([time, lon, lat, accuracy, trip, gap]):
+  // every pair is routed along the trails and streets (four at a time; legs are
+  // cached, so a growing live track only routes its newest pair), then joined
+  // at the trail points nearest the fixes with short noisy spurs cut
+  // (log-trace.js). Pairs too far apart to have walked are left out as rides.
+  async function trace(fixes, { progress = () => {}, current = () => true } = {}) {
+    const max = MAX_SPEED[mode], lonLat = e => [e[1], e[2]];
+    const pairs = planPairs(fixes, max), todo = pairs.filter(p => p.route);
     let next = 0, done = 0;
-    const progress = () => { $('route-note').textContent = `Rebuilding the track along the trails: ${done} of ${todo.length}…`; };
-    progress();
+    progress(0, todo.length);
     await Promise.all(Array.from({ length: Math.min(ROUTE_CONCURRENCY, todo.length) }, async () => {
-      while (next < todo.length && run === generation) {
+      while (next < todo.length && current()) {
         const pair = todo[next++];
         pair.leg = await computeLeg(lonLat(pair.a), lonLat(pair.b));
-        done++; if (run === generation) progress();
+        done++; if (current()) progress(done, todo.length);
       }
     }));
-    if (run !== generation) return;
-    const segments = [], joined = [];
-    let current = null, currentStart = 0, guessed = 0;
-    let rides = 0;
-    for (const { a, b, seconds, ride, route: routedPair, leg } of pairs) {
-      if (ride) { if (current !== null || !segments.length) rides++; current = null; continue; }
-      let line = [lonLat(a), lonLat(b)];
-      if (routedPair) {
-        // A route slower to cover than the time you took is a detour: drawn straight.
-        if (!leg.error && leg.length / seconds * 3.6 <= max) line = [lonLat(a), ...leg.coords.map(c => [c[0], c[1]]), lonLat(b)];
-        else guessed++;
-      }
-      const coords = line.map(c => [c[0], c[1], null, null]); coords[0][3] = a[0]; coords.at(-1)[3] = b[0];
-      if (current && a[0] - currentStart < STOP_EVERY) current.push(...coords.slice(1));
-      else { joined.push(current !== null); current = coords; currentStart = a[0]; segments.push(current); }
-    }
-    if (run !== generation) return;
+    return current() ? assemble(pairs, max, { stopEvery: STOP_EVERY }) : null;
+  }
+  // A trip from the position log ({ name, fixes }), shown as a track.
+  async function rebuild({ name, fixes }) {
+    if (fixes.length < 2) { notice('A trip needs at least two logged positions.'); return; }
+    const run = ++generation;
+    dropTrack(); points = []; loop = false; legs = []; profile = null; render();
+    $('route-sheet').classList.add('busy');
+    const result = await trace(fixes, { current: () => run === generation, progress: (done, all) => { $('route-note').textContent = `Rebuilding the track along the trails and streets: ${done} of ${all}…`; } });
+    if (!result) return;
     $('route-sheet').classList.remove('busy');
+    const { segments, joined, guessed, rides } = result;
     if (!segments.length) { notice('These positions are too far apart to have been walked.'); render(); return; }
     track = { name, segments, joined, recorded: (fixes.at(-1)[0] - fixes[0][0]) / 1000, log: true, guessed, rides, fixes: fixes.map(e => [e[1], e[2]]) };
     compute(); fit();
+  }
+  // The trip being recorded, drawn live on the map (its own layer, so a
+  // planned route stays). Each new fix routes one more pair.
+  let liveFixes = null, liveBusy = false;
+  async function live(fixes) {
+    liveFixes = fixes && fixes.length ? fixes : null;
+    if (liveBusy) return;
+    liveBusy = true;
+    try {
+      while (true) {
+        const list = liveFixes;
+        let data = EMPTY;
+        if (list) {
+          const result = list.length > 1 ? await trace(list) : { segments: [] };
+          if (liveFixes !== list) continue;
+          const lines = result?.segments.map(s => s.map(c => [c[0], c[1]])) ?? [];
+          data = { type: 'FeatureCollection', features: [
+            ...(lines.length ? [{ type: 'Feature', properties: { kind: 'line' }, geometry: { type: 'MultiLineString', coordinates: lines } }] : []),
+            { type: 'Feature', properties: { kind: 'fix' }, geometry: { type: 'MultiPoint', coordinates: list.map(e => [e[1], e[2]]) } },
+            { type: 'Feature', properties: { kind: 'last' }, geometry: { type: 'Point', coordinates: [list.at(-1)[1], list.at(-1)[2]] } },
+          ] };
+        }
+        map?.getSource('live-track')?.setData(data);
+        if (liveFixes === list) break;
+      }
+    } finally { liveBusy = false; }
   }
   function fit(pad) {
     const all = legs.flatMap(l => l.coords && !l.error ? l.coords : [l.from, l.to]).concat(points);
@@ -546,6 +557,13 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     attach(m) {
       map = m;
       const beforeId = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+      // The trip being recorded (under the planned route).
+      map.addSource('live-track', { type: 'geojson', data: EMPTY });
+      map.addLayer({ id: 'live-casing', type: 'line', source: 'live-track', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 15, 8], 'line-opacity': .85 } }, beforeId);
+      map.addLayer({ id: 'live-line', type: 'line', source: 'live-track', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': LIVE_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.5, 15, 4.5] } }, beforeId);
+      map.addLayer({ id: 'live-fixes', type: 'circle', source: 'live-track', filter: ['==', ['get', 'kind'], 'fix'], minzoom: 13, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 1, 17, 2.5], 'circle-color': '#6b0f22', 'circle-opacity': .55 } }, beforeId);
+      map.addLayer({ id: 'live-last', type: 'circle', source: 'live-track', filter: ['==', ['get', 'kind'], 'last'], paint: { 'circle-radius': 5, 'circle-color': LIVE_COLOR, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } }, beforeId);
+      if (liveFixes) { const list = liveFixes; liveFixes = null; live(list); }
       map.addSource('route', { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'ok'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 15, 10], 'line-opacity': .9 } }, beforeId);
       map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'ok'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 15, 6] } }, beforeId);
@@ -564,5 +582,6 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     fit,
     hasRoute: () => points.length > 0 || !!track,
     rebuild,
+    live,
   };
 }

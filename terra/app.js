@@ -229,7 +229,7 @@ $('toggle-aerial').onclick = () => { settings.aerial = !settings.aerial; updateS
 
 // --- Sheets --------------------------------------------------------------------
 const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet'];
-const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places' };
+const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places', 'log-sheet': 'open-track' };
 function openSheet(id) {
   openSheetId = id;
   for (const sheet of SHEETS) $(sheet).hidden = sheet !== id;
@@ -459,11 +459,11 @@ const planner = routePlanner({
   paces: PACES,
   setPace: pace => { settings.pace = pace; updateSettings(); planner.refresh(); },
 });
-// --- Position log: fixes taken only while Terra is open ---------------------------------
+// --- Track recorder: fixes taken only while Terra is open --------------------------
 const positions = positionLog({ notice, remember, remembered, openSheet,
-  locationShown: () => !!geolocate?._watchState && geolocate._watchState !== 'OFF',
-  showTrip: trip => { openSheet('route-sheet'); planner.rebuild(trip); } });
-$('route-log').onclick = () => openSheet('log-sheet');
+  showTrip: trip => { openSheet('route-sheet'); planner.rebuild(trip); },
+  showLive: fixes => planner.live(fixes) });
+$('open-track').onclick = () => openSheet(openSheetId === 'log-sheet' ? null : 'log-sheet');
 
 // --- Overlays: saved areas and the download frame ---------------------------------
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -973,7 +973,7 @@ async function start() {
   }).catch(error => console.warn('Offline storage update', error));
   createMap();
   coverageStatus();
-  for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-places']) $(id).disabled = false;
+  for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-track', 'open-places']) $(id).disabled = false;
   positions.start();
   navigator.storage?.persisted?.().then(persisted => { if (!persisted && regions.length) navigator.storage.persist?.(); });
   // Offline maps live behind the status cloud: say so once, until an area is saved.

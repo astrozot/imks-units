@@ -1,63 +1,84 @@
-// The position log: a few fixes with their times, taken only when Terra is
-// open (when you show your location, or when the app comes to the front), so
-// the GPS never runs in the background. The route planner rebuilds the likely
-// track between them along the trails. Pure functions (tested in Node).
-// An entry is [time ms, lon, lat, accuracy m].
+// The track recorder's log: fixes with their times, taken only while Terra is
+// open and a trip is being recorded (never in the background). The route
+// planner rebuilds the likely track between them along the trails
+// (log-trace.js). Pure functions (tested in Node).
+// An entry is [time ms, lon, lat, accuracy m, trip id, gap]: the trip id is
+// the time the trip was started; gap = 1 on the first fix after a pause.
 export const LOG_LIMIT = 20000;
 // Fixes less accurate than this (Wi-Fi or cell positions) are not logged.
 export const WORST_ACCURACY = 150;
-export const LOG_MODES = ['off', 'locate', 'open'];
+// While Terra is open: a fix every MOVING_EVERY s when you have moved, every STILL_EVERY s when not.
+export const MOVING_EVERY = 120, STILL_EVERY = 900;
 const RAD = Math.PI / 180;
 export function distance(a, b) {
   const p = a[2] * RAD, q = b[2] * RAD, h = Math.sin((q - p) / 2) ** 2 + Math.cos(p) * Math.cos(q) * Math.sin((b[1] - a[1]) * RAD / 2) ** 2;
   return 12742017.6 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 const validEntry = e => Array.isArray(e) && e.length >= 3 && e.slice(0, 3).every(Number.isFinite) && Math.abs(e[1]) <= 180 && Math.abs(e[2]) <= 90;
-export function validLog(value) {
+// Entries from before trips were recorded explicitly get one trip per day,
+// split where no fix was taken for `gapHours`.
+export function validLog(value, { gapHours = 4, dayOf = t => new Date(t).toDateString() } = {}) {
   if (!Array.isArray(value)) return [];
-  return value.filter(validEntry).map(e => [Math.round(e[0]), +e[1].toFixed(6), +e[2].toFixed(6), Number.isFinite(e[3]) ? Math.round(e[3]) : null]).sort((a, b) => a[0] - b[0]).slice(-LOG_LIMIT);
+  const list = value.filter(validEntry).map(e => [Math.round(e[0]), +e[1].toFixed(6), +e[2].toFixed(6), Number.isFinite(e[3]) ? Math.round(e[3]) : null, Number.isFinite(e[4]) ? e[4] : null, e[5] ? 1 : 0]).sort((a, b) => a[0] - b[0]).slice(-LOG_LIMIT);
+  let trip = null, last = null;
+  for (const e of list) {
+    if (e[4] !== null) { last = e; continue; }
+    if (!(last && last[4] === trip && dayOf(e[0]) === dayOf(last[0]) && e[0] - last[0] <= gapHours * 3600000)) trip = e[0];
+    e[4] = trip; last = e;
+  }
+  return list;
 }
 
-// Adds one fix ({ time, lon, lat, accuracy }) and says what happened:
-// 'added', 'improved' (a clearly better fix replaced one taken moments
-// before), or why it was left out. `explicit`: the first good fix after you
-// asked for your position (or opened Terra), logged even if you have hardly
-// moved; otherwise, while Terra follows you, a fix is logged every couple of
-// minutes when you move, and every quarter of an hour when you do not.
-export function addFix(log, fix, { explicit = false } = {}) {
-  const entry = [Math.round(fix.time), +fix.lon.toFixed(6), +fix.lat.toFixed(6), Number.isFinite(fix.accuracy) ? Math.round(fix.accuracy) : null];
+// Adds one fix ({ time, lon, lat, accuracy }) to `trip` and says what
+// happened: 'added', 'improved' (a clearly better fix replaced one taken
+// moments before), or why it was left out ('inaccurate', 'same', 'recent',
+// 'old'), with `moved` (m) and `seconds` since the last fix. `explicit`: you
+// asked for your position (or reopened Terra): logged once you have moved
+// beyond the GPS noise or a minute has passed; otherwise a fix every two
+// minutes when you move, every quarter of an hour when you do not. `gap`: the
+// first fix after a pause.
+export function addFix(log, fix, { explicit = false, trip = null, gap = false } = {}) {
+  const entry = [Math.round(fix.time), +fix.lon.toFixed(6), +fix.lat.toFixed(6), Number.isFinite(fix.accuracy) ? Math.round(fix.accuracy) : null, trip ?? Math.round(fix.time), gap ? 1 : 0];
   if (!validEntry(entry)) return { log, result: 'invalid' };
-  if (!(entry[3] <= WORST_ACCURACY)) return { log, result: 'inaccurate' };
-  const last = log.at(-1);
+  if (!(entry[3] <= WORST_ACCURACY)) return { log, result: 'inaccurate', accuracy: entry[3] };
+  const last = log.at(-1), sameTrip = last && last[4] === entry[4];
   if (last && entry[0] < last[0]) return { log, result: 'old' };
-  if (last) {
-    const seconds = (entry[0] - last[0]) / 1000, moved = distance(last, entry), noise = Math.max(30, entry[3], last[3] ?? 0);
-    if (seconds < 60 && moved < noise + 30) {
-      if (Number.isFinite(last[3]) && entry[3] < last[3] * .7) return { log: [...log.slice(0, -1), entry], result: 'improved' };
-      return { log, result: 'same' };
+  if (sameTrip && !gap) {
+    const seconds = (entry[0] - last[0]) / 1000, moved = distance(last, entry), noise = Math.max(25, entry[3], last[3] ?? 0);
+    if (seconds < 60 && moved < noise) {
+      if (Number.isFinite(last[3]) && entry[3] < last[3] * .7) return { log: [...log.slice(0, -1), [...entry.slice(0, 5), last[5]]], result: 'improved', moved, seconds, noise };
+      return { log, result: 'same', moved, seconds, noise };
     }
-    if (!explicit && seconds < 900 && !(seconds >= 120 && moved > noise)) return { log, result: 'recent' };
+    if (!explicit && seconds < STILL_EVERY && !(seconds >= MOVING_EVERY && moved > noise)) return { log, result: 'recent', moved, seconds, noise };
   }
   return { log: [...log, entry].slice(-LOG_LIMIT), result: 'added' };
 }
 
-// Trips: the fixes of one day, split where none were taken for `gapHours`.
-// `dayOf` gives the local day of a time (tests pass a fixed one).
-export function trips(log, { gapHours = 4, dayOf = t => new Date(t).toDateString() } = {}) {
-  const out = [];
+// Trips: the fixes with the same trip id, oldest first.
+export function trips(log) {
+  const out = [], byId = new Map();
   for (const e of log) {
-    const trip = out.at(-1);
-    if (trip && dayOf(e[0]) === trip.day && e[0] - trip.end <= gapHours * 3600000) { trip.fixes.push(e); trip.end = e[0]; }
-    else out.push({ id: e[0], day: dayOf(e[0]), start: e[0], end: e[0], fixes: [e] });
+    let trip = byId.get(e[4]);
+    if (!trip) { trip = { id: e[4], start: e[0], end: e[0], fixes: [], pauses: 0 }; byId.set(e[4], trip); out.push(trip); }
+    if (e[5] && trip.fixes.length) trip.pauses++;
+    trip.fixes.push(e); trip.end = e[0];
   }
   for (const trip of out) {
     let span = 0;
-    for (let i = 1; i < trip.fixes.length; i++) span += distance(trip.fixes[i - 1], trip.fixes[i]);
+    for (let i = 1; i < trip.fixes.length; i++) if (!trip.fixes[i][5]) span += distance(trip.fixes[i - 1], trip.fixes[i]);
     trip.straight = span;
   }
-  return out;
+  return out.sort((a, b) => a.start - b.start);
 }
-export function removeTrip(log, trip) { return log.filter(e => e[0] < trip.start || e[0] > trip.end); }
+export function removeTrip(log, trip) { return log.filter(e => e[4] !== trip.id); }
+// Joins `later` onto `earlier` (the time between them becomes a pause).
+export function joinTrips(log, earlier, later) {
+  return log.map(e => e[4] === later.id ? [...e.slice(0, 4), earlier.id, e[0] === later.start ? 1 : e[5]] : e);
+}
+// Splits a trip before the fix taken at `time`: from there on, a new trip.
+export function splitTrip(log, trip, time) {
+  return log.map(e => e[4] === trip.id && e[0] >= time ? [...e.slice(0, 4), time, e[0] === time ? 0 : e[5]] : e);
+}
 
 // GPX of the logged fixes themselves (one track segment per trip, with times).
 export function logGpx(list, name = 'Terra position log') {

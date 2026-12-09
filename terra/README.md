@@ -95,29 +95,38 @@ accepts any file, because iOS greys out `.gpx` files it does not recognise.
 Apple Health has no GPX export per workout: *Export All Health Data* writes
 one GPX file per workout route under `apple_health_export/workout-routes/`.
 
-### Position log
+### Track recorder
 
-**Log** (in the route sheet) keeps a position, with its time, only while
-Terra is open, so the GPS never runs in the background and costs no battery
-between looks at the map. Off by default; *When I show it* logs the first good
-fix after each tap of the location button and then, while Terra shows your
-location, one every two minutes when you move (every quarter of an hour when
-you do not); *Also when Terra opens* adds one fix whenever Terra comes to the
-front, but only once location access is allowed for good (it never asks).
-Fixes worse than ±150 m are skipped, and a clearly better one taken moments
-later replaces the first. **Log here now** takes one fix on demand. The log
-stays in this browser (`terra:log`, at most 20 000 fixes) and can be exported
-as GPX.
+**Track** (in the dock) records trips. *Start recording* begins a trip; while
+it runs and Terra is open, Terra follows your position and keeps a fix every
+two minutes when you move (every quarter of an hour when you do not), plus one
+whenever you tap the location button, *Add a point now*, or come back to Terra
+(once you are beyond the GPS noise, 25 m or the fix's accuracy, or a minute has
+passed; otherwise a notice says why no point was added). Nothing runs in the
+background: web apps cannot, so a locked phone records nothing and the track
+is rebuilt along the trails between the points. *Pause* / *Resume* keep the
+same trip but leave the time in between out of the track; *Stop* ends it (stop
+and start again to split), and *Join* in the trip list puts a trip together
+with the one before. A chip under the top bar shows the state while a trip is
+recorded or paused, and *Show the track while recording* draws the trip live
+(its own red layer, under a planned route). Fixes worse than ±150 m are
+skipped. The log stays in this browser (`terra:log`, entries
+`[time, lon, lat, accuracy, trip id, gap]`, at most 20 000; older entries
+without a trip are grouped by day, split after four hours) and exports as GPX.
 
-The log is grouped by day (split after four hours without fixes). Tapping a
-day rebuilds the likely track in the route sheet: each pair of fixes more than
-200 m apart is routed along the trails like a planned leg (four at a time), closer
-ones are joined straight; a routed leg longer than you could have walked in the
-time between the fixes is drawn straight, and pairs faster than walking
-(12 km/h; 45 km/h for Bike) count as rides and are left out. Hundreds of fixes
-are expected: they are drawn as faint dots (from zoom 13), only the start and
-end are markers, and a point in *Points along the route* (with its clock time)
-is added every ten minutes.
+Tapping a trip rebuilds the likely track in the route sheet (log-trace.js):
+every pair of fixes is routed along the trails and streets like a planned leg
+(four at a time, cached, so the live track only routes its newest pair). Legs
+are joined at the trail points nearest the fixes, not at the fixes (which are
+a few metres off, e.g. inside a building), unless a fix is far from any trail;
+a leg that runs out to a noisy fix and straight back (a spur under 80 m) is
+cut; fixes closer than the noise count as staying put. A routed leg longer
+than you could have walked in the time, or a detour over 2.5 × the straight
+distance + 150 m, is drawn straight, and pairs faster than walking (12 km/h;
+45 km/h for Bike) count as rides and are left out. Hundreds of fixes are
+expected: they are drawn as faint dots (from zoom 13), only the start and end
+are markers, and a point in *Points along the route* (with its clock time) is
+added every ten minutes.
 
 For any track with times (a rebuilt log or a recorded GPX), Terra cuts the
 track into stretches of at least five minutes between timed points: slower
@@ -629,7 +638,7 @@ requests, where a panorama outside panorama coverage is refused and a route
 is computed on the device with its profile, and an imported two-part GPX track
 is shown, exported and cleared, and a position log of 275 fixes (a walk, a
 break, routed stretches back and a car ride) is rebuilt with its statistics.
-`terra-log.mjs` checks the log's throttling, trips and GPX, and the track
+`terra-log.mjs` checks the log's throttling, trips (pause, join, legacy grouping), GPX, the joining of routed legs (spur cutting, staying put, detours), and the track
 statistics on a synthetic day with hundreds of fixes.
 
 `terra-route.mjs` checks the on-device router on synthetic tiles (decoding,

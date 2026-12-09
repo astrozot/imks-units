@@ -1,35 +1,76 @@
-// The position log's sheet and when fixes are taken: when you show your
-// location (and every few minutes while Terra shows it), when you tap
-// "Log here now", and, if you choose, whenever Terra comes to the front with
-// location access already allowed. Never in the background.
-import { addFix, validLog, trips, removeTrip, logGpx, LOG_MODES } from './position-log.js';
+// The track recorder: Start, Pause, Resume and Stop a trip from the Track
+// sheet (dock). While a trip is recorded and Terra is open, it follows your
+// position and keeps a fix every couple of minutes when you move (every
+// quarter of an hour when you do not), plus one each time you tap the location
+// button or come back to Terra. Never in the background: web apps cannot. A
+// chip under the top bar shows that a trip is being recorded; the trip can be
+// drawn live on the map.
+import { addFix, validLog, trips, removeTrip, joinTrips, logGpx, MOVING_EVERY, STILL_EVERY } from './position-log.js';
 
 const $ = id => document.getElementById(id);
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
 const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const dayName = t => new Date(t).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
-// After you ask for your position, the first good fix in this time is logged even if you have not moved.
+const span = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// After you ask for your position, the first good fix in this time is logged even if you have hardly moved.
 const ASKED_FOR = 90000;
-// "Also when Terra opens": at most one fix in this time.
-const OPEN_EVERY = 180000;
+const STATES = ['off', 'on', 'paused'];
 
-export function positionLog({ notice, remember, remembered, openSheet, showTrip, locationShown }) {
-  let mode = LOG_MODES.includes(remembered('log-mode', 'off')) ? remembered('log-mode', 'off') : 'off';
+export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive }) {
+  const saved = remembered('rec', {});
+  // state: off | on | paused; trip: id of the trip being recorded; gap: the next fix follows a pause.
+  let rec = { state: STATES.includes(saved.state) ? saved.state : 'off', trip: Number.isFinite(saved.trip) ? saved.trip : null, gap: !!saved.gap };
+  let live = remembered('rec-live', true) === true;
   let log = validLog(remembered('log', []));
-  let askedAt = 0, lastOpenFix = 0, fixing = false;
+  let askedAt = 0, announceNext = false, watchId = null, ticker = null, seen = null;
+  if (rec.state !== 'off' && !rec.trip) rec.state = 'off';
 
-  function save() { remember('log', log); }
-  function record(position, { explicit = false, quiet = false } = {}) {
-    const { log: next, result } = addFix(log, { time: position.timestamp || Date.now(), lon: position.coords.longitude, lat: position.coords.latitude, accuracy: position.coords.accuracy }, { explicit });
-    if (next === log) return result;
-    log = next; save();
-    if (result === 'added' && explicit && !quiet) {
-      const today = trips(log).at(-1);
-      notice(`Position logged at ${clock(log.at(-1)[0])} (${today.fixes.length} today).`, { label: 'Log', run: () => openSheet('log-sheet') });
+  const save = () => remember('log', log);
+  const saveRec = () => remember('rec', rec);
+  const current = () => rec.trip ? trips(log).find(t => t.id === rec.trip) ?? null : null;
+  const count = () => current()?.fixes.length ?? 0;
+
+  // --- Taking fixes ---------------------------------------------------------------
+  // `explicit`: you asked (Start, Resume, location button, "Add a point now", back to Terra).
+  function record(position, { explicit = false, announce = explicit } = {}) {
+    if (rec.state !== 'on') return null;
+    seen = { position, at: Date.now() };
+    const outcome = addFix(log, { time: position.timestamp || Date.now(), lon: position.coords.longitude, lat: position.coords.latitude, accuracy: position.coords.accuracy }, { explicit, trip: rec.trip, gap: rec.gap });
+    if (outcome.log !== log) {
+      log = outcome.log; save();
+      if (outcome.result === 'added' && rec.gap) { rec.gap = false; saveRec(); }
     }
-    if (!$('log-sheet').hidden) draw();
-    return result;
+    if (announce) tell(outcome);
+    update();
+    return outcome;
   }
+  // Says what happened to a fix you asked for, including why it was not added.
+  function tell({ result, moved, seconds, noise, accuracy }) {
+    const n = count();
+    if (result === 'added') notice(`Point ${n} added to the track (${clock(Date.now())}).`, { label: 'Track', run: () => openSheet('log-sheet') });
+    else if (result === 'improved') notice(`Point ${n} updated with a more accurate position.`);
+    else if (result === 'same') notice(`No new point: you are ${Math.round(moved)} m from the last one, taken ${Math.round(seconds)} s ago. A point is added once you are ${Math.round(noise)} m away or a minute has passed.`);
+    else if (result === 'inaccurate') notice(`No new point: your position is too uncertain (± ${accuracy} m). Try again in the open.`);
+  }
+  // Following your position while recording and Terra is in front.
+  function follow() {
+    const wanted = rec.state === 'on' && !document.hidden && !!navigator.geolocation;
+    if (wanted && watchId === null) {
+      watchId = navigator.geolocation.watchPosition(p => {
+        const explicit = Date.now() - askedAt < ASKED_FOR;
+        const outcome = record(p, { explicit, announce: false });
+        // The first decision after you asked is the one to report.
+        if (explicit && outcome && ['added', 'same', 'improved'].includes(outcome.result)) { if (askedAt && announceNext) tell(outcome); askedAt = 0; announceNext = false; }
+      }, error => {
+        if (error.code === 1) { notice('Recording needs location access: allow it for Terra in your browser settings.'); stopWatch(); }
+      }, { enableHighAccuracy: true, maximumAge: 5000 });
+    } else if (!wanted) stopWatch();
+  }
+  function stopWatch() { if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; }
+  function ask(announce) { askedAt = Date.now(); announceNext = announce; }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && rec.state === 'on') ask(false); follow(); update(); });
+
   // The best fix within `seconds` (stops early once it is good enough).
   function bestFix(seconds = 25, good = 20) {
     return new Promise(resolve => {
@@ -40,85 +81,126 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       id = navigator.geolocation.watchPosition(p => { if (!best || p.coords.accuracy < best.coords.accuracy) best = p; if (p.coords.accuracy <= good) done(); }, done, { enableHighAccuracy: true, maximumAge: 0, timeout: seconds * 1000 });
     });
   }
-  async function allowed() {
-    try { return (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted'; } catch { return false; }
-  }
-  // Terra came to the front: one fix, without asking for permission.
-  async function openedFix() {
-    if (mode !== 'open' || document.hidden || fixing || locationShown() || Date.now() - lastOpenFix < OPEN_EVERY) return;
-    if (!await allowed()) return;
-    fixing = true; lastOpenFix = Date.now();
-    try { const p = await bestFix(); if (p) record(p, { explicit: true, quiet: true }); } finally { fixing = false; }
-  }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) openedFix(); });
-  addEventListener('pageshow', () => openedFix());
 
-  function setMode(next) {
-    mode = next; remember('log-mode', mode); $('log-mode').value = mode;
-    $('locate').classList.toggle('logging', mode !== 'off');
-    $('log-hint').textContent = {
-      off: 'The log is off. Turn it on to keep a position, with its time, each time you show your location.',
-      locate: 'Terra logs a position each time you tap the location button, and every few minutes while it shows your location.',
-      open: 'Terra logs a position each time you tap the location button, every few minutes while it shows your location, and each time you open Terra (only once location access is allowed for good: if your phone asks every time, use the location button).',
-    }[mode];
-    if (mode === 'open') openedFix();
+  // --- Start, pause, resume, stop ---------------------------------------------------
+  function setState(state, { trip = rec.trip, gap = rec.gap } = {}) {
+    rec = { state, trip: state === 'off' ? null : trip, gap: state === 'off' ? false : gap };
+    saveRec(); follow(); update();
   }
-  $('log-mode').onchange = event => setMode(event.target.value);
+  $('rec-start').onclick = () => {
+    if (!navigator.geolocation) { notice('This browser cannot give your position.'); return; }
+    setState('on', { trip: Date.now(), gap: false }); ask(true);
+    notice('Recording started. Terra adds a point every couple of minutes while it is open.');
+  };
+  $('rec-pause').onclick = () => { setState('paused', { gap: true }); notice('Recording paused: no points until you resume.'); };
+  $('rec-resume').onclick = () => { setState('on'); ask(true); };
+  $('rec-stop').onclick = () => {
+    const trip = current();
+    setState('off');
+    notice(trip && trip.fixes.length > 1 ? `Trip saved: ${plural(trip.fixes.length, 'point')}.` : 'Recording stopped.', trip?.fixes.length > 1 ? { label: 'Show', run: () => showTrip(described(trip)) } : undefined);
+  };
+  $('rec-now').onclick = async () => {
+    const button = $('rec-now'); button.disabled = true;
+    notice('Finding your position…');
+    try {
+      // The position Terra is following, if fresh and good; otherwise a new fix.
+      const p = seen && Date.now() - seen.at < 15000 && seen.position.coords.accuracy <= 20 ? seen.position : await bestFix();
+      if (!p) { notice('Your position is unavailable right now.'); return; }
+      record(p, { explicit: true });
+    } finally { button.disabled = false; }
+  };
+  $('rec-show').onclick = () => { const trip = current() ?? trips(log).at(-1); if (trip?.fixes.length > 1) showTrip(described(trip)); };
+  $('rec-live').checked = live;
+  $('rec-live').onchange = event => { live = event.target.checked; remember('rec-live', live); update(); };
+  $('rec-chip').onclick = () => openSheet('log-sheet');
+
+  const described = trip => ({ name: `${dayName(trip.start)}, ${clock(trip.start)}–${clock(trip.end)}`, fixes: trip.fixes });
+
+  // --- What you see -------------------------------------------------------------
+  function update() {
+    const trip = current(), n = trip?.fixes.length ?? 0, { state } = rec;
+    const chip = $('rec-chip');
+    chip.hidden = state === 'off';
+    chip.dataset.state = state;
+    $('rec-chip-text').textContent = state === 'on' ? `Recording · ${plural(n, 'point')} · ${span(Date.now() - (trip?.start ?? rec.trip))}` : `Paused · ${plural(n, 'point')}`;
+    $('locate').classList.toggle('logging', state === 'on');
+    const tab = $('open-track'); tab.classList.toggle('recording', state === 'on'); tab.classList.toggle('paused', state === 'paused');
+    const panel = $('rec-panel'); panel.dataset.state = state;
+    $('rec-title').textContent = { off: 'Not recording', on: 'Recording', paused: 'Paused' }[state];
+    const last = trip?.fixes.at(-1);
+    $('rec-detail').textContent = state === 'off' ? 'Start when you set off; Terra must stay open (the screen may lock in between).'
+      : `Since ${clock(trip?.start ?? rec.trip)} · ${plural(n, 'point')}${last ? ` · last at ${clock(last[0])}` : ''}`;
+    for (const [id, shown] of [['rec-start', state === 'off'], ['rec-pause', state === 'on'], ['rec-resume', state === 'paused'], ['rec-stop', state !== 'off'], ['rec-now', state === 'on'], ['rec-show', state === 'off' ? trips(log).at(-1)?.fixes.length > 1 : n > 1]]) $(id).hidden = !shown;
+    $('rec-show').lastChild.textContent = state === 'off' ? 'Last trip' : 'Statistics';
+    $('log-hint').textContent = state === 'on'
+      ? `A point every ${MOVING_EVERY / 60} min while you move (every ${STILL_EVERY / 60} min when you stay put), and whenever you tap the location button or come back to Terra. Nothing is recorded while the phone is locked or Terra is in the background: the track then follows the trails between the points.`
+      : state === 'paused' ? 'Paused: no points are added. Resume to go on with the same trip; the time in between is left out of the track.' : '';
+    $('log-hint').hidden = state === 'off';
+    showLive(live && state !== 'off' && trip ? trip.fixes : null);
+    if (!$('log-sheet').hidden) draw();
+    clearInterval(ticker); ticker = state === 'on' ? setInterval(() => { if (!document.hidden) $('rec-chip-text').textContent = `Recording · ${plural(count(), 'point')} · ${span(Date.now() - (current()?.start ?? rec.trip))}`; }, 30000) : null;
+  }
 
   function draw() {
-    const list = trips(log).reverse();
-    $('log-empty').textContent = list.length ? '' : 'No positions logged yet.';
+    const all = trips(log), list = all.slice().reverse();
+    $('log-empty').textContent = list.length ? '' : 'No trips yet. Start recording when you set off.';
     $('log-export').disabled = !list.length;
     $('log-list').replaceChildren(...list.map(trip => {
-      const li = document.createElement('li'), row = document.createElement('button'), remove = document.createElement('button');
+      const li = document.createElement('li'), row = document.createElement('button'), earlier = all[all.indexOf(trip) - 1];
+      const recording = trip.id === rec.trip && rec.state !== 'off';
       row.type = 'button'; row.className = 'log-trip'; row.disabled = trip.fixes.length < 2;
       row.innerHTML = '<b></b><small></small>';
-      row.firstChild.textContent = `${dayName(trip.start)}, ${clock(trip.start)}${trip.end > trip.start ? `–${clock(trip.end)}` : ''}`;
-      row.lastChild.textContent = `${trip.fixes.length} position${trip.fixes.length === 1 ? '' : 's'}${trip.fixes.length > 1 ? ` · ${km(trip.straight)} in straight lines` : ''}`;
-      row.title = 'Rebuild the track of this trip';
-      row.onclick = () => showTrip({ name: `${dayName(trip.start)}, ${clock(trip.start)}–${clock(trip.end)}`, fixes: trip.fixes });
+      row.firstChild.textContent = `${dayName(trip.start)}, ${clock(trip.start)}${trip.end > trip.start ? `–${clock(trip.end)}` : ''}${recording ? (rec.state === 'on' ? ' · recording' : ' · paused') : ''}`;
+      row.lastChild.textContent = `${plural(trip.fixes.length, 'point')}${trip.fixes.length > 1 ? ` · ${km(trip.straight)} in straight lines` : ''}${trip.pauses ? ` · ${plural(trip.pauses, 'pause')}` : ''}`;
+      row.title = 'Show this trip on the map, along the trails';
+      row.onclick = () => showTrip(described(trip));
+      li.append(row);
+      if (earlier) {
+        const join = document.createElement('button');
+        join.type = 'button'; join.className = 'log-join'; join.textContent = 'Join';
+        join.title = `Join with the trip before (${dayName(earlier.start)}, ${clock(earlier.start)})`;
+        join.onclick = () => {
+          const before = log, beforeRec = { ...rec };
+          log = joinTrips(log, earlier, trip); save();
+          if (rec.trip === trip.id) { rec.trip = earlier.id; saveRec(); }
+          update(); draw();
+          notice('Trips joined.', { label: 'Undo', run: () => { log = before; rec = beforeRec; save(); saveRec(); update(); draw(); } });
+        };
+        li.append(join);
+      }
+      const remove = document.createElement('button');
       remove.type = 'button'; remove.className = 'log-remove'; remove.textContent = 'Remove';
-      remove.setAttribute('aria-label', `Remove the positions of ${row.firstChild.textContent}`);
+      remove.setAttribute('aria-label', `Remove the trip of ${row.firstChild.textContent}`);
       remove.onclick = () => {
         if (!remove.dataset.armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; setTimeout(() => { if (remove.isConnected) { delete remove.dataset.armed; remove.textContent = 'Remove'; } }, 3000); return; }
-        const before = log; log = removeTrip(log, trip); save(); draw();
-        notice('Positions removed.', { label: 'Undo', run: () => { log = before; save(); draw(); } });
+        const before = log, beforeRec = { ...rec };
+        log = removeTrip(log, trip); save();
+        if (recording) setState('off'); else { update(); draw(); }
+        notice('Trip removed.', { label: 'Undo', run: () => { log = before; save(); if (recording) setState(beforeRec.state, beforeRec); else { update(); draw(); } } });
       };
-      li.append(row, remove);
+      li.append(remove);
       return li;
     }));
   }
-  $('log-now').onclick = async () => {
-    const button = $('log-now'); button.disabled = true;
-    notice('Finding your position…');
-    try {
-      const p = await bestFix();
-      if (!p) { notice('Your position is unavailable right now.'); return; }
-      const result = record(p, { explicit: true });
-      if (result === 'inaccurate') notice(`Your position is too uncertain to log (± ${Math.round(p.coords.accuracy)} m). Try again in the open.`);
-      else if (result === 'same' || result === 'improved') notice('Position already logged a moment ago.');
-    } finally { button.disabled = false; }
-  };
   $('log-export').onclick = async () => {
-    const file = new File([logGpx(trips(log))], `terra-log-${new Date().toISOString().slice(0, 10)}.gpx`, { type: 'application/gpx+xml' });
-    if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ files: [file], title: 'Terra position log' }); return; } catch (error) { if (error.name === 'AbortError') return; } }
+    const file = new File([logGpx(trips(log))], `terra-trips-${new Date().toISOString().slice(0, 10)}.gpx`, { type: 'application/gpx+xml' });
+    if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ files: [file], title: 'Terra trips' }); return; } catch (error) { if (error.name === 'AbortError') return; } }
     const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
 
-  setMode(mode);
   return {
-    // Re-read: another tab may have logged positions meanwhile.
-    opened() { log = validLog(remembered('log', log)); draw(); },
+    // Re-read: another tab may have recorded meanwhile.
+    opened() { log = validLog(remembered('log', log)); update(); draw(); },
     // The location button was tapped to show your position.
-    asked() { askedAt = Date.now(); },
-    // A fix from the map's location control (while Terra shows your position).
+    asked() { if (rec.state === 'on') ask(true); },
+    // A fix from the map's location control.
     located(position) {
-      if (mode === 'off') return;
-      const explicit = Date.now() - askedAt < ASKED_FOR;
-      const result = record(position, { explicit });
-      if (result === 'added' && explicit) askedAt = 0;
+      if (rec.state !== 'on') return;
+      const explicit = Date.now() - askedAt < ASKED_FOR, announce = explicit && announceNext;
+      const outcome = record(position, { explicit, announce: false });
+      if (explicit && outcome && ['added', 'same', 'improved'].includes(outcome.result)) { if (announce) tell(outcome); askedAt = 0; announceNext = false; }
     },
-    start() { setTimeout(openedFix, 1500); },
+    start() { if (rec.state === 'on') ask(false); follow(); update(); },
   };
 }

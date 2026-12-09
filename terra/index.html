@@ -46,6 +46,10 @@
     <symbol id="i-places" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></symbol>
     <symbol id="i-log" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.6" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5Z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
   </svg>
 
@@ -57,6 +61,7 @@
       <button id="center-readout" type="button" hidden aria-label="Map centre: elevation and coordinates. Tap for details."><b id="center-height">–</b><span id="center-place"></span></button>
       <button id="open-search" type="button" aria-label="Search summits, huts and places" title="Search"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
     </div>
+    <button id="rec-chip" class="rec-chip" type="button" hidden aria-label="Track recording"><span class="rec-dot" aria-hidden="true"></span><span id="rec-chip-text"></span></button>
     <span id="terrain-status" class="sr-only" aria-live="polite"></span>
   </header>
   <div id="crosshair" class="crosshair" hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2v7m0 6v7M2 12h7m6 0h7"/></svg></div>
@@ -72,6 +77,7 @@
   <nav class="dock" aria-label="Terra">
     <button id="open-settings" type="button" disabled><svg aria-hidden="true"><use href="#i-layers"/></svg><span>Layers</span></button>
     <button id="open-route" type="button" disabled><svg aria-hidden="true"><use href="#i-route"/></svg><span>Route</span></button>
+    <button id="open-track" type="button" disabled><svg aria-hidden="true"><use href="#i-rec"/></svg><span>Track</span></button>
     <button id="open-places" type="button" disabled><svg aria-hidden="true"><use href="#i-places"/></svg><span>Places</span></button>
     <button id="open-mountains" class="primary" type="button" disabled><svg aria-hidden="true"><use href="#i-mountain"/></svg><span>Panorama</span></button>
   </nav>
@@ -165,7 +171,6 @@
         <button id="route-loop" type="button" aria-pressed="false" title="Return to the first point (loop)"><svg aria-hidden="true"><use href="#i-loop"/></svg><span>Loop</span></button>
         <button id="route-fit" type="button" title="Show the whole route"><svg aria-hidden="true"><use href="#i-fit"/></svg><span>All</span></button>
         <button id="route-import" type="button" title="Import a track (GPX, KML or KMZ)"><svg aria-hidden="true"><use href="#i-saved"/></svg><span>Import</span></button>
-        <button id="route-log" type="button" title="Position log: rebuild where you went"><svg aria-hidden="true"><use href="#i-log"/></svg><span>Log</span></button>
         <button id="route-gpx" type="button" title="Export as GPX"><svg aria-hidden="true"><use href="#i-share"/></svg><span>Export</span></button>
         <button id="route-clear" class="danger" type="button"><svg aria-hidden="true"><use href="#i-trash"/></svg><span>Clear</span></button>
       </div>
@@ -190,19 +195,30 @@
   </section>
 
   <section id="log-sheet" class="sheet" hidden aria-labelledby="log-title">
-    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="log-title">Position log</h2><button class="icon" data-close type="button" aria-label="Close position log"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="log-title">Track</h2><button class="icon" data-close type="button" aria-label="Close track"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
+      <div id="rec-panel" class="rec-panel" data-state="off">
+        <div class="rec-state"><span class="rec-dot" aria-hidden="true"></span><div><b id="rec-title">Not recording</b><small id="rec-detail" aria-live="polite"></small></div></div>
+        <div class="actions pair">
+          <button id="rec-start" class="primary" type="button"><svg aria-hidden="true"><use href="#i-rec"/></svg>Start recording</button>
+          <button id="rec-pause" type="button"><svg aria-hidden="true"><use href="#i-pause"/></svg>Pause</button>
+          <button id="rec-resume" class="primary" type="button"><svg aria-hidden="true"><use href="#i-play"/></svg>Resume</button>
+          <button id="rec-stop" type="button"><svg aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
+          <button id="rec-now" type="button"><svg aria-hidden="true"><use href="#i-locate"/></svg>Add a point now</button>
+          <button id="rec-show" type="button"><svg aria-hidden="true"><use href="#i-route"/></svg>Statistics</button>
+        </div>
+      </div>
       <div class="group">
-        <label class="row"><span>Log my position</span><select id="log-mode"><option value="off">Off</option><option value="locate">When I show it</option><option value="open">Also when Terra opens</option></select></label>
+        <label class="row"><span>Show the track while recording</span><input id="rec-live" class="switch" type="checkbox"></label>
       </div>
       <p id="log-hint" class="hint"></p>
+      <h3 class="log-head">Recorded trips</h3>
       <ul id="log-list" class="log-list"></ul>
       <p id="log-empty" class="hint"></p>
       <div class="actions pair">
-        <button id="log-now" type="button"><svg aria-hidden="true"><use href="#i-locate"/></svg>Log here now</button>
         <button id="log-export" type="button" title="Export the logged positions as GPX"><svg aria-hidden="true"><use href="#i-share"/></svg>Export GPX</button>
       </div>
-      <p class="hint">Terra logs where you are only while it is open: it never keeps the GPS on in the background. Tap a day to rebuild the likely track along the trails, with your speeds, climbing rates and pace. The log stays in this browser only.</p>
+      <p class="hint">Tap a trip to see it on the map along the trails, with your speeds, climbing rates and pace. Stop and start again to split a trip; Join puts a trip together with the one before it. Trips stay in this browser only.</p>
     </div>
   </section>
 

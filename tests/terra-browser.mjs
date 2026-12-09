@@ -158,7 +158,9 @@ try {
   assert.ok(top.status.right <= top.readout.left + 1 && top.readout.right <= top.search.left + 1 && !top.clipped, 'status, coordinates and search fit on one line');
   assert.ok(top.north.top >= top.bar.bottom, 'map buttons start below the bar');
   // Offline maps open from the status cloud, which shows the saved-area count; the dock has no Offline button.
-  assert.equal(await page.locator('.dock button').count(), 4);
+  assert.equal(await page.locator('.dock button').count(), 5);
+  const dock = await page.evaluate(() => [...document.querySelectorAll('.dock button')].map(b => { const r = b.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, clipped: b.scrollWidth > b.clientWidth }; }));
+  assert.ok(dock[0].left >= 0 && dock.at(-1).right <= 390 && dock.every(b => Math.abs(b.top - dock[0].top) < 1 && !b.clipped), `five dock buttons on one phone-wide row: ${JSON.stringify(dock)}`);
   assert.ok(await page.locator('#pack-count').isVisible() && (await page.textContent('#pack-count')) === '1');
   const badge = await page.locator('#pack-count').boundingBox();
   assert.ok(badge.x + badge.width <= top.readout.left + 1, 'badge must not cover the readout');
@@ -283,6 +285,40 @@ try {
   assert.equal(await page.getAttribute('#toggle-aerial', 'aria-pressed'), 'true');
   await page.click('#toggle-aerial');
   assert.equal(await page.evaluate(() => window.terraTestMap.getLayoutProperty('aerial', 'visibility')), 'none');
+  // Track recorder: start, a point on request (and why not, when too close), live track, pause, resume, stop.
+  await context.grantPermissions(['geolocation'], { origin });
+  await context.setGeolocation({ latitude: 46.5, longitude: 11.35, accuracy: 8 });
+  assert.ok(await page.isHidden('#rec-chip'));
+  await page.click('#open-track');
+  assert.ok(await page.isVisible('#rec-start') && await page.isHidden('#rec-stop'));
+  await page.click('#rec-start');
+  await page.waitForFunction(() => /Recording · 1 point/.test(document.querySelector('#rec-chip-text').textContent));
+  assert.ok(await page.isVisible('#rec-chip') && await page.isVisible('#rec-pause') && await page.isHidden('#rec-start'));
+  await page.click('#rec-now');
+  await page.waitForFunction(() => /No new point: you are \d+ m from the last one/.test(document.querySelector('#notice').textContent));
+  await context.setGeolocation({ latitude: 46.5006, longitude: 11.35, accuracy: 8 });
+  await page.click('#rec-now');
+  await page.waitForFunction(() => /Point 2 added/.test(document.querySelector('#notice').textContent));
+  const liveFixes = () => page.evaluate(async () => (await window.terraTestMap.getSource('live-track').getData()).features?.find(f => f.properties.kind === 'fix')?.geometry.coordinates.length ?? 0);
+  // (Seconds apart, so drawn as a ride: only the fixes and the last position.)
+  await page.waitForFunction(async () => (await window.terraTestMap.getSource('live-track').getData()).features?.find(f => f.properties.kind === 'fix')?.geometry.coordinates.length === 2);
+  assert.ok(await page.evaluate(async () => (await window.terraTestMap.getSource('live-track').getData()).features.some(f => f.properties.kind === 'last')), 'the trip is drawn live');
+  if (process.env.TERRA_REC_SCREENSHOT) { await page.screenshot({ path: `${process.env.TERRA_REC_SCREENSHOT}-sheet.png` }); await page.locator('#log-sheet [data-close]').click(); await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.TERRA_REC_SCREENSHOT}-map.png` }); await page.click('#open-track'); }
+  await page.uncheck('#rec-live');
+  await page.waitForFunction(async () => !(await window.terraTestMap.getSource('live-track').getData()).features?.length);
+  await page.check('#rec-live');
+  await page.click('#rec-pause');
+  assert.match(await page.textContent('#rec-chip-text'), /Paused · 2 points/);
+  assert.ok(await page.isVisible('#rec-resume') && await page.isHidden('#rec-now'));
+  await page.click('#rec-resume');
+  await page.waitForFunction(() => /Recording · 3 points/.test(document.querySelector('#rec-chip-text').textContent), null, { timeout: 30000 });
+  assert.match(await page.locator('#log-list .log-trip').first().textContent(), /recording.*3 points.*1 pause/);
+  await page.click('#rec-stop');
+  await page.waitForFunction(() => document.querySelector('#rec-chip').hidden && /Trip saved: 3 points/.test(document.querySelector('#notice').textContent));
+  assert.equal(await liveFixes(), 0, 'no live track once stopped');
+  assert.equal(await page.locator('#log-list li').count(), 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.locator('#log-sheet [data-close]').click();
   await page.click('#open-settings');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, [], 'No uncaught errors');
