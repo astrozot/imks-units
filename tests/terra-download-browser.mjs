@@ -219,7 +219,15 @@ try {
   await page.click('#mountain-zoom-in');
   await page.click('#mountain-time'); assert.ok(await page.locator('#time-panel').isVisible());
   await page.locator('#time-slider').evaluate(el => { el.value = '720'; el.dispatchEvent(new Event('input', { bubbles: true })); });
-  assert.match(await page.locator('#time-label').textContent(), /Light at 12:00/);
+  await page.locator('#time-slider').evaluate(el => el.dispatchEvent(new Event('change', { bubbles: true })));
+  assert.match(await page.locator('#time-label').textContent(), /^12:00 · Sun/);
+  // Sky › Clear: no forecast clouds or air (the same setting as in Layers).
+  await page.click('#sky-clear');
+  assert.equal(await page.locator('#sky-clear').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('#time-label').textContent(), /^12:00 · clear sky · Sun/);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).weather), false);
+  await page.click('#sky-forecast');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).weather), true);
   await page.click('#mountain-time');
   // Hold on a slope: a magnifier with elevation and distance while held,
   // then a card for the ground point.

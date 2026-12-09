@@ -107,7 +107,7 @@ const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m 
 const compassName = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((az % 360) + 360) % 360 / 45) % 8];
 const pad = n => String(n).padStart(2, '0');
 
-export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false } = {}) {
+export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false, onWeather = () => {} } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
   let selected = null, hits = [], labelsOn = true, lightMinutes = null, lightDay = 0, placements = new Map();
@@ -127,7 +127,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   let sky = null, skyLoading = null;
   const loadSky = () => { skyLoading ||= import('./sky.js').then(m => { sky = m.createSky(); requestDraw(); if (!$('time-panel').hidden) timeLabel(); }).catch(error => { skyLoading = null; console.warn('Sky unavailable', error); }); };
 
-  // --- Light: the real sky now, or at a chosen time today.
+  // --- Time: the real sky now, or at a chosen time and day.
   const lightDate = () => {
     const now = new Date();
     // Another day (lightDay days ahead, for the forecast's weather), at the
@@ -141,7 +141,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // nearest forecast hour is used, rounded, so that moving the time
   // rebuilds the scattering tables (~60 ms on a desktop) at most once an hour.
   // Snow: the snow line fitted to the snow depths of places around (a
-  // light grid, or a saved area's offline), at the same hour.
+  // light grid, or a saved area's offline), at the same hour; shown also
+  // with a clear sky (weather off): the ground is far surer than clouds.
   let forecast = null, forecastKey = '', snowSamples = null, snowKey = '', profile = null, profileKey = '', cloudMemo = null, coverGrid = null;
   const loadWeather = (at, eye) => {
     const key = `${at[0].toFixed(2)},${at[1].toFixed(2)},${Math.round(eye / 10)}`;
@@ -178,7 +179,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // Fitted once per forecast hour (draw runs every frame while dragging).
   let snowMemo = null;
   const snowAt = date => {
-    if (!weatherOn() || !snowSamples) return null;
+    if (!snowSamples) return null;
     const hour = Math.round(+date / 3600e3);
     if (snowMemo?.hour !== hour || snowMemo.samples !== snowSamples) snowMemo = { hour, samples: snowSamples, snow: snowLineFrom(snowSamples, hour * 3600e3) };
     return snowMemo.snow;
@@ -202,19 +203,15 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     const moonText = moon.alt > 0 && illum !== undefined ? ` · Moon ${Math.round(illum * 100)}%` : '';
     const snow = snowAt(date), clouds = cloudsAt(date), snowText = (clouds ? ` · ${clouds.layers.map(l => `${CLOUD_ABBR[l.kind]} ${Math.round(l.cover * 100)}%`).join(', ')}` : weatherOn() && (profile || forecast) ? ' · clear' : '') + (snow && snow.snowy ? ` · snow above ${Math.round(snow.line / 50) * 50} m` : '');
     const airText = air ? ` · ${air.temperature} °C, ${air.humidity}%${snowText}${forecast.stale ? ' (old forecast)' : ''}` : snowText;
-    $('time-label').textContent = `Light at ${pad(date.getHours())}:${pad(date.getMinutes())}${dayName(lightDay)} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}${airText}`;
+    $('time-label').textContent = `${pad(date.getHours())}:${pad(date.getMinutes())}${dayName(lightDay)}${weatherOn() ? '' : ' · clear sky'} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}${airText}`;
     // Never move the thumb under the finger.
     if (!sliding) $('time-slider').value = String(date.getHours() * 60 + date.getMinutes());
   };
-  // The slider answers at once (thumb and time); the view, whose sky and
-  // shadows take tens of milliseconds per new time, follows when the
-  // slider pauses (90 ms), at least every 300 ms while it moves, and on
-  // release, always with the latest time.
-  let sliding = false, slideTimer = 0, slideApplied = 0;
-  const applySlide = () => {
-    clearTimeout(slideTimer); slideTimer = 0; slideApplied = performance.now();
-    lightMinutes = Number($('time-slider').value); timeLabel(); requestDraw();
-  };
+  // The slider moves the view frame by frame: while it is held the view is
+  // drawn as when dragging (lower resolution; shadows catch up band by
+  // band), and at full resolution on release.
+  let sliding = false;
+  const endSlide = () => { if (!sliding) return; sliding = false; timeLabel(); requestDraw(); };
 
   // --- Labels: stacked above their points with leader lines, as on
   // panorama boards. Skyline summits first, then higher, then nearer.
@@ -354,7 +351,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     frame = 0; if (!current || !isOpen() || !renderer) return;
     const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = viewRotation(), radius = W / (2 * Math.tan(fov * Math.PI / 720));
     view = { W, H, radius, rotation };
-    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0, snow = snowAt(date), clouds = cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
+    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0 || sliding, snow = snowAt(date), clouds = cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
       // page's gradient shows through).
@@ -513,7 +510,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     card.append(actions, source); card.hidden = false;
   }
 
-  // --- Light panel.
+  // --- Time panel.
   // Days: today and the next six (the forecast's range); another day keeps
   // the time of day.
   const DAY_NAME = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
@@ -535,17 +532,23 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   $('mountain-time').onclick = () => {
     const panel = $('time-panel'), show = panel.hidden;
     panel.hidden = !show; $('mountain-time').setAttribute('aria-pressed', String(show));
-    if (show) { select(null); renderDays(); timeLabel(); }
+    if (show) { select(null); renderDays(); renderSky(); timeLabel(); }
   };
   $('time-slider').oninput = event => {
     sliding = true;
-    const m = Number(event.target.value);
-    $('time-label').textContent = `Light at ${pad(Math.floor(m / 60))}:${pad(m % 60)}${dayName(lightDay)}`;
-    clearTimeout(slideTimer);
-    slideTimer = setTimeout(applySlide, performance.now() - slideApplied > 300 ? 0 : 90);
+    lightMinutes = Number(event.target.value);
+    $('time-label').textContent = `${pad(Math.floor(lightMinutes / 60))}:${pad(lightMinutes % 60)}${dayName(lightDay)}`;
+    requestDraw();
   };
-  $('time-slider').onchange = () => { sliding = false; applySlide(); };
-  for (const type of ['pointerup', 'pointercancel', 'blur']) $('time-slider').addEventListener(type, () => { if (sliding) { sliding = false; applySlide(); } });
+  $('time-slider').onchange = endSlide;
+  for (const type of ['pointerup', 'pointercancel', 'blur']) $('time-slider').addEventListener(type, endSlide);
+  // Sky: the forecast's clouds and air, or a clear sky with standard air
+  // (when the forecast is wrong, or for a clean view). Same setting as
+  // Layers › Panorama › Weather from the forecast.
+  const renderSky = () => { const on = !!weatherOn(); $('sky-forecast').setAttribute('aria-pressed', String(on)); $('sky-clear').setAttribute('aria-pressed', String(!on)); };
+  const setSky = on => { if (!!weatherOn() === on) return; onWeather(on); renderSky(); timeLabel(); requestDraw(); };
+  $('sky-forecast').onclick = () => setSky(true);
+  $('sky-clear').onclick = () => setSky(false);
   $('time-now').onclick = () => { lightMinutes = null; lightDay = 0; renderDays(); timeLabel(); requestDraw(); };
   $('mountain-labels-toggle').onclick = () => { labelsOn = !labelsOn; $('mountain-labels-toggle').setAttribute('aria-pressed', String(labelsOn)); if (!labelsOn) select(null); requestDraw(); };
 

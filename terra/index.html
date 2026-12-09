@@ -26,6 +26,7 @@
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
     <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></symbol>
     <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8L3 12Z"/><circle cx="7.5" cy="8.5" r="1.5"/></symbol>
@@ -266,7 +267,7 @@
         <label class="row"><span>Skyline outline</span><input id="skyline" class="switch" type="checkbox"></label>
         <label class="row"><span>Weather from the forecast</span><input id="weather" class="switch" type="checkbox"></label>
       </div>
-      <p class="hint">Weather from the forecast gives the panorama, for its time, the forecast's haze, humidity, temperature and pressure (Open-Meteo, CAMS aerosols), snow above the snow line, and its cloud layers: their heights, cover and kinds are forecast, their shapes only plausible.</p>
+      <p class="hint">Weather from the forecast gives the panorama, for its time, the forecast's haze, humidity, temperature and pressure (Open-Meteo, CAMS aerosols) and its cloud layers: their heights, cover and kinds are forecast, their shapes only plausible. Off (or Sky › Clear under Time in the panorama): no clouds and standard air (10 °C, 40 % humidity, standard pressure for the height, average haze). Snow above the forecast snow line is shown either way.</p>
       <h3>Panorama labels</h3>
       <div class="chips" id="label-chips">
         <label class="chip peaks"><input type="checkbox" data-label="peaks">Peaks</label>
@@ -348,13 +349,14 @@
     <div id="time-panel" class="time-panel" hidden>
       <div class="time-head"><span id="time-label"></span><button id="time-now" type="button">Now</button></div>
       <div id="time-days" class="time-days" role="group" aria-label="Day"></div>
-      <input id="time-slider" type="range" min="0" max="1439" step="5" aria-label="Time of day for the lighting">
+      <input id="time-slider" type="range" min="0" max="1439" step="1" aria-label="Time of day">
+      <div class="time-sky" role="group" aria-label="Sky"><span>Sky</span><button id="sky-forecast" type="button" aria-pressed="true">Forecast</button><button id="sky-clear" type="button" aria-pressed="false">Clear</button></div>
     </div>
     <footer class="pano-bar">
       <span id="mountain-bearing" class="bearing"></span>
       <button id="mountain-compass" class="glass" type="button" aria-pressed="false" title="Point the phone to look around"><svg aria-hidden="true"><use href="#i-compass"/></svg><span>Compass</span></button>
       <button id="mountain-follow" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-follow"/></svg><span>GPS</span></button>
-      <button id="mountain-time" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-sun"/></svg><span>Light</span></button>
+      <button id="mountain-time" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-clock"/></svg><span>Time</span></button>
       <button id="mountain-labels-toggle" class="glass" type="button" aria-pressed="true"><svg aria-hidden="true"><use href="#i-tag"/></svg><span>Labels</span></button>
       <button id="mountain-refresh" class="glass" type="button" hidden>Update here</button>
       <button id="mountain-north" class="glass" type="button" hidden>North</button>
