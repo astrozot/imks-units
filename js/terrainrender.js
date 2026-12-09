@@ -245,6 +245,9 @@ uniform vec2 noiseOrigin;
 // Seasonal snow (weather.js snowLineFrom): x line (m), y half-width of the
 // transition (m), z rise of the line on south faces (m); w > 0 enables it.
 uniform vec4 snow;
+// Clouds overhead (cloudlayer.js cloudLight): x scales direct light, y the
+// sky's diffuse light, relative to the clear sky.
+uniform vec2 cloudLight;
 out vec4 colour;
 // Surface albedo per class: unknown, tree cover, shrubland, grassland,
 // cropland, built-up, bare/sparse, snow and ice, water, wetland, mangroves,
@@ -346,7 +349,8 @@ void main(){
  // Night adaptation applies to weak moonlight/ambient light, never sunlight
  // or twilight. Amplifying twilight here made mountains turn white at dusk.
  float adaptation=mix(4000.0,1.0,max(day,twilight*0.9));
- vec3 sun=strength*(paper?0.4:0.8)*(moonSource?adaptation:1.0)*tint;
+ vec3 sun=strength*(paper?0.4:0.8)*(moonSource?adaptation:1.0)*tint*cloudLight.x;
+ diffuse*=cloudLight.y;
  // Light reflected from sunlit ground onto slopes that see less sky.
  vec3 bounce=paper?vec3(0):sun*max(light.z,0.0)*0.2*0.5*(1.0-skyView)*(1.0-max(n.z,0.0)*0.5);
  vec3 radiance=albedo*(diffuse*skyLight+0.00000008*adaptation+sun*direct+bounce);
@@ -354,7 +358,7 @@ void main(){
   // Lambertian reflection of direct irradiance and the integrated sky.
   // The sky and terrain share exposure before final display conversion.
   float incident=moonSource?scatteringMoonFlux:scatteringSolarFlux;
-  radiance=albedo*(skyIrradiance*skyView*(0.5+0.5*max(n.z,0.0))+tint*incident*direct)/3.141592653589793*scatteringExposure;
+  radiance=albedo*(skyIrradiance*cloudLight.y*skyView*(0.5+0.5*max(n.z,0.0))+tint*incident*cloudLight.x*direct)/3.141592653589793*scatteringExposure;
  }
  // Soft shoulder instead of clipping; unchanged below 0.8.
  vec3 x=radiance*exposure;
@@ -367,6 +371,8 @@ void main(){
   // Finite-path radiative transfer. In-scattering is integrated only up
   // to this mountain, not approximated by mixing toward a distant sky.
   vec3 T,air=aerialShadowedAt(P,fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))),T);
+  // Under clouds the haze is lit by less sunlight.
+  air*=mix(0.6,1.0,cloudLight.x);
   c=atmSRGB(atmLinearDisplay(x*T+air));
  }
  // Dither by under half an 8-bit step, as the sky: haze gradients band too.
@@ -639,7 +645,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null }) {
+    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null }) {
       if (destroyed || gl.isContextLost()) return;
       const start = performance.now(), scale = moving ? Math.min(1, Math.sqrt(900000 / (W * H))) : Math.min(1.5, devicePixelRatio || 1), width = Math.max(1,Math.round(W * scale)), height = Math.max(1,Math.round(H * scale));
       if (width !== w || height !== h) {
@@ -689,7 +695,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
       const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
-        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,snow,shownKey,
+        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,snow,clouds,shownKey,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
       const sceneReused=sceneKey===lastSceneKey;
@@ -712,6 +718,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       ['normalMap','nextNormalMap','shadowMap','nextShadowMap','heights','levelMap','skyMap','nextSkyMap','coverMap','nextCoverMap','noiseMap'].forEach((name,i)=>gl.uniform1i(u(scene,name),i));
       gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, noise);
       gl.uniform2fv(u(scene,'noiseOrigin'),noiseOrigin);
+      gl.uniform2f(u(scene,'cloudLight'),clouds?.direct??1,clouds?.diffuse??1);
       gl.uniform4f(u(scene,'snow'),snow?.line??0,snow?.width??0,snow?.south??0,snow&&Number.isFinite(snow.line)?1:0);
 
       if(physical){transport.set(physical,11);if(!paper)aerial.bind(scene);}

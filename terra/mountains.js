@@ -10,7 +10,8 @@ import { followPhone, screenAngle, unproject, rotateView, lookOf, IDENTITY } fro
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView, walkingDistance } from './walking.js';
 import { sunPosition } from './sun.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom } from '../js/weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersAt, cloudDrift } from '../js/weather.js';
+import { cloudLight } from '../js/cloudlayer.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -138,18 +139,37 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // rebuilds the scattering tables (~60 ms on a desktop) at most once an hour.
   // Snow: the snow line fitted to the snow depths of places around (a
   // light grid, or a saved area's offline), at the same hour.
-  let forecast = null, forecastKey = '', snowSamples = null, snowKey = '';
+  let forecast = null, forecastKey = '', snowSamples = null, snowKey = '', profile = null, profileKey = '', cloudMemo = null;
   const loadWeather = (at, eye) => {
     const key = `${at[0].toFixed(2)},${at[1].toFixed(2)},${Math.round(eye / 10)}`;
     if (key === forecastKey) return;
     forecastKey = key; forecast = null;
     loadForecast(at, { elevation: eye }).then(f => { if (forecastKey !== key) return; forecast = f; if (!$('time-panel').hidden) timeLabel(); requestDraw(); })
       .catch(error => { if (forecastKey === key) console.info('No forecast for the panorama:', error.message); });
+    const cell = `${at[0].toFixed(2)},${at[1].toFixed(2)}`;
+    if (cell !== profileKey) {
+      profileKey = cell; profile = null;
+      loadCloudProfile(at).then(p => { if (profileKey === cell) { profile = p; cloudMemo = null; requestDraw(); } })
+        .catch(error => { if (profileKey === cell) console.info('No cloud forecast for the panorama:', error.message); });
+    }
     const area = `${at[0].toFixed(1)},${at[1].toFixed(1)}`;
     if (area === snowKey) return;
     snowKey = area; snowSamples = null;
     snowForecasts(at).then(list => { if (snowKey !== area) return; snowSamples = list; requestDraw(); })
       .catch(error => { if (snowKey === area) console.info('No snow forecast for the panorama:', error.message); });
+  };
+  // Clouds: the layers of the nearest forecast hour (the profile, else the
+  // point forecast's low/middle/high cover), carried by the wind minute by
+  // minute; with their effect on the light. Abbreviations as in WMO names.
+  const CLOUD_ABBR = { cumulus: 'Cu', cumulonimbus: 'Cb', stratocumulus: 'Sc', stratus: 'St', nimbostratus: 'Ns', altocumulus: 'Ac', altostratus: 'As', cirrus: 'Ci', cirrostratus: 'Cs' };
+  const cloudsAt = date => {
+    if (!weatherOn() || !current || (!profile && !forecast)) return null;
+    const minute = Math.round(+date / 60000);
+    if (cloudMemo?.minute !== minute || cloudMemo.profile !== profile || cloudMemo.forecast !== forecast) {
+      const layers = cloudLayersAt(profile, forecast, date, current.surface.eye - 2);
+      cloudMemo = { minute, profile, forecast, clouds: layers?.length ? { layers, origin: current.surface.place, drift: profile ? cloudDrift(profile, date) : null } : null };
+    }
+    return cloudMemo.clouds;
   };
   // Fitted once per forecast hour (draw runs every frame while dragging).
   let snowMemo = null;
@@ -176,7 +196,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const timeLabel = () => {
     const { sun, moon, illum, date, air } = sunNow();
     const moonText = moon.alt > 0 && illum !== undefined ? ` · Moon ${Math.round(illum * 100)}%` : '';
-    const snow = snowAt(date), snowText = snow && snow.snowy ? ` · snow above ${Math.round(snow.line / 50) * 50} m` : '';
+    const snow = snowAt(date), clouds = cloudsAt(date), snowText = (clouds ? ` · ${clouds.layers.map(l => `${CLOUD_ABBR[l.kind]} ${Math.round(l.cover * 100)}%`).join(', ')}` : weatherOn() && (profile || forecast) ? ' · clear' : '') + (snow && snow.snowy ? ` · snow above ${Math.round(snow.line / 50) * 50} m` : '');
     const airText = air ? ` · ${air.temperature} °C, ${air.humidity}%${snowText}${forecast.stale ? ' (old forecast)' : ''}` : snowText;
     $('time-label').textContent = `Light at ${pad(date.getHours())}:${pad(date.getMinutes())} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}${airText}`;
     // Never move the thumb under the finger.
@@ -330,12 +350,12 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     frame = 0; if (!current || !isOpen() || !renderer) return;
     const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = viewRotation(), radius = W / (2 * Math.tan(fov * Math.PI / 720));
     view = { W, H, radius, rotation };
-    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0, snow = snowAt(date);
+    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0, snow = snowAt(date), clouds = cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
       // page's gradient shows through).
-      const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn }) || null;
-      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
+      const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn, clouds }) || null;
+      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: light, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
       const horizon = H / 2 + radius * Math.tan(alt * RAD / 2);

@@ -1,5 +1,8 @@
 import { terrainFeatureEnabled, terrainFeatureGroup, terrainFeatureColor } from './terrainfeatures.js';
 import { atmosphericState, atmosphericExtinction, atmosphericTransmission } from './atmosphere.js';
+import { createCloudRenderer, cloudLight } from './cloudlayer.js';
+// One cloud renderer per drawing context (weather.js layers, cloudlayer.js).
+const cloudRenderers = new WeakMap();
 import { showDeepObject } from './deepcatalog.js';
 // The realistic view of coelum: a stereographic camera at the horizon, the
 // sky's colour with the time of day, stars dimmed by twilight, moonlight and
@@ -140,7 +143,10 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   const skySun={alt:sun.alt,vector:pointVector(sun),flux:1-eclipsed};
   const skyMoon={alt:moonAlt,illum,flux:moon?lunarIrradiance(moon.phase,moon.dist)*moonDim(moon):0,vector:moon?pointVector(moon):[0,0,-1]};
   const sky=opts.atmosphere?skyColours({sun:skySun,moon:skyMoon,atmosphere:true,atmosphereSettings:opts.atmosphereSettings,eyeElevation:height}):null;
-  const surface = opts.ground && opts.horizon === 'terrain' && opts.terrainSurface ? terrainRaster(ctx, opts.terrainSurface, { W, H, radius, rotation, moving: !!(view.moving || view.animating), sun, lightingSunAlt: sunAlt, solarFlux: 1 - eclipsed, moon, appearance: opts.terrainAppearance, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, snow: opts.terrainSnow, sky, onRedraw: opts.onTerrainRedraw }) : null;
+  // Forecast clouds (opts.clouds: { layers, origin, drift }): over the sky's
+  // objects, under the ground; they also dim the terrain's light.
+  const clouds = opts.atmosphere && sky?.physical && opts.clouds?.layers?.length ? opts.clouds : null, cloudLit = clouds ? cloudLight(clouds.layers, sky.physical) : null;
+  const surface = opts.ground && opts.horizon === 'terrain' && opts.terrainSurface ? terrainRaster(ctx, opts.terrainSurface, { W, H, radius, rotation, moving: !!(view.moving || view.animating), sun, lightingSunAlt: sunAlt, solarFlux: 1 - eclipsed, moon, appearance: opts.terrainAppearance, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, snow: opts.terrainSnow, clouds: cloudLit, sky, onRedraw: opts.onTerrainRedraw }) : null;
   const bg = skyRaster(ctx, {
     W, H, radius, camera: { rotation, stereographic: true }, samples: view.moving ? 22000 : 45000, toJ2000: horizonToJ2000(frame), kind: 'sky',
     milkyWay: opts.milkyway, ground: opts.ground, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, eyeElevation: frame.place[2] || 0, hill: surface ? terrainForeground(opts.terrainSurface) : hill,
@@ -423,6 +429,11 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     const hit = skyPointHit(o.mag + (opts.atmosphere ? atmosphericExtinction(o.alt, air) : 0), limit, r);
     objects.push({ ...o, x: q.x, y: q.y, radius: Math.max(r, 4), ...hit, pickable: o.lit && hit.pickable });
     if (chosen || o.satellite.group === 'stations' || o.mag < 1) labels.push({ labelKind: 'satellites', ...q, name: o.name, color: '#cfe9ff', r: Math.max(r, 3), priority: chosen ? 0 : 2, mag: o.mag });
+  }
+  if (clouds) {
+    if (!cloudRenderers.has(ctx)) cloudRenderers.set(ctx, createCloudRenderer());
+    const layer = cloudRenderers.get(ctx).draw({ W, H, radius, rotation, layers: clouds.layers, physical: sky.physical, eye: height, origin: frame.place, drift: clouds.drift, scale: view.moving || view.animating ? 0.4 : 0.6 });
+    if (layer) ctx.drawImage(layer, 0, 0, layer.width, layer.height, 0, 0, W, H);
   }
   if (bg.ground) ctx.drawImage(bg.ground, 0, bg.groundY, bg.w, bg.h, 0, 0, bg.width, bg.height);
   if (surface) ctx.drawImage(surface.canvas, 0, 0, W, H);

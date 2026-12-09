@@ -1,0 +1,79 @@
+// Forecast clouds (js/cloudlayer.js) in a real WebGL2 context: the cloudy
+// fraction overhead follows the forecast cover, layers below the eye are not
+// drawn, overcast hides the sky, high clouds stay lit after sunset, and the
+// drift moves the pattern. Run with: node tests/clouds-browser.mjs
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+let chromium;
+for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean))
+  try { ({ chromium } = await import(name)); break; } catch {}
+if (!chromium) { console.log('clouds browser: skipped (no Playwright)'); process.exit(0); }
+const root = fileURLToPath(new URL('../', import.meta.url));
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><body>'); return; }
+  const name = path.resolve(root, '.' + url.pathname);
+  if (!name.startsWith(root) || !fs.existsSync(name)) { res.writeHead(404); res.end(); return; }
+  res.setHeader('content-type', name.endsWith('.js') ? 'text/javascript' : 'application/octet-stream');
+  fs.createReadStream(name).pipe(res);
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+try {
+  const page = await browser.newPage();
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  const result = await page.evaluate(async () => {
+    const { physicalSky } = await import('/js/scattering.js');
+    const { createCloudRenderer } = await import('/js/cloudlayer.js');
+    const RAD = Math.PI / 180, lv = (az, alt) => [Math.sin(az * RAD) * Math.cos(alt * RAD), Math.cos(az * RAD) * Math.cos(alt * RAD), Math.sin(alt * RAD)];
+    const sky = sunAlt => physicalSky(null, 100, { alt: sunAlt, vector: lv(180, sunAlt), flux: 1 }, null);
+    const renderer = createCloudRenderer(), W = 400, H = 300;
+    // Looking straight up (right = east, up = north) or toward the west, low.
+    const zenith = [1, 0, 0, 0, 1, 0, 0, 0, 1], west = [0, 1, 0, 0, 0, 1, -1, 0, 0];
+    const read = (layers, { sunAlt = 40, rotation = zenith, fov = 50, eye = 100, drift = null } = {}) => {
+      const radius = W / (2 * Math.tan(fov * RAD / 4));
+      const canvas = renderer.draw({ W, H, radius, rotation, layers, physical: sky(sunAlt), eye, origin: [45.9, 10.8], drift, scale: 1 });
+      if (!canvas) return null;
+      const t = document.createElement('canvas'); t.width = canvas.width; t.height = canvas.height;
+      const g = t.getContext('2d'); g.drawImage(canvas, 0, 0);
+      return g.getImageData(0, 0, t.width, t.height).data;
+    };
+    const fraction = d => { let n = 0, k = 0; for (let i = 3; i < d.length; i += 4) { n++; if (d[i] > 127) k++; } return k / n; };
+    const L = (kind, base, top, cover, extra = {}) => ({ kind, base, top, cover, wind: [6, 2], level: null, ...extra });
+    // Altocumulus (small cells: many in view), several origins averaged.
+    const cover = [];
+    for (const c of [.2, .5, .8]) {
+      let sum = 0;
+      for (const lat of [45.9, 46.3, 46.7, 47.1]) {
+        const radius = W / (2 * Math.tan(50 * RAD / 4)), canvas = renderer.draw({ W, H, radius, rotation: zenith, layers: [L('altocumulus', 4000, 4800, c)], physical: sky(40), eye: 100, origin: [lat, 10.8], scale: 1 });
+        const t = document.createElement('canvas'); t.width = W; t.height = H; const g = t.getContext('2d'); g.drawImage(canvas, 0, 0);
+        sum += fraction(g.getImageData(0, 0, W, H).data);
+      }
+      cover.push([c, sum / 4]);
+    }
+    const below = read([L('stratus', 500, 900, 1)], { eye: 1500 });
+    const overcast = read([L('nimbostratus', 900, 3000, 1)]);
+    // After sunset (Sun 1.5° below the horizon), toward the west: cirrus at 9 km
+    // is still in sunlight and reddish; a low stratocumulus is not.
+    const mean = d => { const s = [0, 0, 0, 0]; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { n++; for (let k = 0; k < 4; k++) s[k] += d[i + k]; } return n ? s.map(v => v / n) : null; };
+    const cirrus = mean(read([L('cirrostratus', 8500, 9500, 1)], { sunAlt: -1.5, rotation: west, fov: 80 }));
+    const low = mean(read([L('stratus', 900, 1500, 1)], { sunAlt: -1.5, rotation: west, fov: 80 }));
+    // Drift: 30 km of wind moves the pattern.
+    const drifted = l => read([{ ...L('altocumulus', 4000, 4800, .5), level: 700 }], { drift: { 700: [l, 0] } });
+    const a = drifted(0), b = drifted(30000);
+    let changed = 0; for (let i = 3; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) > 60) changed++;
+    return { cover, below, overcast: fraction(overcast), cirrus, low, changed: changed / (a.length / 4) };
+  });
+  for (const [c, measured] of result.cover) assert.ok(Math.abs(measured - c) < 0.12, `cover ${c}: measured ${measured.toFixed(2)}`);
+  assert.equal(result.below, null, 'a layer below the eye is not drawn here');
+  assert.ok(result.overcast > 0.99, `overcast fraction ${result.overcast}`);
+  assert.ok(result.cirrus && result.cirrus[0] > result.cirrus[2], `high cloud after sunset is reddish: ${result.cirrus}`);
+  assert.ok(result.low && (result.cirrus[0] + result.cirrus[1] + result.cirrus[2]) > 1.5 * (result.low[0] + result.low[1] + result.low[2]), `high cloud brighter than low after sunset: ${result.cirrus} vs ${result.low}`);
+  assert.ok(result.changed > 0.2, `drift moves the pattern (${result.changed})`);
+  assert.deepEqual(errors, []);
+  console.log('Clouds browser: cover calibration, layers below the eye, overcast, sunset light and drift passed', JSON.stringify(result.cover));
+} finally { await browser.close(); server.close(); }

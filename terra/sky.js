@@ -4,6 +4,7 @@
 // Coelum's ephemerides. Drawn on a canvas that the terrain renderer uses as
 // its opaque backdrop, so everything here stays behind the mountains.
 import { physicalSky, skyRadiance, sourceTransmission } from '../js/scattering.js';
+import { createCloudRenderer } from '../js/cloudlayer.js';
 import { lightVector } from '../js/terrainmesh.js';
 import { horizontal, magnitude, aspect, siderealTime, precessVector, centuries } from '../js/astro.js';
 import { STARS } from './stars.js';
@@ -62,7 +63,7 @@ export function starMatrix(t, place, { precess = true } = {}) {
 export function createSky() {
   const canvas = document.createElement('canvas'), low = document.createElement('canvas');
   const starVectors = new Float32Array(STAR_COUNT * 3), starMargin = new Float32Array(STAR_COUNT);
-  let state = null, version = 0, buffer = null;
+  let state = null, version = 0, buffer = null, cloudRenderer = null;
 
   // Sky radiance (exposed, linear) and luminance (physical) in each table cell.
   function skyTable(sky, sunVector, moonVector, sun, moon) {
@@ -136,7 +137,9 @@ export function createSky() {
   // losing 1.25 magnitudes per tenfold brighter background.
   const limitAt = (table, az, alt) => 6.5 - 1.25 * Math.log10(Math.max(1, sample(table, az, alt) / DARK_SKY));
 
-  function draw({ W, H, radius, rotation, moving = false, planetNames = true }) {
+  // clouds: { layers, origin, drift } from the forecast (cloudlayer.js), over
+  // the stars, Sun and Moon.
+  function draw({ W, H, radius, rotation, moving = false, planetNames = true, clouds = null }) {
     if (!state) return null;
     const k = moving ? 1 : Math.min(devicePixelRatio || 1, 1.5), cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k));
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
@@ -183,6 +186,11 @@ export function createSky() {
     }
     drawSun(g, project, bodies.sun, radius);
     drawMoon(g, project, bodies.moon, bodies.sun, radius, skyY, state.place);
+    if (clouds?.layers?.length) {
+      cloudRenderer ||= createCloudRenderer();
+      const layer = cloudRenderer.draw({ W, H, radius, rotation, layers: clouds.layers, physical: state.physical, eye: state.eye, origin: clouds.origin, drift: clouds.drift, scale: moving ? 0.4 : 0.6 });
+      if (layer) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(layer, 0, 0, layer.width, layer.height, 0, 0, cw, ch); }
+    }
     version++;
     return { canvas, version };
   }

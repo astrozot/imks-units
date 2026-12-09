@@ -1,6 +1,6 @@
 import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, WEATHER_ATTRIBUTION } from './weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersAt, cloudDrift, WEATHER_ATTRIBUTION } from './weather.js';
 import {detailRiseSet} from './detailriseset.js';
 import {trajectoryCoordinates,relativeTrajectoryVector} from './skytrajectory.js';
 import { loadOpenNGC, downloadOpenNGC, removeOpenNGC, openNGCCount } from './deepcatalog.js';
@@ -320,13 +320,13 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         <p class="coelum-panel-note">Peak names identify visible summits from OpenStreetMap and GeoNames, placed on the terrain model’s summit nearest to each catalogued point; tap a summit or its name for elevation and distance. Coverage varies. Land cover colours come from ESA WorldCover; muted earth colours by slope only. While time runs, shadows normally catch up a moment later to keep the motion smooth; in sync, they are redrawn with every frame, at a lower frame rate on phones.</p>
         <p class="coelum-panel-note">The centre keeps the recommended brightness, including visible moonlight. Night exposure is used automatically after twilight. These options affect local terrain and are saved on this device.</p>
 `],
-    ['atmosphere', 'Atmosphere', 'sky', `${layerSwitch('atmosphere')}<p class="coelum-panel-note">Stars fade with twilight, moonlight and toward the horizon. Positions include refraction. Pressure and temperature set refraction. Humidity swells aerosols, softening distant mountains and broadening the Moon’s glow. Sky and mountain haze use physical Rayleigh and aerosol scattering, with ozone absorption and an approximate second scattering order. Clouds are not simulated.</p>
+    ['atmosphere', 'Atmosphere', 'sky', `${layerSwitch('atmosphere')}<p class="coelum-panel-note">Stars fade with twilight, moonlight and toward the horizon. Positions include refraction. Pressure and temperature set refraction. Humidity swells aerosols, softening distant mountains and broadening the Moon’s glow. Sky and mountain haze use physical Rayleigh and aerosol scattering, with ozone absorption and an approximate second scattering order. Clouds come only from the weather forecast.</p>
         <div class="coelum-switches"><label><input type="checkbox" role="switch" data-atmosphere-forecast><span>From the weather forecast</span></label></div>
         <p class="coelum-panel-note" data-atmosphere-forecast-note></p><div class="coelum-selects">
         <label>Pressure (hPa) <input type="number" min="0" max="1100" step="1" placeholder="Auto from elevation" data-atmosphere-setting="pressure"></label>
         <label>Temperature (°C) <input type="number" min="-80" max="60" step="1" data-atmosphere-setting="temperature"></label></div>
         <div class="coelum-terrain-exposure">${[['humidity', 'Relative humidity', 0, 100, 1], ['aerosol', 'Aerosol haze', 0, 5, 0.1], ['lightPollution', 'Light pollution', 0, 9, 1]].map(([key, label, min, max, step]) => `<label>${label} <input type="range" min="${min}" max="${max}" step="${step}" data-atmosphere-setting="${key}"><output data-atmosphere-output="${key}"></output></label>`).join('')}</div>
-        <p class="coelum-panel-note">From the weather forecast, pressure, temperature, humidity and haze follow the forecast for the place and the chart’s hour (Open-Meteo; haze from the Copernicus CAMS aerosol optical depth), from yesterday to 7 days ahead; at other times, and offline without a saved forecast, the values set here apply. With local terrain, the forecast also puts snow on the ground above the snow line of the places around. Leave pressure empty to follow elevation. Aerosol haze: 0 pristine, 1 clear, 5 hazy. Light pollution: 0 dark sky, 9 inner city. Applies to Sky; rise and set calculations use standard refraction.</p>`],
+        <p class="coelum-panel-note">From the weather forecast, pressure, temperature, humidity and haze follow the forecast for the place and the chart’s hour (Open-Meteo; haze from the Copernicus CAMS aerosol optical depth), from yesterday to 7 days ahead; at other times, and offline without a saved forecast, the values set here apply. The forecast’s cloud layers are drawn too (their heights, cover and kinds are forecast, the shapes only plausible), hiding the stars behind them and dimming the terrain’s light; with local terrain, snow lies above the snow line of the places around. Leave pressure empty to follow elevation. Aerosol haze: 0 pristine, 1 clear, 5 hazy. Light pollution: 0 dark sky, 9 inner city. Applies to Sky; rise and set calculations use standard refraction.</p>`],
     ['milkyway', 'Milky Way', 'chart sky', `${layerSwitch('milkyway')}<div class="coelum-selects"><label data-modes="chart">Stars to magnitude <select data-limit>${[3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => `<option value="${n}" ${n === 6 ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><div class="coelum-downloads coelum-star-downloads"><h3>Fainter stars</h3><p class="coelum-panel-note coelum-faint-note"></p>
           <div class="coelum-catalog-choices" role="radiogroup" aria-label="Downloaded star catalog">${Object.keys(STAR_FILES).map((k) => `<label><span><input type="radio" name="${id}-catalog" value="${k}" data-download="${k}"> ${k}</span><small data-catalog-space="${k}"></small></label>`).join('')}</div><label class="coelum-catalog-select">Magnitude limit <select data-catalog-select><option value="" disabled>Choose a catalog</option>${Object.keys(STAR_FILES).map((k) => `<option value="${k}">${k}</option>`).join('')}</select></label><button type="button" class="coelum-chip" data-download="refresh" hidden>Update star motions</button> <button type="button" class="coelum-chip" data-download="remove">Remove</button></div><div class="coelum-downloads"><h3>Moon detail</h3><p class="coelum-panel-note" data-moon-detail-note>${MOON_DETAIL_NOTE}</p><button type="button" class="coelum-chip" data-moon-detail="download">Download high resolution</button> <button type="button" class="coelum-chip" data-moon-detail="remove" hidden>Remove download</button></div>`],
     ['constellations', 'Constellations', 'chart sky', `${layerSwitch('constellations')}`],
@@ -440,7 +440,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     </div>
     <section class="coelum-detail" aria-label="Selected object" aria-live="polite"><button type="button" class="coelum-btn coelum-btn-small coelum-panel-close" data-action="deselect" aria-label="Clear selection">${ICONS.close}</button><div class="coelum-detail-body"><div data-object-heading></div><div data-object-precision hidden></div><div data-object-origin class="ephemeris-toolbar" hidden><div class="coelum-seg ephemeris-frame" role="group" aria-label="Coordinate origin"><button type="button" data-catalog-origin="topocentric" aria-pressed="true">Local</button><button type="button" data-catalog-origin="geocentric" aria-pressed="false">Geocentric</button><button type="button" data-catalog-origin="heliocentric" aria-pressed="false">Heliocentric</button></div></div><div data-object-basic><p>Tap an object or its label to see its characteristics.</p></div><div data-object-events hidden></div></div></section>
     <p class="sky-hint">Drag to look around · pinch or scroll to zoom · double-tap to reset the view. <span data-modes="chart">Symbol sizes are exaggerated; deep-sky symbols mark catalog positions, not naked-eye visibility.</span><span data-modes="sky">Stars, planets and the Milky Way appear as the sky darkens; with the atmosphere, positions include refraction.</span> <span data-modes="chart">Geometric positions, without refraction.</span></p>
-    <details class="coelum-credit"><summary>Chart data</summary><p>Stars: <a href="https://codeberg.org/astronexus/athyg" target="_blank" rel="noopener">AT-HYG</a> v4.0 (David Nash, CC BY-SA 4.0), from Tycho-2, Hipparcos, the Yale Bright Star and Gliese catalogs, Gaia DR3 distances and proper motions, and the IAU star names; V, B−V, double and variable stars from the Hipparcos catalogue (ESA, 1997). The magnitude-12 download adds stars from <a href="https://www.cosmos.esa.int/web/gaia/dr3" target="_blank" rel="noopener">ESA Gaia DR3</a> (ESA/Gaia/DPAC), with visual magnitudes and colours estimated from Gaia photometry. Constellation figures, boundaries and Milky Way outlines: Olaf Frohn (BSD-3-Clause). Named stars: IAU / HYG. Deep-sky objects: <a href="https://github.com/mattiaverga/OpenNGC" target="_blank" rel="noopener">OpenNGC</a>, Mattia Verga (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>), converted and merged with the built-in selection. The Moon: NASA LRO. Planets: Solar System Scope (CC BY 4.0, from NASA’s missions); Saturn, its rings and the Galilean moons created by <a href="https://bjj.mmedia.is/data/planetary_maps.html" target="_blank" rel="noopener">Björn Jónsson</a> (NASA Voyager, Galileo and Cassini images). Ground labels: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) and <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). Local terrain: <a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">Mapterhorn and its underlying elevation sources</a>. Ocean and major-lake outlines: Natural Earth, public domain (generalised 1:10 million scale). Terrain colours from land cover: ESA WorldCover 2021 (© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), served by Microsoft Planetary Computer. The landscape models exclude buildings and trees; source detail and height datums vary. Star positions include precession, nutation and proper motion. Atmospheric settings control refraction, humid haze and light pollution; clouds are not modeled.</p></details>`;
+    <details class="coelum-credit"><summary>Chart data</summary><p>Stars: <a href="https://codeberg.org/astronexus/athyg" target="_blank" rel="noopener">AT-HYG</a> v4.0 (David Nash, CC BY-SA 4.0), from Tycho-2, Hipparcos, the Yale Bright Star and Gliese catalogs, Gaia DR3 distances and proper motions, and the IAU star names; V, B−V, double and variable stars from the Hipparcos catalogue (ESA, 1997). The magnitude-12 download adds stars from <a href="https://www.cosmos.esa.int/web/gaia/dr3" target="_blank" rel="noopener">ESA Gaia DR3</a> (ESA/Gaia/DPAC), with visual magnitudes and colours estimated from Gaia photometry. Constellation figures, boundaries and Milky Way outlines: Olaf Frohn (BSD-3-Clause). Named stars: IAU / HYG. Deep-sky objects: <a href="https://github.com/mattiaverga/OpenNGC" target="_blank" rel="noopener">OpenNGC</a>, Mattia Verga (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>), converted and merged with the built-in selection. The Moon: NASA LRO. Planets: Solar System Scope (CC BY 4.0, from NASA’s missions); Saturn, its rings and the Galilean moons created by <a href="https://bjj.mmedia.is/data/planetary_maps.html" target="_blank" rel="noopener">Björn Jónsson</a> (NASA Voyager, Galileo and Cassini images). Ground labels: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) and <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). Local terrain: <a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">Mapterhorn and its underlying elevation sources</a>. Ocean and major-lake outlines: Natural Earth, public domain (generalised 1:10 million scale). Terrain colours from land cover: ESA WorldCover 2021 (© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), served by Microsoft Planetary Computer. The landscape models exclude buildings and trees; source detail and height datums vary. Star positions include precession, nutation and proper motion. Atmospheric settings control refraction, humid haze and light pollution. Weather forecast: Open-Meteo (CC BY 4.0), from MeteoSwiss, DWD, ECMWF and other national services; aerosols: Copernicus CAMS; clouds drawn from its layers have plausible, not forecast, shapes.</p></details>`;
   const $ = (s) => root.querySelector(s);
   root.appendChild($('.coelum-map-panel'));
   const svg = $('.coelum-full'), statusTime = $('[data-action="time"] b'), statusPlace = $('[data-action="place"]'), statusPlaceLabel = $('.coelum-place-label'), statusCondition = $('.coelum-condition'), detail = $('[data-object-basic]'), viewport = $('.coelum-viewport');
@@ -533,6 +533,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   let airForecast = true;
   try { airForecast = localStorage.getItem('imks-coelum-air-forecast') !== 'false'; } catch { /* private mode */ }
   let skyForecast = null, skyForecastKey = '', snowSamples = null, snowKey = '', snowMemo = null, forecastAir = null;
+  let cloudProfile = null, cloudKey = '', cloudMemo = null;
   const ensureForecast = () => {
     const p = observerOrigin(place) === 'topocentric' ? place : null;
     const key = p ? `${p[0].toFixed(2)},${p[1].toFixed(2)},${Number.isFinite(p[2]) ? Math.round(p[2] / 10) : ''}` : '';
@@ -540,6 +541,11 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       skyForecastKey = key; skyForecast = null;
       if (p) loadForecast(p, { elevation: Number.isFinite(p[2]) ? p[2] : null }).then(f => { if (skyForecastKey === key) { skyForecast = f; draw(); } })
         .catch(error => { if (skyForecastKey === key) { skyForecast = { error: error.message }; airControls(); } });
+    }
+    const cell = p ? `${p[0].toFixed(2)},${p[1].toFixed(2)}` : '';
+    if (cell !== cloudKey) {
+      cloudKey = cell; cloudProfile = null; cloudMemo = null;
+      if (p) loadCloudProfile(p).then(f => { if (cloudKey === cell) { cloudProfile = f; draw(); } }).catch(() => {});
     }
     const area = p && horizon === 'terrain' ? `${p[0].toFixed(1)},${p[1].toFixed(1)}` : '';
     if (area !== snowKey) {
@@ -556,6 +562,18 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     forecastAir = atmosphereSettings({ ...airPreferences, temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? airPreferences.pressure : Math.round(a.pressure), aerosol: a.aerosol == null ? airPreferences.aerosol : Math.round(a.aerosol * 20) / 20 });
     return forecastAir;
   };
+  // The forecast's cloud layers for the chart's hour, carried by the wind
+  // minute by minute (cloudlayer.js draws them in Sky).
+  const skyClouds = () => {
+    if (!airForecast || observerOrigin(place) !== 'topocentric' || (!cloudProfile && !skyForecast?.time)) return null;
+    const minute = Math.round(t / 60);
+    if (cloudMemo?.minute !== minute || cloudMemo.profile !== cloudProfile || cloudMemo.forecast !== skyForecast) {
+      const layersNow = cloudLayersAt(cloudProfile, skyForecast?.time ? skyForecast : null, t * 1000, Number.isFinite(place[2]) ? place[2] : 0);
+      cloudMemo = { minute, profile: cloudProfile, forecast: skyForecast, clouds: layersNow?.length ? { layers: layersNow, origin: place, drift: cloudProfile ? cloudDrift(cloudProfile, t * 1000) : null } : layersNow ? { layers: [] } : null };
+    }
+    return cloudMemo.clouds;
+  };
+  const CLOUD_NAMES = { cumulus: 'cumulus', cumulonimbus: 'cumulonimbus', stratocumulus: 'stratocumulus', stratus: 'stratus', nimbostratus: 'nimbostratus', altocumulus: 'altocumulus', altostratus: 'altostratus', cirrus: 'cirrus', cirrostratus: 'cirrostratus' };
   const skySnow = () => {
     if (!airForecast || !snowSamples || horizon !== 'terrain') return null;
     const hour = Math.round(t / 3600);
@@ -564,8 +582,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   };
   let airControlsKey = '';
   const airControls = () => {
-    const shown = forecastAir || airPreferences, snow = skySnow();
-    const k = JSON.stringify([shown, !!forecastAir, airForecast, skyForecast?.fetched, skyForecast?.error, snow?.line, snow?.snowy]);
+    const shown = forecastAir || airPreferences, snow = skySnow(), clouds = skyClouds();
+    const cloudText = clouds ? (clouds.layers.length ? ` Clouds: ${clouds.layers.map(l => `${CLOUD_NAMES[l.kind]} ${Math.round(l.cover * 100)} % at ${(Math.round(l.base / 100) / 10).toLocaleString()}–${(Math.round(l.top / 100) / 10).toLocaleString()} km`).join(', ')}.` : ' No clouds.') : '';
+    const k = JSON.stringify([shown, !!forecastAir, airForecast, skyForecast?.fetched, skyForecast?.error, snow?.line, snow?.snowy, cloudText]);
     if (k === airControlsKey) return;
     airControlsKey = k;
     for (const el of root.querySelectorAll('[data-atmosphere-setting]')) {
@@ -579,7 +598,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     for (const el of root.querySelectorAll('[data-atmosphere-forecast]')) el.checked = airForecast;
     const age = skyForecast?.fetched ? Math.round((Date.now() - skyForecast.fetched) / 60000) : null;
     const snowText = snow ? (snow.snowy ? ` Snow on the terrain above about ${Math.round(snow.line / 50) * 50} m.` : ' No snow on the terrain.') : '';
-    const note = !airForecast ? '' : forecastAir ? `Forecast for this place and hour, updated ${age < 90 ? `${age} min` : `${Math.round(age / 60)} h`} ago${skyForecast.stale ? ' (saved; may be outdated)' : ''}${skyForecast.nearby ? `, from a saved forecast ${skyForecast.nearby.km.toFixed(0)} km away` : ''}.${snowText} ${WEATHER_ATTRIBUTION}.`
+    const note = !airForecast ? '' : forecastAir ? `Forecast for this place and hour, updated ${age < 90 ? `${age} min` : `${Math.round(age / 60)} h`} ago${skyForecast.stale ? ' (saved; may be outdated)' : ''}${skyForecast.nearby ? `, from a saved forecast ${skyForecast.nearby.km.toFixed(0)} km away` : ''}.${cloudText}${snowText} ${WEATHER_ATTRIBUTION}.`
       : skyForecast?.error ? `No forecast: ${skyForecast.error}. The values below apply.` : skyForecast?.time ? 'The chart’s time is outside the forecast (yesterday to 7 days ahead): the values below apply.' : observerOrigin(place) === 'topocentric' ? 'Loading the forecast…' : '';
     for (const el of root.querySelectorAll('[data-atmosphere-forecast-note]')) el.textContent = note;
   };
@@ -942,7 +961,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (moons) { hideTerrainLens(); moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
     applyLock();
     // The air (set or forecast) and snow for this place and hour.
-    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); airControls();
+    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.clouds = skyClouds(); airControls();
     const view = mark(), F = mountMatrix();
     // the camera in the horizon's frame, for drawing
     const shown = { ...view, selected: longSelection ? trajectoryReference : selected, tracked: new Set(trajectories.keys()), revealed, unlitLunar, labelHistory: labelHistory[mode], gridHistory: gridHistory[mode], rotation: orient?.tracker.filtered ? phoneCamera() : mode === 'sky' ? F && horizonCamera(lookAt(view.az, view.alt), F) : horizonCamera(view.rotation, F) };

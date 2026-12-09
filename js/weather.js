@@ -276,6 +276,128 @@ export function snowLineFrom(forecasts, date) {
   return result((lo + hi) / 2, best / n);
 }
 
+// --- Clouds: a vertical profile (cloud cover and height at 13 pressure
+// levels, wind at four, convection) for a place, turned into cloud layers
+// for an hour. Kept in its own cache (newest 12 places), refreshed hourly.
+export const WEATHER_PROFILE_CACHE = 'imks-data-weather-profiles';
+const LEVELS = [1000, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200];
+const WIND_LEVELS = [850, 700, 500, 300];
+const PROFILE_HOURLY = {
+  ...Object.fromEntries(LEVELS.flatMap(l => [[`cc${l}`, `cloud_cover_${l}hPa`], [`z${l}`, `geopotential_height_${l}hPa`]])),
+  ...Object.fromEntries(WIND_LEVELS.flatMap(l => [[`ws${l}`, `wind_speed_${l}hPa`], [`wd${l}`, `wind_direction_${l}hPa`]])),
+  convectiveBase: 'convective_cloud_base', convectiveTop: 'convective_cloud_top', cape: 'cape', precipitation: 'precipitation',
+  cloudLow: 'cloud_cover_low', cloudMid: 'cloud_cover_mid', cloudHigh: 'cloud_cover_high',
+};
+const profilePending = new Map();
+// The profile for a place (rounded to 0.05°: cloud fields are coarse), or
+// the saved one offline / on failure (stale), or throws.
+export async function loadCloudProfile([lat, lon], { maxAge = HOUR, offline = false, signal } = {}) {
+  const p = [round(lat, .05), round(lon, .05)].map(v => +v.toFixed(2)), k = `profile/${p.join(',')}`;
+  const cached = await readCached(k, WEATHER_PROFILE_CACHE);
+  const age = cached ? Date.now() - cached.fetched : Infinity;
+  if (cached && (age < maxAge || isOffline(offline))) return { ...cached, stale: age >= maxAge };
+  if (isOffline(offline)) throw new Error('No cloud forecast saved for this place (offline)');
+  if (!profilePending.has(k)) {
+    const url = forecastURL([p], null, PROFILE_HOURLY) + '&wind_speed_unit=ms';
+    profilePending.set(k, getJSON(url, signal).then(async body => {
+      const f = list(body)[0];
+      if (!Array.isArray(f?.hourly?.time)) throw new Error('Open-Meteo returned no cloud forecast');
+      const value = { format: FORMAT, place: p, elevation: f.elevation, fetched: Date.now(), time: f.hourly.time, ...series(f.hourly, PROFILE_HOURLY) };
+      await store(k, value, { cacheName: WEATHER_PROFILE_CACHE, keep: 12 });
+      return value;
+    }).finally(() => profilePending.delete(k)));
+  }
+  try { return { ...await profilePending.get(k), stale: false }; }
+  catch (error) { if (cached && !signal?.aborted) return { ...cached, stale: true, error: error.message }; throw error; }
+}
+
+// Cloud kinds, by layer and conditions (see cloudLayersAt). tau: typical
+// vertical optical depth (two-stream transmission and the drawn opacity).
+export const CLOUD_KINDS = {
+  cumulus: { tau: 15 }, cumulonimbus: { tau: 80 }, stratocumulus: { tau: 10 }, stratus: { tau: 15 }, nimbostratus: { tau: 40 },
+  altocumulus: { tau: 6 }, altostratus: { tau: 8 }, cirrus: { tau: 0.6 }, cirrostratus: { tau: 1.2 },
+};
+// Wind (m/s, toward east and north) at the level nearest a height.
+function windAt(profile, i, h) {
+  let best = WIND_LEVELS[0], d = Infinity;
+  for (const l of WIND_LEVELS) { const z = profile[`z${l}`]?.[i]; if (z != null && Math.abs(z - h) < d) { d = Math.abs(z - h); best = l; } }
+  const speed = profile[`ws${best}`]?.[i] ?? 0, from = (profile[`wd${best}`]?.[i] ?? 0) * Math.PI / 180;
+  return { level: best, wind: [-speed * Math.sin(from), -speed * Math.cos(from)] };
+}
+// Cloud layers ({ base, top (m above sea level), cover 0–1, kind, wind,
+// level }) at the hour nearest `date`, lowest first. From the profile:
+// runs of levels with ≥ 10 % cloud (above the ground) make a layer, its
+// cover the largest of its levels; low (base below 2500 m and below 2 km
+// over the ground), middle (below 6000 m) or high. Low layers are cumulus
+// where the air is unstable and convection reaches 1 km above them
+// (cumulonimbus past 7 km with CAPE ≥ 800), nimbostratus with steady
+// precipitation, else stratus (≥ 80 %) or stratocumulus; middle ones
+// altostratus (≥ 80 %) or altocumulus; high ones cirrostratus or cirrus.
+// Without a profile, `forecast` (a point forecast) gives three layers at
+// typical heights from its low, middle and high cover. Null if neither
+// covers the time.
+export function cloudLayersAt(profile, forecast, date, ground = 0) {
+  const t = Math.round(+date / HOUR) * 3600;
+  const at = f => { if (!f?.time?.length) return -1; const i = f.time.indexOf(t); return i; };
+  const i = at(profile);
+  if (i < 0) {
+    const j = at(forecast);
+    if (j < 0) return null;
+    const c = name => Math.max(0, Math.min(1, (forecast[name]?.[j] ?? 0) / 100));
+    const out = [];
+    if (c('cloudLow') >= .05) out.push({ base: ground + 800, top: ground + 1600, cover: c('cloudLow'), kind: (forecast.precipitation?.[j] ?? 0) >= .5 ? 'nimbostratus' : c('cloudLow') >= .8 ? 'stratus' : 'stratocumulus' });
+    if (c('cloudMid') >= .05) out.push({ base: Math.max(ground + 2000, 3500), top: Math.max(ground + 3500, 5000), cover: c('cloudMid'), kind: c('cloudMid') >= .8 ? 'altostratus' : 'altocumulus' });
+    if (c('cloudHigh') >= .05) out.push({ base: 8000, top: 9500, cover: c('cloudHigh'), kind: c('cloudHigh') >= .8 ? 'cirrostratus' : 'cirrus' });
+    return out.map(l => ({ ...l, wind: [0, 0], level: null }));
+  }
+  const ground0 = Math.max(ground, profile.elevation ?? 0) - 50;
+  const levels = LEVELS.map(l => ({ z: profile[`z${l}`]?.[i], c: (profile[`cc${l}`]?.[i] ?? 0) / 100 })).filter(v => v.z != null && v.z > ground0).sort((a, b) => a.z - b.z);
+  // Runs of cloudy levels, split where they cross from low to middle or
+  // middle to high, so a deep system becomes stratus under altostratus
+  // under cirrostratus.
+  const lowTop = Math.max(2500, ground0 + 2000), band = z => z < lowTop ? 0 : z < 6000 ? 1 : 2, layers = [];
+  for (let k = 0; k < levels.length; k++) {
+    if (levels[k].c < .1) continue;
+    let e = k; while (e + 1 < levels.length && levels[e + 1].c >= .1 && band(levels[e + 1].z) === band(levels[k].z)) e++;
+    const b = band(levels[k].z), floor = [-Infinity, lowTop, 6000][b], ceiling = [lowTop, 6000, Infinity][b];
+    const base = Math.max(floor, k ? (levels[k - 1].z + levels[k].z) / 2 : Math.max(ground0 + 50, levels[k].z - 150));
+    const top = Math.min(ceiling, e + 1 < levels.length ? (levels[e].z + levels[e + 1].z) / 2 : levels[e].z + 500);
+    layers.push({ base, top, cover: Math.min(1, Math.max(...levels.slice(k, e + 1).map(v => v.c))) });
+    k = e;
+  }
+  const cape = profile.cape?.[i] ?? 0, precipitation = profile.precipitation?.[i] ?? 0;
+  let cb = profile.convectiveBase?.[i] ?? 0, ct = profile.convectiveTop?.[i] ?? 0;
+  if (cb > 0 && cb < ground0) cb += ground0;
+  if (ct > 0 && ct < cb) ct += ground0;
+  const convective = cape >= 100 && cb > 0 && ct - cb >= 1000;
+  for (const l of layers) {
+    const low = l.base < lowTop, high = l.base >= 6000;
+    if (low && convective && l.top >= cb - 300) l.kind = ct >= 7000 && cape >= 800 ? 'cumulonimbus' : 'cumulus';
+    else if (low) l.kind = precipitation >= .5 && l.cover >= .8 ? 'nimbostratus' : l.cover >= .8 ? 'stratus' : 'stratocumulus';
+    else if (!high) l.kind = l.cover >= .8 ? 'altostratus' : 'altocumulus';
+    else l.kind = l.cover >= .8 ? 'cirrostratus' : 'cirrus';
+    if (l.kind === 'cumulus' || l.kind === 'cumulonimbus') { l.base = Math.max(l.base, cb); l.top = Math.max(l.top, ct); }
+    Object.assign(l, windAt(profile, i, (l.base + l.top) / 2));
+  }
+  return layers;
+}
+// How far the wind at each level has carried the air (metres, east and
+// north) since the profile began, at a moment: the integral of the hourly
+// winds, so the cloud pattern drifts smoothly across hours.
+export function cloudDrift(profile, date) {
+  const t = +date / 1000, out = {};
+  for (const l of WIND_LEVELS) {
+    let e = 0, n = 0;
+    const times = profile?.time || [];
+    for (let k = 0; k + 1 < times.length && times[k] < t; k++) {
+      const dt = Math.min(times[k + 1], t) - times[k], s = profile[`ws${l}`]?.[k] ?? 0, from = (profile[`wd${l}`]?.[k] ?? 0) * Math.PI / 180;
+      e -= s * Math.sin(from) * dt; n -= s * Math.cos(from) * dt;
+    }
+    out[l] = [e, n];
+  }
+  return out;
+}
+
 // Index and fraction of a time (seconds) in a series, or null outside it.
 function bracket(times, t) {
   const n = times.length;

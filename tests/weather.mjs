@@ -136,4 +136,39 @@ const white = snowGrid.forecasts.map(f => ({ ...f, snowDepth: f.snowDepth.map(()
 assert.equal(W.snowLineFrom(white, (T0 + 3600) * 1000).line, Math.min(...white.map(f => f.elevation)) - 200);
 assert.equal(W.snowLineFrom(snowGrid.forecasts.slice(0, 3), (T0 + 3600) * 1000), null);
 assert.equal(W.snowLineFrom(snowGrid.forecasts, (T0 - 7200) * 1000), null);
+// Cloud layers from a profile: runs of cloudy levels, split low/middle/high,
+// kinds by rules; the point forecast's three covers without a profile.
+const levels = [[1000, 100], [950, 500], [925, 750], [900, 1000], [850, 1500], [800, 2000], [700, 3000], [600, 4200], [500, 5600], [400, 7200], [300, 9200], [250, 10400], [200, 11800]];
+const profile = { elevation: 100, time: [T0], cape: [0], precipitation: [0], convectiveBase: [0], convectiveTop: [0] };
+const cc = { 900: 90, 850: 95, 700: 0, 600: 60, 500: 30, 400: 0, 300: 40, 250: 40 };
+for (const [l, z] of levels) { profile[`z${l}`] = [z]; profile[`cc${l}`] = [cc[l] ?? 0]; }
+for (const l of [850, 700, 500, 300]) { profile[`ws${l}`] = [10]; profile[`wd${l}`] = [270]; }
+let ls = W.cloudLayersAt(profile, null, T0 * 1000, 100);
+assert.deepEqual(ls.map(l => l.kind), ['stratus', 'altocumulus', 'cirrus']);
+assert.ok(ls[0].base > 750 && ls[0].base < 1000 && ls[0].top <= 2500 && ls[0].cover === .95);
+assert.ok(Math.abs(ls[0].wind[0] - 10) < 1e-9 && Math.abs(ls[0].wind[1]) < 1e-9);   // from the west: toward the east
+assert.equal(ls[2].level, 300);
+// Unstable air with deep convection: cumulonimbus.
+Object.assign(profile, { cape: [1500], convectiveBase: [1200], convectiveTop: [9000] });
+profile.cc850 = [40]; profile.cc900 = [40];
+assert.equal(W.cloudLayersAt(profile, null, T0 * 1000, 100)[0].kind, 'cumulonimbus');
+// Without a profile: the point forecast's covers at typical heights.
+const point = { time: [T0], cloudLow: [90], cloudMid: [0], cloudHigh: [50], precipitation: [2] };
+ls = W.cloudLayersAt(null, point, T0 * 1000, 300);
+assert.deepEqual(ls.map(l => l.kind), ['nimbostratus', 'cirrus']);
+assert.equal(W.cloudLayersAt(null, point, (T0 + 7200) * 1000, 300), null);
+// Drift: 10 m/s from the west for an hour.
+const drifting = { time: [T0, T0 + 3600, T0 + 7200], ws850: [10, 10, 10], wd850: [270, 270, 270] };
+assert.ok(Math.abs(W.cloudDrift(drifting, (T0 + 3600) * 1000)[850][0] - 36000) < 1e-6);
+
+// Cloud cover thresholds and light (cloudlayer.js, without WebGL).
+const C = await import('../js/cloudlayer.js');
+assert.ok(C.coverThreshold(.2, .5) > C.coverThreshold(.5, .5) && C.coverThreshold(.5, .5) > C.coverThreshold(.8, .5));
+assert.ok(Math.abs(C.coverThreshold(.5, .5) - .5) < .02);
+assert.equal(C.coverThreshold(0, .5), 2); assert.equal(C.coverThreshold(1, .5), -1);
+const { physicalSky } = await import('../js/scattering.js');
+const noon = physicalSky(null, 100, { alt: 40, vector: [0, -0.77, 0.64], flux: 1 }, null);
+const overcast = C.cloudLight([{ kind: 'nimbostratus', base: 800, top: 3000, cover: 1 }], noon), thin = C.cloudLight([{ kind: 'cirrus', base: 8000, top: 9000, cover: .5 }], noon);
+assert.ok(overcast.direct < 1e-6 && overcast.diffuse < 2, JSON.stringify(overcast));
+assert.ok(thin.direct > .6 && thin.direct < 1 && thin.diffuse > 1, JSON.stringify(thin));
 console.log('weather: ok');

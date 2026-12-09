@@ -370,7 +370,7 @@ lighter mesh budget for phones). The sky and the lighting are those of the
 current time (night is night: moonlit, or a silhouette under the stars).
 **Light** opens a slider for any time of day today. The thumb and the time follow the finger at once; the view (sky, shadows, air and snow) follows a moment later, a few times a second while dragging, and settles on release.
 
-With **Air from the forecast** (Panorama in Layers, on by default) the air of
+With **Weather from the forecast** (Panorama in Layers, on by default) the air of
 the view follows the forecast for the chosen time: temperature, humidity and
 pressure at the eye, and the haze from the CAMS aerosol optical depth (brought
 to the scattering model's aerosol setting, swollen by the humidity), so a
@@ -387,7 +387,29 @@ about 50° bare, and shows half as bright through forest. The Light line gives
 the line ("snow above 1450 m"). Beyond the first day or two the forecast comes
 from coarser models, and the line is rougher. Glaciers (WorldCover snow and
 ice) are always white.
-Clouds are not drawn yet. Without a forecast (offline and none saved for the
+**Clouds.** The same switch draws the forecast's cloud layers. A cloud
+profile (cloud cover and height at 13 pressure levels from 1000 to 200 hPa,
+wind at four, convection) is fetched for the place (rounded to 0.05°, kept for
+offline use). Each hour, runs of levels with 10 % cloud or more become layers,
+split into low, middle and high, each with its base, top and cover, and a kind
+from simple rules: cumulus (cumulonimbus) where convection is forecast,
+nimbostratus with steady rain, stratus or stratocumulus, altostratus or
+altocumulus, cirrostratus or cirrus. Without a profile (offline), the point
+forecast's low, middle and high cover give layers at typical heights. A shared
+WebGL pass (`../js/cloudlayer.js`) follows each pixel's ray to every layer above
+the eye and reads a noise field there, anchored to the ground, stretched along
+the wind for cirrus and carried by the forecast winds (their integral, so the
+pattern drifts smoothly with time). The field is cut so that the cloudy
+fraction equals the forecast cover: where, and the shapes, are only plausible.
+Opacity grows with the path through the layer (veils thicken toward the
+horizon) and fades with the haze. The light is the same physical sky as the
+terrain's: sunlight reaching the layer's height (high clouds stay pink after
+sunset), the sky's light, the light let through a thick base, silver linings
+near the Sun. The clouds hide the stars, Sun and Moon, and dim the terrain's
+direct light and change its diffuse light (expected values over the cover).
+The Light line lists the layers in WMO abbreviations (Cu, Cb, Sc, St, Ns, Ac,
+As, Ci, Cs) with their cover. Not yet: a sea of clouds below the eye, fog,
+cloud shadows, clouds in front of distant mountains. Without a forecast (offline and none saved for the
 place) the standard clear air is used.
 
 The sky uses Coelum's physical scattering model, the same one that hazes the
