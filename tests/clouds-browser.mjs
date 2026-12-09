@@ -69,9 +69,20 @@ try {
     const drifted = l => read([{ ...L('altocumulus', 4000, 4800, .5), level: 700 }], { drift: { 700: [l, 0] } });
     const a = drifted(0), b = drifted(30000);
     let changed = 0; for (let i = 3; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) > 60) changed++;
-    return { cover, belowUp, sea: fraction(sea), seaColour: mean(sea), fog, overcast: fraction(overcast), cirrus, low, changed: changed / (a.length / 4) };
+    // A cover grid clear in the west and overcast in the east (the eye in
+    // between keeps the forecast's 50 %): the east half of the sky is cloudier.
+    const n = 4, values = new Float32Array(n * n * 3);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) values.set([i < 2 ? 0 : 1, 0, 0], (j * n + i) * 3);
+    const split = read([L('stratocumulus', 1200, 1800, .5)], { fov: 120 });
+    const radius = W / (2 * Math.tan(120 * RAD / 4)), grid = renderer.draw({ W, H, radius, rotation: zenith, layers: [L('stratocumulus', 1200, 1800, .5)], physical: sky(40), eye: 100, origin: [45.9, 10.8], cover: { values, n, box: [-3000, -3000, 3000, 3000] }, scale: 1 });
+    const t2 = document.createElement('canvas'); t2.width = W; t2.height = H; const g2 = t2.getContext('2d'); g2.drawImage(grid, 0, 0);
+    const halves = d => { let west = 0, east = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = d[(y * W + x) * 4 + 3] > 127; if (x < W / 2) east += a; else west += a; } return [west, east].map(v => v / (W * H / 2)); };
+    const gridHalves = halves(g2.getImageData(0, 0, W, H).data), plainHalves = halves(split);
+    return { gridHalves, plainHalves, cover, belowUp, sea: fraction(sea), seaColour: mean(sea), fog, overcast: fraction(overcast), cirrus, low, changed: changed / (a.length / 4) };
   });
   for (const [c, measured] of result.cover) assert.ok(Math.abs(measured - c) < 0.12, `cover ${c}: measured ${measured.toFixed(2)}`);
+  // Looking up with right = east: east is on the screen's left (x < W/2).
+  assert.ok(result.gridHalves[1] > result.gridHalves[0] + 0.3, `cover grid: west ${result.gridHalves[0]}, east ${result.gridHalves[1]} (without: ${result.plainHalves})`);
   assert.equal(result.belowUp, 0, 'looking up from above a layer: nothing');
   assert.ok(result.sea > 0.99 && result.seaColour[0] > 150, `sea of clouds below: ${result.sea}, ${result.seaColour}`);
   assert.ok(result.fog > 0.9, `fog inside a layer: ${result.fog}`);
@@ -80,5 +91,5 @@ try {
   assert.ok(result.low && (result.cirrus[0] + result.cirrus[1] + result.cirrus[2]) > 1.5 * (result.low[0] + result.low[1] + result.low[2]), `high cloud brighter than low after sunset: ${result.cirrus} vs ${result.low}`);
   assert.ok(result.changed > 0.2, `drift moves the pattern (${result.changed})`);
   assert.deepEqual(errors, []);
-  console.log('Clouds browser: cover calibration, layers below the eye, overcast, sunset light and drift passed', JSON.stringify(result.cover));
+  console.log('Clouds browser: cover calibration, layers below the eye, overcast, sunset light and drift, cover grid passed', JSON.stringify(result.cover));
 } finally { await browser.close(); server.closeAllConnections(); server.close(); }

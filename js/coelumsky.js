@@ -434,7 +434,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   // otherwise a separate cloud image over the sky.
   if (clouds && !surface) {
     if (!cloudRenderers.has(ctx)) cloudRenderers.set(ctx, createCloudRenderer());
-    const layer = cloudRenderers.get(ctx).draw({ W, H, radius, rotation, layers: clouds.layers, physical: sky.physical, eye: height, origin: frame.place, drift: clouds.drift, scale: view.moving || view.animating ? 0.4 : 0.6 });
+    const layer = cloudRenderers.get(ctx).draw({ W, H, radius, rotation, layers: clouds.layers, physical: sky.physical, eye: height, origin: frame.place, drift: clouds.drift, cover: clouds.cover, scale: view.moving || view.animating ? 0.4 : 0.6 });
     if (layer) ctx.drawImage(layer, 0, 0, layer.width, layer.height, 0, 0, W, H);
   }
   if (bg.ground) ctx.drawImage(bg.ground, 0, bg.groundY, bg.w, bg.h, 0, 0, bg.width, bg.height);

@@ -136,6 +136,27 @@ export async function loadForecast([lat, lon], { elevation = null, maxAge = WEAT
   try { return { ...await pending.get(k), stale: false }; }
   catch (error) { if (signal?.aborted) throw error; return fallback(error.message); }
 }
+// Forecasts for several points ([{ lat, lon, ele }]) in one request, each at
+// its own elevation (a route's points). Kept in memory for an hour; offline
+// or on failure each point takes the nearest saved forecast (null if none).
+const pointsMemo = new Map();
+export async function loadPointsForecast(points, { maxAge = WEATHER_MAX_AGE, offline = false, signal } = {}) {
+  const k = points.map(p => `${p.lat.toFixed(3)},${p.lon.toFixed(3)},${Number.isFinite(p.ele) ? Math.round(p.ele / 10) : ''}`).join(';');
+  const memo = pointsMemo.get(k);
+  if (memo && Date.now() - memo.fetched < maxAge) return memo.forecasts;
+  const nearby = () => Promise.all(points.map(p => nearbyForecast([p.lat, p.lon], Number.isFinite(p.ele) ? p.ele : null, 25)));
+  if (isOffline(offline)) return memo?.forecasts || nearby();
+  try {
+    const heights = points.every(p => Number.isFinite(p.ele)) ? points.map(p => p.ele) : null;
+    const forecasts = await download(points.map(p => [p.lat, p.lon]), { elevations: heights, signal });
+    pointsMemo.set(k, { fetched: Date.now(), forecasts });
+    if (pointsMemo.size > 8) pointsMemo.delete(pointsMemo.keys().next().value);
+    return forecasts;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return memo?.forecasts || nearby();
+  }
+}
 // A forecast already in the cache (any age), without the network.
 export const cachedForecast = ([lat, lon], { elevation = null } = {}) => readCached(key(lat, lon, elevation));
 
@@ -145,6 +166,7 @@ export const cachedForecast = ([lat, lon], { elevation = null } = {}) => readCac
 // depth and freezing level around the eye ('pano-…', newest 6 kept).
 export const WEATHER_GRID_CACHE = 'imks-data-weather-grids';
 const SNOW_HOURLY = { snowDepth: 'snow_depth', freezingLevel: 'freezing_level_height' };
+const COVER_HOURLY = { cloudLow: 'cloud_cover_low', cloudMid: 'cloud_cover_mid', cloudHigh: 'cloud_cover_high' };
 const KM = 111.32;
 // Places on a square grid over bounds [west, south, east, north] about
 // `spacing` km apart, at most max×max (the spacing grows for big areas).
@@ -169,9 +191,9 @@ export async function loadForecastGrid(id, bounds, { kind = 'full', spacing = 8,
   const age = cached ? Date.now() - cached.fetched : Infinity;
   if (cached && (age < maxAge || isOffline(offline))) return { ...cached, stale: age >= maxAge };
   if (isOffline(offline)) throw new Error('No forecast saved for this area (offline)');
-  if (!gridPending.has(id)) gridPending.set(id, download(gridPoints(bounds, { spacing, max }), { hourly: kind === 'snow' ? SNOW_HOURLY : HOURLY, air: kind !== 'snow', signal }).then(async forecasts => {
+  if (!gridPending.has(id)) gridPending.set(id, download(gridPoints(bounds, { spacing, max }), { hourly: kind === 'snow' ? SNOW_HOURLY : kind === 'cover' ? COVER_HOURLY : HOURLY, air: kind === 'full', signal }).then(async forecasts => {
     const value = { format: FORMAT, id, kind, bounds, fetched: Date.now(), forecasts };
-    await store(`grid/${id}`, value, { cacheName: WEATHER_GRID_CACHE, keep: 6, prunable: k => !k.startsWith('area-') });
+    await store(`grid/${id}`, value, { cacheName: WEATHER_GRID_CACHE, keep: 12, prunable: k => !k.startsWith('area-') });
     return value;
   }).finally(() => gridPending.delete(id)));
   try { return { ...await gridPending.get(id), stale: false }; }
@@ -241,6 +263,30 @@ export async function snowForecasts(place, { offline = false, signal } = {}) {
     const near = (await savedGrids(place, 25)).flatMap(g => g.forecasts).filter(f => distanceKm(place, f.place) <= 25);
     return near.length ? near : null;
   }
+}
+
+// Cloud cover around a place, for clouds that differ across a panorama: a
+// coarse grid 200 km wide (7×7 places, 33 km apart) of low, middle and high
+// cover. Null offline without one.
+export async function cloudCoverGrid(place, { offline = false, signal } = {}) {
+  const c = [+place[0].toFixed(1), +place[1].toFixed(1)];
+  try { return await loadForecastGrid(`cover-${c.join(',')}`, boundsAround(c, 100), { kind: 'cover', spacing: 33, max: 7, offline, signal }); }
+  catch (error) { if (signal?.aborted) throw error; return null; }
+}
+// The grid's cover at a moment, for cloudlayer.js: { values (n×n×3, 0–1,
+// rows south to north), n, box: [west, south, east, north] in metres from
+// the eye }.
+export function coverAt(grid, date, eye) {
+  const fs = grid?.forecasts, n = Math.round(Math.sqrt(fs?.length || 0));
+  if (!n || n * n !== fs.length) return null;
+  const values = new Float32Array(n * n * 3);
+  for (let k = 0; k < fs.length; k++) {
+    const w = forecastAt(fs[k], date);
+    if (!w) return null;
+    values.set([w.cloudLow, w.cloudMid, w.cloudHigh].map(v => Math.max(0, Math.min(1, (v ?? 0) / 100))), k * 3);
+  }
+  const [west, south, east, north] = grid.bounds, kx = 111320 * Math.cos(eye[0] * Math.PI / 180), ky = 110574;
+  return { values, n, box: [(west - eye[1]) * kx, (south - eye[0]) * ky, (east - eye[1]) * kx, (north - eye[0]) * ky] };
 }
 
 // --- Snow line: the elevation above which the ground is snowy, from the
@@ -384,6 +430,28 @@ export function cloudLayersAt(profile, forecast, date, ground = 0) {
   }
   return layers;
 }
+// Layers between forecast hours: those of the hours before and after,
+// matched by group (low, middle, high; in order within a group), their
+// heights, cover and wind interpolated; a layer without a partner fades its
+// cover in or out. The kind is the nearer hour's.
+const GROUP = { cumulus: 0, cumulonimbus: 0, stratocumulus: 0, stratus: 0, nimbostratus: 0, altocumulus: 1, altostratus: 1, cirrus: 2, cirrostratus: 2 };
+export function cloudLayersSmooth(profile, forecast, date, ground = 0) {
+  const t = +date, h0 = Math.floor(t / HOUR) * HOUR, f = (t - h0) / HOUR;
+  const a = cloudLayersAt(profile, forecast, h0, ground), b = cloudLayersAt(profile, forecast, h0 + HOUR, ground);
+  if (!a || !b) return a || b;
+  const out = [], lerp = (x, y) => x + (y - x) * f;
+  for (const g of [0, 1, 2]) {
+    const la = a.filter(l => GROUP[l.kind] === g), lb = b.filter(l => GROUP[l.kind] === g);
+    for (let k = 0; k < Math.max(la.length, lb.length); k++) {
+      const x = la[k], y = lb[k];
+      if (x && y) out.push({ ...(f < .5 ? x : y), base: lerp(x.base, y.base), top: lerp(x.top, y.top), cover: lerp(x.cover, y.cover), wind: [lerp(x.wind[0], y.wind[0]), lerp(x.wind[1], y.wind[1])] });
+      else if (x) out.push({ ...x, cover: x.cover * (1 - f) });
+      else out.push({ ...y, cover: y.cover * f });
+    }
+  }
+  return out.filter(l => l.cover > .01).sort((p, q) => p.base - q.base);
+}
+
 // How far the wind at each level has carried the air (metres, east and
 // north) since the profile began, at a moment: the integral of the hourly
 // winds, so the cloud pattern drifts smoothly across hours.

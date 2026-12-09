@@ -1,6 +1,6 @@
 import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersAt, cloudDrift, WEATHER_ATTRIBUTION } from './weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION } from './weather.js';
 import {detailRiseSet} from './detailriseset.js';
 import {trajectoryCoordinates,relativeTrajectoryVector} from './skytrajectory.js';
 import { loadOpenNGC, downloadOpenNGC, removeOpenNGC, openNGCCount } from './deepcatalog.js';
@@ -536,7 +536,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   try { airForecast = localStorage.getItem('imks-coelum-air-forecast') !== 'false'; cloudsShown = localStorage.getItem('imks-coelum-clouds') !== 'false'; } catch { /* private mode */ }
   const showClouds = on => { cloudsShown = on; try { localStorage.setItem('imks-coelum-clouds', String(on)); } catch { /* private mode */ } };
   let skyForecast = null, skyForecastKey = '', snowSamples = null, snowKey = '', snowMemo = null, forecastAir = null;
-  let cloudProfile = null, cloudKey = '', cloudMemo = null;
+  let cloudProfile = null, cloudKey = '', cloudMemo = null, cloudGrid = null, cloudGridKey = '';
   const ensureForecast = () => {
     const p = observerOrigin(place) === 'topocentric' ? place : null;
     const key = p ? `${p[0].toFixed(2)},${p[1].toFixed(2)},${Number.isFinite(p[2]) ? Math.round(p[2] / 10) : ''}` : '';
@@ -549,6 +549,11 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (cell !== cloudKey) {
       cloudKey = cell; cloudProfile = null; cloudMemo = null;
       if (p) loadCloudProfile(p).then(f => { if (cloudKey === cell) { cloudProfile = f; draw(); } }).catch(() => {});
+    }
+    const coarse = p ? `${p[0].toFixed(1)},${p[1].toFixed(1)}` : '';
+    if (coarse !== cloudGridKey) {
+      cloudGridKey = coarse; cloudGrid = null;
+      if (p) cloudCoverGrid(p).then(g => { if (cloudGridKey === coarse && g) { cloudGrid = g; cloudMemo = null; draw(); } });
     }
     const area = p && horizon === 'terrain' ? `${p[0].toFixed(1)},${p[1].toFixed(1)}` : '';
     if (area !== snowKey) {
@@ -570,9 +575,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const skyClouds = () => {
     if (!airForecast || !cloudsShown || observerOrigin(place) !== 'topocentric' || (!cloudProfile && !skyForecast?.time)) return null;
     const minute = Math.round(t / 60);
-    if (cloudMemo?.minute !== minute || cloudMemo.profile !== cloudProfile || cloudMemo.forecast !== skyForecast) {
-      const layersNow = cloudLayersAt(cloudProfile, skyForecast?.time ? skyForecast : null, t * 1000, Number.isFinite(place[2]) ? place[2] : 0);
-      cloudMemo = { minute, profile: cloudProfile, forecast: skyForecast, clouds: layersNow?.length ? { layers: layersNow, origin: place, drift: cloudProfile ? cloudDrift(cloudProfile, t * 1000) : null } : layersNow ? { layers: [] } : null };
+    if (cloudMemo?.minute !== minute || cloudMemo.profile !== cloudProfile || cloudMemo.forecast !== skyForecast || cloudMemo.grid !== cloudGrid) {
+      const layersNow = cloudLayersSmooth(cloudProfile, skyForecast?.time ? skyForecast : null, t * 1000, Number.isFinite(place[2]) ? place[2] : 0);
+      cloudMemo = { minute, profile: cloudProfile, forecast: skyForecast, grid: cloudGrid, clouds: layersNow?.length ? { layers: layersNow, origin: place, drift: cloudProfile ? cloudDrift(cloudProfile, t * 1000) : null, cover: cloudGrid ? coverAt(cloudGrid, t * 1000, place) : null } : layersNow ? { layers: [] } : null };
     }
     return cloudMemo.clouds;
   };

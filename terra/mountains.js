@@ -10,7 +10,7 @@ import { followPhone, screenAngle, unproject, rotateView, lookOf, IDENTITY } fro
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView, walkingDistance } from './walking.js';
 import { sunPosition } from './sun.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersAt, cloudDrift } from '../js/weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt } from '../js/weather.js';
 import { cloudLight } from '../js/cloudlayer.js';
 
 const $ = id => document.getElementById(id);
@@ -142,7 +142,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // rebuilds the scattering tables (~60 ms on a desktop) at most once an hour.
   // Snow: the snow line fitted to the snow depths of places around (a
   // light grid, or a saved area's offline), at the same hour.
-  let forecast = null, forecastKey = '', snowSamples = null, snowKey = '', profile = null, profileKey = '', cloudMemo = null;
+  let forecast = null, forecastKey = '', snowSamples = null, snowKey = '', profile = null, profileKey = '', cloudMemo = null, coverGrid = null;
   const loadWeather = (at, eye) => {
     const key = `${at[0].toFixed(2)},${at[1].toFixed(2)},${Math.round(eye / 10)}`;
     if (key === forecastKey) return;
@@ -157,7 +157,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     }
     const area = `${at[0].toFixed(1)},${at[1].toFixed(1)}`;
     if (area === snowKey) return;
-    snowKey = area; snowSamples = null;
+    snowKey = area; snowSamples = null; coverGrid = null;
+    cloudCoverGrid(at).then(g => { if (snowKey === area && g) { coverGrid = g; cloudMemo = null; requestDraw(); } });
     snowForecasts(at).then(list => { if (snowKey !== area) return; snowSamples = list; requestDraw(); })
       .catch(error => { if (snowKey === area) console.info('No snow forecast for the panorama:', error.message); });
   };
@@ -168,9 +169,9 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const cloudsAt = date => {
     if (!weatherOn() || !current || (!profile && !forecast)) return null;
     const minute = Math.round(+date / 60000);
-    if (cloudMemo?.minute !== minute || cloudMemo.profile !== profile || cloudMemo.forecast !== forecast) {
-      const layers = cloudLayersAt(profile, forecast, date, current.surface.eye - 2);
-      cloudMemo = { minute, profile, forecast, clouds: layers?.length ? { layers, origin: current.surface.place, drift: profile ? cloudDrift(profile, date) : null } : null };
+    if (cloudMemo?.minute !== minute || cloudMemo.profile !== profile || cloudMemo.forecast !== forecast || cloudMemo.grid !== coverGrid) {
+      const layers = cloudLayersSmooth(profile, forecast, date, current.surface.eye - 2);
+      cloudMemo = { minute, profile, forecast, grid: coverGrid, clouds: layers?.length ? { layers, origin: current.surface.place, drift: profile ? cloudDrift(profile, date) : null, cover: coverGrid ? coverAt(coverGrid, date, current.surface.place) : null } : null };
     }
     return cloudMemo.clouds;
   };

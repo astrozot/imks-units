@@ -99,6 +99,18 @@ export function cyclingSeconds(samples) {
   }
   return seconds;
 }
+// The shape of the time along a line: cumulative seconds at each sample at a
+// walking speed for the gradient (modified Tobler), for spreading a leg's
+// modelled time along it (steep climbs take longer than flat stretches).
+export function timeShape(samples) {
+  const out = new Float64Array(samples.length);
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i], d = Math.max(0, b.at - a.at);
+    const s = d > 0 && Number.isFinite(a.ele) && Number.isFinite(b.ele) ? Math.max(-1, Math.min(1, (b.ele - a.ele) / d)) : 0;
+    out[i] = out[i - 1] + d / (WALKING_MODELS['tobler-mod'](s) / 3.6);
+  }
+  return out;
+}
 export function formatDuration(seconds) {
   if (!Number.isFinite(seconds)) return '–';
   const minutes = Math.max(1, Math.round(seconds / 300) * 5);

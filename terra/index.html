@@ -144,6 +144,14 @@
         <div><dt>Time</dt><dd id="route-time">–</dd></div>
       </dl>
       <div id="route-chart" class="route-chart empty"><canvas id="route-profile" aria-label="Elevation profile. Drag along it to see the place on the map."></canvas><span id="route-readout" aria-live="polite"></span></div>
+      <details id="route-weather" class="weather route-weather" hidden>
+        <summary><span class="wx-now"></span></summary>
+        <div class="rw-start"><div class="rw-days" role="group" aria-label="Start day"></div><label>Start <input class="rw-time" type="time" step="900"></label></div>
+        <ul class="rw-warnings" hidden></ul>
+        <ol class="wx-hours rw-strip" aria-label="Weather at the points along the route"></ol>
+        <p class="hint rw-best"></p>
+        <p class="hint wx-source"></p>
+      </details>
       <div id="route-record" class="route-record" hidden>
         <dl id="record-stats"></dl>
         <p id="record-pace" hidden><span id="record-pace-text"></span> <button id="record-use" type="button">Use</button></p>

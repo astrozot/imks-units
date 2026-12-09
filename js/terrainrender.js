@@ -720,7 +720,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // forecast; their pattern also shades the terrain (shadows).
       const cloudSpec = clouds && !paper && atmosphere && clouds.layers?.length ? clouds : null;
       const physical=atmosphere?(sky?.physical||physicalSky(atmosphereSettings,eyeElevation,{alt:sun.alt,vector:lightVector(sun.az,sun.alt),flux:solarFlux},moon?{alt:moon.alt,vector:lightVector(moon.az,moon.alt),illum:(1+Math.cos((moon.phase??180)*Math.PI/180))/2}:null)):null;
-      const cloudList=cloudSpec&&physical?cloudUniforms(cloudSpec.layers,{physical,eye:eyeElevation,origin:cloudSpec.origin||[0,0],drift:cloudSpec.drift}):null;
+      const cloudList=cloudSpec&&physical?cloudUniforms(cloudSpec.layers,{physical,eye:eyeElevation,origin:cloudSpec.origin||[0,0],drift:cloudSpec.drift,cover:cloudSpec.cover}):null;
       // Old form: clouds = { direct, diffuse } only (no pattern).
       const cloudFactors=cloudSpec?.light||(clouds&&'diffuse' in clouds?clouds:null);
       // Camera/lighting-independent UI redraws and unfinished shadow bands
@@ -728,7 +728,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
       const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
-        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,snow,cloudFactors,cloudList,shownKey,
+        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
       const sceneReused=sceneKey===lastSceneKey;

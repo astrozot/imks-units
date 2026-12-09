@@ -485,3 +485,25 @@ html.short-view.pano-open { background: #16201e; }
 .wx-day .wx-rain { min-height: 0; }
 .wx-day .wx-wind { color: var(--warn); font-size: .8rem; }
 .weather .wx-source { margin: 4px 12px 10px; font-size: .76rem; }
+
+/* Weather along the route: start day and time, warnings, conditions at the
+   points on the way (times of arrival). */
+.route-weather { margin: 6px 0 10px; }
+.rw-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 12px 6px; }
+.rw-days { display: flex; gap: 6px; overflow-x: auto; flex: 1 1 100%; scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x pan-y; }
+.rw-days::-webkit-scrollbar { display: none; }
+.rw-days button { flex: none; padding: 4px 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); font-size: .82rem; font-weight: 600; white-space: nowrap; }
+.rw-days button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.rw-start label { display: flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--muted); }
+.rw-start input { padding: 3px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); }
+.rw-warnings { margin: 0 12px 6px; padding: 0; list-style: none; font-size: .86rem; }
+.rw-warnings li { padding: 3px 0 3px 22px; position: relative; }
+.rw-warnings li::before { content: '⚠'; position: absolute; left: 2px; color: #c98a00; }
+.rw-warnings li[data-level="3"]::before { color: var(--warn); }
+.rw-warnings li[data-level="1"]::before { content: '•'; color: var(--muted); }
+.rw-strip li[data-level="3"] b { color: var(--warn); }
+.rw-strip li > small:last-child { color: var(--muted); font-size: .68rem; }
+.rw-strip li.rw-none { opacity: .5; }
+.route-weather[data-level="3"] summary b, .route-weather[data-level="2"] summary b { color: var(--warn); }
+.rw-best { margin: 4px 12px; }
+.rw-best .rw-use { margin-left: 6px; padding: 2px 10px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 650; }

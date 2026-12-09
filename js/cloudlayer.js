@@ -22,7 +22,7 @@
 import { sourceTransmission } from './scattering.js';
 import { CLOUD_KINDS } from './weather.js';
 
-const EARTH = 6371000, PERIOD = 4096, OCTAVES = 5, MAX_LAYERS = 4;
+const EARTH = 6371000, PERIOD = 4096, OCTAVES = 5, MAX_LAYERS = 4, COVER_MAX = 7;
 // Shape per kind: noise cell (m), stretch along the wind, fBm gain, edge
 // softness (noise units), weight of the cellular (heaped) part, and whether
 // the sunward side of heaps is lit.
@@ -110,6 +110,12 @@ uniform float clCluster[${MAX_LAYERS}],clTower[${MAX_LAYERS}],clBeta[${MAX_LAYER
 uniform vec4 clOffs[${(SLOTS / 2) * MAX_LAYERS}]; // per-slot noise offsets (folded)
 uniform vec3 clSunX[${MAX_LAYERS}],clSkyX[${MAX_LAYERS}],clCityX[${MAX_LAYERS}];
 uniform vec3 clSun;uniform float clEye,clPixelAngle;
+// Cover across the view (weather.js coverAt): low, middle, high cover on a
+// coarse grid (box: west, south in m from the eye, 1/width, 1/height; a
+// uniform array, not a texture: the terrain shader has no sampler to spare);
+// per layer its group, its cover at the eye and how the threshold changes.
+uniform vec4 clCoverGrid[${COVER_MAX * COVER_MAX}];uniform bool clHasCover;uniform vec4 clCoverBox;uniform int clCoverN;
+uniform vec3 clCoverEye;uniform vec4 clBand,clCoverL,clSlope;
 const float CL_EARTH=${EARTH}.0;
 const float CL_ANGLES[${SLOTS}]=float[${SLOTS}](${ANGLES.slice(0, SLOTS).map(a => a.toFixed(2)).join(',')});
 vec2 clTurn(int k,vec2 p){float c=cos(CL_ANGLES[k]),s=sin(CL_ANGLES[k]);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
@@ -150,6 +156,17 @@ float clField(int i,vec2 q,float footprint,int octaves){
  }
  return (1.0-cells)*fbm+cells*heap+clCluster[i]*patches;
 }
+// The threshold where a layer's cover is that of the grid there (shifted so
+// the eye keeps the forecast's cover): cloud-free below 1 %, overcast above 99 %.
+float clThr(int i,vec2 xy){
+ float thr=clGeo[i].z;
+ if(!clHasCover)return thr;
+ int n=clCoverN;vec2 f=clamp((xy-clCoverBox.xy)*clCoverBox.zw,0.0,1.0)*float(n-1);
+ ivec2 cell=min(ivec2(floor(f)),ivec2(n-2));vec2 a=f-vec2(cell);int k=cell.y*n+cell.x;
+ vec3 g=mix(mix(clCoverGrid[k].rgb,clCoverGrid[k+1].rgb,a.x),mix(clCoverGrid[k+n].rgb,clCoverGrid[k+n+1].rgb,a.x),a.y)-clCoverEye;int b=int(clBand[i]+0.5);
+ float d=b==0?g.r:b==1?g.g:g.b,c=clCoverL[i]+d;
+ return c<=0.01?9.0:c>=0.99?-9.0:thr+clSlope[i]*d;
+}
 vec3 clSrgb(vec3 x){return mix(12.92*x,1.055*pow(max(x,vec3(0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),x));}
 // Noise coordinates of a horizontal offset (m east, north of the eye).
 vec2 clLocal(int i,vec2 xy){vec2 w=clLook[i].xy;return vec2(dot(xy,w),dot(xy,vec2(-w.y,w.x)))*clShape[i].xy;}
@@ -186,7 +203,7 @@ vec4 clLayer(int i,vec3 o,vec3 v,float maxDist){
  vec3 p=o+s*v;float mu=abs(dot(v,normalize(p)));
  vec2 nq=clLocal(i,s*v.xy);
  float footprint=s*clPixelAngle*clShape[i].y/max(mu,0.1);
- float d=clField(i,nq,footprint,${OCTAVES}),thr=clGeo[i].z,soft=clShape[i].z;
+ float d=clField(i,nq,footprint,${OCTAVES}),thr=clThr(i,s*v.xy),soft=clShape[i].z;
  float m=smoothstep(thr-0.3*soft,thr+soft,d),dens=clamp((d-thr)/0.3,0.0,1.0);
  float tau=clGeo[i].w*m*(0.25+0.75*dens);
  // Haze between the eye and the cloud: its colour turns toward the sky's
@@ -224,11 +241,11 @@ float clFluff(int i,vec2 nq,float footprint,float z,float hf){
  float depth=hf-0.08*(0.6+detail*0.9)-z;
  return smoothstep(0.0,0.3,depth)*smoothstep(0.0,0.08,z)*smoothstep(0.0,0.25,hf);
 }
-float clHeight(int i,vec2 nq,float footprint){
- return sqrt(clamp((clField(i,nq,footprint,3)-clGeo[i].z)/clTower[i],0.0,1.0))*(0.7+0.45*(clCellular(clTurn(${OCTAVES + 3},nq*${BUBBLES})+clOff(i,${OCTAVES + 3}))+0.2)*(1.0-smoothstep(0.3,0.8,footprint*${BUBBLES})));
+float clHeight(int i,vec2 nq,float footprint,float thr){
+ return sqrt(clamp((clField(i,nq,footprint,3)-thr)/clTower[i],0.0,1.0))*(0.7+0.45*(clCellular(clTurn(${OCTAVES + 3},nq*${BUBBLES})+clOff(i,${OCTAVES + 3}))+0.2)*(1.0-smoothstep(0.3,0.8,footprint*${BUBBLES})));
 }
 vec4 clHeaps(int i,vec3 o,vec3 v,float maxDist,float jitter){
- float base=clGeo[i].x,top=clGeo[i].y,thick=top-base,thr=clGeo[i].z,span=clTower[i];
+ float base=clGeo[i].x,top=clGeo[i].y,thick=top-base,span=clTower[i];
  vec2 iv=clSlab(o,v,base,top,maxDist);
  if(iv.y<=iv.x)return vec4(0);
  float s=iv.x,end=iv.y;
@@ -240,13 +257,13 @@ vec4 clHeaps(int i,vec3 o,vec3 v,float maxDist,float jitter){
   if(s>end||alpha>0.98)break;
   float dt=found?max(40.0,0.012*s):max(80.0,0.03*s);
   vec3 p=o+s*v;float z=(length(p)-CL_EARTH-base)/thick;
-  vec2 nq=clLocal(i,s*v.xy);float footprint=s*clPixelAngle*clShape[i].y,hf=clHeight(i,nq,footprint);
+  vec2 nq=clLocal(i,s*v.xy);float footprint=s*clPixelAngle*clShape[i].y,thr=clThr(i,s*v.xy),hf=clHeight(i,nq,footprint,thr);
   float inside=clFluff(i,nq,footprint,z,hf);
   if(inside>0.0&&!found){
    // First contact: find the surface between the last step and this one.
    found=true;float lo=max(iv.x,s-dt),hi=s;
-   for(int b=0;b<5;b++){float m=(lo+hi)*0.5;vec3 pm=o+m*v;float zm=(length(pm)-CL_EARTH-base)/thick;vec2 qm=clLocal(i,m*v.xy);if(zm>=0.0&&zm<clHeight(i,qm,footprint))hi=m;else lo=m;}
-   s=hi;p=o+s*v;z=(length(p)-CL_EARTH-base)/thick;nq=clLocal(i,s*v.xy);hf=clHeight(i,nq,footprint);
+   for(int b=0;b<5;b++){float m=(lo+hi)*0.5;vec3 pm=o+m*v;float zm=(length(pm)-CL_EARTH-base)/thick;vec2 qm=clLocal(i,m*v.xy);if(zm>=0.0&&zm<clHeight(i,qm,footprint,thr))hi=m;else lo=m;}
+   s=hi;p=o+s*v;z=(length(p)-CL_EARTH-base)/thick;nq=clLocal(i,s*v.xy);hf=clHeight(i,nq,footprint,thr);
    inside=clFluff(i,nq,footprint,z,hf);dt=max(40.0,0.012*s);
   }
   if(inside>0.0){
@@ -285,8 +302,8 @@ float clShadow(vec2 xy,float h,float footprint){
   float base=clGeo[i].x,top=clGeo[i].y;
   if(top<=h)continue;
   float hm=max(h,(base+top)*0.5),part=clamp((top-max(h,base))/max(top-base,10.0),0.0,1.0);
-  vec2 nq=clLocal(i,xy+(hm-h)/mu*clSun.xy);
-  float d=clField(i,nq,footprint*clShape[i].y,3),thr=clGeo[i].z,soft=clShape[i].z;
+  vec2 at=xy+(hm-h)/mu*clSun.xy,nq=clLocal(i,at);
+  float d=clField(i,nq,footprint*clShape[i].y,3),thr=clThr(i,at),soft=clShape[i].z;
   float m=smoothstep(thr-0.3*soft,thr+soft,d);
   if(clTower[i]>0.0)T*=1.0-0.9*m*part;
   else T*=exp(-clGeo[i].w*m*part/mu);
@@ -314,7 +331,9 @@ void main(){
 // Per-layer lighting and shape uniforms. physical: physicalSky() of the
 // sky being drawn (its exposure, irradiance, sources and pollution);
 // drift: cloudDrift() (metres per wind level); origin: [lat, lon].
-export function cloudUniforms(layers, { physical, eye, origin, drift }) {
+const GROUP = { cumulus: 0, cumulonimbus: 0, stratocumulus: 0, stratus: 0, nimbostratus: 0, altocumulus: 1, altostratus: 1, cirrus: 2, cirrostratus: 2 };
+// cover: weather.js coverAt() (or null): the cover across the view.
+export function cloudUniforms(layers, { physical, eye, origin, drift, cover = null }) {
   const out = [], T = [0, 0, 0];
   const exposure = physical.exposure / Math.PI, sun = physical.sun;
   const ox = origin[1] * 111320 * Math.cos(origin[0] * Math.PI / 180), oy = origin[0] * 110574;
@@ -341,10 +360,14 @@ export function cloudUniforms(layers, { physical, eye, origin, drift }) {
     offsets.push(...new Array((SLOTS % 2) * 2).fill(0));
     // Haze between the eye and the layer: Rayleigh and aerosol at the mean height.
     const hm = (eye + h) / 2, beta = 1.2e-5 * (physical.medium.molecular ?? 1) * Math.exp(-hm / 8000) + 3e-5 * (physical.medium.aerosol ?? 1) * Math.exp(-hm / 1500);
-    out.push({ geo: [l.base, l.top, coverThreshold(l.cover, l.kind), tau], shape: [sx, sy, shape.soft, shape.gain], look: [dir[0], dir[1], shape.cells, shape.lit ? 1 : 0], cluster: shape.cluster, tower: shape.tower || 0, offs: offsets, beta, sunX, skyX, cityX });
+    // How the threshold changes with the cover here (for the cover grid).
+    const c = Math.max(.06, Math.min(.94, l.cover)), slope = (coverThreshold(c + .05, l.kind) - coverThreshold(c - .05, l.kind)) / .1;
+    out.push({ band: GROUP[l.kind] ?? 0, cover: l.cover, slope, geo: [l.base, l.top, coverThreshold(l.cover, l.kind), tau], shape: [sx, sy, shape.soft, shape.gain], look: [dir[0], dir[1], shape.cells, shape.lit ? 1 : 0], cluster: shape.cluster, tower: shape.tower || 0, offs: offsets, beta, sunX, skyX, cityX });
   }
   // Nearest first: lower layers are in front when looking up.
-  return out.sort((a, b) => a.geo[0] - b.geo[0]);
+  const list = out.sort((a, b) => a.geo[0] - b.geo[0]);
+  list.cover = cover;
+  return list;
 }
 
 // Set CLOUD_GLSL's uniforms on a program: the list from cloudUniforms (or
@@ -361,6 +384,23 @@ export function setCloudUniforms(gl, program, list, { sun = [0, 0, 1], eye = 0, 
   gl.uniform1fv(u('clCluster'), pad(list.map(l => l.cluster), 1)); gl.uniform1fv(u('clTower'), pad(list.map(l => l.tower), 1)); gl.uniform1fv(u('clBeta'), pad(list.map(l => l.beta), 1));
   gl.uniform3fv(u('clSunX'), pad(flat('sunX'), 3)); gl.uniform3fv(u('clSkyX'), pad(flat('skyX'), 3)); gl.uniform3fv(u('clCityX'), pad(flat('cityX'), 3));
   gl.uniform3fv(u('clSun'), sun); gl.uniform1f(u('clEye'), eye); gl.uniform1f(u('clPixelAngle'), pixelAngle);
+  const v4 = name => [0, 1, 2, 3].map(k => list[k]?.[name] ?? 0);
+  gl.uniform4fv(u('clBand'), v4('band')); gl.uniform4fv(u('clCoverL'), v4('cover')); gl.uniform4fv(u('clSlope'), v4('slope'));
+  const cover = list.cover && list.cover.n >= 2 && list.cover.n <= COVER_MAX ? list.cover : null;
+  gl.uniform1i(u('clHasCover'), !!cover);
+  if (cover) {
+    const grid = new Float32Array(COVER_MAX * COVER_MAX * 4);
+    for (let k = 0; k < cover.n * cover.n; k++) grid.set(cover.values.slice(k * 3, k * 3 + 3), k * 4);
+    gl.uniform4fv(u('clCoverGrid'), grid); gl.uniform1i(u('clCoverN'), cover.n);
+  }
+  if (cover) {
+    const [w, s, e, n] = cover.box;
+    gl.uniform4f(u('clCoverBox'), w, s, 1 / (e - w), 1 / (n - s));
+    // The grid's cover at the eye (bilinear, as the shader reads it).
+    const at = (x, y) => { const fx = Math.max(0, Math.min(1, x)) * (cover.n - 1), fy = Math.max(0, Math.min(1, y)) * (cover.n - 1), i = Math.min(cover.n - 2, Math.floor(fx)), j = Math.min(cover.n - 2, Math.floor(fy)), a = fx - i, b = fy - j;
+      return [0, 1, 2].map(c => { const g = (ii, jj) => cover.values[(jj * cover.n + ii) * 3 + c]; return (g(i, j) * (1 - a) + g(i + 1, j) * a) * (1 - b) + (g(i, j + 1) * (1 - a) + g(i + 1, j + 1) * a) * b; }); };
+    gl.uniform3fv(u('clCoverEye'), at(-w / (e - w), -s / (n - s)));
+  }
 }
 
 // Expected light on the ground under the layers, relative to the clear sky:
@@ -401,14 +441,14 @@ export function createCloudRenderer() {
   let lastKey = '';
   // Returns the canvas (W×H CSS pixels at `scale` device pixels each) or null
   // when there is nothing to draw or WebGL is unavailable.
-  function draw({ W, H, radius, rotation, layers, physical, eye = 0, origin = [0, 0], drift = null, scale = 0.6 }) {
+  function draw({ W, H, radius, rotation, layers, physical, eye = 0, origin = [0, 0], drift = null, cover = null, scale = 0.6 }) {
     if (failed || !layers?.length || !physical) return null;
     try { if (!prog) setup(); } catch (error) { failed = true; console.warn('Clouds unavailable:', error.message); return null; }
     if (gl.isContextLost()) return null;
-    const list = cloudUniforms(layers, { physical, eye, origin, drift });
+    const list = cloudUniforms(layers, { physical, eye, origin, drift, cover });
     if (!list.length) return null;
     const w = Math.max(1, Math.round(W * scale)), h = Math.max(1, Math.round(H * scale));
-    const key = JSON.stringify([w, h, radius, rotation, list, physical.sun, eye]);
+    const key = JSON.stringify([w, h, radius, rotation, list, physical.sun, eye, cover?.box, cover ? [...cover.values] : null]);
     if (key === lastKey) return canvas;
     lastKey = key;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }

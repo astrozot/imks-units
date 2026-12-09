@@ -4,7 +4,8 @@
 // be reached, Terra routes on the device from the saved map tiles.
 // An imported track (GPX, KML, KMZ) takes the planned route's place: the same
 // figures and profile, but its line comes from the file.
-import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine } from './route-profile.js';
+import { routeWeather } from './route-weather.js';
+import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine, timeShape } from './route-profile.js';
 import { parseTrackFile, buildTrack, recordedSeconds } from './track-file.js';
 import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stats.js';
 import { distance as fixDistance } from './position-log.js';
@@ -159,8 +160,12 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     let offset = 0, seconds = 0; const samples = [], bounds = [0], times = [0], walk = walking();
     for (const leg of done) {
       const { up, down } = climb(leg.samples.map(s => s.ele));
-      seconds += modelSeconds(leg.samples, leg.length, up, down, leg.seconds) / (mode === 'hike' ? walk.pace : 1);
-      for (const s of leg.samples) samples.push({ ...s, at: s.at + offset });
+      const legSeconds = modelSeconds(leg.samples, leg.length, up, down, leg.seconds) / (mode === 'hike' ? walk.pace : 1);
+      // Each sample's time from the start (t, s): the leg's time spread along
+      // it by the gradient.
+      const shape = timeShape(leg.samples), full = shape[shape.length - 1] || 1;
+      leg.samples.forEach((s, k) => samples.push({ ...s, at: s.at + offset, t: seconds + legSeconds * shape[k] / full }));
+      seconds += legSeconds;
       offset += leg.length; bounds.push(offset); times.push(seconds);
     }
     const { up, down } = climb(samples.map(s => s.ele));
@@ -228,6 +233,8 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     drawStops();
     drawRecord(busy);
     drawProfile();
+    // The forecast along the route (reused while the route is unchanged).
+    if (!busy) weather.update(profile && !track?.log ? profile : null, mode);
   }
   // --- What a track with times says about your walking ---------------------------
   const record = $('route-record');
@@ -313,8 +320,9 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
 
   // --- Profile chart ------------------------------------------------------------------
   const canvas = $('route-profile'), readout = $('route-readout');
+  const weather = routeWeather($('route-weather'), { onChange: () => drawProfile() });
   function chartGeometry() {
-    const w = canvas.clientWidth, h = canvas.clientHeight, left = 40, right = 8, top = 10, bottom = 18;
+    const w = canvas.clientWidth, h = canvas.clientHeight, left = 40, right = 8, top = 10, bottom = 24;
     const values = profile.samples.map(s => s.ele).filter(Number.isFinite);
     if (!values.length) return null;
     let lo = Math.min(...values), hi = Math.max(...values);
@@ -355,6 +363,12 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       if (i > 0 && i < profile.bounds.length - 1 && !track?.log) { g.beginPath(); g.moveTo(px, top); g.lineTo(px, h - bottom); g.stroke(); }
     });
     g.setLineDash([]); g.globalAlpha = 1;
+    // The weather on the way: a band under the profile, coloured by the
+    // conditions when you get there (sun, cloud, rain, storm, dark…).
+    for (let px = left; px < w - chart.right; px += 2) {
+      const colour = weather.band((px - left) / (w - left - chart.right) * profile.length);
+      if (colour) { g.fillStyle = colour; g.fillRect(px, h - bottom + 2, 2, 5); }
+    }
     // Numbered badges where the route passes each point (crowded ones unlabelled).
     let lastLabel = -Infinity;
     g.font = '750 9px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -371,7 +385,7 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       g.strokeStyle = ink; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(px) + .5, top); g.lineTo(Math.round(px) + .5, h - bottom); g.stroke();
       if (Number.isFinite(p.ele)) { g.fillStyle = badge; g.strokeStyle = '#c94f00'; g.lineWidth = 2; g.beginPath(); g.arc(px, y(p.ele), 4, 0, 7); g.fill(); g.stroke(); }
       const grade = gradeAt(p.at);
-      readout.textContent = `${km(p.at)}${Number.isFinite(p.ele) ? ` · ${metres(p.ele)}` : ''}${Number.isFinite(grade) ? ` · ${grade > 0 ? '+' : ''}${Math.round(grade)}%` : ''}`;
+      readout.textContent = `${km(p.at)}${Number.isFinite(p.ele) ? ` · ${metres(p.ele)}` : ''}${Number.isFinite(grade) ? ` · ${grade > 0 ? '+' : ''}${Math.round(grade)}%` : ''}${weather.readout(p.at)}`;
       readout.style.left = `${Math.min(Math.max(px, 60), w - 60)}px`;
     } else readout.textContent = '';
   }

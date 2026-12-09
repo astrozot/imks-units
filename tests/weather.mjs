@@ -157,6 +157,24 @@ const point = { time: [T0], cloudLow: [90], cloudMid: [0], cloudHigh: [50], prec
 ls = W.cloudLayersAt(null, point, T0 * 1000, 300);
 assert.deepEqual(ls.map(l => l.kind), ['nimbostratus', 'cirrus']);
 assert.equal(W.cloudLayersAt(null, point, (T0 + 7200) * 1000, 300), null);
+// Between hours: layers interpolated by group; a layer present at one hour
+// only fades its cover.
+const two = { elevation: 100, time: [T0, T0 + 3600], cape: [0, 0], precipitation: [0, 0], convectiveBase: [0, 0], convectiveTop: [0, 0] };
+for (const [l, z] of levels) { two[`z${l}`] = [z, z]; two[`cc${l}`] = [0, 0]; }
+for (const l of [850, 700, 500, 300]) { two[`ws${l}`] = [10, 10]; two[`wd${l}`] = [270, 270]; }
+two.cc900 = [60, 20]; two.cc300 = [0, 50];
+const half = W.cloudLayersSmooth(two, null, (T0 + 1800) * 1000, 100);
+assert.equal(half.length, 2);
+assert.ok(Math.abs(half[0].cover - .4) < 1e-9, JSON.stringify(half));      // 60 % → 20 %
+assert.ok(Math.abs(half[1].cover - .25) < 1e-9);                           // 0 → 50 %: fading in
+assert.deepEqual(W.cloudLayersSmooth(two, null, T0 * 1000, 100).map(l => l.cover), [.6]);
+// The cover grid at a moment: values per place and the box around the eye.
+const coverGridT = { bounds: [10, 45, 11, 46], forecasts: Array.from({ length: 4 }, (_, k) => ({ time: [T0], cloudLow: [k * 20], cloudMid: [50], cloudHigh: [100] })) };
+const cov = W.coverAt(coverGridT, T0 * 1000, [45.5, 10.5]);
+assert.equal(cov.n, 2); assert.deepEqual([...cov.values.slice(0, 3)].map(v => +v.toFixed(2)), [0, .5, 1]);
+assert.ok(cov.box[0] < 0 && cov.box[2] > 0 && cov.box[1] < 0 && cov.box[3] > 0);
+assert.equal(W.coverAt(coverGridT, (T0 + 7200) * 1000, [45.5, 10.5]), null);
+
 // Drift: 10 m/s from the west for an hour.
 const drifting = { time: [T0, T0 + 3600, T0 + 7200], ws850: [10, 10, 10], wd850: [270, 270, 270] };
 assert.ok(Math.abs(W.cloudDrift(drifting, (T0 + 3600) * 1000)[850][0] - 36000) < 1e-6);

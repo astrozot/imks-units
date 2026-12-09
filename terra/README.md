@@ -169,6 +169,21 @@ exclude breaks:
   6.5 km/h at 6 %, at most 35 km/h downhill.
 - **Car**: BRouter's time online; road-class speeds on the device. No traffic.
 
+**Weather on the way.** Under the profile, **Weather** gives the forecast
+along the route for a start you choose (today or one of the next six days,
+and a time): about 20 points (at most 25: the ends, the highest point and
+every 1.5 km or more), each at its own elevation and at the time you get there
+by the route's walking or riding time (each leg's time spread along it by the
+gradient). It shows the conditions at each point (arrival time, weather,
+temperature, precipitation and its chance, wind and gusts, km), warnings
+grouped from where to where (thunderstorms, rain, snow, freezing rain, strong
+gusts, fog, very cold or hot, precipitation above the freezing level, after
+dark), a coloured band under the profile (sun, cloud, rain, storm, dark), and
+in the profile's readout the arrival time and weather. **Better: start …**
+suggests the best whole hour from 5:00 to 20:00 in the next seven days
+(storms, rain, gusts and darkness weigh most; mornings are preferred); **Use**
+sets it. Offline, each point takes the nearest forecast saved with an area.
+
 ## Map and appearance
 
 The map uses [OpenFreeMap](https://openfreemap.org/) vector tiles
@@ -399,7 +414,12 @@ forecast's low, middle and high cover give layers at typical heights. A shared
 WebGL pass (`../js/cloudlayer.js`) follows each pixel's ray to every layer above
 the eye and reads a noise field there, anchored to the ground, stretched along
 the wind for cirrus and carried by the forecast winds (their integral, so the
-pattern drifts smoothly with time). The field is cut so that the cloudy
+pattern drifts smoothly with time). Between forecast hours the layers are
+interpolated (heights, cover and wind; a layer that appears or goes away
+fades), so clouds change smoothly as time runs. Cover also varies across the
+view: a coarse grid of low, middle and high cover 200 km wide (7 × 7 places,
+33 km apart) around the eye shifts each layer's cover locally, keeping the
+forecast's at the eye. The field is cut so that the cloudy
 fraction equals the forecast cover: where, and the shapes, are only plausible.
 Opacity grows with the path through the layer (veils thicken toward the
 horizon) and fades with the haze. The light is the same physical sky as the
