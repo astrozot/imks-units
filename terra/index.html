@@ -152,7 +152,11 @@
       <div id="route-chart" class="route-chart empty"><canvas id="route-profile" aria-label="Elevation profile. Drag along it to see the place on the map."></canvas><span id="route-readout" aria-live="polite"></span></div>
       <details id="route-weather" class="weather route-weather" hidden>
         <summary><span class="wx-now"></span></summary>
-        <div class="rw-start"><div class="rw-days" role="group" aria-label="Start day"></div><label>Start <input class="rw-time" type="time" step="900"></label></div>
+        <div class="rw-start">
+          <div class="rw-when"><span>Start</span><button type="button" class="rw-step" data-step="-15" aria-label="15 minutes earlier">−</button><output class="rw-time" aria-live="polite"></output><button type="button" class="rw-step" data-step="15" aria-label="15 minutes later">+</button><span class="rw-end"></span></div>
+          <div class="rw-timeline" role="slider" tabindex="0" aria-label="Start: tap a day, or drag the route along it"></div>
+          <p class="rw-legend" aria-hidden="true"><span>Starting:</span><span><i style="background:var(--rw-good)"></i>good</span><span><i style="background:var(--rw-fair)"></i>fair</span><span><i style="background:var(--rw-poor)"></i>poor</span><span><i style="background:var(--rw-bad)"></i>bad</span><span>▲ best</span></p>
+        </div>
         <ul class="rw-warnings" hidden></ul>
         <ol class="wx-hours rw-strip" aria-label="Weather at the points along the route"></ol>
         <p class="hint rw-best"></p>

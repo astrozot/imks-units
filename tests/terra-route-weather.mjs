@@ -2,7 +2,7 @@
 // points picked along the route, arrival times, hazards, grouped warnings,
 // darkness, and the best start. Run with: node tests/terra-route-weather.mjs
 import assert from 'node:assert/strict';
-import { routePoints, hazardsOf, evaluateRoute, routeSummary, bestStart } from '../terra/route-weather.js';
+import { routePoints, hazardsOf, evaluateRoute, routeSummary, bestStart, startScore, goodness, dayOverview } from '../terra/route-weather.js';
 
 // A 12 km route at Riva over 4 hours, climbing to 2000 m at 6 km.
 const samples = Array.from({ length: 121 }, (_, i) => ({ at: i * 100, t: i * 120, lat: 45.88 + i * 1e-4, lon: 10.84, ele: 100 + 1900 * (1 - Math.abs(i - 60) / 60) }));
@@ -58,4 +58,19 @@ assert.equal(routeSummary(evaluateRoute(points, forecasts, +far)), 'No forecast 
 const best = bestStart(points, forecasts, { now: +noon, days: 3 });
 assert.ok(best && best.start >= +noon);
 assert.ok(!best.result.warnings.some(w => w.key === 'thunder'), JSON.stringify(best.result.warnings));
-console.log('Terra route weather: points, hazards, warnings, arrival times, best start passed');
+
+// The timeline: a start's score as evaluateRoute's; a day's overview with
+// daylight every 15 min, start goodness every 30 min, icons every 3 hours.
+assert.ok(Math.abs(startScore(points, forecasts, +noon) - stormy.score) < 1e-9);
+assert.equal(startScore(points, forecasts, +far), null);
+assert.equal(goodness(null), 'none'); assert.equal(goodness(0), 'good'); assert.equal(goodness(9), 'bad');
+const today = dayOverview(points, forecasts, +day0);
+assert.equal(today.light.length, Math.ceil(today.length / 900e3)); assert.equal(today.good.length, Math.ceil(today.length / 1800e3));
+assert.equal(today.icons.length, 8);
+assert.equal(today.light[0].from, 0); assert.ok(Math.abs(today.light.at(-1).to - 1) < 1e-12);
+assert.equal(today.light[0].light, 'night'); assert.equal(today.light[48].light, 'day');
+const at = h => today.good.find(g => g.start === +day0 + h * 3600e3);
+assert.equal(goodness(at(13).score), 'bad', 'into the storms');
+assert.ok(at(9).score < at(13).score);
+assert.ok(today.icons.some(i => i.code === 95) && today.icons.some(i => i.code === 1));
+console.log('Terra route weather: points, hazards, warnings, arrival times, best start, timeline passed');

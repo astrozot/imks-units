@@ -489,13 +489,41 @@ html.short-view.pano-open { background: #16201e; }
 /* Weather along the route: start day and time, warnings, conditions at the
    points on the way (times of arrival). */
 .route-weather { margin: 6px 0 10px; }
-.rw-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 12px 6px; }
-.rw-days { display: flex; gap: 6px; overflow-x: auto; flex: 1 1 100%; scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x pan-y; }
-.rw-days::-webkit-scrollbar { display: none; }
-.rw-days button { flex: none; padding: 4px 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); font-size: .82rem; font-weight: 600; white-space: nowrap; }
-.rw-days button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.rw-start label { display: flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--muted); }
-.rw-start input { padding: 3px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); }
+.rw-start { padding: 4px 12px 8px; }
+.rw-when { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--muted); }
+.rw-when .rw-step { width: 34px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 1.1rem; line-height: 1; }
+.rw-when .rw-time { min-width: 3.2em; text-align: center; font-size: 1.05rem; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
+.rw-when .rw-end { margin-left: 4px; font-variant-numeric: tabular-nums; }
+/* The seven-day timeline: daylight (as in Coelum's almanac), the goodness
+   of starting at each time along the bottom, the weather at the route's
+   highest point every 3 hours, and the route itself as a window to slide. */
+:root { --rw-day: #d7e9f6; --rw-civil: #a9bfd4; --rw-nautical: #6f86a3; --rw-astro: #48597a; --rw-night: #2f3b55;
+  --rw-good: #3c9a5b; --rw-fair: #b9b22f; --rw-poor: #e08a2c; --rw-bad: #c8432b; --rw-none: transparent; }
+:root[data-theme="dark"] { --rw-day: #3f6584; --rw-civil: #33506a; --rw-nautical: #263c52; --rw-astro: #1b2b3e; --rw-night: #141f2e; }
+.rw-timeline { position: relative; margin-top: 6px; padding-top: 14px; border-radius: 8px; outline-offset: 2px; user-select: none; -webkit-user-select: none; }
+.rw-axis { position: absolute; top: 0; left: 3.3rem; right: 0; height: 14px; font-size: .66rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rw-axis span { position: absolute; transform: translateX(-50%); }
+.rw-row { display: flex; align-items: center; gap: 0; height: 28px; }
+.rw-row + .rw-row { margin-top: 3px; }
+.rw-label { flex: none; width: 3.3rem; padding-right: 4px; font-size: .72rem; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.rw-row[data-selected] .rw-label { color: var(--accent); }
+:root[data-theme="dark"] .rw-row[data-selected] .rw-label { color: var(--accent-2); }
+.rw-bar { position: relative; flex: 1; align-self: stretch; border-radius: 6px; overflow: hidden; touch-action: pan-y; cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .06); }
+.rw-bar::before { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent calc(25% - .5px), rgb(255 255 255 / .35) calc(25% - .5px) calc(25% + .5px), transparent calc(25% + .5px) calc(50% - .5px), rgb(255 255 255 / .35) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px) calc(75% - .5px), rgb(255 255 255 / .35) calc(75% - .5px) calc(75% + .5px), transparent calc(75% + .5px)); }
+.rw-past { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgb(255 255 255 / .55) 0 3px, rgb(255 255 255 / .3) 3px 6px); pointer-events: none; }
+:root[data-theme="dark"] .rw-past { background: repeating-linear-gradient(135deg, rgb(0 0 0 / .5) 0 3px, rgb(0 0 0 / .3) 3px 6px); }
+.rw-good { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; }
+.rw-icon { position: absolute; top: 1px; transform: translateX(-50%); pointer-events: none; }
+.rw-icon .wx-icon { display: block; width: 18px; height: 18px; }
+.rw-trek { position: absolute; top: 0; bottom: 0; border: 2px solid var(--accent); border-radius: 6px; background: rgb(31 74 63 / .18); box-shadow: 0 0 0 1px rgb(255 255 255 / .7); cursor: grab; pointer-events: none; }
+:root[data-theme="dark"] .rw-trek { border-color: #9fe0c4; background: rgb(159 224 196 / .2); box-shadow: 0 0 0 1px rgb(0 0 0 / .5); }
+.rw-timeline.dragging .rw-trek { cursor: grabbing; background: rgb(31 74 63 / .3); }
+.rw-mark { position: absolute; bottom: 0; width: 0; height: 0; transform: translateX(-50%); border: 5px solid transparent; border-bottom: 7px solid var(--ink); border-top: 0; pointer-events: none; }
+.rw-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0 0 3.3rem; font-size: .7rem; color: var(--muted); }
+.rw-legend i { display: inline-block; width: 10px; height: 5px; margin-right: 3px; border-radius: 1px; vertical-align: middle; }
+.rw-strip { margin: 0; }
 .rw-warnings { margin: 0 12px 6px; padding: 0; list-style: none; font-size: .86rem; }
 .rw-warnings li { padding: 3px 0 3px 22px; position: relative; }
 .rw-warnings li::before { content: '⚠'; position: absolute; left: 2px; color: #c98a00; }

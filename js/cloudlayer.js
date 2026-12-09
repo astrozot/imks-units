@@ -83,6 +83,22 @@ function fieldAt(x, y, shape, offsets) {
   if (shape.cells > 0) { const [u, v] = read(OCTAVES), w = gradient(...read(OCTAVES + 2)); heap = cellular(u + .45 * fbm, v + .45 * w); }
   return (1 - shape.cells) * fbm + shape.cells * heap + shape.cluster * cluster;
 }
+// Covers at which the shader gets each layer's threshold (denser near the
+// ends, where the quantiles change fastest), and those thresholds: no cloud
+// at 0 (above the largest value); at 1 the 98.5 % quantile, so a sheet the
+// grid makes overcast keeps its varying thickness (a threshold below the
+// whole field made it uniform, ending at a sharp line where the grid's cover
+// reached 100 %).
+const COVERS = [0, .03, .1, .2, .35, .5, .65, .8, .9, .97, 1];
+const tables = new Map();
+function thresholdTable(kind) {
+  if (!tables.has(kind)) {
+    coverThreshold(.5, kind);
+    const q = quantiles.get(kind), soft = (SHAPES[kind] || SHAPES.stratocumulus).soft;
+    tables.set(kind, COVERS.map(c => c <= 0 ? q[q.length - 1] + .3 * soft : coverThreshold(Math.min(c, .985), kind)));
+  }
+  return tables.get(kind);
+}
 // Sorted field samples per kind: the threshold leaving `cover` above it.
 const quantiles = new Map();
 export function coverThreshold(cover, kind) {
@@ -115,7 +131,11 @@ uniform vec3 clSun;uniform float clEye,clPixelAngle;
 // uniform array, not a texture: the terrain shader has no sampler to spare);
 // per layer its group, its cover at the eye and how the threshold changes.
 uniform vec4 clCoverGrid[${COVER_MAX * COVER_MAX}];uniform bool clHasCover;uniform vec4 clCoverBox;uniform int clCoverN;
-uniform vec3 clCoverEye;uniform vec4 clBand,clCoverL,clSlope;
+uniform vec3 clCoverEye;uniform vec4 clBand,clCoverL;
+// Threshold for each layer (components) at the covers CL_COVERS: the field's
+// quantiles, so cover changes across the view without a jump anywhere.
+uniform vec4 clThrTable[${COVERS.length}];
+const float CL_COVERS[${COVERS.length}]=float[${COVERS.length}](${COVERS.map(c => c.toFixed(2)).join(',')});
 const float CL_EARTH=${EARTH}.0;
 const float CL_ANGLES[${SLOTS}]=float[${SLOTS}](${ANGLES.slice(0, SLOTS).map(a => a.toFixed(2)).join(',')});
 vec2 clTurn(int k,vec2 p){float c=cos(CL_ANGLES[k]),s=sin(CL_ANGLES[k]);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
@@ -158,6 +178,11 @@ float clField(int i,vec2 q,float footprint,int octaves){
 }
 // The threshold where a layer's cover is that of the grid there (shifted so
 // the eye keeps the forecast's cover): cloud-free below 1 %, overcast above 99 %.
+float clThrOf(int i,float c){
+ c=clamp(c,0.0,1.0);
+ for(int k=0;k<${COVERS.length - 2};k++)if(c<=CL_COVERS[k+1])return mix(clThrTable[k][i],clThrTable[k+1][i],(c-CL_COVERS[k])/(CL_COVERS[k+1]-CL_COVERS[k]));
+ int n=${COVERS.length - 2};return mix(clThrTable[n][i],clThrTable[n+1][i],(c-CL_COVERS[n])/(CL_COVERS[n+1]-CL_COVERS[n]));
+}
 float clThr(int i,vec2 xy){
  float thr=clGeo[i].z;
  if(!clHasCover)return thr;
@@ -165,7 +190,7 @@ float clThr(int i,vec2 xy){
  ivec2 cell=min(ivec2(floor(f)),ivec2(n-2));vec2 a=f-vec2(cell);int k=cell.y*n+cell.x;
  vec3 g=mix(mix(clCoverGrid[k].rgb,clCoverGrid[k+1].rgb,a.x),mix(clCoverGrid[k+n].rgb,clCoverGrid[k+n+1].rgb,a.x),a.y)-clCoverEye;int b=int(clBand[i]+0.5);
  float d=b==0?g.r:b==1?g.g:g.b,c=clCoverL[i]+d;
- return c<=0.01?9.0:c>=0.99?-9.0:thr+clSlope[i]*d;
+ return clThrOf(i,c);
 }
 vec3 clSrgb(vec3 x){return mix(12.92*x,1.055*pow(max(x,vec3(0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),x));}
 // Noise coordinates of a horizontal offset (m east, north of the eye).
@@ -402,8 +427,7 @@ export function cloudUniforms(layers, { physical, eye, origin, drift, cover = nu
     // Haze between the eye and the layer: Rayleigh and aerosol at the mean height.
     const hm = (eye + h) / 2, beta = 1.2e-5 * (physical.medium.molecular ?? 1) * Math.exp(-hm / 8000) + 3e-5 * (physical.medium.aerosol ?? 1) * Math.exp(-hm / 1500);
     // How the threshold changes with the cover here (for the cover grid).
-    const c = Math.max(.06, Math.min(.94, l.cover)), slope = (coverThreshold(c + .05, l.kind) - coverThreshold(c - .05, l.kind)) / .1;
-    out.push({ band: GROUP[l.kind] ?? 0, cover: l.cover, slope, geo: [l.base, l.top, coverThreshold(l.cover, l.kind), tau], shape: [sx, sy, shape.soft, shape.gain], look: [dir[0], dir[1], shape.cells, shape.lit ? 1 : 0], cluster: shape.cluster, tower: shape.tower || 0, offs: offsets, beta, sunX, skyX, cityX });
+    out.push({ band: GROUP[l.kind] ?? 0, cover: l.cover, table: thresholdTable(l.kind), geo: [l.base, l.top, coverThreshold(l.cover, l.kind), tau], shape: [sx, sy, shape.soft, shape.gain], look: [dir[0], dir[1], shape.cells, shape.lit ? 1 : 0], cluster: shape.cluster, tower: shape.tower || 0, offs: offsets, beta, sunX, skyX, cityX });
   }
   // Nearest first: lower layers are in front when looking up.
   const list = out.sort((a, b) => a.geo[0] - b.geo[0]);
@@ -426,7 +450,8 @@ export function setCloudUniforms(gl, program, list, { sun = [0, 0, 1], eye = 0, 
   gl.uniform3fv(u('clSunX'), pad(flat('sunX'), 3)); gl.uniform3fv(u('clSkyX'), pad(flat('skyX'), 3)); gl.uniform3fv(u('clCityX'), pad(flat('cityX'), 3));
   gl.uniform3fv(u('clSun'), sun); gl.uniform1f(u('clEye'), eye); gl.uniform1f(u('clPixelAngle'), pixelAngle);
   const v4 = name => [0, 1, 2, 3].map(k => list[k]?.[name] ?? 0);
-  gl.uniform4fv(u('clBand'), v4('band')); gl.uniform4fv(u('clCoverL'), v4('cover')); gl.uniform4fv(u('clSlope'), v4('slope'));
+  gl.uniform4fv(u('clBand'), v4('band')); gl.uniform4fv(u('clCoverL'), v4('cover'));
+  gl.uniform4fv(u('clThrTable'), COVERS.flatMap((_, k) => [0, 1, 2, 3].map(i => list[i]?.table[k] ?? 9)));
   const cover = list.cover && list.cover.n >= 2 && list.cover.n <= COVER_MAX ? list.cover : null;
   gl.uniform1i(u('clHasCover'), !!cover);
   if (cover) {
