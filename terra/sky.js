@@ -241,58 +241,110 @@ export function createSky() {
     const { medium, height } = state.physical;
     return sourceTransmission(medium, height, Math.max(Math.sin(alt * RAD), -Math.sin(dipOf(height) * RAD) + 2e-4), false, [0, 0, 0]);
   };
-  // The Sun: a disc tinted by the air it shines through, with its glare.
+  // A disc's outline on screen: refraction lifts its lower limb more than its
+  // upper one, so near the horizon it is squashed vertically (to ~0.8 of its
+  // width at the horizon, less seen from a height). Centre, semi-axes (px)
+  // and the angle of the vertical axis; min: smallest radius drawn.
+  const lift = a => refraction(Math.max(a, -1.9));
+  function discShape(project, body, radius, min) {
+    const r = body.radius / RAD, top = project(...lightVector(body.az, body.trueAlt + r + lift(body.trueAlt + r))), bottom = project(...lightVector(body.az, body.trueAlt - r + lift(body.trueAlt - r)));
+    const p = project(...body.vector); if (!p) return null;
+    const side = project(...lightVector(body.az + r / Math.max(0.05, Math.cos(body.alt * RAD)), body.alt));
+    let rx = side ? Math.hypot(side.x - p.x, side.y - p.y) : radius / 2 * body.radius, ry = rx, angle = 0, x = p.x, y = p.y;
+    if (top && bottom) { ry = Math.hypot(top.x - bottom.x, top.y - bottom.y) / 2; angle = Math.atan2(bottom.y - top.y, bottom.x - top.x) - Math.PI / 2; x = (top.x + bottom.x) / 2; y = (top.y + bottom.y) / 2; }
+    const k = Math.max(1, min / rx);
+    return { x, y, rx: rx * k, ry: ry * k, angle };
+  }
+  // Sky radiance (exposed) at a disc's centre: the disc is the sky in front
+  // of it plus its own transmitted light, so never darker than the sky.
+  const skyAt = body => sample(state.table, body.az, body.alt, [0, 0, 0]);
+  const colourOf = X => X.map(display);
+  // A disc's own light is added (canvas 'lighter') to the sky already drawn:
+  // the display colour of sky + disc minus that of the sky, both at the
+  // disc's centre. The sky can change steeply across a disc near the
+  // horizon; added light keeps every part of it at least as bright as the
+  // sky behind it.
+  const added = (sky, X) => X.map((x, k) => Math.max(0, display(x) - display(sky[k])));
+  // Fill an ellipse (centre, semi-axes, angle) with radial stops [s, rgb].
+  function ellipse(g, e, stops) {
+    g.save(); g.translate(e.x, e.y); g.rotate(e.angle); g.scale(e.rx, e.ry);
+    const fill = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [s, c] of stops) fill.addColorStop(s, `rgb(${c})`);
+    g.fillStyle = fill; g.beginPath(); g.arc(0, 0, 1, 0, 2 * Math.PI); g.fill(); g.restore();
+  }
+  const discCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  // The Sun: its surface brightness (irradiance / solid angle, limb darkened,
+  // redder at the limb) times the air's transmission, over the sky, on the
+  // same exposure and display curve as the sky and the terrain, so its disc
+  // is never darker than the sky around it nor than its glitter on water.
+  const LIMB = [0.5, 0.6, 0.75];
   function drawSun(g, project, sun, radius) {
     if (sun.alt < -1.5) return;
-    const p = project(...sun.vector); if (!p) return;
-    const T = discLight(sun.alt), m = Math.max(...T, 1e-6);
-    const c = T.map(v => Math.round(255 * Math.sqrt(v / m))), rs = Math.max(3, radius / 2 * sun.radius), strength = Math.min(1, Math.max(0.15, m * 4));
-    // The core is overexposed to white only while the Sun is bright: low
-    // down, dimmed tens of times, it shows its colour.
-    const glare = g.createRadialGradient(p.x, p.y, rs, p.x, p.y, rs * 6 + 70);
+    const e = discShape(project, sun, radius, 3); if (!e) return;
+    const T = discLight(sun.alt), m = Math.max(...T, 1e-6), sky = skyAt(sun);
+    const L = T.map(v => state.physical.solarFlux * v / (Math.PI * sun.radius ** 2) * state.physical.exposure);
+    // Glare (in the eye or lens) around a bright Sun, added to the sky.
+    const c = T.map(v => Math.round(255 * Math.sqrt(v / m))), rs = (e.rx + e.ry) / 2, strength = Math.min(1, Math.max(0.15, m * 4));
+    const glare = g.createRadialGradient(e.x, e.y, rs, e.x, e.y, rs * 6 + 70);
     glare.addColorStop(0, `rgba(${c},${0.55 * strength})`); glare.addColorStop(0.25, `rgba(${c},${0.18 * strength})`); glare.addColorStop(1, `rgba(${c},0)`);
-    g.fillStyle = glare; g.beginPath(); g.arc(p.x, p.y, rs * 6 + 70, 0, 2 * Math.PI); g.fill();
-    const white = 0.5 * Math.min(1, m * 5);
-    g.fillStyle = `rgb(${c.map(v => Math.round(v + (255 - v) * white))})`; g.beginPath(); g.arc(p.x, p.y, rs, 0, 2 * Math.PI); g.fill();
+    g.save(); g.globalCompositeOperation = 'screen'; g.fillStyle = glare; g.beginPath(); g.arc(e.x, e.y, rs * 6 + 70, 0, 2 * Math.PI); g.fill(); g.restore();
+    g.save(); g.globalCompositeOperation = 'lighter';
+    ellipse(g, e, [0, 0.4, 0.6, 0.75, 0.85, 0.93, 1].map(s => { const mu = Math.sqrt(1 - s * s); return [s, added(sky, sky.map((x, k) => x + L[k] * (1 - LIMB[k] * (1 - mu))))]; }));
+    g.restore();
   }
 
   // The Moon: lit side toward the Sun, terminator by phase, north toward the
-  // celestial pole; textured once it is large enough to show.
+  // celestial pole; textured once it is large enough to show. Like the Sun,
+  // its light is added to the sky in front of it: by day a faint pale disc,
+  // never a grey patch on a coloured sky. The dark side shows earthshine.
   function drawMoon(g, project, moon, sun, radius, skyY, place) {
     if (moon.alt < -1.5) return;
-    const v = moon.vector, p = project(...v); if (!p) return;
-    const toward = (w, e = 0.01) => { const d = w[0] * v[0] + w[1] * v[1] + w[2] * v[2], q = [v[0] + e * (w[0] - d * v[0]), v[1] + e * (w[1] - d * v[1]), v[2] + e * (w[2] - d * v[2])], s = project(...q); return s ? Math.atan2(s.y - p.y, s.x - p.x) : 0; };
+    const v = moon.vector, e = discShape(project, moon, radius, 4); if (!e) return;
+    const p = { x: e.x, y: e.y };
+    const toward = (w, d0 = 0.01) => { const d = w[0] * v[0] + w[1] * v[1] + w[2] * v[2], q = [v[0] + d0 * (w[0] - d * v[0]), v[1] + d0 * (w[1] - d * v[1]), v[2] + d0 * (w[2] - d * v[2])], s = project(...q); return s ? Math.atan2(s.y - p.y, s.x - p.x) : 0; };
     const limb = toward(sun.vector), north = toward([0, Math.cos(place[0] * RAD), Math.sin(place[0] * RAD)]);
-    // At least 4 px across a wide view: true to scale it would be a dot.
-    const rm = Math.max(4, radius / 2 * moon.radius), Y = skyY(p.x, p.y), night = Y < 0.25;
-    const T = discLight(moon.alt), m = Math.max(...T, 1e-6);
-    const lit = [250, 246, 236].map((x, k) => Math.round(x * Math.sqrt(T[k] / m))), sky = Math.round(Y * 255);
-    const mixTo = (a, w) => a.map(x => Math.round(sky + (x - sky) * w));
-    const shape = () => {
-      g.beginPath();
-      for (let i = 0; i <= 24; i++) { const a = -Math.PI / 2 + Math.PI * i / 24; g.lineTo(rm * Math.cos(a), rm * Math.sin(a)); }
+    const Y = skyY(p.x, p.y), night = Y < 0.25, sky = skyAt(moon), T = discLight(moon.alt), exposure = state.physical.exposure;
+    // Krisciunas & Schaefer, as physicalSky: the flux relative to the Sun's,
+    // spread over the lit fraction of the disc. Earthshine: ~2.5e-4 of the
+    // full Moon's surface brightness when the Earth seen from the Moon is full.
+    const scale = (384400 / moon.dist) ** 2, solid = Math.PI * moon.radius ** 2;
+    const flux = 2.5e-6 * 10 ** (-0.4 * (0.026 * moon.phase + 4e-9 * moon.phase ** 4)) * scale;
+    const ALBEDO = [1, 0.96, 0.9];
+    const lit = T.map((t, k) => sky[k] + exposure * t * ALBEDO[k] * flux / (solid * Math.max(moon.illum, 0.01)));
+    const ashen = T.map((t, k) => sky[k] + exposure * t * ALBEDO[k] * 2.5e-4 * (1 - moon.illum) * 2.5e-6 * scale / solid);
+    const litRGB = colourOf(lit);
+    const shape = c => {
+      c.beginPath();
+      for (let i = 0; i <= 24; i++) { const a = -Math.PI / 2 + Math.PI * i / 24; c.lineTo(Math.cos(a), Math.sin(a)); }
       const ci = Math.cos(moon.phase * RAD);
-      for (let i = 0; i <= 24; i++) { const a = Math.PI / 2 - Math.PI * i / 24; g.lineTo(-rm * ci * Math.cos(a), rm * Math.sin(a)); }
-      g.closePath();
+      for (let i = 0; i <= 24; i++) { const a = Math.PI / 2 - Math.PI * i / 24; c.lineTo(-ci * Math.cos(a), Math.sin(a)); }
+      c.closePath();
     };
-    // Moonlight scattered around the disc, then a faint earthshine.
+    // Moonlight scattered around the disc (screen: it only brightens).
+    const rm = (e.rx + e.ry) / 2;
     if (night && moon.illum > 0.05) {
       const halo = g.createRadialGradient(p.x, p.y, rm, p.x, p.y, rm * 3 + 26);
-      halo.addColorStop(0, `rgba(${lit},${0.22 * moon.illum + 0.04})`); halo.addColorStop(1, `rgba(${lit},0)`);
-      g.fillStyle = halo; g.beginPath(); g.arc(p.x, p.y, rm * 3 + 26, 0, 2 * Math.PI); g.fill();
+      halo.addColorStop(0, `rgba(${litRGB},${0.22 * moon.illum + 0.04})`); halo.addColorStop(1, `rgba(${litRGB},0)`);
+      g.save(); g.globalCompositeOperation = 'screen'; g.fillStyle = halo; g.beginPath(); g.arc(p.x, p.y, rm * 3 + 26, 0, 2 * Math.PI); g.fill(); g.restore();
     }
-    g.save(); g.translate(p.x, p.y);
-    if (night) { g.fillStyle = `rgb(${mixTo([120, 125, 135], 0.07)})`; g.beginPath(); g.arc(0, 0, rm, 0, 2 * Math.PI); g.fill(); }
-    g.rotate(limb); shape(); g.restore();
-    g.save(); g.clip();
-    const color = mixTo(lit, night ? 0.95 : 0.6);
-    g.fillStyle = `rgb(${color})`; g.beginPath(); g.arc(p.x, p.y, rm, 0, 2 * Math.PI); g.fill();
+    // Drawn apart (black = no light), then added to the sky: the whole disc
+    // with earthshine, the lit part, the maria multiplied into that light.
+    const k = g.getTransform().a, R = Math.ceil(Math.max(e.rx, e.ry)) + 2, size = Math.ceil(2 * R * k);
+    if (discCanvas.width !== size || discCanvas.height !== size) { discCanvas.width = size; discCanvas.height = size; }
+    const d = discCanvas.getContext('2d');
+    d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.globalAlpha = 1; d.clearRect(0, 0, size, size);
+    d.setTransform(k, 0, 0, k, k * (R - e.x), k * (R - e.y));
+    ellipse(d, e, [[0, added(sky, ashen)], [1, added(sky, ashen)]]);
+    d.save(); d.translate(e.x, e.y); d.rotate(e.angle); d.scale(e.rx, e.ry); d.rotate(limb - e.angle); shape(d); d.restore();
+    d.save(); d.clip();
+    d.fillStyle = `rgb(${added(sky, lit)})`; d.beginPath(); d.ellipse(e.x, e.y, e.rx, e.ry, e.angle, 0, 2 * Math.PI); d.fill();
     if (moonImage && rm >= 7) {
-      g.translate(p.x, p.y); g.rotate(north + Math.PI / 2);
-      g.globalAlpha = night ? 0.85 : 0.5; g.globalCompositeOperation = 'multiply';
-      g.drawImage(moonImage, -rm, -rm, 2 * rm, 2 * rm);
+      d.translate(e.x, e.y); d.rotate(e.angle); d.scale(1, e.ry / e.rx); d.rotate(north + Math.PI / 2 - e.angle);
+      d.globalAlpha = night ? 0.85 : 0.6; d.globalCompositeOperation = 'multiply';
+      d.drawImage(moonImage, -e.rx, -e.rx, 2 * e.rx, 2 * e.rx);
     }
-    g.restore();
+    d.restore();
+    g.save(); g.globalCompositeOperation = 'lighter'; g.drawImage(discCanvas, 0, 0, size, size, e.x - R, e.y - R, 2 * R, 2 * R); g.restore();
   }
 
   // The Sun and Moon for the terrain's lighting, as the renderer expects.

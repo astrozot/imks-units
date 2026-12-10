@@ -1,0 +1,44 @@
+// Moon glitter on water in twilight, while the Sun is still the light: it
+// shows on open water, and a ridge between the water and the Moon removes it
+// (the shadow maps follow the Sun, so the Moon's terrain shadow is marched
+// per pixel). No external imagery or elevation provider is used.
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+let type;
+for(const name of [process.env.PLAYWRIGHT&&path.join(process.env.PLAYWRIGHT,'index.mjs'),'playwright-core','playwright'].filter(Boolean)){try{type=(await import(name))[process.env.TERRAIN_BROWSER||'chromium'];break;}catch{}}
+if(!type)throw new Error('Playwright required');
+const root=fileURLToPath(new URL('../',import.meta.url)),server=http.createServer((req,res)=>{
+ const name=path.join(root,new URL(req.url,'http://localhost').pathname);
+ if(!name.startsWith(root)||!fs.existsSync(name)||fs.statSync(name).isDirectory()){res.writeHead(404);res.end();return;}
+ res.writeHead(200,{'content-type':name.endsWith('.js')?'text/javascript':'text/html'});fs.createReadStream(name).pipe(res);
+});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await type.launch(process.env.CHROME?{executablePath:process.env.CHROME}:{});
+try{
+ const page=await browser.newPage({viewport:{width:900,height:600}});await page.goto(`http://127.0.0.1:${server.address().port}/coelum/index.html`);
+ const results=await page.evaluate(async()=>{
+  const{createTerrainRenderer}=await import('/js/terrainrender.js'),{lookAt}=await import('/js/coelum.js'),{makeRing}=await import('/js/terrainmesh.js');
+  const metres=111194.9,c=document.createElement('canvas'),r=createTerrainRenderer(c);
+  const pixels=()=>{const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);return p;};
+  // A lake 2 m below the eye; optionally a 300 m east-west ridge 1 km north,
+  // between the water and a Moon 5° up due north.
+  const lake=ridge=>{const ring=makeRing({place:[0,0,0],sample:(lat)=>ridge?Math.max(-2,300*Math.exp(-(((lat*metres-1000)/120)**2))-2):-2,extent:4000,divisions:128,gridSize:1024});ring.water={size:64,levels:new Float32Array(64*64).fill(-2)};return ring;};
+  const out={};
+  for(const ridge of [false,true]){
+   r.setMeshes([lake(ridge)]);
+   const view={W:600,H:400,radius:500,rotation:lookAt(0,-8),sun:{az:200,alt:-5},flux:0,exposure:8,nearField:2,shadows:true,eyeElevation:0};
+   r.draw({...view,moon:{az:0,alt:-30,phase:0}});const dark=pixels();
+   r.draw({...view,moon:{az:0,alt:5,phase:0}});const lit=pixels();
+   // Water only: the lower half of the frame (rows are bottom-up).
+   let max=0,sum=0;
+   for(let y=0;y<c.height/2;y++)for(let x=0;x<c.width;x++){const i=(y*c.width+x)*4;if(!lit[i+3])continue;for(let k=0;k<3;k++){const d=lit[i+k]-dark[i+k];max=Math.max(max,d);sum+=Math.max(0,d);}}
+   out[ridge?'ridge':'open']={max,sum};
+  }
+  return out;
+ });
+ assert.ok(results.open.max>=8,`Moon glitter shows on open water in twilight: ${JSON.stringify(results)}`);
+ assert.ok(results.ridge.max<=2&&results.ridge.sum<results.open.sum*0.02,`A ridge hiding the Moon removes its glitter: ${JSON.stringify(results)}`);
+ console.log('Water glitter browser: twilight Moon glitter on open water, removed by a ridge hiding the Moon', JSON.stringify(results));
+}finally{await browser.close();server.close();}

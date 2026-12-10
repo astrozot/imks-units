@@ -1,5 +1,6 @@
 import { terrainFeatureEnabled, terrainFeatureGroup, terrainFeatureColor } from './terrainfeatures.js';
 import { atmosphericState, atmosphericExtinction, atmosphericTransmission } from './atmosphere.js';
+import { skyRadiance, sourceTransmission, displayRadiance, EARTH_RADIUS } from './scattering.js';
 import { createCloudRenderer, cloudLight, cloudShade } from './cloudlayer.js';
 // One cloud renderer per drawing context (weather.js layers, cloudlayer.js).
 const cloudRenderers = new WeakMap();
@@ -21,6 +22,8 @@ import { limbRadius, appendLunarLimb } from './lunarlimb.js';
 
 const SOLID = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']);
 const SUN_GLOW_REACH = 9;
+// Solar limb darkening, I(μ) = 1 − u(1 − μ), per channel.
+const SUN_LIMB = [0.5, 0.6, 0.75];
 const FLAT = () => 0;
 export const SKY_LAYERS = { horizon: 'flat', ground: true, atmosphere: true, milkyway: true, constellations: false, boundaries: false, ecliptic: false, horizontal: false, equatorial: false, galactic: false, deep: false, minor: false, satellites: true, labels: true, labelSize: 14, moonSize: 'magnitude' };
 // The diagonal of the view spans 140° at scale 1.
@@ -81,6 +84,30 @@ function skyLighting(frame, atmosphere, settings = null) {
   return { sun, moon, eclipsed, total, sunAlt, illum, moonAlt, light };
 }
 
+// The Sun's and Moon's discs as light added to the sky in front of them
+// (Terra's sky does the same): their surface brightness (flux over solid
+// angle) times the air's transmission, on the sky's exposure and display
+// curve. `sky`: the exposed sky radiance at the disc; returns the display
+// increment (0–1 per channel) of sky + disc over the sky, so a disc is never
+// darker than the sky around it, and the Sun never darker than its glitter.
+const addedLight = (sky, X) => { const a = displayRadiance(sky, 1), b = displayRadiance(sky.map((x, k) => x + X[k]), 1); return a.map((v, k) => Math.max(0, b[k] - v)); };
+function discLight(physical, v, brightness) {
+  const dip = Math.acos(EARTH_RADIUS / (EARTH_RADIUS + physical.height));
+  // Refraction lifts a disc the straight-ray model would put below the
+  // horizon: its light then grazes the horizon.
+  const T = sourceTransmission(physical.medium, physical.height, Math.max(v[2], -Math.sin(dip) + 2e-4), false, [0, 0, 0]);
+  const sky = skyRadiance(physical, v).map((x) => x * physical.exposure);
+  return { sky, X: T.map((t) => t * brightness * physical.exposure) };
+}
+// Refraction lifts a disc's lower limb more than its upper one: near the
+// horizon it is squashed along the vertical, to ~0.8 at the horizon. A
+// squash by s along the screen direction u about the disc's centre q.
+const squashMatrix = (q, { s, ux, uy }) => {
+  const a = 1 + (s - 1) * ux * ux, b = (s - 1) * ux * uy, d = 1 + (s - 1) * uy * uy;
+  return [a, b, b, d, q.x - a * q.x - b * q.y, q.y - b * q.x - d * q.y];
+};
+const unsquash = (q, sq, x, y) => { const k = (1 / sq.s - 1) * ((x - q.x) * sq.ux + (y - q.y) * sq.uy); return [x + k * sq.ux, y + k * sq.uy]; };
+
 // Leave one magnitude of headroom so the target is a visible point rather
 // than a barely perceptible dot at the exact limiting magnitude.
 export function skyPointScale(frame, o, layers = {}) {
@@ -136,6 +163,15 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   const height = frame.place[2] || 0, refract = opts.atmosphere ? (v) => refractVector(v, height, opts.atmosphereSettings) : (v) => v;
   const apparent = (v) => { const q = proj(v); q.alt = Math.asin(Math.max(-1, Math.min(1, v[2]))) / R; q.az = (Math.atan2(v[0], v[1]) / R + 360) % 360; return q; };
   const xy = (o) => apparent(refract(pointVector(o)));
+  // A disc's refraction squash (see squashMatrix), or null.
+  const squashOf = (o, rad) => {
+    if (!opts.atmosphere || !Number.isFinite(o.alt) || !Number.isFinite(o.az)) return null;
+    const up = { az: o.az, alt: o.alt + rad / R }, down = { az: o.az, alt: o.alt - rad / R };
+    const t = xy(up), b = xy(down), t0 = apparent(pointVector(up)), b0 = apparent(pointVector(down));
+    const d = Math.hypot(b.x - t.x, b.y - t.y), d0 = Math.hypot(b0.x - t0.x, b0.y - t0.y), s = d0 > 0 ? d / d0 : 1;
+    if (!(d > 0) || !(s > 0.2) || Math.abs(1 - s) < 2e-3) return null;
+    return { s, ux: (b.x - t.x) / d, uy: (b.y - t.y) / d };
+  };
   // The horizon: the local terrain (its skyline, while the surface loads), or flat.
   const hill = opts.horizon === 'terrain' && opts.terrain ? opts.terrain : FLAT;
   // Render first so a lost/unavailable WebGL context still gets the complete
@@ -225,7 +261,8 @@ export function skyScene(frame, W, H, layers, view, ctx) {
       }
       let min = 1, max = 1;
       if (profile) { min = Infinity; max = 0; for (const v of profile) { min = Math.min(min, v); max = Math.max(max, v); } }
-      disks.push({ x: q.x, y: q.y, r: r * max, base: r, min: r * min, profile, north, dist: o.dist });
+      const squash = o.body === 'sun' || o.body === 'moon' ? squashOf(o, o.body === 'sun' ? Math.asin(Math.min(1, 695700 / o.dist)) : Math.asin(1737.4 / o.dist)) : null;
+      disks.push({ x: q.x, y: q.y, r: r * max, base: r, min: r * min, profile, north, dist: o.dist, squash });
     }
   }
   // Drawing order alone cannot hide a background object: textured bodies
@@ -233,7 +270,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   // Mask every more distant source against the complete foreground disk.
   const behind = (q, dist = Infinity, extent = 0) => disks.some((d) => {
     if (!(d.dist < dist)) return false;
-    const dx = q.x - d.x, dy = q.y - d.y;
+    const [px, py] = d.squash ? unsquash(d, d.squash, q.x, q.y) : [q.x, q.y], dx = px - d.x, dy = py - d.y;
     const edge = d.profile && extent === 0 ? d.base * limbRadius(d.profile, d.north - Math.atan2(dy, dx)) : d.min;
     return Math.hypot(dx, dy) + extent < edge;
   });
@@ -242,8 +279,10 @@ export function skyScene(frame, W, H, layers, view, ctx) {
       if (!(d.dist < dist) || q && (Math.abs(q.x - d.x) > d.r + extent || Math.abs(q.y - d.y) > d.r + extent)) continue;
       if (!d.cut) {
         d.cut = new Path2D(); d.cut.rect(0, 0, W, H);
-        if (d.profile) appendLunarLimb(d.cut, d.profile, d.x, d.y, d.base, d.north);
-        else { d.cut.moveTo(d.x + d.r, d.y); d.cut.arc(d.x, d.y, d.r, 0, 2 * Math.PI); }
+        const disc = new Path2D();
+        if (d.profile) appendLunarLimb(disc, d.profile, d.x, d.y, d.base, d.north);
+        else { disc.moveTo(d.x + d.r, d.y); disc.arc(d.x, d.y, d.r, 0, 2 * Math.PI); }
+        d.cut.addPath(disc, d.squash ? new DOMMatrix(squashMatrix(d, d.squash)) : undefined);
       }
       ctx.clip(d.cut, 'evenodd');
     }
@@ -334,7 +373,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
       resolved = true;
       const transmission = opts.atmosphere ? atmosphericTransmission(o.alt, air) : [1, 1, 1], rgb = transmission.map((v, k) => Math.round([255, 246, 228][k] * v / Math.max(transmission[0], 1e-8)));
       r = diskOf(o, pxPerRad);
-      const s = r * SUN_GLOW_REACH;
+      const s = r * SUN_GLOW_REACH, squash = squashOf(o, Math.asin(Math.min(1, 695700 / o.dist)));
       // its light, the glare, the corona at totality and the disk, but
       // where the Moon covers them
       ctx.save();
@@ -347,8 +386,21 @@ export function skyScene(frame, W, H, layers, view, ctx) {
         g.addColorStop(0, 'rgba(250, 248, 240, 0.9)'); g.addColorStop(0.12, 'rgba(225, 230, 240, 0.45)'); g.addColorStop(0.4, 'rgba(190, 205, 230, 0.12)'); g.addColorStop(1, 'rgba(160, 180, 220, 0)');
         ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(q.x - 5 * r, q.y - 5 * r, 10 * r, 10 * r);
       }
-      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-      { ctx.fillStyle = `rgb(${rgb.join(',')})`; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill(); }
+      ctx.globalAlpha = 1;
+      if (squash) ctx.transform(...squashMatrix(q, squash));
+      if (sky?.physical) {
+        // Limb darkened (more in blue), added to the sky.
+        const rho = Math.asin(Math.min(1, 695700 / o.dist)), { sky: X0, X } = discLight(sky.physical, refract(pointVector(o)), 1 / (Math.PI * rho * rho));
+        const fill = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, r);
+        for (const f of [0, 0.4, 0.6, 0.75, 0.85, 0.93, 1]) {
+          const mu = Math.sqrt(1 - f * f), c = addedLight(X0, X.map((x, k) => x * (1 - SUN_LIMB[k] * (1 - mu))));
+          fill.addColorStop(f, `rgb(${c.map((v) => Math.round(255 * v)).join(',')})`);
+        }
+        ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = `rgb(${rgb.join(',')})`; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill();
+      }
       ctx.restore();
     } else if (o.body === 'moon') {
       resolved = true;
@@ -356,11 +408,24 @@ export function skyScene(frame, W, H, layers, view, ctx) {
       const northPoint = xy(o.north), shadowPoint = o.shadow && xy(o.shadow.center);
       if (r >= 10) surfaceBodies.push('moon');
       const disk = { ...(lunarDisk || moonDisk(frame.t, o, frame.place)), terrainOutline: r >= 80 }, north = Math.atan2(northPoint.y - q.y, northPoint.x - q.x) + Math.PI / 2;
-      const textured = drawMoon(ctx, o, q, r, xy(o.light), northPoint, light, opts.atmosphere, shadowPoint, { t: frame.t, W, H }, disk);
+      // With the atmosphere, the surface's light is scaled to the Moon's
+      // physical brightness added to the sky (by day a faint pale disc); the
+      // texture's white stands for the lit surface's mean brightness.
+      let tint = null;
+      if (sky?.physical) {
+        const rho = Math.asin(1737.4 / o.dist), lit = Math.max(0.01, (1 + Math.cos(o.phase * R)) / 2);
+        const { sky: X0, X } = discLight(sky.physical, refract(pointVector(o)), lunarIrradiance(o.phase, o.dist) / (Math.PI * rho * rho * lit));
+        tint = addedLight(X0, X.map((x, k) => x * MOON_ALBEDO[k]));
+      }
+      const squash = squashOf(o, Math.asin(1737.4 / o.dist)), M = squash && squashMatrix(q, squash);
+      ctx.save(); if (M) ctx.transform(...M);
+      const textured = drawMoon(ctx, o, q, r, xy(o.light), northPoint, light, opts.atmosphere, shadowPoint, { t: frame.t, W, H, unsquash: squash && ((x, y) => unsquash(q, squash, x, y)) }, disk, tint);
+      ctx.restore();
       // Surface positions are transformed exactly like the GPU texture.
       // The fallback near-side photograph has no libration, so needs no labels.
       if (textured) lunarFeatures = projectLunarFeatures(disk, q, r, north, W, H,
-        shadowPoint && { ...shadowPoint, umbra: o.shadow.umbra }, view.selected, view.unlitLunar === view.selected).filter(surfaceAboveGround);
+        shadowPoint && { ...shadowPoint, umbra: o.shadow.umbra }, view.selected, view.unlitLunar === view.selected)
+        .map((f) => M ? { ...f, x: M[0] * f.x + M[2] * f.y + M[4], y: M[1] * f.x + M[3] * f.y + M[5] } : f).filter(surfaceAboveGround);
     } else {
       const mag = o.mag + (opts.atmosphere ? atmosphericExtinction(o.alt, air) : 0);
       r = pointRadius(mag);
@@ -589,6 +654,8 @@ function drawPlanet(ctx, o, q, r, lightPoint, rings) {
 }
 
 // Sky illumination uses physical flux, without the disk's display exposure.
+// The Moon's colour (slightly reddish).
+const MOON_ALBEDO = [1, 0.96, 0.9];
 const moonDim = (o) => lunarShadowMean(o.shadow).brightness;
 
 // A resolved surface traced on the GPU (skyview.js), with its rotation,
@@ -598,11 +665,25 @@ const moonDim = (o) => lunarShadowMean(o.shadow).brightness;
 // False without WebGL (or before its map is loaded).
 const surfaceCanvas = typeof document === 'undefined' ? null : document.createElement('canvas');
 const moonFallback = typeof document === 'undefined' ? null : document.createElement('canvas');
-function traceSurface(ctx, disk, q, r, north, { W, H }, alpha, { center = { x: 0, y: 0 }, reach = disk.planet === 'saturn' ? 2.34 : 1.02 } = {}) {
+// Multiply a canvas's colour by tint (0–1 per channel), over opaque black:
+// only for drawing with 'lighter', where black adds nothing (tinting the
+// semi-transparent limb in place would leave a ring of the tint colour).
+const tintCanvas = typeof document === 'undefined' ? null : document.createElement('canvas');
+function tinted(src, w, h, tint) {
+  if (!tint) return src;
+  if (tintCanvas.width !== w || tintCanvas.height !== h) { tintCanvas.width = w; tintCanvas.height = h; }
+  const g = tintCanvas.getContext('2d');
+  g.globalCompositeOperation = 'copy'; g.drawImage(src, 0, 0, w, h, 0, 0, w, h);
+  g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${tint.map((v) => Math.round(255 * Math.min(1, v))).join(',')})`; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'source-over';
+  return tintCanvas;
+}
+function traceSurface(ctx, disk, q, r, north, { W, H, unsquash = null }, alpha, { center = { x: 0, y: 0 }, reach = disk.planet === 'saturn' ? 2.34 : 1.02, tint = null } = {}) {
   if (!surfaceCanvas || (disk.planet === 'moon' && r < 10) || !planetMap(disk.planet)?.img) return false;
   // the screen's corners in the body's frame (celestial north up)
   const c = Math.cos(north), s = Math.sin(north), xs = [], ys = [];
-  for (const [x, y] of [[0, 0], [W, 0], [0, H], [W, H]]) { const dx = x - q.x, dy = y - q.y; xs.push(dx * c + dy * s); ys.push(-dx * s + dy * c); }
+  for (const corner of [[0, 0], [W, 0], [0, H], [W, H]]) { const [x, y] = unsquash ? unsquash(...corner) : corner, dx = x - q.x, dy = y - q.y; xs.push(dx * c + dy * s); ys.push(-dx * s + dy * c); }
   const extent = r * reach;
   const L = Math.max(-extent, Math.min(...xs)), Rt = Math.min(extent, Math.max(...xs)), T = Math.max(-extent, Math.min(...ys)), B = Math.min(extent, Math.max(...ys));
   if (Rt <= L || B <= T) return true;
@@ -612,7 +693,7 @@ function traceSurface(ctx, disk, q, r, north, { W, H }, alpha, { center = { x: 0
   if (!tracePlanet(surfaceCanvas, disk, center.x + L / r, center.y - T / r, w, h, r * k)) return false;
   ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(north);
   ctx.globalCompositeOperation = disk.moonsOnly ? 'source-over' : disk.planet === 'moon' ? 'lighter' : disk.planet === 'venus' || disk.planet === 'mercury' ? 'source-over' : 'screen'; ctx.globalAlpha = alpha;
-  ctx.drawImage(surfaceCanvas, 0, 0, w, h, L, T, w / k, h / k);
+  ctx.drawImage(tinted(surfaceCanvas, w, h, tint), 0, 0, w, h, L, T, w / k, h / k);
   ctx.restore();
   return true;
 }
@@ -621,7 +702,9 @@ function traceSurface(ctx, disk, q, r, north, { W, H }, alpha, { center = { x: 0
 // and the rest faint with earthshine; paler by day; in a lunar eclipse,
 // the Earth's shadow on it, centered at shadowPoint: the penumbra darker
 // inward, the umbra dark red.
-function drawMoon(ctx, o, q, r, lightPoint, northPoint, light, atmosphere, shadowPoint = null, screen, disk) {
+// tint: the Moon's physical light added to the sky (see addedLight), which
+// replaces the fixed day/night alpha; null without the atmosphere.
+function drawMoon(ctx, o, q, r, lightPoint, northPoint, light, atmosphere, shadowPoint = null, screen, disk, tint = null) {
   const k = Math.cos(o.phase * R), angle = Math.atan2(lightPoint.y - q.y, lightPoint.x - q.x), north = Math.atan2(northPoint.y - q.y, northPoint.x - q.x) + Math.PI / 2;
   const night = 1 - light.day;
   if (shadowPoint) {
@@ -631,8 +714,8 @@ function drawMoon(ctx, o, q, r, lightPoint, northPoint, light, atmosphere, shado
       y: dx * Math.sin(north) - dy * Math.cos(north),
       exposure: lunarShadowMean(o.shadow).exposure } };
   }
-  const alpha = atmosphere ? 0.75 + 0.25 * night : 1;
-  const textured = traceSurface(ctx, disk, q, r, north, screen, alpha);
+  const alpha = tint ? 1 : atmosphere ? 0.75 + 0.25 * night : 1;
+  const textured = traceSurface(ctx, disk, q, r, north, screen, alpha, { tint });
   const target = ctx;
   if (!textured) {
     // Isolate the surface so eclipse lighting never multiplies the sky.
@@ -671,7 +754,7 @@ function drawMoon(ctx, o, q, r, lightPoint, northPoint, light, atmosphere, shado
       ctx.putImageData(image, 0, 0);
     }
     target.save(); target.globalCompositeOperation = 'lighter'; target.globalAlpha = alpha;
-    target.drawImage(fallback, q.x - r, q.y - r, 2 * r, 2 * r); target.restore();
+    target.drawImage(tinted(fallback, size, size, tint), 0, 0, size, size, q.x - r, q.y - r, 2 * r, 2 * r); target.restore();
   }
   return textured;
 }
