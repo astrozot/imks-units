@@ -477,6 +477,10 @@ html.short-view.pano-open { background: #16201e; }
 .wx-hours .wx-legend b { font-weight: 500; }
 .wx-hours .wx-legend .wx-icon { display: block; }
 .wx-hours .wx-legend small { font-size: .62rem; }
+.wx-hours .wx-legend .wx-step { min-width: 30px; padding: 0 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); font: inherit; font-size: .74rem; font-weight: 600; line-height: 1.35; cursor: pointer; }
+.wx-hours .wx-legend .wx-step[aria-pressed="true"] { border-color: var(--accent-2); color: var(--accent-2); }
+.wx-hours b { text-align: center; }
+.wx-feels { font-weight: 400; }
 .wx-hours small, .wx-days small { display: block; color: var(--muted); font-size: .7rem; }
 .wx-rain { color: #2f78c4; min-height: 2.1em; text-align: center; }
 :root[data-theme="dark"] .wx-rain { color: #7fb2e5; }

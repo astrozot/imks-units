@@ -285,13 +285,13 @@ export function routeWeather(root, { onChange = () => {}, extra = null, onStart 
     root.dataset.level = String(worst);
     const first = result.rows.find(r => r.w);
     summary.innerHTML = `${weatherIcon(first?.w.code ?? 0, (first?.sunAlt ?? 0) > -1)}<span>${worst >= 2 ? '<b>⚠ </b>' : ''}${routeSummary(result)}</span>`;
-    const legend = `<li class="wx-legend" aria-hidden="true"><time>at</time><span class="wx-icon"></span><b>°C</b><span class="wx-rain">mm<small>chance</small></span><span class="wx-wind">km/h<small>gusts</small></span>${UV_AIR_LEGEND}<small>km</small></li>`;
+    const legend = `<li class="wx-legend" aria-hidden="true"><time>at</time><span class="wx-icon"></span><b>°C<small>feels</small></b><span class="wx-rain">mm<small>chance</small></span><span class="wx-wind">km/h<small>gusts</small></span>${UV_AIR_LEGEND}<small>km</small></li>`;
     strip.innerHTML = legend + result.rows.map(r => {
-      if (!r.w) return `<li class="rw-none"><time>${clock(r.time)}</time><span class="wx-icon"></span><b>–</b><span class="wx-rain"></span><span class="wx-wind"></span><span class="wx-uv"></span><span class="wx-aq"></span><small>${(r.at / 1000).toFixed(1)}</small></li>`;
+      if (!r.w) return `<li class="rw-none"><time>${clock(r.time)}</time><span class="wx-icon"></span><b>–<small>&nbsp;</small></b><span class="wx-rain"></span><span class="wx-wind"></span><span class="wx-uv"></span><span class="wx-aq"></span><small>${(r.at / 1000).toFixed(1)}</small></li>`;
       const rain = r.w.precipitation >= .1 ? r.w.precipitation.toFixed(1) : '', chance = r.w.precipitationProbability >= 20 ? `${r.w.precipitationProbability}%` : '';
       const level = Math.max(0, ...r.hazards.map(([, v]) => v));
       const f = feels(r.w, mode), feel = f != null && Math.abs(f - r.w.temperature) >= 3 ? `, feels like ${Math.round(f)} °C` : '';
-      return `<li data-level="${level}" title="${[`${Math.round(r.w.temperature)} °C${feel}`, ...r.hazards.map(([k]) => HAZARD_TEXT[k])].join(', ')}"><time>${clock(r.time)}</time>${weatherIcon(r.w.code, r.sunAlt > -1)}<b>${Math.round(r.w.temperature)}°</b><span class="wx-rain">${rain}<small>${chance}</small></span><span class="wx-wind">${Math.round(r.w.wind)}<small>${Math.round(r.w.gusts)}</small></span>${r.sunAlt > 0 ? uvCell(r.w.uv) : '<span class="wx-uv"></span>'}${airCell(r.w)}<small>${(r.at / 1000).toFixed(1)}</small></li>`;
+      return `<li data-level="${level}" title="${[`${Math.round(r.w.temperature)} °C${feel}`, ...r.hazards.map(([k]) => HAZARD_TEXT[k])].join(', ')}"><time>${clock(r.time)}</time>${weatherIcon(r.w.code, r.sunAlt > -1)}<b>${Math.round(r.w.temperature)}°<small class="wx-feels" title="Feels like${mode === 'bike' ? ', with the riding wind' : ''}">${f != null ? `${Math.round(f)}°` : '–'}</small></b><span class="wx-rain">${rain}<small>${chance}</small></span><span class="wx-wind">${Math.round(r.w.wind)}<small>${Math.round(r.w.gusts)}</small></span>${r.sunAlt > 0 ? uvCell(r.w.uv) : '<span class="wx-uv"></span>'}${airCell(r.w)}<small>${(r.at / 1000).toFixed(1)}</small></li>`;
     }).join('');
     list.innerHTML = result.warnings.map(w => `<li data-level="${w.severity}">${w.text}.</li>`).join('');
     list.hidden = !result.warnings.length;
