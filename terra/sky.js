@@ -3,7 +3,7 @@
 // and the Moon with its phase, the bright planets and the stars to V 6 from
 // Coelum's ephemerides. Drawn on a canvas that the terrain renderer uses as
 // its opaque backdrop, so everything here stays behind the mountains.
-import { physicalSky, skyRadiance, sourceTransmission } from '../js/scattering.js';
+import { physicalSky, skyRadiance, sourceTransmission, EARTH_RADIUS } from '../js/scattering.js';
 import { createCloudRenderer, cloudShade } from '../js/cloudlayer.js';
 import { lightVector } from '../js/terrainmesh.js';
 import { horizontal, magnitude, aspect, siderealTime, precessVector, centuries } from '../js/astro.js';
@@ -23,7 +23,15 @@ for (let i = 0; i <= 720; i++) {
   else if (a >= 90) ROW_OF[i] = ROWS - 1;
   else { let j = 0; while (ALTS[j + 1] < a) j++; ROW_OF[i] = j + (a - ALTS[j]) / (ALTS[j + 1] - ALTS[j]); }
 }
-const rowOf = alt => ROW_OF[Math.max(0, Math.min(720, Math.round((alt + 90) * 4)))];
+const rowOf = alt => { const x = Math.max(0, Math.min(720, (alt + 90) * 4)), i = Math.min(719, Math.floor(x)); return ROW_OF[i] + (ROW_OF[i + 1] - ROW_OF[i]) * (x - i); };
+// The table's altitudes are measured from the true horizon, which an
+// elevated eye sees `dip` degrees below eye level (1.4° from 2000 m), so the
+// rows stay dense where the sky meets the ground. The offset fades out by
+// 10° up. tableAlt: view altitude → table altitude; viewAlt: the inverse.
+const FADE = 10;
+const tableAlt = (alt, dip) => alt >= FADE ? alt : alt >= 0 ? dip + alt * (1 - dip / FADE) : alt + dip;
+const viewAlt = (t, dip) => t >= FADE ? t : t >= dip ? (t - dip) / (1 - dip / FADE) : t - dip;
+const dipOf = h => Math.acos(EARTH_RADIUS / (EARTH_RADIUS + Math.max(0, h))) / RAD;
 // Night-sky floor and display curve of the terrain shader (atmBackground).
 // The floor is a display choice (a moonless night is not drawn black) and
 // lies ~130 times above the real natural night sky (~2e-4 cd/m², ~1.3e-9 of
@@ -82,9 +90,17 @@ export function createSky() {
       for (let k = 0; k < 3; k++) ground[k] += flux * T[k] * v[2] * under.direct;
     }
     for (let k = 0; k < 3; k++) ground[k] = albedo[k] / Math.PI * (ground[k] + sky.irradiance[k] * under.diffuse);
+    // ALTS are altitudes above the true horizon (see tableAlt).
+    const dip = dipOf(sky.height);
     for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
-      const alt = ALTS[j], L = skyRadiance(sky, lightVector(i * AZ_STEP, Math.max(alt, -0.3)), Infinity, shade), o = j * COLS + i;
-      // Below the horizon (only seen under the nearest terrain): ground, lightly hazed.
+      // The row at the true horizon looks just above it: a ray exactly at
+      // the dip grazes the ground and returns almost no light, which spread
+      // as a dark band between the sea and the sky.
+      const alt = ALTS[j], view = alt >= 0 ? Math.max(viewAlt(alt, dip), -dip + 0.002) : viewAlt(Math.max(alt, -0.3), dip);
+      const L = skyRadiance(sky, lightVector(i * AZ_STEP, view), Infinity, shade), o = j * COLS + i;
+      // Below the true horizon (only seen under the nearest terrain): ground,
+      // lightly hazed. Between eye level and the horizon the view still
+      // crosses hundreds of kilometres of air: sky, not ground.
       const g = Math.max(0, Math.min(1, -alt / 2)), light = [0, 0, 0], night = [0, 0, 0];
       for (let k = 0; k < 3; k++) {
         light[k] = L[k] * (1 - 0.97 * g) + ground[k] * g;
@@ -95,10 +111,10 @@ export function createSky() {
       // Physical luminance for the stars (see FLOOR).
       Y[o] = luminance(...light) + luminance(...night) * FLOOR_TO_DARK;
     }
-    return { X, Y };
+    return { X, Y, dip };
   }
   const sample = (table, az, alt, out) => {
-    const c = (((az % 360) + 360) % 360) / AZ_STEP, r = rowOf(alt), i = Math.min(COLS - 2, Math.floor(c)), j = Math.min(ROWS - 2, Math.floor(r)), u = c - i, w = r - j;
+    const c = (((az % 360) + 360) % 360) / AZ_STEP, r = rowOf(tableAlt(alt, table.dip)), i = Math.min(COLS - 2, Math.floor(c)), j = Math.min(ROWS - 2, Math.floor(r)), u = c - i, w = r - j;
     const a = j * COLS + i, b = a + 1, d = a + COLS, e = d + 1;
     const f00 = (1 - u) * (1 - w), f10 = u * (1 - w), f01 = (1 - u) * w, f11 = u * w;
     if (out) { for (let k = 0; k < 3; k++) out[k] = table.X[a * 3 + k] * f00 + table.X[b * 3 + k] * f10 + table.X[d * 3 + k] * f01 + table.X[e * 3 + k] * f11; return out; }
@@ -158,11 +174,16 @@ export function createSky() {
     const step = 5, bw = Math.ceil(W / step) + 1, bh = Math.ceil(H / step) + 1;
     if (low.width !== bw || low.height !== bh) { low.width = bw; low.height = bh; buffer = null; }
     const lg = low.getContext('2d'); buffer ||= lg.createImageData(bw, bh);
-    const data = buffer.data, rgb = [0, 0, 0];
+    const data = buffer.data, rgb = [0, 0, 0], dip = state.table.dip, stepAngle = 2 * step / radius / RAD;
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
       const sx = (W / 2 - x * step) / radius, sy = (H / 2 - y * step) / radius, q = sx * sx + sy * sy, n = 1 + q;
       const vx = (2 * sx * r[0] + 2 * sy * u[0] + (1 - q) * f[0]) / n, vy = (2 * sx * r[1] + 2 * sy * u[1] + (1 - q) * f[1]) / n, vz = (2 * sx * r[2] + 2 * sy * u[2] + (1 - q) * f[2]) / n;
-      sample(state.table, Math.atan2(vx, vy) / RAD, Math.asin(Math.max(-1, Math.min(1, vz))) / RAD, rgb);
+      // Grid points just under the true horizon hold the horizon's sky: the
+      // smoothing would otherwise bleed the ground below into a dark line
+      // over the sea (only nearby terrain ever shows the ground below).
+      let alt = Math.asin(Math.max(-1, Math.min(1, vz))) / RAD;
+      if (alt < -dip && alt > -dip - 1.5 * stepAngle) alt = -dip;
+      sample(state.table, Math.atan2(vx, vy) / RAD, alt, rgb);
       const o = (y * bw + x) * 4; data[o] = display(rgb[0]); data[o + 1] = display(rgb[1]); data[o + 2] = display(rgb[2]); data[o + 3] = 255;
     }
     lg.putImageData(buffer, 0, 0);
@@ -213,16 +234,26 @@ export function createSky() {
     else { g.beginPath(); g.arc(p.x, p.y, size, 0, 2 * Math.PI); g.fill(); }
   }
 
+  // Transmission toward a disc at apparent altitude alt. The disc is lifted
+  // by refraction, which the straight-ray model lacks: where its centre lies
+  // geometrically below the horizon yet is seen, the light grazes the horizon.
+  const discLight = alt => {
+    const { medium, height } = state.physical;
+    return sourceTransmission(medium, height, Math.max(Math.sin(alt * RAD), -Math.sin(dipOf(height) * RAD) + 2e-4), false, [0, 0, 0]);
+  };
   // The Sun: a disc tinted by the air it shines through, with its glare.
   function drawSun(g, project, sun, radius) {
     if (sun.alt < -1.5) return;
     const p = project(...sun.vector); if (!p) return;
-    const T = sourceTransmission(state.physical.medium, state.physical.height, Math.sin(Math.max(sun.alt, -0.5) * RAD), false, [0, 0, 0]), m = Math.max(...T, 1e-6);
+    const T = discLight(sun.alt), m = Math.max(...T, 1e-6);
     const c = T.map(v => Math.round(255 * Math.sqrt(v / m))), rs = Math.max(3, radius / 2 * sun.radius), strength = Math.min(1, Math.max(0.15, m * 4));
+    // The core is overexposed to white only while the Sun is bright: low
+    // down, dimmed tens of times, it shows its colour.
     const glare = g.createRadialGradient(p.x, p.y, rs, p.x, p.y, rs * 6 + 70);
     glare.addColorStop(0, `rgba(${c},${0.55 * strength})`); glare.addColorStop(0.25, `rgba(${c},${0.18 * strength})`); glare.addColorStop(1, `rgba(${c},0)`);
     g.fillStyle = glare; g.beginPath(); g.arc(p.x, p.y, rs * 6 + 70, 0, 2 * Math.PI); g.fill();
-    g.fillStyle = `rgb(${c.map(v => Math.round(v + (255 - v) * 0.5))})`; g.beginPath(); g.arc(p.x, p.y, rs, 0, 2 * Math.PI); g.fill();
+    const white = 0.5 * Math.min(1, m * 5);
+    g.fillStyle = `rgb(${c.map(v => Math.round(v + (255 - v) * white))})`; g.beginPath(); g.arc(p.x, p.y, rs, 0, 2 * Math.PI); g.fill();
   }
 
   // The Moon: lit side toward the Sun, terminator by phase, north toward the
@@ -234,7 +265,7 @@ export function createSky() {
     const limb = toward(sun.vector), north = toward([0, Math.cos(place[0] * RAD), Math.sin(place[0] * RAD)]);
     // At least 4 px across a wide view: true to scale it would be a dot.
     const rm = Math.max(4, radius / 2 * moon.radius), Y = skyY(p.x, p.y), night = Y < 0.25;
-    const T = sourceTransmission(state.physical.medium, state.physical.height, Math.sin(Math.max(moon.alt, -0.5) * RAD), false, [0, 0, 0]), m = Math.max(...T, 1e-6);
+    const T = discLight(moon.alt), m = Math.max(...T, 1e-6);
     const lit = [250, 246, 236].map((x, k) => Math.round(x * Math.sqrt(T[k] / m))), sky = Math.round(Y * 255);
     const mixTo = (a, w) => a.map(x => Math.round(sky + (x - sky) * w));
     const shape = () => {

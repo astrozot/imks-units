@@ -1,5 +1,5 @@
 import {createAerialPerspective,AERIAL_GLSL} from './aerialperspective.js';
-import { physicalSky, SCATTERING_GLSL, scatteringUniforms } from './scattering.js';
+import { physicalSky, skyRadiance, SCATTERING_GLSL, scatteringUniforms } from './scattering.js';
 import { terrainGpuMesh, terrainDrawGroups, TERRAIN_VERTEX_STRIDE } from './terrainlighting.js';
 import { lightVector } from './terrainmesh.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
@@ -291,6 +291,39 @@ vec3 srgb(vec3 c){return mix(12.92*c,1.055*pow(max(c,vec3(0)),vec3(1.0/2.4))-0.0
 // and aerial perspective, including the planet's shadow and ozone.
 vec3 sunlight(float alt,float h){return atmTransmission(h,sin(alt));}
 vec3 unpackNormal(vec2 v){v=v*2.0-1.0;return vec3(v,sqrt(max(0.0,1.0-dot(v,v))));}
+// Water. The sky it mirrors (radiance × exposure, waterSkyTable): 8 azimuths
+// from the light (finer toward it) × 6 elevations (finer near the horizon).
+uniform vec3 waterSky[48];
+uniform vec2 waterSkyAz;
+vec3 skyMirrored(vec2 a,float e){
+ float la=length(a),delta=la>1e-6?acos(clamp(dot(a/la,waterSkyAz),-1.0,1.0)):0.0;
+ float x=sqrt(delta/3.141592653589793)*7.0,y=sqrt(clamp(e,0.0,1.5707963)/1.5707963)*5.0;
+ int i=min(int(x),6),j=min(int(y),4);float fx=x-float(i),fy=y-float(j);
+ return mix(mix(waterSky[j*8+i],waterSky[j*8+i+1],fx),mix(waterSky[j*8+8+i],waterSky[j*8+9+i],fx),fy);
+}
+// Wind-roughened surface (Cox & Munk): mean square slope for ~4 m/s, as a
+// Beckmann facet distribution with Smith shadowing.
+const float WATER_M2=0.024;
+float fresnelWater(float c){return 0.02+0.98*pow(1.0-clamp(c,0.0,1.0),5.0);}
+float smithLambda(float c){c=clamp(c,1e-4,1.0);float a=c/(sqrt(WATER_M2)*sqrt(1.0-c*c));return a<1.6?(1.0-1.259*a+0.396*a*a)/(3.535*a+2.181*a*a):0.0;}
+// Radiance (× exposure) leaving water at P toward the eye: the mirrored
+// sky, the Sun's (Moon's) glitter and the light scattered up from below.
+// up: local vertical; E: direct irradiance on a surface facing the light.
+vec3 waterRadiance(vec3 P,vec3 up,vec3 E,vec3 body,vec3 skyE,float ripple){
+ vec3 v=normalize(P);float cv=max(-dot(v,up),1e-4),cs=dot(light,up);
+ // Facets tilted toward the eye mirror sky above the flat reflection.
+ float g=asin(cv),e=sqrt(cv*cv+0.35*WATER_M2*(1.0+0.5*ripple));
+ float F=fresnelWater(sin(0.5*(e+g)));
+ vec3 c=F*skyMirrored(v.xy,e);
+ if(cs>0.0){
+  vec3 h=normalize(light-v);float ch=max(dot(h,up),1e-3),t2=(1.0-ch*ch)/(ch*ch);
+  float D=exp(-t2/WATER_M2)/(3.141592653589793*WATER_M2*ch*ch*ch*ch);
+  float G=1.0/(1.0+smithLambda(cv)+smithLambda(cs));
+  c+=E*fresnelWater(dot(h,light))*D*G/(4.0*cv)*scatteringExposure;
+ }
+ // Water-leaving light, refracted out through the surface.
+ return c+(1.0-F)*body*(skyE+E*max(cs,0.0))/3.141592653589793*scatteringExposure;
+}
 ${CLOUD_GLSL}
 void main(){
  if(length(P.xy)<nearField || length(P.xy)>farField || dot(P,forward)<-0.2*length(P))discard;
@@ -325,17 +358,19 @@ void main(){
  // Absolute height of this point (P.z includes the curvature drop).
  float d2=dot(P.xy,P.xy),height=eyeElevation+P.z+0.87*d2/(2.0*EARTH);
  // The forecast clouds' shadow (sunlight only).
- if(!moonSource&&!paper)direct*=clShadow(P.xy,height,sqrt(d2)/radius);
+ float cloudShadow=!moonSource&&!paper?clShadow(P.xy,height,sqrt(d2)/radius):1.0;
+ direct*=cloudShadow;
  vec3 radial=normalize(vec3(P.xy,ATM_R+eyeElevation+P.z));
  vec3 tint=atmosphere&&!paper?sunlight(asin(clamp(dot(radial,light),-1.0,1.0)),height):vec3(1);
  vec3 albedo=vec3(0.79);
+ vec2 variation=vec2(0);
  if(!paper){
   vec4 surface=hasCover?coverAt(coverMap,extent,P.xy,n):vec4(slopeAlbedo(n),0.5);
   if(edge>0.0&&nextHasCover)surface=mix(surface,coverAt(nextCoverMap,nextExtent,P.xy,n),edge);
   albedo=surface.rgb;
   // Patches of lighter and darker ground, and yellower or bluer vegetation.
   vec2 w=P.xy+noiseOrigin;
-  vec2 variation=groundNoise(w);
+  variation=groundNoise(w);
   albedo*=1.0+0.13*variation.x;
   float hue=0.14*surface.a*variation.y;
   albedo*=vec3(1.0+hue,1.0,1.0-hue);
@@ -363,6 +398,9 @@ void main(){
   // The sky and terrain share exposure before final display conversion.
   float incident=moonSource?scatteringMoonFlux:scatteringSolarFlux;
   radiance=albedo*(skyIrradiance*cloudLight.y*skyView*(0.5+0.5*max(n.z,0.0))+tint*incident*cloudLight.x*direct)/3.141592653589793*scatteringExposure;
+  // Water mirrors the sky (most of what a low view sees) and the Sun's
+  // glitter; its own colour is the light scattered back from below.
+  if(lake)radiance=waterRadiance(P,radial,tint*incident*cloudLight.x*visible*cloudShadow,waterColor?vec3(0.012,0.032,0.040):vec3(0.025),skyIrradiance*cloudLight.y*skyView,variation.x);
  }
  // Soft shoulder instead of clipping; unchanged below 0.8.
  vec3 x=radiance*exposure;
@@ -439,6 +477,22 @@ function program(gl, vs, fs) {
 const SUN_RADIUS = 0.2666 * Math.PI / 180, MOON_RADIUS = 0.259 * Math.PI / 180;
 // Half the light disc's extent in slope (tan), seen along the light's azimuth.
 const shadowSpread = (light, r) => { const alt = Math.atan2(light[2], Math.hypot(light[0], light[1])); return (Math.tan(Math.min(alt + r, 1.5)) - Math.tan(Math.max(alt - r, -1.5))) / 2; };
+// The sky that water mirrors (the shader's waterSky): radiance × exposure
+// over the azimuth from the light (0–180°, squared spacing) and the elevation
+// (0–90°, squared spacing), 8 × 6. Recomputed only when the sky changes.
+const waterSkyCache = new WeakMap();
+function waterSkyTable(physical, light, shade) {
+  const key = JSON.stringify([light, shade]), cached = waterSkyCache.get(physical);
+  if (cached?.key === key) return cached.table;
+  const az = Math.atan2(light[0], light[1]), table = new Float32Array(48 * 3);
+  for (let j = 0; j < 6; j++) for (let i = 0; i < 8; i++) {
+    const e = Math.PI / 2 * (j / 5) ** 2, a = az + Math.PI * (i / 7) ** 2;
+    const L = skyRadiance(physical, [Math.cos(e) * Math.sin(a), Math.cos(e) * Math.cos(a), Math.sin(e)], Infinity, shade);
+    for (let k = 0; k < 3; k++) table[(j * 8 + i) * 3 + k] = L[k] * physical.exposure;
+  }
+  waterSkyCache.set(physical, { key, table });
+  return table;
+}
 export const terrainShadowSize = gridSize => Math.min(1024, gridSize);
 export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0.0125 } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false });
@@ -759,6 +813,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform4f(u(scene,'snow'),snow?.line??0,snow?.width??0,snow?.south??0,snow&&Number.isFinite(snow.line)?1:0);
 
       if(physical){transport.set(physical,11,airShade);if(!paper)aerial.bind(scene);}
+      if(physical&&!paper){gl.uniform3fv(u(scene,'waterSky'),waterSkyTable(physical,light,airShade));const la=Math.hypot(light[0],light[1])||1;gl.uniform2f(u(scene,'waterSkyAz'),light[0]/la,light[1]/la);}
       const skyColour=sky||{zenith:[0.13,0.32,0.72],horizon:[0.6,0.73,0.88]};
       gl.uniform3fv(u(scene,'skyIrradiance'),physical?.irradiance||[0,0,0]);
       gl.uniform3fv(u(scene,'skyZenith'),skyColour.zenith);gl.uniform3fv(u(scene,'skyHorizon'),skyColour.horizon);
