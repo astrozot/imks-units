@@ -189,6 +189,8 @@ try {
   assert.ok(scopeBox.x + scopeBox.width <= field.x + field.width && inputBox.width >= 200, `globe and a usable field fit the phone bar: ${inputBox.width}`);
   await scope.click();
   assert.equal(await scope.getAttribute('aria-pressed'), 'true');
+  const closeBox = await page.locator('#search-close').boundingBox();
+  assert.ok(Math.abs(scopeBox.x + scopeBox.width - closeBox.x) < .5, 'the lit globe reaches the close button with no gap');
   assert.equal(await page.evaluate(() => localStorage.getItem('terra:searchScope')), '"world"');
   await page.fill('#search-input', 'zerm');
   await page.locator('#search-results button', { hasText: 'Zermatt' }).waitFor();
