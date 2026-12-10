@@ -36,9 +36,26 @@ try{
    for(let y=0;y<c.height/2;y++)for(let x=0;x<c.width;x++){const i=(y*c.width+x)*4;if(!lit[i+3])continue;for(let k=0;k<3;k++){const d=lit[i+k]-dark[i+k];max=Math.max(max,d);sum+=Math.max(0,d);}}
    out[ridge?'ridge':'open']={max,sum};
   }
+  // The Sun's glitter on a sea 2 m below the eye, the Sun due north: with
+  // its centre on the sea horizon (dip 0.042°) the sea nearer than the
+  // horizon is below the centre's local horizon, yet the upper half of the
+  // disc still lights it: a column of glitter. Fully set (-0.6°) only the
+  // sky's own brightening toward the Sun remains.
+  const sea=()=>{const ring=makeRing({place:[0,0,0],sample:()=>-2,extent:8000,divisions:128,gridSize:1024});ring.water={size:64,levels:new Float32Array(64*64).fill(-2)};return ring;};
+  r.setMeshes([sea()]);
+  for(const [name,alt] of [['halfSet',-0.042],['set',-0.6]]){
+   r.draw({W:600,H:400,radius:3000,rotation:lookAt(0,-0.6),sun:{az:0,alt},moon:{az:180,alt:-30,phase:0},flux:0,exposure:1,nearField:2,shadows:true,eyeElevation:0,refraction:0.13});
+   // Sea just below the horizon (rows 175-240 from the top; readPixels rows
+   // are bottom-up): the centre column's excess over the mean of ±100 px.
+   const p=pixels(),at=(x,y)=>{const i=((c.height-1-y)*c.width+x)*4;return p[i]+p[i+1]+p[i+2];};
+   let column=0,side=0;
+   for(let y=175;y<240;y++){column+=at(300,y);side+=(at(200,y)+at(400,y))/2;}
+   out[name]={excess:(column-side)/65};
+  }
   return out;
  });
+ assert.ok(results.halfSet.excess>1.8*Math.max(1,results.set.excess)&&results.halfSet.excess>8,`A half-set Sun still glitters on the sea: ${JSON.stringify(results)}`);
  assert.ok(results.open.max>=8,`Moon glitter shows on open water in twilight: ${JSON.stringify(results)}`);
  assert.ok(results.ridge.max<=2&&results.ridge.sum<results.open.sum*0.02,`A ridge hiding the Moon removes its glitter: ${JSON.stringify(results)}`);
- console.log('Water glitter browser: twilight Moon glitter on open water, removed by a ridge hiding the Moon', JSON.stringify(results));
+ console.log('Water glitter browser: twilight Moon glitter on open water, removed by a ridge hiding the Moon; a half-set Sun glitters on the sea', JSON.stringify(results));
 }finally{await browser.close();server.close();}

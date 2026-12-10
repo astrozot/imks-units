@@ -59,6 +59,13 @@ export function scatteringMedium(settings=null,height=0) {
   return m;
 }
 const media=new Map();
+// Transmission along a path with the given air columns (molecular, aerosol,
+// ozone; metres of e^(−z/8 km), e^(−z/1.5 km) and ozone-profile air, as
+// opticalColumns integrates them), e.g. a refracted ray (refraction.js).
+export function columnTransmission(m,cols,out=[0,0,0]) {
+  for(let k=0;k<3;k++)out[k]=Math.exp(-(RAYLEIGH[k]*m.molecular*cols[0]+AEROSOL*m.aerosol*cols[1]+OZONE[k]*cols[2]));
+  return out;
+}
 export function sourceTransmission(m,height,mu,finiteDisk=true,out=[0,0,0]) {
   return transmission(m,height,mu,finiteDisk,out);
 }

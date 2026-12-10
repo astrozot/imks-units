@@ -1,6 +1,7 @@
 import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION } from './weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource } from './weather.js';
+import { setWeatherRefraction } from './refraction.js';
 import {detailRiseSet} from './detailriseset.js';
 import {trajectoryCoordinates,relativeTrajectoryVector} from './skytrajectory.js';
 import { loadOpenNGC, downloadOpenNGC, removeOpenNGC, openNGCCount } from './deepcatalog.js';
@@ -537,6 +538,14 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const showClouds = on => { cloudsShown = on; try { localStorage.setItem('imks-coelum-clouds', String(on)); } catch { /* private mode */ } };
   let skyForecast = null, skyForecastKey = '', snowSamples = null, snowKey = '', snowMemo = null, forecastAir = null;
   let cloudProfile = null, cloudKey = '', cloudMemo = null, cloudGrid = null, cloudGridKey = '';
+  // Refraction (refraction.js) from the forecast: the surface layer a
+  // horizon distance around the place, over the pressure levels.
+  let surfaceLayer = null, surfaceKey = '', refractionMemo = null;
+  const refractionWeather = () => {
+    if (!airForecast || observerOrigin(place) !== 'topocentric' || !surfaceLayer) return null;
+    if (refractionMemo?.surface !== surfaceLayer || refractionMemo.profile !== cloudProfile) refractionMemo = { surface: surfaceLayer, profile: cloudProfile, source: refractionSource(surfaceLayer, cloudProfile) };
+    return refractionMemo.source;
+  };
   const ensureForecast = () => {
     const p = observerOrigin(place) === 'topocentric' ? place : null;
     const key = p ? `${p[0].toFixed(2)},${p[1].toFixed(2)},${Number.isFinite(p[2]) ? Math.round(p[2] / 10) : ''}` : '';
@@ -549,6 +558,11 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (cell !== cloudKey) {
       cloudKey = cell; cloudProfile = null; cloudMemo = null;
       if (p) loadCloudProfile(p).then(f => { if (cloudKey === cell) { cloudProfile = f; draw(); } }).catch(() => {});
+    }
+    const surface = p ? `${cell},${Number.isFinite(p[2]) ? Math.round(p[2] / 50) : 0}` : '';
+    if (surface !== surfaceKey) {
+      surfaceKey = surface; surfaceLayer = null;
+      if (p) loadSurfaceLayer(p, Number.isFinite(p[2]) ? p[2] : 0).then(f => { if (surfaceKey === surface) { surfaceLayer = f; draw(); } }).catch(() => {});
     }
     const coarse = p ? `${p[0].toFixed(1)},${p[1].toFixed(1)}` : '';
     if (coarse !== cloudGridKey) {
@@ -970,6 +984,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     applyLock();
     // The air (set or forecast) and snow for this place and hour.
     layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.clouds = skyClouds(); airControls();
+    setWeatherRefraction(refractionWeather(), t * 1000);
     const view = mark(), F = mountMatrix();
     // the camera in the horizon's frame, for drawing
     const shown = { ...view, selected: longSelection ? trajectoryReference : selected, tracked: new Set(trajectories.keys()), revealed, unlitLunar, labelHistory: labelHistory[mode], gridHistory: gridHistory[mode], rotation: orient?.tracker.filtered ? phoneCamera() : mode === 'sky' ? F && horizonCamera(lookAt(view.az, view.alt), F) : horizonCamera(view.rotation, F) };

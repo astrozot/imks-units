@@ -10,7 +10,8 @@ import { followPhone, screenAngle, unproject, rotateView, lookOf, IDENTITY } fro
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView, walkingDistance } from './walking.js';
 import { sunPosition } from './sun.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt } from '../js/weather.js';
+import { refractionCoefficient } from '../js/refraction.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, loadSurfaceLayer, refractionSource } from '../js/weather.js';
 import { cloudLight } from '../js/cloudlayer.js';
 
 const $ = id => document.getElementById(id);
@@ -144,6 +145,14 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // light grid, or a saved area's offline), at the same hour; shown also
   // with a clear sky (weather off): the ground is far surer than clouds.
   let forecast = null, forecastKey = '', snowSamples = null, snowKey = '', profile = null, profileKey = '', cloudMemo = null, coverGrid = null;
+  // Refraction (js/refraction.js): the temperature profile from the sea or
+  // ground surface a horizon distance away up through the pressure levels.
+  let surfaceLayer = null, surfaceKey = '', refractionMemo = null;
+  const refractionWeather = () => {
+    if (!weatherOn() || !surfaceLayer) return null;
+    if (refractionMemo?.surface !== surfaceLayer || refractionMemo.profile !== profile) refractionMemo = { surface: surfaceLayer, profile, source: refractionSource(surfaceLayer, profile) };
+    return refractionMemo.source;
+  };
   const loadWeather = (at, eye) => {
     const key = `${at[0].toFixed(2)},${at[1].toFixed(2)},${Math.round(eye / 10)}`;
     if (key === forecastKey) return;
@@ -155,6 +164,12 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       profileKey = cell; profile = null;
       loadCloudProfile(at).then(p => { if (profileKey === cell) { profile = p; cloudMemo = null; requestDraw(); } })
         .catch(error => { if (profileKey === cell) console.info('No cloud forecast for the panorama:', error.message); });
+    }
+    const surfaceCell = `${cell},${Math.round(eye / 50)}`;
+    if (surfaceCell !== surfaceKey) {
+      surfaceKey = surfaceCell; surfaceLayer = null;
+      loadSurfaceLayer(at, eye).then(s => { if (surfaceKey === surfaceCell) { surfaceLayer = s; requestDraw(); } })
+        .catch(error => { if (surfaceKey === surfaceCell) console.info('No surface forecast for refraction:', error.message); });
     }
     const area = `${at[0].toFixed(1)},${at[1].toFixed(1)}`;
     if (area === snowKey) return;
@@ -192,7 +207,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const sunNow = () => {
     const where = current?.surface.place || place, date = lightDate(), air = airAt(date);
     if (sky) {
-      sky.update(date, where, current?.surface.eye ?? where[2] ?? 0, air, cloudsAt(date));
+      sky.update(date, where, current?.surface.eye ?? where[2] ?? 0, air, cloudsAt(date), refractionWeather());
       const { sun, moon, illum, physical } = sky.lighting();
       return { sun, moon, illum, physical, date, air };
     }
@@ -356,7 +371,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       // The sky is the terrain's opaque backdrop (until it has loaded, the
       // page's gradient shows through).
       const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn }) || null;
-      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
+      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, refraction: refractionCoefficient(s.eye, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
       const horizon = H / 2 + radius * Math.tan(alt * RAD / 2);

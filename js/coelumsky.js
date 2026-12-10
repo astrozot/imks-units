@@ -1,6 +1,8 @@
 import { terrainFeatureEnabled, terrainFeatureGroup, terrainFeatureColor } from './terrainfeatures.js';
 import { atmosphericState, atmosphericExtinction, atmosphericTransmission } from './atmosphere.js';
-import { skyRadiance, sourceTransmission, displayRadiance, EARTH_RADIUS } from './scattering.js';
+import { skyRadiance, sourceTransmission, columnTransmission, displayRadiance, EARTH_RADIUS } from './scattering.js';
+import { tableToward, rayColumns } from './refraction.js';
+import { drawRefractedSun } from './refracteddisc.js';
 import { createCloudRenderer, cloudLight, cloudShade } from './cloudlayer.js';
 // One cloud renderer per drawing context (weather.js layers, cloudlayer.js).
 const cloudRenderers = new WeakMap();
@@ -22,8 +24,6 @@ import { limbRadius, appendLunarLimb } from './lunarlimb.js';
 
 const SOLID = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']);
 const SUN_GLOW_REACH = 9;
-// Solar limb darkening, I(μ) = 1 − u(1 − μ), per channel.
-const SUN_LIMB = [0.5, 0.6, 0.75];
 const FLAT = () => 0;
 export const SKY_LAYERS = { horizon: 'flat', ground: true, atmosphere: true, milkyway: true, constellations: false, boundaries: false, ecliptic: false, horizontal: false, equatorial: false, galactic: false, deep: false, minor: false, satellites: true, labels: true, labelSize: 14, moonSize: 'magnitude' };
 // The diagonal of the view spans 140° at scale 1.
@@ -91,11 +91,12 @@ function skyLighting(frame, atmosphere, settings = null) {
 // increment (0–1 per channel) of sky + disc over the sky, so a disc is never
 // darker than the sky around it, and the Sun never darker than its glitter.
 const addedLight = (sky, X) => { const a = displayRadiance(sky, 1), b = displayRadiance(sky.map((x, k) => x + X[k]), 1); return a.map((v, k) => Math.max(0, b[k] - v)); };
-function discLight(physical, v, brightness) {
+function discLight(physical, v, brightness, table = null) {
   const dip = Math.acos(EARTH_RADIUS / (EARTH_RADIUS + physical.height));
-  // Refraction lifts a disc the straight-ray model would put below the
-  // horizon: its light then grazes the horizon.
-  const T = sourceTransmission(physical.medium, physical.height, Math.max(v[2], -Math.sin(dip) + 2e-4), false, [0, 0, 0]);
+  // Along the refracted ray (refraction.js) when known; else straight, with
+  // a disc the straight-ray model would put below the horizon grazing it.
+  const cols = table && rayColumns(table, Math.asin(Math.max(-1, Math.min(1, v[2]))));
+  const T = cols ? columnTransmission(physical.medium, cols, [0, 0, 0]) : sourceTransmission(physical.medium, physical.height, Math.max(v[2], -Math.sin(dip) + 2e-4), false, [0, 0, 0]);
   const sky = skyRadiance(physical, v).map((x) => x * physical.exposure);
   return { sky, X: T.map((t) => t * brightness * physical.exposure) };
 }
@@ -387,17 +388,15 @@ export function skyScene(frame, W, H, layers, view, ctx) {
         ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(q.x - 5 * r, q.y - 5 * r, 10 * r, 10 * r);
       }
       ctx.globalAlpha = 1;
-      if (squash) ctx.transform(...squashMatrix(q, squash));
       if (sky?.physical) {
-        // Limb darkened (more in blue), added to the sky.
-        const rho = Math.asin(Math.min(1, 695700 / o.dist)), { sky: X0, X } = discLight(sky.physical, refract(pointVector(o)), 1 / (Math.PI * rho * rho));
-        const fill = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, r);
-        for (const f of [0, 0.4, 0.6, 0.75, 0.85, 0.93, 1]) {
-          const mu = Math.sqrt(1 - f * f), c = addedLight(X0, X.map((x, k) => x * (1 - SUN_LIMB[k] * (1 - mu))));
-          fill.addColorStop(f, `rgb(${c.map((v) => Math.round(255 * v)).join(',')})`);
-        }
-        ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill();
+        // Through the refraction table toward the Sun, row by row and per
+        // colour channel (refracteddisc.js): squashed near the horizon, with
+        // any mirage images and the green rim; limb darkened, added to the sky.
+        const table = tableToward(height, opts.atmosphereSettings, o.az), rho = Math.max(Math.asin(Math.min(1, 695700 / o.dist)), r / pxPerRad);
+        const sky0 = skyRadiance(sky.physical, refract(pointVector(o))).map((x) => x * sky.physical.exposure);
+        drawRefractedSun(ctx, table, { project: (v) => { const p = proj(v); return p.z > -0.2 ? p : null; }, az: o.az, alt: o.alt * R, rho, physical: sky.physical, X0: sky0, scale: Math.min(2, window.devicePixelRatio || 1), bounds: { W, H }, moving: !!(view.moving || view.animating) });
       } else {
+        if (squash) ctx.transform(...squashMatrix(q, squash));
         ctx.globalCompositeOperation = 'source-over';
         ctx.fillStyle = `rgb(${rgb.join(',')})`; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill();
       }
@@ -414,7 +413,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
       let tint = null;
       if (sky?.physical) {
         const rho = Math.asin(1737.4 / o.dist), lit = Math.max(0.01, (1 + Math.cos(o.phase * R)) / 2);
-        const { sky: X0, X } = discLight(sky.physical, refract(pointVector(o)), lunarIrradiance(o.phase, o.dist) / (Math.PI * rho * rho * lit));
+        const { sky: X0, X } = discLight(sky.physical, refract(pointVector(o)), lunarIrradiance(o.phase, o.dist) / (Math.PI * rho * rho * lit), tableToward(height, opts.atmosphereSettings, o.az));
         tint = addedLight(X0, X.map((x, k) => x * MOON_ALBEDO[k]));
       }
       const squash = squashOf(o, Math.asin(1737.4 / o.dist)), M = squash && squashMatrix(q, squash);

@@ -7,6 +7,7 @@ import { terrainExposure } from './terrainlighting.js';
 import { terrainAppearance } from './skyterrain.js';
 import { skyColours } from './skyraster.js';
 import { lightVector } from './terrainmesh.js';
+import { refractionCoefficient } from './refraction.js';
 const renderers=new WeakMap();
 // Diagnostics (?perf): GPU-synchronised timings of the latest terrain frame.
 export const terrainStats={profile:false,last:null};
@@ -34,6 +35,8 @@ export function terrainRaster(ctx,surface,{W,H,radius,rotation,moving=false,sun,
       // Shadows catch up over a few frames (smooth playback), or are redrawn
       // whole whenever the light moves (in sync, slower).
       progressive:!preferences.shadowSync,atmosphere,atmosphereSettings,snow,clouds,eyeElevation:surface.eye,
+      // The air's refraction coefficient toward the view (refraction.js).
+      refraction:atmosphere?refractionCoefficient(surface.eye||0,atmosphereSettings,Math.atan2(rotation[6],rotation[7])*180/Math.PI):0.13,
       // Ground-anchored noise: the place in metres, folded to keep precision.
       noiseOrigin:surface.place?[(surface.place[1]*111320*Math.cos(surface.place[0]*Math.PI/180))%100000,(surface.place[0]*110574)%100000]:[0,0],
       // The sky's own colours, so haze and sky light match the visible sky.

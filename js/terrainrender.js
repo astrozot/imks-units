@@ -13,9 +13,15 @@ layout(location=0) in vec3 position;
 uniform vec3 right,up,forward;
 uniform vec2 size;
 uniform float radius;
+// The drop below the eye's horizontal plane is baked into the mesh with the
+// usual refraction coefficient 0.13 (factor 0.87); bend = 1 − k for the
+// air's own coefficient (refraction.js): the sea horizon and distant ridges
+// where the traced rays put them.
+uniform float bend;
 out vec3 P;
 void main(){
  P=position;
+ P.z+=(0.87-bend)*dot(P.xy,P.xy)/(2.0*6371008.8);
  float d=max(length(P),1.0),z=dot(P,forward),w=max(d+z,0.001);
  // The same stereographic projection and handedness as projectVector().
  gl_Position=vec4(-2.0*radius*dot(P,right)/size.x,2.0*radius*dot(P,up)/size.y,(2.0*log2(1.0+d)/log2(1000001.0)-1.0)*w,w);
@@ -216,7 +222,7 @@ uniform float shadowSpread;
 uniform float ceilingTop, ceilingRadius, ceilingSlope;
 // The app's sky model (skyraster.js), for haze that meets the visible sky.
 uniform vec3 skyZenith, skyHorizon, skyIrradiance;
-uniform float eyeElevation;
+uniform float eyeElevation,bend;
 #define ATM_STEPS 12
 ${SCATTERING_GLSL}
 ${AERIAL_GLSL}
@@ -308,8 +314,24 @@ float fresnelWater(float c){return 0.02+0.98*pow(1.0-clamp(c,0.0,1.0),5.0);}
 float smithLambda(float c){c=clamp(c,1e-4,1.0);float a=c/(sqrt(WATER_M2)*sqrt(1.0-c*c));return a<1.6?(1.0-1.259*a+0.396*a*a)/(3.535*a+2.181*a*a):0.0;}
 // Glitter: light from direction L (irradiance E facing it) reflected by
 // the wave facets toward the eye (v: view direction, cv: its cosine to up).
+// The Sun (Moon) is a disc, not a point: near the local horizon its centre
+// may be below it (always, for sea nearer than the horizon, once the Sun
+// touches the sea horizon) while its upper part still lights the water at
+// a grazing angle. Glitter comes from the visible segment, as if from its
+// centroid; E already holds the visible fraction (atmTransmission's
+// smoothstep over the disc radius).
+const float DISC_RADIUS=0.00465;
 vec3 waterGlint(vec3 v,float cv,vec3 up,vec3 L,vec3 E){
- float cs=dot(L,up);if(cs<=0.0)return vec3(0);
+ float e=asin(clamp(dot(L,up),-1.0,1.0)),u=e/DISC_RADIUS;
+ if(u<=-1.0)return vec3(0);
+ if(u<1.0){
+  // Segment above the horizon (at y=c=-u in disc radii): area A, centroid y.
+  float c=-u,s=sqrt(1.0-c*c),A=acos(c)-c*s,y=2.0*s*s*s/(3.0*max(A,1e-6));
+  vec3 across=L-dot(L,up)*up;float lf=length(across);
+  e=max(e+y*DISC_RADIUS,1e-4);
+  if(lf>1e-6)L=across/lf*cos(e)+up*sin(e);
+ }
+ float cs=sin(e);
  vec3 h=normalize(L-v);float ch=max(dot(h,up),1e-3),t2=(1.0-ch*ch)/(ch*ch);
  float D=exp(-t2/WATER_M2)/(3.141592653589793*WATER_M2*ch*ch*ch*ch);
  float G=1.0/(1.0+smithLambda(cv)+smithLambda(cs));
@@ -391,12 +413,14 @@ void main(){
  if(paper)diffuse+=0.34*day*(0.8+0.2*max(n.z,0.0));
  float strength=moonSource?moonFlux:solarFlux;
  // Absolute height of this point (P.z includes the curvature drop).
- float d2=dot(P.xy,P.xy),height=eyeElevation+P.z+0.87*d2/(2.0*EARTH);
+ float d2=dot(P.xy,P.xy),height=eyeElevation+P.z+bend*d2/(2.0*EARTH);
  // The forecast clouds' shadow (sunlight only).
  // The forecast clouds' shadow, toward the Sun or the Moon.
  float cloudShadow=paper?1.0:clShadowToward(P.xy,height,sqrt(d2)/radius,light);
  direct*=cloudShadow;
- vec3 radial=normalize(vec3(P.xy,ATM_R+eyeElevation+P.z));
+ // Local vertical in the refraction-flattened frame: rays are straight
+ // over an Earth of radius R/bend, so it leans by bend·d/R, not d/R.
+ vec3 radial=normalize(vec3(bend*P.xy,ATM_R+eyeElevation+P.z));
  vec3 tint=atmosphere&&!paper?sunlight(asin(clamp(dot(radial,light),-1.0,1.0)),height):vec3(1);
  vec3 albedo=vec3(0.79);
  vec2 variation=vec2(0);
@@ -766,7 +790,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null }) {
+    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13 }) {
       if (destroyed || gl.isContextLost()) return;
       const start = performance.now(), scale = moving ? Math.min(1, Math.sqrt(900000 / (W * H))) : Math.min(1.5, devicePixelRatio || 1), width = Math.max(1,Math.round(W * scale)), height = Math.max(1,Math.round(H * scale));
       if (width !== w || height !== h) {
@@ -824,7 +848,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
       const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
-        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
+        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
       const sceneReused=sceneKey===lastSceneKey;
@@ -861,7 +885,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const skyColour=sky||{zenith:[0.13,0.32,0.72],horizon:[0.6,0.73,0.88]};
       gl.uniform3fv(u(scene,'skyIrradiance'),physical?.irradiance||[0,0,0]);
       gl.uniform3fv(u(scene,'skyZenith'),skyColour.zenith);gl.uniform3fv(u(scene,'skyHorizon'),skyColour.horizon);
-      gl.uniform1f(u(scene,'eyeElevation'),eyeElevation);gl.uniform1i(u(scene,'atmosphere'),atmosphere);gl.uniform1f(u(scene,'waterTolerance'),WATER_TOLERANCE);
+      gl.uniform1f(u(scene,'eyeElevation'),eyeElevation);gl.uniform1f(u(scene,'bend'),1-refraction);gl.uniform1i(u(scene,'atmosphere'),atmosphere);gl.uniform1f(u(scene,'waterTolerance'),WATER_TOLERANCE);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D_ARRAY,heights);
       useCover=landCover;
       drawnTriangles=drawMeshes(cull?forward:null,2*Math.atan(Math.hypot(W,H)/(2*radius))); gl.disable(gl.DEPTH_TEST);

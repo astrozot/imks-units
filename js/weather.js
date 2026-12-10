@@ -13,6 +13,7 @@
 // when the network fails, so a forecast fetched before going offline stays
 // usable.
 import { aerosolGrowth, AEROSOL_DEPTH } from './atmosphere.js';
+import { upperTemperature, REFRACTION_SECTORS } from './refraction.js';
 
 export const WEATHER_CACHE = 'imks-data-weather';
 const FORMAT = 1, KEEP = 40, HOUR = 3600e3, TIMEOUT = 20000;
@@ -367,6 +368,104 @@ export async function loadCloudProfile([lat, lon], { maxAge = HOUR, offline = fa
   }
   try { return { ...await profilePending.get(k), stale: false }; }
   catch (error) { if (cached && !signal?.aborted) return { ...cached, stale: true, error: error.message }; throw error; }
+}
+
+// --- Refraction: the air's temperature from the sea (or ground) surface
+// up, for refraction.js's ray tracing. Near the horizon the light grazes the
+// surface one horizon distance away (√(2·eye·R) with refraction, ~90 km
+// from 530 m), where the surface layer bends it most (mirages over a sea
+// warmer or colder than the air). So the surface layer comes from 8 points
+// that far around the eye: the surface (sea or ground skin) temperature,
+// air at 2, 80, 120 and 180 m and the sea-level pressure; above them the
+// eye's pressure levels (loadCloudProfile), then the standard atmosphere.
+const SURFACE_HOURLY = { skin: 'surface_temperature', t2: 'temperature_2m', t80: 'temperature_80m', t120: 'temperature_120m', t180: 'temperature_180m', msl: 'pressure_msl' };
+export const surfaceDistance = eye => Math.max(2000, Math.min(150000, 3860 * Math.sqrt(Math.max(0, eye))));
+const destination = ([lat, lon], az, d) => {
+  const R = 6371000, f = lat * Math.PI / 180, t = az * Math.PI / 180, c = d / R;
+  const f2 = Math.asin(Math.sin(f) * Math.cos(c) + Math.cos(f) * Math.sin(c) * Math.cos(t));
+  return [f2 * 180 / Math.PI, lon + Math.atan2(Math.sin(t) * Math.sin(c) * Math.cos(f), Math.cos(c) - Math.sin(f) * Math.sin(f2)) * 180 / Math.PI];
+};
+const surfacePending = new Map();
+export async function loadSurfaceLayer([lat, lon], eye = 0, { maxAge = HOUR, offline = false, signal } = {}) {
+  const p = [round(lat, .05), round(lon, .05)].map(v => +v.toFixed(2)), d = Math.round(surfaceDistance(eye) / 5000) * 5000, k = `surface/${p.join(',')},${d}`;
+  const cached = await readCached(k, WEATHER_PROFILE_CACHE);
+  const age = cached ? Date.now() - cached.fetched : Infinity;
+  if (cached && (age < maxAge || isOffline(offline))) return { ...cached, stale: age >= maxAge };
+  if (isOffline(offline)) throw new Error('No surface forecast saved for this place (offline)');
+  if (!surfacePending.has(k)) {
+    const points = Array.from({ length: 8 }, (_, i) => destination(p, i * 45, d));
+    surfacePending.set(k, getJSON(forecastURL(points, null, SURFACE_HOURLY), signal).then(async body => {
+      const fs = list(body);
+      if (fs.length !== 8 || fs.some(f => !Array.isArray(f?.hourly?.time))) throw new Error('Open-Meteo returned no surface forecast');
+      const value = { format: FORMAT, place: p, distance: d, fetched: Date.now(), time: fs[0].hourly.time,
+        points: fs.map((f, i) => ({ az: i * 45, elevation: f.elevation, ...series(f.hourly, SURFACE_HOURLY) })) };
+      await store(k, value, { cacheName: WEATHER_PROFILE_CACHE, keep: 12 });
+      return value;
+    }).finally(() => surfacePending.delete(k)));
+  }
+  try { return { ...await surfacePending.get(k), stale: false }; }
+  catch (error) { if (cached && !signal?.aborted) return { ...cached, stale: true, error: error.message }; throw error; }
+}
+// Thermal roughness length of the sea surface (m): the log profile between
+// the skin and 2 m.
+const SEA_Z0 = 1e-3;
+// A refraction profile source (refraction.js setWeatherRefraction) from the
+// surface layer and, if loaded, the eye's pressure-level profile: profiles
+// at the forecast hour nearest a time, toward a sector (REFRACTION_SECTORS
+// around the eye; null: all directions alike), or null outside the
+// forecast's hours. Points are weighted by direction (the two nearest a
+// sector's centre); their fields are averaged, the skin temperature over
+// the sea points only, and the surface is the sea when most of the weight
+// is (else the mean ground, with no skin layer).
+export function refractionSource(surface, profile = null) {
+  const cache = new Map();
+  const at = (date) => surface.time.indexOf(Math.round(+date / HOUR) * 3600);
+  return {
+    place: surface.place,
+    profile(date, sector) {
+      const i = at(date);
+      if (i < 0) return null;
+      const key = `${i}:${sector}`;
+      if (cache.has(key)) return cache.get(key);
+      const parts = surface.points.map((pt) => {
+        let w = 1;
+        if (sector != null) { const az = sector * 360 / REFRACTION_SECTORS, d = Math.abs(((az - pt.az + 540) % 360) - 180); w = Math.max(0, 1 - d / 45); }
+        return { pt, w, sea: (pt.elevation ?? 0) < 20 };
+      }).filter(x => x.w > 0 && x.pt.t2?.[i] != null);
+      const wsum = parts.reduce((s, x) => s + x.w, 0);
+      if (!wsum) { cache.set(key, null); return null; }
+      const seaShare = parts.reduce((s, x) => s + (x.sea ? x.w : 0), 0) / wsum;
+      const mean = (name, only = null) => { let s = 0, w = 0; for (const x of parts) { const v = x.pt[name]?.[i]; if (v != null && (!only || only(x))) { s += v * x.w; w += x.w; } } return w ? s / w : null; };
+      const sea = seaShare > 0.5, ground = sea ? 0 : parts.reduce((s, x) => s + (x.pt.elevation ?? 0) * x.w, 0) / wsum, nodes = [];
+      const skin = sea ? mean('skin', x => x.sea) : null;
+      if (skin != null) nodes.push({ z: 0, T: skin + 273.15 });
+      for (const [h, name] of [[2, 't2'], [80, 't80'], [120, 't120'], [180, 't180']]) { const v = mean(name); if (v != null) nodes.push({ z: ground + h, T: v + 273.15 }); }
+      const msl = mean('msl') ?? 1013.25;
+      // The eye's pressure levels above the surface layer.
+      const j = profile?.time ? profile.time.indexOf(surface.time[i]) : -1, top = nodes.length ? nodes[nodes.length - 1].z : 0;
+      if (j >= 0) for (const l of LEVELS) {
+        const z = profile[`z${l}`]?.[j], T = profile[`t${l}`]?.[j];
+        if (z != null && T != null && z > top + 50) nodes.push({ z, T: T + 273.15 });
+      }
+      nodes.sort((a, b) => a.z - b.z);
+      if (!nodes.length) { cache.set(key, null); return null; }
+      const layer = nodes[0].z === 0 && nodes[1]?.z === 2;
+      const temperature = z => {
+        if (z <= nodes[0].z) return nodes[0].T + 0.0065 * (nodes[0].z - z);
+        if (layer && z < 2) return nodes[0].T + (nodes[1].T - nodes[0].T) * Math.log1p(z / SEA_Z0) / Math.log1p(2 / SEA_Z0);
+        const last = nodes[nodes.length - 1];
+        if (z >= last.z) return z >= 12000 || last.z >= 12000 ? upperTemperature(Math.max(z, 11000)) : last.T + (upperTemperature(12000) - last.T) * (z - last.z) / (12000 - last.z);
+        let k = 0; while (nodes[k + 1].z < z) k++;
+        const a = nodes[k], b = nodes[k + 1];
+        // Logarithmic in height within the surface layer, linear above.
+        const f = a.z > 0 && b.z <= 400 ? Math.log(z / a.z) / Math.log(b.z / a.z) : (z - a.z) / (b.z - a.z);
+        return a.T + (b.T - a.T) * f;
+      };
+      const value = { key: `wx:${surface.place.join(',')}:${surface.time[i]}:${sector}:${j >= 0 ? 'p' : ''}`, seaPressure: msl, temperature, nodes, sea: seaShare };
+      cache.set(key, value);
+      return value;
+    },
+  };
 }
 
 // Cloud kinds, by layer and conditions (see cloudLayersAt). tau: typical
