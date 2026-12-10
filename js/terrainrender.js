@@ -306,20 +306,55 @@ vec3 skyMirrored(vec2 a,float e){
 const float WATER_M2=0.024;
 float fresnelWater(float c){return 0.02+0.98*pow(1.0-clamp(c,0.0,1.0),5.0);}
 float smithLambda(float c){c=clamp(c,1e-4,1.0);float a=c/(sqrt(WATER_M2)*sqrt(1.0-c*c));return a<1.6?(1.0-1.259*a+0.396*a*a)/(3.535*a+2.181*a*a):0.0;}
+// Glitter: light from direction L (irradiance E facing it) reflected by
+// the wave facets toward the eye (v: view direction, cv: its cosine to up).
+vec3 waterGlint(vec3 v,float cv,vec3 up,vec3 L,vec3 E){
+ float cs=dot(L,up);if(cs<=0.0)return vec3(0);
+ vec3 h=normalize(L-v);float ch=max(dot(h,up),1e-3),t2=(1.0-ch*ch)/(ch*ch);
+ float D=exp(-t2/WATER_M2)/(3.141592653589793*WATER_M2*ch*ch*ch*ch);
+ float G=1.0/(1.0+smithLambda(cv)+smithLambda(cs));
+ return E*fresnelWater(dot(h,L))*D*G/(4.0*cv)*scatteringExposure;
+}
+// While the Sun lights the scene (twilight included) the Moon still
+// glitters on water: its direction and flux (0: none).
+uniform vec3 glintMoon;
+uniform float glintMoonFlux;
+// Terrain shadow toward the Moon while the shadow maps follow the Sun: a
+// horizon march from P (water, so flat) through the height grids, with the
+// Moon's disc as penumbra. Run only where its glitter is bright enough to
+// show, a narrow column, so the cost stays small.
+float moonTerrainVisibility(vec3 P,vec3 L){
+ float horizontal=length(L.xy);if(horizontal<1e-5)return 1.0;
+ int k0=rings-1;
+ for(int k=0;k<5;k++)if(k<rings&&max(abs(P.x),abs(P.y))<ringExtent[k]){k0=k;break;}
+ float z0=heightAt(k0,P.xy)+0.5;if(z0<-1.0e5)return 1.0;
+ vec2 dir=L.xy/horizontal;float alt=atan(L.z,horizontal),tanTop=tan(alt+0.0045),tanBottom=tan(alt-0.0045);
+ float t=2.0*texelSize(k0),best=-1.0e9,limit=ringExtent[rings-1];
+ for(int s=0;s<96;s++){
+  vec2 q=P.xy+dir*t;float m=max(abs(q.x),abs(q.y));
+  if(m>=limit||z0+t*tanBottom>ceilingTop)break;
+  int k=0;
+  for(;k<4;k++)if(k>=rings-1||m<ringExtent[k])break;
+  best=max(best,(heightAt(k,q)-z0)/t);
+  if(best>=tanTop)return 0.0;
+  t*=1.1;
+ }
+ return clamp((tanTop-best)/(tanTop-tanBottom),0.0,1.0);
+}
 // Radiance (× exposure) leaving water at P toward the eye: the mirrored
 // sky, the Sun's (Moon's) glitter and the light scattered up from below.
-// up: local vertical; E: direct irradiance on a surface facing the light.
-vec3 waterRadiance(vec3 P,vec3 up,vec3 E,vec3 body,vec3 skyE,float ripple){
+// up: local vertical; E: direct irradiance on a surface facing the light;
+// Em: the Moon's, for its glitter beside the Sun's.
+vec3 waterRadiance(vec3 P,vec3 up,vec3 E,vec3 Em,vec3 body,vec3 skyE,float ripple){
  vec3 v=normalize(P);float cv=max(-dot(v,up),1e-4),cs=dot(light,up);
  // Facets tilted toward the eye mirror sky above the flat reflection.
  float g=asin(cv),e=sqrt(cv*cv+0.35*WATER_M2*(1.0+0.5*ripple));
  float F=fresnelWater(sin(0.5*(e+g)));
- vec3 c=F*skyMirrored(v.xy,e);
- if(cs>0.0){
-  vec3 h=normalize(light-v);float ch=max(dot(h,up),1e-3),t2=(1.0-ch*ch)/(ch*ch);
-  float D=exp(-t2/WATER_M2)/(3.141592653589793*WATER_M2*ch*ch*ch*ch);
-  float G=1.0/(1.0+smithLambda(cv)+smithLambda(cs));
-  c+=E*fresnelWater(dot(h,light))*D*G/(4.0*cv)*scatteringExposure;
+ vec3 c=F*skyMirrored(v.xy,e)+waterGlint(v,cv,up,light,E);
+ if(glintMoonFlux>0.0){
+  vec3 m=waterGlint(v,cv,up,glintMoon,Em);
+  // Under 1/4000 of the display range it cannot show: skip the march.
+  if(max(m.r,max(m.g,m.b))>2.5e-4)c+=m*moonTerrainVisibility(P,glintMoon);
  }
  // Water-leaving light, refracted out through the surface.
  return c+(1.0-F)*body*(skyE+E*max(cs,0.0))/3.141592653589793*scatteringExposure;
@@ -358,7 +393,8 @@ void main(){
  // Absolute height of this point (P.z includes the curvature drop).
  float d2=dot(P.xy,P.xy),height=eyeElevation+P.z+0.87*d2/(2.0*EARTH);
  // The forecast clouds' shadow (sunlight only).
- float cloudShadow=!moonSource&&!paper?clShadow(P.xy,height,sqrt(d2)/radius):1.0;
+ // The forecast clouds' shadow, toward the Sun or the Moon.
+ float cloudShadow=paper?1.0:clShadowToward(P.xy,height,sqrt(d2)/radius,light);
  direct*=cloudShadow;
  vec3 radial=normalize(vec3(P.xy,ATM_R+eyeElevation+P.z));
  vec3 tint=atmosphere&&!paper?sunlight(asin(clamp(dot(radial,light),-1.0,1.0)),height):vec3(1);
@@ -400,7 +436,11 @@ void main(){
   radiance=albedo*(skyIrradiance*cloudLight.y*skyView*(0.5+0.5*max(n.z,0.0))+tint*incident*cloudLight.x*direct)/3.141592653589793*scatteringExposure;
   // Water mirrors the sky (most of what a low view sees) and the Sun's
   // glitter; its own colour is the light scattered back from below.
-  if(lake)radiance=waterRadiance(P,radial,tint*incident*cloudLight.x*visible*cloudShadow,waterColor?vec3(0.012,0.032,0.040):vec3(0.025),skyIrradiance*cloudLight.y*skyView,variation.x);
+  // The Moon's glitter beside the Sun's, under the clouds' shadow (the
+  // terrain's is marched in waterRadiance: the shadow maps follow the Sun).
+  vec3 moonE=vec3(0);
+  if(lake&&glintMoonFlux>0.0)moonE=sunlight(asin(clamp(dot(radial,glintMoon),-1.0,1.0)),height)*glintMoonFlux*cloudLight.x*clShadowToward(P.xy,height,sqrt(d2)/radius,glintMoon);
+  if(lake)radiance=waterRadiance(P,radial,tint*incident*cloudLight.x*visible*cloudShadow,moonE,waterColor?vec3(0.012,0.032,0.040):vec3(0.025),skyIrradiance*cloudLight.y*skyView,variation.x);
  }
  // Soft shoulder instead of clipping; unchanged below 0.8.
  vec3 x=radiance*exposure;
@@ -814,6 +854,10 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
 
       if(physical){transport.set(physical,11,airShade);if(!paper)aerial.bind(scene);}
       if(physical&&!paper){gl.uniform3fv(u(scene,'waterSky'),waterSkyTable(physical,light,airShade));const la=Math.hypot(light[0],light[1])||1;gl.uniform2f(u(scene,'waterSkyAz'),light[0]/la,light[1]/la);}
+      // The Moon's glitter while the Sun is the light (physicalSky gives it
+      // flux from twilight on; none in daylight).
+      const moonGlint=!moonSource&&moon&&moon.alt>-1&&physical?.moonFlux>0;
+      gl.uniform1f(u(scene,'glintMoonFlux'),moonGlint?physical.moonFlux:0);gl.uniform3fv(u(scene,'glintMoon'),moonGlint?lightVector(moon.az,moon.alt):[0,0,1]);
       const skyColour=sky||{zenith:[0.13,0.32,0.72],horizon:[0.6,0.73,0.88]};
       gl.uniform3fv(u(scene,'skyIrradiance'),physical?.irradiance||[0,0,0]);
       gl.uniform3fv(u(scene,'skyZenith'),skyColour.zenith);gl.uniform3fv(u(scene,'skyHorizon'),skyColour.horizon);

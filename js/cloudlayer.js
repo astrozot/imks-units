@@ -357,15 +357,16 @@ vec4 clAlong(vec3 o,vec3 v,float maxDist,float jitter){
 // Direct sunlight reaching a point (xy: m east, north of the eye; h: height
 // above sea level) through the layers above it: each layer's opacity where
 // the Sun's ray crosses it (heaps block where they stand).
-float clShadow(vec2 xy,float h,float footprint){
- if(clCount==0||clSun.z<=0.0)return 1.0;
- float T=1.0,mu=max(clSun.z,0.05);
+// Transmission of the clouds toward the light direction L (unit, z up).
+float clShadowToward(vec2 xy,float h,float footprint,vec3 L){
+ if(clCount==0||L.z<=0.0)return 1.0;
+ float T=1.0,mu=max(L.z,0.05);
  for(int i=0;i<${MAX_LAYERS};i++){
   if(i>=clCount)break;
   float base=clGeo[i].x,top=clGeo[i].y;
   if(top<=h)continue;
   float hm=max(h,(base+top)*0.5),part=clamp((top-max(h,base))/max(top-base,10.0),0.0,1.0);
-  vec2 at=xy+(hm-h)/mu*clSun.xy,nq=clLocal(i,at);
+  vec2 at=xy+(hm-h)/mu*L.xy,nq=clLocal(i,at);
   float d=clField(i,nq,footprint*clShape[i].y,3),thr=clThr(i,at),soft=clShape[i].z;
   float m=smoothstep(thr-0.3*soft,thr+soft,d);
   if(clTower[i]>0.0)T*=1.0-0.9*m*part;
@@ -373,6 +374,7 @@ float clShadow(vec2 xy,float h,float footprint){
  }
  return T;
 }
+float clShadow(vec2 xy,float h,float footprint){return clShadowToward(xy,h,footprint,clSun);}
 `;
 
 const VERTEX = `#version 300 es
