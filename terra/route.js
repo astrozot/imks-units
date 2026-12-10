@@ -5,6 +5,7 @@
 // An imported track (GPX, KML, KMZ) takes the planned route's place: the same
 // figures and profile, but its line comes from the file.
 import { routeWeather } from './route-weather.js';
+import { routeAvalanche, CLASS_COLOURS } from './avalanche.js';
 import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine, timeShape } from './route-profile.js';
 import { parseTrackFile, buildTrack, recordedSeconds } from './track-file.js';
 import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stats.js';
@@ -26,7 +27,7 @@ const STOP_EVERY = 600000;
 const ROUTE_CONCURRENCY = 4;
 const PACE_MODELS = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' };
 
-export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds, remember, remembered, walking, paces = [], setPace = () => {} }) {
+export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offlineBounds, remember, remembered, walking, paces = [], setPace = () => {} }) {
   let map = null, worker = null, nextId = 1, generation = 0, hoverMarker = null, lastTap = 0;
   const saved = remembered('route', {});
   let mode = PROFILE[saved.mode] ? saved.mode : 'hike';
@@ -233,7 +234,11 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
     drawRecord(busy);
     drawProfile();
     // The forecast along the route (reused while the route is unchanged).
-    if (!busy) weather.update(profile && !track?.log ? profile : null, mode);
+    if (!busy) {
+      const planned = profile && !track?.log ? profile : null;
+      weather.update(planned, mode);
+      if (demTile && planned && mode !== 'car') avalanche.update(planned); else avalanche.hide();
+    }
   }
   // --- What a track with times says about your walking ---------------------------
   const record = $('route-record');
@@ -319,7 +324,18 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
 
   // --- Profile chart ------------------------------------------------------------------
   const canvas = $('route-profile'), readout = $('route-readout');
-  const weather = routeWeather($('route-weather'), { onChange: () => drawProfile() });
+  // Avalanche terrain at the time you pass (its score joins the weather's).
+  const avalanche = routeAvalanche($('route-avalanche'), {
+    demTile, conditions: (at, time) => weather.conditionsAt(at, time),
+    onChange: () => { drawProfile(); map?.getSource('route-avalanche')?.setData({ type: 'FeatureCollection', features: avalanche.features() }); },
+    onScores: () => weather.refresh(),
+    onFocus: s => {
+      const lons = s.points.map(p => p.lon), lats = s.points.map(p => p.lat);
+      map?.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: padding(), maxZoom: 15.5, duration: 500 });
+      drawProfile((s.from + s.to) / 2); setTimeout(() => drawProfile(), 1500);
+    },
+  });
+  const weather = routeWeather($('route-weather'), { onChange: () => drawProfile(), extra: start => avalanche.score(start), onStart: ms => avalanche.setStart(ms), onForecast: () => avalanche.weatherChanged() });
   function chartGeometry() {
     const w = canvas.clientWidth, h = canvas.clientHeight, left = 40, right = 8, top = 10, bottom = 24;
     const values = profile.samples.map(s => s.ele).filter(Number.isFinite);
@@ -362,6 +378,13 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       if (i > 0 && i < profile.bounds.length - 1 && !track?.log) { g.beginPath(); g.moveTo(px, top); g.lineTo(px, h - bottom); g.stroke(); }
     });
     g.setLineDash([]); g.globalAlpha = 1;
+    // Avalanche terrain: a tint behind the profile where it is flagged.
+    g.globalAlpha = .2;
+    for (let px = left; px < w - chart.right; px += 2) {
+      const colour = avalanche.band((px - left) / (w - left - chart.right) * profile.length);
+      if (colour) { g.fillStyle = colour; g.fillRect(px, top, 2, h - bottom - top); }
+    }
+    g.globalAlpha = 1;
     // The weather on the way: a band under the profile, coloured by the
     // conditions when you get there (sun, cloud, rain, storm, dark…).
     for (let px = left; px < w - chart.right; px += 2) {
@@ -384,7 +407,7 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       g.strokeStyle = ink; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(px) + .5, top); g.lineTo(Math.round(px) + .5, h - bottom); g.stroke();
       if (Number.isFinite(p.ele)) { g.fillStyle = badge; g.strokeStyle = '#c94f00'; g.lineWidth = 2; g.beginPath(); g.arc(px, y(p.ele), 4, 0, 7); g.fill(); g.stroke(); }
       const grade = gradeAt(p.at);
-      readout.textContent = `${km(p.at)}${Number.isFinite(p.ele) ? ` · ${metres(p.ele)}` : ''}${Number.isFinite(grade) ? ` · ${grade > 0 ? '+' : ''}${Math.round(grade)}%` : ''}${weather.readout(p.at)}`;
+      readout.textContent = `${km(p.at)}${Number.isFinite(p.ele) ? ` · ${metres(p.ele)}` : ''}${Number.isFinite(grade) ? ` · ${grade > 0 ? '+' : ''}${Math.round(grade)}%` : ''}${weather.readout(p.at)}${avalanche.readout(p.at)}`;
       readout.style.left = `${Math.min(Math.max(px, 60), w - 60)}px`;
     } else readout.textContent = '';
   }
@@ -566,6 +589,9 @@ export function routePlanner({ notice, elevationAt, tileTemplate, offlineBounds,
       if (liveFixes) { const list = liveFixes; liveFixes = null; live(list); }
       map.addSource('route', { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'ok'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 15, 10], 'line-opacity': .9 } }, beforeId);
+      // Avalanche terrain along the route: a wide orange/red halo under the line.
+      map.addSource('route-avalanche', { type: 'geojson', data: { type: 'FeatureCollection', features: avalanche.features() } });
+      map.addLayer({ id: 'route-avalanche', type: 'line', source: 'route-avalanche', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['match', ['get', 'cls'], 2, CLASS_COLOURS[2], CLASS_COLOURS[1]], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 9, 15, 18], 'line-opacity': .75 } }, beforeId);
       map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'ok'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 15, 6] } }, beforeId);
       map.addLayer({ id: 'route-fixes', type: 'circle', source: 'route', filter: ['==', ['get', 'state'], 'fix'], minzoom: 13, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, .8, 17, 2.2], 'circle-color': '#7a3000', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 13, .25, 16, .55] } }, beforeId);
       map.addLayer({ id: 'route-pending', type: 'line', source: 'route', filter: ['match', ['get', 'state'], ['ok', 'fix'], false, true], paint: { 'line-color': ['match', ['get', 'state'], 'error', '#c3362d', 'gap', COLOR, '#5d6a63'], 'line-width': ['match', ['get', 'state'], 'gap', 2, 2.5], 'line-dasharray': [1.5, 1.5] } }, beforeId);

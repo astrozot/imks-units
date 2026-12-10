@@ -23,10 +23,15 @@ elevation for summits, the terrain model elsewhere), plus **Panorama** (from tha
 and **Coordinates** (copies them).
 
 **Weather.** The panel also gives the forecast for the place, at its
-elevation: a line for now (weather, temperature, wind, freezing level); tap it
-for the days (lowest and highest temperature, precipitation, strong gusts).
-Tap a day for its hours (weather, temperature, precipitation in mm with its
-chance, wind and gusts in km/h; scroll sideways); today opens on its own and
+elevation: a line for now (weather, temperature and how it feels, wind,
+freezing level, UV index, air quality), the air in detail (European air quality
+index, the pollutant that sets it, PM2.5, PM10, NO₂, O₃ and SO₂ in µg/m³);
+tap it for the days (lowest and highest temperature, precipitation, strong
+gusts, UV when high). Tap a day for its hours (weather, temperature,
+precipitation in mm with its chance, wind and gusts in km/h, UV index, air
+quality index; scroll sideways). UV is the forecast's index raised 8 % per km
+above the model's ground; air quality is CAMS Europe's (5 days) for the air
+near the ground of its ~10 km cells; today opens on its own and
 shows the next 24 hours, and opening a day closes the one open before. Forecasts come from
 Open-Meteo (best available model for the place: MeteoSwiss ICON-CH, DWD ICON,
 ECMWF…), are kept on the device for 40 places and refreshed after an hour;
@@ -184,14 +189,41 @@ and a time): about 20 points (at most 25: the ends, the highest point and
 every 1.5 km or more), each at its own elevation and at the time you get there
 by the route's walking or riding time (each leg's time spread along it by the
 gradient). It shows the conditions at each point (arrival time, weather,
-temperature, precipitation and its chance, wind and gusts, km), warnings
-grouped from where to where (thunderstorms, rain, snow, freezing rain, strong
-gusts, fog, very cold or hot, precipitation above the freezing level, after
-dark), a coloured band under the profile (sun, cloud, rain, storm, dark), and
+temperature, precipitation and its chance, wind and gusts, UV, air quality,
+km), warnings grouped from where to where (thunderstorms, rain, snow, freezing
+rain, strong gusts, fog, heat and cold as they feel, very high UV, poor air,
+precipitation above the freezing level, after dark), a coloured band under the profile (sun, cloud, rain, storm, dark), and
 in the profile's readout the arrival time and weather. **Better: start …**
 suggests the best whole hour from 5:00 to 20:00 in the next seven days
 (storms, rain, gusts and darkness weigh most; mornings are preferred); **Use**
 sets it. Offline, each point takes the nearest forecast saved with an area.
+Heat and cold go by the forecast's feels-like temperature (humidity, wind,
+sunshine; on a bike, wind chill with 20 km/h of riding wind): hot from 31,
+36 and 41 °C, cold from −10, −20 and −28 °C; very high UV from index 8 (6
+on snow); poor air from European index 60. Cars get none of these.
+
+**Avalanches.** Where an avalanche bulletin covers the route (EAWS members:
+Italian regions, Euregio, Switzerland, Austria, France, Bavaria, Slovenia…,
+read from avalanche.report; `avalanche-regions.js`, built by
+`tools/terra-avalanche-regions.mjs`, tells which bulletin covers a place), the
+**Avalanches** section checks the route every 40 m at the time you get there:
+the slope you are on (steepest within 15 m) and the slopes above that could
+reach you (25–55° over ~50 m, facing the route, within 1.2 km, no ridge or
+counter-slope in between, alpha angle ≥ 28°, or 24° at considerable and 20°
+from high), each against the danger level at its elevation and half-day and
+the bulletin's problems (core zone: their aspects and elevations; wet snow
+only on slopes in the sun, above 1 °C or in rain). Red (avoid) above
+Munter's limits (40° moderate, 35° considerable, 30° high, one level lower
+outside the core zone; "+" half a level), orange within 5° of them; slopes
+above count one class less when only large avalanches reach. Flagged
+stretches are listed (tap: show on the map), tinted on the profile and
+haloed on the map; the bulletin's ratings, problems and highlights link to
+the full bulletin. Starts the check finds worse than the week's best
+(afternoon ratings, wet snow in the sun, a worse bulletin) count in the
+timeline and the best start. Later days use the latest bulletin, marked as
+assumed. Terrain comes from the z12 terrain model (~13 m): forest, cornices,
+small terrain traps and the snowpack are not seen. It is a planning aid,
+not a verdict. Not for cars.
 
 ## Map and appearance
 

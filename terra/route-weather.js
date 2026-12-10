@@ -2,9 +2,9 @@
 // (the route's modelled times), the forecast there and then (each point at
 // its own elevation), what to watch out for, and the best start in the next
 // days. The evaluation is pure (tested in Node); weatherPanel-like UI below.
-import { loadPointsForecast, forecastAt, weatherKind, WEATHER_ATTRIBUTION, WEATHER_SOURCE_URL } from '../js/weather.js';
+import { loadPointsForecast, forecastAt, weatherKind, feelsLike, uvLevel, airLevel, pollutants, WEATHER_ATTRIBUTION, WEATHER_SOURCE_URL } from '../js/weather.js';
 import { sunPosition } from './sun.js';
-import { weatherIcon } from './weather-ui.js';
+import { weatherIcon, uvCell, airCell, UV_AIR_LEGEND } from './weather-ui.js';
 
 const HOUR = 3600e3, MAX_POINTS = 25;
 const pad = n => String(n).padStart(2, '0');
@@ -29,8 +29,22 @@ export function routePoints(samples) {
   return list.map(i => ({ at: samples[i].at, t: samples[i].t ?? 0, lat: samples[i].lat, lon: samples[i].lon, ele: Number.isFinite(samples[i].ele) ? samples[i].ele : null }));
 }
 
+// Riding speed (km/h) added to the wind for a cyclist's wind chill: a
+// typical mountain-ride average (descents are faster and colder still).
+export const BIKE_AIRFLOW = 20;
+// How hot or cold it feels at a point (°C), for a mode: the forecast's
+// apparent temperature; on a bike, the wind chill with the riding airflow.
+export const feels = (w, mode = 'hike') => feelsLike(w, { airflow: mode === 'bike' ? BIKE_AIRFLOW : 0 });
+
 // Hazards at one point's weather (w: forecastAt) for a mode, with the Sun's
 // altitude there and then. Each: [key, severity 1–3].
+// Heat and cold go by the feels-like temperature (not for cars): heat from
+// 31 °C (exertion in the sun: drink, shade, start early), 36 °C (heat
+// exhaustion likely) and 41 °C (heat stroke risk); cold from −10 °C,
+// −20 °C and −28 °C (Environment Canada: frostbite on bare skin within
+// 30 minutes, then minutes). UV from index 8 (very high), or 6 on snow,
+// which reflects most of it back; air from the EEA's 'poor' (60) and 'very
+// poor' (80), when strenuous exercise outdoors should be reduced.
 export function hazardsOf(w, { mode = 'hike', ele = null, sunAlt = 30 } = {}) {
   const out = [];
   if (!w) return out;
@@ -44,21 +58,28 @@ export function hazardsOf(w, { mode = 'hike', ele = null, sunAlt = 30 } = {}) {
   const gust = w.gusts ?? 0, strong = mode === 'bike' ? 45 : 60, notable = mode === 'bike' ? 30 : 45;
   if (gust >= strong) out.push(['wind', 3]); else if (gust >= notable) out.push(['wind', 1]);
   if (kind === 'fog' || (w.visibility != null && w.visibility < 1000)) out.push(['fog', 1]);
-  if (temp <= -5) out.push(['cold', temp <= -12 ? 2 : 1]);
-  if (temp >= 30 && mode !== 'car') out.push(['heat', temp >= 34 ? 2 : 1]);
+  if (mode !== 'car') {
+    const f = feels(w, mode) ?? temp;
+    if (f <= -10) out.push(['cold', f <= -28 ? 3 : f <= -20 ? 2 : 1]);
+    if (f >= 31) out.push(['heat', f >= 41 ? 3 : f >= 36 ? 2 : 1]);
+    const uv = w.uv ?? 0, snow = (w.snowDepth ?? 0) >= .05;
+    if (uv >= 7.5 || (snow && uv >= 5.5)) out.push(['uv', uv >= 10.5 ? 2 : 1]);
+    if (w.aqi != null && w.aqi >= 60) out.push(['air', w.aqi >= 80 ? 2 : 1]);
+  }
   if (Number.isFinite(ele) && w.freezingLevel != null && w.freezingLevel < ele && rain >= .3) out.push(['freezing', 2]);
   if (sunAlt < -6) out.push(['dark', 2]);
   return out;
 }
 const HAZARD_TEXT = {
   thunder: 'Thunderstorms possible', rain: 'Rain', snow: 'Snow', ice: 'Freezing rain', wind: 'Strong gusts',
-  fog: 'Fog', cold: 'Very cold', heat: 'Very hot', freezing: 'Below the freezing level, with precipitation', dark: 'After dark',
+  fog: 'Fog', cold: 'Very cold', heat: 'Very hot', uv: 'Very high UV', air: 'Poor air quality', freezing: 'Below the freezing level, with precipitation', dark: 'After dark',
 };
 
 // The route's weather for a start (ms): per point, arrival time, weather and
 // hazards; warnings grouped by hazard (from where to where); null points are
-// beyond the forecast.
-export function evaluateRoute(points, forecasts, start, { mode = 'hike' } = {}) {
+// beyond the forecast. `extra(start)`: a score to add for other hazards
+// along the route (the avalanche assessment), 0 when there are none.
+export function evaluateRoute(points, forecasts, start, { mode = 'hike', extra = null } = {}) {
   const rows = points.map((p, k) => {
     const time = start + p.t * 1000, f = forecasts[k], w = f ? forecastAt(f, time) : null;
     const sunAlt = sunPosition(new Date(time), p.lat, p.lon).alt;
@@ -71,13 +92,29 @@ export function evaluateRoute(points, forecasts, start, { mode = 'hike' } = {}) 
     const severity = Math.max(...hit.map(r => r.hazards.find(([k]) => k === key)[1]));
     const first = hit[0], last = hit.at(-1);
     const where = hit.length === rows.length ? 'all along the route' : first === last ? `at ${clock(first.time)} (${km(first.at)}${Number.isFinite(first.ele) ? `, ${Math.round(first.ele)} m` : ''})` : `from ${clock(first.time)} to ${clock(last.time)} (${km(first.at)}–${km(last.at)})`;
-    const detail = key === 'wind' ? `, up to ${Math.round(Math.max(...hit.map(r => r.w.gusts)))} km/h` : key === 'rain' || key === 'snow' ? `, up to ${Math.max(...hit.map(r => r.w.precipitation)).toFixed(1)} mm/h` : key === 'cold' || key === 'heat' ? `, ${Math.round(key === 'cold' ? Math.min(...hit.map(r => r.w.temperature)) : Math.max(...hit.map(r => r.w.temperature)))} °C` : '';
+    const detail = hazardDetail(key, hit, mode);
     warnings.push({ key, severity, text: `${HAZARD_TEXT[key]} ${where}${detail}` });
   }
   warnings.sort((a, b) => b.severity - a.severity);
   const known = rows.filter(r => r.w);
-  const score = rows.reduce((s, r) => s + (r.w ? r.hazards.reduce((t, [, v]) => t + v * v, 0) : 1), 0) / Math.max(1, rows.length);
+  const score = rows.reduce((s, r) => s + (r.w ? r.hazards.reduce((t, [, v]) => t + v * v, 0) : 1), 0) / Math.max(1, rows.length) + (extra?.(start) ?? 0);
   return { rows, warnings, known: known.length, score };
+}
+
+function hazardDetail(key, hit, mode) {
+  const most = (f, pick = Math.max) => pick(...hit.map(r => f(r.w)));
+  if (key === 'wind') return `, up to ${Math.round(most(w => w.gusts))} km/h`;
+  if (key === 'rain' || key === 'snow') return `, up to ${most(w => w.precipitation).toFixed(1)} mm/h`;
+  if (key === 'cold' || key === 'heat') {
+    const pick = key === 'cold' ? Math.min : Math.max, f = Math.round(most(w => feels(w, mode) ?? w.temperature, pick)), t = Math.round(most(w => w.temperature, pick));
+    return f === t ? `, ${t} °C` : `, feels like ${f} °C (air ${t} °C${mode === 'bike' && key === 'cold' ? ', with the riding wind' : ''})`;
+  }
+  if (key === 'uv') return `, index ${Math.round(most(w => w.uv))}${hit.some(r => (r.w.snowDepth ?? 0) >= .05) ? ', more on snow' : ''}`;
+  if (key === 'air') {
+    const worst = hit.reduce((a, r) => (r.w.aqi ?? 0) > (a.w.aqi ?? 0) ? r : a), main = pollutants(worst.w).main;
+    return `, ${airLevel(worst.w.aqi).label.toLowerCase()} (index ${Math.round(worst.w.aqi)}${main ? `, ${main}` : ''})`;
+  }
+  return '';
 }
 
 // A one-line summary: the worst warning, else dry with the temperature range
@@ -93,14 +130,14 @@ export function routeSummary(result) {
 // The best start in the next `days` days: whole hours from 5:00 to 20:00 in
 // the future, finishing before dark if possible; the lowest score (hazards
 // weighted by severity), then the nearest to 8:00, then the earliest.
-export function bestStart(points, forecasts, { mode = 'hike', days = 7, now = Date.now() } = {}) {
+export function bestStart(points, forecasts, { mode = 'hike', days = 7, now = Date.now(), extra = null } = {}) {
   let best = null;
   const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
   for (let d = 0; d < days; d++) for (let h = 5; h <= 20; h++) {
     const date = new Date(day0); date.setDate(date.getDate() + d); date.setHours(h, 0, 0, 0);
     const start = +date;
     if (start < now) continue;
-    const result = evaluateRoute(points, forecasts, start, { mode });
+    const result = evaluateRoute(points, forecasts, start, { mode, extra });
     if (result.known < points.length) continue;
     const rank = result.score + Math.abs(h - 8) * 0.01 + d * 0.001;
     if (!best || rank < best.rank) best = { start, rank, result };
@@ -110,14 +147,14 @@ export function bestStart(points, forecasts, { mode = 'hike', days = 7, now = Da
 
 // The route's score for a start (as evaluateRoute's, without the warnings);
 // null when some point is beyond the forecast.
-export function startScore(points, forecasts, start, { mode = 'hike' } = {}) {
+export function startScore(points, forecasts, start, { mode = 'hike', extra = null } = {}) {
   let sum = 0;
   for (let k = 0; k < points.length; k++) {
     const p = points[k], time = start + p.t * 1000, w = forecasts[k] ? forecastAt(forecasts[k], time) : null;
     if (!w) return null;
     sum += hazardsOf(w, { mode, ele: p.ele, sunAlt: sunPosition(new Date(time), p.lat, p.lon).alt }).reduce((t, [, v]) => t + v * v, 0);
   }
-  return sum / Math.max(1, points.length);
+  return sum / Math.max(1, points.length) + (extra?.(start) ?? 0);
 }
 export const goodness = score => score == null ? 'none' : score < .3 ? 'good' : score < 1.5 ? 'fair' : score < 4 ? 'poor' : 'bad';
 export const lightOf = alt => alt >= -.833 ? 'day' : alt >= -6 ? 'civil' : alt >= -12 ? 'nautical' : alt >= -18 ? 'astro' : 'night';
@@ -126,12 +163,12 @@ export const lightOf = alt => alt >= -.833 ? 'day' : alt >= -6 ? 'civil' : alt >
 // start of the route every 15 minutes, the goodness of starting every 30
 // minutes, and the weather at the route's highest point every 3 hours. Each
 // entry has its fraction of the day `from`–`to` (days of 23 or 25 hours too).
-export function dayOverview(points, forecasts, dayStart, { mode = 'hike' } = {}) {
+export function dayOverview(points, forecasts, dayStart, { mode = 'hike', extra = null } = {}) {
   const end = new Date(dayStart); end.setDate(end.getDate() + 1);
   const length = +end - dayStart, frac = t => (t - dayStart) / length, p0 = points[0];
   const slots = step => Array.from({ length: Math.ceil(length / step) }, (_, i) => dayStart + i * step);
   const light = p0 ? slots(HOUR / 4).map(t => ({ from: frac(t), to: frac(Math.min(+end, t + HOUR / 4)), light: lightOf(sunPosition(new Date(t + HOUR / 8), p0.lat, p0.lon).alt) })) : [];
-  const good = forecasts ? slots(HOUR / 2).map(t => ({ from: frac(t), to: frac(Math.min(+end, t + HOUR / 2)), start: t, score: startScore(points, forecasts, t, { mode }) })) : [];
+  const good = forecasts ? slots(HOUR / 2).map(t => ({ from: frac(t), to: frac(Math.min(+end, t + HOUR / 2)), start: t, score: startScore(points, forecasts, t, { mode, extra }) })) : [];
   let top = -1;
   points.forEach((p, k) => { if (forecasts?.[k] && (top < 0 || (p.ele ?? -1e9) > (points[top].ele ?? -1e9))) top = k; });
   const icons = top < 0 ? [] : slots(3 * HOUR).map(t => {
@@ -144,7 +181,10 @@ export function dayOverview(points, forecasts, dayStart, { mode = 'hike' } = {})
 // --- UI ---------------------------------------------------------------------------
 // The Weather section of the route sheet. update(profile, mode) when the route
 // changes; band(at) / readout(at) for the elevation chart; onChange redraws it.
-export function routeWeather(root, { onChange = () => {} } = {}) {
+// extra(start): a score for other hazards (avalanches) added to each start's;
+// onStart(ms) when the start changes; refresh() when extra's answers change;
+// conditionsAt(at, time): the forecast at the route point nearest to `at`.
+export function routeWeather(root, { onChange = () => {}, extra = null, onStart = () => {}, onForecast = () => {} } = {}) {
   const summary = root.querySelector('summary .wx-now'), timeline = root.querySelector('.rw-timeline'), timeOut = root.querySelector('.rw-time'), endOut = root.querySelector('.rw-end');
   const strip = root.querySelector('.rw-strip'), list = root.querySelector('.rw-warnings'), bestLine = root.querySelector('.rw-best'), source = root.querySelector('.wx-source');
   let profile = null, mode = 'hike', points = [], forecasts = null, result = null, job = 0;
@@ -169,7 +209,7 @@ export function routeWeather(root, { onChange = () => {} } = {}) {
   // each time along the bottom, the weather at the highest point on top.
   function renderTimeline() {
     if (!points.length) { timeline.replaceChildren(); return; }
-    if (!overviews) overviews = Array.from({ length: 7 }, (_, k) => dayOverview(points, forecasts, midnight(k), { mode }));
+    if (!overviews) overviews = Array.from({ length: 7 }, (_, k) => dayOverview(points, forecasts, midnight(k), { mode, extra }));
     const axis = `<div class="rw-axis" aria-hidden="true">${[6, 12, 18].map(h => `<span style="left:${h / 24 * 100}%">${h}</span>`).join('')}</div>`;
     timeline.innerHTML = axis + overviews.map((o, k) => `<div class="rw-row" data-day="${k}"><span class="rw-label">${dayLabel(k)}</span><div class="rw-bar" style="background:${stops(o.light, s => `var(--rw-${s.light})`)}">${forecasts ? `<i class="rw-good" style="background:${stops(o.good, s => `var(--rw-${goodness(s.score)})`)}"></i>` : ''}${k === 0 ? `<i class="rw-past" style="width:${Math.min(100, (Date.now() - midnight(0)) / o.length * 100).toFixed(2)}%"></i>` : ''}${o.icons.map(i => `<span class="rw-icon" style="left:${(i.at * 100).toFixed(2)}%">${weatherIcon(i.code, i.day)}</span>`).join('')}</div></div>`).join('');
     trek = document.createElement('span'); trek.className = 'rw-trek';
@@ -202,7 +242,7 @@ export function routeWeather(root, { onChange = () => {} } = {}) {
     while (m >= dayMinutes(k) && k < 6) { m -= dayMinutes(k); k++; }
     m = Math.max(0, Math.min(dayMinutes(k) - 15, m));
     if (k === day && m === minutes) return;
-    day = k; minutes = m; placeTrek(); evaluate();
+    day = k; minutes = m; placeTrek(); onStart(startMs()); evaluate();
   }
   for (const b of root.querySelectorAll('.rw-step')) b.onclick = () => setStart(day, minutes + Number(b.dataset.step));
   timeline.onkeydown = e => {
@@ -240,28 +280,29 @@ export function routeWeather(root, { onChange = () => {} } = {}) {
   timeline.addEventListener('pointercancel', e => endDrag(e, false));
   function evaluate() {
     if (!forecasts || !points.length) return;
-    result = evaluateRoute(points, forecasts, startMs(), { mode });
+    result = evaluateRoute(points, forecasts, startMs(), { mode, extra });
     const worst = result.warnings[0]?.severity ?? 0;
     root.dataset.level = String(worst);
     const first = result.rows.find(r => r.w);
     summary.innerHTML = `${weatherIcon(first?.w.code ?? 0, (first?.sunAlt ?? 0) > -1)}<span>${worst >= 2 ? '<b>⚠ </b>' : ''}${routeSummary(result)}</span>`;
-    const legend = '<li class="wx-legend" aria-hidden="true"><time>at</time><span class="wx-icon"></span><b>°C</b><span class="wx-rain">mm<small>chance</small></span><span class="wx-wind">km/h<small>gusts</small></span><small>km</small></li>';
+    const legend = `<li class="wx-legend" aria-hidden="true"><time>at</time><span class="wx-icon"></span><b>°C</b><span class="wx-rain">mm<small>chance</small></span><span class="wx-wind">km/h<small>gusts</small></span>${UV_AIR_LEGEND}<small>km</small></li>`;
     strip.innerHTML = legend + result.rows.map(r => {
-      if (!r.w) return `<li class="rw-none"><time>${clock(r.time)}</time><span class="wx-icon"></span><b>–</b><span class="wx-rain"></span><span class="wx-wind"></span><small>${(r.at / 1000).toFixed(1)}</small></li>`;
+      if (!r.w) return `<li class="rw-none"><time>${clock(r.time)}</time><span class="wx-icon"></span><b>–</b><span class="wx-rain"></span><span class="wx-wind"></span><span class="wx-uv"></span><span class="wx-aq"></span><small>${(r.at / 1000).toFixed(1)}</small></li>`;
       const rain = r.w.precipitation >= .1 ? r.w.precipitation.toFixed(1) : '', chance = r.w.precipitationProbability >= 20 ? `${r.w.precipitationProbability}%` : '';
       const level = Math.max(0, ...r.hazards.map(([, v]) => v));
-      return `<li data-level="${level}" title="${r.hazards.map(([k]) => HAZARD_TEXT[k]).join(', ')}"><time>${clock(r.time)}</time>${weatherIcon(r.w.code, r.sunAlt > -1)}<b>${Math.round(r.w.temperature)}°</b><span class="wx-rain">${rain}<small>${chance}</small></span><span class="wx-wind">${Math.round(r.w.wind)}<small>${Math.round(r.w.gusts)}</small></span><small>${(r.at / 1000).toFixed(1)}</small></li>`;
+      const f = feels(r.w, mode), feel = f != null && Math.abs(f - r.w.temperature) >= 3 ? `, feels like ${Math.round(f)} °C` : '';
+      return `<li data-level="${level}" title="${[`${Math.round(r.w.temperature)} °C${feel}`, ...r.hazards.map(([k]) => HAZARD_TEXT[k])].join(', ')}"><time>${clock(r.time)}</time>${weatherIcon(r.w.code, r.sunAlt > -1)}<b>${Math.round(r.w.temperature)}°</b><span class="wx-rain">${rain}<small>${chance}</small></span><span class="wx-wind">${Math.round(r.w.wind)}<small>${Math.round(r.w.gusts)}</small></span>${r.sunAlt > 0 ? uvCell(r.w.uv) : '<span class="wx-uv"></span>'}${airCell(r.w)}<small>${(r.at / 1000).toFixed(1)}</small></li>`;
     }).join('');
     list.innerHTML = result.warnings.map(w => `<li data-level="${w.severity}">${w.text}.</li>`).join('');
     list.hidden = !result.warnings.length;
-    if (best === undefined) { best = bestStart(points, forecasts, { mode }); placeTrek(); }
+    if (best === undefined) { best = bestStart(points, forecasts, { mode, extra }); placeTrek(); }
     if (best && Math.abs(best.start - startMs()) >= HOUR / 2 && best.result.score < result.score - .05) {
       const d = new Date(best.start), offset = Math.round((new Date(best.start).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
       bestLine.innerHTML = `Better: start ${offset ? `${DAY.format(d)} ${d.getDate()}` : 'today'} at ${clock(best.start)} — ${routeSummary(best.result).replace(/^./, c => c.toLowerCase())}. <button type="button" class="rw-use">Use</button>`;
       bestLine.querySelector('.rw-use').onclick = () => setStart(offset, (best.start - midnight(offset)) / 60e3, false);
     } else bestLine.textContent = best ? 'This start is as good as any in the next 7 days.' : '';
     const fetched = forecasts.find(Boolean)?.fetched, nearby = forecasts.some(f => f?.nearby);
-    source.innerHTML = `Forecast at ${result.rows.length} points along the route, each at its own elevation and time of arrival${nearby ? ' (offline: from saved areas, adjusted for elevation)' : ''}${fetched ? `, updated ${Math.max(1, Math.round((Date.now() - fetched) / 60000))} min ago` : ''}. The best start avoids storms, rain, strong gusts and the dark, and prefers mornings. Timeline: daylight at the start of the route, how good it is to start at each time (bottom stripe), the weather at the highest point every 3 hours; tap a day or drag the route along it. <a href="${WEATHER_SOURCE_URL}" target="_blank" rel="noopener">${WEATHER_ATTRIBUTION}</a>.`;
+    source.innerHTML = `Forecast at ${result.rows.length} points along the route, each at its own elevation and time of arrival${nearby ? ' (offline: from saved areas, adjusted for elevation)' : ''}${fetched ? `, updated ${Math.max(1, Math.round((Date.now() - fetched) / 60000))} min ago` : ''}. The best start avoids storms, rain, strong gusts, heat and cold (as they feel, with wind, humidity and sun${mode === 'bike' ? ', and the riding wind' : ''}), very high UV, poor air and the dark${extra ? ', and times when the avalanche check below finds the route worse (afternoon ratings, wet snow in the sun)' : ''}, and prefers mornings. UV: index at each point's elevation; air: European air quality index (CAMS, 5 days). Timeline: daylight at the start of the route, how good it is to start at each time (bottom stripe), the weather at the highest point every 3 hours; tap a day or drag the route along it. <a href="${WEATHER_SOURCE_URL}" target="_blank" rel="noopener">${WEATHER_ATTRIBUTION}</a>.`;
     onChange();
   }
   async function update(next, nextMode) {
@@ -270,6 +311,7 @@ export function routeWeather(root, { onChange = () => {} } = {}) {
     const fresh = profile?.samples?.length ? routePoints(profile.samples) : [];
     if (!fresh.length) { root.hidden = true; points = []; forecasts = null; result = null; overviews = null; onChange(); return; }
     root.hidden = false;
+    onStart(startMs());
     const same = fresh.length === points.length && fresh.every((p, k) => p.lat === points[k].lat && p.lon === points[k].lon && p.ele === points[k].ele);
     points = fresh;
     // The mode or the pace may have changed the times: redo the timeline.
@@ -282,7 +324,7 @@ export function routeWeather(root, { onChange = () => {} } = {}) {
       const got = await loadPointsForecast(points);
       if (mine !== job) return;
       if (!got.some(Boolean)) throw new Error('No forecast saved for this route (offline)');
-      forecasts = got; overviews = null; best = undefined; renderTimeline(); evaluate();
+      forecasts = got; overviews = null; best = undefined; onForecast(); renderTimeline(); evaluate();
     } catch (error) {
       if (mine === job) summary.textContent = `No forecast: ${error.message}`;
     }
@@ -304,5 +346,13 @@ export function routeWeather(root, { onChange = () => {} } = {}) {
     const r = rowAt(at); if (!r?.w) return '';
     return ` · ${clock(r.time)} · ${Math.round(r.w.temperature)} °C, ${weatherKind(r.w.code).label.toLowerCase()}`;
   }
-  return { update, band, readout, hide: () => { job++; root.hidden = true; } };
+  // The forecast at the route point nearest to distance `at`, at a time.
+  function conditionsAt(at, time) {
+    if (!forecasts || !points.length) return null;
+    let k = 0; points.forEach((p, i) => { if (Math.abs(p.at - at) < Math.abs(points[k].at - at)) k = i; });
+    const w = forecasts[k] ? forecastAt(forecasts[k], time) : null;
+    return w && { ...w, ele: points[k].ele };
+  }
+  function refresh() { if (!points.length) return; overviews = null; best = undefined; renderTimeline(); evaluate(); }
+  return { update, band, readout, conditionsAt, refresh, start: startMs, hide: () => { job++; root.hidden = true; } };
 }

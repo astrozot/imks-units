@@ -481,8 +481,13 @@ html.short-view.pano-open { background: #16201e; }
 .wx-rain { color: #2f78c4; min-height: 2.1em; text-align: center; }
 :root[data-theme="dark"] .wx-rain { color: #7fb2e5; }
 .wx-wind { text-align: center; }
+.wx-uv, .wx-aq { min-width: 22px; min-height: 17px; padding: 0 3px; border-radius: 5px; text-align: center; font-size: .74rem; font-weight: 650; line-height: 17px; color: #fff; background: var(--c, transparent); text-shadow: 0 0 2px rgb(0 0 0 / .55); }
+.wx-hours .wx-legend .wx-uv, .wx-hours .wx-legend .wx-aq { color: var(--muted); font-weight: 500; text-shadow: none; }
+.wx-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); vertical-align: baseline; }
+.weather .wx-air { margin: 0 12px 6px; font-size: .8rem; color: var(--muted); line-height: 1.35; }
+.weather .wx-air b { color: var(--ink); font-weight: 600; }
 .wx-days { margin: 0; padding: 0 12px; list-style: none; border-top: 1px solid var(--line); }
-.wx-day { display: grid; grid-template-columns: 4.6em 30px 1fr auto auto 12px; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 0; text-align: left; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.wx-day { display: grid; grid-template-columns: 4.6em 30px 1fr auto auto auto 12px; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 0; text-align: left; font-size: .88rem; font-variant-numeric: tabular-nums; }
 .wx-day::after { content: '›'; color: var(--muted); font-size: 1.1rem; transition: transform .2s; justify-self: center; }
 .wx-day[aria-expanded="true"]::after { transform: rotate(90deg); }
 .wx-day[aria-expanded="true"] > span:first-child { font-weight: 650; }
@@ -567,3 +572,21 @@ html.short-view.pano-open { background: #16201e; }
 .rec-panel .actions.pair { gap: 8px; }
 .log-head { margin: 14px 0 2px; font-size: .9rem; color: var(--muted); }
 .log-list .log-join { flex: none; padding: 8px 8px; border-radius: 10px; color: var(--accent); font-size: .8rem; font-weight: 650; }
+
+/* Avalanche terrain along the route (avalanche.js). */
+.route-avalanche { margin: 6px 0 10px; }
+.route-avalanche .av-now { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.route-avalanche[data-level="3"] summary b { color: var(--warn); }
+.av-level { display: inline-block; min-width: 20px; padding: 0 4px; border-radius: 4px; background: var(--c); color: #1d1d1d; font-weight: 750; font-size: .8rem; text-align: center; line-height: 18px; border: 1px solid rgb(0 0 0 / .25); }
+.av-now .av-level { min-width: 26px; line-height: 24px; font-size: .95rem; }
+.av-stretches, .av-bulletins { margin: 0 12px 6px; padding: 0; list-style: none; font-size: .84rem; }
+.av-stretches button { display: block; width: 100%; padding: 4px 0 4px 18px; position: relative; text-align: left; font-size: inherit; color: inherit; line-height: 1.35; }
+.av-stretches button::before { content: ''; position: absolute; left: 2px; top: 9px; width: 10px; height: 10px; border-radius: 3px; background: #f08c00; }
+.av-stretches li[data-level="2"] button::before { background: #d42a1e; }
+.av-stretches li[data-level="2"] b { color: var(--warn); }
+.av-bulletins li { padding: 6px 0; border-top: 1px solid var(--line); }
+.av-bulletins p { margin: 2px 0; line-height: 1.35; }
+.av-bulletins .hint { margin: 2px 0 0; font-size: .76rem; }
+.av-highlights { color: var(--muted); }
+.av-assumed { color: var(--muted); font-size: .78rem; }
+.route-avalanche .av-source { margin: 4px 12px 10px; font-size: .76rem; }

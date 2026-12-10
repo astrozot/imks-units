@@ -416,29 +416,34 @@ const distance = (a, b) => {
 const formatDistance = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
 
 // Ground elevation from the same Terrarium tiles as the map (saved or online).
-const demTiles = new Map();
+// demTile(x, y): the z12 tile's RGBA pixels ({ size, data }), one shared
+// request per tile (the centre readout asks on every frame of a pan; the
+// avalanche check reads all tiles along a route).
+const DEM_ZOOM = 12, demTiles = new Map();
+function demTile(x, y) {
+  const key = `${DEM_ZOOM}/${x}/${y}`;
+  let pending = demTiles.get(key);
+  if (!pending) {
+    const url = (shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp').replace('{z}', DEM_ZOOM).replace('{x}', x).replace('{y}', y);
+    pending = (async () => {
+      const response = await fetch(url); if (!response.ok) throw new Error('no tile');
+      const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), g = canvas.getContext('2d', { willReadFrequently: true });
+      g.drawImage(bitmap, 0, 0); const result = { size: bitmap.width, data: g.getImageData(0, 0, bitmap.width, bitmap.height).data }; bitmap.close();
+      return result;
+    })();
+    if (demTiles.size > 24) demTiles.delete(demTiles.keys().next().value);
+    demTiles.set(key, pending);
+    // A failed tile (offline, missing) is not remembered: retry next time.
+    pending.catch(() => { if (demTiles.get(key) === pending) demTiles.delete(key); });
+  }
+  return pending;
+}
 async function elevationAt(lat, lon) {
   try {
-    const z = 12, n = 2 ** z, fx = (lon + 180) / 360 * n, fy = (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n;
-    const x = Math.floor(fx), y = Math.floor(fy), key = `${z}/${x}/${y}`;
-    // One shared request per tile: the centre readout asks on every frame of a pan.
-    let pending = demTiles.get(key);
-    if (!pending) {
-      const url = (shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp').replace('{z}', z).replace('{x}', x).replace('{y}', y);
-      pending = (async () => {
-        const response = await fetch(url); if (!response.ok) throw new Error('no tile');
-        const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), g = canvas.getContext('2d', { willReadFrequently: true });
-        g.drawImage(bitmap, 0, 0); const result = { size: bitmap.width, data: g.getImageData(0, 0, bitmap.width, bitmap.height).data }; bitmap.close();
-        return result;
-      })();
-      if (demTiles.size > 16) demTiles.delete(demTiles.keys().next().value);
-      demTiles.set(key, pending);
-      // A failed tile (offline, missing) is not remembered: retry next time.
-      pending.catch(() => { if (demTiles.get(key) === pending) demTiles.delete(key); });
-    }
-    const tile = await pending;
-    const { size, data } = tile, px = Math.min(size - 1.001, Math.max(0, (fx - x) * size - .5)), py = Math.min(size - 1.001, Math.max(0, (fy - y) * size - .5));
+    const n = 2 ** DEM_ZOOM, fx = (lon + 180) / 360 * n, fy = (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n;
+    const x = Math.floor(fx), y = Math.floor(fy);
+    const { size, data } = await demTile(x, y), px = Math.min(size - 1.001, Math.max(0, (fx - x) * size - .5)), py = Math.min(size - 1.001, Math.max(0, (fy - y) * size - .5));
     const h = (i, j) => { const k = (j * size + i) * 4; return data[k] * 256 + data[k + 1] + data[k + 2] / 256 - 32768; };
     const i = Math.floor(px), j = Math.floor(py), u = px - i, v = py - j;
     return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
@@ -451,7 +456,7 @@ const places = placesUI({ notice, elevationAt, formatDistance: m => formatDistan
   center: () => { const c = map ? map.getCenter() : { lat: 0, lng: 0 }; return [c.lat, c.lng]; } });
 
 const planner = routePlanner({
-  notice, elevationAt, remember, remembered,
+  notice, elevationAt, demTile, remember, remembered,
   walking: () => ({ model: settings.walking, pace: settings.pace }),
   // The same vector tiles as the map, through the service worker (saved areas
   // first). Without the service worker only online routing is available.

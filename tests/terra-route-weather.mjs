@@ -34,6 +34,27 @@ assert.deepEqual(hazardsOf({ code: 1, precipitation: 0, temperature: 10, gusts: 
 assert.deepEqual(hazardsOf({ code: 1, precipitation: 0, temperature: 10, gusts: 35 }, { mode: 'bike' }).map(([k]) => k), ['wind']);
 assert.deepEqual(hazardsOf({ code: 73, precipitation: 1, temperature: -2, gusts: 10 }).map(([k]) => k), ['snow']);
 assert.deepEqual(hazardsOf({ code: 1, precipitation: 0, temperature: 10, gusts: 10 }, { sunAlt: -10 }).map(([k]) => k), ['dark']);
+// Heat and cold as they feel: apparent temperature; on a bike, the riding wind.
+assert.deepEqual(hazardsOf({ code: 0, precipitation: 0, temperature: 29, apparent: 33, gusts: 10 }), [['heat', 1]]);
+assert.deepEqual(hazardsOf({ code: 0, precipitation: 0, temperature: 33, apparent: 37, gusts: 10 }), [['heat', 2]]);
+assert.deepEqual(hazardsOf({ code: 0, precipitation: 0, temperature: 33, apparent: 37, gusts: 10 }, { mode: 'car' }), [], 'no heat for cars');
+assert.deepEqual(hazardsOf({ code: 0, precipitation: 0, temperature: -6, apparent: -9, wind: 10, gusts: 15 }), []);
+assert.deepEqual(hazardsOf({ code: 0, precipitation: 0, temperature: -6, apparent: -9, wind: 10, gusts: 15 }, { mode: 'bike' }), [['cold', 1]], 'riding wind chill');
+assert.deepEqual(hazardsOf({ code: 0, precipitation: 0, temperature: -18, apparent: -29, gusts: 30 }), [['cold', 3]]);
+// UV: very high from 8, from 6 on snow; air: poor from index 60.
+assert.deepEqual(hazardsOf({ code: 0, precipitation: 0, temperature: 15, gusts: 10, uv: 8.2 }), [['uv', 1]]);
+assert.deepEqual(hazardsOf({ code: 0, precipitation: 0, temperature: 0, gusts: 10, uv: 6, snowDepth: .4 }), [['uv', 1]]);
+assert.deepEqual(hazardsOf({ code: 0, precipitation: 0, temperature: 15, gusts: 10, uv: 6 }), []);
+assert.deepEqual(hazardsOf({ code: 0, precipitation: 0, temperature: 15, gusts: 10, aqi: 72, pm25: 40, aqiPm25: 72, o3: 60, aqiO3: 20 }), [['air', 1]]);
+{
+  // Warnings name the feels-like temperature and the pollutant.
+  const hot = points.map(p => { const f = forecast(p.ele); f.temperature = f.time.map(() => 33); f.apparent = f.time.map(() => 38); f.air = { time: f.time, aqi: f.time.map(() => 85), pm10: f.time.map(() => 120), aqiPm10: f.time.map(() => 85) }; return f; });
+  const r = evaluateRoute(points, hot, +day0 + 36 * 3600e3);
+  assert.match(r.warnings.find(w => w.key === 'heat').text, /feels like 38 °C \(air 33 °C\)/);
+  assert.match(r.warnings.find(w => w.key === 'air').text, /very poor \(index 85, PM10\)/);
+  // An extra score (avalanches) is added to each start's.
+  assert.equal(evaluateRoute(points, hot, +day0 + 36 * 3600e3, { extra: () => 4 }).score, r.score + 4);
+}
 
 // A start at 12:00 today walks into the storms of the hour 13–14 (Open-Meteo
 // gives each hour's weather at its end), from 13:30 (km 4.5).

@@ -1,0 +1,105 @@
+// Avalanche terrain along a route (terra/avalanche.js) with a synthetic
+// terrain model and bulletin: bulletin parsing and selection by time,
+// danger by elevation and half day, core zones, the steepness limits, slopes
+// on and above the route (alpha angle, ridges), wet snow and the score.
+// Run with: node tests/terra-avalanche.mjs
+import assert from 'node:assert/strict';
+import { parseBulletins, byRegion, bulletinAt, dangerAt, problemsAt, classify, limits, warming, regionAt, DemGrid, slopesAt, assess, prune, stretches, avalancheScore, describe, aspectName } from '../terra/avalanche.js';
+
+// --- Bulletins
+const day = new Date(); day.setHours(0, 0, 0, 0);
+const iso = ms => new Date(ms).toISOString();
+const caaml = (from, to, ratings, problems, id = 'b1') => ({ bulletins: [{ bulletinID: id, publicationTime: iso(from - 3600e3), validTime: { startTime: iso(from), endTime: iso(to) },
+  regions: [{ regionID: 'XX-01', name: 'Test range' }], dangerRatings: ratings, avalancheProblems: problems, source: { provider: { name: 'Test service', website: 'https://example.org' } } }] });
+const json = caaml(+day, +day + 864e5,
+  [{ mainValue: 'moderate', elevation: { upperBound: 'treeline' }, validTimePeriod: 'all_day' }, { mainValue: 'considerable', elevation: { lowerBound: 'treeline' }, validTimePeriod: 'all_day' }, { mainValue: 'no_snow', elevation: { upperBound: '800' } }],
+  [{ problemType: 'wind_slab', aspects: ['N', 'NE', 'E'], elevation: { lowerBound: '2200' }, validTimePeriod: 'all_day' }, { problemType: 'wet_snow', aspects: ['S', 'SE', 'SW'], elevation: { upperBound: '2400' }, validTimePeriod: 'later' }, { problemType: 'favourable_situation', aspects: ['N'] }]);
+const [b] = parseBulletins(json, 'XX');
+assert.equal(b.ratings.length, 2, 'no_snow is dropped');
+assert.equal(b.problems.length, 2, 'favourable_situation is not a problem');
+assert.equal(dangerAt(b, 1500, +day + 10 * 3600e3), 2);
+assert.equal(dangerAt(b, 2500, +day + 10 * 3600e3), 3);
+assert.equal(aspectName(44), 'NE'); assert.equal(aspectName(350), 'N');
+const morning = +day + 9 * 3600e3, afternoon = +day + 14 * 3600e3;
+assert.deepEqual(problemsAt(b, { aspect: 45, ele: 2500 }, morning).map(p => p.type), ['wind_slab']);
+assert.deepEqual(problemsAt(b, { aspect: 45, ele: 2000 }, morning), [], 'below the wind slabs');
+assert.deepEqual(problemsAt(b, { aspect: 180, ele: 2000 }, morning), [], 'wet snow only in the afternoon');
+assert.deepEqual(problemsAt(b, { aspect: 180, ele: 2000 }, afternoon).map(p => p.type), ['wet_snow']);
+assert.deepEqual(problemsAt(b, { aspect: 180, ele: 2000 }, afternoon, false), [], 'not warming: no wet snow');
+
+// Selection by time: valid, else the newest before (assumed unchanged).
+const later = parseBulletins(caaml(+day + 864e5, +day + 2 * 864e5, [{ mainValue: 'high' }], [], 'b2'), 'XX');
+const regions = byRegion([b, ...later]);
+assert.equal(bulletinAt(regions.get('XX-01'), morning).bulletin.id, 'b1');
+assert.equal(bulletinAt(regions.get('XX-01'), morning + 864e5).bulletin.id, 'b2');
+const far = bulletinAt(regions.get('XX-01'), morning + 4 * 864e5);
+assert.equal(far.bulletin.id, 'b2'); assert.equal(far.assumed, true);
+
+// Limits and classes: considerable in the core zone → red from 35°, orange from 30°;
+// outside it (one level lower) → red from 40°.
+assert.deepEqual(limits(3), { orange: 30, red: 35 });
+assert.deepEqual(limits(2), { orange: 35, red: 40 });
+assert.equal(limits(1).red, Infinity);
+assert.equal(classify({ slope: 36, aspect: 45, ele: 2500, alpha: null }, b, morning).cls, 2);
+assert.equal(classify({ slope: 32, aspect: 45, ele: 2500, alpha: null }, b, morning).cls, 1);
+assert.equal(classify({ slope: 36, aspect: 270, ele: 2500, alpha: null }, b, morning).cls, 1, 'outside the core zone');
+assert.equal(classify({ slope: 28, aspect: 270, ele: 2500, alpha: null }, b, morning), null);
+// Above the route: full class when medium avalanches reach (alpha ≥ 28°),
+// one less down to 24° at considerable, none below.
+assert.equal(classify({ slope: 38, aspect: 45, ele: 2500, alpha: 30 }, b, morning).cls, 2);
+assert.equal(classify({ slope: 38, aspect: 45, ele: 2500, alpha: 26 }, b, morning).cls, 1);
+assert.equal(classify({ slope: 38, aspect: 45, ele: 2500, alpha: 22 }, b, morning), null);
+
+// Warming: a south slope in the noon sun; a north slope in the cold shade.
+assert.equal(warming({ slope: 35, aspect: 180, ele: 2000 }, { alt: 25, az: 180 }, { temperature: -8, ele: 2000, cloud: 10 }), true);
+assert.equal(warming({ slope: 35, aspect: 0, ele: 2000 }, { alt: 25, az: 180 }, { temperature: -8, ele: 2000, cloud: 10 }), false);
+assert.equal(warming({ slope: 35, aspect: 0, ele: 2000 }, { alt: 25, az: 180 }, { temperature: 6, ele: 1500, cloud: 10 }), true, '6 °C at 1500 m: 2.75 °C at 2000 m');
+assert.equal(warming({ slope: 35, aspect: 0, ele: 2000 }, { alt: 25, az: 180 }, { temperature: 4, ele: 1500, cloud: 10 }), false, '4 °C at 1500 m: 0.75 °C at 2000 m');
+
+// --- Regions: point in an outline, else the nearest within ~2 km.
+const areas = [{ key: 'XX', bbox: [10, 46, 11, 47], regions: [{ id: 'XX-01', bbox: [10, 46, 11, 47], rings: [[10, 46, 11, 46, 11, 47, 10, 47, 10, 46]] }] }];
+assert.deepEqual(regionAt(areas, 46.5, 10.5), { key: 'XX', id: 'XX-01' });
+assert.deepEqual(regionAt(areas, 46.5, 11.01), { key: 'XX', id: 'XX-01' }, 'just outside');
+assert.equal(regionAt(areas, 46.5, 12), null);
+
+// --- Terrain: a flat valley floor at 2000 m with a 40° slope rising to the
+// north-east of the trail (so the slope faces south-west, towards it), and
+// a separate 40° north-east-facing slope the trail climbs across.
+const grid = new DemGrid(), n = 512, lat0 = 46.5, lon0 = 10.5;
+const [gx0, gy0] = grid.project(lat0, lon0), tx = Math.floor(gx0 / n), ty = Math.floor(gy0 / n), mpp = grid.mpp(gy0);
+const heights = new Float32Array(n * n), tan40 = Math.tan(40 * Math.PI / 180);
+for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+  const x = (tx * n + i - gx0) * mpp, y = (gy0 - (ty * n + j)) * mpp; // metres east, north of the trail
+  // Face: rises north-eastwards beyond 150 m (distance along the NE axis).
+  const ne = (x + y) / Math.SQRT2;
+  heights[j * n + i] = 2000 + Math.max(0, Math.min(500, (ne - 150) * tan40));
+}
+grid.add(tx, ty, heights);
+const at = (dx, dy) => grid.at(Math.round(gx0) + dx, Math.round(gy0) + dy);
+const face = at(Math.round(300 / mpp), -Math.round(300 / mpp));
+assert.ok(Math.abs(face.slope - 40) < 1.5, `face slope ${face.slope}`);
+assert.ok(Math.abs(face.aspect - 225) < 3, `face aspect ${face.aspect} (faces SW, towards the trail)`);
+const sample = { at: 0, t: 0, lat: lat0, lon: lon0, ele: 2000 };
+const here = slopesAt(sample, grid);
+assert.ok(here.slopes.some(s => s.alpha != null && s.slope > 38), 'the face above reaches the trail');
+assert.ok(!here.slopes.some(s => s.alpha == null), 'the trail itself is flat');
+// The face is SW-facing at 2000–2500 m: at considerable outside the core
+// (wind slab is N–E), a 40° slope → red at L 2 … red from 40°.
+here.region = 'XX-01';
+const [graded] = assess([here], regions, morning);
+assert.ok(graded.cls >= 1, `class ${graded.cls}`);
+assert.match(describe({ cls: graded.cls, why: graded.why }), /below 4\d° SW slopes/);
+// Far from the face (1.5 km to the south-west): nothing reaches.
+const away = slopesAt({ at: 0, t: 0, lat: lat0 - .01, lon: lon0 - .012, ele: 2000 }, grid);
+assert.ok(!away.slopes.some(s => s.slope > 38 && s.alpha >= 24), 'out of reach');
+
+// --- Stretches and score.
+const pts = [0, 1, 2, 3, 4, 5].map(i => ({ ...here, at: i * 40, t: i * 30 }));
+pts[4] = { ...pts[4], slopes: [] };
+const graded6 = assess(prune(pts, regions), regions, morning);
+const found = stretches(graded6);
+assert.equal(found.length, 1, 'a single unflagged point is bridged');
+assert.equal(found[0].from, 0); assert.equal(found[0].to, 200);
+assert.equal(avalancheScore(graded6), graded6.some(p => p.cls === 2) ? 4 : 1);
+assert.equal(avalancheScore(assess(pts.map(p => ({ ...p, slopes: [] })), regions, morning)), 0);
+console.log('Terra avalanche terrain: bulletins, danger, core zones, limits, alpha angle, warming, regions, slopes, stretches passed');

@@ -1,7 +1,8 @@
 // Weather forecasts for a place, shared by Terra and Coelum: Open-Meteo's
 // forecast API (best available model for the place: MeteoSwiss ICON-CH,
 // DWD ICON, ECMWF IFS…, downscaled to the requested elevation) and its
-// air-quality API (CAMS aerosol optical depth and dust). Both are free for
+// air-quality API (CAMS: aerosol optical depth, dust, the European air
+// quality index and its pollutants). Both are free for
 // non-commercial use, CC BY 4.0, keyless and CORS-enabled. This module is
 // the only place that knows the provider: callers see the normalised
 // forecast below, so a paid plan, a self-hosted Open-Meteo or another
@@ -26,10 +27,20 @@ const HOURLY = {
   cloud: 'cloud_cover', cloudLow: 'cloud_cover_low', cloudMid: 'cloud_cover_mid', cloudHigh: 'cloud_cover_high',
   wind: 'wind_speed_10m', gusts: 'wind_gusts_10m', windDirection: 'wind_direction_10m',
   freezingLevel: 'freezing_level_height', snowDepth: 'snow_depth', visibility: 'visibility', cape: 'cape', day: 'is_day',
+  // Feels-like temperature (with humidity, wind and sunshine), the UV index
+  // under the forecast clouds, and new snow (cm in the hour).
+  apparent: 'apparent_temperature', uv: 'uv_index', snowfall: 'snowfall',
 };
-const AIR = { aod: 'aerosol_optical_depth', dust: 'dust' };
+// Air quality (CAMS Europe, 5 days): the European air quality index (EEA,
+// the worst of its pollutants' sub-indices) and the pollutants in µg/m³.
+const AIR = {
+  aod: 'aerosol_optical_depth', dust: 'dust',
+  aqi: 'european_aqi', pm25: 'pm2_5', pm10: 'pm10', no2: 'nitrogen_dioxide', o3: 'ozone', so2: 'sulphur_dioxide',
+  aqiPm25: 'european_aqi_pm2_5', aqiPm10: 'european_aqi_pm10', aqiNo2: 'european_aqi_nitrogen_dioxide', aqiO3: 'european_aqi_ozone', aqiSo2: 'european_aqi_sulphur_dioxide',
+};
+const AIR_FIELDS = Object.keys(AIR);
 // Interpolated linearly in time; the rest are taken from the hour they belong to.
-const CONTINUOUS = ['temperature', 'humidity', 'pressure', 'cloud', 'cloudLow', 'cloudMid', 'cloudHigh', 'wind', 'gusts', 'freezingLevel', 'snowDepth', 'visibility', 'cape'];
+const CONTINUOUS = ['temperature', 'humidity', 'pressure', 'cloud', 'cloudLow', 'cloudMid', 'cloudHigh', 'wind', 'gusts', 'freezingLevel', 'snowDepth', 'visibility', 'cape', 'apparent', 'uv'];
 
 // Places are rounded to 0.01° (about 1 km, finer than the best model) and
 // elevations to 10 m, so nearby requests share one forecast.
@@ -248,6 +259,7 @@ export function atElevation(f, elevation) {
   return {
     ...f, elevation,
     temperature: f.temperature.map(t => t == null ? t : t - 0.0065 * dh),
+    ...(f.apparent ? { apparent: f.apparent.map(t => t == null ? t : t - 0.0065 * dh) } : {}),
     pressure: f.pressure.map((p, i) => p == null ? p : p * Math.exp(-dh * 9.80665 * 0.0289644 / (8.31446 * (273.15 + (f.temperature[i] ?? 10) - 0.00325 * dh)))),
   };
 }
@@ -529,13 +541,29 @@ export function forecastAt(forecast, date) {
   const out = { time: t };
   for (const name of CONTINUOUS) out[name] = lerp(forecast[name]?.[b.i] ?? null, forecast[name]?.[b.j] ?? null, b.f);
   const hour = t > forecast.time[b.i] ? b.j : b.i;
-  for (const name of ['precipitation', 'precipitationProbability', 'code', 'day']) out[name] = forecast[name]?.[hour] ?? null;
+  for (const name of ['precipitation', 'precipitationProbability', 'code', 'day', 'snowfall']) out[name] = forecast[name]?.[hour] ?? null;
   const w = Math.round(b.f) ? b.j : b.i;
   out.windDirection = forecast.windDirection?.[w] ?? null;
   const a = forecast.air && bracket(forecast.air.time, t);
-  out.aod = a ? lerp(forecast.air.aod[a.i], forecast.air.aod[a.j], a.f) : null;
-  out.dust = a ? lerp(forecast.air.dust[a.i], forecast.air.dust[a.j], a.f) : null;
+  for (const name of AIR_FIELDS) out[name] = a && forecast.air[name] ? lerp(forecast.air[name][a.i] ?? null, forecast.air[name][a.j] ?? null, a.f) : null;
+  out.uv = uvAtElevation(out.uv, forecast);
   return out;
+}
+// The UV index grows about 8 % per kilometre of height (less air above;
+// WHO: 10–12 %). Open-Meteo's index is for its model's ground, taken here as
+// the air-quality model's terrain (the only ground height it reports); a
+// forecast without it is left as it is.
+const UV_PER_KM = 0.08;
+function uvAtElevation(uv, forecast) {
+  const ground = forecast.air?.ground;
+  if (uv == null || !Number.isFinite(ground) || !Number.isFinite(forecast.elevation)) return uv;
+  return uv * (1 + UV_PER_KM * Math.max(0, forecast.elevation - ground) / 1000);
+}
+// The air at an hour of the forecast (seconds), or null.
+function airHour(forecast, t) {
+  const i = forecast.air?.time?.indexOf(t) ?? -1;
+  if (i < 0) return null;
+  return Object.fromEntries(AIR_FIELDS.map(name => [name, forecast.air[name]?.[i] ?? null]));
 }
 
 // The forecast's hours from a moment on (every `step` hours), for strips.
@@ -546,6 +574,8 @@ export function forecastHours(forecast, from = Date.now(), { hours = 48, step = 
     if (t < t0 || Math.round((t - t0) / 3600) % step) continue;
     const row = { time: t };
     for (const name of Object.keys(HOURLY)) row[name] = forecast[name]?.[i] ?? null;
+    row.uv = uvAtElevation(row.uv, forecast);
+    Object.assign(row, airHour(forecast, t) || Object.fromEntries(AIR_FIELDS.map(name => [name, null])));
     // Precipitation over the step, not just its last hour.
     if (step > 1) row.precipitation = forecast.precipitation.slice(Math.max(0, i - step + 1), i + 1).reduce((s, v) => s + (v || 0), 0);
     out.push(row);
@@ -585,3 +615,41 @@ const CODES = [
 const BY_CODE = new Map(CODES.map(([code, kind, label]) => [code, { kind, label }]));
 export const weatherKind = code => BY_CODE.get(code) || { kind: 'unknown', label: 'Unknown' };
 
+
+// UV index bands (WHO): level 0–4 with the WHO colours.
+const UV_BANDS = [[3, 'Low', '#3ea72d'], [6, 'Moderate', '#d8b600'], [8, 'High', '#f18b00'], [11, 'Very high', '#e53210'], [Infinity, 'Extreme', '#8e44ad']];
+export function uvLevel(uv) {
+  if (uv == null) return null;
+  const level = UV_BANDS.findIndex(([below]) => Math.round(uv) < below);
+  return { level, label: UV_BANDS[level][1], colour: UV_BANDS[level][2] };
+}
+// European air quality index bands (EEA): level 0–5 with the EEA colours.
+const AQI_BANDS = [[20, 'Good', '#50f0e6'], [40, 'Fair', '#50ccaa'], [60, 'Moderate', '#d8c200'], [80, 'Poor', '#ff5050'], [100, 'Very poor', '#960032'], [Infinity, 'Extremely poor', '#7d2181']];
+export function airLevel(aqi) {
+  if (aqi == null) return null;
+  const level = AQI_BANDS.findIndex(([below]) => aqi < below);
+  return { level, label: AQI_BANDS[level][1], colour: AQI_BANDS[level][2] };
+}
+// The pollutants (µg/m³) of a forecastAt / forecastHours row, worst sub-index
+// first; `main` is the one that sets the index.
+export const POLLUTANTS = [['pm25', 'aqiPm25', 'PM2.5'], ['pm10', 'aqiPm10', 'PM10'], ['no2', 'aqiNo2', 'NO₂'], ['o3', 'aqiO3', 'O₃'], ['so2', 'aqiSo2', 'SO₂']];
+export function pollutants(w) {
+  const list = POLLUTANTS.filter(([value]) => w?.[value] != null).map(([value, index, label]) => ({ label, value: w[value], index: w[index] ?? null }));
+  list.sort((a, b) => (b.index ?? -1) - (a.index ?? -1));
+  return { list, main: list[0]?.index != null ? list[0].label : null };
+}
+// Wind chill (°C; Environment Canada / NWS 2001) for air at t °C and wind
+// (km/h, at face height); only below 10 °C with some wind, else t itself.
+export function windChill(t, wind) {
+  if (t == null || t > 10 || wind == null || wind < 4.8) return t;
+  const v = wind ** 0.16;
+  return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v;
+}
+// How warm or cold it feels: the forecast's apparent temperature (humidity,
+// wind, sunshine), else the air temperature; with `airflow` (km/h: riding
+// speed) the wind chill of wind + airflow when that is colder.
+export function feelsLike(w, { airflow = 0 } = {}) {
+  if (!w || w.temperature == null) return null;
+  const apparent = w.apparent ?? w.temperature;
+  return airflow > 0 ? Math.min(apparent, windChill(w.temperature, (w.wind ?? 0) + airflow)) : apparent;
+}
