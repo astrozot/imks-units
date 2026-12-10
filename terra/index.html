@@ -35,6 +35,7 @@
     <symbol id="i-saved" viewBox="0 0 24 24"><path d="M12 3v10m-4-4 4 4 4-4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
     <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10a4 4 0 0 1 0 8H7Z"/><path d="M4 4l16 16"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4.5" ry="9"/><path d="M3 12h18"/></symbol>
     <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Z"/><path d="M9 4v14m6-12v14"/></symbol>
     <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
@@ -90,6 +91,7 @@
     <div class="search-bar">
       <svg aria-hidden="true"><use href="#i-search"/></svg>
       <input id="search-input" type="search" placeholder="Summits, huts, places…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search names">
+      <button id="search-scope" class="icon scope" type="button" aria-pressed="false" aria-label="Search worldwide" hidden><svg aria-hidden="true"><use href="#i-globe"/></svg></button>
       <button id="search-close" class="icon" type="button" aria-label="Close search"><svg><use href="#i-close"/></svg></button>
     </div>
     <p id="search-hint" class="hint"></p>

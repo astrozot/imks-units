@@ -184,6 +184,10 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; paddin
 .search-bar input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; color: var(--ink); }
 .search-bar input::-webkit-search-cancel-button { display: none; }
 .search-bar .icon { width: 46px; height: 100%; border-radius: 0; border-left: 1px solid var(--line); color: var(--ink); }
+/* Worldwide switch: the globe turns accent-coloured when on. */
+.search-bar .scope { color: var(--muted); }
+.search-bar .scope svg { stroke-width: 1.6; }
+.search-bar .scope[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .search .hint { margin: 10px 16px; }
 .search .hint:empty { display: none; }
 #search-results { list-style: none; margin: 0; padding: 0 0 6px; overflow-y: auto; overscroll-behavior: contain; }

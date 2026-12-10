@@ -46,6 +46,14 @@ already loaded. Inside an area saved with panoramas the catalogue is read
 offline from the area's package; elsewhere offline, only loaded map names are
 searched. Choosing a result centres the map and opens its details.
 
+The globe in the map's search bar switches to **worldwide** search (online;
+remembered). Up to three matching saved places and names on the loaded map
+stay on top, followed by [Photon](https://photon.komoot.io/) results (komoot's OpenStreetMap geocoder),
+favouring places near the map centre; each shows its region and country.
+Queries start after 3 letters and a short typing pause, and repeat queries are
+answered from memory, to stay within Photon's fair-use terms. Lakes, towns and
+regions are framed by their extent. The panorama's search stays local.
+
 **Saved places.** In a place's panel, **Favourite** saves a place you like
 (typically a mapped one: its name is kept) and **Add marker** saves your own
 point (tap empty ground, or the centre readout to use the cross). Either way
@@ -615,6 +623,10 @@ Weather: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, free for
 non-commercial use), from MeteoSwiss, DWD, ECMWF and other national weather
 services; aerosols from Copernicus CAMS. Commercial use needs an Open-Meteo
 subscription or a self-hosted instance (only `../js/weather.js` changes).
+
+Worldwide search: [Photon](https://photon.komoot.io/) public API by komoot
+(OpenStreetMap data, ODbL), fair use only; the typed query is sent to komoot.
+A self-hosted Photon needs only `PHOTON_URL` in `search.js` changed.
 
 Vendored browser distributions, with no runtime CDN dependency:
 

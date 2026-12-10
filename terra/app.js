@@ -13,7 +13,7 @@ import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './t
 import { holdingStore, sweepSavedTiles, migrateSavedAreas } from './saved-tiles.js';
 import { mapPixelRatio, contourCacheSize, whenMapSettles, patchTerrain } from './map-performance.js';
 import { ContourActor } from './contour-actor.js';
-import { createSearch, tileFeature } from './search.js';
+import { createSearch, tileFeature, searchWorld } from './search.js';
 import { watchHeading } from './orientation.js';
 import { offlineTerrainStore } from './terrain-source.js';
 import { fetchTerrainNames } from '../js/terrainnames.js';
@@ -73,7 +73,7 @@ const search = createSearch({ loadCatalogue: async center => {
   }
   try { return { features: (await fetchTerrainNames(center, { groups: NAME_GROUPS })).features }; }
   catch (error) { if (navigator.onLine) throw error; return { features: [], note: 'Offline outside areas saved with panoramas: only names on the loaded map are searched' }; }
-} });
+}, searchWorld, scope: remembered('searchScope', 'near'), onScope: scope => remember('searchScope', scope) });
 function mapNames() {
   if (!map?.getSource('basemap')) return [];
   return ['mountain_peak', 'poi', 'place', 'water_name'].flatMap(sourceLayer => map.querySourceFeatures('basemap', { sourceLayer }).map(f => tileFeature(Object.assign(f, { sourceLayer })))).filter(Boolean);
@@ -81,8 +81,10 @@ function mapNames() {
 $('open-search').onclick = () => {
   if (!map) return;
   const c = visibleCenter();
-  search.open({ center: [c.lat, c.lng], extra: [...places.searchable(), ...mapNames()], onPick: f => {
-    map.jumpTo({ center: [f.lon, f.lat], zoom: Math.max(map.getZoom(), f.group === 'settlements' ? 13 : 14) });
+  search.open({ center: [c.lat, c.lng], extra: [...places.searchable(), ...mapNames()], world: true, onPick: f => {
+    // Worldwide lakes, towns and regions come with their extent.
+    if (f.bounds) map.fitBounds(f.bounds, { padding: 40, maxZoom: f.group === 'settlements' ? 13 : 14, duration: 0 });
+    else map.jumpTo({ center: [f.lon, f.lat], zoom: Math.max(map.getZoom(), f.group === 'settlements' ? 13 : 14) });
     showPoint({ lat: f.lat, lon: f.lon, title: f.name, kind: f.kind, elevation: f.elevation, placeId: f.placeId });
   } });
 };

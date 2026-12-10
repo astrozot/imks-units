@@ -176,7 +176,37 @@ try {
   for (const k of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(field[k] - top.bar[k]) < 1.5, `search bar ${k}: ${field[k]} vs ${top.bar[k]}`);
   await page.fill('#search-input', 'peak');
   if (process.env.TERRA_SEARCH_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_SEARCH_SCREENSHOT });
+  // Worldwide: the globe switch queries Photon once per query (then from
+  // memory), lists region and country, frames a result's extent, and is remembered.
+  const photonQueries = [];
+  await context.route('https://photon.komoot.io/**', route => { photonQueries.push(new URL(route.request().url())); route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ type: 'FeatureCollection', features: [
+    { type: 'Feature', properties: { osm_type: 'N', osm_id: 1, osm_key: 'natural', osm_value: 'peak', name: 'Matterhorn', state: 'Valais/Wallis', countrycode: 'CH' }, geometry: { type: 'Point', coordinates: [7.6586, 45.9763] } },
+    { type: 'Feature', properties: { osm_type: 'R', osm_id: 2, osm_key: 'place', osm_value: 'town', name: 'Zermatt', state: 'Valais/Wallis', countrycode: 'CH', extent: [7.57, 46.06, 7.91, 45.92] }, geometry: { type: 'Point', coordinates: [7.7491, 46.0207] } },
+  ] }) }); });
+  const scope = page.locator('#search-scope');
+  assert.ok(await scope.isVisible() && (await scope.getAttribute('aria-pressed')) === 'false');
+  const scopeBox = await scope.boundingBox(), inputBox = await page.locator('#search-input').boundingBox();
+  assert.ok(scopeBox.x + scopeBox.width <= field.x + field.width && inputBox.width >= 200, `globe and a usable field fit the phone bar: ${inputBox.width}`);
+  await scope.click();
+  assert.equal(await scope.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => localStorage.getItem('terra:searchScope')), '"world"');
+  await page.fill('#search-input', 'zerm');
+  await page.locator('#search-results button', { hasText: 'Zermatt' }).waitFor();
+  assert.equal(photonQueries.length, 1);
+  assert.match(await page.textContent('#search-results'), /Valais\/Wallis, Switzerland/);
+  if (process.env.TERRA_WORLD_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_WORLD_SCREENSHOT, clip: { x: 0, y: 0, width: 390, height: 300 } });
+  await page.locator('#search-results button', { hasText: 'Zermatt' }).click();
+  const framed = await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const c = map.getCenter(); return [c.lat, c.lng]; });
+  assert.ok(Math.abs(framed[0] - 45.99) < .05 && Math.abs(framed[1] - 7.74) < .05, `framed Zermatt's extent: ${framed}`);
+  await page.click('#open-search');
+  await page.fill('#search-input', 'zerm');
+  await page.locator('#search-results button', { hasText: 'Zermatt' }).waitFor();
+  assert.equal(photonQueries.length, 1, 'a repeated query comes from memory');
+  await scope.click();
+  assert.equal(await scope.getAttribute('aria-pressed'), 'false');
   await page.click('#search-close');
+  await page.keyboard.press('Escape');
+  await context.unroute('https://photon.komoot.io/**');
   if (process.env.TERRA_PHONE_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_PHONE_SCREENSHOT });
   // Saved places: a mapped point as a favourite (type guessed, comment), a bare point as a marker.
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('terra:places') || '[]'));
