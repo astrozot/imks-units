@@ -1,6 +1,6 @@
 import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource } from './weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource, forecastAt } from './weather.js';
 import { setWeatherRefraction } from './refraction.js';
 import {detailRiseSet} from './detailriseset.js';
 import {trajectoryCoordinates,relativeTrajectoryVector} from './skytrajectory.js';
@@ -595,6 +595,12 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }
     return cloudMemo.clouds;
   };
+  // The forecast's 10 m wind (m/s) for the chart's hour: how rough water is.
+  const skyWind = () => {
+    if (!airForecast || observerOrigin(place) !== 'topocentric' || !skyForecast?.time) return null;
+    const w = forecastAt(skyForecast, t * 1000)?.wind;
+    return Number.isFinite(w) ? Math.round(w / 3.6 * 4) / 4 : null;
+  };
   const CLOUD_NAMES = { cumulus: 'cumulus', cumulonimbus: 'cumulonimbus', stratocumulus: 'stratocumulus', stratus: 'stratus', nimbostratus: 'nimbostratus', altocumulus: 'altocumulus', altostratus: 'altostratus', cirrus: 'cirrus', cirrostratus: 'cirrostratus' };
   const skySnow = () => {
     if (!airForecast || !snowSamples || horizon !== 'terrain') return null;
@@ -983,7 +989,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (moons) { hideTerrainLens(); moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
     applyLock();
     // The air (set or forecast) and snow for this place and hour.
-    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.clouds = skyClouds(); airControls();
+    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.terrainWind = skyWind(); layers.sky.clouds = skyClouds(); airControls();
     setWeatherRefraction(refractionWeather(), t * 1000);
     const view = mark(), F = mountMatrix();
     // the camera in the horizon's frame, for drawing

@@ -183,7 +183,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   // Forecast clouds (opts.clouds: { layers, origin, drift }): over the sky's
   // objects, under the ground; they also dim the terrain's light.
   const clouds = opts.atmosphere && sky?.physical && opts.clouds?.layers?.length ? opts.clouds : null, cloudLit = clouds ? cloudLight(clouds.layers, sky.physical) : null;
-  const surface = opts.ground && opts.horizon === 'terrain' && opts.terrainSurface ? terrainRaster(ctx, opts.terrainSurface, { W, H, radius, rotation, moving: !!(view.moving || view.animating), sun, lightingSunAlt: sunAlt, solarFlux: 1 - eclipsed, moon, appearance: opts.terrainAppearance, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, snow: opts.terrainSnow, clouds: clouds && { ...clouds, light: cloudLit }, sky, onRedraw: opts.onTerrainRedraw }) : null;
+  const surface = opts.ground && opts.horizon === 'terrain' && opts.terrainSurface ? terrainRaster(ctx, opts.terrainSurface, { W, H, radius, rotation, moving: !!(view.moving || view.animating), sun, lightingSunAlt: sunAlt, solarFlux: 1 - eclipsed, moon, appearance: opts.terrainAppearance, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, snow: opts.terrainSnow, wind: opts.terrainWind, clouds: clouds && { ...clouds, light: cloudLit }, sky, onRedraw: opts.onTerrainRedraw }) : null;
   const bg = skyRaster(ctx, {
     W, H, radius, camera: { rotation, stereographic: true }, samples: view.moving ? 22000 : 45000, toJ2000: horizonToJ2000(frame), kind: 'sky',
     milkyWay: opts.milkyway, ground: opts.ground, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, eyeElevation: frame.place[2] || 0, hill: surface ? terrainForeground(opts.terrainSurface) : hill,
