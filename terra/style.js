@@ -1,6 +1,7 @@
 import { cyclingFilter, hikingFilter, footwayFilter } from './model.js';
 import { theme, lineColor } from './themes.js';
 import './trails.js';
+import './geology-tiles.js';
 const { OFFICIAL } = globalThis.TerraTrails;
 
 export const MAP_CREDIT = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a>';
@@ -44,7 +45,7 @@ export function routeGrades(settings) {
   return { route: ['any', osmRoute, ['>', off, 0]], sac: ['match', off, ...OFFICIAL.flatMap((o, i) => o ? [i, o.sac] : []), osmSac] };
 }
 
-export function mapStyle({ vector, dem, contour, aerial, trails, settings, baseAttribution = MAP_CREDIT }) {
+export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrostrat, trails, settings, baseAttribution = MAP_CREDIT }) {
   const T = theme(settings.template), line = key => lineColor(settings, key), lc = T.landcoverOpacity;
   // Map for cycling: tracks and paths count as unpaved unless mapped as paved
   // (most carry no surface); paths closed to bikes fade, open ones stay.
@@ -53,6 +54,12 @@ export function mapStyle({ vector, dem, contour, aerial, trails, settings, baseA
   const layers = [], sources = { basemap: { ...vector, attribution: baseAttribution }, dem, contour };
   // Aerial photos cover the map's areas, relief and buildings; lines and labels stay on top.
   if (aerial) sources.aerial = aerial;
+  // The geological map: opaque, under the hillshade, so the relief shades its
+  // colours as on a printed geological map.
+  if (geology) sources.geology = geology;
+  // Rock types: Macrostrat's units everywhere (vector, coloured here), the
+  // national rock-type tiles over them.
+  if (rocks && macrostrat) Object.assign(sources, { rocks, macrostrat });
   // Signed routes and difficulty: with `trails` the service worker can write
   // them onto the base map's trails (trail_rank, trail_sac, trail_vf, trail_refs,
   // trail_off, z12+).
@@ -70,6 +77,12 @@ export function mapStyle({ vector, dem, contour, aerial, trails, settings, baseA
     { filter: ['!', match('class', ['grass', 'farmland', 'forest', 'wood'])] });
   add('park', 'line', 'park', { 'line-color': T.park, 'line-opacity': .55, 'line-width': zoom(8, .8, 14, 2.4), 'line-dasharray': [3, 2] }, { minzoom: 8 });
   add('ice-edge', 'line', 'landcover', { 'line-color': T.iceEdge, 'line-width': zoom(10, .4, 15, 1.2), 'line-dasharray': [2, 1.5] }, { filter: ['==', ['get', 'class'], 'ice'], minzoom: 10 });
+  const geologyOn = !!settings.geology, rockTypes = settings.geologyStyle === 'rocks';
+  if (geology) layers.push({ id: 'geology', type: 'raster', source: 'geology', layout: visible(geologyOn && !rockTypes), paint: { 'raster-fade-duration': 150 } });
+  if (rocks && macrostrat) {
+    layers.push({ id: 'rocks-world', type: 'fill', source: 'macrostrat', 'source-layer': 'units', layout: visible(geologyOn && rockTypes), paint: { 'fill-color': globalThis.TerraGeology.MACROSTRAT_COLOR, 'fill-antialias': false } });
+    layers.push({ id: 'rocks', type: 'raster', source: 'rocks', layout: visible(geologyOn && rockTypes), paint: { 'raster-fade-duration': 150 } });
+  }
   layers.push({ id: 'hillshade', type: 'hillshade', source: 'dem', layout: visible(settings.hillshade && !settings.aerial), paint: {
     'hillshade-method': 'multidirectional', 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 6, T.hillshade.exaggeration[0], 12, T.hillshade.exaggeration[1], 16, T.hillshade.exaggeration[2]],
     'hillshade-illumination-direction': [270, 315, 0, 330], 'hillshade-illumination-altitude': [40, 40, 40, 60],

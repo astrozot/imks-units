@@ -612,3 +612,9 @@ html.short-view.pano-open { background: #16201e; }
 .rows dd.rock p { margin: 4px 0 0; font-size: .8rem; line-height: 1.35; overflow-wrap: anywhere; }
 .rows dd.rock p span { color: var(--muted); }
 .rows dd.rock .rock-source { color: var(--muted); }
+/* Geological map: style choice and the rock-type legend (Layers). */
+.geology-style { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 6px; }
+.geology-style button { height: 32px; }
+.rock-legend { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; font-size: .78rem; color: var(--muted); }
+.rock-legend li { display: flex; align-items: center; gap: 6px; line-height: 1.2; }
+.rock-legend .swatch { flex: none; width: 14px; height: 14px; border: 0; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }

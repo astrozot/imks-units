@@ -138,6 +138,16 @@ const ids = aerialStyle(true).layers.map(l => l.id), layer = id => aerialStyle(t
 assert.ok(ids.indexOf('aerial') > ids.indexOf('water') && ids.indexOf('aerial') < ids.indexOf('roads'));
 assert.equal(layer('aerial').layout.visibility, 'visible'); assert.equal(layer('buildings').layout.visibility, 'none'); assert.equal(layer('hillshade').layout.visibility, 'none');
 assert.equal(aerialStyle(false).layers.find(l => l.id === 'aerial').layout.visibility, 'none');
+const geologyStyle = (on, geologyStyle = 'rocks') => mapStyle({ vector: { type: 'vector', tiles: ['x'] }, dem: { type: 'raster-dem', tiles: ['d'] }, contour: { type: 'vector', tiles: ['c'] }, geology: { type: 'raster', tiles: ['g'], tileSize: 256 },
+  rocks: { type: 'raster', tiles: ['r'], tileSize: 256 }, macrostrat: { type: 'vector', tiles: ['m'] }, settings: { ...DEFAULTS, geology: on, geologyStyle } });
+const gids = geologyStyle(true).layers.map(l => l.id), shown = (style, id) => style.layers.find(l => l.id === id).layout.visibility;
+for (const id of ['geology', 'rocks-world', 'rocks']) assert.ok(gids.indexOf(id) > gids.indexOf('landcover') && gids.indexOf(id) < gids.indexOf('hillshade'), `${id} under the hillshade`);
+assert.ok(gids.indexOf('rocks') > gids.indexOf('rocks-world'), 'national rock tiles over Macrostrat');
+assert.deepEqual(['geology', 'rocks-world', 'rocks'].map(id => shown(geologyStyle(true), id)), ['none', 'visible', 'visible']);
+assert.deepEqual(['geology', 'rocks-world', 'rocks'].map(id => shown(geologyStyle(true, 'maps'), id)), ['visible', 'none', 'none']);
+assert.deepEqual(['geology', 'rocks-world', 'rocks'].map(id => shown(geologyStyle(false), id)), ['none', 'none', 'none']);
+assert.equal(DEFAULTS.geology, false); assert.equal(DEFAULTS.geologyStyle, 'rocks');
+assert.equal(preferences({ geologyStyle: 'maps' }).geologyStyle, 'maps'); assert.equal(preferences({ geologyStyle: 'bogus' }).geologyStyle, 'rocks');
 console.log('Terra: aerial photo sources, offline aerial plans and style passed.');
 validateVectorTile(new Uint8Array());
 validateVectorTile(new Uint8Array([26, 2, 8, 2]));

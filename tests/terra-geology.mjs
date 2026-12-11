@@ -97,4 +97,66 @@ const failing = async () => { throw new Error('offline'); };
 assert.equal(await rockAt(44.0, 3.0, { fetch: failing }), null);
 assert.equal((await rockAt(44.0, 3.0, { fetch: fake })).sourceId, 'macrostrat', 'failures are not cached');
 
+// --- Overlay tiles: which maps a tile needs, from the country outlines.
+await import('../terra/aerial-coverage.js'); await import('../terra/geology-tiles.js');
+const { plan, mapAt } = globalThis.TerraGeology;
+const tileOf = (lat, lon, z) => { const n = 2 ** z; return [z, Math.floor((lon + 180) / 360 * n), Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n)]; };
+const ids = (lat, lon, z) => plan(...tileOf(lat, lon, z)).map(p => p.map.id + (p.whole ? '!' : ''));
+assert.deepEqual(ids(46.45, 11.85, 12), ['it!'], 'Dolomites: ISPRA alone');
+assert.deepEqual(ids(46.55, 7.95, 12), ['ch!'], 'Jungfrau: swisstopo alone');
+assert.deepEqual(ids(48.5, 9.0, 10), ['macrostrat'], 'Germany: Macrostrat');
+assert.deepEqual(ids(46.33, 9.6, 9), ['macrostrat', 'it', 'ch'], 'Valtellina–Bregaglia border: both, clipped, over Macrostrat');
+assert.deepEqual(ids(45.9, 6.87, 12), ['fr!'], 'Chamonix: BRGM');
+assert.equal(mapAt(46.17, 9.87).id, 'it'); assert.equal(mapAt(46.0, 8.95).id, 'ch'); assert.equal(mapAt(47.27, 11.39).id, 'at'); assert.equal(mapAt(48.5, 9.0).id, 'macrostrat');
+
+// --- Rock types: every table entry names a class; ISPRA's 48 lithology codes are all there.
+const G = globalThis.TerraGeology, CLASSES = new Set(G.ROCKS.map(r => r.id));
+for (const [name, table] of Object.entries({ IT_LITHOLOGY: G.IT_LITHOLOGY, IT_500K: G.IT_500K, AT_500K: G.AT_500K, CH_COLORS: G.CH_COLORS })) {
+  for (const [key, rock] of Object.entries(table)) assert.ok(rock === null || CLASSES.has(rock), `${name} ${key}: ${rock}`);
+}
+assert.equal(Object.keys(G.IT_LITHOLOGY).length, 48);
+assert.equal(G.IT_LITHOLOGY.A2, 'carbonate'); assert.equal(G.IT_LITHOLOGY.E1, 'plutonic'); assert.equal(G.IT_LITHOLOGY.F5, 'mafic'); assert.equal(G.IT_LITHOLOGY.B4, 'loose');
+assert.equal(G.IT_500K['materiale non consolidato'], 'loose', 'underscores stand for spaces');
+assert.equal(G.AT_500K['500.00350'], 'carbonate'); assert.equal(G.AT_500K['500.00010'], 'ice'); assert.equal(Object.keys(G.AT_500K).length, 64, 'all legend rows but water');
+assert.equal(G.CH_COLORS['#6699cc'], 'carbonate'); assert.equal(G.CH_COLORS['#ccffff'], null, 'lakes stay transparent');
+assert.deepEqual(ids(46.45, 11.85, 12).length, 1);
+assert.deepEqual(plan(...tileOf(45.9, 6.87, 12), 'rocks').map(p => p.map.id), [], 'France: no national rock map (Macrostrat vector)');
+assert.deepEqual(plan(...tileOf(46.33, 9.6, 9), 'rocks').map(p => p.map.id), ['it', 'ch'], 'border: no Macrostrat raster under rock tiles');
+assert.equal(G.mapAt(45.9, 6.87, 'rocks').id, 'macrostrat');
+
+// Macrostrat's units: a small evaluator for the expression operators used.
+const evaluate = (e, p) => {
+  if (!Array.isArray(e)) return e;
+  const [op, ...a] = e, v = x => evaluate(x, p);
+  switch (op) {
+    case 'get': return p[a[0]] ?? null;
+    case 'literal': return a[0];
+    case 'coalesce': for (const x of a) { const r = v(x); if (r !== null && r !== undefined) return r; } return null;
+    case 'concat': return a.map(v).join('');
+    case 'downcase': return String(v(a[0])).toLowerCase();
+    case 'in': { const needle = v(a[0]), hay = v(a[1]); return Array.isArray(hay) ? hay.includes(needle) : String(hay).includes(needle); }
+    case 'any': return a.some(v); case 'all': return a.every(v); case '!': return !v(a[0]);
+    case '==': return v(a[0]) === v(a[1]); case '!=': return v(a[0]) !== v(a[1]);
+    case 'case': for (let i = 0; i + 1 < a.length; i += 2) if (v(a[i])) return v(a[i + 1]); return v(a.at(-1));
+    case 'match': { const x = v(a[0]); for (let i = 1; i + 1 < a.length; i += 2) if (a[i] === x) return v(a[i + 1]); return v(a.at(-1)); }
+    default: throw new Error(`operator ${op}`);
+  }
+};
+const macro = props => evaluate(G.MACROSTRAT_ROCK, props);
+assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'carbonate', lith: 'limestone', name: 'Limestone, Jurassic', b_int: 'Jurassic' }), 'carbonate');
+assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'siliciclastic', lith: 'Loamy gravel, sand, silt, blocks (moraine)', b_int: 'Pleistocene' }), 'loose');
+assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'siliciclastic', lith: 'siliciclastic', name: 'Clastic sediment, Pleistocene', b_int: 'Pleistocene' }), 'loose', 'Quaternary by age');
+assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'siliciclastic', lith: 'gravel, sandstone, shale', b_int: 'Pliocene' }), 'clastic', 'older gravels with sandstone stay rock');
+assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'siliciclastic', lith: 'claystone', b_int: 'Late Triassic' }), 'fine');
+assert.equal(macro({ lith_class1: 'igneous', lith_type1: 'plutonic', lith: 'granite' }), 'plutonic');
+assert.equal(macro({ lith_class1: 'igneous', lith_type1: 'plutonic', lith: 'gabbro, peridotite' }), 'mafic');
+assert.equal(macro({ lith_class1: 'igneous', lith_type1: 'igneous', lith: 'rhyolite, rhyolitic rock' }), 'volcanic');
+assert.equal(macro({ lith_class1: 'metamorphic', lith_type1: 'metamorphic', lith: 'gneiss and mica schist' }), 'metamorphic');
+assert.equal(macro({ lith_class1: 'metamorphic', lith_type1: 'metamorphic', lith: 'Serpentinite, talc schist' }), 'mafic');
+assert.equal(macro({ lith: 'Ice, snow', name: 'Gletscher, Firn', b_int: 'Holocene' }), 'ice');
+assert.equal(macro({ lith: 'Water', name: 'Gewässer, Seen' }), 'none');
+assert.equal(macro({ name: 'Metamorphe Gesteine, meist Metamagmatite' }), 'metamorphic');
+assert.equal(evaluate(G.MACROSTRAT_COLOR, { lith: 'Water' }), 'rgba(0,0,0,0)');
+assert.equal(evaluate(G.MACROSTRAT_COLOR, { lith_class1: 'igneous', lith_type1: 'volcanic', lith: 'basalt' }), G.ROCKS.find(r => r.id === 'volcanic').color);
+
 console.log('terra-geology: ok');

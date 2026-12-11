@@ -298,6 +298,14 @@ export function rockAt(lat, lon, { fetch: get = globalThis.fetch, timeout = 8000
   if (!cache.has(key)) {
     const job = (async () => {
       const [world, ...national] = [SOURCES.at(-1), ...SOURCES.slice(0, -1).filter(s => inBox(s.box, lat, lon))];
+      // With the country outlines (geology-tiles.js), the country's own map
+      // first: swisstopo's atlas sheets also cover parts of Italy, unmapped.
+      const own = globalThis.TerraGeology?.mapAt(lat, lon).id, first = national.find(s => s.id === own);
+      if (first) {
+        const answer = await ask(first, lat, lon, get, timeout);
+        if (answer) return answer;
+        national.splice(national.indexOf(first), 1);
+      }
       const answers = await Promise.all(national.map(source => ask(source, lat, lon, get, timeout)));
       return answers.find(Boolean) || await ask(world, lat, lon, get, timeout);
     })();

@@ -1,7 +1,7 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
-importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'trails.js', 'tile-store.js');
-const VERSION = 'terra-v98';
-const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'track-stats.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'geology.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
+importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'geology-tiles.js', 'trails.js', 'tile-store.js');
+const VERSION = 'terra-v104';
+const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'track-stats.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'geology.js', 'geology-tiles.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/refraction.js', '../js/refracteddisc.js', '../js/atmosphere.js', '../js/weather.js', '../js/cloudlayer.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainosmwater.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
   '../js/astro.js', '../js/vsop87.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../img/moon.webp'];
@@ -122,6 +122,26 @@ async function remember(request, response, name = BROWSE, limit = BROWSE_LIMIT) 
 // terms do not allow storing its imagery.
 const BROWSE_AERIAL = 'terra-browse-aerial', BROWSE_AERIAL_LIMIT = 1500;
 const photo = (data, type = 'image/jpeg') => new Response(data, { headers: { 'Content-Type': type } });
+// Geological maps (online services, see geology-tiles.js): recently viewed
+// tiles first (the maps hardly change), else drawn from the national maps.
+// Tiles missing a part (a service failed) are shown but not kept.
+const BROWSE_GEOLOGY = 'terra-browse-geology', BROWSE_GEOLOGY_LIMIT = 3000;
+async function geologyTile(event, style, z, x, y) {
+  const key = event.request.url, kept = await (await caches.open(BROWSE_GEOLOGY)).match(key);
+  if (kept || self.navigator.onLine === false) return kept || new Response(null, { status: 404 });
+  // Macrostrat's vector units, for the rock-type style (drawn by the map).
+  if (style === 'macrostrat') {
+    const response = await fetch(`https://tiles.macrostrat.org/carto/${z}/${x}/${y}.mvt`);
+    if (!response.ok) return new Response(null, { status: 404 });
+    const data = await response.arrayBuffer(), copy = () => new Response(data, { headers: { 'Content-Type': 'application/x-protobuf' } });
+    event.waitUntil(remember(key, copy(), BROWSE_GEOLOGY, BROWSE_GEOLOGY_LIMIT).catch(() => {}));
+    return copy();
+  }
+  const image = await TerraGeology.renderTile(z, x, y, getImage, style === 'rocks' ? 'rocks' : 'maps');
+  if (!image) return new Response(null, { status: 404 });
+  if (image.complete) event.waitUntil(remember(key, photo(image.data, image.type), BROWSE_GEOLOGY, BROWSE_GEOLOGY_LIMIT).catch(() => {}));
+  return photo(image.data, image.type);
+}
 // A missing tile is null; other failures throw (so a failing source falls back to Esri).
 const getImage = async url => {
   const response = await fetch(url);
@@ -257,6 +277,8 @@ self.addEventListener('fetch', event => {
   if (path.startsWith('tiles/')) {
     const aerial = /^tiles\/auto\/aerial\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
     if (aerial) { event.respondWith(aerialTile(event, +aerial[1], +aerial[2], +aerial[3]).catch(() => new Response(null, { status: 404 }))); return; }
+    const geology = /^tiles\/auto\/(geology|rocks|macrostrat)\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
+    if (geology) { event.respondWith(geologyTile(event, geology[1], +geology[2], +geology[3], +geology[4]).catch(() => new Response(null, { status: 404 }))); return; }
     const auto = /^tiles\/auto\/(base|dem)\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
     if (auto) {
       const [kind, z, x, y] = [auto[1], +auto[2], +auto[3], +auto[4]], trails = kind === 'base' && url.searchParams.has('trails'), huts = kind === 'base' && url.searchParams.has('huts');

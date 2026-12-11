@@ -254,6 +254,55 @@ tiles is downloaded.
 
 ### Aerial photos
 
+**Geological map** (Layers, online) colours the ground under the shaded
+relief, lakes, contours, trails and labels, as on a printed geological map.
+It replaces aerial photos (one or the other), and comes in two styles:
+
+**Rock types** (default) uses one palette everywhere, with a legend in
+Layers: limestone & dolomite, marl/shale/flysch, sandstone & conglomerate,
+granite & plutonic rocks, volcanic rocks, gneiss/schist/phyllite,
+greenstone/serpentinite/amphibolite, moraine/scree/alluvium, glacier, other.
+Each survey's legend is sorted into these classes (tables in
+`geology-tiles.js`):
+
+- Italy: ISPRA's lithological map 1:100,000 (48 classes, `cod_lito`) from z9,
+  the 1:500,000 geological map (`LITHO1`) zoomed out; ISPRA draws them in
+  our colours (ArcGIS `dynamicLayers`, sent as a POST form because the
+  parameter is ~9 KB). Its lithological layer ends at 1:10,000, so past z14
+  the map enlarges the z14 tiles;
+- Austria: GeoSphere 1:500,000, by legend row (`L_SORT`), drawn the same way;
+- Switzerland: swisstopo's lithological map 1:500,000, recoloured pixel by
+  pixel from its legend colours (to z12, then enlarged);
+- elsewhere (France included): Macrostrat's vector units
+  (`tiles/auto/macrostrat`), coloured by the map itself with the
+  `MACROSTRAT_COLOR` expression (Quaternary sediments by age, then class,
+  type and rock words).
+
+The national rock tiles (`tiles/auto/rocks/{z}/{x}/{y}`) are clipped to the
+country outlines and lie over the Macrostrat layer.
+
+**Survey maps** shows each country's own geological map in its own colours
+(more detailed in Switzerland, but colours change at borders). The service
+worker draws each tile (`tiles/auto/geology/{z}/{x}/{y}`, logic in
+`geology-tiles.js`, 512 px for sharp phone screens) from each country's own
+map, clipped to the country's outline in `aerial-coverage.js`, with
+Macrostrat underneath where a tile reaches beyond them:
+
+- Switzerland: swisstopo's 1:500,000 geological map up to z10, GeoCover (the
+  1:25,000 Geological Atlas) from z11, its pastel colours slightly saturated;
+- Italy: ISPRA's Carta Geologica d'Italia, 1:100,000 units from about z11 over
+  the 1:500,000 map, with faults;
+- Austria: GeoSphere Austria 1:500,000 (its 1:50,000 service has no layer to draw);
+- France: BRGM's scanned geological maps (1:50,000 sheets zoomed in);
+- elsewhere: Macrostrat (in Europe mostly 1:1,000,000).
+
+The national services draw beyond their borders (swisstopo's atlas sheets
+paint unmapped white over parts of Italy, ISPRA's sheets reach into Ticino,
+BRGM paints white outside France), hence the outlines. Complete tiles are
+kept for revisits and offline viewing (`terra-browse-geology`, 3000 tiles);
+a tile with a failed part is shown but not kept. Tap the map for the rock at
+a point (see **Rock**).
+
 The photo button under **3D** (or Layers → **Aerial photos**) puts photos under the trails, roads, contours and
 labels (shaded relief, elevation tint and buildings are hidden under them).
 The service worker (`tiles/auto/aerial/{z}/{x}/{y}`, logic in `aerial.js`)

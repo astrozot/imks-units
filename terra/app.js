@@ -6,6 +6,7 @@ import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
 import { areaBounds, downloadPlan, aerialPlan, downloadArea, verifyRegion, tileCacheName, AERIAL_TILE_BYTES } from './download.js';
 import './aerial-coverage.js';
 import './aerial.js';
+import './geology-tiles.js';
 import { mountainViewer } from './mountains.js';
 import { APP_SHELL_VERSION } from './config.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
@@ -152,7 +153,13 @@ function currentStyle() {
   const vector = shellReady ? { type: 'vector', tiles: [baseUrl()], minzoom: 0, maxzoom: 14 } : { type: 'vector', url: 'https://tiles.openfreemap.org/planet' };
   // Aerial photos through the service worker (national sources, saved tiles); Esri directly before it is ready.
   const aerial = { type: 'raster', tiles: [shellReady ? autoUrl('aerial') : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19 };
-  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, trails: true, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
+  // Without the service worker (first visit), Macrostrat alone.
+  const geology = { type: 'raster', tiles: [shellReady ? autoUrl('geology') : 'https://tiles.macrostrat.org/carto/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 16 };
+  // Rock types: national tiles only where Italy, Austria or Switzerland are
+  // (ISPRA's lithology ends at 1:10,000: deeper tiles are enlarged by the map).
+  const rocks = { type: 'raster', tiles: [autoUrl('rocks')], tileSize: 256, maxzoom: 14, bounds: [5.9, 35.4, 18.6, 49.05] };
+  const macrostrat = { type: 'vector', tiles: [shellReady ? autoUrl('macrostrat') : 'https://tiles.macrostrat.org/carto/{z}/{x}/{y}.mvt'], maxzoom: 12, attribution: '<a href="https://macrostrat.org/">Macrostrat</a>' };
+  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, geology, rocks, macrostrat, trails: true, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
   // 3D terrain gets its own DEM source, as MapLibre recommends.
   style.sources.terrain = { ...demSpec };
   return style;
@@ -193,12 +200,15 @@ function updateSettings() {
     $(`${key}-color`).value = color;
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('official').disabled = !settings.trails;
   $('interval').value = settings.interval;
   $('walking').value = settings.walking; $('pace').value = String(settings.pace);
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
+  $('geology-options').hidden = !settings.geology;
+  for (const b of $('geology-style').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.style === settings.geologyStyle));
+  $('rock-legend').hidden = settings.geologyStyle !== 'rocks';
   $('toggle-aerial').setAttribute('aria-pressed', String(settings.aerial));
   $('toggle-aerial').title = settings.aerial ? 'Show the map' : 'Show aerial photos';
   showCenter(); showCredit();
@@ -206,7 +216,7 @@ function updateSettings() {
   if (shownLook !== look()) restyle();
   // Routes on or off: base tiles with or without the trail attributes.
   if (shellReady && map.getSource('basemap') && shownBase !== baseUrl()) { shownBase = baseUrl(); map.getSource('basemap').setTiles([shownBase]); }
-  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['buildings'], !settings.aerial], [['outdoor-points', 'huts', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
+  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['geology'], settings.geology && settings.geologyStyle === 'maps'], [['rocks-world', 'rocks'], settings.geology && settings.geologyStyle === 'rocks'], [['buildings'], !settings.aerial], [['outdoor-points', 'huts', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
     for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
   }
   const terrainOn = !!map.getTerrain();
@@ -218,7 +228,7 @@ function updateSettings() {
   updatePositionMarker(null);
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline' || key === 'weather') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).onchange = event => { settings[key] = event.target.checked; exclusive(key); updateSettings(); if (key === 'skyline' || key === 'weather') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
@@ -229,7 +239,18 @@ $('pace').onchange = event => { settings.pace = Number(event.target.value); upda
 // Back to the template's own colours.
 $('reset-colors').onclick = () => { for (const key of COLOR_KEYS) settings[key] = null; updateSettings(); };
 $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updateSettings(); };
-$('toggle-aerial').onclick = () => { settings.aerial = !settings.aerial; updateSettings(); };
+// Aerial photos and geological maps would cover each other: one at a time.
+function exclusive(key) {
+  if (key === 'aerial' && settings.aerial) settings.geology = false;
+  if (key === 'geology' && settings.geology) settings.aerial = false;
+}
+for (const b of $('geology-style').querySelectorAll('button')) b.onclick = () => { settings.geologyStyle = b.dataset.style; updateSettings(); };
+// The rock-type legend: one palette for every country.
+$('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
+  const item = node('li'), swatch = node('span', undefined, 'swatch');
+  swatch.style.background = rock.color; item.append(swatch, rock.label); return item;
+}));
+$('toggle-aerial').onclick = () => { settings.aerial = !settings.aerial; exclusive('aerial'); updateSettings(); };
 
 // --- Sheets --------------------------------------------------------------------
 const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet'];
@@ -966,6 +987,9 @@ function showCredit() {
   if (settings.aerial && map) {
     const c = map.getCenter(), z = Math.max(globalThis.TerraAerial.MIN_ZOOM, Math.min(16, Math.round(map.getZoom())));
     text += ` · ${globalThis.TerraAerial.sourceAt(c.lng, c.lat, z).credit}`;
+  } else if (settings.geology && map) {
+    const c = map.getCenter();
+    text += ` · ${settings.geologyStyle === 'rocks' ? 'Rocks' : 'Geology'} ${globalThis.TerraGeology.mapAt(c.lat, c.lng, settings.geologyStyle).name}`;
   }
   if (link.textContent !== text) link.textContent = text;
 }

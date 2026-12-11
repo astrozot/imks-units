@@ -58,6 +58,22 @@ try {
   if (process.env.TERRA_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_SCREENSHOT });
   for (const id of ['hiking', 'cycling', 'outdoor-points', 'contour-lines', 'landcover', 'water']) assert.ok(visible.includes(id), `${id} must render: ${visible}`);
   await page.click('#open-settings');
+  // Geological map and aerial photos: one at a time.
+  const overlays = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return [document.querySelector('#aerial').checked, document.querySelector('#geology').checked, map.getLayoutProperty('aerial', 'visibility'), map.getLayoutProperty('geology', 'visibility')]; });
+  await page.click('label:has(#geology)');
+  // Rock types by default (Macrostrat + national rock tiles), survey maps on request.
+  const rockLayers = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return ['geology', 'rocks-world', 'rocks'].map(id => map.getLayoutProperty(id, 'visibility')); });
+  assert.deepEqual(await rockLayers(), ['none', 'visible', 'visible']);
+  assert.equal(await page.locator('#rock-legend li').count(), 10);
+  await page.click('#geology-style [data-style="maps"]');
+  assert.deepEqual(await rockLayers(), ['visible', 'none', 'none']);
+  assert.ok(await page.locator('#rock-legend').isHidden());
+  assert.deepEqual(await overlays(), [false, true, 'none', 'visible']);
+  await page.click('label:has(#aerial)');
+  assert.deepEqual(await overlays(), [true, false, 'visible', 'none']);
+  await page.click('label:has(#aerial)');
+  assert.deepEqual(await overlays(), [false, false, 'none', 'none']);
+  assert.ok(await page.locator('#geology-options').isHidden());
   for (const [id, value] of [['hiking-color', '#ff7700'], ['cycling-color', '#0044ff']]) await page.locator(`#${id}`).evaluate((el, color) => { el.value = color; el.dispatchEvent(new Event('input', { bubbles: true })); }, value);
   // Switching template restyles the running map and the panels; custom path colours stay.
   const look = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return [document.documentElement.dataset.theme, map.getPaintProperty('background', 'background-color'), map.getPaintProperty('hiking', 'line-color'), map.getPaintProperty('saved-areas', 'line-color')]; });
