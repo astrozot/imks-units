@@ -557,14 +557,53 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     panel.hidden = !show; $('mountain-time').setAttribute('aria-pressed', String(show));
     if (show) { select(null); renderDays(); renderSky(); timeLabel(); }
   };
-  $('time-slider').oninput = event => {
+  const slideTo = (minutes, note = '') => {
     sliding = true;
-    lightMinutes = Number(event.target.value);
-    $('time-label').textContent = `${pad(Math.floor(lightMinutes / 60))}:${pad(lightMinutes % 60)}${dayName(lightDay)}`;
+    lightMinutes = minutes;
+    $('time-label').textContent = `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}${dayName(lightDay)}${note}`;
     requestDraw();
   };
+  // Keyboard (arrows: one minute).
+  $('time-slider').oninput = event => slideTo(Number(event.target.value));
   $('time-slider').onchange = endSlide;
-  for (const type of ['pointerup', 'pointercancel', 'blur']) $('time-slider').addEventListener(type, endSlide);
+  $('time-slider').addEventListener('blur', endSlide);
+  // Touch and mouse: scrubbing as in video players. The drag is relative
+  // (holding the thumb never jumps it; a tap away from it jumps there), and
+  // the further the finger moves up from the slider, the slower the time
+  // runs: about 4.5 min per pixel on a phone, then 5× and 25× finer
+  // (about 5 px per minute), for exact sunsets.
+  const SCRUB = [{ above: 0, rate: 1, note: ' · slide up for finer steps' }, { above: 44, rate: 1 / 5, note: ' · fine' }, { above: 110, rate: 1 / 25, note: ' · finest' }];
+  const THUMB = 14; // about half the thumb: the track's ends are inset by it
+  let scrub = null;
+  const scrubber = $('time-scrub');
+  scrubber.addEventListener('pointerdown', event => {
+    if (event.button > 0) return;
+    const slider = $('time-slider'), box = slider.getBoundingClientRect(), span = Math.max(1, box.width - 2 * THUMB);
+    const max = Number(slider.max), at = x => clamp((x - box.left - THUMB) / span, 0, 1) * max;
+    let value = Number(slider.value);
+    const thumbX = box.left + THUMB + value / max * span;
+    if (Math.abs(event.clientX - thumbX) > 24) value = Math.round(at(event.clientX));
+    scrub = { id: event.pointerId, x: event.clientX, y: event.clientY, value, perPixel: max / span, stage: 0 };
+    scrubber.setPointerCapture(event.pointerId);
+    slider.value = String(value); slideTo(value, SCRUB[0].note);
+    event.preventDefault();
+  });
+  scrubber.addEventListener('pointermove', event => {
+    if (!scrub || event.pointerId !== scrub.id) return;
+    const above = scrub.y - event.clientY;
+    // A little hysteresis, so the stage does not flicker at a boundary.
+    let stage = 0;
+    for (let k = SCRUB.length - 1; k > 0; k--) if (above > SCRUB[k].above - (k <= scrub.stage ? 12 : 0)) { stage = k; break; }
+    scrub.stage = stage;
+    const slider = $('time-slider'), max = Number(slider.max);
+    scrub.value = clamp(scrub.value + (event.clientX - scrub.x) * scrub.perPixel * SCRUB[stage].rate, 0, max);
+    scrub.x = event.clientX;
+    const minutes = Math.round(scrub.value);
+    slider.value = String(minutes);
+    slideTo(minutes, SCRUB[stage].note);
+  });
+  const endScrub = event => { if (!scrub || event.pointerId !== scrub.id) return; scrub = null; endSlide(); };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) scrubber.addEventListener(type, endScrub);
   // Sky: the forecast's clouds and air, or a clear sky with standard air
   // (when the forecast is wrong, or for a clean view). Same setting as
   // Layers › Panorama › Weather from the forecast.

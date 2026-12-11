@@ -221,6 +221,26 @@ try {
   await page.locator('#time-slider').evaluate(el => { el.value = '720'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.locator('#time-slider').evaluate(el => el.dispatchEvent(new Event('change', { bubbles: true })));
   assert.match(await page.locator('#time-label').textContent(), /^12:00 · Sun/);
+  // Scrubbing: pressing the thumb keeps the time; the same 20 px sideways
+  // move is worth less and less as the finger moves up from the slider.
+  {
+    const box = await page.locator('#time-slider').boundingBox(), y = box.y + box.height / 2;
+    const thumb = box.x + 14 + 720 / 1439 * (box.width - 28), minutes = () => page.locator('#time-slider').evaluate(el => Number(el.value));
+    await page.mouse.move(thumb, y); await page.mouse.down();
+    assert.equal(await minutes(), 720);
+    await page.mouse.move(thumb + 20, y, { steps: 4 });
+    const coarse = await minutes() - 720;
+    await page.mouse.move(thumb + 20, y - 70); await page.mouse.move(thumb + 40, y - 70, { steps: 4 });
+    const fine = await minutes() - 720 - coarse;
+    assert.match(await page.locator('#time-label').textContent(), / · fine$/);
+    await page.mouse.move(thumb + 40, y - 150); await page.mouse.move(thumb + 60, y - 150, { steps: 4 });
+    const finest = await minutes() - 720 - coarse - fine;
+    assert.match(await page.locator('#time-label').textContent(), / · finest$/);
+    await page.mouse.up();
+    assert.ok(coarse > 40 && Math.abs(fine - coarse / 5) <= 1 && Math.abs(finest - coarse / 25) <= 1, `${coarse} ${fine} ${finest}`);
+    assert.match(await page.locator('#time-label').textContent(), / · Sun/);
+    await page.locator('#time-slider').evaluate(el => { el.value = '720'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  }
   // Sky › Clear: no forecast clouds or air (the same setting as in Layers).
   await page.click('#sky-clear');
   assert.equal(await page.locator('#sky-clear').getAttribute('aria-pressed'), 'true');

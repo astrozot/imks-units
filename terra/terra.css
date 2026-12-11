@@ -306,7 +306,9 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
   #area-form .row.check { padding-top: 8px; }
   #area-form .actions { position: sticky; bottom: -14px; margin: 8px -14px 0; padding: 8px 14px 10px; background: var(--panel); border-radius: 0 0 18px 18px; }
 }
-#time-slider { width: 100%; accent-color: #f0b44c; height: 28px; }
+#time-slider { width: 100%; accent-color: #f0b44c; height: 28px; margin: 0; pointer-events: none; }
+/* Drags on the slider are handled by the wrapper (relative, finer when the finger moves up). */
+.time-scrub { padding: 4px 0; touch-action: none; cursor: ew-resize; -webkit-user-select: none; user-select: none; }
 /* Days for the panorama (today and the forecast's next six). */
 .time-days { display: flex; gap: 6px; overflow-x: auto; margin: 2px -4px 4px; padding: 2px 4px; scrollbar-width: none; overscroll-behavior-x: contain; }
 .time-days::-webkit-scrollbar { display: none; }
