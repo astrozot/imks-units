@@ -35,32 +35,61 @@ export function discFrame(table, { project, az, alt, rho, channels = [1] }) {
 // px per CSS px of the frame: size ≈ 2·rho·pxPerRad·scale), scale, gain(e)
 // → 0–1 (optional: the row's alpha) }]; bounds: { W, H } to skip rows off
 // screen; maxRows: at most this many rows (larger steps when zoomed in).
+// The rows are resampled here, in JavaScript, into one image added to the
+// sky with a single drawImage: WebKit copies sub-pixel slices of a canvas
+// unevenly (the slices of a uniform disc came out in bright and dark
+// stripes, varying with the disc's sub-pixel position).
+const rowCanvas = typeof document === 'undefined' ? null : document.createElement('canvas');
+const sourcePixels = new Map();
 export function drawRefractedRows(ctx, table, frame, { alt, rho, sources, bounds = null, maxRows = 600, step: minStep = 0.5 }) {
   const { lo, hi, mid, pxPerRad } = frame, top = -(hi - mid) * pxPerRad, bottom = (mid - lo) * pxPerRad;
   const step = Math.max(minStep, (bottom - top) / maxRows), R = rho * pxPerRad;
-  ctx.save();
-  ctx.translate(frame.x, frame.y); ctx.rotate(frame.angle);
-  ctx.globalCompositeOperation = 'lighter';
+  const rows = Math.max(1, Math.ceil((bottom - top) / step)), k0 = sources[0].scale, width = sources[0].canvas.width;
+  // One padding row and column of black on each side, so the image's own
+  // edges (filtered when drawn) add nothing.
+  const ow = width + 2, oh = rows + 2, sum = new Float32Array(ow * oh * 3);
   const reach = R + 2;
-  for (let y = top; y < bottom; y += step) {
-    if (bounds) {
-      const sx = frame.x + (y + step / 2) * frame.ux, sy = frame.y + (y + step / 2) * frame.uy;
-      if (sx < -reach || sx > bounds.W + reach || sy < -reach || sy > bounds.H + reach) continue;
-    }
-    const e = mid - (y + step / 2) / pxPerRad, de = step / 2 / pxPerRad;
-    for (const s of sources) {
+  for (const s of sources) {
+    const size = s.canvas.width, centre = size / 2, k = s.scale;
+    if (size !== width || k !== k0) throw new Error('Disc sources must share one size');
+    // Premultiplied colour (what 'lighter' adds), read once per source.
+    const raw = s.canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, size, size).data;
+    let px = sourcePixels.get(s.canvas);
+    if (!px || px.length !== size * size * 3) { px = new Float32Array(size * size * 3); sourcePixels.set(s.canvas, px); }
+    for (let i = 0, j = 0; i < raw.length; i += 4, j += 3) { const a = raw[i + 3] / 255; px[j] = raw[i] * a; px[j + 1] = raw[i + 1] * a; px[j + 2] = raw[i + 2] * a; }
+    for (let r = 0; r < rows; r++) {
+      const y = top + (r + 0.5) * step;
+      if (bounds) {
+        const sx = frame.x + y * frame.ux, sy = frame.y + y * frame.uy;
+        if (sx < -reach || sx > bounds.W + reach || sy < -reach || sy > bounds.H + reach) continue;
+      }
+      const e = mid - y / pxPerRad, de = step / 2 / pxPerRad;
       const a = trueElevation(table, e, s.c);
       if (!(Math.abs(a - alt) <= rho)) continue;
+      const gain = Math.min(1, s.gain ? s.gain(e) : 1);
+      if (!(gain > 0.002)) continue;
       const a1 = trueElevation(table, e + de, s.c), a2 = trueElevation(table, e - de, s.c);
       const span = Number.isFinite(a1) && Number.isFinite(a2) ? Math.abs(a1 - a2) : 2 * de;
-      const k = s.scale, size = s.canvas.width, centre = size / 2;
-      const sh = Math.max(0.02, span * pxPerRad * k), sy = centre - (a - alt) * pxPerRad * k - sh / 2;
-      const gain = s.gain ? s.gain(e) : 1;
-      if (!(gain > 0.002)) continue;
-      ctx.globalAlpha = Math.min(1, gain);
-      ctx.drawImage(s.canvas, 0, sy, size, sh, -size / k / 2, y, size / k, step);
+      // The disc's rows this screen row shows, box filtered: [y0, y1) in
+      // source px (at least one pixel wide, i.e. linear interpolation when
+      // the disc is stretched).
+      const sh = Math.max(1, span * pxPerRad * k), c0 = centre - (a - alt) * pxPerRad * k;
+      const y0 = c0 - sh / 2, y1 = c0 + sh / 2, w = gain / sh, out = ((r + 1) * ow + 1) * 3;
+      for (let sy = Math.max(0, Math.floor(y0)), end = Math.min(size, Math.ceil(y1)); sy < end; sy++) {
+        const f = (Math.min(y1, sy + 1) - Math.max(y0, sy)) * w;
+        if (!(f > 0)) continue;
+        for (let x = 0, i = sy * size * 3, o = out; x < size; x++, i += 3, o += 3) { sum[o] += px[i] * f; sum[o + 1] += px[i + 1] * f; sum[o + 2] += px[i + 2] * f; }
+      }
     }
   }
+  if (rowCanvas.width !== ow || rowCanvas.height !== oh) { rowCanvas.width = ow; rowCanvas.height = oh; }
+  const g = rowCanvas.getContext('2d'), image = g.createImageData(ow, oh), d = image.data;
+  for (let i = 0, j = 0; j < sum.length; i += 4, j += 3) { d[i] = sum[j]; d[i + 1] = sum[j + 1]; d[i + 2] = sum[j + 2]; d[i + 3] = 255; }
+  g.putImageData(image, 0, 0);
+  ctx.save();
+  ctx.translate(frame.x, frame.y); ctx.rotate(frame.angle);
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1;
+  ctx.drawImage(rowCanvas, 0, 0, ow, oh, -ow / k0 / 2, top - step, ow / k0, oh * step);
   ctx.restore();
 }
 
@@ -90,7 +119,7 @@ export function drawRefractedSun(ctx, table, { project, az, alt, rho, physical, 
   const sources = [0, 1, 2].map(c => {
     const canvas = sunCanvases[c];
     if (canvas.width !== size || canvas.height !== size) { canvas.width = size; canvas.height = size; }
-    const g = canvas.getContext('2d');
+    const g = canvas.getContext('2d', { willReadFrequently: true });
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, size, size);
     const fill = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, Rpx * k);
     for (const f of [0, 0.4, 0.6, 0.75, 0.85, 0.93, 1]) {

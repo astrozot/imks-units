@@ -16,6 +16,8 @@ import { cloudLight } from '../js/cloudlayer.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
+// ?perf: the sharp frame's size and time after the bearing.
+const SHOW_PERF = typeof location !== 'undefined' && new URLSearchParams(location.search).has('perf');
 export const cameraRotation = (azimuth, altitude) => {
   const a = azimuth * RAD, b = altitude * RAD;
   // Same zenith-up ENU camera as Coelum's lookAt(), without the sky catalogue.
@@ -370,8 +372,12 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
       // page's gradient shows through).
-      const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn }) || null;
-      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, refraction: refractionCoefficient(s.eye, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000] });
+      // Still, the view is then drawn again at the screen's full resolution
+      // (the renderer, strip by strip); the sky follows once that has begun.
+      const detail = Math.min(devicePixelRatio || 1, 3, Math.sqrt(8e6 / (W * H))), sharpSky = !moving && ['rendering', 'done'].includes(lastDetail);
+      const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn, scale: sharpSky ? detail : undefined }) || null;
+      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, refraction: refractionCoefficient(s.eye, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail });
+      lastDetail = result?.detail?.state ?? 'off';
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
       const horizon = H / 2 + radius * Math.tan(alt * RAD / 2);
@@ -379,12 +385,14 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       if (cameraOn()) camera.draw(W, H, radius);
       drawLens(W, H, radius, rotation);
       drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2));
-      $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(fov)}° wide`;
+      $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(fov)}° wide${SHOW_PERF && result?.detail?.state === 'done' ? ` · ${result.width}×${result.height} in ${Math.round(result.detail.ms)} ms (${result.detail.strips} strips)` : ''}`;
       canvas.dataset.ready = 'true';
-      if (result?.shadowsPending) requestDraw();
+      if (result?.shadowsPending || result?.detailPending || lastDetail === 'rendering') requestDraw();
     } catch (error) { status({ kind: 'error', message: error.message }); }
   };
   const requestDraw = () => { if (!frame) frame = requestAnimationFrame(draw); };
+  // The sharp frame's state at the last draw (renderer's detail.state).
+  let lastDetail = 'off';
   // The real sky moves: redraw each minute while showing the present.
   setInterval(() => { if (isOpen() && current && lightMinutes === null && !document.hidden) requestDraw(); }, 60000);
   const zoom = factor => { fov = clamp(fov * factor, 8, 120); requestDraw(); };

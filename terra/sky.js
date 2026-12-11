@@ -175,10 +175,10 @@ export function createSky() {
   const limitAt = (table, az, alt) => 6.5 - 1.25 * Math.log10(Math.max(1, sample(table, az, alt) / DARK_SKY));
 
   // clouds: { layers, origin, drift } from the forecast (cloudlayer.js), over
-  // the stars, Sun and Moon.
-  function draw({ W, H, radius, rotation, moving = false, planetNames = true, clouds = null }) {
+  // the stars, Sun and Moon. scale: canvas px per CSS px (default: 1 moving, else up to 1.5).
+  function draw({ W, H, radius, rotation, moving = false, planetNames = true, clouds = null, scale }) {
     if (!state) return null;
-    const k = moving ? 1 : Math.min(devicePixelRatio || 1, 1.5), cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k));
+    const k = scale ?? (moving ? 1 : Math.min(devicePixelRatio || 1, 1.5)), cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k));
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     const r = rotation.slice(0, 3), u = rotation.slice(3, 6), f = rotation.slice(6, 9);
     // Sky colour on a coarse grid, smoothed up to full size.
@@ -302,7 +302,7 @@ export function createSky() {
     // maria multiplied into that light.
     const k = Math.min(g.getTransform().a || 1, 1024 / (2 * rm + 4)), size = Math.max(4, Math.ceil((2 * rm + 4) * k));
     if (discCanvas.width !== size || discCanvas.height !== size) { discCanvas.width = size; discCanvas.height = size; }
-    const d = discCanvas.getContext('2d');
+    const d = discCanvas.getContext('2d', { willReadFrequently: true });
     d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.globalAlpha = 1; d.clearRect(0, 0, size, size);
     d.translate(size / 2, size / 2); d.scale(rm * k, rm * k);
     d.fillStyle = `rgb(${rgb(addedLight(sky, ashen.map((x, i) => x - sky[i])))})`; d.beginPath(); d.arc(0, 0, 1, 0, 2 * Math.PI); d.fill();

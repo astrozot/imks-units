@@ -575,6 +575,11 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   let meshes = [], heights = null, maxHeight = 0, framebuffer, image, depth, w = 0, h = 0, destroyed = false;
   const locations=new Map();
   const u = (p, name) => {let names=locations.get(p);if(!names){names=new Map();locations.set(p,names);}if(!names.has(name))names.set(name,gl.getUniformLocation(p,name));return names.get(name);};
+  // The sharp frame (draw's detail): its target and what it holds.
+  let sharp = null;
+  function releaseSharp(){
+    if(sharp){gl.deleteFramebuffer(sharp.target);gl.deleteTexture(sharp.image);gl.deleteTexture(sharp.depth);sharp=null;}
+  }
   function disposeFrame(){
     if(framebuffer){gl.deleteFramebuffer(framebuffer);gl.deleteTexture(image);gl.deleteTexture(depth);}
   }
@@ -708,10 +713,10 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         if (m.cover) gl.deleteTexture(m.cover);
         m.cover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, g.size, g.size, { data: g.classes });
       });
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); lastSceneKey = null;
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); lastSceneKey = null; if (sharp) sharp.key = null;
     },
     setMeshes(data) {
-      disposeMeshes(); shownKey = ''; job = null; lastSceneKey = null;
+      disposeMeshes(); shownKey = ''; job = null; lastSceneKey = null; if (sharp) sharp.key = null;
       if (data.filter(m => m.grid).length > 5) throw new Error('At most five terrain rings are supported');
       meshes = data.map((m) => {
         const vao = gl.createVertexArray(), buffers = []; gl.bindVertexArray(vao);
@@ -790,11 +795,11 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13 }) {
+    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, detail = 0 }) {
       if (destroyed || gl.isContextLost()) return;
       const start = performance.now(), scale = moving ? Math.min(1, Math.sqrt(900000 / (W * H))) : Math.min(1.5, devicePixelRatio || 1), width = Math.max(1,Math.round(W * scale)), height = Math.max(1,Math.round(H * scale));
       if (width !== w || height !== h) {
-        w = canvas.width = width; h = canvas.height = height;
+        w = width; h = height;
         disposeFrame();
         image = texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, w, h); depth = texture(gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, w, h);
         framebuffer = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, image, 0); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
@@ -854,11 +859,12 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const sceneReused=sceneKey===lastSceneKey;
       let aerialMs=0,drawnTriangles=lastDrawnTriangles;
       const sceneStart=performance.now();
-      if(!sceneReused){
-      const aerialStart=performance.now();
-      if(physical&&!paper)aerial.render(physical,{W,H,radius,rotation,farField,shade:airShade});
-      if(profile)sync();aerialMs=performance.now()-aerialStart;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer); gl.viewport(0,0,w,h); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      // The terrain into target (fw × fh px); strip: [y, rows] shades only
+      // those rows (the sharp frame, a strip per animation frame).
+      const shade=(target,fw,fh,strip=null)=>{
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.viewport(0,0,fw,fh);
+      if(strip){gl.enable(gl.SCISSOR_TEST);gl.scissor(0,strip[0],fw,strip[1]);}
+      gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       const r=rotation.slice(0,3), up=rotation.slice(3,6), forward=rotation.slice(6,9);
       gl.useProgram(scene); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.CULL_FACE);
       for (const [name, v] of Object.entries({ right: r, up, forward, light })) gl.uniform3fv(u(scene, name), v);
@@ -888,7 +894,15 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform1f(u(scene,'eyeElevation'),eyeElevation);gl.uniform1f(u(scene,'bend'),1-refraction);gl.uniform1i(u(scene,'atmosphere'),atmosphere);gl.uniform1f(u(scene,'waterTolerance'),WATER_TOLERANCE);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D_ARRAY,heights);
       useCover=landCover;
-      drawnTriangles=drawMeshes(cull?forward:null,2*Math.atan(Math.hypot(W,H)/(2*radius))); gl.disable(gl.DEPTH_TEST);
+      const triangles=drawMeshes(cull?forward:null,2*Math.atan(Math.hypot(W,H)/(2*radius))); gl.disable(gl.DEPTH_TEST);
+      if(strip)gl.disable(gl.SCISSOR_TEST);
+      return triangles;
+      };
+      if(!sceneReused){
+      const aerialStart=performance.now();
+      if(physical&&!paper)aerial.render(physical,{W,H,radius,rotation,farField,shade:airShade});
+      if(profile)sync();aerialMs=performance.now()-aerialStart;
+      drawnTriangles=shade(framebuffer,w,h);
       lastDrawnTriangles=drawnTriangles;lastSceneKey=sceneKey;
       }
       // Clouds: their own pass at reduced resolution, redone when the view,
@@ -913,10 +927,42 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
           lastCloudKey=cloudKey;
         }
       }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0,0,w,h); gl.bindVertexArray(empty); gl.useProgram(post);
+      const shadowsPending = shadows && (!!job || (!!heights && shownKey !== key));
+      // detail (px per CSS px, above this frame's scale): once the view has
+      // been shown unchanged and its shadows are done, the same terrain is
+      // shaded again at that resolution, a strip per call, out of sight;
+      // shown when complete, and again while nothing changes. Moving drops it.
+      let shown = { image, depth, width: w, height: h }, detailState = 'off';
+      if (moving || !(detail > scale)) { if (moving) releaseSharp(); }
+      else {
+        const limit = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS)), d = Math.min(detail, limit / W, limit / H);
+        const sw = Math.max(1, Math.round(W * d)), sh = Math.max(1, Math.round(H * d));
+        if (!sharp || sharp.width !== sw || sharp.height !== sh) {
+          releaseSharp();
+          const sImage = texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, sw, sh), sDepth = texture(gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, sw, sh), target = gl.createFramebuffer();
+          gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sImage, 0); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, sDepth, 0);
+          sharp = { image: sImage, depth: sDepth, target, width: sw, height: sh, key: null };
+          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { releaseSharp(); sharp = null; }
+        }
+        if (sharp) {
+          if (sharp.key !== sceneKey) Object.assign(sharp, { key: sceneKey, next: 0, done: false, started: 0, ms: 0, strips: Math.max(1, Math.ceil(sw * sh / (w * h))) });
+          if (sharp.done) { shown = sharp; detailState = 'done'; }
+          else if (shadowsPending || !sceneReused) detailState = 'waiting';
+          else {
+            // Each strip costs about as many pixels as this frame.
+            sharp.started ||= performance.now();
+            const rows = Math.ceil(sh / sharp.strips), y = sharp.next * rows;
+            shade(sharp.target, sw, sh, [y, Math.min(rows, sh - y)]);
+            if (++sharp.next * rows >= sh) { sharp.done = true; sharp.ms = performance.now() - sharp.started; shown = sharp; detailState = 'done'; }
+            else return { canvas, submitMs: performance.now() - start, shadowMs, shadowGpuMs, shadowTexels, shadowsPending, detailPending: true, detail: { state: 'rendering', strip: sharp.next, strips: sharp.strips }, width: canvas.width, height: canvas.height, antialias, drawnTriangles, sceneReused };
+          }
+        }
+      }
+      if (canvas.width !== shown.width || canvas.height !== shown.height) { canvas.width = shown.width; canvas.height = shown.height; }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0,0,shown.width,shown.height); gl.bindVertexArray(empty); gl.useProgram(post);
       gl.uniform1i(u(post,'hasClouds'),hasClouds);
       if(hasClouds){gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);gl.uniform1i(u(post,'clouds'),3);}
-      for (const [i, tex] of [image, depth].entries()) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u(post, i ? 'depth' : 'image'), i); }
+      for (const [i, tex] of [shown.image, shown.depth].entries()) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u(post, i ? 'depth' : 'image'), i); }
       gl.uniform1i(u(post, 'outlines'), outlines);gl.uniform1i(u(post,'edgeAA'),antialias===true);
       // backdrop: { canvas, version }; uploaded again only when its version changes.
       gl.uniform1i(u(post, 'hasBackdrop'), !!backdrop);
@@ -935,7 +981,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       if (progressive) { pace.last = start; pace.idle = !shadowTexels; }
       return { canvas, submitMs: performance.now() - start, shadowMs, shadowGpuMs, shadowTexels, // Also pending when the finished shadows are for an older light (the light
       // moved while they were computed): they must catch up once paused.
-      shadowsPending: shadows && (!!job || (!!heights && shownKey !== key)), shadowBands: Math.round(pace.rate * 10) / 10, aerialBuilds:aerial.builds, aerialMs, volumeShadows, sceneGpuMs: profile ? performance.now() - sceneStart : 0, width: w, height: h, antialias, drawnTriangles, sceneReused, glError: profile ? gl.getError() : 0 };
+      shadowsPending, detailPending: detailState === 'waiting', detail: { state: detailState, ms: sharp?.ms ?? 0, strips: sharp?.strips ?? 0 }, shadowBands: Math.round(pace.rate * 10) / 10, aerialBuilds:aerial.builds, aerialMs, volumeShadows, sceneGpuMs: profile ? performance.now() - sceneStart : 0, width: shown.width, height: shown.height, antialias, drawnTriangles, sceneReused, glError: profile ? gl.getError() : 0 };
     },
     // Diagnostics: the current visibility texture of grid ring k (row-major,
     // texel centres as for the height grid, 0 = fully shadowed, 255 = lit).
@@ -959,6 +1005,6 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       for (let i = 0; i < values.length; i++) { values[i] = rgba[i * 4]; distance[i] = rgba[i * 4 + 1] * 1000; }
       return { size: n, extent: meshes.filter(m => m.grid)[k].grid.extent, values, distance };
     },
-    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); [scene, post, cloudPass, normalPass, shadowPass, skyPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); },
+    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); [scene, post, cloudPass, normalPass, shadowPass, skyPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
   };
 }
