@@ -283,10 +283,16 @@ offline reuse in Chromium or WebKit (the usual `PLAYWRIGHT`, `CHROME` and
 A supplied altitude is the eye elevation and is never automatically raised to
 the DEM; a below-ground mismatch is reported. The first 100 m is omitted to avoid
 local model obstructions. Source resolution, mesh detail and vertical datums vary;
-buildings and trees are excluded. General Natural Earth polygons color oceans and
-major lakes blue, with no regional overrides or assumed lake levels. Their
-1:10 million map scale is generalised; small lakes and close shoreline details
-may be missing. Blue water can be disabled in Configuration → Horizon. Elevation, water and land-cover loading overlap with bounded request pools.
+buildings and trees are excluded. General Natural Earth polygons find oceans and
+major lakes, with no regional overrides or assumed lake levels: each lake's level
+is its own flat DEM surface. Within 16 km the shoreline follows OpenStreetMap's
+water areas (OpenFreeMap vector tiles, about 1 MB, cached with the terrain tiles),
+antialiased, so flat land near a lake's level is not painted as water and small
+lakes and rivers show; farther out, and offline, it is the DEM contour at the
+level. Water mirrors the sky and the terrain (a separate pass marches the mirrored
+rays through the height grids), and the forecast wind sets how rough it is: calm
+lakes are mirrors, wind blurs the reflections and widens the glitter. Blue water
+can be disabled in Configuration → Horizon. Elevation, water and land-cover loading overlap with bounded request pools.
 Tile decoders reuse canvases, and grid resampling resolves most interpolation
 footprints with one tile lookup. Skyline tracing and seam construction retain
 the exact terrain geometry. Dense rings are stitched and compacted incrementally so only two dense lattices
@@ -1469,7 +1475,9 @@ Terrain shadow and water regression checks:
 
 ```sh
 node tests/terrain-water.mjs
+node tests/terrain-osm-water.mjs
 PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/terrain-shadows-browser.mjs
+PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/terrain-water-reflection-browser.mjs
 ```
 
 The same shadow check supports `TERRAIN_BROWSER=webkit`. It tests a known lit

@@ -601,3 +601,14 @@ html.short-view.pano-open { background: #16201e; }
 .av-highlights { color: var(--muted); }
 .av-assumed { color: var(--muted); font-size: .78rem; }
 .route-avalanche .av-source { margin: 4px 12px 10px; font-size: .76rem; }
+/* Rock row in the place sheet: a one-line summary that opens the map's text. */
+.rows dd.rock { font-weight: 400; min-width: 0; }
+.rows dd.rock summary { cursor: pointer; list-style: none; padding: 0; color: var(--ink); font-size: inherit; }
+.rows dd.rock summary::-webkit-details-marker { display: none; }
+.rows dd.rock summary b { font-weight: 550; }
+.rows dd.rock summary small { display: block; color: var(--muted); font-size: .8rem; }
+.rows dd.rock .chev { color: var(--muted); display: inline-block; margin-left: 4px; transition: transform .2s; }
+.rows dd.rock details[open] .chev { transform: rotate(90deg); }
+.rows dd.rock p { margin: 4px 0 0; font-size: .8rem; line-height: 1.35; overflow-wrap: anywhere; }
+.rows dd.rock p span { color: var(--muted); }
+.rows dd.rock .rock-source { color: var(--muted); }

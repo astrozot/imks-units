@@ -23,6 +23,7 @@ import { positionLog } from './log-ui.js';
 import { dataSources, SOURCE_KINDS } from './sources-map.js';
 import { placeTitle, placeLabel } from './places.js';
 import { weatherPanel } from './weather-ui.js';
+import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { loadForecastGrid, deleteForecastGrid } from '../js/weather.js';
 
 const $ = id => document.getElementById(id);
@@ -386,6 +387,7 @@ function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = nul
   if (!Number.isFinite(elevation)) ground.then(value => { if (pointPlace?.[0] === lat) height.textContent = Number.isFinite(value) ? `≈ ${Math.round(value).toLocaleString()} m (terrain model)` : 'Unavailable offline here'; });
   pointWeather.show(lat, lon, ground);
   add('Position', formatPlace([lat, lon]));
+  if (geologyAvailable()) showRock(add('Rock', '…'), lat, lon);
   for (const [name, value] of rows) add(name, humanize(value));
   if (lastFix) add('Distance from you', formatDistance(distance(lastFix, [lat, lon])));
   if (saved) add('Saved', new Date(saved.updated).toLocaleDateString());
@@ -398,6 +400,29 @@ function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = nul
   requestAnimationFrame(() => {
     const sheet = $('point-sheet').getBoundingClientRect(), at = map.project([lon, lat]);
     if (sheet.width > innerWidth * .7 && at.y > sheet.top - 50) map.panBy([0, at.y - sheet.top / 2], { duration: 300 });
+  });
+}
+// The rock at the point (online only): type and formation, age, and on tap
+// the map's own description and its source. The row goes when no map answers.
+function showRock(dd, lat, lon) {
+  dd.classList.add('rock');
+  rockAt(lat, lon).then(rock => {
+    if (pointPlace?.[0] !== lat || pointPlace?.[1] !== lon || !dd.isConnected) return;
+    if (!rock) { dd.previousElementSibling?.remove(); dd.remove(); return; }
+    const details = node('details'), summary = node('summary');
+    // "Granite · Granito" says the same thing twice; keep one.
+    const same = rock.rock && rock.name.toLowerCase().startsWith(rock.rock.toLowerCase().slice(0, 5));
+    if (rock.rock && !same) summary.append(node('b', rock.rock), ' · ');
+    summary.append(node(same || !rock.rock ? 'b' : 'span', rock.name));
+    summary.append(node('span', '›', 'chev'));
+    const age = formatAge(rock.age);
+    if (age) summary.append(node('small', age));
+    details.append(summary);
+    for (const [label, text] of rock.details) { const p = node('p'); p.append(node('span', `${label}: `), text); details.append(p); }
+    const source = node('p', rock.source, 'rock-source');
+    if (rock.link) { const a = node('a', 'More'); a.href = rock.link; a.target = '_blank'; a.rel = 'noopener'; source.append(' · ', a); }
+    details.append(source);
+    dd.replaceChildren(details);
   });
 }
 $('point-panorama').onclick = async () => {

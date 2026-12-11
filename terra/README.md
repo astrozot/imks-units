@@ -22,6 +22,15 @@ ground — for its name, type, mapped details, coordinates and elevation (mapped
 elevation for summits, the terrain model elsewhere), plus **Panorama** (from that place)
 and **Coordinates** (copies them).
 
+**Rock.** Online, the panel also says what the ground is made of: rock type
+in English, the formation's name and its age (stage names and millions of
+years); tap it for the map's own description and its source. It asks the most
+detailed geological map there: swisstopo GeoCover (1:25,000) in Switzerland,
+ISPRA's Carta Geologica d'Italia (1:100,000, else 1:500,000) in Italy,
+GeoSphere Austria (1:500,000) in Austria, Macrostrat elsewhere (in Europe
+mostly 1:1,000,000). Nothing is stored; offline the row is left out
+(`geology.js`).
+
 **Weather.** The panel also gives the forecast for the place, at its
 elevation: a line for now (weather, temperature and how it feels, wind,
 freezing level, UV index, air quality), the air in detail (European air quality

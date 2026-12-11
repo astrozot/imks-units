@@ -1,0 +1,310 @@
+// The rock at a point, for the place sheet: the most detailed geological map
+// that answers there (swisstopo GeoCover, ISPRA 1:100,000, GeoSphere Austria
+// 1:500,000), else Macrostrat worldwide. Every answer is normalised to an
+// English rock type (from Italian, German, French or English text) and an age
+// (stage names in any of those languages → English names and millions of
+// years). Online only; nothing is stored.
+
+// --- Text helpers
+const plain = text => String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const value = text => { const s = String(text ?? '').trim(); return s && !/^(null|n\.?d\.?|#|-)$/i.test(s) ? s : null; };
+const capital = text => text && text[0].toUpperCase() + text.slice(1);
+// ISPRA names are lower case: "calcare della marmolada" → "Calcare della
+// Marmolada" (words after di/della/… are usually places).
+const PARTICLES = /^(di|del|della|dello|dei|degli|delle|da|e|ed|a|ad|in|con|tra|fra|d)$/;
+const COMMON = /^(falda|versante|versanti|frana|frane|conoide|conoidi|deiezione|piattaforma|origine|ghiacciaio|ghiacciai|morena|tipo|fondovalle|detrito|copertura|alterazione|rocce|scogliera|bacino|mare|lago|fiume|torrente|pendio|crollo|cava|riporto|transizione|facies|base|tetto)$/;
+export function formationName(text) {
+  let place = false;
+  return capital(text.replace(/[\p{L}]+/gu, word => {
+    if (PARTICLES.test(word)) { if (/^d/.test(word)) place = true; return word; }
+    return place && !COMMON.test(word) ? capital(word) : word;
+  }).replace(/\b([dl])'(\p{L})/gu, (m, a, b) => `${a}'${b.toUpperCase()}`));
+}
+const safeLink = url => { try { const u = new URL(url); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null; } catch { return null; } };
+
+// --- Rock types. The earliest match in the first text that has one wins
+// (ties: the longer match, so "calcescisti" is calcschist, not schist).
+const ROCKS = [
+  ['Limestone', /\bcalcar[ei]\b|\bcalcaires?\b|kalk(stein|e|en)?\b|limestone/],
+  ['Dolomite', /dolomi[aet]|dolostone/],
+  ['Marl', /\bmarn[ae]|mergel|\bmarls?\b/],
+  ['Sandstone', /arenari[ae]|\barenit|sandstein|\bgres\b|sandstone/],
+  ['Conglomerate', /conglomerat|konglomerat/],
+  ['Breccia', /\bbrecc|brekzie|\bbreche/],
+  ['Shale and claystone', /\bargill|tonstein|tonschiefer|\bshale|claystone|mudstone|siltstone|siltit|\bpelit/],
+  ['Chert and radiolarite', /\bselc[ei]|radiolarit|\bchert|hornstein/],
+  ['Gypsum', /\bgess[oi]|\bgips|\bgypse|gypsum|anhydrit|evaporit/],
+  ['Flysch', /flysch/],
+  ['Granite', /granit/],
+  ['Granodiorite', /granodiorit/],
+  ['Tonalite', /tonalit/],
+  ['Diorite', /\bdiorit/],
+  ['Gabbro', /gabbr/],
+  ['Syenite', /sienit|syenit/],
+  ['Rhyolite (porphyry)', /porfid|porphyr|riolit|rhyolit|ignimbrit/],
+  ['Andesite', /andesit/],
+  ['Basalt', /basalt/],
+  ['Tuff', /\btuf[fo]|pyroclast|piroclast/],
+  ['Gneiss', /gneis/],
+  ['Mica schist', /micascist|glimmerschiefer|micaschist|mica schist/],
+  ['Calcschist', /calcescist|kalkschiefer|calcschist|bundnerschiefer|schistes lustres/],
+  ['Phyllite', /fillad|phyllit|phyllade/],
+  ['Schist', /\bscist|schiefer|schist/],
+  ['Greenstone', /prasinit|grunschiefer|greenschist|greenstone|ophiolit|metabasalt|metabasit/],
+  ['Amphibolite', /anfibolit|amphibolit/],
+  ['Serpentinite', /serpentin/],
+  ['Marble', /\bmarm[oi]\b|marmor|\bmarbre|marble/],
+  ['Quartzite', /quarzit|quartzit/],
+  ['Granulite', /granulit/],
+  ['Eclogite', /eclogit|eklogit/],
+  ['Migmatite', /migmatit/],
+  ['Slate', /ardesi|\bslate/],
+  ['Moraine (glacial deposit)', /\bmoren[ei]|morenic|morane|moraine|\btill\b|glacial deposit|depositi glaciali|glazial/],
+  ['Scree', /detrit[oi] di falda|fald[ae] detritic|hangschutt|eboulis|\bscree|\btalus/],
+  ['Landslide deposit', /\bfran[ae]\b|bergsturz|rutschung|eboulement|glissement|landslide/],
+  ['River deposits', /alluvi|fluvial|torrentizi|\bschotter/],
+  ['Lake deposits', /lacustr|seeablagerung/],
+  ['Glacier', /ghiacciai|gletscher|\bglaciers?\b|glacial body|\bfirn\b/],
+  ['Peat', /\btorb[ae]|\btorf|\btourbe|\bpeat/],
+  ['Travertine', /travertin|kalktuff|calcareous tufa/],
+  ['Loose sediments', /clastic sediment|lockersediment|unconsolidated|sediments? sciolt/],
+  ['Carbonate rock', /carbonat|karbonat/],
+  ['Volcanic rock', /vulcanit|volcanic|vulkanit/],
+  ['Metamorphic rock', /metamorph|metamorf/],
+];
+export function rockType(...texts) {
+  for (const text of texts) {
+    const s = plain(text);
+    if (!s) continue;
+    let best = null;
+    for (const [name, re] of ROCKS) {
+      const m = re.exec(s);
+      if (m && (!best || m.index < best.index || (m.index === best.index && m[0].length > best.length))) best = { name, index: m.index, length: m[0].length };
+    }
+    if (best) return best.name;
+  }
+  return null;
+}
+
+// --- Ages (International Chronostratigraphic Chart, Ma: older, younger).
+// Each unit: English name, base, top, optional lower/middle/upper parts, and
+// the word starts that name it in English, Italian, German and French.
+const AGES = [
+  ['Holocene', .0117, 0, null, 'holoc oloc holoz attual actuel recent rezent'],
+  ['Pleistocene', 2.58, .0117, [[2.58, .774], [.774, .129], [.129, .0117]], 'pleist'],
+  ['Quaternary', 2.58, 0, null, 'quatern quartar'],
+  ['Pliocene', 5.333, 2.58, [[5.333, 3.6], null, [3.6, 2.58]], 'plioc plioz plio'],
+  ['Miocene', 23.03, 5.333, [[23.03, 15.97], [15.97, 11.63], [11.63, 5.333]], 'mioc mioz'],
+  ['Oligocene', 33.9, 23.03, [[33.9, 27.82], null, [27.82, 23.03]], 'oligoc oligoz'],
+  ['Eocene', 56, 33.9, [[56, 47.8], [47.8, 37.71], [37.71, 33.9]], 'eocen eozan eoce'],
+  ['Paleocene', 66, 56, [[66, 61.6], [61.6, 59.2], [59.2, 56]], 'paleocen palaozan paleozan'],
+  ['Neogene', 23.03, 2.58, null, 'neog'],
+  ['Paleogene', 66, 23.03, null, 'paleog palaog'],
+  ['Tertiary', 66, 2.58, null, 'tertia terzia'],
+  ['Cretaceous', 145, 66, [[145, 100.5], null, [100.5, 66]], 'cret kreide'],
+  ['Jurassic', 201.4, 145, [[201.4, 174.7], [174.7, 161.5], [161.5, 145]], 'giur jura'],
+  ['Triassic', 251.9, 201.4, [[251.9, 247.2], [247.2, 237], [237, 201.4]], 'trias'],
+  ['Permian', 298.9, 251.9, [[298.9, 273], [273, 259.5], [259.5, 251.9]], 'perm'],
+  ['Carboniferous', 358.9, 298.9, null, 'carbon karbon'],
+  ['Devonian', 419.2, 358.9, null, 'devon'],
+  ['Silurian', 443.8, 419.2, null, 'silur'],
+  ['Ordovician', 485.4, 443.8, null, 'ordov'],
+  ['Cambrian', 538.8, 485.4, null, 'cambr kambr'],
+  ['Neoproterozoic', 1000, 538.8, null, 'neoproteroz'],
+  ['Mesoproterozoic', 1600, 1000, null, 'mesoproteroz'],
+  ['Paleoproterozoic', 2500, 1600, null, 'paleoproteroz palaoproteroz'],
+  ['Proterozoic', 2500, 538.8, null, 'proteroz'],
+  ['Archean', 4031, 2500, null, 'archae archea archai archaik archaz'],
+  ['Precambrian', 4567, 538.8, null, 'precamb prakamb'],
+  ['Cenozoic', 66, 0, null, 'cenoz kanoz kaenoz caenoz'],
+  ['Mesozoic', 251.9, 66, null, 'mesoz'],
+  ['Paleozoic', 538.8, 251.9, null, 'paleozo palaozo'],
+  // Stages, and the older names still on many maps.
+  ['Gelasian', 2.58, 1.8, null, 'gelas'], ['Calabrian', 1.8, .774, null, 'calabr'],
+  ['Zanclean', 5.333, 3.6, null, 'zancl tabian'], ['Piacenzian', 3.6, 2.58, null, 'piacenz plaisanc astian'],
+  ['Villafranchian', 3.6, 1, null, 'villafranch'],
+  ['Aquitanian', 23.03, 20.44, null, 'aquitan'], ['Burdigalian', 20.44, 15.97, null, 'burdigal'], ['Langhian', 15.97, 13.82, null, 'langh'],
+  ['Serravallian', 13.82, 11.63, null, 'serraval'], ['Helvetian', 15.97, 11.63, null, 'elvez helvet'], ['Tortonian', 11.63, 7.246, null, 'torton'], ['Messinian', 7.246, 5.333, null, 'messin'],
+  ['Rupelian', 33.9, 27.82, null, 'rupel'], ['Chattian', 27.82, 23.03, null, 'chatt cattian'],
+  ['Ypresian', 56, 47.8, null, 'ypres ipres ypern'], ['Lutetian', 47.8, 41.2, null, 'lutez lutet'], ['Bartonian', 41.2, 37.71, null, 'barton'], ['Priabonian', 37.71, 33.9, null, 'priabon'],
+  ['Danian', 66, 61.6, null, 'danian danien danium'], ['Selandian', 61.6, 59.2, null, 'seland'], ['Thanetian', 59.2, 56, null, 'thanet tanez'],
+  ['Berriasian', 145, 139.8, null, 'berrias'], ['Valanginian', 139.8, 132.6, null, 'valangin'], ['Hauterivian', 132.6, 129.4, null, 'hauteriv'], ['Barremian', 129.4, 121.4, null, 'barrem'],
+  ['Aptian', 121.4, 113, null, 'apt'], ['Albian', 113, 100.5, null, 'albian albien alb'], ['Neocomian', 145, 129.4, null, 'neocom'],
+  ['Cenomanian', 100.5, 93.9, null, 'cenoman'], ['Turonian', 93.9, 89.8, null, 'turon'], ['Coniacian', 89.8, 86.3, null, 'coniac'], ['Santonian', 86.3, 83.6, null, 'santon'],
+  ['Campanian', 83.6, 72.1, null, 'campan'], ['Maastrichtian', 72.1, 66, null, 'maastr mastricht'], ['Senonian', 89.8, 66, null, 'senon'],
+  ['Hettangian', 201.4, 199.5, null, 'hettang'], ['Sinemurian', 199.5, 192.9, null, 'sinemur'], ['Pliensbachian', 192.9, 184.2, null, 'pliensbach'], ['Toarcian', 184.2, 174.7, null, 'toarc'],
+  ['Aalenian', 174.7, 170.9, null, 'aalen'], ['Bajocian', 170.9, 168.2, null, 'bajoc'], ['Bathonian', 168.2, 165.3, null, 'bathon'], ['Callovian', 165.3, 161.5, null, 'callov'],
+  ['Oxfordian', 161.5, 154.8, null, 'oxford'], ['Kimmeridgian', 154.8, 149.2, null, 'kimmer'], ['Tithonian', 149.2, 145, null, 'titon tithon'],
+  ['Lias', 201.4, 174.7, null, 'lias'], ['Dogger', 174.7, 161.5, null, 'dogger'], ['Malm', 161.5, 145, null, 'malm'],
+  ['Induan', 251.9, 251.2, null, 'induan indian'], ['Olenekian', 251.2, 247.2, null, 'olenek'], ['Scythian', 251.9, 247.2, null, 'scit skyth scyth werfen'],
+  ['Anisian', 247.2, 242, null, 'anisi anisic anis'], ['Ladinian', 242, 237, null, 'ladin'], ['Carnian', 237, 227, null, 'carn karn'],
+  ['Norian', 227, 208.5, null, 'nori'], ['Rhaetian', 208.5, 201.4, null, 'retic rhaet rhat retien'],
+].map(([name, from, to, parts, stems]) => ({ name, from, to, parts, stems: stems.split(' ') }));
+const MODIFIERS = { lower: /^(inferior[ei]|inf|lower|early|unter(e[nrs]?)?|fruh|inferieure?|basale?)$/, middle: /^(medio|media|middle|mittel(e[nrs]?)?|moyenne?)$/, upper: /^(superior[ei]|sup|upper|late|ober(e[nrs]?)?|spat|superieure?|terminale?)$/ };
+const PART = { lower: 0, middle: 1, upper: 2 };
+const modifierOf = word => Object.keys(MODIFIERS).find(key => MODIFIERS[key].test(word)) || null;
+function unitOf(word) {
+  let best = null;
+  for (const unit of AGES) for (const stem of unit.stems) if (word.startsWith(stem) && (!best || stem.length > best.stem.length)) best = { unit, stem };
+  return best?.unit || null;
+}
+const COMPOUNDS = { permotrias: ['perm', 'trias'], permocarbon: ['carbon', 'perm'] };
+// German compounds (Mitteltrias, Oberkreide) carry their own modifier.
+function wordUnits(word) {
+  for (const [start, stems] of Object.entries(COMPOUNDS)) if (word.startsWith(start)) return stems.map(stem => ({ unit: unitOf(stem), modifier: null }));
+  const unit = unitOf(word);
+  if (unit) return [{ unit, modifier: null }];
+  const m = /^(unter|mittel|ober|fruh|spat|alt|jung)(.{3,})$/.exec(word), rest = m && unitOf(m[2]);
+  if (rest) return [{ unit: rest, modifier: { unter: 'lower', fruh: 'lower', alt: 'lower', mittel: 'middle', ober: 'upper', spat: 'upper', jung: 'upper' }[m[1]] }];
+  return [];
+}
+function span({ unit, modifier }) {
+  if (!modifier) return [unit.from, unit.to];
+  const given = unit.parts?.[PART[modifier]];
+  if (given) return given;
+  const d = unit.from - unit.to;
+  return modifier === 'lower' ? [unit.from, unit.from - d / 2] : modifier === 'upper' ? [unit.to + d / 2, unit.to] : [unit.from - d / 3, unit.to + d / 3];
+}
+const MOD_NAME = { lower: 'Lower', middle: 'Middle', upper: 'Upper' };
+// → { label, from, to } (Ma) or null when no unit is recognised.
+export function parseAge(...texts) {
+  const found = [];
+  for (const text of texts) {
+    const words = plain(text).split(/[^a-z]+/).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      const units = wordUnits(words[i]);
+      if (!units.length) continue;
+      // "carnico inferiore" (after) or "Lower Carnian" (before).
+      if (units.length === 1 && !units[0].modifier) units[0].modifier = modifierOf(words[i + 1] || '') || (i && !wordUnits(words[i - 1]).length ? modifierOf(words[i - 1]) : null);
+      found.push(...units);
+    }
+    if (found.length) break;
+  }
+  if (!found.length) return null;
+  const spans = found.map(item => ({ ...item, span: span(item) })).sort((a, b) => b.span[0] - a.span[0] || b.span[1] - a.span[1]);
+  const name = item => (item.modifier && (item.unit.parts?.[PART[item.modifier]] !== null) ? `${MOD_NAME[item.modifier]} ${item.unit.name}` : item.unit.name);
+  const names = [...new Set(spans.map(name))];
+  const youngest = spans.reduce((a, b) => (b.span[1] < a.span[1] ? b : a));
+  const label = names.length === 1 ? names[0] : `${names[0]} – ${name(youngest) === names[0] ? names[names.length - 1] : name(youngest)}`;
+  return { label, from: Math.max(...spans.map(s => s.span[0])), to: Math.min(...spans.map(s => s.span[1])) };
+}
+const years = ma => ma >= 1 ? `${ma >= 10 ? Math.round(ma) : +ma.toFixed(1)} million` : `${(Math.round(ma * 1e6 / (ma < .1 ? 100 : 1000)) * (ma < .1 ? 100 : 1000)).toLocaleString('en')}`;
+export function formatAge(age) {
+  if (!age) return '';
+  const { from, to } = age;
+  const when = to <= 0 ? `last ${years(from)} years` : Math.abs(from - to) < from * .02 ? `${years(from)} years ago` : from >= 1 && to >= 1 ? `${years(from).replace(' million', '')}–${years(to)} years ago` : from < 1 ? `${years(from)}–${years(to)} years ago` : `${years(from)} – ${years(to)} years ago`;
+  return `${age.label} · ${when}`;
+}
+
+// --- Sources, most detailed first. Each one: box [W, S, E, N], query URL,
+// and a parser to { name, rock, age, details: [[label, text]], source, link }
+// (null when the map has nothing at the point, so the next source is asked).
+const ARCGIS = (base, layers, lat, lon) => `${base}/identify?geometry=${lon},${lat}&geometryType=esriGeometryPoint&sr=4326&layers=all:${layers}&tolerance=0&mapExtent=${lon - .01},${lat - .01},${lon + .01},${lat + .01}&imageDisplay=200,200,96&returnGeometry=false&f=json`;
+export const SOURCES = [
+  {
+    id: 'ch', box: [5.9, 45.8, 10.5, 47.9],
+    url: (lat, lon) => `https://api3.geo.admin.ch/rest/services/api/MapServer/identify?geometryType=esriGeometryPoint&geometry=${lon},${lat}&sr=4326&layers=all:ch.swisstopo.geologie-geocover&tolerance=0&returnGeometry=false&imageDisplay=200,200,96&mapExtent=${lon - .01},${lat - .01},${lon + .01},${lat + .01}&lang=en`,
+    parse(json) {
+      const a = json?.results?.[0]?.attributes;
+      const name = value(a?.label) || value(a?.description_de);
+      if (!name) return null;
+      return {
+        name, rock: rockType(a.litho_de, a.litho_fr, name, a.orig_description_de), age: parseAge(a.chrono_fr, a.chrono_de),
+        details: [['Lithology', value(a.litho_de)], ['Tectonic unit', value(a.tecto_de)], ['Description', value(a.orig_description_de)], ['Age (map)', value(a.chrono_de)]],
+        source: 'swisstopo GeoCover (Geological Atlas 1:25,000)', link: safeLink(a.litstrat_link_de) || safeLink(a.erl_num),
+      };
+    },
+  },
+  {
+    id: 'it', box: [6.6, 35.4, 18.6, 47.1],
+    url: (lat, lon) => ARCGIS('https://sinacloud.isprambiente.it/arcgisgeo/rest/services/geo/SGI_ISPRA_geologia100K/MapServer', '14,15', lat, lon),
+    parse(json) {
+      const results = json?.results || [], fine = results.find(r => r.layerId === 14)?.attributes, coarse = results.find(r => r.layerId === 15)?.attributes;
+      const regional = value(coarse?.FORMATION_1);
+      if (value(fine?.NOME_FORMAZIONE)) {
+        const name = formationName(value(fine.NOME_FORMAZIONE)), legend = value(fine.LEGENDA);
+        // "CALCARE DELLA MARMOLADA - Calcari … 800 m. CARNICO INFERIORE e
+        // LADINICO SUPERIORE.": the name and the age are shown on their own.
+        const text = legend?.replace(/^[^a-z]*?\s[-–]\s/, '').replace(/(?<=[.;]|^)\s*([^.;]*)\.?\s*$/, (all, last) => {
+          const letters = last.replace(/[^\p{L}]/gu, ''), upper = last.replace(/[^\p{Lu}]/gu, '');
+          return upper.length > letters.length * .6 && parseAge(last) ? '' : all;
+        }).trim() || null;
+        return {
+          name, rock: rockType(name, text, coarse?.LITHO1, regional), // Only the age printed on the sheet: the derived ETA_INFERIORE/SUPERIORE
+          // fields are sometimes wrong (Mont Blanc granite "Cenozoic").
+          age: parseAge(value(fine.ETA_FORMAZIONE)),
+          details: [['Description', text], ['Age (map)', value(fine.ETA_FORMAZIONE)], ['Regional unit', regional]],
+          source: 'ISPRA, Carta Geologica d’Italia 1:100,000', link: null,
+        };
+      }
+      if (!regional) return null;
+      const ice = coarse.LITHOUNIT === 'Lake and Ice';
+      return {
+        name: regional, rock: ice ? 'Glacier or lake' : rockType(regional, coarse.LITHO1), age: ice ? null : parseAge(regional, `${coarse.ETAINF} ${coarse.ETASUP}`),
+        details: [['Description', value(coarse.FORMAZIONE)]], source: 'ISPRA, Geological map of Italy 1:500,000', link: null,
+      };
+    },
+  },
+  {
+    id: 'at', box: [9.5, 46.35, 17.2, 49.05],
+    url: (lat, lon) => ARCGIS('https://gis.geosphere.at/maps/rest/services/geologie/karte_500/MapServer', '1', lat, lon),
+    parse(json) {
+      const a = json?.results?.[0]?.attributes, legend = value(a?.LEGTEXT_EN);
+      if (!legend) return null;
+      // "mainly carbonate rock; Middle Triassic - Jurassic": drop the age part.
+      const cut = legend.lastIndexOf(';'), name = capital(cut > 0 && parseAge(legend.slice(cut + 1)) && !/\(/.test(legend.slice(cut)) ? legend.slice(0, cut).trim() : legend);
+      return {
+        name, rock: rockType(a.LITHOL_EN, legend), age: parseAge(a.ALTER_EN, a.ALTER_DE),
+        details: [['Unit', value(a.ADDTEXT_EN)], ['Age (map)', value(a.ALTER_EN)]],
+        source: 'GeoSphere Austria, geological map 1:500,000', link: safeLink(a.BIBLIOTHEK),
+      };
+    },
+  },
+  {
+    id: 'macrostrat', box: [-180, -90, 180, 90],
+    url: (lat, lon) => `https://macrostrat.org/api/v2/mobile/map_query?lat=${lat}&lng=${lon}&z=12`,
+    parse(json) {
+      const SCALE = { large: 0, medium: 1, small: 2, tiny: 3 };
+      const b = [...(json?.success?.data?.burwell || [])].sort((p, q) => (SCALE[p.scale] ?? 4) - (SCALE[q.scale] ?? 4))[0];
+      const name = value(b?.name);
+      if (!name) return null;
+      const from = +b.b_int_age, to = +b.t_int_age, label = [value(b.b_int_name), value(b.t_int_name)].filter((x, i, all) => x && all.indexOf(x) === i).join(' – ');
+      return {
+        name, rock: rockType(b.lith, name) || capital(value(b.lith)), age: Number.isFinite(from) && Number.isFinite(to) && label ? { label, from, to } : parseAge(name),
+        details: [['Formation', value(b.strat_name)], ['Description', value(b.descrip)], ['Notes', value(b.comments)]],
+        source: `Macrostrat: ${value(b.ref?.name) || 'compiled maps'}`, link: safeLink(b.ref?.url),
+      };
+    },
+  },
+];
+export const inBox = ([w, s, e, n], lat, lon) => lon >= w && lon <= e && lat >= s && lat <= n;
+
+// Automated browsers (tests) stay offline unless they ask, like the weather.
+export const geologyAvailable = () => typeof navigator === 'undefined' || (navigator.onLine !== false && (navigator.webdriver !== true || !!globalThis.IMKS_GEOLOGY_ONLINE));
+
+const cache = new Map();
+const ask = async (source, lat, lon, get, timeout) => {
+  try {
+    const response = await get(source.url(lat, lon), { signal: AbortSignal.timeout(timeout) });
+    const result = response.ok ? source.parse(await response.json()) : null;
+    return result && { ...result, details: result.details.filter(([, text]) => text), sourceId: source.id };
+  } catch { return null; }
+};
+// The national maps around the point are asked together (one slow service
+// does not hold up the others), and the most detailed answer wins; Macrostrat
+// only when none of them has the point.
+export function rockAt(lat, lon, { fetch: get = globalThis.fetch, timeout = 8000 } = {}) {
+  const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  if (!cache.has(key)) {
+    const job = (async () => {
+      const [world, ...national] = [SOURCES.at(-1), ...SOURCES.slice(0, -1).filter(s => inBox(s.box, lat, lon))];
+      const answers = await Promise.all(national.map(source => ask(source, lat, lon, get, timeout)));
+      return answers.find(Boolean) || await ask(world, lat, lon, get, timeout);
+    })();
+    cache.set(key, job);
+    // A failure (offline, timeouts) is not remembered.
+    job.then(result => { if (!result) cache.delete(key); });
+    if (cache.size > 200) cache.delete(cache.keys().next().value);
+  }
+  return cache.get(key);
+}

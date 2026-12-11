@@ -3,6 +3,7 @@
 import { providers, tilesFor, tileSampler, tileXY } from './terrainmodel.js';
 import { terrainHeights, commitTerrainHeights } from './terrainheights.js';
 import { loadWaterMask, waterLevels, WATER_TOLERANCE } from './terrainwater.js';
+import { loadOsmWater, osmWaterTemplate, OSM_WATER_RINGS } from './terrainosmwater.js';
 import { PANORAMA_RINGS, TERRAIN_GEOMETRY_REVISION, TERRAIN_SURFACE_VERSION, nearFieldFor, EYE_HEIGHT, TERRAIN_GRID_SIZES, TERRAIN_DIVISIONS, meshHorizon } from './terrainmesh.js';
 import { terrainTileStore } from './terraintiles.js';
 import { terrainDrawGroups } from './terrainlighting.js';
@@ -110,7 +111,7 @@ async function buildMeshes({ encoded, place, eye, rings, divisions, gridSizes, a
   time('groups', () => { for (const mesh of meshes) { const grouped = terrainDrawGroups({ vertices: mesh.positions, indices: mesh.indices }, 32, 3); mesh.indices = grouped.indices; mesh.groups = grouped.groups; } });
   return { meshes, denseTriangles, missingVertices, nearField, horizon, samplingCoverage, heightKeys, heightStats };
 }
-const transfers = surface => [surface.profile.buffer, ...surface.meshes.flatMap(m => [m.positions.buffer, m.indices.buffer, m.grid.heights.buffer, ...(m.water ? [m.water.levels.buffer] : []), ...(m.cover ? [m.cover.classes.buffer] : [])])];
+const transfers = surface => [surface.profile.buffer, ...surface.meshes.flatMap(m => [m.positions.buffer, m.indices.buffer, m.grid.heights.buffer, ...(m.water ? [m.water.levels.buffer, ...(m.water.osm ? [m.water.osm.coverage.buffer] : [])] : []), ...(m.cover ? [m.cover.classes.buffer] : [])])];
 // Parallel requests per source. Both tile servers are latency-bound (about a
 // second per request), not bandwidth-bound.
 const DOWNLOAD_SLOTS = 8;
@@ -141,6 +142,16 @@ self.onmessage = async ({ data }) => {
       try { const result = await loadWaterMask(place, { fetchImpl: offline ? store.fetch : undefined, progress: text => progress(text, 0) }); return { water: result.mask,
         waterMetrics: { ...result.metrics, available: !result.metrics.missing.length, observer: null } }; }
       catch (e) { return { water: null, waterMetrics: { available: false, error: e.message } }; }
+    })();
+    // OpenStreetMap water outlines for the inner rings (online builds; an
+    // app may pass its own tile template). Without them the rings keep the
+    // DEM contour.
+    const osmTask = offline ? Promise.resolve({ grids: [], metrics: { available: false, skipped: 'offline' } }) : (async () => {
+      try {
+        const template = data.options?.osmWaterTemplate || await osmWaterTemplate();
+        const result = await loadOsmWater(place, rings.slice(0, OSM_WATER_RINGS.length).map(r => r[1]), { template, fetchTile: url => store.fetch(url), progress: text => progress(text, 0) });
+        return { grids: result.grids, metrics: { ...result.metrics, available: result.grids.some(Boolean) } };
+      } catch (e) { return { grids: [], metrics: { available: false, error: e.message } }; }
     })();
     const coverTask = (async () => {
       try {
@@ -194,7 +205,7 @@ self.onmessage = async ({ data }) => {
     // classes follow in a 'cover' message.
     const deferCover = !!data.options?.deferCover && !data.options?.strictOffline;
     let coverResult = null; coverTask.then(result => { coverResult = result; });
-    const { water, waterMetrics } = await waterTask;
+    const { water, waterMetrics } = await waterTask, osm = await osmTask;
     if (!deferCover) await coverTask;
     stages.waitSources = performance.now() - t0;
     const coverNow = () => coverResult && { cover: coverResult.cover, coverMetrics: coverResult.coverMetrics };
@@ -213,6 +224,16 @@ self.onmessage = async ({ data }) => {
       // Standing in water only if the DEM at the observer lies at that level.
       const centre = result.maps[0], level = centre.levels[(centre.size >> 1) * centre.size + (centre.size >> 1)] + eye;
       waterMetrics.observer = Number.isFinite(level) && Math.abs(pointGround - level) < WATER_TOLERANCE ? (Math.abs(level) < WATER_TOLERANCE ? 'ocean' : 'lake') : null; }
+    // OSM outlines join the level maps of their rings (a ring without
+    // Natural Earth water gets an empty level map: OSM water anywhere in it
+    // is drawn at the DEM's height).
+    osm.grids.forEach((grid, i) => {
+      const m = meshes[i];
+      if (!grid || !m) return;
+      m.water ||= { size: 256, extent: m.grid.extent, levels: new Float32Array(256 * 256).fill(NaN) };
+      m.water.osm = { size: grid.size, coverage: grid.coverage };
+    });
+    waterMetrics.osm = osm.metrics;
     stages.water = performance.now() - t0;
     const surface = { version: TERRAIN_SURFACE_VERSION, place, eye, pointGround, profile: horizon, meshes, metrics: { source: 'Mapterhorn', geometryRevision:TERRAIN_GEOMETRY_REVISION,eyeHeight:EYE_HEIGHT,gridTexels:meshes.reduce((s,m)=>s+m.grid.heights.length,0), divisions, angularError, denseTriangles, water:waterMetrics, landCover:coverMetrics, bytes, bytesByZoom, stages, rings, tiles: tileCount, requested, errors, unavailable, downloaded: store.stats.bytes, cachedTiles: store.stats.cached, loadMs, buildMs: performance.now() - started - loadMs, triangles: meshes.reduce((s,m)=>s+m.indices.length/3,0), vertices: meshes.reduce((s,m)=>s+m.positions.length/3,0), missingVertices, samplingCoverage, decodedTiles: { cached: heightStats.cached + heights.stats.cached, decoded: heightStats.decoded + heights.stats.decoded }, sourceUrl: 'https://mapterhorn.com/attribution/', nearField, radius:150000 } };
     if (surface.metrics.missingVertices) throw new Error('Terrain surface coverage is incomplete. Try again when online');

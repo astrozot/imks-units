@@ -271,7 +271,7 @@ float aerialVisibility(vec3 p,float spread){
 // Land cover (compact WorldCover class indices) and the noise anchor.
 precision highp usampler2D;
 uniform highp usampler2D coverMap,nextCoverMap;
-uniform bool hasCover,nextHasCover;
+uniform bool hasCover,nextHasCover,osmWater;
 uniform vec2 noiseOrigin;
 // Seasonal snow (weather.js snowLineFrom): x line (m), y half-width of the
 // transition (m), z rise of the line on south faces (m); w > 0 enables it.
@@ -416,14 +416,31 @@ void main(){
  vec3 n=normalize(mix(unpackNormal(texture(normalMap,uv).rg),unpackNormal(texture(nextNormalMap,nextUV).rg),edge));
  float visible=shadows?mix(shadowVisibility(texture(shadowMap,uv),shadowSpread),edge>0.0?shadowVisibility(texture(nextShadowMap,nextUV),shadowSpread):0.0,edge):1.0;
  float skyView=mix(texture(skyMap,uv).r,texture(nextSkyMap,nextUV).r,edge);
- // Water is where the DEM lies at the local lake (or sea) level: the shoreline
- // is that DEM contour, never the coarse source outline. Level surfaces shade
- // flat so DEM noise over water cannot look like waves.
- bool lake=false;
- if(ringIndex>=0){float level=texture(levelMap,uv).r;lake=level>-1.0e5&&abs(gridHeight(ringIndex,P.xy)-level)<waterTolerance;}
+ // Water (wet: its share of the pixel). The level map (waterMap) holds each
+ // lake's DEM level (G, B, A: 24 bits, nearest; 0 = none) and, in the inner
+ // rings, OpenStreetMap's water coverage (R, bilinear: the 0.5 contour is
+ // the shoreline, antialiased over a pixel). There water is what OSM
+ // outlines, unless the surface rises well above a known level (cliffs the
+ // DEM blurs into the lake). Elsewhere water is where the DEM lies at the
+ // level: the DEM contour. Level surfaces shade flat so DEM noise over
+ // water cannot look like waves.
+ float wet=0.0;
+ if(ringIndex>=0){
+  ivec2 ls=textureSize(levelMap,0);vec4 lv=texelFetch(levelMap,clamp(ivec2(uv*vec2(ls)),ivec2(0),ls-1),0);
+  float code=floor(lv.g*255.0+0.5)*65536.0+floor(lv.b*255.0+0.5)*256.0+floor(lv.a*255.0+0.5);
+  float level=(code-1.0)/16777214.0*20000.0-10000.0,ground=gridHeight(ringIndex,P.xy);
+  if(osmWater){
+   float cov=texture(levelMap,uv).r,fw=max(fwidth(cov),1e-3);
+   wet=smoothstep(0.5-fw,0.5+fw,cov);
+   // The drawn surface's own height (the simplified mesh may climb a shore
+   // cliff faster than the grid): water never runs up it.
+   if(code>0.5&&P.z+bend*dot(P.xy,P.xy)/(2.0*EARTH)-level>1.5)wet=0.0;
+  }else if(code>0.5&&abs(ground-level)<waterTolerance)wet=1.0;
+ }
  // Rivers and small lakes from land cover, where the ground is level.
- if(!lake&&hasCover&&n.z>0.97){ivec2 size=textureSize(coverMap,0);lake=texelFetch(coverMap,clamp(ivec2((P.xy+extent)/(2.0*extent)*vec2(size)),ivec2(0),size-1),0).r==8u;}
- if(lake)n=vec3(0,0,1);
+ if(!osmWater&&wet==0.0&&hasCover&&n.z>0.97){ivec2 size=textureSize(coverMap,0);if(texelFetch(coverMap,clamp(ivec2((P.xy+extent)/(2.0*extent)*vec2(size)),ivec2(0),size-1),0).r==8u)wet=1.0;}
+ bool lake=wet>0.0;
+ if(wet>0.5)n=vec3(0,0,1);
  float day=smoothstep(-5.0,6.0,sunAlt),twilight=smoothstep(-18.0,-3.0,sunAlt);
  float direct=max(0.0,dot(n,light))*visible;
  // Sky light: the approved brightness levels, coloured like the sky above
@@ -466,7 +483,8 @@ void main(){
    albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.04*variation.x),cover);
   }
  }
- if(lake)albedo=waterColor?vec3(0.035,0.14,0.34):(paper?vec3(0.83):vec3(0.10,0.19,0.21));
+ // Without the physical sky water is a material; with it, its own radiance.
+ if(!(atmosphere&&!paper))albedo=mix(albedo,waterColor?vec3(0.035,0.14,0.34):(paper?vec3(0.83):vec3(0.10,0.19,0.21)),wet);
  // Night adaptation applies to weak moonlight/ambient light, never sunlight
  // or twilight. Amplifying twilight here made mountains turn white at dusk.
  float adaptation=mix(4000.0,1.0,max(day,twilight*0.9));
@@ -487,8 +505,8 @@ void main(){
   vec3 moonE=vec3(0);
   if(lake&&glintMoonFlux>0.0)moonE=sunlight(asin(clamp(dot(radial,glintMoon),-1.0,1.0)),height)*glintMoonFlux*cloudLight.x*clShadowToward(P.xy,height,sqrt(d2)/radius,glintMoon);
   if(lake)WATER_M2=waterSlopeAt(height);
-  if(lake)radiance=waterRadiance(P,radial,tint*incident*cloudLight.x*visible*cloudShadow,moonE,waterColor?vec3(0.012,0.032,0.040):vec3(0.025),skyIrradiance*cloudLight.y*skyView);
-  if(lake)waterFlag=vec4(1);
+  if(lake)radiance=mix(radiance,waterRadiance(P,radial,tint*incident*cloudLight.x*visible*cloudShadow,moonE,waterColor?vec3(0.012,0.032,0.040):vec3(0.025),skyIrradiance*cloudLight.y*skyView),wet);
+  waterFlag=vec4(wet);
  }
  // Soft shoulder instead of clipping; unchanged below 0.8.
  vec3 x=radiance*exposure;
@@ -561,7 +579,8 @@ vec2 screenUV(vec3 X){float w=max(length(X)+dot(X,forward),1e-3);return vec2(0.5
 vec3 fromDisplay(vec3 u){return -log(max(1.0-u,vec3(1.0/2048.0)));}
 void main(){
  ivec2 pix=ivec2(gl_FragCoord.xy);
- if(texelFetch(waterMask,pix,0).r<0.5)discard;
+ float wet=texelFetch(waterMask,pix,0).r;
+ if(wet<0.002)discard;
  vec2 frame=vec2(textureSize(depth,0)),px=vec2(gl_FragCoord.x,frame.y-gl_FragCoord.y)/scale;
  float sx=(size.x*0.5-px.x)/radius,sy=(size.y*0.5-px.y)/radius,q=sx*sx+sy*sy;
  vec3 v=normalize(2.0*sx*right+2.0*sy*up+(1.0-q)*forward);
@@ -628,7 +647,7 @@ void main(){
   }
   sum+=weight[i]*fresnel[i]*R;total+=weight[i];
  }
- colour=vec4(1.0-exp(-(total>0.0?sum/total:vec3(0))),1);
+ colour=vec4((1.0-exp(-(total>0.0?sum/total:vec3(0))))*wet,1);
 }`;
 const postFragment = `#version 300 es
 precision highp float;
@@ -763,7 +782,22 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   const fullLight = texture(gl.R8, gl.RED, gl.UNSIGNED_BYTE, 1, 1, { data: new Uint8Array([255]) });
   // Encoded shadow texel for full light (SHADOW_CODEC: the largest margin).
   const litShadow = texture(gl.RG8, gl.RG, gl.UNSIGNED_BYTE, 1, 1, { data: new Uint8Array([255, 255]) });
-  const noWater = texture(gl.R32F, gl.RED, gl.FLOAT, 1, 1, { data: new Float32Array([-1e6]) });
+  const noWater = texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, 1, 1, { data: new Uint8Array(4) });
+  // A ring's water map (the scene's levelMap): R = OpenStreetMap coverage
+  // (filtered), G B A = the lake level relative to the eye in 24 bits
+  // (−10 to +10 km, ~1 mm; 0 = no level), read per texel.
+  function waterTexture(w) {
+    const osm = w.osm, n = osm ? osm.size : w.size, f = w.size / n, data = new Uint8Array(n * n * 4);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i, v = w.levels[Math.min(w.size - 1, Math.floor((j + .5) * f)) * w.size + Math.min(w.size - 1, Math.floor((i + .5) * f))];
+      const code = Number.isFinite(v) ? Math.max(1, Math.min(16777215, Math.round((v + 10000) / 20000 * 16777214) + 1)) : 0;
+      data[k * 4] = osm ? osm.coverage[k] : 0; data[k * 4 + 1] = code >> 16 & 255; data[k * 4 + 2] = code >> 8 & 255; data[k * 4 + 3] = code & 255;
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    const t = texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, n, n, { filter: gl.LINEAR, data });
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+    return t;
+  }
   const noCeiling = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, noCeiling); gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   const noCover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, 1, 1, { data: new Uint8Array([0]) });
@@ -798,7 +832,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,m.sky??fullLight);gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,next.sky??fullLight);
       gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,m.cover??noCover);gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,next.cover??noCover);
       gl.uniform1i(u(scene,'hasCover'),useCover&&!!m.cover);gl.uniform1i(u(scene,'nextHasCover'),useCover&&!!next.cover);
-      gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,m.level??noWater);gl.uniform1i(u(scene,'ringIndex'),m.level?m.ringIndex:-1);
+      gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,m.level??noWater);gl.uniform1i(u(scene,'ringIndex'),m.level?m.ringIndex:-1);gl.uniform1i(u(scene,'osmWater'),!!m.osmWater);
       gl.uniform1f(u(scene,'extent'),m.grid?.extent??1e9);gl.uniform1f(u(scene,'nextExtent'),next.grid?.extent??1e9);
       gl.bindVertexArray(m.vao);
       if(!forward){gl.drawElements(gl.TRIANGLES,m.count,gl.UNSIGNED_INT,0);triangles+=m.count/3;return;}
@@ -926,7 +960,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         m.skySize = Math.max(64, m.shadowSize >> 1);
         m.sky = texture(gl.R8, gl.RED, gl.UNSIGNED_BYTE, m.skySize, m.skySize, { mipmaps: true, filter: gl.LINEAR }); m.skyTarget = target(m.sky);
         // Water levels: nearest lookup, so neighbouring lakes never blend.
-        if (m.waterSource) { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); m.level = texture(gl.R32F, gl.RED, gl.FLOAT, m.waterSource.size, m.waterSource.size, { data: Float32Array.from(m.waterSource.levels, v => Number.isFinite(v) ? v : -1e6) }); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2); }
+        if (m.waterSource) { m.level = waterTexture(m.waterSource); m.osmWater = !!m.waterSource.osm; }
         m.ringIndex = k;
         delete m.source; delete m.waterSource;
       });
