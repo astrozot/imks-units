@@ -71,6 +71,7 @@ const ROCKS = [
   ['Carbonate rock', /carbonat|karbonat/],
   ['Volcanic rock', /vulcanit|volcanic|vulkanit/],
   ['Metamorphic rock', /metamorph|metamorf/],
+  ['Sedimentary rock', /sediment/],
 ];
 export function rockType(...texts) {
   for (const text of texts) {
@@ -262,11 +263,15 @@ export const SOURCES = [
   },
   {
     id: 'macrostrat', box: [-180, -90, 180, 90],
-    url: (lat, lon) => `https://macrostrat.org/api/v2/mobile/map_query?lat=${lat}&lng=${lon}&z=12`,
+    // At z12 Macrostrat answers from its detailed maps only; where it has
+    // small-scale maps alone (e.g. Africa, Europe 1:5M) the answer is empty and
+    // rockAt asks again at z7, as its map tiles show those only to z8.
+    url: (lat, lon, z = 12) => `https://macrostrat.org/api/v2/mobile/map_query?lat=${lat}&lng=${lon}&z=${z}`,
     parse(json) {
       const SCALE = { large: 0, medium: 1, small: 2, tiny: 3 };
       const b = [...(json?.success?.data?.burwell || [])].sort((p, q) => (SCALE[p.scale] ?? 4) - (SCALE[q.scale] ?? 4))[0];
-      const name = value(b?.name);
+      // Some maps name no units ("" in the Africa map): their lithology then.
+      const name = value(b?.name) || capital(value(b?.lith));
       if (!name) return null;
       const from = +b.b_int_age, to = +b.t_int_age, label = [value(b.b_int_name), value(b.t_int_name)].filter((x, i, all) => x && all.indexOf(x) === i).join(' – ');
       return {
@@ -307,7 +312,7 @@ export function rockAt(lat, lon, { fetch: get = globalThis.fetch, timeout = 8000
         national.splice(national.indexOf(first), 1);
       }
       const answers = await Promise.all(national.map(source => ask(source, lat, lon, get, timeout)));
-      return answers.find(Boolean) || await ask(world, lat, lon, get, timeout);
+      return answers.find(Boolean) || await ask(world, lat, lon, get, timeout) || await ask({ ...world, url: (a, b) => world.url(a, b, 7) }, lat, lon, get, timeout);
     })();
     cache.set(key, job);
     // A failure (offline, timeouts) is not remembered.

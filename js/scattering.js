@@ -5,8 +5,16 @@
 // closure. This is not the full spectral/all-orders Bruneton solver.
 import { atmosphericState } from './atmosphere.js';
 export const EARTH_RADIUS = 6371000, ATMOSPHERE_HEIGHT = 100000;
-export const RAYLEIGH = [5.802e-6, 13.558e-6, 33.1e-6];
-export const OZONE = [0.650e-6, 1.881e-6, 0.085e-6];
+// Effective coefficients of the display's red, green and blue (sea-level
+// Rayleigh scattering per metre; ozone absorption per metre at the 25 km
+// peak). Fitted to a 20-wavelength spectral solution of this same model
+// (CIE 1931 → linear sRGB, white-balanced on the solar spectrum) over Sun
+// altitudes −6…15° — Rayleigh as at 650/543/441 nm, ozone as its Chappuis
+// band seen through the red/green filters. The single wavelengths
+// 680/550/440 nm kept too much red after the long ozone path at sunset,
+// which turned the twilight sky violet.
+export const RAYLEIGH = [6.95e-6, 14.27e-6, 32.80e-6];
+export const OZONE = [2.47e-6, 1.74e-6, 0.02e-6];
 const AEROSOL = 3e-5, ALBEDO = 0.9, PI = Math.PI;
 // Lambertian ground albedo for light reflected into the scattering field
 // (a typical land value; Hillaire 2020 uses 0.3).
@@ -214,7 +222,7 @@ uniform float scatteringHeight, scatteringExposure, scatteringMoonFlux, scatteri
 // direct and diffuse factors below it.
 uniform int atmShadeCount;uniform vec4 atmShadeLayer[4];
 const float ATM_R=6371000.0,ATM_H=100000.0;
-const vec3 ATM_B_R=vec3(5.802e-6,13.558e-6,33.1e-6),ATM_B_O=vec3(0.650e-6,1.881e-6,0.085e-6);
+const vec3 ATM_B_R=vec3(6.95e-6,14.27e-6,32.80e-6),ATM_B_O=vec3(2.47e-6,1.74e-6,0.02e-6);
 vec2 atmUV(vec2 uv,vec2 size){return (clamp(uv,0.0,1.0)*(size-1.0)+0.5)/size;}
 float atmHorizon(float h){return -sqrt(max(0.0,1.0-pow(ATM_R/(ATM_R+h),2.0)));}
 float atmBoundary(float h,float mu){float r=ATM_R+h;if(mu<atmHorizon(h))return max(0.0,-r*mu-sqrt(max(0.0,r*r*(mu*mu-1.0)+ATM_R*ATM_R)));return -r*mu+sqrt(max(0.0,r*r*(mu*mu-1.0)+pow(ATM_R+ATM_H,2.0)));}

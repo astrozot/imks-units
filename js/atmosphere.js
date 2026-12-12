@@ -45,5 +45,5 @@ export function atmosphericExtinction(alt, state) {
 export function atmosphericTransmission(alt, state) {
   const deg = Math.max(-0.5, alt), s = Math.max(0, Math.sin(alt * Math.PI / 180));
   const m = 1 / (s + 0.50572 * (deg + 6.07995) ** -1.6364);
-  return [0.0464, 0.108, 0.2648].map(tau => Math.exp(-m * (tau * state.rayleigh + 0.045 * state.aerosol)));
+  return [0.0556, 0.1142, 0.2624].map(tau => Math.exp(-m * (tau * state.rayleigh + 0.045 * state.aerosol)));
 }

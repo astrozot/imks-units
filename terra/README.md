@@ -277,6 +277,11 @@ Each survey's legend is sorted into these classes (tables in
   (`tiles/auto/macrostrat`), coloured by the map itself with the
   `MACROSTRAT_COLOR` expression (Quaternary sediments by age, then class,
   type and rock words).
+  Macrostrat's tiles keep its small-scale maps (Africa, Europe 1:5M, the
+  world map) only up to z8, so where nothing more detailed exists (e.g.
+  Morocco) a copy of the source capped at z8 is drawn underneath, enlarged;
+  the survey-map style does the same with its image tiles, and the Rock line
+  asks Macrostrat again at z7 when its z12 answer is empty.
 
 The national rock tiles (`tiles/auto/rocks/{z}/{x}/{y}`) are clipped to the
 country outlines and lie over the Macrostrat layer.

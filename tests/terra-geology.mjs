@@ -18,6 +18,8 @@ assert.equal(rockType('calcare della marmolada', 'marmo'), 'Limestone', '"marmol
 assert.equal(rockType('Glaciers, permanent snow cover'), 'Glacier');
 assert.equal(rockType('granodiorite'), 'Granodiorite');
 assert.equal(rockType('Undifferenzierte lithologische Einheit'), null);
+assert.equal(rockType('sedimentary and volcaniclastic'), 'Sedimentary rock', 'earliest word, not volcanic');
+assert.equal(rockType('Clastic sediment, Pleistocene'), 'Loose sediments');
 assert.equal(rockType('', null, 'siliciclastic', 'Clastic sediment, Pleistocene'), 'Loose sediments', 'later texts when earlier ones say nothing');
 
 // --- Ages
@@ -93,6 +95,10 @@ assert.deepEqual(asked.sort(), ['api3.geo.admin.ch', 'sinacloud.isprambiente.it'
 asked.length = 0;
 const far = await rockAt(45.0, 3.0, { fetch: fake });
 assert.equal(far.sourceId, 'macrostrat'); assert.deepEqual(asked, ['macrostrat.org']);
+// Morocco: nothing from Macrostrat's detailed maps at z12, the Africa map at z7 (no unit names).
+const morocco = async url => ({ ok: true, json: async () => ({ success: { data: { burwell: /z=12/.test(url) ? [{}] : [{ name: '', lith: 'sedimentary and volcaniclastic', scale: 'small', b_int_age: 720, t_int_age: 538.8, b_int_name: 'Cryogenian', t_int_name: 'Ediacaran' }] } } }) });
+const ma = await rockAt(31.06, -7.92, { fetch: morocco });
+assert.equal(ma.sourceId, 'macrostrat'); assert.equal(ma.name, 'Sedimentary and volcaniclastic'); assert.equal(ma.age.label, 'Cryogenian – Ediacaran');
 const failing = async () => { throw new Error('offline'); };
 assert.equal(await rockAt(44.0, 3.0, { fetch: failing }), null);
 assert.equal((await rockAt(44.0, 3.0, { fetch: fake })).sourceId, 'macrostrat', 'failures are not cached');
@@ -104,8 +110,9 @@ const tileOf = (lat, lon, z) => { const n = 2 ** z; return [z, Math.floor((lon +
 const ids = (lat, lon, z) => plan(...tileOf(lat, lon, z)).map(p => p.map.id + (p.whole ? '!' : ''));
 assert.deepEqual(ids(46.45, 11.85, 12), ['it!'], 'Dolomites: ISPRA alone');
 assert.deepEqual(ids(46.55, 7.95, 12), ['ch!'], 'Jungfrau: swisstopo alone');
-assert.deepEqual(ids(48.5, 9.0, 10), ['macrostrat'], 'Germany: Macrostrat');
-assert.deepEqual(ids(46.33, 9.6, 9), ['macrostrat', 'it', 'ch'], 'Valtellina–Bregaglia border: both, clipped, over Macrostrat');
+assert.deepEqual(ids(48.5, 9.0, 10), ['macrostrat-coarse', 'macrostrat'], 'Germany: Macrostrat, over its z8 maps (Africa-like gaps)');
+assert.deepEqual(ids(48.5, 9.0, 8), ['macrostrat'], 'no coarse copy up to z8');
+assert.deepEqual(ids(46.33, 9.6, 9), ['macrostrat-coarse', 'macrostrat', 'it', 'ch'], 'Valtellina–Bregaglia border: both, clipped, over Macrostrat');
 assert.deepEqual(ids(45.9, 6.87, 12), ['fr!'], 'Chamonix: BRGM');
 assert.equal(mapAt(46.17, 9.87).id, 'it'); assert.equal(mapAt(46.0, 8.95).id, 'ch'); assert.equal(mapAt(47.27, 11.39).id, 'at'); assert.equal(mapAt(48.5, 9.0).id, 'macrostrat');
 
@@ -116,7 +123,12 @@ for (const [name, table] of Object.entries({ IT_LITHOLOGY: G.IT_LITHOLOGY, IT_50
 }
 assert.equal(Object.keys(G.IT_LITHOLOGY).length, 48);
 assert.equal(G.IT_LITHOLOGY.A2, 'carbonate'); assert.equal(G.IT_LITHOLOGY.E1, 'plutonic'); assert.equal(G.IT_LITHOLOGY.F5, 'mafic'); assert.equal(G.IT_LITHOLOGY.B4, 'loose');
-assert.equal(G.IT_500K['materiale non consolidato'], 'loose', 'underscores stand for spaces');
+assert.equal(G.IT_500K['materiale non consolidato,Unconsolidated'], 'loose', 'underscores stand for spaces');
+assert.equal(G.IT_500K['foidolite,Igneous'], 'volcanic', 'Latium volcanoes (Bolsena), not plutonic');
+assert.equal(G.IT_500K['anortosite,Igneous'], 'volcanic', 'Triassic volcanics of the Dolomites');
+assert.equal(G.IT_500K['basalto,Metamorphic'], 'mafic'); assert.equal(G.IT_500K['basalto,Igneous'], 'volcanic');
+assert.equal(G.IT_500K['materiale sedimentario,Sedimentary'], 'carbonate', 'travertines');
+assert.equal(Object.keys(G.IT_500K).length, 41, 'every LITHO1/LITHOUNIT pair on the map');
 assert.equal(G.AT_500K['500.00350'], 'carbonate'); assert.equal(G.AT_500K['500.00010'], 'ice'); assert.equal(Object.keys(G.AT_500K).length, 64, 'all legend rows but water');
 assert.equal(G.CH_COLORS['#6699cc'], 'carbonate'); assert.equal(G.CH_COLORS['#ccffff'], null, 'lakes stay transparent');
 assert.deepEqual(ids(46.45, 11.85, 12).length, 1);

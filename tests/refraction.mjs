@@ -56,7 +56,8 @@ assert.ok([...duct.kind].includes(2), 'a strong inversion traps rays');
 const m = scatteringMedium(null, 0);
 for (const e of [5, 20, 60]) {
   const a = columnTransmission(m, R.rayColumns(sea, e * D)), b = sourceTransmission(m, 0, Math.sin(e * D), false);
-  assert.ok(Math.abs(a[1] / b[1] - 1) < 0.02, `transmission at ${e}°: ${a[1]} vs ${b[1]}`);
+  // Optical depths, so the tolerance does not depend on the coefficients.
+  assert.ok(Math.abs(Math.log(a[1]) / Math.log(b[1]) - 1) < 0.02, `transmission at ${e}°: ${a[1]} vs ${b[1]}`);
 }
 assert.ok(columnTransmission(m, R.rayColumns(sea, 0.2 * D))[1] < sourceTransmission(m, 0, Math.sin(0.2 * D), false)[1], 'the bent ray near the horizon crosses more air');
 

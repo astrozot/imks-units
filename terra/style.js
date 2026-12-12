@@ -59,7 +59,9 @@ export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrost
   if (geology) sources.geology = geology;
   // Rock types: Macrostrat's units everywhere (vector, coloured here), the
   // national rock-type tiles over them.
-  if (rocks && macrostrat) Object.assign(sources, { rocks, macrostrat });
+  // Macrostrat's tiles keep small-scale maps (Africa, Europe 1:5M…) only to
+  // z8: a copy of the source capped there, enlarged, fills in under the detail.
+  if (rocks && macrostrat) Object.assign(sources, { rocks, macrostrat, 'macrostrat-coarse': { ...macrostrat, maxzoom: 8 } });
   // Signed routes and difficulty: with `trails` the service worker can write
   // them onto the base map's trails (trail_rank, trail_sac, trail_vf, trail_refs,
   // trail_off, z12+).
@@ -80,6 +82,7 @@ export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrost
   const geologyOn = !!settings.geology, rockTypes = settings.geologyStyle === 'rocks';
   if (geology) layers.push({ id: 'geology', type: 'raster', source: 'geology', layout: visible(geologyOn && !rockTypes), paint: { 'raster-fade-duration': 150 } });
   if (rocks && macrostrat) {
+    layers.push({ id: 'rocks-world-coarse', type: 'fill', source: 'macrostrat-coarse', 'source-layer': 'units', minzoom: 9, layout: visible(geologyOn && rockTypes), paint: { 'fill-color': globalThis.TerraGeology.MACROSTRAT_COLOR, 'fill-antialias': false } });
     layers.push({ id: 'rocks-world', type: 'fill', source: 'macrostrat', 'source-layer': 'units', layout: visible(geologyOn && rockTypes), paint: { 'fill-color': globalThis.TerraGeology.MACROSTRAT_COLOR, 'fill-antialias': false } });
     layers.push({ id: 'rocks', type: 'raster', source: 'rocks', layout: visible(geologyOn && rockTypes), paint: { 'raster-fade-duration': 150 } });
   }

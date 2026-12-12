@@ -34,12 +34,21 @@
     carbonate: 'A1 A2 A3 A15', fine: 'A4 A6 A7 A10 A11 A12 C1', clastic: 'A5 A8 A9 A14', loose: 'A13 B1 B3 B4 B5 B6 B7',
     volcanic: 'C2 D1 D2 D3 D4 D5 D6 D7 D8', plutonic: 'E1 E2 E3', metamorphic: 'F1 F2 G1 G2 G3 G4 G5 H1', mafic: 'F3 F4 F5', ice: 'N1', other: 'N2 N3',
   });
-  // ISPRA, geological map 1:500,000 (LITHO1), zoomed out.
+  // ISPRA, geological map 1:500,000, zoomed out, by rock code and unit type
+  // ("LITHO1,LITHOUNIT"). The code alone misleads: "foidolite" is the Latium
+  // volcanoes' lavas and ignimbrites, "anortosite" the Dolomites' Triassic
+  // volcanics, "basalto" in metamorphic units the ophiolites; so each entry
+  // was checked against the unit descriptions (FORMATION_1).
   const IT_500K = expand({
-    carbonate: 'calcare dolomia', fine: 'evaporite argilla marna argillite', clastic: 'roccia_detritica conglomerato arenaria',
-    loose: 'diamicton sabbia materiale_non_consolidato materiale_sedimentario', volcanic: 'andesite basalto dacite fonolite riolite trachite',
-    plutonic: 'anortosite diorite foidolite granito monzonite sienite tonalite', mafic: 'gabbro peridotite serpentinite',
-    metamorphic: 'roccia_modificata_o_trasformata eclogite gneiss granofels migmatite fillade scisto', ice: 'non_definito',
+    carbonate: 'calcare,Sedimentary dolomia,Sedimentary materiale_sedimentario,Sedimentary',
+    fine: 'evaporite,Sedimentary argilla,Sedimentary marna,Sedimentary argillite,Sedimentary roccia_modificata_o_trasformata,Sedimentary',
+    clastic: 'roccia_detritica,Sedimentary conglomerato,Sedimentary arenaria,Sedimentary',
+    loose: 'diamicton,Unconsolidated sabbia,Sedimentary materiale_non_consolidato,Sedimentary materiale_non_consolidato,Unconsolidated',
+    volcanic: 'andesite,Igneous anortosite,Igneous basalto,Igneous dacite,Igneous foidolite,Igneous fonolite,Igneous riolite,Igneous trachite,Igneous',
+    plutonic: 'diorite,Metamorphic granito,Metamorphic monzonite,Metamorphic sienite,Metamorphic tonalite,Metamorphic',
+    mafic: 'basalto,Metamorphic eclogite,Metamorphic gabbro,Metamorphic peridotite,Metamorphic serpentinite,Metamorphic',
+    metamorphic: 'fillade,Metamorphic gneiss,Metamorphic granofels,Metamorphic migmatite,Metamorphic migmatite,Sedimentary scisto,Metamorphic scisto,Sedimentary',
+    ice: 'non_definito,Lake_and_Ice',
   });
   // GeoSphere Austria 1:500,000, by legend row (L_SORT).
   const AT_500K = Object.fromEntries(Object.entries(expand({
@@ -56,11 +65,12 @@
     '#660000': 'mafic', '#ccffff': null, '#ffffff': 'ice', '#c8c8c8': 'ice',
   };
   const rgba = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).concat(255);
-  // An ArcGIS dynamicLayers parameter drawing `layer` in rock colours by `field`.
+  // An ArcGIS dynamicLayers parameter drawing `layer` in rock colours by
+  // `field` ("A,B": two fields, values joined by a comma).
   const dynamic = (layer, field, table) => encodeURIComponent(JSON.stringify([{ id: layer, source: { type: 'mapLayer', mapLayerId: layer }, drawingInfo: { showLabels: false, renderer: {
-    type: 'uniqueValue', field1: field,
+    type: 'uniqueValue', ...Object.fromEntries(field.split(',').map((f, i) => [`field${i + 1}`, f])), fieldDelimiter: ',',
     uniqueValueInfos: Object.entries(table).filter(([, rock]) => rock).map(([value, rock]) => ({ value, symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: rgba(ROCK[rock].color), outline: null } })) } } }]));
-  const IT_LITHOLOGY_LAYERS = dynamic(0, 'cod_lito', IT_LITHOLOGY), IT_500K_LAYERS = dynamic(15, 'LITHO1', IT_500K), AT_LAYERS = dynamic(1, 'L_SORT', AT_500K);
+  const IT_LITHOLOGY_LAYERS = dynamic(0, 'cod_lito', IT_LITHOLOGY), IT_500K_LAYERS = dynamic(15, 'LITHO1,LITHOUNIT', IT_500K), AT_LAYERS = dynamic(1, 'L_SORT', AT_500K);
   // Nearest legend colour → rock colour, for swisstopo's (antialiased) tiles.
   const CH_PALETTE = Object.entries(CH_COLORS).map(([hex, rock]) => ({ from: rgba(hex), to: rock ? rgba(ROCK[rock].color) : [0, 0, 0, 0] }));
   function recolour(context) {
@@ -90,6 +100,8 @@
   // Drawn in this order; outlines do not overlap, so only Macrostrat (first) is covered.
   const MAPS = [
     { id: 'macrostrat', name: 'Macrostrat', xyz: (z, x, y) => `https://tiles.macrostrat.org/carto/${z}/${x}/${y}.png`, pixels: 512, maxZoom: 13 },
+    // Its small-scale maps (Africa, Europe 1:5M…) stop at z8: drawn first, enlarged.
+    { id: 'macrostrat-coarse', name: 'Macrostrat', xyz: (z, x, y) => `https://tiles.macrostrat.org/carto/${z}/${x}/${y}.png`, pixels: 512, maxZoom: 8 },
     { id: 'fr', name: 'BRGM', bbox: b => `https://geoservices.brgm.fr/geologie?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=GEOLOGIE&STYLES=&CRS=EPSG:3857&BBOX=${b}&WIDTH=${SIZE}&HEIGHT=${SIZE}&FORMAT=image/png&TRANSPARENT=true` },
     { id: 'at', name: 'GeoSphere Austria', bbox: EXPORT('https://gis.geosphere.at/maps/rest/services/geologie/karte_500/MapServer') },
     // Faults (13) over the 1:100,000 units (14, from ~z11) over the 1:500,000 units (15).
@@ -106,7 +118,7 @@
   const mercatorBox = (z, x, y) => { const s = 2 * MERCATOR / 2 ** z; return [-MERCATOR + x * s, MERCATOR - (y + 1) * s, -MERCATOR + (x + 1) * s, MERCATOR - y * s].map(v => v.toFixed(2)).join(','); };
 
   const areas = new Map();
-  const prepared = (style = 'maps') => areas.get(style) || areas.set(style, (style === 'rocks' ? ROCK_MAPS : MAPS.filter(m => m.id !== 'macrostrat')).map(map => {
+  const prepared = (style = 'maps') => areas.get(style) || areas.set(style, (style === 'rocks' ? ROCK_MAPS : MAPS.filter(m => !m.id.startsWith('macrostrat'))).map(map => {
     const rings = globalThis.TERRA_AERIAL_COVERAGE?.[map.id] || [], box = [Infinity, Infinity, -Infinity, -Infinity];
     for (const r of rings) for (let i = 0; i < r.length; i += 2) { box[0] = Math.min(box[0], r[i]); box[1] = Math.min(box[1], r[i + 1]); box[2] = Math.max(box[2], r[i]); box[3] = Math.max(box[3], r[i + 1]); }
     return { map, rings, box };
@@ -149,7 +161,9 @@
       if (!crossed && inside(rings, (w + e) / 2, (s + n) / 2)) { found = [{ map, whole: true }]; break; }
       if (crossed) found.push({ map, whole: false });
     }
-    if (style === 'maps' && !found.some(p => p.whole)) found.unshift({ map: MAPS[0], whole: false });
+    if (style === 'maps' && !found.some(p => p.whole)) found.unshift({ map: MAPS[0], whole: false }, ...(z > 8 ? [{ map: MAPS[1], whole: false, under: true }] : []));
+    // The coarse copy goes first (underneath).
+    found.sort((a, b) => !!b.under - !!a.under);
     if (planCache.size > 20000) planCache.clear();
     planCache.set(key, found);
     return found;
@@ -224,11 +238,11 @@
           if (ok) recolour(c);
         }
         context.save();
-        if (!whole && map !== MAPS[0]) clipTo(context, prepared(style).find(a => a.map === map).rings, z, x, y);
+        if (!whole && !map.id.startsWith('macrostrat')) clipTo(context, prepared(style).find(a => a.map === map).rings, z, x, y);
         if (layer) { if (ok) context.drawImage(layer, 0, 0); } else ok = await drawMap(context, map, z, x, y, get);
       } catch { ok = false; }
       context.restore();
-      any ||= ok; complete &&= ok;
+      any ||= ok; if (map.id !== 'macrostrat-coarse') complete &&= ok;
     }
     if (!any) return null;
     const blob = await canvas.convertToBlob({ type: 'image/webp', quality: .9 });

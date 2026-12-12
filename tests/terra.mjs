@@ -141,8 +141,9 @@ assert.equal(aerialStyle(false).layers.find(l => l.id === 'aerial').layout.visib
 const geologyStyle = (on, geologyStyle = 'rocks') => mapStyle({ vector: { type: 'vector', tiles: ['x'] }, dem: { type: 'raster-dem', tiles: ['d'] }, contour: { type: 'vector', tiles: ['c'] }, geology: { type: 'raster', tiles: ['g'], tileSize: 256 },
   rocks: { type: 'raster', tiles: ['r'], tileSize: 256 }, macrostrat: { type: 'vector', tiles: ['m'] }, settings: { ...DEFAULTS, geology: on, geologyStyle } });
 const gids = geologyStyle(true).layers.map(l => l.id), shown = (style, id) => style.layers.find(l => l.id === id).layout.visibility;
-for (const id of ['geology', 'rocks-world', 'rocks']) assert.ok(gids.indexOf(id) > gids.indexOf('landcover') && gids.indexOf(id) < gids.indexOf('hillshade'), `${id} under the hillshade`);
-assert.ok(gids.indexOf('rocks') > gids.indexOf('rocks-world'), 'national rock tiles over Macrostrat');
+for (const id of ['geology', 'rocks-world-coarse', 'rocks-world', 'rocks']) assert.ok(gids.indexOf(id) > gids.indexOf('landcover') && gids.indexOf(id) < gids.indexOf('hillshade'), `${id} under the hillshade`);
+assert.ok(gids.indexOf('rocks') > gids.indexOf('rocks-world') && gids.indexOf('rocks-world') > gids.indexOf('rocks-world-coarse'), 'national rock tiles over Macrostrat over its z8 maps');
+assert.equal(geologyStyle(true).sources['macrostrat-coarse'].maxzoom, 8);
 assert.deepEqual(['geology', 'rocks-world', 'rocks'].map(id => shown(geologyStyle(true), id)), ['none', 'visible', 'visible']);
 assert.deepEqual(['geology', 'rocks-world', 'rocks'].map(id => shown(geologyStyle(true, 'maps'), id)), ['visible', 'none', 'none']);
 assert.deepEqual(['geology', 'rocks-world', 'rocks'].map(id => shown(geologyStyle(false), id)), ['none', 'none', 'none']);
