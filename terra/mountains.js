@@ -206,10 +206,11 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     if (!a) return null;
     return { temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? null : Math.round(a.pressure), ...(a.aerosol == null ? {} : { aerosol: Math.round(a.aerosol * 20) / 20 }), ...(a.dust ? { dust: Math.round(a.dust * 20) / 20 } : {}) };
   };
-  // The forecast's 10 m wind (m/s) at the eye: how rough the water is.
+  // The forecast's 10 m wind at the eye (m/s, the direction it blows from,
+  // gusts): how rough the water is, where it is sheltered and how patchy.
   const windAt = date => {
-    const w = weatherOn() && forecast?.time ? forecastAt(forecast, date)?.wind : null;
-    return Number.isFinite(w) ? Math.round(w / 3.6 * 4) / 4 : null;
+    const f = weatherOn() && forecast?.time ? forecastAt(forecast, date) : null;
+    return f && Number.isFinite(f.wind) ? { speed: Math.round(f.wind / 3.6 * 4) / 4, direction: Number.isFinite(f.windDirection) ? Math.round(f.windDirection / 5) * 5 : null, gusts: Number.isFinite(f.gusts) ? Math.round(f.gusts / 3.6 * 2) / 2 : null } : null;
   };
   const sunNow = () => {
     const where = current?.surface.place || place, date = lightDate(), air = airAt(date);

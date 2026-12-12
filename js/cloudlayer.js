@@ -237,7 +237,7 @@ vec4 clInside(int i,vec3 o,vec3 v,float maxDist,float jitter){
   float a0=(float(k)+jitter)/float(N),a1=(float(k)+1.0)/float(N),s=end*a0*a0,ds=end*(a1*a1-(float(k)/float(N))*(float(k)/float(N)));
   vec3 p=o+s*v;float z=(length(p)-CL_EARTH-base)/thick;
   if(z<0.0||z>1.0)continue;
-  vec2 xy=s*v.xy,nq=clLocal(i,xy);
+  vec2 xy=(o.xy+s*v.xy),nq=clLocal(i,xy);
   // Details finer than the step would only add noise: blur them away.
   float footprint=max(s*clPixelAngle,ds)*clShape[i].y;
   float e=clField(i,nq,footprint,3)-clThr(i,xy),m=smoothstep(-0.3*soft,soft,e);
@@ -258,15 +258,15 @@ vec4 clInside(int i,vec3 o,vec3 v,float maxDist,float jitter){
 }
 vec4 clLayer(int i,vec3 o,vec3 v,float maxDist,float jitter){
  float base=clGeo[i].x,top=clGeo[i].y,thick=max(top-base,10.0);
- bool below=clEye<base,above=clEye>top;
+ float h0=length(o)-CL_EARTH;bool below=h0<base,above=h0>top;
  if(!below&&!above)return clInside(i,o,v,maxDist,jitter);
  vec2 iv=clSlab(o,v,base,top,maxDist);
  if(iv.y<=iv.x)return vec4(0);
  float L=iv.y-iv.x,s=iv.x;
  vec3 p=o+s*v;float mu=abs(dot(v,normalize(p)));
- vec2 nq=clLocal(i,s*v.xy);
+ vec2 nq=clLocal(i,(o.xy+s*v.xy));
  float footprint=s*clPixelAngle*clShape[i].y/max(mu,0.1);
- float d=clField(i,nq,footprint,${OCTAVES}),thr=clThr(i,s*v.xy),soft=clShape[i].z;
+ float d=clField(i,nq,footprint,${OCTAVES}),thr=clThr(i,(o.xy+s*v.xy)),soft=clShape[i].z;
  float m=smoothstep(thr-0.3*soft,thr+soft,d),dens=clamp((d-thr)/0.3,0.0,1.0);
  float tau=clGeo[i].w*m*(0.25+0.75*dens);
  // Haze between the eye and the cloud: its colour turns toward the sky's
@@ -320,13 +320,13 @@ vec4 clHeaps(int i,vec3 o,vec3 v,float maxDist,float jitter){
   if(s>end||alpha>0.98)break;
   float dt=found?max(40.0,0.012*s):max(80.0,0.03*s);
   vec3 p=o+s*v;float z=(length(p)-CL_EARTH-base)/thick;
-  vec2 nq=clLocal(i,s*v.xy);float footprint=s*clPixelAngle*clShape[i].y,thr=clThr(i,s*v.xy),hf=clHeight(i,nq,footprint,thr);
+  vec2 nq=clLocal(i,(o.xy+s*v.xy));float footprint=s*clPixelAngle*clShape[i].y,thr=clThr(i,(o.xy+s*v.xy)),hf=clHeight(i,nq,footprint,thr);
   float inside=clFluff(i,nq,footprint,z,hf);
   if(inside>0.0&&!found){
    // First contact: find the surface between the last step and this one.
    found=true;float lo=max(iv.x,s-dt),hi=s;
-   for(int b=0;b<5;b++){float m=(lo+hi)*0.5;vec3 pm=o+m*v;float zm=(length(pm)-CL_EARTH-base)/thick;vec2 qm=clLocal(i,m*v.xy);if(zm>=0.0&&zm<clHeight(i,qm,footprint,thr))hi=m;else lo=m;}
-   s=hi;p=o+s*v;z=(length(p)-CL_EARTH-base)/thick;nq=clLocal(i,s*v.xy);hf=clHeight(i,nq,footprint,thr);
+   for(int b=0;b<5;b++){float m=(lo+hi)*0.5;vec3 pm=o+m*v;float zm=(length(pm)-CL_EARTH-base)/thick;vec2 qm=clLocal(i,o.xy+m*v.xy);if(zm>=0.0&&zm<clHeight(i,qm,footprint,thr))hi=m;else lo=m;}
+   s=hi;p=o+s*v;z=(length(p)-CL_EARTH-base)/thick;nq=clLocal(i,(o.xy+s*v.xy));hf=clHeight(i,nq,footprint,thr);
    inside=clFluff(i,nq,footprint,z,hf);dt=max(40.0,0.012*s);
   }
   if(inside>0.0){

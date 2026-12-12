@@ -595,11 +595,12 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }
     return cloudMemo.clouds;
   };
-  // The forecast's 10 m wind (m/s) for the chart's hour: how rough water is.
+  // The forecast's 10 m wind for the chart's hour (m/s, the direction it
+  // blows from, gusts): how rough water is, where sheltered and how patchy.
   const skyWind = () => {
     if (!airForecast || observerOrigin(place) !== 'topocentric' || !skyForecast?.time) return null;
-    const w = forecastAt(skyForecast, t * 1000)?.wind;
-    return Number.isFinite(w) ? Math.round(w / 3.6 * 4) / 4 : null;
+    const f = forecastAt(skyForecast, t * 1000);
+    return f && Number.isFinite(f.wind) ? { speed: Math.round(f.wind / 3.6 * 4) / 4, direction: Number.isFinite(f.windDirection) ? Math.round(f.windDirection / 5) * 5 : null, gusts: Number.isFinite(f.gusts) ? Math.round(f.gusts / 3.6 * 2) / 2 : null } : null;
   };
   const CLOUD_NAMES = { cumulus: 'cumulus', cumulonimbus: 'cumulonimbus', stratocumulus: 'stratocumulus', stratus: 'stratus', nimbostratus: 'nimbostratus', altocumulus: 'altocumulus', altostratus: 'altostratus', cirrus: 'cirrus', cirrostratus: 'cirrostratus' };
   const skySnow = () => {
