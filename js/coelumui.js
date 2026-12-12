@@ -581,7 +581,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     ensureForecast();
     const a = skyForecast?.time && atmosphereFromForecast(skyForecast, Math.round(t / 3600) * 3600e3);
     if (!a) return airPreferences;
-    forecastAir = atmosphereSettings({ ...airPreferences, temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? airPreferences.pressure : Math.round(a.pressure), aerosol: a.aerosol == null ? airPreferences.aerosol : Math.round(a.aerosol * 20) / 20 });
+    forecastAir = atmosphereSettings({ ...airPreferences, temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? airPreferences.pressure : Math.round(a.pressure), aerosol: a.aerosol == null ? airPreferences.aerosol : Math.round(a.aerosol * 20) / 20, dust: Math.round((a.dust ?? 0) * 20) / 20 });
     return forecastAir;
   };
   // The forecast's cloud layers for the chart's hour, carried by the wind

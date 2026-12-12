@@ -204,7 +204,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const airAt = date => {
     const a = weatherOn() && forecast && atmosphereFromForecast(forecast, Math.round(+date / 3600e3) * 3600e3);
     if (!a) return null;
-    return { temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? null : Math.round(a.pressure), ...(a.aerosol == null ? {} : { aerosol: Math.round(a.aerosol * 20) / 20 }) };
+    return { temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? null : Math.round(a.pressure), ...(a.aerosol == null ? {} : { aerosol: Math.round(a.aerosol * 20) / 20 }), ...(a.dust ? { dust: Math.round(a.dust * 20) / 20 } : {}) };
   };
   // The forecast's 10 m wind (m/s) at the eye: how rough the water is.
   const windAt = date => {

@@ -697,6 +697,11 @@ export function atmosphereFromForecast(forecast, date) {
   if (w.aod != null) {
     const ground = Math.max(0, Math.min(1500, forecast.air?.ground ?? 0));
     settings.aerosol = Math.max(0, Math.min(5, w.aod * Math.exp(ground / 1500) / (AEROSOL_DEPTH * aerosolGrowth(humidity))));
+    // Dust's share of the depth, for the haze's colour (Ångström exponent,
+    // atmosphere.js): CAMS gives dust near the ground (µg/m³); ~0.6 m²/g of
+    // extinction through a ~3 km dust layer makes 1.8e-3 of depth per µg/m³.
+    // Rough: Saharan dust often travels above the surface layer.
+    if (w.dust != null && w.aod > 0) settings.dust = Math.max(0, Math.min(1, w.dust * 1.8e-3 / w.aod));
   }
   return settings;
 }

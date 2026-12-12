@@ -15,7 +15,12 @@ export const EARTH_RADIUS = 6371000, ATMOSPHERE_HEIGHT = 100000;
 // which turned the twilight sky violet.
 export const RAYLEIGH = [6.95e-6, 14.27e-6, 32.80e-6];
 export const OZONE = [2.47e-6, 1.74e-6, 0.02e-6];
+// Aerosol extinction at 550 nm per metre at sea level, per unit of the
+// aerosol setting; each channel scales it by Ångström's law (λ/550)^−α at
+// the channel's effective wavelength for haze (nm), fitted like RAYLEIGH.
 const AEROSOL = 3e-5, ALBEDO = 0.9, PI = Math.PI;
+export const AEROSOL_WAVELENGTHS = [630, 540, 435];
+export const hazeCoefficients = (aerosol, angstrom) => AEROSOL_WAVELENGTHS.map(l => AEROSOL * aerosol * (l / 550) ** -angstrom);
 // Lambertian ground albedo for light reflected into the scattering field
 // (a typical land value; Hillaire 2020 uses 0.3).
 export const GROUND_ALBEDO = 0.3;
@@ -59,9 +64,11 @@ export function scatteringMedium(settings=null,height=0) {
   const molecular=air.rayleigh*Math.exp(clamp(height,0,ATMOSPHERE_HEIGHT)/8000);
   const aerosol=air.aerosol*Math.exp(clamp(height,0,ATMOSPHERE_HEIGHT)/1500);
   const g=0.76+0.10*clamp((air.growth-1)/3);
-  const key=[molecular,aerosol,g].map(x=>x.toPrecision(10)).join(':');
+  const angstrom=air.angstrom;
+  const key=[molecular,aerosol,g,angstrom].map(x=>x.toPrecision(10)).join(':');
   if(media.has(key)){const m=media.get(key);media.delete(key);media.set(key,m);return m;}
-  const m={key,molecular,aerosol,g,columns:opticalColumns(),multiple:null};
+  // haze: aerosol extinction per channel at sea level (per metre).
+  const m={key,molecular,aerosol,g,angstrom,haze:hazeCoefficients(aerosol,angstrom),columns:opticalColumns(),multiple:null};
   // Only retain a few weather states; time and camera do not affect these.
   media.set(key,m);if(media.size>4)media.delete(media.keys().next().value);
   return m;
@@ -71,7 +78,7 @@ const media=new Map();
 // ozone; metres of e^(−z/8 km), e^(−z/1.5 km) and ozone-profile air, as
 // opticalColumns integrates them), e.g. a refracted ray (refraction.js).
 export function columnTransmission(m,cols,out=[0,0,0]) {
-  for(let k=0;k<3;k++)out[k]=Math.exp(-(RAYLEIGH[k]*m.molecular*cols[0]+AEROSOL*m.aerosol*cols[1]+OZONE[k]*cols[2]));
+  for(let k=0;k<3;k++)out[k]=Math.exp(-(RAYLEIGH[k]*m.molecular*cols[0]+m.haze[k]*cols[1]+OZONE[k]*cols[2]));
   return out;
 }
 export function sourceTransmission(m,height,mu,finiteDisk=true,out=[0,0,0]) {
@@ -83,7 +90,7 @@ function transmission(m,h,mu,finite,out) {
   if(!visible){out.fill(0);return out;}
   sample(m.columns,OW,OH,Math.sqrt(clamp((mu-mh)/(1-mh))),Math.sqrt(h/ATMOSPHERE_HEIGHT),out);
   const r=out[0],a=out[1],o=out[2];
-  for(let k=0;k<3;k++)out[k]=visible*Math.exp(-(RAYLEIGH[k]*m.molecular*r+AEROSOL*m.aerosol*a+OZONE[k]*o));
+  for(let k=0;k<3;k++)out[k]=visible*Math.exp(-(RAYLEIGH[k]*m.molecular*r+m.haze[k]*a+OZONE[k]*o));
   return out;
 }
 function multipleSample(m,h,mu,out) {
@@ -115,16 +122,16 @@ export function integrateScattering(m,height,view,source,{distance=Infinity,step
   for(let n=0;n<steps;n++) {
     const a=end*(n/steps)**2,b=end*((n+1)/steps)**2,t=(a+b)/2,ds=b-a;
     const x=view[0]*t,y=view[1]*t,z=r+view[2]*t,rp=Math.sqrt(x*x+y*y+z*z),h=Math.max(0,rp-EARTH_RADIUS),mus=(x*source[0]+y*source[1]+z*source[2])/rp;
-    const dr=Math.exp(-h/8000)*m.molecular,da=Math.exp(-h/1500)*m.aerosol,dO=ozoneDensity(h);
+    const dr=Math.exp(-h/8000)*m.molecular,da=Math.exp(-h/1500),dO=ozoneDensity(h);
     transmission(m,h,mus,true,light);
     if(multiple&&m.multiple)multipleSample(m,h,mus,second);
     if(shade){shadeAt(shade,h,shaded);for(let k=0;k<3;k++){light[k]*=shaded[0];second[k]*=shaded[1];}}
     for(let k=0;k<3;k++) {
-      const ext=RAYLEIGH[k]*dr+AEROSOL*da+OZONE[k]*dO,tr=Math.exp(-ext*ds);
-      const j=(RAYLEIGH[k]*dr*pr+AEROSOL*ALBEDO*da*pa)*light[k]+(RAYLEIGH[k]*dr+AEROSOL*ALBEDO*da)*second[k];
+      const ha=m.haze[k]*da,ext=RAYLEIGH[k]*dr+ha+OZONE[k]*dO,tr=Math.exp(-ext*ds);
+      const j=(RAYLEIGH[k]*dr*pr+ALBEDO*ha*pa)*light[k]+(RAYLEIGH[k]*dr+ALBEDO*ha)*second[k];
       const w=T[k]*(ext>1e-12?(1-tr)/ext:ds);L[k]+=j*w;
-      if(direct)direct[k]+=(RAYLEIGH[k]*dr*pr+AEROSOL*ALBEDO*da*pa)*light[k]*w;
-      if(transfer)transfer[k]+=(RAYLEIGH[k]*dr+AEROSOL*ALBEDO*da)*w;T[k]*=tr;
+      if(direct)direct[k]+=(RAYLEIGH[k]*dr*pr+ALBEDO*ha*pa)*light[k]*w;
+      if(transfer)transfer[k]+=(RAYLEIGH[k]*dr+ALBEDO*ha)*w;T[k]*=tr;
     }
   }
   return {radiance:L,transmission:T};
@@ -216,7 +223,7 @@ export const SCATTERING_GLSL=`
 #define ATM_STEPS 32
 #endif
 uniform sampler2D opticalColumns, multipleScattering;
-uniform vec3 mediumParameters, scatteringSun, scatteringMoon;
+uniform vec3 mediumParameters, atmHaze, scatteringSun, scatteringMoon;
 uniform float scatteringHeight, scatteringExposure, scatteringMoonFlux, scatteringSolarFlux, scatteringPollution;
 // Cloud shading of the air (shadeAt): highest layer first, base, top and the
 // direct and diffuse factors below it.
@@ -226,7 +233,7 @@ const vec3 ATM_B_R=vec3(6.95e-6,14.27e-6,32.80e-6),ATM_B_O=vec3(2.47e-6,1.74e-6,
 vec2 atmUV(vec2 uv,vec2 size){return (clamp(uv,0.0,1.0)*(size-1.0)+0.5)/size;}
 float atmHorizon(float h){return -sqrt(max(0.0,1.0-pow(ATM_R/(ATM_R+h),2.0)));}
 float atmBoundary(float h,float mu){float r=ATM_R+h;if(mu<atmHorizon(h))return max(0.0,-r*mu-sqrt(max(0.0,r*r*(mu*mu-1.0)+ATM_R*ATM_R)));return -r*mu+sqrt(max(0.0,r*r*(mu*mu-1.0)+pow(ATM_R+ATM_H,2.0)));}
-vec3 atmTransmission(float h,float mu){h=clamp(h,0.0,ATM_H);float mh=atmHorizon(h),visible=smoothstep(-0.00465,0.00465,mu-mh);if(visible<=0.0)return vec3(0);vec3 d=texture(opticalColumns,atmUV(vec2(sqrt(clamp((mu-mh)/(1.0-mh),0.0,1.0)),sqrt(h/ATM_H)),vec2(128,48))).rgb;d*=100000.0;return visible*exp(-(ATM_B_R*mediumParameters.x*d.r+3e-5*mediumParameters.y*d.g+ATM_B_O*d.b));}
+vec3 atmTransmission(float h,float mu){h=clamp(h,0.0,ATM_H);float mh=atmHorizon(h),visible=smoothstep(-0.00465,0.00465,mu-mh);if(visible<=0.0)return vec3(0);vec3 d=texture(opticalColumns,atmUV(vec2(sqrt(clamp((mu-mh)/(1.0-mh),0.0,1.0)),sqrt(h/ATM_H)),vec2(128,48))).rgb;d*=100000.0;return visible*exp(-(ATM_B_R*mediumParameters.x*d.r+atmHaze*d.g+ATM_B_O*d.b));}
 vec3 atmSecond(float h,float mu){return texture(multipleScattering,atmUV(vec2((sign(mu)*sqrt(abs(mu))+1.0)*0.5,sqrt(clamp(h/ATM_H,0.0,1.0))),vec2(48,20))).rgb;}
 vec2 atmShade(float h){
  vec2 above=vec2(1),s=vec2(1);
@@ -247,12 +254,12 @@ vec3 atmIntegrate(vec3 v,vec3 source,float distanceLimit,out vec3 T,out vec3 Lsi
  for(int i=0;i<ATM_STEPS;i++){
   float a=end*pow(float(i)/float(ATM_STEPS),2.0),b=end*pow(float(i+1)/float(ATM_STEPS),2.0),t=(a+b)*0.5,ds=b-a;
   vec3 p=vec3(0,0,r)+v*t;float rp=length(p),h=max(0.0,rp-ATM_R),mus=dot(p,source)/rp;
-  float dr=exp(-h/8000.0)*mediumParameters.x,da=exp(-h/1500.0)*mediumParameters.y,dO=max(0.0,1.0-abs(h-25000.0)/15000.0);
-  vec3 ext=ATM_B_R*dr+3e-5*da+ATM_B_O*dO,tr=exp(-ext*ds);
+  float dr=exp(-h/8000.0)*mediumParameters.x,dO=max(0.0,1.0-abs(h-25000.0)/15000.0);
+  vec3 ha=atmHaze*exp(-h/1500.0),ext=ATM_B_R*dr+ha+ATM_B_O*dO,tr=exp(-ext*ds);
   vec2 sh=atmShadeCount>0?atmShade(h):vec2(1);
-  vec3 single=(ATM_B_R*dr*pr+3e-5*0.9*da*pa)*atmTransmission(h,mus)*sh.x;
+  vec3 single=(ATM_B_R*dr*pr+0.9*ha*pa)*atmTransmission(h,mus)*sh.x;
   vec3 w=T*mix(vec3(ds),(1.0-tr)/max(ext,vec3(1e-20)),step(vec3(1e-12),ext));
-  L+=(single+(ATM_B_R*dr+3e-5*0.9*da)*atmSecond(h,mus)*sh.y)*w;Lsingle+=single*w;T*=tr;
+  L+=(single+(ATM_B_R*dr+0.9*ha)*atmSecond(h,mus)*sh.y)*w;Lsingle+=single*w;T*=tr;
  }
  return L;
 }
@@ -278,7 +285,7 @@ export function scatteringUniforms(gl,program){
       if(last!==sky.medium){const [w,h]=i?multipleDimensions:opticalDimensions;gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,w,h,0,gl.RGBA,gl.FLOAT,data);}
       gl.uniform1i(loc(i?'multipleScattering':'opticalColumns'),firstUnit+i);
     });last=sky.medium;
-    gl.uniform3f(loc('mediumParameters'),sky.medium.molecular,sky.medium.aerosol,sky.medium.g);
+    gl.uniform3f(loc('mediumParameters'),sky.medium.molecular,sky.medium.aerosol,sky.medium.g);gl.uniform3fv(loc('atmHaze'),sky.medium.haze);
     gl.uniform3fv(loc('scatteringSun'),sky.sun);gl.uniform3fv(loc('scatteringMoon'),sky.moon);
     for(const [name,value] of Object.entries({scatteringHeight:sky.height,scatteringExposure:sky.exposure,scatteringMoonFlux:sky.moonFlux,scatteringSolarFlux:sky.solarFlux,scatteringPollution:sky.pollution}))gl.uniform1f(loc(name),value);
   },dispose(){textures.forEach(t=>gl.deleteTexture(t));}};
