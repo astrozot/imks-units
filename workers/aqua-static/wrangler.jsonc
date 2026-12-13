@@ -1,0 +1,8 @@
+{
+  "name": "aqua-seamarks",
+  "compatibility_date": "2026-12-13",
+  "workers_dev": true,
+  // No main script: every request serves a static asset (free, no Worker invocations).
+  // Deploy the output of `node tools/aqua/seamarks.mjs package` with --assets <its public dir>.
+  "assets": { "directory": "./public", "not_found_handling": "404-page" }
+}

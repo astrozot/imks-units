@@ -1,0 +1,157 @@
+// Aqua's service worker. Own scope and caches: installing or updating Aqua
+// never evicts the other apps. Routes (under the scope):
+//   tiles/auto/base/{z}/{x}/{y}    OpenFreeMap vector tiles + the land layer (land.js)
+//   tiles/auto/dem/{z}/{x}/{y}     Mapterhorn elevations (the panorama)
+//   tiles/auto/depth|depthc/{z}/{x}/{y}  depth tiles built from EMODnet (depth.js)
+//   seamarks/{x}-{y}.json          seamark cells (tools/aqua/seamarks.mjs)
+// Each comes from saved areas first ('aqua-saved', written by offline.js),
+// then from recently viewed copies, then from the network.
+importScripts('land.js', 'depth.js');
+const VERSION = 'aqua-v1';
+const FILES = ['./', 'index.html', 'aqua.css', 'app.js', 'style.js', 'seamarks.js', 'symbols.js', 'marine.js', 'nav.js', 'offline.js', 'land.js', 'depth.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md',
+  // Shared with Terra: look, map engine, search, orientation and the panorama.
+  '../terra/terra.css', '../terra/vendor/maplibre-gl.js', '../terra/vendor/maplibre-gl.css', '../terra/vendor/maplibre-contour.js', '../terra/vendor/maplibre-LICENSE.txt', '../terra/vendor/contour-LICENSE.txt',
+  '../terra/contour-actor.js', '../terra/map-performance.js', '../terra/search.js', '../terra/orientation.js', '../terra/mountains.js', '../terra/pano-phone.js', '../terra/terrain-source.js', '../terra/walking.js', '../terra/sun.js', '../terra/sky.js', '../terra/stars.js',
+  '../terra/mountain-worker.js', '../terra/mountain-ring-worker.js', '../terra/mountain-cover-worker.js', '../terra/mountain-names-worker.js',
+  '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/refraction.js', '../js/refracteddisc.js', '../js/atmosphere.js', '../js/weather.js', '../js/cloudlayer.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainosmwater.js', '../js/terrainlakes.js', '../js/lakeice.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js',
+  '../js/astro.js', '../js/vsop87.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../img/moon.webp'];
+const SHELL_URLS = new Set(FILES.map(file => new URL(file, self.registration.scope).href));
+const SAVED = 'aqua-saved', BROWSE = 'aqua-browse', BROWSE_LIMIT = 6000, DEPTHS = 'aqua-browse-depth', DEPTHS_LIMIT = 1500, MARKS = 'aqua-browse-seamarks', MARKS_LIMIT = 200;
+const OPENFREEMAP = 'https://tiles.openfreemap.org/planet', MAPTERHORN = (z, x, y) => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
+const SEAMARKS = 'https://aqua-seamarks.marco-lombardi.workers.dev/v1/';
+const MARKS_REFRESH = 7 * 864e5;
+
+// The version in the query bypasses the HTTP cache and the CDN, so a version
+// never caches a mix of old and new files.
+self.addEventListener('install', event => event.waitUntil(caches.open(VERSION).then(cache => Promise.all(FILES.map(async file => {
+  const url = new URL(file, self.registration.scope);
+  url.searchParams.set('v', VERSION);
+  const response = await fetch(url, { cache: 'reload' });
+  if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+  await cache.put(new URL(file, self.registration.scope).href, response);
+}))).then(() => self.skipWaiting())));
+self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('aqua-v') && key !== VERSION).map(key => caches.delete(key)))).then(() => self.clients.claim())));
+
+const online = () => self.navigator.onLine !== false;
+const puts = {};
+async function remember(key, response, name, limit) {
+  const cache = await caches.open(name);
+  await cache.put(key, response);
+  puts[name] = (puts[name] || 0) + 1;
+  if (puts[name] % 100) return;
+  const keys = await cache.keys();
+  for (const old of keys.slice(0, Math.max(0, keys.length - limit))) await cache.delete(old);
+}
+let savedCache = null;
+const saved = key => (savedCache ||= caches.open(SAVED)).then(cache => cache.match(key));
+const gunzip = bytes => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+
+let template = null;
+const baseTemplate = () => template ||= fetch(OPENFREEMAP).then(r => r.json()).then(json => {
+  const url = json.tiles?.[0];
+  if (!/^https:\/\/tiles\.openfreemap\.org\//.test(url)) throw new Error('Unexpected tile catalogue');
+  return url;
+}).catch(error => { template = null; throw error; });
+
+// Vector and elevation tiles: saved, then the network (kept as recently
+// viewed), then the recently viewed copy.
+async function rawTile(event, kind, z, x, y, key) {
+  const hit = await saved(key);
+  if (hit) return hit;
+  if (online()) {
+    try {
+      const url = kind === 'base' ? (await baseTemplate()).replace('{z}', z).replace('{x}', x).replace('{y}', y) : MAPTERHORN(z, x, y);
+      const response = await fetch(url);
+      if (response.ok) {
+        const data = await response.arrayBuffer();
+        const copy = () => new Response(data, { headers: { 'Content-Type': kind === 'base' ? 'application/x-protobuf' : 'image/webp' } });
+        event.waitUntil(remember(key, copy(), BROWSE, BROWSE_LIMIT).catch(() => {}));
+        return copy();
+      }
+    } catch { /* the recently viewed copy */ }
+  }
+  return (await (await caches.open(BROWSE)).match(key)) || null;
+}
+async function baseTile(event, z, x, y, key) {
+  const response = await rawTile(event, 'base', z, x, y, key);
+  // No tile (offline outside saved areas): an error, so that the map neither
+  // draws open sea nor land there.
+  if (!response) return new Response('Map tile unavailable offline', { status: 503 });
+  let bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = new Uint8Array(await gunzip(bytes));
+  try { bytes = AquaLand.addLand(bytes); } catch { /* the tile without land */ }
+  return new Response(bytes, { headers: { 'Content-Type': 'application/x-protobuf' } });
+}
+
+// Depth tiles: both kinds from one EMODnet request per tile.
+const grids = new Map();
+function depthGrid(z, x, y) {
+  const id = `${z}/${x}/${y}`;
+  let found = grids.get(id);
+  if (!found) {
+    found = AquaDepth.heights(z, x, y);
+    grids.set(id, found);
+    found.catch(() => grids.delete(id));
+    if (grids.size > 12) grids.delete(grids.keys().next().value);
+  }
+  return found;
+}
+async function depthTile(event, kind, z, x, y, key) {
+  if (z < AquaDepth.MIN_ZOOM || z > AquaDepth.MAX_ZOOM) return new Response(null, { status: 404 });
+  const hit = (await saved(key)) || (await (await caches.open(DEPTHS)).match(key));
+  if (hit) return hit;
+  if (!online()) return new Response(null, { status: 404 });
+  const heights = await depthGrid(z, x, y);
+  if (!heights) return new Response(null, { status: 404 });
+  const png = await AquaDepth.encode(heights, kind), copy = () => new Response(png, { headers: { 'Content-Type': 'image/png' } });
+  event.waitUntil(remember(key, copy(), DEPTHS, DEPTHS_LIMIT).catch(() => {}));
+  return copy();
+}
+
+// Seamark cells: saved, else the recently viewed copy (refreshed weekly
+// online), else the network. A cell the server does not have is empty.
+const EMPTY_CELL = () => new Response('{"features":[]}', { headers: { 'Content-Type': 'application/json' } });
+async function seamarkCell(event, name, key) {
+  const hit = await saved(key);
+  if (hit) return hit;
+  const cache = await caches.open(MARKS), kept = await cache.match(key);
+  const age = kept ? Date.now() - Number(kept.headers.get('x-aqua-fetched') || 0) : Infinity;
+  if (online() && age > MARKS_REFRESH) {
+    try {
+      const response = await fetch(`${SEAMARKS}${name}`, { cache: 'no-cache' });
+      if (response.status === 404) return EMPTY_CELL();
+      if (response.ok) {
+        const text = await response.text();
+        JSON.parse(text);
+        const copy = () => new Response(text, { headers: { 'Content-Type': 'application/json', 'x-aqua-fetched': String(Date.now()) } });
+        event.waitUntil(remember(key, copy(), MARKS, MARKS_LIMIT).catch(() => {}));
+        return copy();
+      }
+    } catch { /* the kept copy */ }
+  }
+  return kept || EMPTY_CELL();
+}
+
+self.addEventListener('message', event => {
+  if (event.data?.type === 'shell-version') event.ports[0]?.postMessage(VERSION);
+  if (event.data?.type === 'saved-changed') savedCache = null;
+});
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url), scope = new URL(self.registration.scope);
+  if (event.request.method !== 'GET' || url.origin !== scope.origin) return;
+  const path = url.pathname.slice(scope.pathname.length), key = new URL(path, scope).href;
+  const tile = /^tiles\/auto\/(base|dem|depth|depthc)\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
+  if (tile) {
+    const [kind, z, x, y] = [tile[1], +tile[2], +tile[3], +tile[4]];
+    const job = kind === 'base' ? baseTile(event, z, x, y, key)
+      : kind === 'dem' ? rawTile(event, 'dem', z, x, y, key).then(r => r || new Response(null, { status: 404 }))
+        : depthTile(event, kind, z, x, y, key);
+    event.respondWith(job.catch(error => new Response(error.message, { status: 500 })));
+    return;
+  }
+  const cell = /^seamarks\/(-?\d+--?\d+\.json)$/.exec(path);
+  if (cell) { event.respondWith(seamarkCell(event, cell[1], key).catch(() => EMPTY_CELL())); return; }
+  url.search = ''; url.hash = '';
+  if (!SHELL_URLS.has(url.href)) return;
+  event.respondWith(caches.open(VERSION).then(async cache => (await cache.match(event.request, { ignoreSearch: true })) || fetch(event.request)));
+});

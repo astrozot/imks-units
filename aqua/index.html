@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#123a5c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Sea charts for small boats: depths, lights and buoys, marine weather and panoramas, offline.">
+  <title>Aqua</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <meta name="apple-mobile-web-app-title" content="Aqua">
+  <link rel="stylesheet" href="../terra/vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="../terra/terra.css">
+  <link rel="stylesheet" href="aqua.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-mountain" viewBox="0 0 24 24"><path d="m2 20 7-12 4 6 3-4 6 10H2Z"/><path d="m7.5 11 1.5 1.5L10.5 11"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M4 19h16"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+    <symbol id="i-follow" viewBox="0 0 24 24"><path d="M12 2 19 20l-7-4-7 4 7-18Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8L3 12Z"/><circle cx="7.5" cy="8.5" r="1.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10a4 4 0 0 1 0 8H7Z"/></symbol>
+    <symbol id="i-saved" viewBox="0 0 24 24"><path d="M12 3v10m-4-4 4 4 4-4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10a4 4 0 0 1 0 8H7Z"/><path d="M4 4l16 16"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4.5" ry="9"/><path d="M3 12h18"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4v14m-3-3 3 3 3-3M17 20V6m-3 3 3-3 3 3"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="i-anchor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="M12 7v14M8 11h8M4.5 14c.5 4 3.5 7 7.5 7s7-3 7.5-7"/></symbol>
+    <symbol id="i-buoy" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="m6 6 3.2 3.2m5.6 5.6L18 18M18 6l-3.2 3.2m-5.6 5.6L6 18"/></symbol>
+    <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3M3 12h7"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></symbol>
+    <symbol id="i-light" viewBox="0 0 24 24"><path d="M10 21h4l1-11H9l1 11ZM8.5 10h7M12 3v2M6 5l1.5 1.5M18 5l-1.5 1.5M4 9h2m12 0h2"/></symbol>
+  </svg>
+
+  <div id="map" aria-label="Sea chart"></div>
+
+  <header class="top">
+    <div class="bar">
+      <button id="open-packs" class="status" type="button" disabled aria-label="Offline charts" aria-describedby="connection"><span class="state"><svg aria-hidden="true"><use href="#i-cloud"/></svg><b id="pack-count">0</b></span><span id="connection">Preparing chart…</span></button>
+      <button id="open-search" type="button" aria-label="Search harbours, lights and places" title="Search"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
+    </div>
+    <div id="nav-hud" class="nav-hud" hidden aria-live="off">
+      <div><small>SOG</small><b id="hud-sog">–</b></div>
+      <div><small>COG</small><b id="hud-cog">–</b></div>
+      <div class="pos"><small>Position</small><b id="hud-pos">–</b></div>
+    </div>
+    <button id="alarm-chip" class="rec-chip alarm-chip" type="button" hidden><span class="rec-dot" aria-hidden="true"></span><span id="alarm-chip-text"></span></button>
+  </header>
+  <div id="crosshair" class="crosshair" hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2v7m0 6v7M2 12h7m6 0h7"/></svg></div>
+
+  <div class="fabs">
+    <button id="north" class="fab" type="button" aria-label="Reset chart to north" title="North up"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="needle-n" d="M12 3 15 12H9Z"/><path class="needle-s" d="M12 21 9 12h6Z"/></svg></button>
+    <button id="toggle-night" class="fab" type="button" aria-pressed="false" aria-label="Night colours" title="Night colours"><svg aria-hidden="true"><use href="#i-moon"/></svg></button>
+    <button id="locate" class="fab" type="button" aria-label="Show my position" title="My position"><svg aria-hidden="true"><use href="#i-locate"/></svg></button>
+    <div class="zoom"><button id="zoom-in" class="fab" type="button" aria-label="Zoom in">+</button><button id="zoom-out" class="fab" type="button" aria-label="Zoom out">−</button></div>
+  </div>
+
+  <nav class="dock" aria-label="Aqua">
+    <button id="open-settings" type="button" disabled><svg aria-hidden="true"><use href="#i-layers"/></svg><span>Chart</span></button>
+    <button id="open-route" type="button" disabled><svg aria-hidden="true"><use href="#i-route"/></svg><span>Route</span></button>
+    <button id="open-nav" type="button" disabled><svg aria-hidden="true"><use href="#i-anchor"/></svg><span>Boat</span></button>
+    <button id="open-mountains" class="primary" type="button" disabled><svg aria-hidden="true"><use href="#i-mountain"/></svg><span>Panorama</span></button>
+  </nav>
+
+  <div id="notice" role="status" aria-live="polite"></div>
+
+  <!-- Search (chart and panorama) -->
+  <section id="search" class="search" hidden aria-label="Search">
+    <div class="search-bar">
+      <svg aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="search-input" type="search" placeholder="Harbours, lights, places…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search names">
+      <button id="search-scope" class="icon scope" type="button" aria-pressed="false" aria-label="Search worldwide" hidden><svg aria-hidden="true"><use href="#i-globe"/></svg></button>
+      <button id="search-close" class="icon" type="button" aria-label="Close search"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <p id="search-hint" class="hint"></p>
+    <ul id="search-results"></ul>
+  </section>
+
+  <!-- Bottom sheets (side panel on wide screens). One is open at a time. -->
+  <section id="point-sheet" class="sheet compact" hidden aria-labelledby="point-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="point-title">Place</h2><button class="icon" data-close type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <p id="point-kind" class="kicker"></p>
+      <div id="light-show" class="light-show" hidden><span class="lamp" aria-hidden="true"></span><span id="light-text"></span></div>
+      <dl id="point-rows" class="rows"></dl>
+      <p id="point-note" class="hint"></p>
+      <details id="point-weather" class="weather marine" hidden>
+        <summary><span class="wx-now"></span></summary>
+        <ol class="wx-hours sea-hours" aria-label="Hours"></ol>
+        <p class="hint wx-source"></p>
+      </details>
+      <div class="actions pair">
+        <button id="point-panorama" class="primary" type="button"><svg aria-hidden="true"><use href="#i-mountain"/></svg>Panorama</button>
+        <button id="point-copy" type="button" aria-label="Copy coordinates"><svg aria-hidden="true"><use href="#i-copy"/></svg>Coordinates</button>
+      </div>
+      <div class="actions pair">
+        <button id="point-goto" type="button"><svg aria-hidden="true"><use href="#i-follow"/></svg>Go to</button>
+        <button id="point-waypoint" type="button"><svg aria-hidden="true"><use href="#i-route"/></svg>Add to route</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="route-sheet" class="sheet compact route" hidden aria-labelledby="route-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="route-title">Route</h2><button class="icon" data-close type="button" aria-label="Close route"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <dl class="route-stats">
+        <div><dt>Distance</dt><dd id="route-distance">–</dd></div>
+        <div><dt>Legs</dt><dd id="route-legs">–</dd></div>
+        <div><dt>At <span id="route-speed-label">5 kn</span></dt><dd id="route-time">–</dd></div>
+        <div><dt>Shallowest</dt><dd id="route-shoal">–</dd></div>
+      </dl>
+      <p id="route-warning" class="route-warning" hidden></p>
+      <ol id="route-leg-list" class="leg-list"></ol>
+      <p id="route-note" class="hint" role="status">Tap the chart to add waypoints. Drag one to move it; tap it twice to remove it.</p>
+      <div class="route-actions">
+        <button id="route-undo" type="button"><svg aria-hidden="true"><use href="#i-undo"/></svg><span>Undo</span></button>
+        <button id="route-reverse" type="button"><svg aria-hidden="true"><use href="#i-swap"/></svg><span>Reverse</span></button>
+        <button id="route-fit" type="button"><svg aria-hidden="true"><use href="#i-fit"/></svg><span>All</span></button>
+        <button id="route-gpx" type="button"><svg aria-hidden="true"><use href="#i-share"/></svg><span>GPX</span></button>
+        <button id="route-clear" class="danger" type="button"><svg aria-hidden="true"><use href="#i-trash"/></svg><span>Clear</span></button>
+      </div>
+    </div>
+  </section>
+
+  <section id="nav-sheet" class="sheet" hidden aria-labelledby="nav-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="nav-title">Boat</h2><button class="icon" data-close type="button" aria-label="Close boat"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <div class="actions pair">
+        <button id="mob" class="danger mob" type="button"><svg aria-hidden="true"><use href="#i-buoy"/></svg>Man overboard</button>
+        <button id="anchor-set" class="primary" type="button"><svg aria-hidden="true"><use href="#i-anchor"/></svg><span>Drop anchor here</span></button>
+      </div>
+      <p id="nav-status" class="hint" role="status"></p>
+      <div class="group">
+        <label class="row"><span>Anchor alarm radius</span><select id="anchor-radius"><option value="20">20 m</option><option value="30">30 m</option><option value="40" selected>40 m</option><option value="60">60 m</option><option value="80">80 m</option><option value="120">120 m</option></select></label>
+      </div>
+      <p class="hint">The alarm sounds and vibrates when your position drifts beyond the radius around the anchor. Aqua keeps the screen on while it watches; a web app cannot watch with the screen off, so keep it open and plugged in. Man overboard keeps the position and shows the bearing and distance back to it.</p>
+      <h3>Your boat</h3>
+      <div class="group">
+        <label class="row"><span>Draft</span><select id="draft"></select></label>
+        <label class="row"><span>Safety margin under the keel</span><select id="margin"></select></label>
+        <label class="row"><span>Eye height above the sea</span><select id="eye"></select></label>
+        <label class="row"><span>Cruising speed</span><select id="speed"></select></label>
+      </div>
+      <p id="safety-hint" class="hint"></p>
+    </div>
+  </section>
+
+  <section id="settings-dialog" class="sheet" hidden aria-labelledby="settings-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="settings-title">Chart</h2><button class="icon" data-close type="button" aria-label="Close chart settings"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <div class="group">
+        <label class="row"><span>Depth shading</span><input id="depthShading" class="switch" type="checkbox"></label>
+        <label class="row"><span>Depth contours</span><input id="contours" class="switch" type="checkbox"></label>
+        <label class="row"><span>Seabed relief</span><input id="seabed" class="switch" type="checkbox"></label>
+        <label class="row"><span>Lights, buoys &amp; harbours</span><input id="seamarks" class="switch" type="checkbox"></label>
+        <label class="row"><span>Night colours</span><input id="night" class="switch" type="checkbox"></label>
+      </div>
+      <ul id="depth-legend" class="depth-legend" aria-label="Depth shading"></ul>
+      <p class="hint">Depths from the EMODnet Bathymetry model of Europe's seas (about 115 m between soundings, chart datum where known, otherwise mean sea level): good for passage planning, too coarse inside harbours and close to rocks. Water shallower than your safety depth (draft + margin, set under <b>Boat</b>) is tinted darker; the bold contour is the chart contour at or below it. The coast is OpenStreetMap's. Outside Europe there is no depth shading.</p>
+      <p class="hint"><b>Not for navigation.</b> Aqua is a planning aid and a second opinion, not an official chart; seamarks are mapped by volunteers and may be missing, moved or out of date.</p>
+      <h3>Panorama</h3>
+      <div class="group">
+        <label class="row"><span>Skyline outline</span><input id="skyline" class="switch" type="checkbox"></label>
+        <label class="row"><span>Weather from the forecast</span><input id="weather" class="switch" type="checkbox"></label>
+      </div>
+      <h3 id="credits">Credits</h3>
+      <p class="hint credits">Map data and seamarks © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL), in the <a href="https://openmaptiles.org/">OpenMapTiles</a> schema, served by <a href="https://openfreemap.org/">OpenFreeMap</a>; seamark tagging after <a href="https://openseamap.org/">OpenSeaMap</a>. Depths: <a href="https://emodnet.ec.europa.eu/en/bathymetry">EMODnet Bathymetry</a> Consortium, EMODnet Digital Bathymetry (DTM). Land elevations (panorama): <a href="https://mapterhorn.com/attribution/">Mapterhorn and its sources</a>. Marine weather and forecasts: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0) with Météo-France, DWD, ECMWF and Copernicus Marine. Peak names: OpenStreetMap and <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). Map engine: <a href="https://maplibre.org/">MapLibre GL JS</a>.</p>
+      <nav class="apps"><a href="../">iMKS Units</a><a href="../coelum/">Coelum</a><a href="../terra/">Terra</a><a href="README.md">About Aqua</a></nav>
+    </div>
+  </section>
+
+  <section id="packs-dialog" class="sheet tall" hidden aria-labelledby="packs-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="packs-title">Offline charts</h2><button class="icon" data-close type="button" aria-label="Close offline charts"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <form id="area-form" class="card">
+        <h3>Save the area in the frame</h3>
+        <p class="hint">Move the chart to place the frame. Saved charts, depths and seamarks work with no connection.</p>
+        <div class="field-row">
+          <label>Size<select id="area-radius"><option value="10">20 × 20 km</option><option value="20" selected>40 × 40 km</option><option value="40">80 × 80 km</option><option value="80">160 × 160 km</option></select></label>
+          <label class="grow">Name<input id="area-name" maxlength="80" placeholder="Automatic" autocomplete="off"></label>
+        </div>
+        <p id="area-summary" class="hint"></p>
+        <div class="actions"><button class="primary" id="download-area" type="submit"><svg aria-hidden="true"><use href="#i-download"/></svg>Download</button><button id="cancel-area" type="button" hidden>Cancel</button></div>
+        <div class="progress" id="area-bar" hidden><i></i></div>
+        <p id="area-progress" role="status" aria-live="polite"></p>
+      </form>
+      <h3>On this device</h3>
+      <div id="saved-packs"></div>
+      <p id="storage-info" class="hint"></p>
+      <p class="hint">Browser storage can be cleared by the device; Aqua asks to keep it. Download before you leave the harbour. Panoramas need a connection.</p>
+    </div>
+  </section>
+
+  <!-- Full-screen panorama (Terra's) -->
+  <section id="mountain-dialog" class="pano" hidden aria-labelledby="mountain-title">
+    <div class="mountain-scene">
+      <canvas id="mountain-canvas" tabindex="0" aria-label="Panorama. Drag to look around; pinch or scroll to zoom; hold on a slope for its elevation and distance. Arrow keys move the view; plus and minus zoom."></canvas>
+      <canvas id="mountain-labels" aria-hidden="true"></canvas>
+      <canvas id="pano-lens" role="img" hidden></canvas>
+    </div>
+    <header class="pano-top">
+      <button id="mountain-close" class="icon glass" data-close type="button" aria-label="Back to the chart"><svg><use href="#i-back"/></svg></button>
+      <div class="pano-title"><h2 id="mountain-title">Panorama</h2><p id="mountain-note"></p></div>
+      <button id="pano-camera" class="icon glass" type="button" aria-pressed="false" aria-label="Camera overlay: the panorama over the live camera" title="Camera overlay"><svg><use href="#i-camera"/></svg></button>
+      <button id="pano-search" class="icon glass" type="button" aria-label="Find a summit or place in the panorama"><svg><use href="#i-search"/></svg></button>
+    </header>
+    <div id="mountain-busy" class="busy" hidden><span class="spinner" aria-hidden="true"></span><p id="mountain-progress" role="status" aria-live="polite"></p><span class="bar" aria-hidden="true" hidden><span></span></span></div>
+    <div id="pano-card" class="pano-card" hidden></div>
+    <div id="time-panel" class="time-panel" hidden>
+      <div class="time-head"><span id="time-label"></span><button id="time-now" type="button">Now</button></div>
+      <div id="time-days" class="time-days" role="group" aria-label="Day"></div>
+      <div id="time-scrub" class="time-scrub"><input id="time-slider" type="range" min="0" max="1439" step="1" aria-label="Time of day"></div>
+      <div class="time-sky" role="group" aria-label="Sky"><span>Sky</span><button id="sky-forecast" type="button" aria-pressed="true">Forecast</button><button id="sky-clear" type="button" aria-pressed="false">Clear</button></div>
+    </div>
+    <footer class="pano-bar">
+      <span id="mountain-bearing" class="bearing"></span>
+      <button id="mountain-compass" class="glass" type="button" aria-pressed="false" title="Point the phone to look around"><svg aria-hidden="true"><use href="#i-compass"/></svg><span>Compass</span></button>
+      <button id="mountain-follow" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-follow"/></svg><span>GPS</span></button>
+      <button id="mountain-time" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-clock"/></svg><span>Time</span></button>
+      <button id="mountain-labels-toggle" class="glass" type="button" aria-pressed="true"><svg aria-hidden="true"><use href="#i-tag"/></svg><span>Labels</span></button>
+      <button id="mountain-refresh" class="glass" type="button" hidden>Update here</button>
+      <button id="mountain-north" class="glass" type="button" hidden>North</button>
+      <button id="mountain-zoom-in" class="glass zoom-btn" type="button" aria-label="Zoom in">+</button>
+      <button id="mountain-zoom-out" class="glass zoom-btn" type="button" aria-label="Zoom out">−</button>
+    </footer>
+  </section>
+
+  <script type="module" src="../js/errorbox.js"></script>
+  <script src="../terra/vendor/maplibre-gl.js"></script>
+  <script src="../terra/vendor/maplibre-contour.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
