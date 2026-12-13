@@ -686,8 +686,11 @@ float waterSurf(vec2 xy,vec2 Px,vec2 Py,vec4 s,vec2 gradient,float texel,float U
  // Broken waves run in as white bores, lace trailing behind; near the
  // outer edge sections of a crest break at different moments.
  float breaking=mix(1.0,0.2+0.8*smoothstep(0.3,0.6,n4),smoothstep(0.4*outer,outer,d));
- float crest=breaking*(0.9*crestMean(phase,du,0.2)*(0.75+0.25*grain)+0.45*crestMean(phase,du,0.45)*grain);
- float foam=strength*(zone*(crest+0.08*grain)+(1.0-smoothstep(0.6*swash,swash*(1.0+0.5*n2),d))*(0.5+0.5*grain));
+ // Small breakers leave shorter foam trails, rather than uniformly dim
+ // crests. Multiplying their opacity by strength made near, resolved surf
+ // disappear in moderate wind while the distant mean still looked white.
+ float crest=breaking*(0.9*crestMean(phase,du,0.2*strength)*(0.75+0.25*grain)+0.45*crestMean(phase,du,0.45*strength)*grain);
+ float foam=zone*(crest+0.08*grain*strength)+strength*(1.0-smoothstep(0.6*swash,swash*(1.0+0.5*n2),d))*(0.5+0.5*grain);
  return 1.0-pow(1.0-mix(clamp(foam,0.0,1.0),min(mean,1.0),r),A);
 }
 vec3 linearFromSRGB(vec3 c){return mix(c/12.92,pow((max(c,vec3(0))+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));}

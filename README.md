@@ -298,7 +298,10 @@ long enough to span several pixels are drawn (from a wind-wave spectrum whose
 peak grows with that distance, and on the sea the forecast swell from
 Open-Meteo's marine model): near the viewer the glitter and reflections break
 into facets, farther away they become the smooth statistical blur. Strong wind
-raises whitecaps (frozen in time, like the waves). Each
+raises whitecaps (frozen in time, like the waves). Waves reaching an exposed
+shore break into surf: small breakers leave short white foam trails visible
+from beach level, while distant surf blends into a pale shoreline. Calm water
+and shores sheltered from the incoming waves have no surf. Each
 lake within 16 km takes its own colour from Sentinel-2 (the median of clear
 summer scenes, sampled in its interior; Microsoft Planetary Computer, cached
 with the terrain tiles, arriving with the land cover); other water is modelled
