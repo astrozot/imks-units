@@ -49,13 +49,38 @@ try {
     // glitter near the horizon (its slopes, ~1°, barely change the sky seen).
     const banding = rows => { const m = []; for (let e = -1; e >= -4; e -= 0.05) m.push(rows(e).mean); let d = 0; for (let i = 1; i < m.length; i++) d += Math.abs(m[i] - m[i - 1]); return d / (m.length - 1); };
     const rowsOf = []; for (let e = -1.5; e >= -12; e -= 0.25) rowsOf.push(e);
-    return { calm: calm(-12), near: windy(-12), far: windy(-1.2), light: banding(light), swell: banding(swell),
+    const out = { calm: calm(-12), near: windy(-12), far: windy(-1.2), light: banding(light), swell: banding(swell),
       foam6: rowsOf.reduce((s, e) => s + breeze(e).white, 0), foam14: rowsOf.reduce((s, e) => s + gale(e).white, 0) };
+    // Sideways tilt: from 250 m, a 1200 m cliff 600 m north fills only the
+    // east half (its edge straight ahead). Its reflection's edge is a
+    // straight column on calm water; waves sloping sideways turn the mirrored
+    // views (≈ 2·slope·tan g: seen this steeply, by a few pixels), so under
+    // wind the edge zigzags from row to row.
+    const metres = 111195, cliff = makeRing({ place: [44, 9, 250], sample: (lat, lon) => lat > 44 + 600 / metres && lon > 9 ? 1200 : 0, extent: 8000, divisions: 256, gridSize: 1024 });
+    cliff.water = { size: 64, levels: new Float32Array(64 * 64).fill(-250) }; renderer.setMeshes([cliff]);
+    const edges = speed => {
+      renderer.draw({ W, H, radius, rotation: lookAt(0, -28), sun: { az: 190, alt: 25 }, moon: { az: 0, alt: -30, phase: 0 }, flux: 0, exposure: 2 ** 2.5, nearField: 3, shadows: true, eyeElevation: 250, wind: { speed, direction: 270 } });
+      const g = c.getContext('webgl2'), p = new Uint8Array(c.width * c.height * 4); g.readPixels(0, 0, c.width, c.height, g.RGBA, g.UNSIGNED_BYTE, p);
+      // Per row of the reflection (25–35° below the horizon), the column of
+      // the steepest step near the middle: the reflected edge.
+      const k = c.height / H, mid = Math.round(c.width / 2), reach = Math.round(15 * k), cols = [];
+      for (let e = -25; e >= -35; e -= 0.1) {
+        const j = c.height - 1 - Math.round((H / 2 - radius * Math.tan((e + 28) * Math.PI / 360)) * k), v = x => { const i = (j * c.width + x) * 4; return p[i] + p[i + 1] + p[i + 2]; };
+        let best = 0, at = mid; for (let x = mid - reach; x <= mid + reach; x++) { const d = v(x - 1) - v(x + 1); if (d > best) { best = d; at = x; } }
+        cols.push(at / k);
+      }
+      // Mean jump of the edge from one row to the next.
+      let jump = 0; for (let i = 1; i < cols.length; i++) jump += Math.abs(cols[i] - cols[i - 1]);
+      return { rows: cols.length, jump: jump / (cols.length - 1) };
+    };
+    out.edgeCalm = edges(0); out.edgeWindy = edges(6);
+    return out;
   });
   assert.deepEqual(errors, []);
   assert.ok(r.near.std > 3 * r.calm.std + 1, `Wind waves break up the near water: ${JSON.stringify(r)}`);
   assert.ok(r.far.std < r.near.std * 0.6, `Far away the waves are smeared, not resolved: ${JSON.stringify(r)}`);
   assert.ok(r.swell > 1.4 * r.light, `Swell shows under a light wind: ${JSON.stringify(r)}`);
   assert.ok(r.foam14 > 8 && r.foam14 > 3 * r.foam6, `Strong wind raises whitecaps: ${JSON.stringify(r)}`);
-  console.log('Waves browser: resolved wind waves near, smeared far; swell; whitecaps in strong wind', JSON.stringify(r));
+  assert.ok(r.edgeWindy.jump > 3 * r.edgeCalm.jump + 0.15, `Waves sloping sideways break a reflected vertical edge: ${JSON.stringify(r)}`);
+  console.log('Waves browser: resolved wind waves near, smeared far; swell; whitecaps in strong wind; reflected edges zigzag', JSON.stringify(r));
 } finally { await browser.close(); server.close(); }

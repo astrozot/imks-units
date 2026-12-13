@@ -320,12 +320,12 @@ export async function deleteAreaSeasonTemperatures(id) {
 }
 
 // The sea's state for resolved waves (terrainrender.js draw's sea): swell
-// height (m), period (s) and direction (° from), and the wind waves' period,
-// hourly, from Open-Meteo's marine forecast at the nearest sea point (the
+// height (m), period (s) and direction (° from), and the wind waves' period
+// and height (surf), hourly, from Open-Meteo's marine forecast at the nearest sea point (the
 // place, else 16 points 15 and 40 km around it: an inland viewpoint may
 // overlook the sea). Cached per 0.1° for 3 hours; null where there is no sea
 // within reach, offline without a saved one, or on failure.
-const MARINE = { swellHeight: 'swell_wave_height', swellPeriod: 'swell_wave_period', swellDirection: 'swell_wave_direction', windWavePeriod: 'wind_wave_period' };
+const MARINE = { swellHeight: 'swell_wave_height', swellPeriod: 'swell_wave_period', swellDirection: 'swell_wave_direction', windWavePeriod: 'wind_wave_period', windWaveHeight: 'wind_wave_height' };
 export async function loadMarineForecast([lat, lon], { offline = false, signal } = {}) {
   const k = `marine-${round(lat, .1).toFixed(1)},${round(lon, .1).toFixed(1)}`, cached = await readCached(k);
   if (cached && (Date.now() - cached.fetched < 3 * HOUR || isOffline(offline))) return cached.sea ? cached : null;
@@ -350,7 +350,7 @@ export function marineAt(marine, date) {
   marine.time.forEach((t, k) => { const d = Math.abs(t - +date); if (d < best) { best = d; i = k; } });
   if (best > 3 * HOUR) return null;
   const v = name => marine[name]?.[i];
-  return { swell: v('swellHeight') != null ? { height: Math.round(v('swellHeight') * 20) / 20, period: Math.round(v('swellPeriod') * 2) / 2, direction: Math.round(v('swellDirection') / 5) * 5 } : null, windWavePeriod: v('windWavePeriod') != null ? Math.round(v('windWavePeriod') * 2) / 2 : null };
+  return { swell: v('swellHeight') != null ? { height: Math.round(v('swellHeight') * 20) / 20, period: Math.round(v('swellPeriod') * 2) / 2, direction: Math.round(v('swellDirection') / 5) * 5 } : null, windWavePeriod: v('windWavePeriod') != null ? Math.round(v('windWavePeriod') * 2) / 2 : null, windWaveHeight: v('windWaveHeight') != null ? Math.round(v('windWaveHeight') * 20) / 20 : null };
 }
 
 // Forecasts of snow depth around a place for snowLineFrom: a light grid
