@@ -1,3 +1,4 @@
+import { formatCoordinates } from '../terra/coordinates.js';
 import { mapStyle, MAP_CREDIT, DEPTH_CREDIT, palette, depthColors, contourFilter, contourWidth, safetyLevel, levelDepth } from './style.js';
 import { toGeoJSON, cellsFor, cellKey, details, rhythm, lightOn, flareColour, BASE as SEAMARK_BASE } from './seamarks.js';
 import { installSymbols } from './symbols.js';
@@ -271,7 +272,7 @@ function inspect(event) {
 }
 $('point-copy').onclick = async () => {
   if (!pointPlace) return;
-  const text = `${formatPosition(pointPlace)} (${pointPlace[0].toFixed(5)}, ${pointPlace[1].toFixed(5)})`;
+  const text = formatCoordinates(pointPlace);
   try { await navigator.clipboard.writeText(text); notice('Coordinates copied.'); } catch { notice(text); }
 };
 $('point-goto').onclick = () => { if (!pointPlace) return; route.goTo(pointPlace); closeSheet(); };

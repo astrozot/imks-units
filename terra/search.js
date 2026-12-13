@@ -3,6 +3,7 @@
 // (from a saved area's offline package, Coelum's cache or the network) plus
 // names in the map tiles already loaded. Shared by the map and the panorama.
 // On the map, a globe switch adds worldwide names from Photon (online only).
+import { parseCoordinates, formatCoordinates } from './coordinates.js';
 import { terrainFeaturePosition, terrainFeatureGroup } from '../js/terrainfeatures.js';
 
 export const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut', PASS: 'Pass', SPR: 'Spring', H2O: 'Drinking water', VIEW: 'Viewpoint', SHEL: 'Shelter', GLC: 'Glacier' };
@@ -130,12 +131,12 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
     scopeButton.hidden = !(context?.world && findWorld);
     scopeButton.setAttribute('aria-pressed', String(scope === 'world'));
     scopeButton.title = scope === 'world' ? 'Searching worldwide (online). Tap to search within 150 km' : 'Searching within 150 km. Tap to search worldwide (online)';
-    input.placeholder = worldwide() ? 'Summits, huts, places worldwide…' : 'Summits, huts, places…';
+    input.placeholder = worldwide() ? 'Names or coordinates worldwide…' : 'Names or coordinates…';
   };
   function requestWorld() {
     clearTimeout(worldTimer); worldJob?.abort(); worldJob = null; worldPending = false;
     const query = input.value.trim();
-    if (!worldwide() || fold(query).length < 3) return;
+    if (parseCoordinates(query) || !worldwide() || fold(query).length < 3) return;
     const key = worldKey(query);
     if (worldCache.has(key)) { world = { key, results: worldCache.get(key), error: '' }; return; }
     if (!navigator.onLine) { world = { key, results: [], error: 'Worldwide search needs a connection' }; return; }
@@ -177,7 +178,13 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
       return;
     }
     let results;
-    if (worldwide()) ({ results, hint: hint.textContent } = worldResults(query));
+    const coordinates = parseCoordinates(query);
+    if (coordinates) {
+      const [lat, lon] = coordinates;
+      results = [{ key: `coordinates:${lat},${lon}`, lat, lon, name: formatCoordinates(coordinates), kindLabel: 'Coordinates', elevation: null, source: 'coordinates', ...terrainFeaturePosition(context.center, lat, lon) }];
+      hint.textContent = '';
+    }
+    else if (worldwide()) ({ results, hint: hint.textContent } = worldResults(query));
     else {
       results = rankResults([...extra, ...catalogue], query, context.center);
       hint.textContent = results.length ? '' : loading ? 'Loading names within 150 km…' : `Nothing called “${query}” within 150 km${context.offlineNote ? `. ${context.offlineNote}` : ''}.`;

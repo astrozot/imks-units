@@ -7,11 +7,11 @@
 // Each comes from saved areas first ('aqua-saved', written by offline.js),
 // then from recently viewed copies, then from the network.
 importScripts('land.js', 'depth.js');
-const VERSION = 'aqua-v3';
+const VERSION = 'aqua-v5';
 const FILES = ['./', 'index.html', 'aqua.css', 'app.js', 'style.js', 'seamarks.js', 'symbols.js', 'marine.js', 'nav.js', 'offline.js', 'land.js', 'depth.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md',
   // Shared with Terra: look, map engine, search, orientation and the panorama.
   '../terra/terra.css', '../terra/vendor/maplibre-gl.js', '../terra/vendor/maplibre-gl.css', '../terra/vendor/maplibre-contour.js', '../terra/vendor/maplibre-LICENSE.txt', '../terra/vendor/contour-LICENSE.txt',
-  '../terra/contour-actor.js', '../terra/map-performance.js', '../terra/search.js', '../terra/orientation.js', '../terra/mountains.js', '../terra/pano-phone.js', '../terra/terrain-source.js', '../terra/walking.js', '../terra/sun.js', '../terra/sky.js', '../terra/stars.js',
+  '../terra/contour-actor.js', '../terra/map-performance.js', '../terra/search.js', '../terra/coordinates.js', '../terra/orientation.js', '../terra/mountains.js', '../terra/pano-phone.js', '../terra/terrain-source.js', '../terra/walking.js', '../terra/sun.js', '../terra/sky.js', '../terra/stars.js',
   '../terra/mountain-worker.js', '../terra/mountain-ring-worker.js', '../terra/mountain-cover-worker.js', '../terra/mountain-names-worker.js',
   '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/refraction.js', '../js/refracteddisc.js', '../js/atmosphere.js', '../js/weather.js', '../js/cloudlayer.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainosmwater.js', '../js/terrainlakes.js', '../js/lakeice.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js',
   '../js/astro.js', '../js/vsop87.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../img/moon.webp'];

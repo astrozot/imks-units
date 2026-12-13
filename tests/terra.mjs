@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { APP_SHELL_VERSION } from '../terra/config.js';
 import { DEFAULTS, preferences, validateHeader, validateLayers, covers, featureRows, cyclingFilter, hikingFilter, footwayFilter } from '../terra/model.js';
 import { mapStyle } from '../terra/style.js';
+// Startup waits for this exact version; a mismatch times out on every reload.
+const workerSource = await readFile(new URL('../terra/sw.js', import.meta.url), 'utf8');
+const workerVersion = workerSource.match(/^const VERSION = '([^']+)';/m)?.[1];
+assert.ok(workerVersion, 'The offline shell must declare a version');
+assert.equal(APP_SHELL_VERSION, workerVersion, 'The app must accept the installed offline shell version');
 assert.deepEqual(preferences({ hiking: 'red', cycling: '<svg>', interval: 0, pois: 'true' }), DEFAULTS);
 assert.deepEqual(preferences({ hiking: '#123ABC', cycling: '#987654', interval: 50, pois: false }), { ...DEFAULTS, hiking: '#123ABC', cycling: '#987654', interval: 50, pois: false });
 const header = { specVersion: 3, tileType: 1, minLon: 10, maxLon: 11, minLat: 45, maxLat: 46, minZoom: 0, maxZoom: 14 };

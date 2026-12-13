@@ -1,3 +1,4 @@
+import { formatCoordinates } from './coordinates.js';
 import { COLOR_KEYS, PACES, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows } from './model.js';
 import { mapStyle, MAP_CREDIT, DEM_CREDIT } from './style.js';
 import { THEMES, THEME_IDS, theme, lineColor, overlayPaint, isSolid } from './themes.js';
@@ -454,7 +455,7 @@ $('point-panorama').onclick = async () => {
   openPanorama(pointElevation !== null && (!Number.isFinite(model) || pointElevation >= model - 5) ? [lat, lon, pointElevation] : pointPlace, $('point-title').textContent);
 };
 $('point-copy').onclick = async () => {
-  const text = `${pointPlace[0].toFixed(6)}, ${pointPlace[1].toFixed(6)}`;
+  const text = formatCoordinates(pointPlace);
   try { await navigator.clipboard.writeText(text); notice('Coordinates copied.'); } catch { notice(text); }
 };
 const distance = (a, b) => {

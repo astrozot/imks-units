@@ -705,7 +705,9 @@ A self-hosted Photon needs only `PHOTON_URL` in `search.js` changed.
 Vendored browser distributions, with no runtime CDN dependency:
 
 - MapLibre GL JS **5.14.0**, BSD-3-Clause: `vendor/maplibre-gl.js`, `.css`,
-  `maplibre-LICENSE.txt` (from unpkg's npm distribution).
+  `maplibre-LICENSE.txt` (from unpkg's npm distribution). Local patch: the
+  color-relief shader decodes each DEM texel before bilinear interpolation;
+  filtering encoded Terrarium RGB values creates coastal stripes in WebKit.
 - PMTiles **4.3.0**, BSD-3-Clause: `vendor/pmtiles.js`, `pmtiles-LICENSE.txt`
   (unpkg npm distribution; license from the upstream repository).
 - maplibre-contour **0.1.0**, BSD-3-Clause plus included notices:
