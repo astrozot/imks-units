@@ -4,7 +4,7 @@ import { providers, tilesFor, tileSampler, tileXY } from './terrainmodel.js';
 import { terrainHeights, commitTerrainHeights } from './terrainheights.js';
 import { loadWaterMask, waterLevels, WATER_TOLERANCE } from './terrainwater.js';
 import { loadOsmWater, osmWaterTemplate, OSM_WATER_RINGS } from './terrainosmwater.js';
-import { findLakes, lakePalette } from './terrainlakes.js';
+import { findLakes, lakePalette, paletteFromTable, LAKE_TABLE_URL } from './terrainlakes.js';
 import { PANORAMA_RINGS, TERRAIN_GEOMETRY_REVISION, TERRAIN_SURFACE_VERSION, nearFieldFor, EYE_HEIGHT, TERRAIN_GRID_SIZES, TERRAIN_DIVISIONS, meshHorizon } from './terrainmesh.js';
 import { terrainTileStore } from './terraintiles.js';
 import { terrainDrawGroups } from './terrainlighting.js';
@@ -144,12 +144,13 @@ self.onmessage = async ({ data }) => {
         waterMetrics: { ...result.metrics, available: !result.metrics.missing.length, observer: null } }; }
       catch (e) { return { water: null, waterMetrics: { available: false, error: e.message } }; }
     })();
-    // OpenStreetMap water outlines for the inner rings (online builds; an
-    // app may pass its own tile template). Without them the rings keep the
-    // DEM contour.
-    const osmTask = offline ? Promise.resolve({ grids: [], metrics: { available: false, skipped: 'offline' } }) : (async () => {
+    // OpenStreetMap water outlines for the inner rings (an app may pass its
+    // own tile template); offline, from the saved area (its TileJSON and
+    // tiles; an area saved before they were included has none). Without
+    // them the rings keep the DEM contour.
+    const osmTask = (async () => {
       try {
-        const template = data.options?.osmWaterTemplate || await osmWaterTemplate();
+        const template = data.options?.osmWaterTemplate || await osmWaterTemplate(offline ? store.fetch : undefined);
         const result = await loadOsmWater(place, rings.slice(0, OSM_WATER_RINGS.length).map(r => r[1]), { template, fetchTile: url => store.fetch(url), progress: text => progress(text, 0) });
         return { grids: result.grids, metrics: { ...result.metrics, available: result.grids.some(Boolean) } };
       } catch (e) { return { grids: [], metrics: { available: false, error: e.message } }; }
@@ -159,7 +160,11 @@ self.onmessage = async ({ data }) => {
     const lakesTask = osmTask.then(osm => { try { return osm.grids.some(Boolean) ? findLakes(osm.grids, place) : null; } catch { return null; } });
     const paletteTask = lakesTask.then(async found => {
       if (!found?.lakes.length) return { palette: null, metrics: { lakes: 0, coloured: 0, failed: 0 } };
-      try { return await lakePalette(found.lakes, { fetchTile: url => store.fetch(url) }); }
+      try {
+        // Offline: the saved area's table of lake colours.
+        if (offline) { const osm = await osmTask; return paletteFromTable(await (await store.fetch(LAKE_TABLE_URL)).json(), found.ids, osm.grids, place); }
+        return await lakePalette(found.lakes, { fetchTile: url => store.fetch(url) });
+      }
       catch (e) { return { palette: null, metrics: { lakes: found.lakes.length, coloured: 0, error: e.message } }; }
     });
     const coverTask = (async () => {

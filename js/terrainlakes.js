@@ -17,7 +17,15 @@
 // 0.011, 0.027), Braies (0.002, 0.055, 0.056), Misurina (0.004, 0.012,
 // 0.006); per-pixel B11 subtraction gave Garda (0.008, 0.028, 0.033), Moiry
 // (0.028, 0.15, 0.17).
-import { destination } from './terrainmodel.js';
+import { destination, RAD, EARTH } from './terrainmodel.js';
+// East/north metres of a point around `place` (azimuthal equidistant, as
+// terrainosmwater.js localXY; repeated to keep this module light).
+function localPoint(place, lat, lon) {
+  const p1 = place[0] * RAD, p2 = lat * RAD, dl = (lon - place[1]) * RAD;
+  const h = Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  const d = 2 * Math.asin(Math.min(1, Math.sqrt(h))) * EARTH, az = Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl));
+  return [d * Math.sin(az), d * Math.cos(az)];
+}
 
 export const LAKE_ATTRIBUTION = 'Lake colours: contains modified Copernicus Sentinel data (2023–2025), via Microsoft Planetary Computer';
 // Palette slots (0: no colour): the renderer's uniform array.
@@ -172,7 +180,8 @@ export function readNpy(buffer) {
 // Lakes are fetched `concurrency` at a time; after `timeout` ms the
 // remaining ones are given up (the panorama keeps its modelled colours).
 export async function lakePalette(lakes, { fetchTile, concurrency = 4, timeout = 90000 } = {}) {
-  const palette = new Float32Array(LAKE_PALETTE * 3).fill(-1), queue = [...lakes], deadline = Date.now() + timeout;
+  const slots = Math.max(LAKE_PALETTE, ...lakes.map(l => l.slot + 1));
+  const palette = new Float32Array(slots * 3).fill(-1), queue = [...lakes], deadline = Date.now() + timeout;
   let coloured = 0, failed = 0;
   await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
     while (queue.length && Date.now() < deadline) {
@@ -181,4 +190,53 @@ export async function lakePalette(lakes, { fetchTile, concurrency = 4, timeout =
     }
   }));
   return { palette, metrics: { lakes: lakes.length, coloured, failed } };
+}
+
+// --- Offline (Terra's saved areas) -------------------------------------------
+// A saved area keeps its lakes' colours as points (each lake's sampling-box
+// centre) with their colour, in the package's own cache at this URL; a view
+// built offline gives each of its lakes the colour of a point inside it.
+export const LAKE_TABLE_URL = 'https://imks.invalid/terra/lake-colours.json';
+// The table for an area: lakes of `grids` (nested squares around `place`,
+// as findLakes) with their Sentinel-2 colours. { version, lakes: [{ lat,
+// lon, rgb }] }.
+// known: table points already saved (other areas): lakes holding one take
+// its colour without new requests.
+export async function lakeTable(grids, place, { fetchTile, max = 150, concurrency = 6, timeout = 240000, known = [] } = {}) {
+  const { ids, lakes } = findLakes(grids, place, { max: Math.min(max, 254) });
+  const reuse = slotColours(known, ids, grids, place), missing = lakes.filter(l => !reuse.has(l.slot));
+  const { palette, metrics } = await lakePalette(missing, { fetchTile, concurrency, timeout });
+  const out = [];
+  for (const lake of lakes) {
+    const rgb = reuse.get(lake.slot) || [...palette.slice(lake.slot * 3, lake.slot * 3 + 3)];
+    if (rgb[0] < 0) continue;
+    const [w, s, e, n] = lake.box;
+    out.push({ lat: +((s + n) / 2).toFixed(5), lon: +((w + e) / 2).toFixed(5), rgb: rgb.map(v => +v.toFixed(4)) });
+  }
+  return { version: 1, lakes: out, metrics: { ...metrics, reused: reuse.size } };
+}
+// Slot → colour for the table points that fall in a lake of `ids` (the
+// finest ring holding each point decides).
+function slotColours(points, ids, grids, place) {
+  const out = new Map();
+  for (const point of points || []) {
+    const [x, y] = localPoint(place, point.lat, point.lon);
+    for (let r = 0; r < grids.length; r++) {
+      const g = grids[r], slots = ids[r];
+      if (!g || !slots) continue;
+      const cell = 2 * g.extent / g.size, i = Math.floor((x + g.extent) / cell), j = Math.floor((y + g.extent) / cell);
+      if (i < 0 || j < 0 || i >= g.size || j >= g.size) continue;
+      const slot = slots[j * g.size + i];
+      if (slot && !out.has(slot)) out.set(slot, point.rgb);
+      break;
+    }
+  }
+  return out;
+}
+// A view's palette from an area's table: each lake (slot in `ids`, per ring
+// grid as findLakes) takes the colour of the first table point inside it.
+export function paletteFromTable(table, ids, grids, place) {
+  const palette = new Float32Array(LAKE_PALETTE * 3).fill(-1), colours = slotColours(table?.lakes, ids, grids, place);
+  for (const [slot, rgb] of colours) if (slot < LAKE_PALETTE) palette.set(rgb, slot * 3);
+  return { palette, metrics: { coloured: colours.size, offline: true } };
 }

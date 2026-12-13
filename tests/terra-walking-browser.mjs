@@ -39,7 +39,9 @@ try {
       return route.continue();
     }
     providerRequests++;
-    if (['tiles.mapterhorn.com', 'planetarycomputer.microsoft.com'].includes(url.hostname)) terrainRequests++;
+    // Terrain files (lake-colour samples from Sentinel-2, STAC searches and
+    // crops, are not saved files).
+    if (['tiles.mapterhorn.com', 'planetarycomputer.microsoft.com'].includes(url.hostname) && !/\/api\/(stac|data)\//.test(pathname)) terrainRequests++;
     if (offline) { unexpected.push(url.href); return route.abort(); }
     if (url.hostname === 'terra-tiles.marco-lombardi.workers.dev') {
       if (pathname === '/tilejson') return route.fulfill({ json: { tiles: ['https://tiles.openfreemap.org/planet/walking_test/{z}/{x}/{y}.pbf'] }, headers: { 'Access-Control-Allow-Origin': '*' } });
@@ -93,9 +95,10 @@ try {
   assert.ok(terrainRequests - terrainBefore <= region.terrain.resources.length - shared.length, `${terrainRequests - terrainBefore} terrain requests`);
   const filesAfter = await savedFiles();
   assert.equal(filesAfter.length, new Set(filesAfter).size);
-  assert.ok(shared.every(r => r.url.endsWith('/index.json') || filesBefore.has(new URL(r.url).href)), 'Shared terrain files are stored once');
+  const packageFile = url => url.endsWith('/index.json') || ['https://tiles.openfreemap.org/planet', 'https://imks.invalid/terra/lake-colours.json'].includes(url);
+  assert.ok(shared.every(r => packageFile(r.url) || filesBefore.has(new URL(r.url).href)), 'Shared terrain files are stored once');
   // Each package keeps only its catalogue indexes in its own cache.
-  assert.deepEqual(await page.evaluate(async id => (await (await caches.open(`terra-terrain-${id}`)).keys()).map(r => new URL(r.url).pathname.split('/').pop()), region.terrain.id), Array(5).fill('index.json'));
+  assert.deepEqual(await page.evaluate(async id => (await (await caches.open(`terra-terrain-${id}`)).keys()).map(r => new URL(r.url).pathname.split('/').pop()), region.terrain.id), [...Array(5).fill('index.json'), 'planet', 'lake-colours.json']); // catalogues, the water outlines' TileJSON, lake colours
   // Remove every other source cache, then force a cold offline worker start.
   await page.evaluate(async () => { for (const key of await caches.keys()) if (key.startsWith('imks-data-')) await caches.delete(key); });
   offline = true; await context.setOffline(true); const before = [providerRequests, localDataRequests];
@@ -103,6 +106,14 @@ try {
   await page.click('#open-mountains');
   await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.ready === 'true' && document.querySelector('#mountain-canvas').dataset.state === 'ready', null, { timeout: 120000 });
   const firstPlace = JSON.parse(await page.locator('#mountain-canvas').getAttribute('data-place')), firstEye = await page.locator('#mountain-canvas').getAttribute('data-eye');
+  // Offline views read the area's saved OSM water outlines (and its lake
+  // colour table) instead of falling back to the DEM shoreline.
+  const offlineWater = await page.evaluate(([id, place]) => new Promise((resolve, reject) => {
+    const w = new Worker('/terra/mountain-worker.js', { type: 'module' });
+    w.onmessage = ({ data }) => { if (data.type === 'ready') { w.terminate(); resolve({ osm: data.surface.metrics.water.osm, lakes: data.surface.metrics.landCover?.lakes }); } else if (data.type === 'error') { w.terminate(); reject(new Error(data.text)); } };
+    w.postMessage({ place, options: { strictOffline: true, offlineRegion: id, retainTiles: false, helperWorkers: { ring: new URL('/terra/mountain-ring-worker.js', location.href).href, cover: new URL('/terra/mountain-cover-worker.js', location.href).href }, divisions: [256, 512, 512, 512, 256], gridSizes: [256, 1024, 1024, 1024, 1024] } });
+  }), [region.terrain.id, firstPlace]);
+  assert.ok(offlineWater.osm?.available, `Offline views use the saved water outlines: ${JSON.stringify(offlineWater)}`);
   await page.evaluate(async () => {
     const map = (await import('/terra/app.js')).map;
     window.walkingMap = map; window.mapMovesBehindViewer = 0;

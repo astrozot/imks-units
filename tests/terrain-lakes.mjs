@@ -4,7 +4,8 @@
 // water colour, and the palette from faked Planetary Computer answers
 // (summer scenes only, one per day, the half with least SWIR: no glint).
 import assert from 'node:assert/strict';
-import { findLakes, readNpy, sceneColour, lakePalette, LAKE_PALETTE } from '../js/terrainlakes.js';
+import { findLakes, readNpy, sceneColour, lakePalette, lakeTable, paletteFromTable, LAKE_PALETTE } from '../js/terrainlakes.js';
+import { destination } from '../js/terrainmodel.js';
 import { localXY } from '../js/terrainosmwater.js';
 
 // --- Lakes in coverage grids ------------------------------------------------
@@ -80,4 +81,19 @@ assert.equal(metrics.coloured, 1);
 assert.ok(!asked.some(u => /2024-12-01|2024-05-01/.test(u)), 'Only summer scenes are read');
 assert.equal(asked.filter(u => u.includes('2024-07-01')).length, 1, 'One scene per day');
 assert.ok(asked.every(u => u.startsWith('https://planetarycomputer.microsoft.com/api/')), 'All requests are GETs to the Planetary Computer');
+// --- Offline: an area's table, mapped onto a view's lakes -------------------
+// The area was sampled around another centre: its points still land in the
+// view's lakes (any point inside a lake gives it that colour).
+const pointAt = ([x, y]) => { const [lat, lon] = destination(place[0], place[1], Math.atan2(x, y) * 180 / Math.PI, Math.hypot(x, y)); return { lat, lon }; };
+const table = { version: 1, lakes: [{ ...pointAt([4500, 500]), rgb: [0.01, 0.05, 0.05] }, { ...pointAt([0, 1000]), rgb: [0.02, 0.03, 0.04] }, { ...pointAt([-3000, 3000]), rgb: [0.5, 0.5, 0.5] }] };
+const mapped = paletteFromTable(table, ids, [fine, coarse], place);
+assert.deepEqual([...mapped.palette.slice(bigCoarse * 3, bigCoarse * 3 + 3)].map(v => +v.toFixed(3)), [0.01, 0.05, 0.05], 'The big lake takes its table colour');
+assert.deepEqual([...mapped.palette.slice(smallSlot * 3, smallSlot * 3 + 3)].map(v => +v.toFixed(3)), [0.02, 0.03, 0.04], 'So does the small one');
+assert.equal(mapped.metrics.coloured, 2, 'A point on land colours nothing');
+// A new area's table reuses colours already known: no requests for those lakes.
+const asked2 = [];
+const reusedTable = await lakeTable([fine, coarse], place, { fetchTile: async url => { asked2.push(url); return new Response('{}', { status: 500 }); }, known: table.lakes });
+assert.equal(asked2.length, 0, 'Known lakes are not sampled again');
+assert.equal(reusedTable.lakes.length, 2);
+console.log('Terrain lakes: offline tables mapped onto views and reused across areas');
 console.log('Terrain lakes: one slot per lake across rings, interior boxes, ponds skipped; .npy and scene colours; palette from clean summer scenes');

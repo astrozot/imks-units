@@ -466,7 +466,9 @@ file is checked, saved, read back and checked against its size and hash
 (and panorama terrain, if requested) are complete; failed or cancelled
 downloads leave nothing behind. Areas saved by earlier versions, one store
 each, are moved into the shared one when Terra starts. Each saved area has **Show**,
-**Add panoramas** (when saved without them), **Check** (re-verifies without
+**Add panoramas** (when saved without them), **Update panoramas** (when
+saved before panoramas kept water outlines, lake colours and ice
+temperatures), **Check** (re-verifies without
 the network) and **Remove** (tap twice). Downloads retry transient network,
 429 and 5xx errors up to three times, bound each request to 30 seconds, and can
 be cancelled.
@@ -592,7 +594,16 @@ Where panoramas come from:
   reads are cache-only, even online, so a missing or corrupt source fails
   explicitly instead of silently using the network. The downloader covers
   every position in the area (each ring's square around every point, plus all
-  lower DEM fallback levels, water polygons and name catalogues).
+  lower DEM fallback levels, water polygons and name catalogues). It also
+  saves the OpenStreetMap water outlines of the inner rings (OpenFreeMap tiles,
+  mostly the saved map's own; new ones come through the tile relay within
+  what is left of the download's OpenFreeMap limits, else the views keep the
+  DEM shoreline), each lake's Sentinel-2 colour (sampled once per area;
+  lakes another saved area sampled are reused) and the season's temperatures
+  at the area for lake ice (up to the forecast's last day at download time;
+  offline, the nearest saved area's within 40 km). Areas saved earlier lack
+  these (their views still work, with the DEM shoreline and modelled colours):
+  **Update panoramas** downloads the package again with them.
 - **Anywhere else, online**: the terrain is downloaded as in Coelum (and kept
   in Coelum's shared terrain-tile cache).
 - **Elsewhere, offline**: the panorama explains that the place is outside

@@ -194,7 +194,9 @@ async function saveArea({ name, bounds, signal, progress = () => {}, relay = TIL
     if (aerialTiles) Object.assign(region, { aerialMaxZoom: photos.maxzoom, aerialTiles, aerialBytes, aerialSources: photos.sources });
     await verifyRegion(region, { signal, progress, only: fresh });
     if (walking) {
-      terrain = await downloadWalkingTerrain({ bounds, signal, progress });
+      // One user-started download: the panoramas' water outlines share
+      // OpenFreeMap's limits with the map.
+      terrain = await downloadWalkingTerrain({ bounds, signal, progress, relay, osmBudget: { tiles: MAX_BASE_TILES - plan.base.length, bytes: MAX_BASE_BYTES - baseBytes } });
       region.terrain = terrain; region.bytes += terrain.bytes;
     }
     await beforeCommit(region);

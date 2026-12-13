@@ -288,8 +288,8 @@ major lakes, with no regional overrides or assumed lake levels: each lake's leve
 is its own flat DEM surface. Within 16 km the shoreline follows OpenStreetMap's
 water areas (OpenFreeMap vector tiles, about 1 MB, cached with the terrain tiles),
 antialiased, so flat land near a lake's level is not painted as water and small
-lakes and rivers show; farther out, and offline, it is the DEM contour at the
-level. Water mirrors the sky, the forecast clouds and the terrain (a separate pass
+lakes and rivers show (saved panoramas keep them offline); farther out it is the
+DEM contour at the level. Water mirrors the sky, the forecast clouds and the terrain (a separate pass
 marches the mirrored rays through the height grids), and the forecast wind sets
 how rough it is: calm lakes are mirrors, wind blurs the reflections and widens
 the glitter; the water stays glassy in the lee of an upwind shore or ridge and

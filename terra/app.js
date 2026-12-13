@@ -25,7 +25,7 @@ import { dataSources, SOURCE_KINDS } from './sources-map.js';
 import { placeTitle, placeLabel } from './places.js';
 import { weatherPanel } from './weather-ui.js';
 import { rockAt, formatAge, geologyAvailable } from './geology.js';
-import { loadForecastGrid, deleteForecastGrid } from '../js/weather.js';
+import { loadForecastGrid, deleteForecastGrid, deleteAreaSeasonTemperatures } from '../js/weather.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -652,6 +652,8 @@ async function renderRegions() {
       map.fitBounds([[region.bounds[0], region.bounds[1]], [region.bounds[2], region.bounds[3]]], { padding: 50, duration: 600 });
     }));
     if (region.terrain?.version !== TERRAIN_PACKAGE_VERSION) actions.append(button('Add panoramas', () => upgradeWalkingTerrain(region)));
+    // Saved before panoramas kept water outlines, lake colours and ice temperatures.
+    else if (region.terrain && !region.terrain.water) actions.append(button('Update panoramas', () => upgradeWalkingTerrain(region)));
     if (region.type === 'tiles') actions.append(button('Check', async () => { notice('Checking saved tiles…'); await verifyRegion(region, { progress: text => { $('area-progress').textContent = text; } }); $('area-progress').textContent = ''; notice(region.terrain ? 'Map and panorama terrain verified.' : 'All saved map and elevation tiles verified.'); }));
     else actions.append(button('Export map', () => exportArchive(region, 'base')), button('Export elevation', () => exportArchive(region, 'dem')));
     const remove = button('Remove', async () => {
@@ -662,7 +664,7 @@ async function renderRegions() {
       await removeRegion(region.id);
       await caches.delete(tileCacheName(region.id));
       await deleteForecastGrid(`area-${region.id}`);
-      if (region.terrain) await caches.delete(terrainCacheName(region.terrain.id));
+      if (region.terrain) { await caches.delete(terrainCacheName(region.terrain.id)); await deleteAreaSeasonTemperatures(region.terrain.id); }
       regionsChanged(region.id);
       await renderRegions();
       // Files shared with other saved areas stay (skipped while a download runs: it sweeps when done).
@@ -781,11 +783,11 @@ async function upgradeWalkingTerrain(region) {
       const updated = { ...region, terrain: pkg, bytes: region.bytes - (region.terrain?.bytes || 0) + pkg.bytes };
       await saveTileRegion(updated); committed = true;
     });
-    if (region.terrain) await caches.delete(terrainCacheName(region.terrain.id));
+    if (region.terrain) { await caches.delete(terrainCacheName(region.terrain.id)); await deleteAreaSeasonTemperatures(region.terrain.id); }
     regionsChanged(region.id); await renderRegions(); progress(`“${region.name}” now has offline panoramas.`, 1);
   } catch (error) { $('area-progress').textContent = signal.aborted ? 'Panorama download cancelled. The saved map is unchanged.' : error.message; }
   finally {
-    if (pkg && !committed) await caches.delete(terrainCacheName(pkg.id));
+    if (pkg && !committed) { await caches.delete(terrainCacheName(pkg.id)); await deleteAreaSeasonTemperatures(pkg.id); }
     await sweepSavedTiles().catch(() => {});
     upgradingRegionId = null; downloadFinished();
   }

@@ -115,7 +115,8 @@ async function store(k, value, { cacheName = WEATHER_CACHE, keep = KEEP, prunabl
   try {
     const cache = await caches.open(cacheName);
     await cache.put(cacheURL(k), new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } }));
-    const keys = (await cache.keys()).filter(r => prunable(decodeURIComponent(new URL(r.url).pathname.split('/').pop())));
+    // A saved area's season (season-area-…) stays until the area goes.
+    const keys = (await cache.keys()).filter(r => { const name = decodeURIComponent(new URL(r.url).pathname.split('/').pop()); return !name.startsWith('season-area-') && prunable(name); });
     for (const old of keys.slice(0, Math.max(0, keys.length - keep))) await cache.delete(old);
   } catch { /* kept for this session only */ }
 }
@@ -272,11 +273,27 @@ export function atElevation(f, elevation) {
 // (the last 14 days and the next 16). { elevation, start (ms), temps } with
 // null for missing days; cached (refreshed after 6 hours); offline the
 // saved one, or null.
-export async function loadSeasonTemperatures([lat, lon], { elevation = null, date = Date.now(), offline = false, signal } = {}) {
-  const start = seasonStart(date), k = `season-${key(lat, lon, elevation)}-${new Date(start).toISOString().slice(0, 10)}`;
+// Offline without one for this place, the nearest saved one of the same
+// season within 40 km (a saved Terra area's, saveAreaSeasonTemperatures):
+// lakeice.js moves temperatures to each lake's altitude anyway.
+export async function loadSeasonTemperatures([lat, lon], { elevation = null, date = Date.now(), offline = false, signal, cacheKey = null } = {}) {
+  const start = seasonStart(date), k = cacheKey || `season-${key(lat, lon, elevation)}-${new Date(start).toISOString().slice(0, 10)}`;
   const cached = await readCached(k);
   if (cached && (Date.now() - cached.fetched < 6 * HOUR || isOffline(offline))) return cached;
-  if (isOffline(offline)) return null;
+  const nearest = async () => {
+    try {
+      const cache = await caches.open(WEATHER_CACHE); let best = null, bestKm = 40;
+      for (const request of await cache.keys()) {
+        if (!decodeURIComponent(new URL(request.url).pathname.split('/').pop()).startsWith('season-')) continue;
+        const v = await (await cache.match(request))?.json();
+        if (v?.format !== FORMAT || v.start !== start || !Number.isFinite(v.lat)) continue;
+        const km = distanceKm([lat, lon], [v.lat, v.lon]);
+        if (km < bestKm) { best = v; bestKm = km; }
+      }
+      return best;
+    } catch { return null; }
+  };
+  if (isOffline(offline)) return cached || nearest();
   const day = 864e5, today = Math.floor(Date.now() / day) * day, iso = ms => new Date(ms).toISOString().slice(0, 10);
   const place = { latitude: round(lat, .01).toFixed(2), longitude: round(lon, .01).toFixed(2), ...(Number.isFinite(elevation) ? { elevation: String(Math.round(elevation / 10) * 10) } : {}), daily: 'temperature_2m_mean', timezone: 'GMT' };
   const get = async url => { const r = await fetch(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]) : AbortSignal.timeout(TIMEOUT) }); if (!r.ok) throw new Error(`Weather HTTP ${r.status}`); return r.json(); };
@@ -290,10 +307,16 @@ export async function loadSeasonTemperatures([lat, lon], { elevation = null, dat
       const t = part.daily.temperature_2m_mean[i], n = Math.round((Date.parse(part.daily.time[i] + 'T00:00:00Z') - start) / day);
       if (n >= 0 && t != null) temps[n] = t;
     }
-    const value = { format: FORMAT, fetched: Date.now(), elevation: (archive || recent)?.elevation ?? elevation, start, temps: Array.from(temps, t => t ?? null) };
-    store(k, value, { keep: 6, prunable: name => name.startsWith('season-') });
+    const value = { format: FORMAT, fetched: Date.now(), lat: round(lat, .01), lon: round(lon, .01), elevation: (archive || recent)?.elevation ?? elevation, start, temps: Array.from(temps, t => t ?? null) };
+    await store(k, value, { keep: 6, prunable: name => name.startsWith('season-') && !name.startsWith('season-area-') });
     return value;
-  } catch (error) { if (signal?.aborted) throw error; return cached || null; }
+  } catch (error) { if (signal?.aborted) throw error; return cached || nearest(); }
+}
+// A saved Terra area's season (at its centre, the provider's terrain
+// elevation), kept until the area is removed: its lakes freeze offline.
+export const saveAreaSeasonTemperatures = (id, place) => loadSeasonTemperatures(place, { cacheKey: `season-area-${id}` });
+export async function deleteAreaSeasonTemperatures(id) {
+  try { await (await caches.open(WEATHER_CACHE)).delete(cacheURL(`season-area-${id}`)); } catch { /* best effort */ }
 }
 
 // Forecasts of snow depth around a place for snowLineFrom: a light grid

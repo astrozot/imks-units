@@ -7,7 +7,10 @@ export const TERRAIN_PACKAGE_VERSION = 1;
 // lists it. Catalogue indexes change between releases: each panorama package
 // keeps the ones it was planned with in its own small cache.
 export const SAVED_TILES = 'terra-saved';
-export const packageOnly = url => new URL(url).pathname.endsWith('/index.json');
+// Kept in each package's own cache: catalogue indexes, the water outlines'
+// TileJSON (it pins their snapshot) and the area's lake colours.
+const PACKAGE_FILES = new Set(['https://tiles.openfreemap.org/planet', 'https://imks.invalid/terra/lake-colours.json']);
+export const packageOnly = url => new URL(url).pathname.endsWith('/index.json') || PACKAGE_FILES.has(String(url));
 // A file another area already saved, if intact. It is reused as it is: its
 // hash may differ from today's source, but every area listing it agrees.
 export async function savedEntry(cache, url) {
