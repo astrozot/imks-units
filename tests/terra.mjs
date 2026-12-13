@@ -98,7 +98,27 @@ for (const [p, text] of [
 ]) assert.equal(evaluate(TRAIL_NUMBERS, p), text, JSON.stringify(p));
 console.log('Terra: archive validation, settings, path classification, coverage, style, template, cycling map and trail number checks passed.');
 const { areaBounds, tileJobs, downloadPlan, validateVectorTile } = await import('../terra/download.js');
-const { cameraRotation } = await import('../terra/mountains.js');
+const { cameraRotation, compassScale } = await import('../terra/mountains.js');
+const scaleAt = (width, fov, bearing = 0, altitude = 4) => compassScale(width,
+  width / (2 * Math.tan(fov * Math.PI / 720)), cameraRotation(bearing, altitude),
+  (text, cardinal) => text.length * (cardinal ? 7 : 6));
+// Both zoom and viewport size refine the compass; north stays a single label.
+assert.ok(scaleAt(390, 8).labelStep < scaleAt(390, 70).labelStep);
+assert.ok(scaleAt(390, 8).tickStep < scaleAt(390, 70).tickStep);
+assert.ok(scaleAt(1440, 70).labelStep < scaleAt(240, 70).labelStep);
+assert.ok(scaleAt(1440, 70).tickStep < scaleAt(240, 70).tickStep);
+for (const width of [240, 390, 768, 1440]) for (const fov of [8, 30, 70, 120]) {
+  for (const bearing of [0, 1, 44, 90, 179, 270, 359]) for (const altitude of [-20, 4, 40]) {
+    const { ticks, labels } = scaleAt(width, fov, bearing, altitude);
+    const ordered = labels.toSorted((a, b) => a.x - b.x);
+    assert.ok(ordered.every((label, i) => label.left >= 4 && label.right <= width - 4 && (!i || label.left >= ordered[i - 1].right + 10)), 'compass labels fit without overlapping');
+    const orderedTicks = ticks.toSorted((a, b) => a.x - b.x);
+    assert.ok(orderedTicks.every((tick, i) => !i || tick.x - orderedTicks[i - 1].x >= 7), 'ticks remain distinguishable');
+    assert.ok(labels.every(label => label.a >= 0 && label.a < 360));
+  }
+  assert.equal(scaleAt(width, fov).labels.filter(label => label.text === 'N').length, 1);
+}
+assert.ok(scaleAt(390, 8).labels.some(label => !label.cardinal), 'a narrow view still has numeric bearings beside north');
 const b = areaBounds([10.84, 45.89], 5), plan = downloadPlan(b);
 assert.ok(plan.base.length < 3000 && plan.dem.length > 0);
 assert.equal(new Set(plan.base.map(t => t.key)).size, plan.base.length);

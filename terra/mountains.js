@@ -109,6 +109,43 @@ const DOT_COLORS = { peaks: '#f6d58e', settlements: '#c9a6f2', water: '#7fbcff',
 const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut' };
 const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
 const compassName = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((az % 360) + 360) % 360 / 45) % 8];
+// Work in CSS pixels, as the overlay does, so density is independent of DPR.
+export function compassScale(width, radius, rotation, measure) {
+  const steps = [.1, .2, .5, 1, 2, 5, 10, 15, 30, 45, 90];
+  const pixelsPerDegree = radius / 2 * RAD * Math.hypot(rotation[0], rotation[1]);
+  const stepFor = pixels => steps.find(step => step * pixelsPerDegree >= pixels) ?? 90;
+  const labelStep = stepFor(Math.max(52, measure('359°', false) + 20)), tickStep = stepFor(8);
+  const candidates = new Map();
+  const add = (step, labelled = false) => {
+    for (let i = 0; i < Math.round(360 / step); i++) {
+      const a = Math.round(i * step * 10) / 10;
+      const prior = candidates.get(a);
+      candidates.set(a, { a, cardinal: a % 45 === 0, labelled: labelled || prior?.labelled });
+    }
+  };
+  add(tickStep); add(labelStep, true); add(45, true);
+  const visible = [];
+  for (const tick of candidates.values()) {
+    const a = tick.a * RAD, east = Math.sin(a), north = Math.cos(a);
+    const forward = east * rotation[6] + north * rotation[7];
+    if (forward < .05) continue;
+    const x = width / 2 - radius * (east * rotation[0] + north * rotation[1]) / (1 + forward);
+    if (x < 0 || x > width) continue;
+    visible.push({ ...tick, x });
+  }
+  // Reserve cardinal labels first, including across north's 360°/0° seam.
+  visible.sort((a, b) => Number(b.cardinal) - Number(a.cardinal) || Number(b.labelled) - Number(a.labelled) || a.x - b.x);
+  const ticks = [], labels = [];
+  for (const tick of visible) {
+    if (!ticks.some(other => Math.abs(other.x - tick.x) < 7)) ticks.push(tick);
+    if (!tick.labelled) continue;
+    const text = tick.cardinal ? compassName(tick.a) : `${tick.a}°`;
+    const half = measure(text, tick.cardinal) / 2, left = tick.x - half, right = tick.x + half;
+    if (left < 4 || right > width - 4 || labels.some(other => left < other.right + 10 && right > other.left - 10)) continue;
+    labels.push({ ...tick, text, left, right });
+  }
+  return { ticks, labels, tickStep, labelStep };
+}
 const pad = n => String(n).padStart(2, '0');
 
 export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false, onWeather = () => {} } = {}) {
@@ -340,21 +377,21 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     }
     g.stroke(); g.restore();
   };
-  // A compass scale along the bottom: ticks every 10°, names every 45°.
+  // A compass scale along the bottom, refined as the view grows or zooms in.
   const drawCompass = (g, W, bottom, radius, rotation) => {
     const y = bottom - 4;
     g.save(); g.textAlign = 'center'; g.font = '600 11px system-ui, sans-serif';
-    for (let a = 0; a < 360; a += 5) {
-      const v = [Math.sin(a * RAD), Math.cos(a * RAD), 0];
-      const dot = s => v[0] * rotation[s] + v[1] * rotation[s + 1] + v[2] * rotation[s + 2], forward = dot(6);
-      if (forward < .05) continue;
-      const x = W / 2 - radius * dot(0) / (1 + forward);
-      if (x < 0 || x > W) continue;
-      const major = a % 45 === 0, mid = a % 10 === 0;
+    const font = cardinal => `${cardinal ? '600 11' : '500 10'}px system-ui, sans-serif`;
+    const scale = compassScale(W, radius, rotation, (text, cardinal) => {
+      g.font = font(cardinal); return g.measureText(text).width;
+    });
+    for (const { x, cardinal: major, labelled: mid } of scale.ticks) {
       g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = major ? 2 : 1; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 3;
       g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - (major ? 10 : mid ? 6 : 3)); g.stroke();
-      if (major) { g.fillStyle = a === 0 ? '#ffb3a8' : '#fff'; g.fillText(compassName(a), x, y - 14); }
-      else if (a % 30 === 0 && radius > 260) { g.fillStyle = 'rgba(255,255,255,.75)'; g.font = '500 10px system-ui, sans-serif'; g.fillText(String(a), x, y - 12); g.font = '600 11px system-ui, sans-serif'; }
+    }
+    for (const { a, x, cardinal, text } of scale.labels) {
+      g.font = font(cardinal); g.fillStyle = cardinal ? (a === 0 ? '#ffb3a8' : '#fff') : 'rgba(255,255,255,.75)';
+      g.fillText(text, x, y - (cardinal ? 14 : 12));
     }
     // The current bearing, centred over the scale.
     const text = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}°`;
