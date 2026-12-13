@@ -3,6 +3,7 @@ import { physicalSky, skyRadiance, SCATTERING_GLSL, scatteringUniforms } from '.
 import { terrainGpuMesh, terrainDrawGroups, TERRAIN_VERTEX_STRIDE } from './terrainlighting.js';
 import { lightVector } from './terrainmesh.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
+import { LAKE_PALETTE } from './terrainlakes.js';
 import { CLOUD_GLSL, cloudUniforms, setCloudUniforms, cloudShade } from './cloudlayer.js';
 // Geometry only carries shape. Shading normals and Sun/Moon shadows are
 // per-pixel lookups into per-ring textures derived from the height grids, so
@@ -211,14 +212,10 @@ void main(){
 // channel (ring texels): 1 − log2(1 + X/10 m)/12 on water, 1 (no fetch) on
 // land, so filtering near a shore errs toward sheltered; a ring without
 // water levels gives 0 (open water). Redone when the wind turns.
-const fetchFragment = `#version 300 es
-${RINGS}
-uniform int ring,size;
-uniform vec2 windTo;
+const WATER_AT = `
 uniform float waterTolerance;
 uniform highp sampler2D level0,level1,level2,level3,level4;
 uniform bool hasLevel[5],osm[5];
-out vec4 colour;
 vec4 levelAt(int k,vec2 q,bool nearest){
  vec2 uv=(q+ringExtent[k])/(2.0*ringExtent[k]);
  if(!nearest)return k==0?texture(level0,uv):k==1?texture(level1,uv):k==2?texture(level2,uv):k==3?texture(level3,uv):texture(level4,uv);
@@ -235,7 +232,13 @@ bool waterAt(int k,vec2 q){
  float code=floor(lv.g*255.0+0.5)*65536.0+floor(lv.b*255.0+0.5)*256.0+floor(lv.a*255.0+0.5);
  return code>0.5&&abs(gridHeight(k,q)-((code-1.0)/16777214.0*20000.0-10000.0))<waterTolerance;
 }
-int ringOf(vec2 q){float m=max(abs(q.x),abs(q.y));for(int k=0;k<5;k++)if(k<rings&&m<ringExtent[k])return k;return -1;}
+int ringOf(vec2 q){float m=max(abs(q.x),abs(q.y));for(int k=0;k<5;k++)if(k<rings&&m<ringExtent[k])return k;return -1;}`;
+const fetchFragment = `#version 300 es
+${RINGS}
+uniform int ring,size;
+uniform vec2 windTo;
+${WATER_AT}
+out vec4 colour;
 void main(){
  if(!hasLevel[ring]){colour=vec4(0);return;}
  float E=ringExtent[ring];
@@ -257,6 +260,70 @@ void main(){
  }
  X=max(X-10.0*H,0.0);
  colour=vec4(0,1.0-clamp(log2(1.0+X/10.0)/12.0,0.0,1.0),0,0);
+}`;
+// What colours water (the sky map's B and A channels, ring texels, made
+// once per terrain): B its depth, estimated from the distance to the shore
+// and the slope of the land beyond it (a beach shelves gently, a cliff
+// plunges; at least 10 %: shelves end in a drop-off), as 1 − log2(1 + 4·depth/m)/10 (0: deep, also where unknown);
+// A the lake's Sentinel-2 colour (its palette slot, terrainlakes.js) or,
+// without one, how glacial it is: WorldCover snow and ice within 6 km and
+// 150 m above the water, whose meltwater carries rock flour (milky
+// turquoise), as 255 − 191·glacial (bytes; 255 also where unknown).
+const featuresFragment = `#version 300 es
+${RINGS}
+precision highp usampler2D;
+uniform int ring,size;
+${WATER_AT}
+uniform highp usampler2D cover0,cover1,cover2,cover3,cover4,lakes0,lakes1,lakes2,lakes3,lakes4;
+uniform bool hasCover[5],hasLakes[5];
+// The lake's palette slot at q in ring k (0: none).
+uint lakeAt(int k,vec2 q){
+ if(!hasLakes[k])return 0u;
+ vec2 uv=(q+ringExtent[k])/(2.0*ringExtent[k]);
+ ivec2 s=k==0?textureSize(lakes0,0):k==1?textureSize(lakes1,0):k==2?textureSize(lakes2,0):k==3?textureSize(lakes3,0):textureSize(lakes4,0);
+ ivec2 i=clamp(ivec2(uv*vec2(s)),ivec2(0),s-1);
+ return k==0?texelFetch(lakes0,i,0).r:k==1?texelFetch(lakes1,i,0).r:k==2?texelFetch(lakes2,i,0).r:k==3?texelFetch(lakes3,i,0).r:texelFetch(lakes4,i,0).r;
+}
+out vec4 colour;
+bool iceAt(int k,vec2 q){
+ if(!hasCover[k])return false;
+ vec2 uv=(q+ringExtent[k])/(2.0*ringExtent[k]);
+ ivec2 s=k==0?textureSize(cover0,0):k==1?textureSize(cover1,0):k==2?textureSize(cover2,0):k==3?textureSize(cover3,0):textureSize(cover4,0);
+ ivec2 i=clamp(ivec2(uv*vec2(s)),ivec2(0),s-1);
+ uint c=k==0?texelFetch(cover0,i,0).r:k==1?texelFetch(cover1,i,0).r:k==2?texelFetch(cover2,i,0).r:k==3?texelFetch(cover3,i,0).r:texelFetch(cover4,i,0).r;
+ return c==7u;
+}
+void main(){
+ float E=ringExtent[ring];
+ vec2 q0=gl_FragCoord.xy/float(size)*2.0*E-E;
+ if(!hasLevel[ring]){colour=vec4(0,0,0,1);return;}
+ if(!waterAt(ring,q0)){colour=vec4(0,0,1,1);return;}
+ float z0=gridHeight(ring,q0),depth=150.0;
+ uint slot=lakeAt(ring,q0);
+ // Shore in 16 directions (up to 600 m): the depth it implies.
+ for(int a=0;a<16;a++){
+  float ang=6.283185307*(float(a)+0.5)/16.0;vec2 d=vec2(cos(ang),sin(ang));
+  float t=0.5*texelSize(ring);
+  for(int n=0;n<40&&t<600.0;n++){
+   vec2 q=q0+d*t;int k=ringOf(q);
+   if(k<0)break;
+   if(!waterAt(k,q)){
+    float slope=clamp((gridHeight(k,q+d*40.0)-z0)/40.0,0.1,0.8);
+    depth=min(depth,t*slope);break;
+   }
+   t+=max(0.15*t,0.5*texelSize(k));
+  }
+ }
+ // Glacier ice above the water nearby (40 points out to 6 km).
+ float ice=0.0;
+ for(int n=0;n<40;n++){
+  float r=6000.0*sqrt((float(n)+0.5)/40.0),ang=2.39996323*float(n);
+  vec2 q=q0+r*vec2(cos(ang),sin(ang));int k=ringOf(q);
+  if(k>=0&&iceAt(k,q)&&gridHeight(k,q)>z0+150.0)ice+=1.0;
+ }
+ // A: the lake's palette slot (byte < LAKE_PALETTE), else 255 − 191·glacial.
+ float a=slot>0u?float(slot):255.0-191.0*clamp(ice/4.0,0.0,1.0);
+ colour=vec4(0,0,1.0-clamp(log2(1.0+4.0*depth)/10.0,0.0,1.0),a/255.0);
 }`;
 // Water's mirror, shared by the scene (its Fresnel weight for the body
 // colour) and the water pass (what it mirrors). Waves tilt facets by δ in
@@ -383,6 +450,35 @@ vec2 groundNoise(vec2 w){
 uniform float waterWind,waterGust;
 uniform vec2 windTo;
 uniform bool windKnown;
+// Light scattered back out of the water (as an albedo below the surface):
+// deep water's own and, where shallow, the bottom's, dimmed by the water
+// both ways (attenuation K per m, per channel: red is absorbed first).
+// Deep water: the lake's Sentinel-2 colour (lakePalette, slot from the sky
+// map's A byte; brighter water is more turbid, hiding its bottom sooner),
+// else modelled: sea (clear blue, as measured off Liguria), lakes
+// (blue-green, as Garda), glacial (milky turquoise).
+uniform vec3 lakePalette[${LAKE_PALETTE}];
+void waterDeep(float height,float slotByte,out vec3 deep,out vec3 K){
+ int i=int(slotByte*255.0+0.5);
+ bool sea=abs(height)<2.0;
+ if(i>0&&i<${LAKE_PALETTE}&&lakePalette[i].r>=0.0){
+  deep=lakePalette[i];
+  K=sea?vec3(0.35,0.06,0.035):mix(vec3(0.5,0.18,0.15),vec3(1.2,0.9,0.9),clamp((deep.g-0.03)/0.1,0.0,1.0));
+  return;
+ }
+ float glacial=i>=64?float(255-i)/191.0:0.0;
+ deep=sea?vec3(0.004,0.012,0.028):mix(vec3(0.008,0.028,0.033),vec3(0.028,0.12,0.13),glacial);
+ K=sea?vec3(0.35,0.06,0.035):mix(vec3(0.5,0.18,0.15),vec3(1.2,0.9,0.9),glacial);
+}
+// depthCode: the sky map's B (filtered); slots: its A bytes in this ring
+// and the next (nearest), mixed by edge.
+vec3 waterBody(float height,float depthCode,vec2 slots,float edge){
+ float depth=(exp2((1.0-depthCode)*10.0)-1.0)/4.0;
+ vec3 deep,K,deep2,K2;
+ waterDeep(height,slots.x,deep,K);
+ if(edge>0.0){waterDeep(height,slots.y,deep2,K2);deep=mix(deep,deep2,edge);K=mix(K,K2,edge);}
+ return mix(deep,vec3(0.20,0.19,0.15),exp(-2.0*K*depth));
+}
 float waterVariance(vec2 xy,float height,float shelter){
  vec2 w=xy+noiseOrigin;
  vec2 a=windKnown?vec2(dot(w,windTo)/2.5,dot(w,vec2(-windTo.y,windTo.x))):w;
@@ -581,8 +677,9 @@ void main(){
   // terrain's is marched in waterRadiance: the shadow maps follow the Sun).
   vec3 moonE=vec3(0);
   if(lake&&glintMoonFlux>0.0)moonE=sunlight(asin(clamp(dot(radial,glintMoon),-1.0,1.0)),height)*glintMoonFlux*cloudLight.x*clShadowToward(P.xy,height,sqrt(d2)/radius,glintMoon);
-  if(lake)WATER_M2=waterVariance(P.xy,height,mix(textureLod(skyMap,uv,0.0).g,textureLod(nextSkyMap,nextUV,0.0).g,edge));
-  if(lake)radiance=mix(radiance,waterRadiance(P,radial,tint*incident*cloudLight.x*visible*cloudShadow,moonE,waterColor?vec3(0.012,0.032,0.040):vec3(0.025),skyIrradiance*cloudLight.y*skyView),wet);
+  vec4 waterMaps=lake?mix(textureLod(skyMap,uv,0.0),textureLod(nextSkyMap,nextUV,0.0),edge):vec4(0);
+  if(lake)WATER_M2=waterVariance(P.xy,height,waterMaps.g);
+  if(lake)radiance=mix(radiance,waterRadiance(P,radial,tint*incident*cloudLight.x*visible*cloudShadow,moonE,waterColor?waterBody(height,waterMaps.b,vec2(texelFetch(skyMap,clamp(ivec2(uv*vec2(textureSize(skyMap,0))),ivec2(0),textureSize(skyMap,0)-1),0).a,texelFetch(nextSkyMap,clamp(ivec2(nextUV*vec2(textureSize(nextSkyMap,0))),ivec2(0),textureSize(nextSkyMap,0)-1),0).a),edge):vec3(0.025),skyIrradiance*cloudLight.y*skyView),wet);
   waterFlag=vec4(wet,lake?sqrt(WATER_M2/WATER_M2_MAX):0.0,0,0);
  }
  // Soft shoulder instead of clipping; unchanged below 0.8.
@@ -846,7 +943,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   const scene = program(gl, vertex, fragment), post = program(gl, screenVertex, postFragment), cloudPass = program(gl, screenVertex, cloudFragment);
   const transport=scatteringUniforms(gl,scene),aerial=createAerialPerspective(gl);
   const waterPass = program(gl, screenVertex, waterFragment), cloudMirrorPass = program(gl, screenVertex, cloudMirrorFragment);
-  const normalPass = program(gl, screenVertex, normalFragment), shadowPass = program(gl, screenVertex, shadowFragment), skyPass = program(gl, screenVertex, skyFragment), fetchPass = program(gl, screenVertex, fetchFragment), ceilingPass = program(gl, screenVertex, ceilingFragment);
+  const normalPass = program(gl, screenVertex, normalFragment), shadowPass = program(gl, screenVertex, shadowFragment), skyPass = program(gl, screenVertex, skyFragment), fetchPass = program(gl, screenVertex, fetchFragment), featuresPass = program(gl, screenVertex, featuresFragment), ceilingPass = program(gl, screenVertex, ceilingFragment);
   // Shadow ceilings need half-float render targets; without them the air is unshadowed.
   const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
   let ceilings = null, shownRadius = SUN_RADIUS, shownSpread = SUN_RADIUS;
@@ -964,8 +1061,36 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     });
     return triangles;
   }
+  // The sky maps' B and A channels (featuresFragment): again when land cover
+  // arrives (glaciers).
+  function waterFeatures() {
+    const rings = meshes.filter(m => m.grid && m.sky).sort((a, b) => a.ringIndex - b.ringIndex);
+    if (!rings.length || !heights) return;
+    gl.useProgram(featuresPass); gl.bindVertexArray(empty); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.colorMask(false, false, true, true);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, heights);
+    for (let k = 0; k < 5; k++) {
+      gl.activeTexture(gl.TEXTURE1 + k); gl.bindTexture(gl.TEXTURE_2D, rings[k]?.level ?? noWater); gl.uniform1i(u(featuresPass, 'level' + k), 1 + k);
+      gl.activeTexture(gl.TEXTURE6 + k); gl.bindTexture(gl.TEXTURE_2D, rings[k]?.cover ?? noCover); gl.uniform1i(u(featuresPass, 'cover' + k), 6 + k);
+      gl.activeTexture(gl.TEXTURE11 + k); gl.bindTexture(gl.TEXTURE_2D, rings[k]?.lakeIds ?? noCover); gl.uniform1i(u(featuresPass, 'lakes' + k), 11 + k);
+    }
+    const flags = f => Int32Array.from({ length: 5 }, (_, k) => f(rings[k]) ? 1 : 0);
+    gl.uniform1iv(u(featuresPass, 'hasLevel'), flags(m => m?.level)); gl.uniform1iv(u(featuresPass, 'osm'), flags(m => m?.osmWater));
+    gl.uniform1iv(u(featuresPass, 'hasCover'), flags(m => m?.cover)); gl.uniform1iv(u(featuresPass, 'hasLakes'), flags(m => m?.lakeIds));
+    gl.uniform1f(u(featuresPass, 'waterTolerance'), WATER_TOLERANCE);
+    rings.forEach((m, k) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, m.skyTarget); gl.viewport(0, 0, m.skySize, m.skySize);
+      gl.uniform1i(u(featuresPass, 'ring'), k); gl.uniform1i(u(featuresPass, 'size'), m.skySize); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    });
+    gl.colorMask(true, true, true, true);
+    rings.forEach(m => { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m.sky); gl.generateMipmap(gl.TEXTURE_2D); });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  // Sentinel-2 lake colours (terrainlakes.js palette, carried by ring 0's
+  // land cover): LAKE_PALETTE × rgb, −1 for none.
+  let lakeColours = new Float32Array(LAKE_PALETTE * 3).fill(-1), lakeRevision = 0;
+  const takeLakeColours = grids => { const c = grids?.find(g => g?.lakeColours?.length === LAKE_PALETTE * 3)?.lakeColours; if (c) { lakeColours = Float32Array.from(c); lakeRevision++; } };
   function disposeMeshes() {
-    for (const m of meshes) { gl.deleteVertexArray(m.vao); m.buffers.forEach((b) => gl.deleteBuffer(b)); if (m.level) gl.deleteTexture(m.level); if (m.cover) gl.deleteTexture(m.cover); for (const name of ['normal', 'shadow', 'shadowBack', 'sky']) if (m[name]) { gl.deleteTexture(m[name]); gl.deleteFramebuffer(m[name + 'Target']); } }
+    for (const m of meshes) { gl.deleteVertexArray(m.vao); m.buffers.forEach((b) => gl.deleteBuffer(b)); if (m.level) gl.deleteTexture(m.level); if (m.lakeIds) gl.deleteTexture(m.lakeIds); if (m.cover) gl.deleteTexture(m.cover); for (const name of ['normal', 'shadow', 'shadowBack', 'sky']) if (m[name]) { gl.deleteTexture(m[name]); gl.deleteFramebuffer(m[name + 'Target']); } }
     if (heights) gl.deleteTexture(heights);
     if (ceilings) { gl.deleteTexture(ceilings.front); gl.deleteTexture(ceilings.back); [...ceilings.frontTargets, ...ceilings.backTargets].forEach(f => gl.deleteFramebuffer(f)); }
     meshes = []; heights = null; ceilings = null;
@@ -1034,9 +1159,11 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         m.cover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, g.size, g.size, { data: g.classes });
       });
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); lastSceneKey = null; if (sharp) sharp.key = null;
+      takeLakeColours(grids); waterFeatures();
     },
     setMeshes(data) {
       disposeMeshes(); shownKey = ''; job = null; lastSceneKey = null; if (sharp) sharp.key = null;
+      lakeColours = new Float32Array(LAKE_PALETTE * 3).fill(-1); lakeRevision++; takeLakeColours(data.map(m => m.cover));
       if (data.filter(m => m.grid).length > 5) throw new Error('At most five terrain rings are supported');
       meshes = data.map((m) => {
         const vao = gl.createVertexArray(), buffers = []; gl.bindVertexArray(vao);
@@ -1079,9 +1206,11 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         if (m.coverSource) { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); m.cover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, m.coverSource.size, m.coverSource.size, { data: m.coverSource.classes }); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2); }
         delete m.coverSource;
         m.skySize = Math.max(64, m.shadowSize >> 1);
-        m.sky = texture(gl.RG8, gl.RG, gl.UNSIGNED_BYTE, m.skySize, m.skySize, { mipmaps: true, filter: gl.LINEAR }); m.skyTarget = target(m.sky); m.fetchKey = null;
+        m.sky = texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, m.skySize, m.skySize, { mipmaps: true, filter: gl.LINEAR }); m.skyTarget = target(m.sky); m.fetchKey = null;
         // Water levels: nearest lookup, so neighbouring lakes never blend.
         if (m.waterSource) { m.level = waterTexture(m.waterSource); m.osmWater = !!m.waterSource.osm; }
+        const ids = m.waterSource?.osm?.lakes;
+        if (ids) { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); m.lakeIds = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, m.waterSource.osm.size, m.waterSource.osm.size, { data: ids }); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2); }
         m.ringIndex = k;
         delete m.source; delete m.waterSource;
       });
@@ -1097,7 +1226,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         ceilings = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE ? { size: S, front, back, frontTargets, backTargets, ready: false } : null;
         if (!ceilings) { [front, back].forEach(t => gl.deleteTexture(t)); [...frontTargets, ...backTargets].forEach(f => gl.deleteFramebuffer(f)); }
       }
-      for (const p of [normalPass, shadowPass, skyPass, fetchPass, ceilingPass, scene, waterPass]) ringUniforms(p, rings.map(m => m.grid));
+      for (const p of [normalPass, shadowPass, skyPass, fetchPass, featuresPass, ceilingPass, scene, waterPass]) ringUniforms(p, rings.map(m => m.grid));
       gl.useProgram(normalPass); gl.bindVertexArray(empty); gl.disable(gl.DEPTH_TEST);
       rings.forEach((m, k) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, m.normalTarget); gl.viewport(0, 0, m.grid.size, m.grid.size);
@@ -1110,8 +1239,9 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         gl.bindFramebuffer(gl.FRAMEBUFFER, m.skyTarget); gl.viewport(0, 0, m.skySize, m.skySize);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, heights);
         gl.uniform1i(u(skyPass, 'ring'), k); gl.uniform1i(u(skyPass, 'size'), m.skySize); gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.bindTexture(gl.TEXTURE_2D, m.sky); gl.generateMipmap(gl.TEXTURE_2D);
       });
+      // What colours the water (B, A); fetch (G) waits for a wind direction.
+      waterFeatures();
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
@@ -1174,7 +1304,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // leave the visible terrain unchanged. Keep its shaded colour/depth
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
-      const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,water,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
+      const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,water,lakeRevision,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
         shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
@@ -1205,6 +1335,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform4f(u(scene,'snow'),snow?.line??0,snow?.width??0,snow?.south??0,snow&&Number.isFinite(snow.line)?1:0);
 
       if(physical){transport.set(physical,11,airShade);if(!paper)aerial.bind(scene);}
+      gl.uniform3fv(u(scene,'lakePalette'),lakeColours);
       gl.uniform1f(u(scene,'waterWind'),water.speed);gl.uniform1f(u(scene,'waterGust'),water.gust);gl.uniform2fv(u(scene,'windTo'),water.to||[0,1]);gl.uniform1i(u(scene,'windKnown'),!!water.to);
       // The Moon's glitter while the Sun is the light (physicalSky gives it
       // flux from twilight on; none in daylight).
@@ -1395,6 +1526,6 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       for (let i = 0; i < values.length; i++) { values[i] = rgba[i * 4]; distance[i] = rgba[i * 4 + 1] * 1000; }
       return { size: n, extent: meshes.filter(m => m.grid)[k].grid.extent, values, distance };
     },
-    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); [scene, post, cloudPass, waterPass, cloudMirrorPass, normalPass, shadowPass, skyPass, fetchPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
+    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); [scene, post, cloudPass, waterPass, cloudMirrorPass, normalPass, shadowPass, skyPass, fetchPass, featuresPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
   };
 }

@@ -289,9 +289,16 @@ is its own flat DEM surface. Within 16 km the shoreline follows OpenStreetMap's
 water areas (OpenFreeMap vector tiles, about 1 MB, cached with the terrain tiles),
 antialiased, so flat land near a lake's level is not painted as water and small
 lakes and rivers show; farther out, and offline, it is the DEM contour at the
-level. Water mirrors the sky and the terrain (a separate pass marches the mirrored
-rays through the height grids), and the forecast wind sets how rough it is: calm
-lakes are mirrors, wind blurs the reflections and widens the glitter. Blue water
+level. Water mirrors the sky, the forecast clouds and the terrain (a separate pass
+marches the mirrored rays through the height grids), and the forecast wind sets
+how rough it is: calm lakes are mirrors, wind blurs the reflections and widens
+the glitter; the water stays glassy in the lee of an upwind shore or ridge and
+roughens with the distance the wind has blown over it, in gusty patches. Each
+lake within 16 km takes its own colour from Sentinel-2 (the median of clear
+summer scenes, sampled in its interior; Microsoft Planetary Computer, cached
+with the terrain tiles, arriving with the land cover); other water is modelled
+(sea, lake, or glacial where glaciers lie above it), and shallow water near a
+gently sloping shore shows its bottom. Blue water
 can be disabled in Configuration → Horizon. Elevation, water and land-cover loading overlap with bounded request pools.
 Tile decoders reuse canvases, and grid resampling resolves most interpolation
 footprints with one tile lookup. Skyline tracing and seam construction retain

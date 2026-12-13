@@ -25,11 +25,15 @@ try{
   const metres=111194.9,c=document.createElement('canvas'),r=createTerrainRenderer(c);
   // A lake 2 m below the eye; optionally an east-west ridge 300 m high,
   // 1 km north (its crest 16.7° up), beyond the water's edge at 700 m.
-  const scene=(ridge,level=-2)=>{const ring=makeRing({place:[0,0,0],sample:lat=>{const y=lat*metres;return ridge&&y>700?level+300*Math.min(1,(y-700)/300):level;},extent:4000,divisions:256,gridSize:1024});
-   const levels=new Float32Array(64*64);for(let j=0;j<64;j++)for(let i=0;i<64;i++)levels[j*64+i]=(j+0.5)/64*8000-4000<700?level:NaN;
-   ring.water={size:64,levels};return ring;};
+  // shore: the water's northern edge (m); ice: glacier on the ridge (land
+  // cover); n: the water grid's size.
+  const scene=(ridge,level=-2,{shore=700,ice=false,n=64}={})=>{const ring=makeRing({place:[0,0,0],sample:lat=>{const y=lat*metres;return ridge&&y>shore?level+300*Math.min(1,(y-shore)/300):level;},extent:4000,divisions:256,gridSize:1024});
+   const levels=new Float32Array(n*n);for(let j=0;j<n;j++)for(let i=0;i<n;i++)levels[j*n+i]=(j+0.5)/n*8000-4000<shore?level:NaN;
+   ring.water={size:n,levels};
+   if(ice){const classes=new Uint8Array(64*64);for(let j=0;j<64;j++){const y=(j+0.5)/64*8000-4000;for(let i=0;i<64;i++)classes[j*64+i]=y<shore?8:y>shore+100?7:3;}ring.cover={size:64,classes};}
+   return ring;};
   const W=600,H=400,radius=500,rotation=lookAt(0,0);
-  const grab=(wind,ridge,paper=false,clouds=null,columns=false,level=-2)=>{r.setMeshes([scene(ridge,level)]);r.draw({W,H,radius,rotation,sun:{az:180,alt:35},moon:{az:0,alt:-30,phase:0},flux:0,exposure:1,nearField:2,shadows:true,eyeElevation:0,wind,paper,clouds});
+  const grab=(wind,ridge,paper=false,clouds=null,columns=false,level=-2,options={})=>{r.setMeshes([scene(ridge,level,options)]);r.draw({W,H,radius,rotation,sun:{az:180,alt:35},moon:{az:0,alt:-30,phase:0},flux:0,exposure:1,nearField:2,shadows:true,eyeElevation:0,wind,paper,clouds});
    const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);
    // Mean RGB over the middle third of the row at elevation e (degrees)
    // straight ahead: stereographic, y = H/2 − radius·tan(e/2); readPixels
@@ -58,6 +62,12 @@ try{
   const corr=(a,b)=>{const n=a.length,ma=a.reduce((s,v)=>s+v)/n,mb=b.reduce((s,v)=>s+v)/n;let ab=0,aa=0,bb=0;for(let i=0;i<n;i++){ab+=(a[i]-ma)*(b[i]-mb);aa+=(a[i]-ma)**2;bb+=(b[i]-mb)**2;}return ab/Math.sqrt(aa*bb+1e-9);};
   const spread=a=>Math.max(...a)-Math.min(...a);
   const cloudy=grab(0,false,false,clouds,true,-3),clear=grab(0,false,false,null,true,-3);
+  // The water's own colour, 28° down (4 m out, 3 m deep water; the lake
+  // otherwise 700 m across): a glacier on the ridge above makes it milky
+  // turquoise; a flat shore 30 m away (about 2.6 m deep here) shows the bottom.
+  const plain=grab(0,true,false,null,false,-3)(-28),glacial=grab(0,true,false,null,false,-3,{ice:true})(-28);
+  const shallow=grab(0,false,false,null,false,-3,{shore:30,n:512})(-28),deep=grab(0,false,false,null,false,-3,{n:512})(-28);
+  out.colour={plain,glacial,shallow,deep};
   out.clouds={corr:corr(cloudy(20),cloudy(-20)),above:spread(cloudy(20)),below:spread(cloudy(-20)),clear:spread(clear(-20))};
   return out;
  });
@@ -67,6 +77,9 @@ try{
  assert.ok(results.lee.inside>results.calm.inside*0.8&&results.fetch.inside<results.calm.inside*0.8,`Behind the ridge, upwind, the water is sheltered and mirrors it sharply; downwind of open water it does not: ${JSON.stringify(results)}`);
  assert.ok(results.windy.inside<results.calm.inside*0.8,`Wind blurs the reflection and lifts it toward the sky: ${JSON.stringify(results)}`);
  assert.ok(results.clouds.corr>0.6&&results.clouds.below>results.clouds.clear+30,`A calm lake mirrors the clouds above it: ${JSON.stringify(results)}`);
+ const{plain,glacial,shallow,deep}=results.colour;
+ assert.ok(glacial[1]>plain[1]+8&&glacial[0]>plain[0],`Glacial meltwater is milky turquoise: ${JSON.stringify(results.colour)}`);
+ assert.ok(shallow[1]>deep[1]+8&&shallow[0]>deep[0]+4,`Shallow water near a flat shore shows its bottom: ${JSON.stringify(results.colour)}`);
  assert.ok(results.paper<2,`The paper style has no reflections: ${JSON.stringify(results)}`);
- console.log('Water reflection browser: a calm lake mirrors a ridge, upside down and as far below the horizon as it rises; wind blurs it, except in a ridge’s lee; it mirrors clouds', JSON.stringify(results));
+ console.log('Water reflection browser: a calm lake mirrors a ridge, upside down and as far below the horizon as it rises; wind blurs it, except in a ridge’s lee; it mirrors clouds; glacial and shallow water colours', JSON.stringify(results));
 }finally{await browser.close();server.close();}

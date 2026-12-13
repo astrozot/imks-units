@@ -4,6 +4,7 @@ import { providers, tilesFor, tileSampler, tileXY } from './terrainmodel.js';
 import { terrainHeights, commitTerrainHeights } from './terrainheights.js';
 import { loadWaterMask, waterLevels, WATER_TOLERANCE } from './terrainwater.js';
 import { loadOsmWater, osmWaterTemplate, OSM_WATER_RINGS } from './terrainosmwater.js';
+import { findLakes, lakePalette } from './terrainlakes.js';
 import { PANORAMA_RINGS, TERRAIN_GEOMETRY_REVISION, TERRAIN_SURFACE_VERSION, nearFieldFor, EYE_HEIGHT, TERRAIN_GRID_SIZES, TERRAIN_DIVISIONS, meshHorizon } from './terrainmesh.js';
 import { terrainTileStore } from './terraintiles.js';
 import { terrainDrawGroups } from './terrainlighting.js';
@@ -111,7 +112,7 @@ async function buildMeshes({ encoded, place, eye, rings, divisions, gridSizes, a
   time('groups', () => { for (const mesh of meshes) { const grouped = terrainDrawGroups({ vertices: mesh.positions, indices: mesh.indices }, 32, 3); mesh.indices = grouped.indices; mesh.groups = grouped.groups; } });
   return { meshes, denseTriangles, missingVertices, nearField, horizon, samplingCoverage, heightKeys, heightStats };
 }
-const transfers = surface => [surface.profile.buffer, ...surface.meshes.flatMap(m => [m.positions.buffer, m.indices.buffer, m.grid.heights.buffer, ...(m.water ? [m.water.levels.buffer, ...(m.water.osm ? [m.water.osm.coverage.buffer] : [])] : []), ...(m.cover ? [m.cover.classes.buffer] : [])])];
+const transfers = surface => [surface.profile.buffer, ...surface.meshes.flatMap(m => [m.positions.buffer, m.indices.buffer, m.grid.heights.buffer, ...(m.water ? [m.water.levels.buffer, ...(m.water.osm ? [m.water.osm.coverage.buffer, ...(m.water.osm.lakes ? [m.water.osm.lakes.buffer] : [])] : [])] : []), ...(m.cover ? [m.cover.classes.buffer] : [])])];
 // Parallel requests per source. Both tile servers are latency-bound (about a
 // second per request), not bandwidth-bound.
 const DOWNLOAD_SLOTS = 8;
@@ -153,12 +154,23 @@ self.onmessage = async ({ data }) => {
         return { grids: result.grids, metrics: { ...result.metrics, available: result.grids.some(Boolean) } };
       } catch (e) { return { grids: [], metrics: { available: false, error: e.message } }; }
     })();
+    // Lakes in the OSM outlines, and their colours from Sentinel-2 (online;
+    // they come with the land cover, which also waits for them).
+    const lakesTask = osmTask.then(osm => { try { return osm.grids.some(Boolean) ? findLakes(osm.grids, place) : null; } catch { return null; } });
+    const paletteTask = lakesTask.then(async found => {
+      if (!found?.lakes.length) return { palette: null, metrics: { lakes: 0, coloured: 0, failed: 0 } };
+      try { return await lakePalette(found.lakes, { fetchTile: url => store.fetch(url) }); }
+      catch (e) { return { palette: null, metrics: { lakes: found.lakes.length, coloured: 0, error: e.message } }; }
+    });
     const coverTask = (async () => {
       try {
         const result = await helper(COVER_WORKER, { place, rings, sizes: gridSizes.map(s => Math.min(1024, s)), offlineRegion: offline || null,
           scheme: data.options?.landcoverScheme ?? 'current', concurrency: data.options?.concurrency ?? DOWNLOAD_SLOTS }, { progress: text => progress(text, 0) });
         store.markUsed?.(result.urls);
         const coverMetrics = { ...result.metrics, available: result.metrics.failed < result.metrics.tiles / 4 };
+        // The lakes' colours travel with the land cover (ring 0's grid).
+        const lakes = await paletteTask; coverMetrics.lakes = lakes.metrics;
+        if (coverMetrics.available && lakes.palette && result.grids[0]) result.grids[0].lakeColours = lakes.palette;
         return { cover: coverMetrics.available ? result.grids : null, coverMetrics };
       } catch (e) { return { cover: null, coverMetrics: { available: false, error: e.message } }; }
     })();
@@ -227,11 +239,12 @@ self.onmessage = async ({ data }) => {
     // OSM outlines join the level maps of their rings (a ring without
     // Natural Earth water gets an empty level map: OSM water anywhere in it
     // is drawn at the DEM's height).
+    const lakes = await lakesTask;
     osm.grids.forEach((grid, i) => {
       const m = meshes[i];
       if (!grid || !m) return;
       m.water ||= { size: 256, extent: m.grid.extent, levels: new Float32Array(256 * 256).fill(NaN) };
-      m.water.osm = { size: grid.size, coverage: grid.coverage };
+      m.water.osm = { size: grid.size, coverage: grid.coverage, ...(lakes?.ids[i] ? { lakes: lakes.ids[i] } : {}) };
     });
     waterMetrics.osm = osm.metrics;
     stages.water = performance.now() - t0;
