@@ -11,7 +11,8 @@ import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView, walkingDistance } from './walking.js';
 import { sunPosition } from './sun.js';
 import { refractionCoefficient } from '../js/refraction.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, loadSurfaceLayer, refractionSource, forecastAt } from '../js/weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures } from '../js/weather.js';
+import { lakeIceTable, seasonStart } from '../js/lakeice.js';
 import { cloudLight } from '../js/cloudlayer.js';
 
 const $ = id => document.getElementById(id);
@@ -192,6 +193,24 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       cloudMemo = { minute, profile, forecast, grid: coverGrid, clouds: layers?.length ? { layers, origin: current.surface.place, drift: profile ? cloudDrift(profile, date) : null, cover: coverGrid ? coverAt(coverGrid, date, current.surface.place) : null } : null };
     }
     return cloudMemo.clouds;
+  };
+  // Lake ice (lakeice.js): the season's temperatures at the panorama (loaded
+  // when its season is first drawn), the table once per day. Like snow, it
+  // shows with the clear sky too.
+  let iceKey = '', iceHistory = null, iceMemo = null;
+  const lakeIceAt = date => {
+    if (!current) return null;
+    const s = current.surface, k = `${s.place[0].toFixed(2)},${s.place[1].toFixed(2)},${Math.round(s.pointGround / 10)},${seasonStart(date)}`;
+    if (k !== iceKey) {
+      iceKey = k; iceHistory = null; iceMemo = null;
+      loadSeasonTemperatures(s.place, { elevation: s.pointGround, date }).then(h => { if (iceKey === k && h) { iceHistory = h; requestDraw(); } })
+        .catch(error => { if (iceKey === k) console.info('No temperature history for lake ice:', error.message); });
+      return null;
+    }
+    if (!iceHistory) return null;
+    const day = Math.floor(+date / 864e5);
+    if (iceMemo?.day !== day || iceMemo.history !== iceHistory) iceMemo = { day, history: iceHistory, table: lakeIceTable(iceHistory, day * 864e5) };
+    return iceMemo.table;
   };
   // Fitted once per forecast hour (draw runs every frame while dragging).
   let snowMemo = null;
@@ -382,7 +401,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       // (the renderer, strip by strip); the sky follows once that has begun.
       const detail = Math.min(devicePixelRatio || 1, 3, Math.sqrt(8e6 / (W * H))), sharpSky = !moving && ['rendering', 'done'].includes(lastDetail);
       const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn, scale: sharpSky ? detail : undefined }) || null;
-      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, refraction: refractionCoefficient(s.eye, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date) });
+      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, refraction: refractionCoefficient(s.eye, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date) });
       lastDetail = result?.detail?.state ?? 'off';
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.

@@ -298,7 +298,11 @@ lake within 16 km takes its own colour from Sentinel-2 (the median of clear
 summer scenes, sampled in its interior; Microsoft Planetary Computer, cached
 with the terrain tiles, arriving with the land cover); other water is modelled
 (sea, lake, or glacial where glaciers lie above it), and shallow water near a
-gently sloping shore shows its bottom. Blue water
+gently sloping shore shows its bottom. In winter lakes freeze from the season's daily
+temperatures (Open-Meteo archive and forecast, moved to each lake's altitude):
+ice forms once a lake has given up its heat, so shallow margins and small tarns
+first and deep lakes late or never, thickens with the cold and melts with the
+warmth; above the snow line it is snow-covered, below it bare grey ice. Blue water
 can be disabled in Configuration → Horizon. Elevation, water and land-cover loading overlap with bounded request pools.
 Tile decoders reuse canvases, and grid resampling resolves most interpolation
 footprints with one tile lookup. Skyline tracing and seam construction retain

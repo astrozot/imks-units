@@ -4,6 +4,7 @@ import { terrainGpuMesh, terrainDrawGroups, TERRAIN_VERTEX_STRIDE } from './terr
 import { lightVector } from './terrainmesh.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
 import { LAKE_PALETTE } from './terrainlakes.js';
+import { ICE_ALTITUDES, ICE_DEPTHS } from './lakeice.js';
 import { CLOUD_GLSL, cloudUniforms, setCloudUniforms, cloudShade } from './cloudlayer.js';
 // Geometry only carries shape. Shading normals and Sun/Moon shadows are
 // per-pixel lookups into per-ring textures derived from the height grids, so
@@ -479,6 +480,19 @@ vec3 waterBody(float height,float depthCode,vec2 slots,float edge){
  if(edge>0.0){waterDeep(height,slots.y,deep2,K2);deep=mix(deep,deep2,edge);K=mix(K,K2,edge);}
  return mix(deep,vec3(0.20,0.19,0.15),exp(-2.0*K*depth));
 }
+// Lake ice thickness (cm) by altitude (ICE_ALTITUDES) and depth
+// (ICE_DEPTHS): lakeice.js lakeIceTable, packed in vec4s.
+uniform vec4 iceTable[${ICE_ALTITUDES.count * ICE_DEPTHS.length / 4}];
+uniform bool hasIce;
+const float ICE_DEPTH[${ICE_DEPTHS.length}]=float[${ICE_DEPTHS.length}](${ICE_DEPTHS.map(d => d.toFixed(1)).join(',')});
+float iceCell(int a,int d){int i=a*${ICE_DEPTHS.length}+d;vec4 v=iceTable[i/4];int c=i-(i/4)*4;return c==0?v.x:c==1?v.y:c==2?v.z:v.w;}
+float iceAt(float height,float depth){
+ float fa=clamp((height-${ICE_ALTITUDES.start.toFixed(1)})/${ICE_ALTITUDES.step.toFixed(1)},0.0,${(ICE_ALTITUDES.count - 1).toFixed(1)});
+ int a=min(int(fa),${ICE_ALTITUDES.count - 2});float ta=fa-float(a);
+ int d=0;for(int k=1;k<${ICE_DEPTHS.length - 1};k++)if(depth>=ICE_DEPTH[k])d=k;
+ float td=clamp((depth-ICE_DEPTH[d])/(ICE_DEPTH[d+1]-ICE_DEPTH[d]),0.0,1.0);
+ return mix(mix(iceCell(a,d),iceCell(a,d+1),td),mix(iceCell(a+1,d),iceCell(a+1,d+1),td),ta);
+}
 float waterVariance(vec2 xy,float height,float shelter){
  vec2 w=xy+noiseOrigin;
  vec2 a=windKnown?vec2(dot(w,windTo)/2.5,dot(w,vec2(-windTo.y,windTo.x))):w;
@@ -613,6 +627,7 @@ void main(){
  // Rivers and small lakes from land cover, where the ground is level.
  if(!osmWater&&wet==0.0&&hasCover&&n.z>0.97){ivec2 size=textureSize(coverMap,0);if(texelFetch(coverMap,clamp(ivec2((P.xy+extent)/(2.0*extent)*vec2(size)),ivec2(0),size-1),0).r==8u)wet=1.0;}
  bool lake=wet>0.0;
+ vec4 waterMaps=lake?mix(textureLod(skyMap,uv,0.0),textureLod(nextSkyMap,nextUV,0.0),edge):vec4(0);
  if(wet>0.5)n=vec3(0,0,1);
  float day=smoothstep(-5.0,6.0,sunAlt),twilight=smoothstep(-18.0,-3.0,sunAlt);
  float direct=max(0.0,dot(n,light))*visible;
@@ -626,6 +641,13 @@ void main(){
  float strength=moonSource?moonFlux:solarFlux;
  // Absolute height of this point (P.z includes the curvature drop).
  float d2=dot(P.xy,P.xy),height=eyeElevation+P.z+bend*d2/(2.0*EARTH);
+ // Lake ice (lakeice.js): its thickness h (cm) here; above the snow line
+ // thick ice is snow-covered (drawn as snow), else bare (glassy, grey).
+ float iceH=0.0,ice=0.0,snowIce=0.0;
+ if(lake&&hasIce){
+  iceH=iceAt(height,(exp2((1.0-waterMaps.b)*10.0)-1.0)/4.0);ice=smoothstep(0.5,3.0,iceH);
+  if(snow.w>0.0)snowIce=ice*smoothstep(snow.x-snow.y,snow.x+snow.y,height)*smoothstep(3.0,8.0,iceH);
+ }
  // The forecast clouds' shadow (sunlight only).
  // The forecast clouds' shadow, toward the Sun or the Moon.
  float cloudShadow=paper?1.0:clShadowToward(P.xy,height,sqrt(d2)/radius,light);
@@ -655,7 +677,11 @@ void main(){
    cover*=mix(0.5,1.0,smoothstep(0.11,0.15,surface.g));
    albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.04*variation.x),cover);
   }
+  albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.03*variation.x),wet*snowIce);
  }
+ // Snow-covered ice is ground; what is left is water or bare ice.
+ float bareIce=snowIce<1.0?clamp((ice-snowIce)/(1.0-snowIce),0.0,1.0):0.0;
+ wet*=1.0-snowIce;lake=wet>0.0;
  // Without the physical sky water is a material; with it, its own radiance.
  if(!(atmosphere&&!paper))albedo=mix(albedo,waterColor?vec3(0.035,0.14,0.34):(paper?vec3(0.83):vec3(0.10,0.19,0.21)),wet);
  // Night adaptation applies to weak moonlight/ambient light, never sunlight
@@ -677,9 +703,9 @@ void main(){
   // terrain's is marched in waterRadiance: the shadow maps follow the Sun).
   vec3 moonE=vec3(0);
   if(lake&&glintMoonFlux>0.0)moonE=sunlight(asin(clamp(dot(radial,glintMoon),-1.0,1.0)),height)*glintMoonFlux*cloudLight.x*clShadowToward(P.xy,height,sqrt(d2)/radius,glintMoon);
-  vec4 waterMaps=lake?mix(textureLod(skyMap,uv,0.0),textureLod(nextSkyMap,nextUV,0.0),edge):vec4(0);
-  if(lake)WATER_M2=waterVariance(P.xy,height,waterMaps.g);
-  if(lake)radiance=mix(radiance,waterRadiance(P,radial,tint*incident*cloudLight.x*visible*cloudShadow,moonE,waterColor?waterBody(height,waterMaps.b,vec2(texelFetch(skyMap,clamp(ivec2(uv*vec2(textureSize(skyMap,0))),ivec2(0),textureSize(skyMap,0)-1),0).a,texelFetch(nextSkyMap,clamp(ivec2(nextUV*vec2(textureSize(nextSkyMap,0))),ivec2(0),textureSize(nextSkyMap,0)-1),0).a),edge):vec3(0.025),skyIrradiance*cloudLight.y*skyView),wet);
+  // Bare ice: smooth, without waves.
+  if(lake)WATER_M2=mix(waterVariance(P.xy,height,waterMaps.g),0.0015,bareIce);
+  if(lake)radiance=mix(radiance,waterRadiance(P,radial,tint*incident*cloudLight.x*visible*cloudShadow,moonE,waterColor?mix(waterBody(height,waterMaps.b,vec2(texelFetch(skyMap,clamp(ivec2(uv*vec2(textureSize(skyMap,0))),ivec2(0),textureSize(skyMap,0)-1),0).a,texelFetch(nextSkyMap,clamp(ivec2(nextUV*vec2(textureSize(nextSkyMap,0))),ivec2(0),textureSize(nextSkyMap,0)-1),0).a),edge),mix(vec3(0.005,0.007,0.009),vec3(0.09,0.10,0.11),smoothstep(5.0,25.0,iceH)),bareIce):vec3(0.025),skyIrradiance*cloudLight.y*skyView),wet);
   waterFlag=vec4(wet,lake?sqrt(WATER_M2/WATER_M2_MAX):0.0,0,0);
  }
  // Soft shoulder instead of clipping; unchanged below 0.8.
@@ -1245,7 +1271,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, detail = 0, wind = null }) {
+    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, detail = 0, wind = null, lakeIce = null }) {
       // globalThis.IMKS_WATER_WIND overrides the wind (renders for comparison).
       const water = waterWindParameters(globalThis.IMKS_WATER_WIND ?? wind);
       if (destroyed || gl.isContextLost()) return;
@@ -1304,7 +1330,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // leave the visible terrain unchanged. Keep its shaded colour/depth
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
-      const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,water,lakeRevision,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
+      const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,water,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
         shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
@@ -1336,6 +1362,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
 
       if(physical){transport.set(physical,11,airShade);if(!paper)aerial.bind(scene);}
       gl.uniform3fv(u(scene,'lakePalette'),lakeColours);
+      const iceSize=ICE_ALTITUDES.count*ICE_DEPTHS.length,hasIce=lakeIce?.length===iceSize;
+      gl.uniform1i(u(scene,'hasIce'),hasIce);if(hasIce)gl.uniform4fv(u(scene,'iceTable'),lakeIce);
       gl.uniform1f(u(scene,'waterWind'),water.speed);gl.uniform1f(u(scene,'waterGust'),water.gust);gl.uniform2fv(u(scene,'windTo'),water.to||[0,1]);gl.uniform1i(u(scene,'windKnown'),!!water.to);
       // The Moon's glitter while the Sun is the light (physicalSky gives it
       // flux from twilight on; none in daylight).

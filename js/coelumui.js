@@ -1,6 +1,7 @@
 import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource, forecastAt } from './weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures } from './weather.js';
+import { lakeIceTable, seasonStart } from './lakeice.js';
 import { setWeatherRefraction } from './refraction.js';
 import {detailRiseSet} from './detailriseset.js';
 import {trajectoryCoordinates,relativeTrajectoryVector} from './skytrajectory.js';
@@ -603,6 +604,24 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     return f && Number.isFinite(f.wind) ? { speed: Math.round(f.wind / 3.6 * 4) / 4, direction: Number.isFinite(f.windDirection) ? Math.round(f.windDirection / 5) * 5 : null, gusts: Number.isFinite(f.gusts) ? Math.round(f.gusts / 3.6 * 2) / 2 : null } : null;
   };
   const CLOUD_NAMES = { cumulus: 'cumulus', cumulonimbus: 'cumulonimbus', stratocumulus: 'stratocumulus', stratus: 'stratus', nimbostratus: 'nimbostratus', altocumulus: 'altocumulus', altostratus: 'altostratus', cirrus: 'cirrus', cirrostratus: 'cirrostratus' };
+  // Lake ice (lakeice.js) on the terrain: the season's temperatures at the
+  // terrain's place (loaded when its season is first drawn), the table once
+  // per day of the chart.
+  let iceKey = '', iceHistory = null, iceMemo = null;
+  const skyLakeIce = () => {
+    const s = horizon === 'terrain' ? terrainSurface : null;
+    if (!airForecast || !s || observerOrigin(place) !== 'topocentric') return null;
+    const date = t * 1000, k = `${s.place[0].toFixed(2)},${s.place[1].toFixed(2)},${Math.round(s.pointGround / 10)},${seasonStart(date)}`;
+    if (k !== iceKey) {
+      iceKey = k; iceHistory = null; iceMemo = null;
+      loadSeasonTemperatures(s.place, { elevation: s.pointGround, date }).then(h => { if (iceKey === k && h) { iceHistory = h; draw(); } }).catch(() => {});
+      return null;
+    }
+    if (!iceHistory) return null;
+    const day = Math.floor(date / 864e5);
+    if (iceMemo?.day !== day || iceMemo.history !== iceHistory) iceMemo = { day, history: iceHistory, table: lakeIceTable(iceHistory, day * 864e5) };
+    return iceMemo.table;
+  };
   const skySnow = () => {
     if (!airForecast || !snowSamples || horizon !== 'terrain') return null;
     const hour = Math.round(t / 3600);
@@ -990,7 +1009,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (moons) { hideTerrainLens(); moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
     applyLock();
     // The air (set or forecast) and snow for this place and hour.
-    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.terrainWind = skyWind(); layers.sky.clouds = skyClouds(); airControls();
+    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.terrainWind = skyWind(); layers.sky.terrainLakeIce = skyLakeIce(); layers.sky.clouds = skyClouds(); airControls();
     setWeatherRefraction(refractionWeather(), t * 1000);
     const view = mark(), F = mountMatrix();
     // the camera in the horizon's frame, for drawing

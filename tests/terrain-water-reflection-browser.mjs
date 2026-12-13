@@ -21,7 +21,7 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`http://127.0.0.1:${server.address().port}/coelum/index.html`);
  const results=await page.evaluate(async()=>{
-  const{createTerrainRenderer}=await import('/js/terrainrender.js'),{lookAt}=await import('/js/coelum.js'),{makeRing}=await import('/js/terrainmesh.js');
+  const{createTerrainRenderer}=await import('/js/terrainrender.js'),{lakeIceTable}=await import('/js/lakeice.js'),{lookAt}=await import('/js/coelum.js'),{makeRing}=await import('/js/terrainmesh.js');
   const metres=111194.9,c=document.createElement('canvas'),r=createTerrainRenderer(c);
   // A lake 2 m below the eye; optionally an east-west ridge 300 m high,
   // 1 km north (its crest 16.7° up), beyond the water's edge at 700 m.
@@ -33,7 +33,7 @@ try{
    if(ice){const classes=new Uint8Array(64*64);for(let j=0;j<64;j++){const y=(j+0.5)/64*8000-4000;for(let i=0;i<64;i++)classes[j*64+i]=y<shore?8:y>shore+100?7:3;}ring.cover={size:64,classes};}
    return ring;};
   const W=600,H=400,radius=500,rotation=lookAt(0,0);
-  const grab=(wind,ridge,paper=false,clouds=null,columns=false,level=-2,options={})=>{r.setMeshes([scene(ridge,level,options)]);r.draw({W,H,radius,rotation,sun:{az:180,alt:35},moon:{az:0,alt:-30,phase:0},flux:0,exposure:1,nearField:2,shadows:true,eyeElevation:0,wind,paper,clouds});
+  const grab=(wind,ridge,paper=false,clouds=null,columns=false,level=-2,options={})=>{r.setMeshes([scene(ridge,level,options)]);r.draw({W,H,radius,rotation,sun:{az:180,alt:35},moon:{az:0,alt:-30,phase:0},flux:0,exposure:1,nearField:2,shadows:true,eyeElevation:0,wind,paper,clouds,...options.draw});
    const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);
    // Mean RGB over the middle third of the row at elevation e (degrees)
    // straight ahead: stereographic, y = H/2 − radius·tan(e/2); readPixels
@@ -68,6 +68,12 @@ try{
   const plain=grab(0,true,false,null,false,-3)(-28),glacial=grab(0,true,false,null,false,-3,{ice:true})(-28);
   const shallow=grab(0,false,false,null,false,-3,{shore:30,n:512})(-28),deep=grab(0,false,false,null,false,-3,{n:512})(-28);
   out.colour={plain,glacial,shallow,deep};
+  // After 100 days at −6 °C the lake is frozen: white under snow (snow line
+  // below it), grey bare ice without; 30 days at +3 °C leave it open.
+  const season=T=>lakeIceTable({elevation:0,start:0,temps:new Array(100).fill(T)},99*864e5);
+  const snowLine={line:-500,width:100,south:0};
+  out.ice={snowy:grab(0,false,false,null,false,-3,{draw:{lakeIce:season(-6),snow:snowLine}})(-28),bare:grab(0,false,false,null,false,-3,{draw:{lakeIce:season(-6)}})(-28),
+   open:grab(0,false,false,null,false,-3,{draw:{lakeIce:season(3),snow:snowLine}})(-28)};
   out.clouds={corr:corr(cloudy(20),cloudy(-20)),above:spread(cloudy(20)),below:spread(cloudy(-20)),clear:spread(clear(-20))};
   return out;
  });
@@ -80,6 +86,9 @@ try{
  const{plain,glacial,shallow,deep}=results.colour;
  assert.ok(glacial[1]>plain[1]+8&&glacial[0]>plain[0],`Glacial meltwater is milky turquoise: ${JSON.stringify(results.colour)}`);
  assert.ok(shallow[1]>deep[1]+8&&shallow[0]>deep[0]+4,`Shallow water near a flat shore shows its bottom: ${JSON.stringify(results.colour)}`);
+ const{snowy,bare,open}=results.ice;
+ assert.ok(snowy[0]>open[0]+80&&snowy[2]>open[2]+60,`Snow-covered lake ice is white: ${JSON.stringify(results.ice)}`);
+ assert.ok(Math.abs(bare[0]-open[0])+Math.abs(bare[1]-open[1])+Math.abs(bare[2]-open[2])>15&&bare[0]<snowy[0]-60,`Bare ice is grey, unlike open water and snow: ${JSON.stringify(results.ice)}`);
  assert.ok(results.paper<2,`The paper style has no reflections: ${JSON.stringify(results)}`);
- console.log('Water reflection browser: a calm lake mirrors a ridge, upside down and as far below the horizon as it rises; wind blurs it, except in a ridge’s lee; it mirrors clouds; glacial and shallow water colours', JSON.stringify(results));
+ console.log('Water reflection browser: a calm lake mirrors a ridge, upside down and as far below the horizon as it rises; wind blurs it, except in a ridge’s lee; it mirrors clouds; glacial and shallow water colours; lake ice', JSON.stringify(results));
 }finally{await browser.close();server.close();}

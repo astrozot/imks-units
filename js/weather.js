@@ -14,6 +14,7 @@
 // usable.
 import { aerosolGrowth, AEROSOL_DEPTH } from './atmosphere.js';
 import { upperTemperature, REFRACTION_SECTORS } from './refraction.js';
+import { seasonStart } from './lakeice.js';
 
 export const WEATHER_CACHE = 'imks-data-weather';
 const FORMAT = 1, KEEP = 40, HOUR = 3600e3, TIMEOUT = 20000;
@@ -263,6 +264,36 @@ export function atElevation(f, elevation) {
     ...(f.apparent ? { apparent: f.apparent.map(t => t == null ? t : t - 0.0065 * dh) } : {}),
     pressure: f.pressure.map((p, i) => p == null ? p : p * Math.exp(-dh * 9.80665 * 0.0289644 / (8.31446 * (273.15 + (f.temperature[i] ?? 10) - 0.00325 * dh)))),
   };
+}
+
+// Daily mean temperatures (°C) of the season (from 1 September) holding
+// `date`, at a place and elevation (m; null: the provider's terrain), for
+// lake ice (lakeice.js): the archive up to two days ago, then the forecast
+// (the last 14 days and the next 16). { elevation, start (ms), temps } with
+// null for missing days; cached (refreshed after 6 hours); offline the
+// saved one, or null.
+export async function loadSeasonTemperatures([lat, lon], { elevation = null, date = Date.now(), offline = false, signal } = {}) {
+  const start = seasonStart(date), k = `season-${key(lat, lon, elevation)}-${new Date(start).toISOString().slice(0, 10)}`;
+  const cached = await readCached(k);
+  if (cached && (Date.now() - cached.fetched < 6 * HOUR || isOffline(offline))) return cached;
+  if (isOffline(offline)) return null;
+  const day = 864e5, today = Math.floor(Date.now() / day) * day, iso = ms => new Date(ms).toISOString().slice(0, 10);
+  const place = { latitude: round(lat, .01).toFixed(2), longitude: round(lon, .01).toFixed(2), ...(Number.isFinite(elevation) ? { elevation: String(Math.round(elevation / 10) * 10) } : {}), daily: 'temperature_2m_mean', timezone: 'GMT' };
+  const get = async url => { const r = await fetch(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]) : AbortSignal.timeout(TIMEOUT) }); if (!r.ok) throw new Error(`Weather HTTP ${r.status}`); return r.json(); };
+  try {
+    const archiveEnd = Math.min(today - 2 * day, start + 400 * day);
+    const [archive, recent] = await Promise.all([
+      archiveEnd >= start ? get(`https://archive-api.open-meteo.com/v1/archive?${new URLSearchParams({ ...place, start_date: iso(start), end_date: iso(archiveEnd) })}`) : null,
+      today - start < 400 * day ? get(`https://api.open-meteo.com/v1/forecast?${new URLSearchParams({ ...place, past_days: '14', forecast_days: '16' })}`) : null]);
+    const temps = [];
+    for (const part of [recent, archive]) for (let i = 0; i < (part?.daily?.time?.length || 0); i++) {
+      const t = part.daily.temperature_2m_mean[i], n = Math.round((Date.parse(part.daily.time[i] + 'T00:00:00Z') - start) / day);
+      if (n >= 0 && t != null) temps[n] = t;
+    }
+    const value = { format: FORMAT, fetched: Date.now(), elevation: (archive || recent)?.elevation ?? elevation, start, temps: Array.from(temps, t => t ?? null) };
+    store(k, value, { keep: 6, prunable: name => name.startsWith('season-') });
+    return value;
+  } catch (error) { if (signal?.aborted) throw error; return cached || null; }
 }
 
 // Forecasts of snow depth around a place for snowLineFrom: a light grid
