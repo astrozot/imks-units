@@ -293,7 +293,12 @@ DEM contour at the level. Water mirrors the sky, the forecast clouds and the ter
 marches the mirrored rays through the height grids), and the forecast wind sets
 how rough it is: calm lakes are mirrors, wind blurs the reflections and widens
 the glitter; the water stays glassy in the lee of an upwind shore or ridge and
-roughens with the distance the wind has blown over it, in gusty patches. Each
+roughens with the distance the wind has blown over it, in gusty patches. Waves
+long enough to span several pixels are drawn (from a wind-wave spectrum whose
+peak grows with that distance, and on the sea the forecast swell from
+Open-Meteo's marine model): near the viewer the glitter and reflections break
+into facets, farther away they become the smooth statistical blur. Strong wind
+raises whitecaps (frozen in time, like the waves). Each
 lake within 16 km takes its own colour from Sentinel-2 (the median of clear
 summer scenes, sampled in its interior; Microsoft Planetary Computer, cached
 with the terrain tiles, arriving with the land cover); other water is modelled

@@ -333,11 +333,15 @@ void main(){
 // horizontal. Facets whose mirrored ray would go under the surface (g+2δ<0)
 // are left out: shadowed and hidden by the waves in front. WATER_RAYS tilts
 // span the range left, so the weights change smoothly with g.
+// Resolved waves: wind waves and swell components (waveSet).
+export const WIND_WAVES = 33, SWELL_WAVES = 3;
 const WATER_OPTICS = `
 #define WATER_RAYS 8
 // The water flag's G channel carries the scene's mean square slope to the
 // water pass: sqrt(m²/WATER_M2_MAX).
 const float WATER_M2_MAX=0.15;
+// B, A: the resolved waves' slopes (east, north) over ±WAVE_SLOPE_RANGE.
+const float WAVE_SLOPE_RANGE=0.6;
 float fresnelWater(float c){return 0.02+0.98*pow(1.0-clamp(c,0.0,1.0),5.0);}
 void waterFacet(int i,float g,float s,out float delta,out float weight){
  s=max(s,1e-4);
@@ -493,7 +497,22 @@ float iceAt(float height,float depth){
  float td=clamp((depth-ICE_DEPTH[d])/(ICE_DEPTH[d+1]-ICE_DEPTH[d]),0.0,1.0);
  return mix(mix(iceCell(a,d),iceCell(a,d+1),td),mix(iceCell(a+1,d),iceCell(a+1,d+1),td),ta);
 }
-float waterVariance(vec2 xy,float height,float shelter){
+// Waves at P (xy; Px, Py: the pixel's footprint on the ground, from screen
+// derivatives taken in uniform control flow). The wind's slope variance
+// (Cox & Munk, grown with fetch) is spread over wavelengths from capillary
+// (1 cm) to the peak λp, equally per octave (the Pierson–Moskowitz slope
+// spectrum), cut above λp; λp from the fetch (JONSWAP: ωp = 22 g/U ·
+// (gX/U²)^−0.33, at least the fully developed 0.877 g/U), or for the sea the
+// forecast's wind-wave period. Waves several pixels long are resolved
+// (their summed slope tilts the surface); the rest, and the sea's residual,
+// stay in the facet distribution (m2: unresolved mean square slope), so the
+// total is kept. The sea adds its swell. Whitecaps (Monahan: 3.84e-6 U^3.41
+// of the surface, grown with fetch) in patches near, as a fraction far.
+uniform vec4 waveSet[${WIND_WAVES}],swellSet[${SWELL_WAVES}];
+uniform vec3 swellAmp;
+uniform float seaPeak;   // the sea's wind-wave wavelength (m; 0: from fetch)
+uniform bool seaKnown;   // the marine forecast gives the sea's swell
+vec2 waterWaves(vec2 xy,vec2 Px,vec2 Py,float height,float shelter,out float m2,out float foam){
  vec2 w=xy+noiseOrigin;
  vec2 a=windKnown?vec2(dot(w,windTo)/2.5,dot(w,vec2(-windTo.y,windTo.x))):w;
  float g=0.0;
@@ -505,7 +524,42 @@ float waterVariance(vec2 xy,float height,float shelter){
  float X=windKnown?10.0*(exp2(12.0*(1.0-shelter))-1.0):1e9;
  float grown=1.0-exp(-X/(30.0+15.0*U));
  bool sea=abs(height)<2.0;
- return (sea?0.003:0.0003)+0.00512*U*(sea?1.0:clamp((U-0.5)/2.0,0.0,1.0))*grown;
+ // The sea's swell from the forecast (seaKnown) replaces its background
+ // roughness (0.003: never glassy), and its wind waves then fade in light
+ // wind as a lake's do, though not wholly.
+ float base=sea?(seaKnown?0.001:0.003):0.0003,ramp=clamp((U-0.5)/2.0,0.0,1.0);
+ float wind=0.00512*U*(sea?(seaKnown?max(ramp,0.2):1.0):ramp)*grown;
+ float Us=max(U,0.3),wp=max(0.877*9.81/Us,22.0*9.81/Us*pow(max(9.81*min(X,1e6)/(Us*Us),1.0),-0.33));
+ float peak=sea&&seaPeak>0.0?seaPeak:6.2832*9.81/(wp*wp),octaves=max(log2(peak/0.01),1.0);
+ vec2 slope=vec2(0);float resolved=0.0;
+ for(int i=0;i<${WIND_WAVES};i++){
+  vec4 wv=waveSet[i];float lambda=6.2832/wv.z;
+  float v=wind/octaves/3.0*exp(-1.25*(lambda/peak)*(lambda/peak));
+  float f=max(abs(dot(wv.xy,Px)),abs(dot(wv.xy,Py))),r=1.0-smoothstep(0.12,0.4,f/lambda);
+  if(r<=0.0||v<1e-7)continue;
+  slope-=r*sqrt(2.0*v)*wv.xy*sin(wv.z*dot(wv.xy,xy)+wv.w);resolved+=r*r*v;
+ }
+ if(sea)for(int i=0;i<${SWELL_WAVES};i++){
+  vec4 wv=swellSet[i];float amp=swellAmp[i];
+  if(amp<=0.0)continue;
+  float lambda=6.2832/wv.z,f=max(abs(dot(wv.xy,Px)),abs(dot(wv.xy,Py))),r=1.0-smoothstep(0.12,0.4,f/lambda),sa=amp*wv.z;
+  // Swell slope beyond what the wind gives: resolved, or else rougher water.
+  if(r>0.0)slope-=r*sa*wv.xy*sin(wv.z*dot(wv.xy,xy)+wv.w);
+  base+=(1.0-r*r)*0.5*sa*sa;
+ }
+ m2=max(base+wind-resolved,0.0002);
+ // Whitecaps: patches (ground-anchored noise at 6 and 2 m, stretched along
+ // the wind) near, soft-edged and of uneven density; their share of the
+ // surface where a pixel spans tens of metres.
+ float W=min(0.3,3.84e-6*pow(U,3.41)*grown);
+ vec2 c1=a/(6.0*256.0)+0.29,c2=a/(2.0*256.0)+0.71;
+ float n=0.65*textureGrad(noiseMap,fract(c1),dFdx(c1),dFdy(c1)).a+0.35*textureGrad(noiseMap,fract(c2),dFdx(c2),dFdy(c2)).g,q=max(W,1e-4);
+ // The mix is about normal (mean ½, σ ≈ 0.15): the threshold leaving W
+ // above it (Shore's inverse normal); density rises past it.
+ float t=0.5+0.15*5.5556*(1.0-pow(q/(1.0-q),0.1186));
+ float cap=smoothstep(t-0.03,t+0.05,n)*(0.45+0.55*smoothstep(t,t+0.12,n));
+ foam=mix(cap*step(0.002,W),W,clamp((length(Px)+length(Py))/40.0,0.0,1.0));
+ return slope;
 }
 vec3 linearFromSRGB(vec3 c){return mix(c/12.92,pow((max(c,vec3(0))+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));}
 vec3 srgb(vec3 c){return mix(12.92*c,1.055*pow(max(c,vec3(0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c));}
@@ -517,7 +571,7 @@ vec3 unpackNormal(vec2 v){v=v*2.0-1.0;return vec3(v,sqrt(max(0.0,1.0-dot(v,v))))
 // (waterFragment); this shader gives its glitter and body colour.
 // Wind-roughened surface (Cox & Munk): mean square slope (both axes), as a
 // Beckmann facet distribution with Smith shadowing; set per pixel
-// (waterVariance: wind, gusts, fetch).
+// (waterWaves: wind, gusts, fetch; resolved waves tilt the facets' mean).
 float WATER_M2=0.02;
 ${WATER_OPTICS}
 float smithLambda(float c){c=clamp(c,1e-4,1.0);float a=c/(sqrt(WATER_M2)*sqrt(1.0-c*c));return a<1.6?(1.0-1.259*a+0.396*a*a)/(3.535*a+2.181*a*a):0.0;}
@@ -530,7 +584,7 @@ float smithLambda(float c){c=clamp(c,1e-4,1.0);float a=c/(sqrt(WATER_M2)*sqrt(1.
 // centroid; E already holds the visible fraction (atmTransmission's
 // smoothstep over the disc radius).
 const float DISC_RADIUS=0.00465;
-vec3 waterGlint(vec3 v,float cv,vec3 up,vec3 L,vec3 E){
+vec3 waterGlint(vec3 v,float cv,vec3 up,vec3 nrm,vec3 L,vec3 E){
  float e=asin(clamp(dot(L,up),-1.0,1.0)),u=e/DISC_RADIUS;
  if(u<=-1.0)return vec3(0);
  if(u<1.0){
@@ -540,8 +594,10 @@ vec3 waterGlint(vec3 v,float cv,vec3 up,vec3 L,vec3 E){
   e=max(e+y*DISC_RADIUS,1e-4);
   if(lf>1e-6)L=across/lf*cos(e)+up*sin(e);
  }
- float cs=sin(e);
- vec3 h=normalize(L-v);float ch=max(dot(h,up),1e-3),t2=(1.0-ch*ch)/(ch*ch);
+ // Facets about the resolved waves' normal (nrm; cv: the view's cosine to it).
+ float cs=dot(L,nrm);
+ if(cs<=0.0||cv<=1e-4)return vec3(0);
+ vec3 h=normalize(L-v);float ch=max(dot(h,nrm),1e-3),t2=(1.0-ch*ch)/(ch*ch);
  float D=exp(-t2/WATER_M2)/(3.141592653589793*WATER_M2*ch*ch*ch*ch);
  float G=1.0/(1.0+smithLambda(cv)+smithLambda(cs));
  return E*fresnelWater(dot(h,L))*D*G/(4.0*cv)*scatteringExposure;
@@ -577,12 +633,12 @@ float moonTerrainVisibility(vec3 P,vec3 L){
 // light scattered up from below.
 // up: local vertical; E: direct irradiance on a surface facing the light;
 // Em: the Moon's, for its glitter beside the Sun's.
-vec3 waterRadiance(vec3 P,vec3 up,vec3 E,vec3 Em,vec3 body,vec3 skyE){
- vec3 v=normalize(P);float cv=max(-dot(v,up),1e-4),cs=dot(light,up);
- float F=waterMirrorFresnel(asin(cv),sqrt(0.5*WATER_M2));
- vec3 c=waterGlint(v,cv,up,light,E);
+vec3 waterRadiance(vec3 P,vec3 up,vec3 nrm,vec3 E,vec3 Em,vec3 body,vec3 skyE){
+ vec3 v=normalize(P);float cv=-dot(v,nrm),cs=dot(light,up);
+ float F=waterMirrorFresnel(asin(clamp(cv,1e-4,1.0)),sqrt(0.5*WATER_M2));
+ vec3 c=waterGlint(v,cv,up,nrm,light,E);
  if(glintMoonFlux>0.0){
-  vec3 m=waterGlint(v,cv,up,glintMoon,Em);
+  vec3 m=waterGlint(v,cv,up,nrm,glintMoon,Em);
   // Under 1/4000 of the display range it cannot show: skip the march.
   if(max(m.r,max(m.g,m.b))>2.5e-4)c+=m*moonTerrainVisibility(P,glintMoon);
  }
@@ -591,6 +647,8 @@ vec3 waterRadiance(vec3 P,vec3 up,vec3 E,vec3 Em,vec3 body,vec3 skyE){
 }
 ${CLOUD_GLSL}
 void main(){
+ // The pixel's footprint on the ground (resolved waves), before any branch.
+ vec2 Px=dFdx(P.xy),Py=dFdy(P.xy);
  if(length(P.xy)<nearField || length(P.xy)>farField || dot(P,forward)<-0.2*length(P))discard;
  waterFlag=vec4(0);
  // Inverse-distance depth lost hundreds of metres of precision on distant
@@ -648,6 +706,9 @@ void main(){
   iceH=iceAt(height,(exp2((1.0-waterMaps.b)*10.0)-1.0)/4.0);ice=smoothstep(0.5,3.0,iceH);
   if(snow.w>0.0)snowIce=ice*smoothstep(snow.x-snow.y,snow.x+snow.y,height)*smoothstep(3.0,8.0,iceH);
  }
+ // Waves (resolved slope, unresolved m², whitecaps); none on ice.
+ float waveM2=0.0,foam=0.0;vec2 waveSlope=vec2(0);
+ if(lake){waveSlope=waterWaves(P.xy,Px,Py,height,waterMaps.g,waveM2,foam);float open=1.0-ice;waveSlope*=open;foam*=open;}
  // The forecast clouds' shadow (sunlight only).
  // The forecast clouds' shadow, toward the Sun or the Moon.
  float cloudShadow=paper?1.0:clShadowToward(P.xy,height,sqrt(d2)/radius,light);
@@ -682,6 +743,8 @@ void main(){
  // Snow-covered ice is ground; what is left is water or bare ice.
  float bareIce=snowIce<1.0?clamp((ice-snowIce)/(1.0-snowIce),0.0,1.0):0.0;
  wet*=1.0-snowIce;lake=wet>0.0;
+ // Whitecaps: that part of the water is white foam, shaded as ground.
+ if(foam>0.0&&wet>0.0){float wf=wet*foam;albedo=((1.0-wet)*albedo+wf*vec3(0.62,0.64,0.65))/max(1.0-wet+wf,1e-4);wet-=wf;lake=wet>0.0;}
  // Without the physical sky water is a material; with it, its own radiance.
  if(!(atmosphere&&!paper))albedo=mix(albedo,waterColor?vec3(0.035,0.14,0.34):(paper?vec3(0.83):vec3(0.10,0.19,0.21)),wet);
  // Night adaptation applies to weak moonlight/ambient light, never sunlight
@@ -704,9 +767,11 @@ void main(){
   vec3 moonE=vec3(0);
   if(lake&&glintMoonFlux>0.0)moonE=sunlight(asin(clamp(dot(radial,glintMoon),-1.0,1.0)),height)*glintMoonFlux*cloudLight.x*clShadowToward(P.xy,height,sqrt(d2)/radius,glintMoon);
   // Bare ice: smooth, without waves.
-  if(lake)WATER_M2=mix(waterVariance(P.xy,height,waterMaps.g),0.0015,bareIce);
-  if(lake)radiance=mix(radiance,waterRadiance(P,radial,tint*incident*cloudLight.x*visible*cloudShadow,moonE,waterColor?mix(waterBody(height,waterMaps.b,vec2(texelFetch(skyMap,clamp(ivec2(uv*vec2(textureSize(skyMap,0))),ivec2(0),textureSize(skyMap,0)-1),0).a,texelFetch(nextSkyMap,clamp(ivec2(nextUV*vec2(textureSize(nextSkyMap,0))),ivec2(0),textureSize(nextSkyMap,0)-1),0).a),edge),mix(vec3(0.005,0.007,0.009),vec3(0.09,0.10,0.11),smoothstep(5.0,25.0,iceH)),bareIce):vec3(0.025),skyIrradiance*cloudLight.y*skyView),wet);
-  waterFlag=vec4(wet,lake?sqrt(WATER_M2/WATER_M2_MAX):0.0,0,0);
+  if(lake)WATER_M2=mix(waveM2,0.0015,bareIce);
+  // The resolved waves tilt the surface (east, north slopes).
+  vec3 waveNormal=normalize(radial+vec3(-waveSlope,0));
+  if(lake)radiance=mix(radiance,waterRadiance(P,radial,waveNormal,tint*incident*cloudLight.x*visible*cloudShadow,moonE,waterColor?mix(waterBody(height,waterMaps.b,vec2(texelFetch(skyMap,clamp(ivec2(uv*vec2(textureSize(skyMap,0))),ivec2(0),textureSize(skyMap,0)-1),0).a,texelFetch(nextSkyMap,clamp(ivec2(nextUV*vec2(textureSize(nextSkyMap,0))),ivec2(0),textureSize(nextSkyMap,0)-1),0).a),edge),mix(vec3(0.005,0.007,0.009),vec3(0.09,0.10,0.11),smoothstep(5.0,25.0,iceH)),bareIce):vec3(0.025),skyIrradiance*cloudLight.y*skyView),wet);
+  waterFlag=vec4(wet,lake?sqrt(WATER_M2/WATER_M2_MAX):0.0,clamp(waveSlope/WAVE_SLOPE_RANGE*0.5+0.5,0.0,1.0));
  }
  // Soft shoulder instead of clipping; unchanged below 0.8.
  vec3 x=radiance*exposure;
@@ -809,7 +874,7 @@ vec3 fromDisplay(vec3 u){return -log(max(1.0-u,vec3(1.0/2048.0)));}
 vec3 srgbToLinear(vec3 c){return mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));}
 void main(){
  ivec2 pix=ivec2(gl_FragCoord.xy);
- vec2 flag=texelFetch(waterMask,pix,0).rg;float wet=flag.r;
+ vec4 flag=texelFetch(waterMask,pix,0);float wet=flag.r;
  if(wet<0.002)discard;
  vec2 frame=vec2(textureSize(depth,0)),px=vec2(gl_FragCoord.x,frame.y-gl_FragCoord.y)/scale;
  float sx=(size.x*0.5-px.x)/radius,sy=(size.y*0.5-px.y)/radius,q=sx*sx+sy*sy;
@@ -817,6 +882,7 @@ void main(){
  vec3 P=v*(exp2(texelFetch(depth,pix,0).r*log2(1000001.0))-1.0);
  vec3 radial=normalize(vec3(bend*P.xy,EARTH+eyeElevation+P.z));
  float cv=max(-dot(v,radial),1e-4),g=asin(cv),s=sqrt(0.5*WATER_M2_MAX)*flag.g;
+ vec2 waveSlope=(flag.ba*2.0-1.0)*WAVE_SLOPE_RANGE;
  float lh=length(v.xy);vec2 dir=lh>1e-6?v.xy/lh:vec2(0,1);
  // The local horizontal at P dips along dir in the eye's frame.
  float tilt=atan(-dot(radial.xy,dir),radial.z);
@@ -824,11 +890,16 @@ void main(){
  // meets terrain in proportion to how far the terrain rises into that band
  // (best: the highest terrain above the ray, as a slope), so ridges fade
  // across it instead of repeating once per ray.
+ // Resolved waves tilt the facets' mean surface by t0 toward the eye
+ // (rising away from it): the view meets it at g + t0 and its mirror lies
+ // t0 higher still. A wave's back (g + t0 ≤ 0) mirrors nothing.
+ float t0=atan(dot(waveSlope,dir));
+ g+=t0;
  float lo=max(-0.5*g,-3.0*max(s,1e-4)),hi=3.0*max(s,1e-4),band=max((hi-lo)/float(WATER_RAYS),0.5/(radius*scale));
  float slope[WATER_RAYS],weight[WATER_RAYS],fresnel[WATER_RAYS],elevation[WATER_RAYS],hit[WATER_RAYS],before[WATER_RAYS],best[WATER_RAYS],bestAt[WATER_RAYS],bestHeight[WATER_RAYS];
  for(int i=0;i<WATER_RAYS;i++){
   float delta,w;waterFacet(i,g,s,delta,w);
-  elevation[i]=g+2.0*delta;slope[i]=tan(min(elevation[i]+tilt,1.5));
+  elevation[i]=g+2.0*delta+t0;slope[i]=tan(min(elevation[i]+tilt,1.5));
   weight[i]=w;fresnel[i]=fresnelWater(sin(g+delta));hit[i]=-1.0;before[i]=1.0;best[i]=-1.0e9;bestAt[i]=0.0;bestHeight[i]=0.0;
  }
  if(rings>0){
@@ -955,6 +1026,36 @@ export const terrainShadowSize = gridSize => Math.min(1024, gridSize);
 // null without a direction (no fetch, round patches). Rounded, as it keys
 // the scene's cache.
 export const DEFAULT_WATER_WIND = 2.5;
+// Resolved waves (scene shader, waterWaves): WIND_WAVES wind waves, three
+// per octave of wavelength from 0.25 m to 256 m (each jittered within its
+// octave; fewer showed as a woven lattice), their directions spread around the wind (or all round without
+// one), random phases; and SWELL_WAVES swell components (the sea only).
+// Phases are anchored to the ground (noiseOrigin), folded in double
+// precision so the shader only sees small numbers. → { waves: Float32Array
+// (dir.x, dir.y, k, phase per wave), swell: Float32Array (same), swellAmp }.
+export function waveSet({ to = null } = {}, sea = null, origin = [0, 0]) {
+  let seed = 0x2545f491;
+  const rand = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+  const along = to ? Math.atan2(to[1], to[0]) : 0, waves = new Float32Array(WIND_WAVES * 4), swell = new Float32Array(SWELL_WAVES * 4), swellAmp = [0, 0, 0];
+  const put = (out, i, angle, wavelength) => {
+    const k = 2 * Math.PI / wavelength, dx = Math.cos(angle), dy = Math.sin(angle);
+    const phase = rand() * 2 * Math.PI + k * (dx * origin[0] + dy * origin[1]);
+    out.set([dx, dy, k, phase - 2 * Math.PI * Math.floor(phase / (2 * Math.PI))], i * 4);
+  };
+  for (let i = 0; i < WIND_WAVES; i++) {
+    // cos²-like spread: most within ±35° of the wind.
+    const octave = Math.floor(i / 3), spread = to ? (rand() + rand() + rand() - 1.5) * 1.1 : rand() * 2 * Math.PI;
+    put(waves, i, along + spread, 0.25 * 2 ** (octave + rand()));
+  }
+  // Swell from the marine forecast: { height (m), period (s), direction (° from) }.
+  if (sea?.swell && sea.swell.height > 0.02 && sea.swell.period > 1) {
+    const from = sea.swell.direction * Math.PI / 180, toward = Math.atan2(-Math.cos(from), -Math.sin(from)), lambda = 9.81 * sea.swell.period ** 2 / (2 * Math.PI);
+    // Hs = 4σ; σ² shared by the components: amplitude √2·σ/√n each.
+    const amp = sea.swell.height / 4 * Math.SQRT2 / Math.sqrt(SWELL_WAVES);
+    [[0, 1], [0.14, 0.86], [-0.12, 1.18]].forEach(([turn, scale], i) => { put(swell, i, toward + turn, lambda * scale); swellAmp[i] = amp; });
+  }
+  return { waves, swell, swellAmp };
+}
 export function waterWindParameters(wind) {
   const spec = wind && typeof wind === 'object' ? wind : { speed: wind };
   const speed = Number.isFinite(spec.speed) ? Math.max(0, spec.speed) : DEFAULT_WATER_WIND;
@@ -993,7 +1094,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   // flag and depth; a half-size mipmapped copy of the colour is what water
   // mirrors. null if the GPU cannot render to it.
   function makeFrame(fw,fh){
-    const f={width:fw,height:fh,image:texture(gl.SRGB8_ALPHA8,gl.RGBA,gl.UNSIGNED_BYTE,fw,fh),mask:texture(gl.RG8,gl.RG,gl.UNSIGNED_BYTE,fw,fh),depth:texture(gl.DEPTH_COMPONENT24,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,fw,fh)};
+    const f={width:fw,height:fh,image:texture(gl.SRGB8_ALPHA8,gl.RGBA,gl.UNSIGNED_BYTE,fw,fh),mask:texture(gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,fw,fh),depth:texture(gl.DEPTH_COMPONENT24,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,fw,fh)};
     f.copyWidth=Math.max(1,Math.ceil(fw/2));f.copyHeight=Math.max(1,Math.ceil(fh/2));
     f.copy=texture(gl.SRGB8_ALPHA8,gl.RGBA,gl.UNSIGNED_BYTE,f.copyWidth,f.copyHeight,{mipmaps:true});
     f.target=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f.target);
@@ -1271,7 +1372,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, detail = 0, wind = null, lakeIce = null }) {
+    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, detail = 0, wind = null, lakeIce = null, sea = null }) {
       // globalThis.IMKS_WATER_WIND overrides the wind (renders for comparison).
       const water = waterWindParameters(globalThis.IMKS_WATER_WIND ?? wind);
       if (destroyed || gl.isContextLost()) return;
@@ -1330,7 +1431,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // leave the visible terrain unchanged. Keep its shaded colour/depth
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
-      const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,water,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
+      const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
         shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
@@ -1364,6 +1465,13 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform3fv(u(scene,'lakePalette'),lakeColours);
       const iceSize=ICE_ALTITUDES.count*ICE_DEPTHS.length,hasIce=lakeIce?.length===iceSize;
       gl.uniform1i(u(scene,'hasIce'),hasIce);if(hasIce)gl.uniform4fv(u(scene,'iceTable'),lakeIce);
+      // Resolved waves: the wind's (around its direction), the sea's swell and
+      // wind-wave peak (sea: the marine forecast, { swell: { height, period,
+      // direction }, windWavePeriod }).
+      const waves=waveSet(water,sea,noiseOrigin);
+      gl.uniform4fv(u(scene,'waveSet'),waves.waves);gl.uniform4fv(u(scene,'swellSet'),waves.swell);gl.uniform3fv(u(scene,'swellAmp'),waves.swellAmp);
+      gl.uniform1i(u(scene,'seaKnown'),!!sea?.swell);
+      gl.uniform1f(u(scene,'seaPeak'),sea?.windWavePeriod>0.5?9.81*sea.windWavePeriod**2/(2*Math.PI):0);
       gl.uniform1f(u(scene,'waterWind'),water.speed);gl.uniform1f(u(scene,'waterGust'),water.gust);gl.uniform2fv(u(scene,'windTo'),water.to||[0,1]);gl.uniform1i(u(scene,'windKnown'),!!water.to);
       // The Moon's glitter while the Sun is the light (physicalSky gives it
       // flux from twilight on; none in daylight).

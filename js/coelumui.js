@@ -1,6 +1,6 @@
 import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures } from './weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures, loadMarineForecast, marineAt } from './weather.js';
 import { lakeIceTable, seasonStart } from './lakeice.js';
 import { setWeatherRefraction } from './refraction.js';
 import {detailRiseSet} from './detailriseset.js';
@@ -537,6 +537,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   let airForecast = true, cloudsShown = true;
   try { airForecast = localStorage.getItem('imks-coelum-air-forecast') !== 'false'; cloudsShown = localStorage.getItem('imks-coelum-clouds') !== 'false'; } catch { /* private mode */ }
   const showClouds = on => { cloudsShown = on; try { localStorage.setItem('imks-coelum-clouds', String(on)); } catch { /* private mode */ } };
+  let marine = null, marineKey = '';
   let skyForecast = null, skyForecastKey = '', snowSamples = null, snowKey = '', snowMemo = null, forecastAir = null;
   let cloudProfile = null, cloudKey = '', cloudMemo = null, cloudGrid = null, cloudGridKey = '';
   // Refraction (refraction.js) from the forecast: the surface layer a
@@ -566,6 +567,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       if (p) loadSurfaceLayer(p, Number.isFinite(p[2]) ? p[2] : 0).then(f => { if (surfaceKey === surface) { surfaceLayer = f; draw(); } }).catch(() => {});
     }
     const coarse = p ? `${p[0].toFixed(1)},${p[1].toFixed(1)}` : '';
+    if (coarse !== marineKey) {
+      marineKey = coarse; marine = null;
+      if (p) loadMarineForecast(p).then(m => { if (marineKey === coarse && m) { marine = m; draw(); } }).catch(() => {});
+    }
     if (coarse !== cloudGridKey) {
       cloudGridKey = coarse; cloudGrid = null;
       if (p) cloudCoverGrid(p).then(g => { if (cloudGridKey === coarse && g) { cloudGrid = g; cloudMemo = null; draw(); } });
@@ -598,6 +603,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   };
   // The forecast's 10 m wind for the chart's hour (m/s, the direction it
   // blows from, gusts): how rough water is, where sheltered and how patchy.
+  // The sea's swell and wind waves for the chart's hour (resolved waves).
+  const skySea = () => airForecast && observerOrigin(place) === 'topocentric' ? marineAt(marine, t * 1000) : null;
   const skyWind = () => {
     if (!airForecast || observerOrigin(place) !== 'topocentric' || !skyForecast?.time) return null;
     const f = forecastAt(skyForecast, t * 1000);
@@ -1009,7 +1016,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (moons) { hideTerrainLens(); moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
     applyLock();
     // The air (set or forecast) and snow for this place and hour.
-    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.terrainWind = skyWind(); layers.sky.terrainLakeIce = skyLakeIce(); layers.sky.clouds = skyClouds(); airControls();
+    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.terrainWind = skyWind(); layers.sky.terrainLakeIce = skyLakeIce(); layers.sky.terrainSea = skySea(); layers.sky.clouds = skyClouds(); airControls();
     setWeatherRefraction(refractionWeather(), t * 1000);
     const view = mark(), F = mountMatrix();
     // the camera in the horizon's frame, for drawing

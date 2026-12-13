@@ -319,6 +319,40 @@ export async function deleteAreaSeasonTemperatures(id) {
   try { await (await caches.open(WEATHER_CACHE)).delete(cacheURL(`season-area-${id}`)); } catch { /* best effort */ }
 }
 
+// The sea's state for resolved waves (terrainrender.js draw's sea): swell
+// height (m), period (s) and direction (° from), and the wind waves' period,
+// hourly, from Open-Meteo's marine forecast at the nearest sea point (the
+// place, else 16 points 15 and 40 km around it: an inland viewpoint may
+// overlook the sea). Cached per 0.1° for 3 hours; null where there is no sea
+// within reach, offline without a saved one, or on failure.
+const MARINE = { swellHeight: 'swell_wave_height', swellPeriod: 'swell_wave_period', swellDirection: 'swell_wave_direction', windWavePeriod: 'wind_wave_period' };
+export async function loadMarineForecast([lat, lon], { offline = false, signal } = {}) {
+  const k = `marine-${round(lat, .1).toFixed(1)},${round(lon, .1).toFixed(1)}`, cached = await readCached(k);
+  if (cached && (Date.now() - cached.fetched < 3 * HOUR || isOffline(offline))) return cached.sea ? cached : null;
+  if (isOffline(offline)) return null;
+  const points = [[lat, lon]];
+  for (const km of [15, 40]) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; points.push([lat + km / 111.2 * Math.cos(a), lon + km / (111.2 * Math.cos(lat * Math.PI / 180)) * Math.sin(a)]); }
+  try {
+    const q = new URLSearchParams({ latitude: points.map(p => p[0].toFixed(3)).join(','), longitude: points.map(p => p[1].toFixed(3)).join(','), hourly: Object.values(MARINE).join(','), timezone: 'GMT', timeformat: 'unixtime', past_days: '1', forecast_days: '7' });
+    const r = await fetch(`https://marine-api.open-meteo.com/v1/marine?${q}`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]) : AbortSignal.timeout(TIMEOUT) });
+    if (!r.ok) throw new Error(`Marine forecast HTTP ${r.status}`);
+    const answers = [].concat(await r.json());
+    const sea = answers.find(a => a?.hourly?.swell_wave_height?.some(v => v != null));
+    const value = { format: FORMAT, fetched: Date.now(), sea: !!sea, ...(sea ? { time: sea.hourly.time.map(t => t * 1000), ...Object.fromEntries(Object.entries(MARINE).map(([name, field]) => [name, sea.hourly[field]])) } : {}) };
+    await store(k, value, { keep: 6, prunable: name => name.startsWith('marine-') });
+    return value.sea ? value : null;
+  } catch (error) { if (signal?.aborted) throw error; return cached?.sea ? cached : null; }
+}
+// The sea's state at a moment (the nearest hour), for draw's sea.
+export function marineAt(marine, date) {
+  if (!marine?.time?.length) return null;
+  let i = 0, best = Infinity;
+  marine.time.forEach((t, k) => { const d = Math.abs(t - +date); if (d < best) { best = d; i = k; } });
+  if (best > 3 * HOUR) return null;
+  const v = name => marine[name]?.[i];
+  return { swell: v('swellHeight') != null ? { height: Math.round(v('swellHeight') * 20) / 20, period: Math.round(v('swellPeriod') * 2) / 2, direction: Math.round(v('swellDirection') / 5) * 5 } : null, windWavePeriod: v('windWavePeriod') != null ? Math.round(v('windWavePeriod') * 2) / 2 : null };
+}
+
 // Forecasts of snow depth around a place for snowLineFrom: a light grid
 // 42 km wide (7×7 places, 7 km apart) fetched for it, else, offline or on
 // failure, the places of any saved grid within 25 km. Null without any.
