@@ -24,8 +24,10 @@ export const levelDepth = k => LEVELS[k];
 // Shoal tints by the safety depth s (draft + margin): darker under s/2, then s, 2s, max(3s, 20 m).
 export function depthColors(settings) {
   const P = palette(settings), s = Math.max(0.3, settings.safety), d3 = Math.max(3 * s, 20);
+  // Sea level and tiny negative depths quantised to zero are shallow water.
+  // Fade on the positive (land) side, so zero never exposes pale background.
   return ['interpolate', ['linear'], ['elevation'],
-    -12000, P.deep, -d3 - E, P.deep, -d3, P.mid2, -2 * s - E, P.mid2, -2 * s, P.mid, -s - E, P.mid, -s, P.shoal1, -s / 2 - E, P.shoal1, -s / 2, P.shoal2, -E, P.shoal2, 0, 'rgba(0,0,0,0)'];
+    -12000, P.deep, -d3 - E, P.deep, -d3, P.mid2, -2 * s - E, P.mid2, -2 * s, P.mid, -s - E, P.mid, -s, P.shoal1, -s / 2 - E, P.shoal1, -s / 2, P.shoal2, 0, P.shoal2, E, 'rgba(0,0,0,0)'];
 }
 // Contours: chart levels by zoom (deep ones first), the safety contour always.
 export function contourFilter(settings) {
@@ -50,14 +52,15 @@ export function mapStyle({ vector, depth, contour, settings, baseAttribution = M
     // A shoreline band under the DEM fills its transparent coastal gaps with
     // assumed <1.2 m water. Actual marine depths draw over it. Stroke each
     // shoreline, rather than filling its interior: atoll lagoons stay open.
-    // Three z10 DEM pixels seaward cover about one native cell diagonal;
+    // Cover two coastal-cell diagonals, including the extra interpolation
+    // footprint around raster land. Per-ring width caps preserve lagoons;
     // cap the geographic reach beyond native zoom instead of flooding bays.
     L.push({ id: 'coastal-shallows', type: 'line', source: 'basemap', 'source-layer': 'aqua_coast', minzoom: 7,
       layout: { visibility: settings.depthShading ? 'visible' : 'none', 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': P.shoal2, 'line-width': ['interpolate', ['exponential', 2], ['zoom'],
-        7, ['min', 6, ['*', .125, ['get', 'coast_width']]],
-        10, ['min', 6, ['get', 'coast_width']],
-        18, ['min', 1536, ['*', 256, ['get', 'coast_width']]]] } });
+        7, ['min', 12, ['*', .125, ['get', 'coast_width']]],
+        10, ['min', 12, ['get', 'coast_width']],
+        18, ['min', 3072, ['*', 256, ['get', 'coast_width']]]] } });
     L.push({ id: 'depth', type: 'color-relief', source: 'depth', minzoom: 7, paint: { 'color-relief-color': depthColors(settings), 'color-relief-opacity': settings.depthShading ? 1 : 0 } });
     L.push({ id: 'seabed', type: 'hillshade', source: 'depth', minzoom: 7, layout: { visibility: settings.seabed ? 'visible' : 'none' }, paint: { 'hillshade-exaggeration': .35, 'hillshade-shadow-color': settings.night ? 'rgba(0,0,0,.5)' : 'rgba(40,80,120,.35)', 'hillshade-highlight-color': settings.night ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.4)', 'hillshade-accent-color': 'rgba(0,0,0,0)', 'hillshade-illumination-anchor': 'map' } });
   }
@@ -84,6 +87,10 @@ export function mapStyle({ vector, depth, contour, settings, baseAttribution = M
   // Light sectors under the names.
   const visible = ['>=', ['zoom'], ['get', 'minzoom']];
   const marksOn = settings.seamarks ? 'visible' : 'none';
+  const area = ['all', ['==', ['get', 'area'], true], visible];
+  L.push({ id: 'seamark-area-fill', type: 'fill', source: 'seamarks', minzoom: 9, filter: area, layout: { visibility: marksOn }, paint: { 'fill-color': P.light, 'fill-opacity': .07 } });
+  L.push({ id: 'seamark-area-boundaries', type: 'line', source: 'seamarks', minzoom: 9, filter: area, layout: { visibility: marksOn }, paint: { 'line-color': P.light, 'line-width': zoom(9, 1.3, 14, 2), 'line-dasharray': [4, 2] } });
+  L.push({ id: 'seamark-area-labels', type: 'symbol', source: 'seamarks', minzoom: 10, filter: area, layout: { visibility: marksOn, 'symbol-placement': 'line', 'symbol-spacing': 350, 'text-field': ['get', 'label'], 'text-font': REGULAR, 'text-size': 11, 'text-max-angle': 30 }, paint: { 'text-color': P.light, 'text-halo-color': P.markHalo, 'text-halo-width': 1.5 } });
   L.push({ id: 'seamark-sectors', type: 'symbol', source: 'seamarks', minzoom: 10, filter: ['all', ['has', 'sectors'], visible], layout: { visibility: marksOn, 'icon-image': ['get', 'sectors'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': zoom(10, .6, 14, 1) }, paint: { 'icon-opacity': .85 } });
   // Names.
   const waterName = { 'text-field': NAME, 'text-font': ITALIC, 'text-size': ['match', ['get', 'class'], 'ocean', 15, 'sea', 13.5, 12], 'text-max-width': 7, 'text-letter-spacing': .08 };
@@ -93,7 +100,7 @@ export function mapStyle({ vector, depth, contour, settings, baseAttribution = M
   L.push({ id: 'place-names', type: 'symbol', source: 'basemap', 'source-layer': 'place', minzoom: 5, filter: ['in', ['get', 'class'], ['literal', ['city', 'town', 'village', 'hamlet', 'island', 'islet']]], layout: { 'text-field': NAME, 'text-font': ['match', ['get', 'class'], ['city', 'town'], ['literal', MEDIUM], ['island', 'islet'], ['literal', BOLD], ['literal', REGULAR]], 'text-size': ['interpolate', ['linear'], ['zoom'], 6, ['match', ['get', 'class'], 'city', 13, 'town', 11, 10], 14, ['match', ['get', 'class'], 'city', 17, 'town', 15, 13]], 'text-max-width': 8, 'symbol-sort-key': ['match', ['get', 'class'], 'city', 1, 'town', 2, 'island', 3, 'village', 4, 5], 'text-padding': 4 }, paint: { 'text-color': P.place, 'text-halo-color': P.placeHalo, 'text-halo-width': 1.4 } });
   // Seamarks: flares, symbols and labels.
   L.push({ id: 'seamark-flares', type: 'symbol', source: 'seamarks', minzoom: 7, filter: ['all', ['has', 'flare'], visible], layout: { visibility: marksOn, 'icon-image': ['get', 'flare'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['get', 'rank'], 'icon-size': zoom(8, .75, 14, 1) } });
-  L.push({ id: 'seamark-icons', type: 'symbol', source: 'seamarks', minzoom: 7, filter: visible, layout: { visibility: marksOn, 'icon-image': ['get', 'symbol'], 'icon-anchor': ['case', ['in', 'mark|', ['get', 'symbol']], 'bottom', 'center'], 'icon-offset': ['case', ['in', 'mark|', ['get', 'symbol']], ['literal', [0, 4]], ['literal', [0, 0]]], 'icon-allow-overlap': ['step', ['zoom'], false, 14, true], 'icon-padding': 0, 'symbol-sort-key': ['get', 'rank'], 'icon-size': zoom(8, .75, 13, .9, 16, 1.1) } });
-  L.push({ id: 'seamark-labels', type: 'symbol', source: 'seamarks', minzoom: 9, filter: ['all', visible, ['any', ['all', ['has', 'light'], ['>=', ['zoom'], ['get', 'lightzoom']]], ['all', ['!=', ['get', 'name'], ''], ['in', ['get', 'type'], ['literal', ['harbour', 'marina', 'light_major', 'anchorage']]], ['>=', ['zoom'], ['+', ['get', 'minzoom'], 1]]]]], layout: { visibility: marksOn, 'text-field': ['format', ['case', ['in', ['get', 'type'], ['literal', ['harbour', 'marina', 'light_major', 'anchorage']]], ['get', 'name'], ''], { 'text-font': ['literal', MEDIUM] }, ['case', ['all', ['has', 'light'], ['in', ['get', 'type'], ['literal', ['harbour', 'marina', 'light_major', 'anchorage']]], ['!=', ['get', 'name'], '']], '\n', ''], {}, ['coalesce', ['get', 'light'], ''], { 'text-font': ['literal', ITALIC], 'font-scale': .9, 'text-color': P.light }], 'text-font': REGULAR, 'text-size': 11.5, 'text-anchor': 'left', 'text-offset': [1.1, .2], 'text-max-width': 12, 'text-optional': true, 'symbol-sort-key': ['get', 'rank'], 'text-padding': 2 }, paint: { 'text-color': P.mark, 'text-halo-color': P.markHalo, 'text-halo-width': 1.4 } });
+  L.push({ id: 'seamark-icons', type: 'symbol', source: 'seamarks', minzoom: 7, filter: ['all', ['==', ['geometry-type'], 'Point'], visible], layout: { visibility: marksOn, 'icon-image': ['get', 'symbol'], 'icon-anchor': ['case', ['in', 'mark|', ['get', 'symbol']], 'bottom', 'center'], 'icon-offset': ['case', ['in', 'mark|', ['get', 'symbol']], ['literal', [0, 4]], ['literal', [0, 0]]], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0, 'symbol-sort-key': ['get', 'rank'], 'icon-size': zoom(8, .75, 13, .9, 16, 1.1) } });
+  L.push({ id: 'seamark-labels', type: 'symbol', source: 'seamarks', minzoom: 9, filter: ['all', ['==', ['geometry-type'], 'Point'], visible, ['any', ['all', ['has', 'light'], ['>=', ['zoom'], ['get', 'lightzoom']]], ['all', ['!=', ['get', 'name'], ''], ['in', ['get', 'type'], ['literal', ['harbour', 'marina', 'light_major', 'anchorage']]], ['>=', ['zoom'], ['+', ['get', 'minzoom'], 1]]]]], layout: { visibility: marksOn, 'text-field': ['format', ['case', ['in', ['get', 'type'], ['literal', ['harbour', 'marina', 'light_major', 'anchorage']]], ['get', 'name'], ''], { 'text-font': ['literal', MEDIUM] }, ['case', ['all', ['has', 'light'], ['in', ['get', 'type'], ['literal', ['harbour', 'marina', 'light_major', 'anchorage']]], ['!=', ['get', 'name'], '']], '\n', ''], {}, ['coalesce', ['get', 'light'], ''], { 'text-font': ['literal', ITALIC], 'font-scale': .9, 'text-color': P.light }], 'text-font': REGULAR, 'text-size': 11.5, 'text-anchor': 'left', 'text-offset': [1.1, .2], 'text-max-width': 12, 'text-optional': true, 'symbol-sort-key': ['get', 'rank'], 'text-padding': 2 }, paint: { 'text-color': P.mark, 'text-halo-color': P.markHalo, 'text-halo-width': 1.4 } });
   return { version: 8, sources, layers: L };
 }

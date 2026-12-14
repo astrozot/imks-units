@@ -3,7 +3,7 @@
 // the service worker's own URLs, which it consults first. The list of areas
 // lives in localStorage; tiles shared by several areas stay until the last
 // of them is removed.
-import { TILE_RELAY } from './config.js';
+import { TILE_RELAY, DEPTH_REVISION } from './config.js';
 import { cellsFor, cellKey } from './seamarks.js';
 
 export const SAVED = 'aqua-saved';
@@ -72,12 +72,15 @@ export async function saveArea({ name, bounds, signal, progress = () => {} }) {
   const worker = async () => {
     while (next < jobs.length) {
       const job = jobs[next++];
-      if (!(await cache.match(job.key))) {
+      const kept = await cache.match(job.key), depth = job.kind === 'depth' || job.kind === 'depthc';
+      if (!kept || (depth && kept.headers.get('X-Aqua-Depth') !== DEPTH_REVISION)) {
         try {
           const r = await fetchOk(job.url, signal);
           if (r.ok) {
             const data = await r.arrayBuffer(); bytes += data.byteLength;
-            await cache.put(job.key, new Response(data, { headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream' } }));
+            const headers = { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream' };
+            if (depth) headers['X-Aqua-Depth'] = r.headers.get('X-Aqua-Depth') || '';
+            await cache.put(job.key, new Response(data, { headers }));
           } else if (job.kind === 'base' && r.status !== 404) failed.push(job);
         } catch (error) { if (signal.aborted) throw error; if (job.kind === 'base') failed.push(job); }
       }

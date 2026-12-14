@@ -1,0 +1,152 @@
+{
+  "source": "OpenStreetMap / Overpass, ODbL, fetched 2026-12-14",
+  "elements": [
+    {
+      "type": "node",
+      "id": 1424070341,
+      "lon": 11.350733,
+      "lat": 54.54125,
+      "tags": {
+        "seamark:buoy_safe_water:colour": "red;white",
+        "seamark:buoy_safe_water:colour_pattern": "vertical",
+        "seamark:buoy_safe_water:shape": "pillar",
+        "seamark:information": "If there is a risk of ice the buoy will not be replaced during the winter season.",
+        "seamark:light:character": "Iso",
+        "seamark:light:colour": "white",
+        "seamark:light:period": "8",
+        "seamark:lnam": "00B44010D19500B3",
+        "name": "KO 8-T 65",
+        "seamark:topmark:colour": "red",
+        "seamark:topmark:shape": "sphere",
+        "seamark:type": "buoy_safe_water"
+      }
+    },
+    {
+      "type": "way",
+      "id": 156048341,
+      "bounds": {
+        "minlat": 54.5234025,
+        "minlon": 11.4517351,
+        "maxlat": 54.5857146,
+        "maxlon": 11.6215985
+      },
+      "geometry": [
+        {
+          "lat": 54.5857146,
+          "lon": 11.4857198
+        },
+        {
+          "lat": 54.5713931,
+          "lon": 11.4517351
+        },
+        {
+          "lat": 54.5597915,
+          "lon": 11.4758515
+        },
+        {
+          "lat": 54.5439028,
+          "lon": 11.5154573
+        },
+        {
+          "lat": 54.5334596,
+          "lon": 11.5576749
+        },
+        {
+          "lat": 54.5234025,
+          "lon": 11.6215985
+        },
+        {
+          "lat": 54.5635291,
+          "lon": 11.6211099
+        },
+        {
+          "lat": 54.5657056,
+          "lon": 11.5984871
+        },
+        {
+          "lat": 54.5680767,
+          "lon": 11.57384
+        },
+        {
+          "lat": 54.5719124,
+          "lon": 11.5653419
+        },
+        {
+          "lat": 54.5726588,
+          "lon": 11.5577888
+        },
+        {
+          "lat": 54.5711661,
+          "lon": 11.5513515
+        },
+        {
+          "lat": 54.5733663,
+          "lon": 11.5344213
+        },
+        {
+          "lat": 54.5792703,
+          "lon": 11.5032326
+        },
+        {
+          "lat": 54.5857146,
+          "lon": 11.4857198
+        }
+      ],
+      "tags": {
+        "name": "Rødsand II Havmøllepark",
+        "name:da": "Rødsand II Havmøllepark",
+        "name:de": "Rødsand II Offshore-Windpark",
+        "plant:method": "wind_turbine",
+        "plant:output:electricity": "yes",
+        "plant:source": "wind",
+        "power": "plant",
+        "ref:EU:ENTSOE_EIC": "45W000000000021Y",
+        "seamark:production_area:category": "wind_farm",
+        "seamark:type": "production_area",
+        "source": "best guess"
+      }
+    },
+    {
+      "type": "way",
+      "id": 1272698036,
+      "bounds": {
+        "minlat": 54.5758372,
+        "minlon": 11.3559256,
+        "maxlat": 54.5927033,
+        "maxlon": 11.3875686
+      },
+      "geometry": [
+        {
+          "lat": 54.5758372,
+          "lon": 11.3783736
+        },
+        {
+          "lat": 54.5830651,
+          "lon": 11.3875686
+        },
+        {
+          "lat": 54.5927033,
+          "lon": 11.3651188
+        },
+        {
+          "lat": 54.5854827,
+          "lon": 11.3559256
+        },
+        {
+          "lat": 54.5758372,
+          "lon": 11.3783736
+        }
+      ],
+      "tags": {
+        "access": "no",
+        "construction": "holding_area",
+        "landuse": "construction",
+        "name": "Femern Fixed Link Holding Area North",
+        "seamark:name": "Femern Fixed Link Holding Area North",
+        "seamark:restricted_area:category": "safety",
+        "seamark:restricted_area:restriction": "no_entry",
+        "seamark:type": "restricted_area"
+      }
+    }
+  ]
+}

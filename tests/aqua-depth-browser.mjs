@@ -15,6 +15,8 @@ if (!browserType) throw new Error('Playwright is required.');
 const root = path.resolve(new URL('..', import.meta.url).pathname);
 const heights = Float32Array.from({ length: 512 * 512 }, (_, i) => i % 512 < 256 ? 1 : -8);
 const tile = await AquaDepth.encode(heights, 'depth');
+const zeroTile = await AquaDepth.encode(new Float32Array(512 * 512), 'depth');
+const shallowTile = await AquaDepth.encode(new Float32Array(512 * 512).fill(-.01), 'depth');
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/') {
@@ -24,6 +26,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/depth/')) {
     res.setHeader('content-type', 'image/png'); res.end(tile); return;
+  }
+  if (url.pathname.startsWith('/sea-level/') || url.pathname.startsWith('/very-shallow/')) {
+    res.setHeader('content-type', 'image/png'); res.end(url.pathname.startsWith('/sea-level/') ? zeroTile : shallowTile); return;
   }
   try {
     const file = path.join(root, url.pathname);
@@ -39,8 +44,8 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  const rows = await page.evaluate(async () => {
-    const { depthColors } = await import('/aqua/style.js');
+  const { rows, shallows } = await page.evaluate(async () => {
+    const { depthColors, PALETTES } = await import('/aqua/style.js');
     const bounds = [8.4375, 44.087585, 8.7890625, 44.339565];
     const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * 371.5 / 1024))) * 180 / Math.PI;
     const map = new maplibregl.Map({
@@ -62,8 +67,25 @@ try {
       gl.readPixels(0, y, 512, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       rows.push(Array.from({ length: 512 }, (_, x) => Array.from(pixels.slice(x * 4, x * 4 + 3))));
     }
+    const shallows = [];
+    // Both exact sea level and tiny negative depths that quantise to zero
+    // must remain fully opaque shallow water, at every enlargement and mode.
+    for (const kind of ['sea-level', 'very-shallow']) {
+      const idle = new Promise(resolve => map.once('idle', resolve));
+      map.getSource('depth').setTiles([location.origin + '/' + kind + '/{z}/{x}/{y}']);
+      await idle;
+      for (const night of [false, true]) for (const zoom of [12, 14, 17]) {
+        const idle = new Promise(resolve => map.once('idle', resolve));
+        map.setPaintProperty('depth', 'color-relief-color', depthColors({ safety: 2.8, night }));
+        map.jumpTo({ zoom });
+        await idle;
+        const p = new Uint8Array(4);
+        gl.readPixels(256, 128, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p);
+        shallows.push({ kind, night, zoom, rgb: [...p.slice(0, 3)], expected: PALETTES[night ? 'night' : 'day'].shoal2 });
+      }
+    }
     map.remove();
-    return rows;
+    return { rows, shallows };
   });
   assert.deepEqual(errors, []);
   for (const row of rows) {
@@ -77,7 +99,11 @@ try {
     for (let x = 1; x < row.length; x++) if (row[x].some((v, k) => Math.abs(v - row[x - 1][k]) > 5)) changes++;
     assert.ok(changes <= 10, `Depth bands must stay smooth across zero (${changes} sharp color changes)`);
   }
-  console.log(`Aqua depth shading (${engine}): clean interpolation across the Terrarium zero boundary.`);
+  for (const sample of shallows) {
+    const expected = [1, 3, 5].map(i => parseInt(sample.expected.slice(i, i + 2), 16));
+    assert.ok(sample.rgb.every((v, k) => Math.abs(v - expected[k]) <= 2), `${sample.kind}, night=${sample.night}, zoom=${sample.zoom}: zero-depth water must not turn pale (${sample.rgb})`);
+  }
+  console.log(`Aqua depth shading (${engine}): clean Terrarium interpolation; sea-level and quantised shallow water stay blue across zooms in both modes.`);
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

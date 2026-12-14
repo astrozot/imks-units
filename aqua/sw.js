@@ -7,7 +7,7 @@
 // Each comes from saved areas first ('aqua-saved', written by offline.js),
 // then from recently viewed copies, then from the network.
 importScripts('land.js', 'depth.js');
-const VERSION = 'aqua-v6';
+const VERSION = 'aqua-v8';
 const FILES = ['./', 'index.html', 'aqua.css', 'app.js', 'style.js', 'seamarks.js', 'symbols.js', 'marine.js', 'nav.js', 'offline.js', 'land.js', 'depth.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md',
   // Shared with Terra: look, map engine, search, orientation and the panorama.
   '../terra/terra.css', '../terra/vendor/maplibre-gl.js', '../terra/vendor/maplibre-gl.css', '../terra/vendor/maplibre-contour.js', '../terra/vendor/maplibre-LICENSE.txt', '../terra/vendor/contour-LICENSE.txt',
@@ -98,13 +98,24 @@ function depthGrid(z, x, y) {
 }
 async function depthTile(event, kind, z, x, y, key) {
   if (z < AquaDepth.MIN_ZOOM || z > AquaDepth.MAX_ZOOM) return new Response(null, { status: 404 });
-  const hit = (await saved(key)) || (await (await caches.open(DEPTHS)).match(key));
-  if (hit) return hit;
+  const stored = await saved(key), recent = await (await caches.open(DEPTHS)).match(key);
+  const current = response => response?.headers.get('X-Aqua-Depth') === AquaDepth.REVISION;
+  if (current(stored)) return stored;
+  if (current(recent)) {
+    if (stored) {
+      const copy = recent.clone();
+      event.waitUntil(caches.open(SAVED).then(cache => cache.put(key, copy)).catch(() => {}));
+    }
+    return recent;
+  }
   if (!online()) return new Response(null, { status: 404 });
   const heights = await depthGrid(z, x, y);
   if (!heights) return new Response(null, { status: 404 });
-  const png = await AquaDepth.encode(heights, kind), copy = () => new Response(png, { headers: { 'Content-Type': 'image/png' } });
+  const png = await AquaDepth.encode(heights, kind), copy = () => new Response(png, { headers: { 'Content-Type': 'image/png', 'X-Aqua-Depth': AquaDepth.REVISION } });
   event.waitUntil(remember(key, copy(), DEPTHS, DEPTHS_LIMIT).catch(() => {}));
+  // Upgrade already-saved areas as they are viewed online, preserving their
+  // other tiles. Legacy images must not restore the zero-depth holes offline.
+  if (stored) event.waitUntil(caches.open(SAVED).then(cache => cache.put(key, copy())).catch(() => {}));
   return copy();
 }
 

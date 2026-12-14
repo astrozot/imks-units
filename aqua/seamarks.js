@@ -3,6 +3,7 @@
 // gets, from which zoom it shows, and what its light does.
 
 export const CELL = 2;
+export const AREA_TYPES = new Set(['restricted_area', 'military_area', 'production_area', 'marine_farm', 'dumping_ground', 'precautionary_area', 'cable_area', 'pipeline_area']);
 export const BASE = 'https://aqua-seamarks.marco-lombardi.workers.dev/v1/';
 export const cellKey = (x, y) => `${x}-${y}`;
 export const cellsFor = ([w, s, e, n]) => {
@@ -18,18 +19,18 @@ const list = value => String(value || '').split(';').map(s => s.trim()).filter(B
 // [label, minimum zoom, priority (lower draws on top and wins collisions)]
 const KINDS = {
   light_major: ['Lighthouse', 7, 1], light_minor: ['Light', 11, 3], light_vessel: ['Light vessel', 8, 1], light_float: ['Light float', 10, 2], landmark: ['Landmark', 12, 5],
-  buoy_lateral: ['Lateral buoy', 12, 4], beacon_lateral: ['Lateral beacon', 12, 4], buoy_cardinal: ['Cardinal buoy', 11, 3], beacon_cardinal: ['Cardinal beacon', 11, 3],
-  buoy_isolated_danger: ['Isolated danger buoy', 11, 3], beacon_isolated_danger: ['Isolated danger beacon', 11, 3], buoy_safe_water: ['Safe water buoy', 11, 4], beacon_safe_water: ['Safe water beacon', 11, 4],
-  buoy_special_purpose: ['Special mark (buoy)', 13, 6], beacon_special_purpose: ['Special mark (beacon)', 13, 6], buoy_installation: ['Installation buoy', 13, 6], mooring: ['Mooring', 15, 8],
+  buoy_lateral: ['Lateral buoy', 10, 4], beacon_lateral: ['Lateral beacon', 10, 4], buoy_cardinal: ['Cardinal buoy', 10, 3], beacon_cardinal: ['Cardinal beacon', 10, 3],
+  buoy_isolated_danger: ['Isolated danger buoy', 10, 3], beacon_isolated_danger: ['Isolated danger beacon', 10, 3], buoy_safe_water: ['Safe water buoy', 10, 4], beacon_safe_water: ['Safe water beacon', 10, 4],
+  buoy_special_purpose: ['Special mark (buoy)', 10, 6], beacon_special_purpose: ['Special mark (beacon)', 10, 6], buoy_installation: ['Installation buoy', 10, 6], mooring: ['Mooring', 15, 8],
   harbour: ['Harbour', 9, 2], small_craft_facility: ['Small craft facility', 13, 6], marina: ['Marina', 10, 2], anchorage: ['Anchorage', 11, 5], anchor_berth: ['Anchor berth', 13, 6], berth: ['Berth', 15, 8],
-  wreck: ['Wreck', 12, 5], rock: ['Rock', 12, 5], obstruction: ['Obstruction', 12, 5], platform: ['Platform', 10, 4], pile: ['Pile', 15, 8], fog_signal: ['Fog signal', 13, 6],
-  restricted_area: ['Restricted area', 12, 7], pilot_boarding: ['Pilot boarding place', 12, 6], rescue_station: ['Rescue station', 12, 5], signal_station_traffic: ['Traffic signal station', 13, 6], signal_station_warning: ['Signal station', 13, 6],
+  wreck: ['Wreck', 10, 5], rock: ['Rock', 10, 5], obstruction: ['Obstruction', 10, 5], platform: ['Platform', 10, 4], pile: ['Pile', 15, 8], fog_signal: ['Fog signal', 13, 6],
+  restricted_area: ['Restricted area', 9, 7], military_area: ['Military area', 9, 7], production_area: ['Production area', 9, 7], marine_farm: ['Marine farm', 10, 7], dumping_ground: ['Dumping ground', 10, 7], precautionary_area: ['Precautionary area', 9, 7], cable_area: ['Cable area', 10, 7], pipeline_area: ['Pipeline area', 10, 7], pilot_boarding: ['Pilot boarding place', 12, 6], rescue_station: ['Rescue station', 12, 5], signal_station_traffic: ['Traffic signal station', 13, 6], signal_station_warning: ['Signal station', 13, 6],
   radio_station: ['Radio station', 13, 6], radar_transponder: ['Radar transponder', 13, 6], separation_boundary: ['Traffic separation', 11, 9], separation_line: ['Traffic separation', 11, 9], separation_lane: ['Traffic lane', 11, 9],
   bridge: ['Bridge', 14, 7], cable_submarine: ['Submarine cable', 13, 9], pipeline_submarine: ['Submarine pipeline', 13, 9], shoreline_construction: ['Shoreline construction', 15, 8], gate: ['Gate', 14, 7], dam: ['Dam', 14, 7], lock_basin: ['Lock', 13, 6],
   notice: ['Notice mark', 15, 8], distance_mark: ['Distance mark', 15, 9], recommended_track: ['Recommended track', 13, 9], navigation_line: ['Leading line', 13, 9], sea_area: ['Sea area', 12, 9], fairway: ['Fairway', 12, 9],
 };
 const LIGHT_TYPES = new Set(['light_major', 'light_minor', 'light_vessel', 'light_float']);
-// Lines and areas (stored as their centres): not drawn as points. Lights on
+// Lines and areas: not drawn as points. Areas may carry geometry; lights on
 // them are kept.
 const NOT_POINTS = new Set(['separation_boundary', 'separation_line', 'separation_lane', 'separation_zone', 'separation_roundabout', 'separation_crossing', 'cable_submarine', 'cable_overhead', 'pipeline_submarine', 'pipeline_overhead', 'recommended_track', 'navigation_line', 'fairway', 'sea_area', 'restricted_area', 'dredged_area', 'production_area', 'military_area', 'precautionary_area', 'inshore_traffic_zone', 'marine_farm', 'dumping_ground', 'territorial_sea_baseline', 'shoreline_construction', 'coastguard_station', 'anchorage_area', 'seaplane_landing_area', 'cable_area', 'pipeline_area', 'harbour_basin']);
 
@@ -177,11 +178,16 @@ export function classify(tags) {
   return { type, kind: label, name, symbol, minzoom: z, rank, lights, range };
 }
 
-// GeoJSON for the map from cell features [id, lon, lat, tags].
+// GeoJSON from cell features [id, lon, lat, tags, optional area geometry].
 export function toGeoJSON(features) {
   const out = [];
-  for (const [id, lon, lat, tags] of features) {
+  for (const [id, lon, lat, tags, geometry] of features) {
     const c = classify(tags);
+    if (AREA_TYPES.has(c.type) && geometry) {
+      const restriction = list(tags[`${c.type}:restriction`] || tags['restricted_area:restriction']).map(humanize).join('; ');
+      const category = humanize(tags[`${c.type}:category`]);
+      out.push({ type: 'Feature', properties: { id, kind: c.kind, name: c.name, type: c.type, minzoom: c.minzoom, rank: c.rank, area: true, lon, lat, restriction, label: [c.name || category || c.kind, restriction].filter(Boolean).join(' · ') }, geometry });
+    }
     if (NOT_POINTS.has(c.type) && !c.lights.length) continue;
     const props = { id, kind: c.kind, name: c.name, symbol: c.symbol, minzoom: c.minzoom, rank: c.rank, type: c.type };
     if (c.lights.length) {
@@ -203,6 +209,8 @@ export function details(tags, { eyeHeight = 2 } = {}) {
   const t = tags || {}, c = classify(t), rows = [];
   const type = c.type;
   const category = t[`${type}:category`]; if (category) rows.push(['Category', humanize(list(category).join(', '))]);
+  const restriction = t[`${type}:restriction`] || t['restricted_area:restriction'];
+  if (restriction) rows.push(['Restrictions', list(restriction).map(humanize).join('; ')]);
   const colour = t[`${type}:colour`]; if (colour) rows.push(['Colour', list(colour).map(humanize).join(', ') + (t[`${type}:colour_pattern`] ? ` (${t[`${type}:colour_pattern`]})` : '')]);
   const shape = t[`${type}:shape`]; if (shape) rows.push(['Shape', humanize(shape)]);
   if (t['topmark:shape']) rows.push(['Topmark', humanize(t['topmark:shape']) + (t['topmark:colour'] ? `, ${list(t['topmark:colour']).join(', ')}` : '')]);

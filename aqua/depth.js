@@ -19,6 +19,7 @@
   const MIN_ZOOM = 7, MAX_ZOOM = 10, SIZE = 512, NATIVE = 1 / 960;
   const LEVELS = Object.freeze([0, 2, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 4000, 5000]);
   const NO_DATA = 100;
+  const REVISION = '2';
   const RAD = Math.PI / 180;
 
   const tileBounds = (z, x, y) => {
@@ -79,8 +80,10 @@
   function resample(grid, req, z, x, y) {
     const { width, height, data } = grid, [w, s, e, n] = req.box;
     const out = new Float32Array(SIZE * SIZE), nz = 2 ** z;
-    // Outside its coverage EMODnet answers exact zeros (no no-data tag).
-    const value = (i, j) => { const v = data[j * width + i]; return Number.isFinite(v) && v !== 0 && v > -12000 && v < 9000 ? v : NaN; };
+    // Within a covered tile, zero is a valid sea-level sample, particularly
+    // on tidal flats. Rejecting individual zeros cuts rectangular holes in
+    // shallow water and makes the result depend on the tile's sampling zoom.
+    const value = (i, j) => { const v = data[j * width + i]; return Number.isFinite(v) && v > -12000 && v < 9000 ? v : NaN; };
     for (let r = 0; r < SIZE; r++) {
       const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (r + .5) / SIZE) / nz))) / RAD;
       const fy = Math.min(height - 1.001, Math.max(0, (n - lat) / (n - s) * height - .5)), j = Math.floor(fy), v = fy - j;
@@ -102,7 +105,7 @@
 
   // Depth (m below the sea, positive) → contour index; land → +1.
   function contourValue(h) {
-    if (h >= 0) return 1;
+    if (h > 0) return 1;
     const d = -h;
     for (let k = 1; k < LEVELS.length; k++) if (d <= LEVELS[k]) return -(k - 1 + (d - LEVELS[k - 1]) / (LEVELS[k] - LEVELS[k - 1]));
     return -(LEVELS.length - 1 + (d - LEVELS.at(-1)) / 1000);
@@ -146,16 +149,20 @@
     if (!response.ok) throw new Error(`EMODnet HTTP ${response.status}`);
     const buffer = await response.arrayBuffer();
     if (new Uint8Array(buffer, 0, 2)[0] === 60) return null; // an HTML or XML error page
-    return resample(parseTiff(buffer), req, z, x, y);
+    const grid = parseTiff(buffer);
+    // The WCS also uses all-zero responses outside coverage. Test the whole
+    // response, rather than deleting sea-level samples inside covered tiles.
+    if (!grid.data.some(h => Number.isFinite(h) && h !== 0 && h > -12000 && h < 9000)) return null;
+    return resample(grid, req, z, x, y);
   }
   // Quantised so that the PNGs compress (land is flat: the vector map draws
   // it): 1/8 m down to 50 m, then whole
   // metres (depth); 1/64 of a contour step (depthc).
   // Land is +1 m (not the no-data +100): the shading then fades out at the
   // coast within one cell instead of ending in steps.
-  const quantDepth = h => h >= 0 ? 1 : h > -50 ? Math.round(h * 8) / 8 : Math.round(h);
+  const quantDepth = h => h > 0 ? 1 : h > -50 ? Math.round(h * 8) / 8 : Math.round(h);
   const quantContour = h => Math.round(contourValue(h) * 64) / 64;
   const encode = (h, kind) => terrariumPng(h, SIZE, kind === 'depthc' ? quantContour : quantDepth);
 
-  root.AquaDepth = Object.freeze({ MIN_ZOOM, MAX_ZOOM, SIZE, LEVELS, NO_DATA, tileBounds, request, parseTiff, resample, contourValue, terrariumPng, heights, encode });
+  root.AquaDepth = Object.freeze({ REVISION, MIN_ZOOM, MAX_ZOOM, SIZE, LEVELS, NO_DATA, tileBounds, request, parseTiff, resample, contourValue, terrariumPng, heights, encode });
 })(typeof self !== 'undefined' ? self : globalThis);

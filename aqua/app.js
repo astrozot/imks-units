@@ -105,7 +105,7 @@ function updateSettings() {
     map.setPaintProperty('contours', 'line-width', contourWidth(isSafety));
     map.setPaintProperty('contour-labels', 'text-color', ['case', isSafety, P.safety, P.contourText]);
   }
-  for (const id of ['seamark-sectors', 'seamark-flares', 'seamark-icons', 'seamark-labels']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', settings.seamarks ? 'visible' : 'none');
+  for (const id of ['seamark-area-fill', 'seamark-area-boundaries', 'seamark-area-labels', 'seamark-sectors', 'seamark-flares', 'seamark-icons', 'seamark-labels']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', settings.seamarks ? 'visible' : 'none');
   route.check();
 }
 function renderLegend() {
@@ -202,7 +202,7 @@ async function refreshSeamarks(force = false) {
   const lists = await Promise.all(wanted.map(([x, y]) => loadCell(x, y)));
   if (mine !== seamarkRun || !map.getSource('seamarks')) return;
   shownCells = id;
-  const all = lists.flat();
+  const all = [...new Map(lists.flat().map(f => [f[0], f])).values()];
   tagsById = new Map(all.map(f => [f[0], f[3]]));
   seamarkData = toGeoJSON(all);
   map.getSource('seamarks').setData(seamarkData);
@@ -267,6 +267,12 @@ function inspect(event) {
     features.sort((a, b) => a.properties.rank - b.properties.rank || away(a) - away(b));
     showSeamark(features[0]); return;
   }
+  const areas = map.queryRenderedFeatures(event.point, { layers: ['seamark-area-fill', 'seamark-area-boundaries'].filter(id => map.getLayer(id)) });
+  if (areas.length) {
+    const f = areas[0], d = details(tagsById.get(f.properties.id) || {});
+    showPoint({ lat: event.lngLat.lat, lon: event.lngLat.lng, title: d.name || d.kind, kind: d.name ? d.kind : '', rows: d.rows });
+    return;
+  }
   const names = map.queryRenderedFeatures(box, { layers: ['place-names', 'water-names'].filter(id => map.getLayer(id)) });
   const p = names[0]?.properties;
   showPoint({ lat: event.lngLat.lat, lon: event.lngLat.lng, title: p ? p['name:latin'] || p.name : '', kind: p ? (p.class === 'sea' || p.class === 'ocean' ? 'Sea' : p.class ? p.class.charAt(0).toUpperCase() + p.class.slice(1) : '') : '' });
@@ -289,7 +295,7 @@ const search = createSearch({ loadCatalogue: async center => {
 function seamarkNames() {
   const out = [];
   for (const f of seamarkData.features) {
-    const p = f.properties; if (!p.name) continue;
+    const p = f.properties; if (!p.name || p.area) continue;
     const [lon, lat] = f.geometry.coordinates;
     out.push({ key: `sm:${p.id}`, name: p.name, lat, lon, kindLabel: p.kind, group: 'water', source: 'map', seamark: p.id });
   }

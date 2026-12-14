@@ -3,17 +3,18 @@
 // buoys, beacons, harbours, wrecks, rocks, anchorages…) and every marina in a
 // box, fetched from Overpass in 2° × 2° cells and written for static hosting.
 //
-//   node tools/aqua/seamarks.mjs harvest [--box W,S,E,N] [--work DIR]
+//   node tools/aqua/seamarks.mjs harvest [--box W,S,E,N] [--work DIR] [--refresh]
 //   node tools/aqua/seamarks.mjs package [--work DIR]
 //
 // harvest keeps one raw Overpass answer per cell in DIR/raw (a cell already
-// there is skipped, so an interrupted run resumes); a cell that times out is
+// there is skipped unless --refresh is given, so an interrupted run resumes); a cell that times out is
 // split into four 1° cells. package turns them into DIR/public/v1/<x>-<y>.json
 // (x = floor(lon / 2), y = floor(lat / 2)), a manifest and the _headers file.
 // Deploy DIR/public with workers/aqua-static/wrangler.jsonc.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { AREA_TYPES } from '../../aqua/seamarks.js';
 
 export const CELL = 2, FORMAT = 'AQS1';
 // Europe from the Azores and the Canaries to the North Cape, east to the Black Sea.
@@ -36,7 +37,10 @@ export function compactTags(tags) {
   return out;
 }
 
-const query = ([w, s, e, n]) => `[out:json][timeout:180];(nwr["seamark:type"](${s},${w},${n},${e});nwr["leisure"="marina"](${s},${w},${n},${e}););out center tags;`;
+export const query = ([w, s, e, n]) => {
+  const box = `${s},${w},${n},${e}`, areas = [...AREA_TYPES].join('|');
+  return `[out:json][timeout:180];(nwr["seamark:type"](${box});nwr["leisure"="marina"](${box});)->.marks;.marks out center tags;(way.marks["seamark:type"~"^(${areas})$"];rel.marks["seamark:type"~"^(${areas})$"];);out center geom;`;
+};
 async function overpass(box) {
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
@@ -65,7 +69,7 @@ async function harvest() {
   for (const [x, y] of cells) {
     const file = path.join(raw, `${x}-${y}.json`);
     done++;
-    if (fs.existsSync(file)) continue;
+    if (fs.existsSync(file) && !args.includes('--refresh')) continue;
     const w = x * CELL, s = y * CELL, parts = [];
     let result = await overpass([w, s, w + CELL, s + CELL]);
     if (result.split) {
@@ -84,24 +88,114 @@ async function harvest() {
   console.log(`done: ${cells.length} cells in ${raw}`);
 }
 
+const point = p => [Math.round(p.lon * 1e6) / 1e6, Math.round(p.lat * 1e6) / 1e6];
+const equal = (a, b) => a[0] === b[0] && a[1] === b[1];
+// Join member ways in either direction; never close an incomplete boundary.
+function rings(parts) {
+  const pending = parts.map(p => p.slice()), result = [];
+  while (pending.length) {
+    let ring = pending.pop();
+    while (!equal(ring[0], ring.at(-1))) {
+      const i = pending.findIndex(p => equal(ring.at(-1), p[0]) || equal(ring.at(-1), p.at(-1)) || equal(ring[0], p[0]) || equal(ring[0], p.at(-1)));
+      if (i < 0) break;
+      let p = pending.splice(i, 1)[0];
+      if (equal(ring.at(-1), p.at(-1))) p.reverse();
+      if (equal(ring.at(-1), p[0])) ring.push(...p.slice(1));
+      else {
+        if (equal(ring[0], p[0])) p.reverse();
+        ring = [...p.slice(0, -1), ...ring];
+      }
+    }
+    if (ring.length < 4 || !equal(ring[0], ring.at(-1))) return null;
+    result.push(ring);
+  }
+  return result;
+}
+const inside = ([x, y], ring) => {
+  let found = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) found = !found;
+  }
+  return found;
+};
+export function areaGeometry(e) {
+  if (!AREA_TYPES.has(e.tags?.['seamark:type'])) return null;
+  const valid = g => g?.length >= 2 && g.every(p => Number.isFinite(p?.lon) && Number.isFinite(p?.lat));
+  if (e.type === 'way') {
+    if (!valid(e.geometry)) return null;
+    const ring = e.geometry.map(point);
+    return ring.length >= 4 && equal(ring[0], ring.at(-1)) ? { type: 'Polygon', coordinates: [ring] } : null;
+  }
+  if (e.type !== 'relation') return null;
+  const members = (e.members || []).filter(m => m.type === 'way' && (!m.role || m.role === 'outer' || m.role === 'inner'));
+  if (members.some(m => !valid(m.geometry))) return null;
+  const outer = rings(members.filter(m => !m.role || m.role === 'outer').map(m => m.geometry.map(point)));
+  const inner = rings(members.filter(m => m.role === 'inner').map(m => m.geometry.map(point)));
+  if (!outer?.length || !inner) return null;
+  const polygons = outer.map(r => [r]);
+  for (const hole of inner) {
+    const owners = polygons.filter(p => inside(hole[0], p[0]));
+    if (owners.length !== 1) return null;
+    owners[0].push(hole);
+  }
+  return polygons.length === 1 ? { type: 'Polygon', coordinates: polygons[0] } : { type: 'MultiPolygon', coordinates: polygons };
+}
+const geometryBounds = coordinates => coordinates.reduce(([w, s, e, n], [x, y]) => [Math.min(w, x), Math.min(s, y), Math.max(e, x), Math.max(n, y)], [Infinity, Infinity, -Infinity, -Infinity]);
+
+export function packageFeatures(elements, cell) {
+  const objects = new Map(), features = [];
+  // The second output statement enriches the centre-only area records.
+  for (const e of elements) {
+    const key = `${e.type[0]}${e.id}`, previous = objects.get(key);
+    objects.set(key, previous ? { ...previous, ...e } : e);
+  }
+  for (const [key, e] of objects) {
+    const lat = e.lat ?? e.center?.lat ?? (e.bounds && (e.bounds.minlat + e.bounds.maxlat) / 2);
+    const lon = e.lon ?? e.center?.lon ?? (e.bounds && (e.bounds.minlon + e.bounds.maxlon) / 2);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const geometry = areaGeometry(e);
+    // Replicate areas into every intersecting cell: their centre may be offscreen.
+    if (geometry) {
+      const coordinates = geometry.coordinates.flat(geometry.type === 'MultiPolygon' ? 2 : 1);
+      const [w, s, east, n] = geometryBounds(coordinates);
+      if (east < cell[0] * CELL || w >= (cell[0] + 1) * CELL || n < cell[1] * CELL || s >= (cell[1] + 1) * CELL) continue;
+    } else if (Math.floor(lon / CELL) !== cell[0] || Math.floor(lat / CELL) !== cell[1]) continue;
+    const row = [key, ...point({ lon, lat }), compactTags(e.tags)];
+    if (geometry) row.push(geometry);
+    features.push(row);
+  }
+  return features;
+}
+
 function packageCells() {
   const raw = path.join(work, 'raw'), publicDir = path.join(work, 'public'), out = path.join(publicDir, 'v1');
   fs.mkdirSync(out, { recursive: true });
   const manifest = { format: FORMAT, cell: CELL, built: new Date().toISOString(), cells: {} };
   let total = 0, bytes = 0, largest = 0, date = '';
+  const buckets = new Map();
   for (const name of fs.readdirSync(raw).filter(f => f.endsWith('.json')).sort()) {
     const { cell, date: d, elements } = JSON.parse(fs.readFileSync(path.join(raw, name), 'utf8'));
     if (d && d > date) date = d;
-    const seen = new Set(), features = [];
-    for (const e of elements) {
-      const key = `${e.type[0]}${e.id}`;
-      if (seen.has(key)) continue; seen.add(key);
-      const lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-      // Objects are kept in the cell that holds their point (ways by their centre).
-      if (Math.floor(lon / CELL) !== cell[0] || Math.floor(lat / CELL) !== cell[1]) continue;
-      features.push([key, Math.round(lon * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6, compactTags(e.tags)]);
+    for (const row of packageFeatures(elements, cell)) {
+      let targets = [cell];
+      if (row[4]) {
+        const g = row[4], coordinates = g.coordinates.flat(g.type === 'MultiPolygon' ? 2 : 1);
+        const [w, s, e, n] = geometryBounds(coordinates);
+        targets = [];
+        for (let y = Math.floor(s / CELL); y <= Math.floor(n / CELL); y++) for (let x = Math.floor(w / CELL); x <= Math.floor(e / CELL); x++) targets.push([x, y]);
+      }
+      for (const target of targets) {
+        const key = target.join('-');
+        if (!buckets.has(key)) buckets.set(key, { cell: target, rows: new Map(), date: d });
+        const bucket = buckets.get(key);
+        if (row[4] || !bucket.rows.get(row[0])?.[4]) bucket.rows.set(row[0], row);
+        if (d > bucket.date) bucket.date = d;
+      }
     }
+  }
+  for (const { cell, rows, date: d } of buckets.values()) {
+    const features = [...rows.values()];
     if (!features.length) continue;
     const text = JSON.stringify({ format: FORMAT, cell, date: d, features });
     fs.writeFileSync(path.join(out, `${cell[0]}-${cell[1]}.json`), text);

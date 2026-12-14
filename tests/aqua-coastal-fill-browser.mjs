@@ -21,6 +21,7 @@ assert.equal(shores.length, 2, 'The atoll retains distinct outer and lagoon shor
 assert.deepEqual(shores.map(line => line.length), [97, 97]);
 const vector = AquaLand.addLand(layer('water', [frame, outer, lagoon].map(ring => [3, ring, {}])));
 const small = AquaLand.addLand(layer('water', [frame, circle(200).reverse(), circle(100)].map(ring => [3, ring, {}])));
+const coast = AquaLand.addLand(layer('water', [[3, [[1024, -8], [4104, -8], [4104, 4104], [1024, 4104]], {}]]));
 const unknown = await AquaDepth.encode(new Float32Array(512 * 512).fill(1), 'depth');
 const marine = await AquaDepth.encode(new Float32Array(512 * 512).fill(-8), 'depth');
 const root = path.resolve(new URL('..', import.meta.url).pathname);
@@ -39,6 +40,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/base/')) { res.setHeader('content-type', 'application/x-protobuf'); res.end(vector); return; }
   if (url.pathname.startsWith('/small/')) { res.setHeader('content-type', 'application/x-protobuf'); res.end(small); return; }
+  if (url.pathname.startsWith('/coast/')) { res.setHeader('content-type', 'application/x-protobuf'); res.end(coast); return; }
   if (url.pathname.startsWith('/depth/') || url.pathname.startsWith('/marine/')) {
     res.setHeader('content-type', 'image/png'); res.end(url.pathname.startsWith('/marine/') ? marine : unknown); return;
   }
@@ -60,7 +62,7 @@ try {
     const { mapStyle, PALETTES } = await import('/aqua/style.js');
     const settings = { safety: 2.8, depthShading: true, contours: false, seabed: false, seamarks: false };
     const makeStyle = (night = false, known = false, small = false) => mapStyle({
-      vector: { type: 'vector', tiles: [location.origin + (small ? '/small/' : '/base/') + '{z}/{x}/{y}'], maxzoom: 14 },
+      vector: { type: 'vector', tiles: [location.origin + (small === 'coast' ? '/coast/' : small ? '/small/' : '/base/') + '{z}/{x}/{y}'], maxzoom: 14 },
       depth: { type: 'raster-dem', tiles: [location.origin + (known ? '/marine/' : '/depth/') + '{z}/{x}/{y}'], encoding: 'terrarium', tileSize: 512, minzoom: 10, maxzoom: 10 },
       settings: { ...settings, night },
     });
@@ -80,9 +82,11 @@ try {
     map.setStyle(makeStyle(true)); await idle(); const night = sample();
     map.setStyle(makeStyle(false, false, true)); await idle();
     const small = { center: pixel(0), lagoonShore: pixel(20), land: pixel(37) };
+    map.setStyle(makeStyle(false, false, 'coast')); await idle();
+    const strip = pixel(-106); // 150 px seaward: beyond the old 96 px band.
     map.setStyle(makeStyle(false, true)); await idle(); const known = sample();
     map.remove();
-    return { day, night, small, known, palettes: PALETTES };
+    return { day, night, small, strip, known, palettes: PALETTES };
   });
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const near = (actual, expected, message) => assert.ok(actual.every((v, k) => Math.abs(v - expected[k]) <= 2), `${message}: ${actual} vs ${expected}`);
@@ -99,6 +103,7 @@ try {
   near(samples.small.center, rgb(samples.palettes.day.sea), 'Even a small lagoon retains an open centre');
   near(samples.small.lagoonShore, rgb(samples.palettes.day.shoal2), 'Small lagoon has a narrow shallow ring');
   near(samples.small.land, rgb(samples.palettes.day.land), 'Small atoll keeps its land ring');
+  near(samples.strip, rgb(samples.palettes.day.shoal2), 'Coastal raster/interpolation fringe does not leave a pale strip beyond the fill');
   assert.deepEqual(errors, []);
   console.log(`Aqua coastal fill (${engine}): atoll/lagoon rings, open water, tile edges, night mode and marine-depth precedence passed.`);
 } finally {
