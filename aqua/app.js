@@ -96,6 +96,7 @@ function updateSettings() {
   if (shownNight !== settings.night) { shownNight = settings.night; map.setStyle(currentStyle(), { diff: true }); afterStyle(); return; }
   const S = styleSettings();
   if (map.getLayer('depth')) { map.setPaintProperty('depth', 'color-relief-color', depthColors(S)); map.setPaintProperty('depth', 'color-relief-opacity', settings.depthShading ? 1 : 0); }
+  if (map.getLayer('coastal-shallows')) map.setLayoutProperty('coastal-shallows', 'visibility', settings.depthShading ? 'visible' : 'none');
   if (map.getLayer('seabed')) map.setLayoutProperty('seabed', 'visibility', settings.seabed ? 'visible' : 'none');
   for (const id of ['contours', 'contour-labels']) if (map.getLayer(id)) { map.setLayoutProperty(id, 'visibility', settings.contours ? 'visible' : 'none'); map.setFilter(id, contourFilter(S)); }
   if (map.getLayer('contours')) {
@@ -109,7 +110,7 @@ function updateSettings() {
 }
 function renderLegend() {
   const P = palette(settings), s = safety(), d3 = Math.max(3 * s, 20), f = v => `${+v.toFixed(1)} m`;
-  const rows = [[P.shoal2, `0–${f(s / 2)}`], [P.shoal1, `${f(s / 2)}–${f(s)}: under your safety depth`], [P.mid, `${f(s)}–${f(2 * s)}`], [P.mid2, `${f(2 * s)}–${f(d3)}`], [P.deep, `deeper than ${f(d3)}`]];
+  const rows = [[P.shoal2, `0–${f(s / 2)}; coastal gaps assumed below 1.2 m`], [P.shoal1, `${f(s / 2)}–${f(s)}: under your safety depth`], [P.mid, `${f(s)}–${f(2 * s)}`], [P.mid2, `${f(2 * s)}–${f(d3)}`], [P.deep, `deeper than ${f(d3)}`]];
   $('depth-legend').replaceChildren(...rows.map(([color, text]) => { const li = node('li'), sw = node('span', undefined, 'swatch'); sw.style.background = color; li.append(sw, text); return li; }));
 }
 

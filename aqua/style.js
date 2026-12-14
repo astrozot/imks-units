@@ -47,6 +47,17 @@ export function mapStyle({ vector, depth, contour, settings, baseAttribution = M
   const L = [];
   L.push({ id: 'background', type: 'background', paint: { 'background-color': P.sea } });
   if (depth) {
+    // A shoreline band under the DEM fills its transparent coastal gaps with
+    // assumed <1.2 m water. Actual marine depths draw over it. Stroke each
+    // shoreline, rather than filling its interior: atoll lagoons stay open.
+    // Three z10 DEM pixels seaward cover about one native cell diagonal;
+    // cap the geographic reach beyond native zoom instead of flooding bays.
+    L.push({ id: 'coastal-shallows', type: 'line', source: 'basemap', 'source-layer': 'aqua_coast', minzoom: 7,
+      layout: { visibility: settings.depthShading ? 'visible' : 'none', 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': P.shoal2, 'line-width': ['interpolate', ['exponential', 2], ['zoom'],
+        7, ['min', 6, ['*', .125, ['get', 'coast_width']]],
+        10, ['min', 6, ['get', 'coast_width']],
+        18, ['min', 1536, ['*', 256, ['get', 'coast_width']]]] } });
     L.push({ id: 'depth', type: 'color-relief', source: 'depth', minzoom: 7, paint: { 'color-relief-color': depthColors(settings), 'color-relief-opacity': settings.depthShading ? 1 : 0 } });
     L.push({ id: 'seabed', type: 'hillshade', source: 'depth', minzoom: 7, layout: { visibility: settings.seabed ? 'visible' : 'none' }, paint: { 'hillshade-exaggeration': .35, 'hillshade-shadow-color': settings.night ? 'rgba(0,0,0,.5)' : 'rgba(40,80,120,.35)', 'hillshade-highlight-color': settings.night ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.4)', 'hillshade-accent-color': 'rgba(0,0,0,0)', 'hillshade-illumination-anchor': 'map' } });
   }

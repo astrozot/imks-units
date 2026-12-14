@@ -3,10 +3,11 @@
 // map's own (EMODnet's ~115 m grid would spill over it). The service worker
 // appends a layer "aqua_land" to each base tile: the tile square minus every
 // water polygon, with islands (and lakes on islands, and so on) nested.
+// It also adds "aqua_coast": shoreline lines without tile clipping edges.
 // Classic script: loaded by the service worker (importScripts) and by tests.
 (function (root) {
   'use strict';
-  const LAYER = 'aqua_land', WATER = 'water';
+  const LAYER = 'aqua_land', COAST = 'aqua_coast', WATER = 'water';
   const invalid = () => new Error('Invalid vector tile');
 
   function reader(bytes, start = 0, end = bytes.length) {
@@ -153,16 +154,70 @@
     return w.done();
   }
 
-  // The tile with the land layer appended (uncompressed MVT bytes in and out).
-  function addLand(bytes) {
+  // Keep the actual shoreline rings as lines, including island and lagoon
+  // shores. MVT water polygons also contain artificial tile clipping edges;
+  // these must never become shallow-water bands across open sea or lagoons.
+  function coastLines(rings, extent) {
+    const lines = [];
+    for (const ring of rings) {
+      let line = null;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length];
+        if ((a[0] <= 0 && b[0] <= 0) || (a[0] >= extent && b[0] >= extent)
+          || (a[1] <= 0 && b[1] <= 0) || (a[1] >= extent && b[1] >= extent)) { line = null; continue; }
+        if (!line) { line = [a]; lines.push(line); }
+        line.push(b);
+      }
+    }
+    return lines;
+  }
+  function encodeLines(lines) {
+    const w = writer(); let x = 0, y = 0;
+    for (const line of lines) {
+      w.varint(9).varint(unzigzag(line[0][0] - x)).varint(unzigzag(line[0][1] - y));
+      x = line[0][0]; y = line[0][1];
+      w.varint(((line.length - 1) << 3) | 2);
+      for (const [px, py] of line.slice(1)) { w.varint(unzigzag(px - x)).varint(unzigzag(py - y)); x = px; y = py; }
+    }
+    return w.done();
+  }
+
+  // The tile with land and shoreline layers appended (uncompressed MVT).
+  function addLand(bytes, z = 14) {
     const { extent, rings } = layerRings(bytes, WATER);
     const polygons = landPolygons(rings, extent);
     const feature = writer().varint(3 * 8).varint(3).bytes(message(4, encodePolygons(polygons))).done();
     const layer = writer().varint(15 * 8).varint(2).bytes(message(1, new TextEncoder().encode(LAYER))).bytes(message(2, feature)).varint(5 * 8).varint(extent).done();
-    const tail = message(3, layer), joined = new Uint8Array(bytes.length + tail.length);
+    const coast = writer().varint(15 * 8).varint(2).bytes(message(1, new TextEncoder().encode(COAST)));
+    let index = 0;
+    const widths = [];
+    for (const ring of rings) {
+      const lines = coastLines([ring], extent);
+      if (!lines.length) continue;
+      const box = bbox(ring);
+      // Limit every ring's stroke to half its shorter span. Cap outer island
+      // shores too: a wide stroke could otherwise reach across a small atoll
+      // and cover its lagoon, even with a narrow stroke on the lagoon shore.
+      // Width is in screen pixels at z10, independent of the source tile zoom.
+      const width = Math.min(box[2] - box[0], box[3] - box[1]) / 2 * 512 / extent * 2 ** (10 - z);
+      widths.push(width);
+      const tags = writer().varint(0).varint(index++).done();
+      const feature = writer().bytes(message(2, tags)).varint(3 * 8).varint(2).bytes(message(4, encodeLines(lines))).done();
+      coast.bytes(message(2, feature));
+    }
+    coast.bytes(message(3, new TextEncoder().encode('coast_width')));
+    for (const width of widths) {
+      const value = new Uint8Array(9); value[0] = 3 * 8 + 1; // MVT double_value
+      new DataView(value.buffer).setFloat64(1, width, true);
+      coast.bytes(message(4, value));
+    }
+    const coastBytes = coast.varint(5 * 8).varint(extent).done();
+    const a = message(3, layer), b = message(3, coastBytes), tail = new Uint8Array(a.length + b.length);
+    tail.set(a); tail.set(b, a.length);
+    const joined = new Uint8Array(bytes.length + tail.length);
     joined.set(bytes); joined.set(tail, bytes.length);
     return joined;
   }
 
-  root.AquaLand = Object.freeze({ LAYER, addLand, layerRings, landPolygons, area });
+  root.AquaLand = Object.freeze({ LAYER, COAST, addLand, layerRings, landPolygons, coastLines, area });
 })(typeof self !== 'undefined' ? self : globalThis);
