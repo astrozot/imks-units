@@ -258,6 +258,8 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 /* Camera overlay: the live feed under a see-through panorama; labels and
    the skyline stay opaque on top. */
 .pano.camera-on #mountain-canvas { opacity: .45; }
+/* The camera's lens panel (js/phonecamera.js), below the top bar. */
+.pano > .camera-lens { top: calc(var(--safe-top) + 66px); }
 .pano-title { min-width: 0; text-shadow: 0 1px 4px #0008; }
 .pano-title h2 { margin: 0; font-size: 1.08rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pano-title p { margin: 0; font-size: .8rem; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

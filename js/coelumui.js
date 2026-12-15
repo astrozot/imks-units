@@ -14,7 +14,7 @@ import { precisePositionControls } from './precisionpositions.js';
 import { preventPageZoom } from './pagezoom.js';
 import { mountMap } from './eventview.js';
 import { skyTimeInput, parseSkyInput, formatSkyTime, skyTimeZone, validSkyZone, skyDayBounds, skyClock, skyStatusTime } from './coelumtime.js';
-import { PhoneCamera } from './phonecamera.js';
+import { PhoneCamera, lensPanel } from './phonecamera.js';
 import { PhoneOrientation } from './phoneorientation.js';
 import { followGuide } from './followguide.js';
 import { moonEventsPanel } from './mooneventspanel.js';
@@ -360,7 +360,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       ${options.standalone ? '' : `<button type="button" class="coelum-btn" data-action="fullscreen" aria-pressed="false" aria-label="Full screen" title="Full screen">${ICONS.expand}</button>`}
     </div>
     <div class="coelum-viewport">
-      <button type="button" class="coelum-chip coelum-camera-close coelum-hud" data-action="camera-close" hidden>Close camera</button><canvas class="coelum-canvas" aria-hidden="true"></canvas><svg class="coelum-full" viewBox="0 0 600 600" role="img" tabindex="0" aria-label="Interactive sky; drag to look around, pinch or scroll to zoom"></svg>
+      <div class="coelum-camera-actions coelum-hud"><button type="button" class="coelum-chip coelum-camera-close" data-action="camera-close" hidden>Close camera</button><button type="button" class="coelum-chip coelum-camera-lens" data-action="camera-lens" aria-pressed="false" title="Camera, field of view and calibration" hidden>Lens</button></div><canvas class="coelum-canvas" aria-hidden="true"></canvas><svg class="coelum-full" viewBox="0 0 600 600" role="img" tabindex="0" aria-label="Interactive sky; drag to look around, pinch or scroll to zoom"></svg>
       <svg class="coelum-follow-guide" hidden role="img" aria-label="Find selected object">
         <g class="coelum-follow-marker"><circle/><path d="M0 0H18M10 -8L18 0 10 8"/></g>
         <text text-anchor="middle"></text>
@@ -2022,12 +2022,22 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     root.classList.toggle('coelum-camera-on', active);
     root.dataset.camera = starting ? 'starting' : active ? 'on' : 'off';
     $('[data-action="camera-close"]').hidden = !active && !starting;
+    $('[data-action="camera-lens"]').hidden = !active;
+    if (!active && lensUI?.open) lensUI.show(false);
     const button = $('[data-action="orient"]');
     button.dataset.camera = String(active || starting);
     button.title = active || starting ? 'Stop camera overlay · Hold to return to phone following' : "Follow the phone's orientation · Hold for camera overlay";
     if (!active && !starting && root.isConnected) { if (orient) applyPhone(); requestDraw(); }
   };
   const camera = new PhoneCamera(viewport, syncCameraUI);
+  // The lens panel: back cameras, field of view, calibration by panning.
+  const lensUI = lensPanel(camera, {
+    rotationAt: time => orient?.tracker.filtered ? orient.tracker.rotationAt(time, screenAngle()) : null,
+    hold: () => orient?.tracker.holdHistory() ?? (() => {}),
+    say,
+    onToggle: open => $('[data-action="camera-lens"]').setAttribute('aria-pressed', String(open)),
+  });
+  viewport.append(lensUI.element);
   const stopCamera = () => { if (camera.active || camera.pending) camera.stop(); };
   const toggleCamera = async () => {
     if (camera.active || camera.pending) { stopCamera(); return; }
@@ -2050,7 +2060,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       v.auto = false;
       applyPhone(); syncCameraUI();
       draw();
-      say('Camera overlay: pan to align; pinch to zoom. Lens field of view is estimated.');
+      say(camera.calibrated() ? 'Camera overlay: pan to align; pinch to zoom.' : 'Camera overlay: pan to align. The field of view is estimated: calibrate it under Lens.');
     } catch (error) { say(error.message || 'Camera access is unavailable.'); }
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); }, { signal: panelDismissal.signal });
@@ -2069,7 +2079,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (note.textContent !== text) note.textContent = text;
   };
   const phoneCamera = () => {
-    let r = orient.tracker.rotation(screenAngle());
+    // With the camera, the attitude when the shown frame was taken: the
+    // video lags behind the sensors, and the overlay must not run ahead.
+    let r = camera.active && !camera.pending ? orient.tracker.rotationAt(camera.poseTime(), screenAngle()) : orient.tracker.rotation(screenAngle());
     if (phoneLevel && !camera.active) {
       // Fade levelling out near the zenith/nadir rather than choosing an
       // arbitrary azimuth there; the full attitude remains continuous.
@@ -2644,6 +2656,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     } else if (action === 'mount') setMount(nextMount());
     else if (action === 'orient-align') alignPhone();
     else if (action === 'camera-close') stopCamera();
+    else if (action === 'camera-lens') lensUI.show();
     else if (action === 'orient') { if (camera.active || camera.pending) { stopCamera(); stopOrientation(); } else if (orient) stopOrientation(); else startOrientation(); }
     else if (action === 'close-panel') showPanel(null);
     else if (action === 'deselect') { select(null); draw(); }

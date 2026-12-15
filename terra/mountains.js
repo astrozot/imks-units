@@ -4,7 +4,7 @@ import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatur
 import { EARTH } from '../js/terrainmodel.js';
 import { openTerrainCaches } from '../js/terrainheights.js';
 import { prefetchTerrainNames } from '../js/terrainnames.js';
-import { PhoneCamera } from '../js/phonecamera.js';
+import { PhoneCamera, lensPanel } from '../js/phonecamera.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from '../js/terrainlens.js';
 import { followPhone, screenAngle, unproject, rotateView, lookOf, IDENTITY } from './pano-phone.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
@@ -158,6 +158,22 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const following = () => !!phone?.tracker.filtered;
   const camera = new PhoneCamera(root.querySelector('.mountain-scene'), () => syncCamera());
   const cameraOn = () => camera.active && !camera.pending;
+  // The lens panel (back cameras, field of view, calibration by panning),
+  // opened from a button beside the camera's while the overlay is on.
+  const lensUI = lensPanel(camera, {
+    rotationAt: time => following() ? phone.tracker.rotationAt(time, screenAngle()) : null,
+    hold: () => phone?.tracker.holdHistory() ?? (() => {}),
+    say: message => status({ kind: 'note', message }),
+    onToggle: open => lensButton.setAttribute('aria-pressed', String(open)),
+  });
+  root.append(lensUI.element);
+  const lensButton = document.createElement('button');
+  Object.assign(lensButton, { id: 'pano-lens-button', type: 'button', className: 'icon glass', hidden: true, title: 'Lens: camera, field of view, calibration' });
+  lensButton.setAttribute('aria-label', 'Camera lens and field of view');
+  lensButton.setAttribute('aria-pressed', 'false');
+  lensButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 3v4.5M19.8 16.5l-3.9-2.2M4.2 16.5l3.9-2.2"/></svg>';
+  lensButton.onclick = () => lensUI.show();
+  $('pano-camera').after(lensButton);
   // A long press on the terrain: the ray (horizon frame) and its ground point.
   // While held, a magnifier follows the finger; on release, a details card.
   let probe = null, pressTimer = 0, view = null;
@@ -425,7 +441,9 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // needs the real roll), else the dragged azimuth and altitude.
   const viewRotation = () => {
     if (!following()) return cameraRotation(az, alt);
-    const r = phone.tracker.rotation(screenAngle());
+    // With the camera, the attitude when the shown frame was taken: the
+    // video lags behind the sensors, and the overlay must not run ahead.
+    const r = cameraOn() ? phone.tracker.rotationAt(camera.poseTime(), screenAngle()) : phone.tracker.rotation(screenAngle());
     ({ az, alt } = lookOf(r));
     return cameraOn() ? r : cameraRotation(az, alt);
   };
@@ -717,8 +735,11 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     root.classList.toggle('camera-on', on);
     root.dataset.camera = camera.pending ? 'starting' : on ? 'on' : 'off';
     $('pano-camera').setAttribute('aria-pressed', String(busy));
+    lensButton.hidden = !on;
+    if (!on && lensUI.open) lensUI.show(false);
     if (on && view) {
-      // Match the panorama's scale to the camera's (estimated) lens.
+      // Match the panorama's scale to the camera's lens (measured or
+      // estimated), showing the whole frame.
       const { radius } = camera.geometry(view.W, view.H);
       fov = clamp(4 * Math.atan(view.W / (2 * radius)) / RAD, 8, 120);
     }
@@ -735,7 +756,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       if (!ready) return;
       if (!ok || !phone || !isOpen()) { stopCamera(); return; }
       select(null); syncCamera();
-      status({ kind: 'note', message: 'Camera overlay: drag to line up the skyline, pinch to zoom. The lens field of view is estimated.' });
+      status({ kind: 'note', message: camera.calibrated() ? 'Camera overlay: drag to line up the skyline, pinch to zoom.' : 'Camera overlay: drag to line up the skyline. The field of view is estimated: calibrate it with the lens button.' });
     } catch (error) { stopCamera(); status({ kind: 'note', message: error.message || 'The camera is unavailable.' }); }
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); });

@@ -2129,8 +2129,14 @@ input[data-atmosphere-setting]:disabled { opacity: .55; cursor: default; }
    rendered view, including loaded landscape labels, is blended over the feed. */
 .coelum-camera { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .coelum-camera-on .coelum-canvas { opacity: .46; }
-.coelum-camera-close { position: absolute; z-index: 4; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(12,20,38,.85); }
-.coelum-immersive .coelum-camera-close { top: calc(max(10px, env(safe-area-inset-top)) + 66px); }
+.coelum-camera-actions { position: absolute; z-index: 4; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; }
+.coelum-camera-actions > * { pointer-events: auto; }
+.coelum-camera-close, .coelum-camera-lens { background: rgba(12,20,38,.85); }
+.coelum-camera-lens[aria-pressed="true"] { color: #ffd27a; border-color: #ffd27a; }
+.coelum-immersive .coelum-camera-actions { top: calc(max(10px, env(safe-area-inset-top)) + 66px); }
+/* The camera's lens panel (js/phonecamera.js), below those buttons. */
+.coelum-viewport > .camera-lens { top: 58px; }
+.coelum-immersive .coelum-viewport > .camera-lens { top: calc(max(10px, env(safe-area-inset-top)) + 114px); }
 .coelum-btn[data-camera="true"] { color: #ffd27a; border-color: #ffd27a; }
 
 .coelum-ground-label-option { margin-bottom: 20px; }

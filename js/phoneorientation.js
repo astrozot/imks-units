@@ -50,6 +50,15 @@ export class PhoneOrientation {
     this.quality = 'Waiting for orientation'; this.source = null;
     this.intervals = []; this.drawTimes = [];
     this.gyro = null; this.absolute = null;
+    // The last second of filtered attitudes, so that a view can be drawn as
+    // the phone was when a (delayed) camera frame was taken.
+    // A lens calibration keeps more (holdHistory).
+    this.history = []; this.historyMs = 1000; this.holds = 0;
+  }
+  holdHistory() {
+    this.holds++; this.historyMs = 60000;
+    let held = true;
+    return () => { if (held && --this.holds === 0) this.historyMs = 1000; held = false; };
   }
   motion(ev, now) {
     const r = ev.rotationRate;
@@ -130,9 +139,30 @@ export class PhoneOrientation {
     }
     this.raw = q; this.last = now; this.source = source;
     this.filterDegrees = distance(this.filtered,target);
+    this.remember(now, changed);
     return true;
   }
+  remember(now, restart = false) {
+    if (restart) this.history.length = 0;
+    const h = this.history;
+    if (h.length && now <= h.at(-1).t) h.pop();
+    h.push({ t: now, q: this.filtered });
+    while (h.length > 2 && now - h[1].t > this.historyMs) h.shift();
+  }
+  // A correction (alignment, a drag) applies to the remembered attitudes too.
+  correct(delta) { for (const e of this.history) e.q = norm(multiply(delta, e.q)); }
+  // The attitude at a time (ms): interpolated between sensor events, the
+  // oldest/newest one outside them.
+  attitudeAt(time) {
+    const h = this.history;
+    if (!this.filtered || !h.length || time >= h.at(-1).t) return this.filtered;
+    if (time <= h[0].t) return h[0].q;
+    let i = h.length - 1; while (h[i - 1].t > time) i--;
+    const a = h[i - 1], b = h[i];
+    return norm(interpolate(a.q, b.q, (time - a.t) / (b.t - a.t)));
+  }
   rotation(screenAngle = 0) { return this.filtered && camera(this.filtered,screenAngle); }
+  rotationAt(time, screenAngle = 0) { const q = this.attitudeAt(time); return q && camera(q,screenAngle); }
   align(direction) {
     if (!this.filtered) return false;
     const from = rotate(this.filtered,[0,0,-1]);
@@ -141,6 +171,7 @@ export class PhoneOrientation {
     const correction = wrap(bearing(from)-bearing(direction));
     this.correction = multiply(axis(2,correction),this.correction);
     this.filtered = multiply(axis(2,correction),this.filtered);
+    this.correct(axis(2,correction));
     this.aligned = this.anchored = true; this.quality = 'Aligned with the sky';
     return true;
   }
@@ -149,6 +180,7 @@ export class PhoneOrientation {
     const delta = multiply(cameraAttitude(to),inverse(cameraAttitude(from)));
     this.correction = norm(multiply(delta,this.correction));
     this.filtered = norm(multiply(delta,this.filtered));
+    this.correct(delta);
     this.aligned = this.anchored = true; this.quality = 'Aligned by panning';
   }
   drawn(ms) { this.drawTimes.push(ms); if (this.drawTimes.length > 120) this.drawTimes.shift(); }

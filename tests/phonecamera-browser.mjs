@@ -74,8 +74,8 @@ try {
   assert.equal(await page.locator('.coelum-canvas').evaluate(el=>getComputedStyle(el).opacity),'0.46');
   assert.deepEqual(await page.evaluate(()=>cameraRequests[0].video.facingMode),{exact:'environment'});
   assert.equal(await page.evaluate(()=>cameraRequests[0].audio),false);
-  assert.deepEqual(await page.evaluate(()=>[cameraRequests[0].video.width,cameraRequests[0].video.height]),[{ideal:1080},{ideal:1920}],'Portrait asks for a portrait frame (iOS squashes a landscape request)');
-  const initialScale=Number(await sky.getAttribute('data-scale'));assert.ok(initialScale>1 && initialScale<10);
+  assert.deepEqual(await page.evaluate(()=>[cameraRequests[0].video.width,cameraRequests[0].video.height,cameraRequests[0].video.aspectRatio]),[{ideal:1080},{ideal:1440},{ideal:3/4}],'Portrait asks for a portrait 4:3 frame (iOS squashes a landscape request; 16:9 crops the field)');
+  const initialScale=Number(await sky.getAttribute("data-scale"));assert.ok(initialScale>.6 && initialScale<10,`Initial scale ${initialScale}`);
   const sensorStart=await sky.getAttribute('data-rotation');
   await page.evaluate(()=>{sensorAlpha=35;sensorBeta=95;sensorGamma=15;});
   await page.waitForFunction(before=>document.querySelector('.coelum-full').dataset.rotation!==before,sensorStart);

@@ -127,4 +127,28 @@ for(const hz of [20,30,60,120]) {
  t.update(event(),10);t.update(event(350),10000);near(heading(t),10,.0001);
  t.drawn(10);t.drawn(20);assert.equal(t.diagnostics(10010).sampleAgeMs,10);
 }
-console.log('Phone orientation: response, compass rejection, stale heading, rest, roll, zenith, screen rotation and calibration passed.');
+// History: the attitude at an earlier time, for frames the camera delivers late.
+{
+ const t=new PhoneOrientation(), dir=r=>(Math.atan2(r[6],r[7])*180/Math.PI+360)%360;
+ // A steady turn of 60°/s (alpha decreasing turns the view clockwise).
+ for(let n=0;n<=60;n++)t.update(event(360-n),n*1000/60);
+ const now=1000, then=t.rotationAt(now-100);
+ near(dir(t.rotation()),heading(t),1e-9);
+ assert.ok(Math.abs(dir(t.rotationAt(now))-dir(t.rotation()))<1e-9,'Now is the latest attitude');
+ assert.ok(Math.abs(((heading(t)-dir(then)+540)%360-180)-6)<.6,`100 ms earlier: ${dir(then)} vs ${heading(t)}`);
+ // Between two events, interpolated; before the history, the oldest.
+ const a=dir(t.rotationAt(now-100)),b=dir(t.rotationAt(now-100-1000/60)),mid=dir(t.rotationAt(now-100-500/60));
+ near(mid,(a+b)/2,.02);
+ assert.ok(t.history.length<=62);
+ // A drag correction moves the remembered attitudes too.
+ const before=dir(t.rotationAt(now-100)), current=dir(t.rotation()), turn=d=>((d+540)%360)-180;
+ t.calibrate(t.rotation(),camera(attitude(360-60-20,90,0)));
+ near(turn(dir(t.rotationAt(now-100))-before),turn(dir(t.rotation())-current),1e-6);
+ assert.ok(Math.abs(turn(dir(t.rotation())-current))>15);
+ // A calibration can hold a longer history.
+ const release=t.holdHistory();
+ for(let n=61;n<=240;n++)t.update(event(360-n),n*1000/60);
+ assert.ok(t.history[0].t<=1000,'Held history keeps the start');
+ release();t.update(event(0),4010);assert.ok(4010-t.history[1].t<=1000,'Released history is trimmed again');
+}
+console.log('Phone orientation: response, compass rejection, stale heading, rest, roll, zenith, screen rotation, calibration and history passed.');
