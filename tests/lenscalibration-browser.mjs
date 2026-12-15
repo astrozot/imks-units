@@ -109,7 +109,7 @@ try {
   await page.evaluate(()=>{panning=false;});
   const text=await panel.textContent();
   assert.match(text,/Measured/,text);
-  const store=await page.evaluate(()=>JSON.parse(localStorage.getItem('imks-camera-lens')));
+  const store=await page.evaluate(()=>JSON.parse(localStorage.getItem('imks-camera-lens-v2')));
   const record=store.lenses['Back Camera|240x180'];
   assert.ok(Math.abs(record.focal/TRUE_FOCAL-1)<.03,`Measured focal ${record.focal} vs ${TRUE_FOCAL}`);
   assert.ok(record.delay>DELAY-30 && record.delay<DELAY+120,`Measured delay ${record.delay} (frames ${DELAY} ms behind, plus the page's own)`);
@@ -121,7 +121,7 @@ try {
   await panel.locator('[data-lens="use"]',{hasText:'0.5×'}).click();
   await page.waitForFunction(()=>document.querySelector('.camera-lens [data-lens="use"][aria-pressed="true"]')?.textContent==='0.5×');
   assert.equal(await page.evaluate(()=>cameraRequests.at(-1).video.deviceId.exact),'ultra');
-  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('imks-camera-lens')).lens),'Back Ultra Wide Camera');
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('imks-camera-lens-v2')).lens),'Back Ultra Wide Camera');
   assert.match(await panel.textContent(),/estimated/);
   assert.ok(await field()>calibrated*1.3,'The ultra-wide sees more');
   assert.equal(await rootEl.getAttribute('data-camera'),'on');

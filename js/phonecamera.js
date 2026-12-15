@@ -90,21 +90,30 @@ function renderer(canvas) {
 // Ask for a 4:3 frame (the sensor's whole field; 16:9 crops it) shaped like
 // the screen. Phones rotate the sensor's landscape frames in portrait; a
 // landscape request then makes iOS Safari scale the upright portrait image
-// into a landscape frame, squashing it vertically. resizeMode 'none' keeps
-// Chrome from cropping a native frame to the requested shape.
+// into a landscape frame, squashing it vertically. Width and height only:
+// with aspectRatio (or resizeMode) iOS Safari delivered such a squashed
+// landscape frame in portrait (iPhone 12, 2026-12-15). 1920×1440 is a
+// native 4:3 format of iPhones (and many Android phones): a size the camera
+// does not have could be scaled to, distorting the image.
 const portrait = () => {
   const type = screen.orientation?.type;
   return type ? type.startsWith('portrait') : innerHeight > innerWidth;
 };
 export const frameSize = () => portrait()
-  ? { width: { ideal: 1080 }, height: { ideal: 1440 }, aspectRatio: { ideal: 3 / 4 }, resizeMode: { ideal: 'none' } }
-  : { width: { ideal: 1440 }, height: { ideal: 1080 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: { ideal: 'none' } };
+  ? { width: { ideal: 1440 }, height: { ideal: 1920 } }
+  : { width: { ideal: 1920 }, height: { ideal: 1440 } };
+// A frame shaped against the screen (landscape on a portrait phone) is
+// a squashed one, or one the browser has not yet turned.
+const misshapen = video => video.videoWidth && video.videoHeight && video.videoWidth !== video.videoHeight && portrait() !== video.videoHeight > video.videoWidth;
 
 // The back cameras a browser lists, by label (iOS names each lens; Android
 // often lists only the main one). Virtual cameras ("Dual", "Triple") switch
 // lens by themselves, changing the field of view unseen: never chosen.
-const FRONT = /front|user|selfie|facing front|anteriore|frontale|avant|delantera|vorder|frontal/i;
-const ULTRA = /ultra|0[.,]5/i, TELE = /tele/i, VIRTUAL = /dual|triple/i;
+// Labels follow the phone's language (Italian iOS: "Fotocamera posteriore",
+// "… doppia grandangolare posteriore", "… ultra grandangolare …").
+const FRONT = /front|user|selfie|anterior|frontal|avant|delantera|vorder|voorkant|前|インカメラ/i;
+const ULTRA = /ultra|0[.,]5/i, TELE = /tele/i;
+const VIRTUAL = /dual|triple|doppi|tripl|double|doble|dupla|dubbel|zwei|zweifach|dreifach|drievoudig|duo|двойн|тройн|双|三|デュアル|トリプル|듀얼|트리플/i;
 export function backLenses(devices) {
   const cameras = devices.filter(d => d.kind === 'videoinput' && d.label && !FRONT.test(d.label));
   const out = cameras.filter(d => !VIRTUAL.test(d.label)).map(d => {
@@ -122,7 +131,8 @@ export function backLenses(devices) {
 
 // Saved per device: the chosen lens and each lens's calibration, keyed by
 // lens label and frame size (long × short side).
-const STORE = 'imks-camera-lens';
+// v2: calibrations from squashed iOS frames (aspectRatio requests) dropped.
+const STORE = 'imks-camera-lens-v2';
 const loadStore = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
 const saveStore = store => { try { localStorage.setItem(STORE, JSON.stringify(store)); } catch { /* private mode */ } };
 // The video's delay behind the orientation sensors when not measured (ms),
@@ -160,7 +170,10 @@ export class PhoneCamera {
       this.lenses=backLenses(devices);
       const current=stream.getVideoTracks()[0]?.getSettings().deviceId, saved=loadStore().lens;
       const currentLens=this.lenses.find(l=>l.deviceId===current);
-      const choice=this.lenses.find(l=>l.label===saved) || (currentLens?.kind==='main' ? currentLens : this.lenses.find(l=>l.kind==='main'));
+      // Among several "main" cameras (a virtual one with an unknown name),
+      // the plain back camera has the shortest label.
+      const mains=this.lenses.filter(l=>l.kind==='main').sort((a,b)=>a.label.length-b.label.length);
+      const choice=this.lenses.find(l=>l.label===saved) || (mains.length===1 && currentLens===mains[0] ? currentLens : mains[0]);
       if (choice && choice.deviceId!==current) {
         stream.getTracks().forEach(t=>t.stop());
         stream=this.stream=await this.open({deviceId:{exact:choice.deviceId},...frameSize()},generation);
@@ -174,10 +187,12 @@ export class PhoneCamera {
       this.container.prepend(canvas); this.renderer=renderer(canvas);
       await video.play();
       if (generation!==this.generation) return false;
+      await this.reshape(generation);
+      if (generation!==this.generation) return false;
       this.watch(stream,generation);
       // Turning the phone flips the frame's shape: ask again so it is never
       // scaled into the old orientation's aspect.
-      this.rotated=()=>{ if (generation===this.generation) for (const track of this.stream?.getVideoTracks() || []) track.applyConstraints({...track.getConstraints(),...frameSize()}).catch(()=>{}); };
+      this.rotated=()=>{ if (generation===this.generation) for (const track of this.stream?.getVideoTracks() || []) track.applyConstraints({...track.getConstraints(),...frameSize()}).then(()=>this.reshape(generation)).catch(()=>{}); };
       this.orientation=matchMedia('(orientation: portrait)'); this.orientation.addEventListener('change',this.rotated);
       this.pending=false; this.changed(); this.notify();
       const frame=(now,meta)=>{
@@ -204,6 +219,19 @@ export class PhoneCamera {
       throw error;
     }
   }
+  // A frame shaped against the screen: ask again for the screen's shape and
+  // wait (at most a second) for the video to follow.
+  async reshape(generation) {
+    const video=this.video;
+    if (!video || !misshapen(video)) return;
+    const resized=new Promise(resolve=>{ video.addEventListener('resize',resolve,{once:true}); setTimeout(resolve,1000); });
+    for (const track of this.stream?.getVideoTracks() || []) {
+      const { deviceId, facingMode }=track.getConstraints();
+      await track.applyConstraints({ ...(deviceId ? { deviceId } : {}), ...(facingMode ? { facingMode } : {}), ...frameSize() }).catch(()=>{});
+    }
+    await resized;
+    if (generation===this.generation && misshapen(video)) console.warn('Camera frame shaped against the screen', video.videoWidth, video.videoHeight);
+  }
   watch(stream,generation) {
     for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{ if (generation===this.generation && this.stream===stream) this.stop(); },{once:true});
   }
@@ -220,6 +248,7 @@ export class PhoneCamera {
       if (!stream) return;
       this.stream=stream; this.lens=lens; this.video.srcObject=stream; this.watch(stream,generation);
       await this.video.play().catch(()=>{});
+      await this.reshape(generation);
       const store=loadStore(); store.lens=lens.label; saveStore(store);
       this.changed();
     } catch {
@@ -366,7 +395,7 @@ export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle =
     const lenses = camera.lenses.length > 1 ? `<div class="camera-lens-row" role="group" aria-label="Camera">${camera.lenses.map(l => `<button type="button" data-lens="use" data-device="${esc(l.deviceId)}" aria-pressed="${l === camera.lens}" title="${esc(l.label)}" ${camera.switching || calibrating ? 'disabled' : ''}>${esc(l.name)}</button>`).join('')}</div>` : '';
     panel.innerHTML = `<div class="camera-lens-head"><span>Lens${camera.lens ? ` · ${esc(camera.lens.name)}` : ''}</span><button type="button" class="camera-lens-close" data-lens="close" aria-label="Close">✕</button></div>
       ${lenses}
-      <p>Field of view ${g.across.toFixed(1)}° × ${g.down.toFixed(1)}° · ${status}${source?.startsWith('pan') ? ` · video delay ${camera.delay()} ms` : ''}</p>
+      <p>Field of view ${g.across.toFixed(1)}° × ${g.down.toFixed(1)}° · ${camera.video.videoWidth}×${camera.video.videoHeight} · ${status}${source?.startsWith('pan') ? ` · video delay ${camera.delay()} ms` : ''}</p>
       ${calibrating ? `<p>${calibrating.phase === 'computing' ? 'Measuring the lens…' : 'Pan slowly left and right across the landscape, a few times…'}</p><div class="camera-lens-bar"><span style="width:${Math.round(calibrating.progress * 100)}%"></span></div><div class="camera-lens-row"><button type="button" class="camera-lens-wide" data-lens="cancel">Cancel</button></div>`
         : `<div class="camera-lens-row"><button type="button" class="camera-lens-wide" data-lens="calibrate">Calibrate by panning</button></div>
       <div class="camera-lens-row" role="group" aria-label="Adjust the field of view"><button type="button" data-lens="wider" aria-label="Wider field of view">Wider</button><button type="button" data-lens="narrower" aria-label="Narrower field of view">Narrower</button><button type="button" data-lens="reset" ${source ? '' : 'disabled'}>Reset</button></div>`}

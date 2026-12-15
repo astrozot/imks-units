@@ -37,6 +37,13 @@ const lenses=backLenses([
   {kind:'audioinput',deviceId:'a',label:'Microphone'},
 ]);
 assert.deepEqual(lenses.map(l=>[l.deviceId,l.kind,l.name]),[['u','ultra','0.5×'],['m','main','1×'],['t','tele','Tele']]);
+// Italian iOS (iPhone 12): the virtual dual camera is "doppia".
+assert.deepEqual(backLenses([
+  {kind:'videoinput',deviceId:'f',label:'Fotocamera anteriore'},
+  {kind:'videoinput',deviceId:'m',label:'Fotocamera posteriore'},
+  {kind:'videoinput',deviceId:'u',label:'Fotocamera ultra grandangolare posteriore'},
+  {kind:'videoinput',deviceId:'d',label:'Fotocamera doppia grandangolare posteriore'},
+]).map(l=>[l.deviceId,l.name]),[['m','1×'],['u','0.5×']]);
 // Android lists camera2 devices; unlabelled ones (no permission yet) are skipped.
 assert.deepEqual(backLenses([{kind:'videoinput',deviceId:'0',label:'camera2 0, facing back'},{kind:'videoinput',deviceId:'2',label:'camera2 2, facing back'},{kind:'videoinput',deviceId:'1',label:'camera2 1, facing front'},{kind:'videoinput',deviceId:'x',label:''}]).map(l=>l.name),['1× (1)','1× (2)']);
 console.log('Camera geometry: lens estimates, fit and fill, stereographic field, resize and back-camera list passed');

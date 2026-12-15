@@ -455,7 +455,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     frame = 0; if (!current || !isOpen() || !renderer) return;
     const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = viewRotation(), radius = W / (2 * Math.tan(fov * Math.PI / 720));
     view = { W, H, radius, rotation };
-    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0 || sliding, snow = snowAt(date), clouds = cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
+    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0 || sliding, snow = snowAt(date), clouds = cameraOn() ? null : cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
       // page's gradient shows through).
