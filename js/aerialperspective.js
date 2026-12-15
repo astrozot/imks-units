@@ -14,13 +14,15 @@ ${SCATTERING_GLSL}
 uniform vec3 cameraRight,cameraUp,cameraForward;
 uniform vec2 cameraSize;
 uniform float cameraRadius,aerialFar;
+// Stereographic (r = tan(θ/2)), or gnomonic like a camera (r = tan(θ)/2).
+uniform bool cameraGnomonic;
 layout(location=0) out vec4 radiance;
 layout(location=1) out vec4 transmission;
 layout(location=2) out vec4 single;
 void main(){
  float slice=floor(gl_FragCoord.x/32.0),x=mod(gl_FragCoord.x,32.0),y=gl_FragCoord.y;
  vec2 uv=(vec2(x,y)-0.5)/vec2(31,23),screen=(uv-0.5)*cameraSize/cameraRadius;
- float rr=length(screen),angle=2.0*atan(rr),k=rr>1e-9?-sin(angle)/rr:0.0;
+ float rr=length(screen),angle=cameraGnomonic?atan(2.0*rr):2.0*atan(rr),k=rr>1e-9?-sin(angle)/rr:0.0;
  vec3 v=cameraRight*screen.x*k-cameraUp*screen.y*k+cameraForward*cos(angle);
  float distance=300.0*(exp(log(1.0+aerialFar/300.0)*slice/19.0)-1.0);
  vec3 T,S,L=atmRadiance(v,distance,T,S)*scatteringExposure;S*=scatteringExposure;
@@ -34,10 +36,12 @@ void main(){
 export const AERIAL_GLSL=`
 uniform sampler2D aerialRadiance,aerialTransmission,aerialSingle;
 uniform float aerialFar;
+// The view's projection: stereographic, or gnomonic (a camera's).
+uniform bool gnomonic;
 float aerialVisibility(vec3 p,float spread);
 vec3 aerialSlice(sampler2D map,vec2 uv,float slice){return texture(map,vec2((slice*32.0+0.5+clamp(uv.x,0.0,1.0)*31.0)/640.0,(0.5+clamp(uv.y,0.0,1.0)*23.0)/24.0)).rgb;}
 vec3 aerialDecode(vec3 c){return c/max(vec3(1e-5),1.0-c);}
-vec2 aerialUV(vec3 P){float d=length(P),w=max(d+dot(P,forward),0.001);return vec2(0.5-radius*dot(P,right)/(w*size.x),0.5+radius*dot(P,up)/(w*size.y));}
+vec2 aerialUV(vec3 P){float d=length(P),z=dot(P,forward),w=gnomonic?max(2.0*z,0.001):max(d+z,0.001);return vec2(0.5-radius*dot(P,right)/(w*size.x),0.5+radius*dot(P,up)/(w*size.y));}
 float aerialSliceAt(float d){return clamp(log(1.0+d/300.0)/log(1.0+aerialFar/300.0)*19.0,0.0,19.0);}
 vec3 aerialAt(vec3 P,out vec3 T){
  vec2 uv=aerialUV(P);
@@ -78,12 +82,12 @@ export function createAerialPerspective(gl){
  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Aerial volume framebuffer is unavailable');
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);let previous=null,far=150000,builds=0;
  const loc=n=>gl.getUniformLocation(program,n);
- return {render(sky,{W,H,radius,rotation,farField,shade=null}){
-  far=farField;const key=[sky.medium.key,sky.height,...sky.sun,...sky.moon,sky.moonFlux,sky.solarFlux,sky.exposure,W,H,radius,...rotation,far,JSON.stringify(shade||[])].join(':');
+ return {render(sky,{W,H,radius,rotation,farField,shade=null,gnomonic=false}){
+  far=farField;const key=[sky.medium.key,sky.height,...sky.sun,...sky.moon,sky.moonFlux,sky.solarFlux,sky.exposure,W,H,radius,gnomonic,...rotation,far,JSON.stringify(shade||[])].join(':');
   if(key===previous)return;previous=key;builds++;
   gl.useProgram(program);transport.set(sky,0,shade);gl.bindVertexArray(vao);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
   gl.uniform3fv(loc('cameraRight'),rotation.slice(0,3));gl.uniform3fv(loc('cameraUp'),rotation.slice(3,6));gl.uniform3fv(loc('cameraForward'),rotation.slice(6,9));
-  gl.uniform2f(loc('cameraSize'),W,H);gl.uniform1f(loc('cameraRadius'),radius);gl.uniform1f(loc('aerialFar'),far);
+  gl.uniform2f(loc('cameraSize'),W,H);gl.uniform1f(loc('cameraRadius'),radius);gl.uniform1i(loc('cameraGnomonic'),gnomonic);gl.uniform1f(loc('aerialFar'),far);
   gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,WIDTH,HEIGHT);gl.drawArrays(gl.TRIANGLES,0,3);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
  },bind(targetProgram){
   ['aerialRadiance','aerialTransmission','aerialSingle'].forEach((name,i)=>{gl.activeTexture(gl.TEXTURE14+i);gl.bindTexture(gl.TEXTURE_2D,textures[i]);gl.uniform1i(gl.getUniformLocation(targetProgram,name),14+i);});gl.uniform1f(gl.getUniformLocation(targetProgram,'aerialFar'),far);

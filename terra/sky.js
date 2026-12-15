@@ -176,7 +176,9 @@ export function createSky() {
 
   // clouds: { layers, origin, drift } from the forecast (cloudlayer.js), over
   // the stars, Sun and Moon. scale: canvas px per CSS px (default: 1 moving, else up to 1.5).
-  function draw({ W, H, radius, rotation, moving = false, planetNames = true, clouds = null, scale }) {
+  // gnomonic: a camera's projection (screen offset radius·tan(θ)/2) rather
+  // than the stereographic radius·tan(θ/2), as the terrain renderer.
+  function draw({ W, H, radius, rotation, moving = false, planetNames = true, clouds = null, scale, gnomonic = false }) {
     if (!state) return null;
     const k = scale ?? (moving ? 1 : Math.min(devicePixelRatio || 1, 1.5)), cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k));
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
@@ -187,8 +189,8 @@ export function createSky() {
     const lg = low.getContext('2d'); buffer ||= lg.createImageData(bw, bh);
     const data = buffer.data, rgb = [0, 0, 0], dip = state.table.dip, stepAngle = 2 * step / radius / RAD;
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
-      const sx = (W / 2 - x * step) / radius, sy = (H / 2 - y * step) / radius, q = sx * sx + sy * sy, n = 1 + q;
-      const vx = (2 * sx * r[0] + 2 * sy * u[0] + (1 - q) * f[0]) / n, vy = (2 * sx * r[1] + 2 * sy * u[1] + (1 - q) * f[1]) / n, vz = (2 * sx * r[2] + 2 * sy * u[2] + (1 - q) * f[2]) / n;
+      const sx = (W / 2 - x * step) / radius, sy = (H / 2 - y * step) / radius, q = sx * sx + sy * sy, n = gnomonic ? Math.sqrt(1 + 4 * q) : 1 + q, c = gnomonic ? 1 : 1 - q;
+      const vx = (2 * sx * r[0] + 2 * sy * u[0] + c * f[0]) / n, vy = (2 * sx * r[1] + 2 * sy * u[1] + c * f[1]) / n, vz = (2 * sx * r[2] + 2 * sy * u[2] + c * f[2]) / n;
       // Grid points just under the true horizon hold the horizon's sky: the
       // smoothing would otherwise bleed the ground below into a dark line
       // over the sea (only nearby terrain ever shows the ground below).
@@ -205,7 +207,8 @@ export function createSky() {
     const project = (vx, vy, vz) => {
       const forward = vx * f[0] + vy * f[1] + vz * f[2];
       if (forward < 0.05) return null;
-      const x = W / 2 - radius * (vx * r[0] + vy * r[1] + vz * r[2]) / (1 + forward), y = H / 2 - radius * (vx * u[0] + vy * u[1] + vz * u[2]) / (1 + forward);
+      const w = gnomonic ? 2 * forward : 1 + forward;
+      const x = W / 2 - radius * (vx * r[0] + vy * r[1] + vz * r[2]) / w, y = H / 2 - radius * (vx * u[0] + vy * u[1] + vz * u[2]) / w;
       return x < -40 || x > W + 40 || y < -40 || y > H + 40 ? null : { x, y };
     };
     const skyY = (x, y) => { const i = Math.max(0, Math.min(bw - 1, Math.round(x / step))), j = Math.max(0, Math.min(bh - 1, Math.round(y / step))), o = (j * bw + i) * 4; return luminance(data[o], data[o + 1], data[o + 2]) / 255; };

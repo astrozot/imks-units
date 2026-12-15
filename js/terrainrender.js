@@ -15,6 +15,9 @@ layout(location=0) in vec3 position;
 uniform vec3 right,up,forward;
 uniform vec2 size;
 uniform float radius;
+// Stereographic (screen offset radius·tan(θ/2)), or gnomonic like a camera
+// (radius·tan(θ)/2, the same scale at the centre): straight lines straight.
+uniform bool gnomonic;
 // The drop below the eye's horizontal plane is baked into the mesh with the
 // usual refraction coefficient 0.13 (factor 0.87); bend = 1 − k for the
 // air's own coefficient (refraction.js): the sea horizon and distant ridges
@@ -24,8 +27,9 @@ out vec3 P;
 void main(){
  P=position;
  P.z+=(0.87-bend)*dot(P.xy,P.xy)/(2.0*6371008.8);
- float d=max(length(P),1.0),z=dot(P,forward),w=max(d+z,0.001);
- // The same stereographic projection and handedness as projectVector().
+ float d=max(length(P),1.0),z=dot(P,forward),w=gnomonic?2.0*z:max(d+z,0.001);
+ // The same stereographic projection and handedness as projectVector();
+ // gnomonic: a perspective division, points behind the eye clipped.
  gl_Position=vec4(-2.0*radius*dot(P,right)/size.x,2.0*radius*dot(P,up)/size.y,(2.0*log2(1.0+d)/log2(1000001.0)-1.0)*w,w);
 }`;
 // Shared by the normal and shadow passes. Ring k's grid holds heights above
@@ -941,6 +945,7 @@ const cloudFragment = `#version 300 es
 precision highp float;precision highp int;
 in vec2 uv;
 uniform vec2 size;uniform float radius,scale;
+uniform bool gnomonic;
 uniform vec3 right,up,forward;
 uniform highp sampler2D depth;
 out vec4 colour;
@@ -948,7 +953,7 @@ ${CLOUD_GLSL}
 void main(){
  vec2 px=vec2(gl_FragCoord.x,size.y*scale-gl_FragCoord.y)/scale;
  float sx=(size.x*0.5-px.x)/radius,sy=(size.y*0.5-px.y)/radius,q=sx*sx+sy*sy;
- vec3 v=normalize(2.0*sx*right+2.0*sy*up+(1.0-q)*forward);
+ vec3 v=normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward);
  float dd=texture(depth,uv).r,dist=dd<1.0?exp2(dd*log2(1000001.0))-1.0:1e12;
  colour=clAlong(vec3(0,0,CL_EARTH+clEye),v,dist,fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))));
 }`;
@@ -962,6 +967,7 @@ void main(){
 const cloudMirrorFragment = `#version 300 es
 precision highp float;precision highp int;
 uniform vec2 size;uniform float radius,scale,bend;
+uniform bool gnomonic;
 uniform vec3 right,up,forward;
 uniform highp sampler2D depth;
 out vec4 colour;
@@ -969,7 +975,7 @@ ${CLOUD_GLSL}
 void main(){
  vec2 px=vec2(gl_FragCoord.x,size.y*scale-gl_FragCoord.y)/scale;
  float sx=(size.x*0.5-px.x)/radius,sy=(size.y*0.5-px.y)/radius,q=sx*sx+sy*sy;
- vec3 v=normalize(2.0*sx*right+2.0*sy*up+(1.0-q)*forward);
+ vec3 v=normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward);
  float dd=texture(depth,gl_FragCoord.xy/(size*scale)).r;
  float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
  vec3 o=vec3(0,0,CL_EARTH+clEye),m=v;
@@ -1012,7 +1018,7 @@ vec3 skyMirrored(vec2 a,float e){
  return mix(mix(waterSky[j*8+i],waterSky[j*8+i+1],fx),mix(waterSky[j*8+8+i],waterSky[j*8+9+i],fx),fy);
 }
 float heightBent(int k,vec2 q){return gridHeight(k,q)-bend*dot(q,q)/(2.0*EARTH);}
-vec2 screenUV(vec3 X){float w=max(length(X)+dot(X,forward),1e-3);return vec2(0.5-radius*dot(X,right)/(w*size.x),0.5+radius*dot(X,up)/(w*size.y));}
+vec2 screenUV(vec3 X){float z=dot(X,forward),w=gnomonic?max(2.0*z,1e-3):max(length(X)+z,1e-3);return vec2(0.5-radius*dot(X,right)/(w*size.x),0.5+radius*dot(X,up)/(w*size.y));}
 vec3 fromDisplay(vec3 u){return -log(max(1.0-u,vec3(1.0/2048.0)));}
 vec3 srgbToLinear(vec3 c){return mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));}
 void main(){
@@ -1021,7 +1027,7 @@ void main(){
  if(wet<0.002)discard;
  vec2 frame=vec2(textureSize(depth,0)),px=vec2(gl_FragCoord.x,frame.y-gl_FragCoord.y)/scale;
  float sx=(size.x*0.5-px.x)/radius,sy=(size.y*0.5-px.y)/radius,q=sx*sx+sy*sy;
- vec3 v=normalize(2.0*sx*right+2.0*sy*up+(1.0-q)*forward);
+ vec3 v=normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward);
  vec3 P=v*(exp2(texelFetch(depth,pix,0).r*log2(1000001.0))-1.0);
  vec3 radial=normalize(vec3(bend*P.xy,EARTH+eyeElevation+P.z));
  float cv=max(-dot(v,radial),1e-4),g=asin(cv),s=sqrt(0.5*WATER_M2_MAX)*flag.g;
@@ -1550,7 +1556,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, detail = 0, wind = null, lakeIce = null, sea = null }) {
+    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, detail = 0, wind = null, lakeIce = null, sea = null }) {
       // globalThis.IMKS_WATER_WIND and IMKS_WATER_SEA override the wind and the
       // sea (renders for comparison).
       const water = waterWindParameters(globalThis.IMKS_WATER_WIND ?? wind);
@@ -1611,7 +1617,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // leave the visible terrain unchanged. Keep its shaded colour/depth
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
-      const sceneKey=JSON.stringify([w,h,W,H,radius,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
+      const sceneKey=JSON.stringify([w,h,W,H,radius,gnomonic,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
         shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
@@ -1627,7 +1633,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const r=rotation.slice(0,3), up=rotation.slice(3,6), forward=rotation.slice(6,9);
       gl.useProgram(scene); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.CULL_FACE);
       for (const [name, v] of Object.entries({ right: r, up, forward, light })) gl.uniform3fv(u(scene, name), v);
-      gl.uniform2f(u(scene,'size'),W,H); gl.uniform1f(u(scene,'radius'),radius);
+      gl.uniform2f(u(scene,'size'),W,H); gl.uniform1f(u(scene,'radius'),radius); gl.uniform1i(u(scene,'gnomonic'),gnomonic);
       gl.uniform1f(u(scene, 'sunAlt'), lightingSunAlt); gl.uniform1f(u(scene, 'solarFlux'), solarFlux); gl.uniform1f(u(scene, 'moonFlux'), flux); gl.uniform1f(u(scene, 'exposure'), exposure); gl.uniform1f(u(scene, 'nearField'), nearField);
       gl.uniform1f(u(scene,'farField'),farField);
       for (const [name, value] of Object.entries({ shadows, paper, moonSource, waterColor, volumeShadows })) gl.uniform1i(u(scene, name), value);
@@ -1664,7 +1670,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform1f(u(scene,'eyeElevation'),eyeElevation);gl.uniform1f(u(scene,'bend'),1-refraction);gl.uniform1i(u(scene,'atmosphere'),atmosphere);gl.uniform1f(u(scene,'waterTolerance'),WATER_TOLERANCE);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D_ARRAY,heights);
       useCover=landCover;
-      const triangles=drawMeshes(cull?forward:null,2*Math.atan(Math.hypot(W,H)/(2*radius))); gl.disable(gl.DEPTH_TEST);
+      const triangles=drawMeshes(cull?forward:null,gnomonic?Math.atan(Math.hypot(W,H)/radius):2*Math.atan(Math.hypot(W,H)/(2*radius))); gl.disable(gl.DEPTH_TEST);
       if(strip)gl.disable(gl.SCISSOR_TEST);
       return triangles;
       };
@@ -1685,7 +1691,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
             f.cloudMirrorTarget=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f.cloudMirrorTarget);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,f.cloudMirror,0);
           }
           gl.bindFramebuffer(gl.FRAMEBUFFER,f.cloudMirrorTarget);gl.viewport(0,0,f.copyWidth,f.copyHeight);gl.bindVertexArray(empty);gl.useProgram(cloudMirrorPass);
-          gl.uniform2f(u(cloudMirrorPass,'size'),W,H);gl.uniform1f(u(cloudMirrorPass,'radius'),radius);gl.uniform1f(u(cloudMirrorPass,'scale'),f.copyWidth/W);gl.uniform1f(u(cloudMirrorPass,'bend'),1-refraction);
+          gl.uniform2f(u(cloudMirrorPass,'size'),W,H);gl.uniform1f(u(cloudMirrorPass,'radius'),radius);gl.uniform1i(u(cloudMirrorPass,'gnomonic'),gnomonic);gl.uniform1f(u(cloudMirrorPass,'scale'),f.copyWidth/W);gl.uniform1f(u(cloudMirrorPass,'bend'),1-refraction);
           for(const [name,v] of Object.entries({right:rotation.slice(0,3),up:rotation.slice(3,6),forward:rotation.slice(6,9)}))gl.uniform3fv(u(cloudMirrorPass,name),v);
           gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,f.depth);gl.uniform1i(u(cloudMirrorPass,'depth'),0);
           setCloudUniforms(gl,cloudMirrorPass,cloudList,{sun:physical.sun,eye:eyeElevation,pixelAngle:W/(radius*f.copyWidth)});
@@ -1697,7 +1703,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       if(strip){gl.enable(gl.SCISSOR_TEST);gl.scissor(0,strip[0],f.width,strip[1]);}
       gl.useProgram(waterPass);gl.bindVertexArray(empty);
       for(const [name,v] of Object.entries({right:rotation.slice(0,3),up:rotation.slice(3,6),forward:rotation.slice(6,9)}))gl.uniform3fv(u(waterPass,name),v);
-      gl.uniform2f(u(waterPass,'size'),W,H);gl.uniform1f(u(waterPass,'radius'),radius);
+      gl.uniform2f(u(waterPass,'size'),W,H);gl.uniform1f(u(waterPass,'radius'),radius);gl.uniform1i(u(waterPass,'gnomonic'),gnomonic);
       gl.uniform1f(u(waterPass,'scale'),f.width/W);gl.uniform1f(u(waterPass,'copyScale'),f.copyWidth/W);
       gl.uniform1f(u(waterPass,'exposure'),exposure);gl.uniform1f(u(waterPass,'bend'),1-refraction);gl.uniform1f(u(waterPass,'eyeElevation'),eyeElevation);
       gl.uniform1f(u(waterPass,'ceilingTop'),maxHeight);
@@ -1758,7 +1764,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       }
       if(!sceneReused){
       const aerialStart=performance.now();
-      if(physical&&!paper)aerial.render(physical,{W,H,radius,rotation,farField,shade:airShade});
+      if(physical&&!paper)aerial.render(physical,{W,H,radius,rotation,farField,shade:airShade,gnomonic});
       if(profile)sync();aerialMs=performance.now()-aerialStart;
       drawnTriangles=shade(framebuffer,w,h);
       shadeWater(frame);
@@ -1778,7 +1784,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         const cloudKey=JSON.stringify([sceneKey,cw,ch,cloudList]);
         if(cloudKey!==lastCloudKey){
           gl.bindFramebuffer(gl.FRAMEBUFFER,cloudTarget);gl.viewport(0,0,cw,ch);gl.bindVertexArray(empty);gl.useProgram(cloudPass);
-          gl.uniform2f(u(cloudPass,'size'),W,H);gl.uniform1f(u(cloudPass,'radius'),radius);gl.uniform1f(u(cloudPass,'scale'),cw/W);
+          gl.uniform2f(u(cloudPass,'size'),W,H);gl.uniform1f(u(cloudPass,'radius'),radius);gl.uniform1i(u(cloudPass,'gnomonic'),gnomonic);gl.uniform1f(u(cloudPass,'scale'),cw/W);
           gl.uniform3fv(u(cloudPass,'right'),rotation.slice(0,3));gl.uniform3fv(u(cloudPass,'up'),rotation.slice(3,6));gl.uniform3fv(u(cloudPass,'forward'),rotation.slice(6,9));
           gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,depth);gl.uniform1i(u(cloudPass,'depth'),0);
           setCloudUniforms(gl,cloudPass,cloudList,{sun:physical.sun,eye:eyeElevation,pixelAngle:1/radius});

@@ -293,6 +293,10 @@ try {
   await page.waitForFunction(() => document.querySelector('#mountain-dialog').dataset.camera === 'on');
   assert.ok(await page.locator('#mountain-dialog').evaluate(el => el.classList.contains('camera-on') && getComputedStyle(el.querySelector('#mountain-canvas')).opacity < 1 && !!el.querySelector('canvas.coelum-camera')));
   assert.equal(await page.locator('#pano-camera').getAttribute('aria-pressed'), 'true');
+  // The camera's own projection at the scale fitting its whole 4:3 frame
+  // across the screen: the estimated main lens, 2·atan(1/(2·0.772)) ≈ 66°.
+  await page.waitForFunction(() => /· 66° wide/.test(document.querySelector('#mountain-bearing').textContent));
+  if (process.env.TERRA_CAMERA_SCREENSHOT) { await page.waitForTimeout(1500); await page.screenshot({ path: process.env.TERRA_CAMERA_SCREENSHOT }); }
   await page.click('#pano-camera');
   await page.waitForFunction(() => document.querySelector('#mountain-dialog').dataset.camera === 'off' && !document.querySelector('canvas.coelum-camera'));
   await page.click('#mountain-compass');

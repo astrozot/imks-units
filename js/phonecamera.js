@@ -12,15 +12,22 @@ export const CAMERA_DIAGONAL_FOV = 78;
 const RAD = Math.PI / 180;
 export const LENS_FOCAL = { main: 1.25 / (2 * Math.tan(CAMERA_DIAGONAL_FOV * RAD / 2)), ultra: .4, tele: 1.9 };
 
-// The camera's frame mapped onto the view's stereographic projection, for
-// a frame focal length (units of its long side). fill: the frame covers the
-// screen, cropped, and the view's diagonal is the crop's; otherwise the
-// whole frame fits the screen. Fields of view in degrees.
-export function cameraGeometry(videoWidth, videoHeight, width, height, { focal = LENS_FOCAL.main, fill = false } = {}) {
+// The camera's frame mapped onto the view's projection, for a frame focal
+// length (units of its long side). fill: the frame covers the screen,
+// cropped, and the view's diagonal is the crop's; otherwise the whole frame
+// fits the screen. gnomonic: the view is projected as the camera's (screen
+// offset radius·tan(θ)/2), so the frame is only scaled: radius is twice the
+// focal length on screen. Else stereographic (radius·tan(θ/2)), into which
+// the frame is resampled. Fields of view in degrees.
+export function cameraGeometry(videoWidth, videoHeight, width, height, { focal = LENS_FOCAL.main, fill = false, gnomonic = false } = {}) {
   const f = focal * Math.max(videoWidth, videoHeight);
   const across = 2 * Math.atan(videoWidth / (2 * f)), down = 2 * Math.atan(videoHeight / (2 * f));
   let radius, diagonal;
-  if (fill) {
+  if (gnomonic) {
+    const scale = (fill ? Math.max : Math.min)(width / videoWidth, height / videoHeight);
+    radius = 2 * f * scale;
+    diagonal = 2 * Math.atan(Math.hypot(width, height) / radius);
+  } else if (fill) {
     const cover = Math.max(width / videoWidth, height / videoHeight);
     diagonal = 2 * Math.atan(Math.hypot(width, height) / (2 * f * cover));
     // Sky uses stereographic r = radius * tan(angle/2), rather than a
@@ -50,9 +57,10 @@ function renderer(canvas) {
   gl.attachShader(program, compile(gl.FRAGMENT_SHADER, `precision mediump float;
     varying vec2 uv; uniform sampler2D image; uniform vec2 viewport, source;
     uniform float radius, focal;
+    uniform bool gnomonic;
     void main(){
       vec2 q=(uv-.5)*viewport/radius;
-      float z=1.-dot(q,q);
+      float z=gnomonic?1.:1.-dot(q,q);
       vec2 sampleUV=.5+2.*focal*q/(source*z);
       if(z<=0.||any(lessThan(sampleUV,vec2(0.)))||any(greaterThan(sampleUV,vec2(1.)))) gl_FragColor=vec4(0.,0.,0.,1.);
       else gl_FragColor=texture2D(image,sampleUV);
@@ -67,9 +75,9 @@ function renderer(canvas) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-  const loc = Object.fromEntries(['viewport','source','radius','focal'].map(key => [key,gl.getUniformLocation(program,key)]));
+  const loc = Object.fromEntries(['viewport','source','radius','focal','gnomonic'].map(key => [key,gl.getUniformLocation(program,key)]));
   return {
-    draw(video, width, height, radius, focal) {
+    draw(video, width, height, radius, focal, gnomonic = false) {
       if (!video.videoWidth || video.readyState < 2) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = Math.round(width*dpr), h = Math.round(height*dpr);
@@ -77,7 +85,7 @@ function renderer(canvas) {
       gl.viewport(0,0,w,h);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);
       gl.uniform2f(loc.viewport,width,height); gl.uniform2f(loc.source,video.videoWidth,video.videoHeight);
-      gl.uniform1f(loc.radius,radius); gl.uniform1f(loc.focal,focal);
+      gl.uniform1f(loc.radius,radius); gl.uniform1f(loc.focal,focal); gl.uniform1i(loc.gnomonic,gnomonic);
       gl.drawArrays(gl.TRIANGLES,0,6);
     },
     destroy() {
@@ -99,7 +107,7 @@ const portrait = () => {
   const type = screen.orientation?.type;
   return type ? type.startsWith('portrait') : innerHeight > innerWidth;
 };
-export const frameSize = () => portrait()
+export const frameSize = (upright = portrait()) => upright
   ? { width: { ideal: 1440 }, height: { ideal: 1920 } }
   : { width: { ideal: 1920 }, height: { ideal: 1440 } };
 // A frame shaped against the screen (landscape on a portrait phone) is
@@ -185,6 +193,9 @@ export class PhoneCamera {
       this.container.append(video);
       const canvas=this.canvas=document.createElement('canvas'); canvas.className='coelum-camera'; canvas.setAttribute('aria-hidden','true');
       this.container.prepend(canvas); this.renderer=renderer(canvas);
+      // The frame's size or shape changed (turning the phone, a new
+      // request): views fit it again, and the lens panel shows it.
+      video.addEventListener('resize',()=>{ if (generation===this.generation && !this.pending) { this.changed(); this.notify(); } });
       await video.play();
       if (generation!==this.generation) return false;
       await this.reshape(generation);
@@ -220,17 +231,27 @@ export class PhoneCamera {
     }
   }
   // A frame shaped against the screen: ask again for the screen's shape and
-  // wait (at most a second) for the video to follow.
+  // wait (at most a second) for the video to follow. iOS Safari can open
+  // the camera in portrait with a landscape (squashed) frame, and ignores a
+  // request equal to the one it has; a request for the other shape and back
+  // again makes it set the frame up anew, as turning the phone does
+  // (iPhone 12, 2026-12-15).
   async reshape(generation) {
     const video=this.video;
-    if (!video || !misshapen(video)) return;
-    const resized=new Promise(resolve=>{ video.addEventListener('resize',resolve,{once:true}); setTimeout(resolve,1000); });
-    for (const track of this.stream?.getVideoTracks() || []) {
-      const { deviceId, facingMode }=track.getConstraints();
-      await track.applyConstraints({ ...(deviceId ? { deviceId } : {}), ...(facingMode ? { facingMode } : {}), ...frameSize() }).catch(()=>{});
+    const ask=async upright=>{
+      const resized=new Promise(resolve=>{ video.addEventListener('resize',resolve,{once:true}); setTimeout(resolve,1000); });
+      for (const track of this.stream?.getVideoTracks() || []) {
+        const { deviceId, facingMode }=track.getConstraints();
+        await track.applyConstraints({ ...(deviceId ? { deviceId } : {}), ...(facingMode ? { facingMode } : {}), ...frameSize(upright) }).catch(()=>{});
+      }
+      await resized;
+    };
+    for (let attempt=0; attempt<2 && video && misshapen(video) && generation===this.generation; attempt++) {
+      if (attempt) await ask(!portrait());
+      if (generation!==this.generation) return;
+      await ask(portrait());
     }
-    await resized;
-    if (generation===this.generation && misshapen(video)) console.warn('Camera frame shaped against the screen', video.videoWidth, video.videoHeight);
+    if (generation===this.generation && video && misshapen(video)) console.warn('Camera frame shaped against the screen', video.videoWidth, video.videoHeight);
   }
   watch(stream,generation) {
     for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{ if (generation===this.generation && this.stream===stream) this.stop(); },{once:true});
@@ -247,9 +268,9 @@ export class PhoneCamera {
       const stream=await this.open({deviceId:{exact:deviceId},...frameSize()},generation);
       if (!stream) return;
       this.stream=stream; this.lens=lens; this.video.srcObject=stream; this.watch(stream,generation);
+      const store=loadStore(); store.lens=lens.label; saveStore(store);
       await this.video.play().catch(()=>{});
       await this.reshape(generation);
-      const store=loadStore(); store.lens=lens.label; saveStore(store);
       this.changed();
     } catch {
       if (generation===this.generation) { this.stop(); throw new Error('That camera could not be opened.'); }
@@ -281,9 +302,10 @@ export class PhoneCamera {
     this.saveRecord({...(r||{}),focal:this.focalRatio()*factor,source:r?.source==='pan' || r?.source==='pan, adjusted' ? 'pan, adjusted' : 'adjusted'});
   }
   resetLens() { this.cancelCalibration(); this.saveRecord(null); }
-  draw(width,height,radius) {
-    this.view=[width,height,radius];
-    if (this.active && !this.pending && this.video?.videoWidth) this.renderer?.draw(this.video,width,height,radius,this.focalRatio()*Math.max(this.video.videoWidth,this.video.videoHeight));
+  // gnomonic: the view uses the camera's projection (cameraGeometry).
+  draw(width,height,radius,gnomonic=false) {
+    this.view=[width,height,radius,gnomonic];
+    if (this.active && !this.pending && this.video?.videoWidth) this.renderer?.draw(this.video,width,height,radius,this.focalRatio()*Math.max(this.video.videoWidth,this.video.videoHeight),gnomonic);
   }
   redraw() { if (this.view) this.draw(...this.view); }
   geometry(width,height,options={}) { return cameraGeometry(this.video.videoWidth,this.video.videoHeight,width,height,{focal:this.focalRatio(),...options}); }

@@ -2016,6 +2016,21 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }
   } catch { /* storage unavailable */ }
   let orient = null, orientationRequest = 0, phoneLevel = false;
+  // The sky's scale fitting the camera's whole frame: set when the overlay
+  // starts, and again (keeping any zoom) when the frame or the screen
+  // changes shape, as when the phone turns.
+  let cameraFit = null;
+  const fitCamera = (first = false) => {
+    const video = camera.video;
+    if (!camera.active || camera.pending || !video?.videoWidth) { cameraFit = null; return; }
+    if (!first && !cameraFit) return;
+    const key = `${video.videoWidth}x${video.videoHeight}|${size}x${height}`;
+    if (!first && cameraFit.key === key) return;
+    const fit = camera.geometry(size, height).radius / skyRadius(size, height, 1), v = skyView();
+    v.scale = Math.max(.6, Math.min(SKY_MAX, first ? fit : v.scale * fit / cameraFit.fit));
+    v.auto = false;
+    cameraFit = { key, fit };
+  };
   const syncCameraUI = () => {
     const starting = camera.pending || (camera.active && !orient);
     const active = camera.active && !starting;
@@ -2024,6 +2039,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     $('[data-action="camera-close"]').hidden = !active && !starting;
     $('[data-action="camera-lens"]').hidden = !active;
     if (!active && lensUI?.open) lensUI.show(false);
+    if (active) { const before = cameraFit?.key; fitCamera(); if (cameraFit?.key !== before) requestDraw(); } else cameraFit = null;
     const button = $('[data-action="orient"]');
     button.dataset.camera = String(active || starting);
     button.title = active || starting ? 'Stop camera overlay · Hold to return to phone following' : "Follow the phone's orientation · Hold for camera overlay";
@@ -2055,9 +2071,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       if (!orient.tracker.filtered) orient.started = performance.now();
       if (moons) closeMoons();
       showPanel(null); setMode('sky'); stopFlight(); setLock(null);
-      const v = skyView();
-      v.scale = Math.max(.6, Math.min(SKY_MAX, camera.geometry(size, height).radius / skyRadius(size, height, 1)));
-      v.auto = false;
+      fitCamera(true);
       applyPhone(); syncCameraUI();
       draw();
       say(camera.calibrated() ? 'Camera overlay: pan to align; pinch to zoom.' : 'Camera overlay: pan to align. The field of view is estimated: calibrate it under Lens.');
@@ -2897,7 +2911,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (width > 0 && high > 0 && (width !== size || high !== height)) {
       // A fresh realistic view keeps its horizon low in the new shape.
       if (views.sky?.auto) views.sky = null;
-      size = width; height = high; draw();
+      size = width; height = high; fitCamera(); draw();
     }
   });
   resize.observe(svg);

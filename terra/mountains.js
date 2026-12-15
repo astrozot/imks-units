@@ -6,7 +6,7 @@ import { openTerrainCaches } from '../js/terrainheights.js';
 import { prefetchTerrainNames } from '../js/terrainnames.js';
 import { PhoneCamera, lensPanel } from '../js/phonecamera.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from '../js/terrainlens.js';
-import { followPhone, screenAngle, unproject, rotateView, lookOf, IDENTITY } from './pano-phone.js';
+import { followPhone, screenAngle, unproject, projectView, rotateView, lookOf, IDENTITY } from './pano-phone.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView, walkingDistance } from './walking.js';
 import { sunPosition } from './sun.js';
@@ -110,7 +110,7 @@ const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'T
 const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
 const compassName = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((az % 360) + 360) % 360 / 45) % 8];
 // Work in CSS pixels, as the overlay does, so density is independent of DPR.
-export function compassScale(width, radius, rotation, measure) {
+export function compassScale(width, radius, rotation, measure, gnomonic = false) {
   const steps = [.1, .2, .5, 1, 2, 5, 10, 15, 30, 45, 90];
   const pixelsPerDegree = radius / 2 * RAD * Math.hypot(rotation[0], rotation[1]);
   const stepFor = pixels => steps.find(step => step * pixelsPerDegree >= pixels) ?? 90;
@@ -129,7 +129,7 @@ export function compassScale(width, radius, rotation, measure) {
     const a = tick.a * RAD, east = Math.sin(a), north = Math.cos(a);
     const forward = east * rotation[6] + north * rotation[7];
     if (forward < .05) continue;
-    const x = width / 2 - radius * (east * rotation[0] + north * rotation[1]) / (1 + forward);
+    const x = width / 2 - radius * (east * rotation[0] + north * rotation[1]) / (gnomonic ? 2 * forward : 1 + forward);
     if (x < 0 || x > width) continue;
     visible.push({ ...tick, x });
   }
@@ -151,6 +151,10 @@ const pad = n => String(n).padStart(2, '0');
 export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false, onWeather = () => {} } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
+  // With the camera overlay the view takes the camera's projection and
+  // scale: cameraZoom magnifies its whole frame (1: fits the screen), and
+  // shownFov is the width shown either way.
+  let cameraZoom = 1, shownFov = fov;
   let selected = null, hits = [], labelsOn = true, lightMinutes = null, lightDay = 0, placements = new Map();
   const pointers = new Map(); let pinch = null, tap = null;
   // Phone following (Coelum's tracker) and the camera overlay under the view.
@@ -317,18 +321,15 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
 
   // --- Labels: stacked above their points with leader lines, as on
   // panorama boards. Skyline summits first, then higher, then nearer.
-  const drawLabels = (W, H, radius, rotation, scale) => {
+  const drawLabels = (W, H, radius, rotation, scale, gnomonic) => {
     overlay.width = Math.round(W * scale); overlay.height = Math.round(H * scale);
     const g = overlay.getContext('2d'); g.scale(scale, scale);
     hits = [];
     const top = $('mountain-dialog').querySelector('.pano-top').getBoundingClientRect().bottom - 18;
     const bottom = $('mountain-dialog').querySelector('.pano-bar').getBoundingClientRect().top - 8;
-    const project = v => {
-      const dot = start => v[0] * rotation[start] + v[1] * rotation[start + 1] + v[2] * rotation[start + 2], forward = dot(6);
-      return forward < .05 ? null : { x: W / 2 - radius * dot(0) / (1 + forward), y: H / 2 - radius * dot(3) / (1 + forward) };
-    };
+    const project = v => projectView(v, rotation, W, H, radius, gnomonic);
     if (current && (skyline() || cameraOn())) drawSkyline(g, project, current.surface.profile);
-    drawCompass(g, W, bottom, radius, rotation);
+    drawCompass(g, W, bottom, radius, rotation, gnomonic);
     drawProbe(g, project);
     if (!current || !labelsOn) return;
     const enabled = labelSettings();
@@ -394,13 +395,13 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     g.stroke(); g.restore();
   };
   // A compass scale along the bottom, refined as the view grows or zooms in.
-  const drawCompass = (g, W, bottom, radius, rotation) => {
+  const drawCompass = (g, W, bottom, radius, rotation, gnomonic) => {
     const y = bottom - 4;
     g.save(); g.textAlign = 'center'; g.font = '600 11px system-ui, sans-serif';
     const font = cardinal => `${cardinal ? '600 11' : '500 10'}px system-ui, sans-serif`;
     const scale = compassScale(W, radius, rotation, (text, cardinal) => {
       g.font = font(cardinal); return g.measureText(text).width;
-    });
+    }, gnomonic);
     for (const { x, cardinal: major, labelled: mid } of scale.ticks) {
       g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = major ? 2 : 1; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 3;
       g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - (major ? 10 : mid ? 6 : 3)); g.stroke();
@@ -430,9 +431,9 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   };
   // The magnifier copies the WebGL canvas right after it is drawn (the
   // drawing buffer is only valid within the same task).
-  const drawLens = (W, H, radius, rotation) => {
+  const drawLens = (W, H, radius, rotation, gnomonic) => {
     if (!probe || probe.card) { lens.hidden = true; return; }
-    const p = project(probe.ray, rotation, W, H, radius);
+    const p = projectView(probe.ray, rotation, W, H, radius, gnomonic);
     if (!p) { lens.hidden = true; return; }
     drawTerrainLens(lens, canvas, p, W, H, probe.hit, { elevation: 'Elevation', distance: 'Distance', actions: false });
     lens.hidden = false;
@@ -447,14 +448,16 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     ({ az, alt } = lookOf(r));
     return cameraOn() ? r : cameraRotation(az, alt);
   };
-  const project = (v, rotation, W, H, radius) => {
-    const d = s => v[0] * rotation[s] + v[1] * rotation[s + 1] + v[2] * rotation[s + 2], forward = d(6);
-    return forward < .05 ? null : { x: W / 2 - radius * d(0) / (1 + forward), y: H / 2 - radius * d(3) / (1 + forward) };
-  };
   const draw = () => {
     frame = 0; if (!current || !isOpen() || !renderer) return;
-    const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = viewRotation(), radius = W / (2 * Math.tan(fov * Math.PI / 720));
-    view = { W, H, radius, rotation };
+    const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = viewRotation();
+    // The camera overlay: the camera's projection (gnomonic), at the scale
+    // that fits its whole frame (measured or estimated lens), recomputed as
+    // the phone turns and the frame changes shape. Else stereographic.
+    const gnomonic = cameraOn() && !!camera.video?.videoWidth;
+    const radius = gnomonic ? camera.geometry(W, H, { gnomonic: true }).radius * cameraZoom : W / (2 * Math.tan(fov * Math.PI / 720));
+    shownFov = gnomonic ? 2 * Math.atan(W / radius) / RAD : fov;
+    view = { W, H, radius, rotation, gnomonic };
     const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0 || sliding, snow = snowAt(date), clouds = cameraOn() ? null : cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
@@ -462,17 +465,17 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       // Still, the view is then drawn again at the screen's full resolution
       // (the renderer, strip by strip); the sky follows once that has begun.
       const detail = Math.min(devicePixelRatio || 1, 3, Math.sqrt(8e6 / (W * H))), sharpSky = !moving && ['rendering', 'done'].includes(lastDetail);
-      const backdrop = sky?.draw({ W, H, radius, rotation, moving, planetNames: labelsOn, scale: sharpSky ? detail : undefined }) || null;
-      const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, refraction: refractionCoefficient(s.eye, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date) });
+      const backdrop = sky?.draw({ W, H, radius, rotation, gnomonic, moving, planetNames: labelsOn, scale: sharpSky ? detail : undefined }) || null;
+      const result = renderer.draw({ W, H, radius, rotation, gnomonic, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, refraction: refractionCoefficient(s.eye, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date) });
       lastDetail = result?.detail?.state ?? 'off';
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
-      const horizon = H / 2 + radius * Math.tan(alt * RAD / 2);
+      const horizon = H / 2 + radius * (gnomonic ? Math.tan(Math.max(-80, Math.min(80, alt)) * RAD) / 2 : Math.tan(alt * RAD / 2));
       root.style.background = `linear-gradient(#93adc4 0, #c4d3da ${horizon.toFixed(0)}px, #75705f ${horizon.toFixed(0)}px, #5d5a4c 100%)`;
-      if (cameraOn()) camera.draw(W, H, radius);
-      drawLens(W, H, radius, rotation);
-      drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2));
-      $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(fov)}° wide${SHOW_PERF && result?.detail?.state === 'done' ? ` · ${result.width}×${result.height} in ${Math.round(result.detail.ms)} ms (${result.detail.strips} strips)` : ''}`;
+      if (cameraOn()) camera.draw(W, H, radius, gnomonic);
+      drawLens(W, H, radius, rotation, gnomonic);
+      drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2), gnomonic);
+      $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(shownFov)}° wide${SHOW_PERF && result?.detail?.state === 'done' ? ` · ${result.width}×${result.height} in ${Math.round(result.detail.ms)} ms (${result.detail.strips} strips)` : ''}`;
       canvas.dataset.ready = 'true';
       if (result?.shadowsPending || result?.detailPending || lastDetail === 'rendering') requestDraw();
     } catch (error) { status({ kind: 'error', message: error.message }); }
@@ -482,14 +485,18 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   let lastDetail = 'off';
   // The real sky moves: redraw each minute while showing the present.
   setInterval(() => { if (isOpen() && current && lightMinutes === null && !document.hidden) requestDraw(); }, 60000);
-  const zoom = factor => { fov = clamp(fov * factor, 8, 120); requestDraw(); };
+  // Zooming the camera overlay magnifies its frame (never below fitting it).
+  const zoom = factor => {
+    if (view?.gnomonic) cameraZoom = clamp(cameraZoom / factor, 1, 8); else fov = clamp(fov * factor, 8, 120);
+    requestDraw();
+  };
 
   // --- Gestures: drag to look, pinch/scroll to zoom, tap a label, hold on
   // the terrain for the ground point's elevation and distance.
   const screenRay = (x, y) => {
     if (!view) return null;
     const rect = canvas.getBoundingClientRect();
-    return unproject((x - rect.left - view.W / 2) / view.radius, (y - rect.top - view.H / 2) / view.radius, view.rotation);
+    return unproject((x - rect.left - view.W / 2) / view.radius, (y - rect.top - view.H / 2) / view.radius, view.rotation, view.gnomonic);
   };
   const aim = (x, y) => {
     const ray = screenRay(x, y), hit = ray && current && pickTerrainPoint(current.surface, ray);
@@ -522,17 +529,17 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     if (pointers.size === 1 && following() && view) {
       // Following the phone: the grabbed point follows the finger by
       // recalibrating the tracker (heading, tilt and roll), as in Coelum.
-      const rect = canvas.getBoundingClientRect(), at = ([x, y]) => unproject((x - rect.left - view.W / 2) / view.radius, (y - rect.top - view.H / 2) / view.radius, IDENTITY);
+      const rect = canvas.getBoundingClientRect(), at = ([x, y]) => unproject((x - rect.left - view.W / 2) / view.radius, (y - rect.top - view.H / 2) / view.radius, IDENTITY, view.gnomonic);
       phone.tracker.calibrate(view.rotation, rotateView(view.rotation, at(previous), at([event.clientX, event.clientY])));
       view.rotation = viewRotation();
     } else if (pointers.size === 1) {
-      const k = fov / canvas.clientWidth;
+      const k = shownFov / canvas.clientWidth;
       az -= (event.clientX - previous[0]) * k;
       alt = clamp(alt + (event.clientY - previous[1]) * k, -45, 70);
     } else {
       cancelPress();
       const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (pinch && d) fov = clamp(fov * pinch / d, 8, 120);
+      if (pinch && d) { if (view?.gnomonic) cameraZoom = clamp(cameraZoom * d / pinch, 1, 8); else fov = clamp(fov * pinch / d, 8, 120); }
       pinch = d;
     }
     requestDraw();
@@ -737,12 +744,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     $('pano-camera').setAttribute('aria-pressed', String(busy));
     lensButton.hidden = !on;
     if (!on && lensUI.open) lensUI.show(false);
-    if (on && view) {
-      // Match the panorama's scale to the camera's lens (measured or
-      // estimated), showing the whole frame.
-      const { radius } = camera.geometry(view.W, view.H);
-      fov = clamp(4 * Math.atan(view.W / (2 * radius)) / RAD, 8, 120);
-    }
+    // The view's scale follows the camera's frame at each draw.
+    if (!busy) cameraZoom = 1;
     requestDraw();
   }
   function stopCamera() { if (camera.active || camera.pending) camera.stop(); }

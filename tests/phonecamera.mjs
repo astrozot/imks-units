@@ -26,6 +26,26 @@ for(const [vw,vh,w,h] of [[1920,1080,800,450],[1080,1920,390,844],[1920,1080,390
 }
 const uncropped=cameraGeometry(1920,1080,800,450,{fill:true}), cropped=cameraGeometry(1920,1080,390,844,{fill:true});
 assert.ok(cropped.diagonal<uncropped.diagonal,'Portrait crops a landscape source rather than stretching it');
+// The camera's own (gnomonic) projection: the frame is only scaled, the
+// radius twice its focal length on screen, and fitting shows its edges.
+{
+  const g=cameraGeometry(1440,1920,390,844,{gnomonic:true}), scale=390/1440;
+  near(g.radius,2*g.focal*scale,1e-9);
+  near(g.radius/2*Math.tan(g.across*Math.PI/360),195,1e-6);
+  assert.ok(g.radius/2*Math.tan(g.down*Math.PI/360)<=422,'The whole frame fits');
+  const filled=cameraGeometry(1440,1920,390,844,{gnomonic:true,fill:true});
+  near(filled.radius/2*Math.tan(filled.down*Math.PI/360),422,1e-6);
+}
+const { unproject, projectView } = await import('../terra/pano-phone.js');
+for (const gnomonic of [false,true]) {
+  const rotation=[0.8,0.6,0,-0.36,0.48,0.8,0.48,-0.64,0.6], v=unproject(.3,-.2,rotation,gnomonic), p=projectView(v,rotation,400,800,100,gnomonic);
+  near(p.x,200+30,1e-9); near(p.y,400-20,1e-9);
+}
+// Gnomonic keeps straight lines straight: three points of a line in space.
+{
+  const p=[[1,10,2],[3,10,1],[5,10,0]].map(v=>projectView(v.map(x=>x/Math.hypot(...v)),[1,0,0,0,0,1,0,1,0],400,400,300,true));
+  near((p[1].x-p[0].x)*(p[2].y-p[0].y)-(p[1].y-p[0].y)*(p[2].x-p[0].x),0,1e-9);
+}
 // Back cameras: iOS names each lens; virtual and front cameras are left out.
 const lenses=backLenses([
   {kind:'videoinput',deviceId:'f',label:'Front Camera'},
@@ -46,4 +66,4 @@ assert.deepEqual(backLenses([
 ]).map(l=>[l.deviceId,l.name]),[['m','1×'],['u','0.5×']]);
 // Android lists camera2 devices; unlabelled ones (no permission yet) are skipped.
 assert.deepEqual(backLenses([{kind:'videoinput',deviceId:'0',label:'camera2 0, facing back'},{kind:'videoinput',deviceId:'2',label:'camera2 2, facing back'},{kind:'videoinput',deviceId:'1',label:'camera2 1, facing front'},{kind:'videoinput',deviceId:'x',label:''}]).map(l=>l.name),['1× (1)','1× (2)']);
-console.log('Camera geometry: lens estimates, fit and fill, stereographic field, resize and back-camera list passed');
+console.log('Camera geometry: lens estimates, fit and fill, stereographic and gnomonic fields, resize and back-camera list passed');
