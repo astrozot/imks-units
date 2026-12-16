@@ -62,7 +62,7 @@ try {
   await page.click('#open-packs'); await page.getByRole('button', { name: 'Show', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#connection').textContent.includes('Performance fixture'));
   await page.evaluate(async () => { window.perfMap = (await import('/terra/app.js')).map; window.perfMap.jumpTo({ zoom: 14 }); });
-  await page.waitForFunction(() => window.perfMap.loaded() && window.perfMap.queryRenderedFeatures({ layers: ['contour-lines'] }).length > 0);
+  await page.waitForFunction(() => window.perfMap.loaded() && window.perfMap.queryRenderedFeatures({ layers: ['contour-lines', 'contour-major', 'contour-major-fine', 'contour-minor-fine'] }).length > 0);
   assert.equal(await page.evaluate(() => window.perfMap.getPixelRatio()), 1.5);
   const samples = [];
   for (const ratio of [1.5, 3, 3, 1.5]) {
@@ -102,7 +102,7 @@ try {
   }, [...fixture.demTile]);
   assert.deepEqual(fallback, { width: 512, height: 512, first: 700 });
   await page.evaluate(() => window.perfMap.jumpTo({ zoom: 14 }));
-  await page.waitForFunction(() => window.perfMap.loaded() && window.perfMap.queryRenderedFeatures({ layers: ['contour-lines'] }).length > 0);
+  await page.waitForFunction(() => window.perfMap.loaded() && window.perfMap.queryRenderedFeatures({ layers: ['contour-lines', 'contour-major', 'contour-major-fine', 'contour-minor-fine'] }).length > 0);
   if (process.env.TERRA_MAP_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_MAP_SCREENSHOT });
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ engine, deviceScaleFactor: 3, samples, contourWorkers: await page.evaluate(() => window.contourStats) }));

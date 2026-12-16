@@ -45,6 +45,34 @@ export function routeGrades(settings) {
   return { route: ['any', osmRoute, ['>', off, 0]], sac: ['match', off, ...OFFICIAL.flatMap((o, i) => o ? [i, o.sac] : []), osmSac] };
 }
 
+// Contour lines. Lines finer than 100 m (20 m, 50 m) fade in from this map
+// zoom; below it the map draws whole hundreds, emphasising every 500 m.
+// Terra's app.js gives each tile zoom the levels any view can show on it.
+// A tilted 3D view shows tiles of several zooms at once, and MapLibre works
+// out a style that depends on both zoom and the feature at the tile's own
+// zoom, not the map's: one layer fading its 20 m lines in by zoom would show
+// them in a z14 tile and hide them in the z13 tile beside it. So each class of
+// line is its own layer, styled by zoom alone or by the feature alone.
+export const contourFadeZoom = interval => interval < 50 ? 13 : interval < 100 ? 12 : null;
+export const CONTOUR_LAYERS = ['contour-lines', 'contour-major', 'contour-major-fine', 'contour-minor-fine', 'contour-labels'];
+export function contourLayers(T, interval, layout) {
+  const F = contourFadeZoom(interval), [strong, weak] = T.contourOpacity, w = T.contourWidth;
+  const major = ['==', ['get', 'level'], 1], hundred = ['==', ['%', ['get', 'ele'], 100], 0];
+  // A tile's own major lines on 500 m multiples (every zoom's tiles have some).
+  const coarse = ['all', major, ['==', ['%', ['get', 'ele'], 500], 0]];
+  const thin = z => .4 + w + .4 / 6 * (z - 10), bold = z => .8 + w + .1 * (z - 10);
+  const width = (low, high) => F ? ['interpolate', ['linear'], ['zoom'], 10, low(10), F, low(F), F + .7, high(F + .7), 16, high(16)] : ['interpolate', ['linear'], ['zoom'], 10, high(10), 16, high(16)];
+  const opacity = (low, high) => F ? ['interpolate', ['linear'], ['zoom'], F, low, F + .7, high] : high;
+  const line = (id, filter, paint) => ({ id, type: 'line', source: 'contour', 'source-layer': 'contours', filter: ['all', ['!=', ['get', 'ele'], 0], ...filter], layout, paint: { 'line-color': T.contour, ...paint } });
+  return [
+    // Same at every zoom: 500 m lines bold, the coarse tiles' other hundreds thin.
+    line('contour-lines', [['any', coarse, ['all', ['!', major], hundred]]], { 'line-opacity': ['case', coarse, strong, weak], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, ['case', coarse, bold(10), thin(10)], 16, ['case', coarse, bold(16), thin(16)]] }),
+    // Major hundreds that are not 500s (with 20 m: 100 m): thin, then bold.
+    line('contour-major', [major, ['!', coarse], hundred], { 'line-opacity': opacity(weak, strong), 'line-width': width(thin, bold) }),
+    // Major lines between hundreds (with 50 m: 250 m), and the finest lines.
+    line('contour-major-fine', [major, ['!', hundred]], { 'line-opacity': opacity(0, strong), 'line-width': width(bold, bold) }),
+    line('contour-minor-fine', [['!', major], ['!', hundred]], { 'line-opacity': opacity(0, weak), 'line-width': width(thin, thin) })];
+}
 export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrostrat, trails, settings, baseAttribution = MAP_CREDIT }) {
   const T = theme(settings.template), line = key => lineColor(settings, key), lc = T.landcoverOpacity;
   // Map for cycling: tracks and paths count as unpaved unless mapped as paved
@@ -94,7 +122,7 @@ export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrost
   add('water', 'fill', 'water', { 'fill-color': T.water, 'fill-outline-color': T.waterLine }, { filter: ['!=', ['get', 'brunnel'], 'tunnel'] });
   if (aerial) layers.push({ id: 'aerial', type: 'raster', source: 'aerial', layout: visible(settings.aerial), paint: { 'raster-fade-duration': 150 } });
   add('waterway', 'line', 'waterway', { 'line-color': T.waterLine, 'line-width': byClass([['river', [8, .7, 12, 1.8, 16, 4.7]], ['canal', [8, .6, 12, 1.4, 16, 3.6]]], [8, .4, 12, 1, 16, 2.6]) }, { filter: ['!=', ['get', 'brunnel'], 'tunnel'], layout: { 'line-cap': 'round' } });
-  layers.push({ id: 'contour-lines', type: 'line', source: 'contour', 'source-layer': 'contours', filter: ['!=', ['get', 'ele'], 0], layout: visible(settings.contours), paint: { 'line-color': T.contour, 'line-opacity': ['match', ['get', 'level'], 1, T.contourOpacity[0], T.contourOpacity[1]], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'level'], 1, .8 + T.contourWidth, .4 + T.contourWidth], 16, ['match', ['get', 'level'], 1, 1.4 + T.contourWidth, .8 + T.contourWidth]] } });
+  layers.push(...contourLayers(T, settings.interval, visible(settings.contours)));
   add('boundary', 'line', 'boundary', { 'line-color': T.boundary, 'line-opacity': .7, 'line-width': zoom(4, .8, 12, 2.4), 'line-dasharray': [4, 2, 1, 2] }, { filter: ['all', ['<=', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]] });
   add('buildings', 'fill', 'building', { 'fill-color': T.building, 'fill-outline-color': T.buildingLine, 'fill-opacity': zoom(13, .5, 16, 1) }, { minzoom: 13, layout: visible(!settings.aerial) });
 
@@ -146,7 +174,7 @@ export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrost
   add('ferry', 'line', 'transportation', { 'line-color': T.ferry, 'line-width': 1.2, 'line-dasharray': [3, 3] }, { filter: ['==', ['get', 'class'], 'ferry'] });
 
   // Labels, least important first (MapLibre draws later layers on top).
-  layers.push({ id: 'contour-labels', type: 'symbol', source: 'contour', 'source-layer': 'contours', filter: ['all', ['!=', ['get', 'ele'], 0], ['>', ['get', 'level'], 0]], layout: { ...label(['to-string', ['get', 'ele']], 10, REGULAR), 'symbol-placement': 'line', 'text-padding': 12, 'text-max-angle': 25, ...visible(settings.contours) }, paint: halo(T.text.contour, 1.6, T.contourHalo) });
+  layers.push({ id: 'contour-labels', type: 'symbol', source: 'contour', 'source-layer': 'contours', filter: ['all', ['!=', ['get', 'ele'], 0], ['>', ['get', 'level'], 0], ['==', ['%', ['get', 'ele'], 100], 0]], layout: { ...label(['to-string', ['get', 'ele']], 10, REGULAR), 'symbol-placement': 'line', 'text-padding': 12, 'text-max-angle': 25, ...visible(settings.contours) }, paint: halo(T.text.contour, 1.6, T.contourHalo) });
   add('waterway-names', 'symbol', 'waterway', halo(T.text.water), { minzoom: 11, filter: ['has', 'name'], layout: { ...label(NAME, 11, ITALIC), 'symbol-placement': 'line', 'text-letter-spacing': .05 } });
   add('water-names', 'symbol', 'water_name', halo(T.text.water), { layout: label(NAME, zoom(8, 11, 14, 14), ITALIC, { 'text-letter-spacing': .08 }) });
   add('road-names', 'symbol', 'transportation_name', halo(T.text.road), { minzoom: 13, filter: match('class', major), layout: { ...label(NAME, 11, REGULAR), 'symbol-placement': 'line' } });

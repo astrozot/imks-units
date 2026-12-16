@@ -435,7 +435,10 @@ optional (by default, the nearest place). Leave **Offline panoramas anywhere
 in the area** checked to also save the terrain out to 150 km around it,
 land cover, water and names. **Download** fetches map tiles through zoom 14 and
 elevations through zoom 12 (with a one-tile margin for contours). Closer zooms
-overzoom the saved tiles.
+overzoom the saved tiles. Online, the map uses Mapterhorn's finer elevations
+through zoom 14 where they exist (much of the Alps and Europe); elsewhere, and
+offline, the service worker cuts each missing z13–14 tile from its parent, so
+contours and 3D stay whole and keep the same levels.
 
 Saved areas are drawn as blue frames while Offline maps is open, and always
 when the device is offline. They are not "opened": the map

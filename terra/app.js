@@ -1,6 +1,6 @@
 import { formatCoordinates } from './coordinates.js';
 import { COLOR_KEYS, PACES, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows } from './model.js';
-import { mapStyle, MAP_CREDIT, DEM_CREDIT } from './style.js';
+import { mapStyle, contourFadeZoom, CONTOUR_LAYERS, MAP_CREDIT, DEM_CREDIT } from './style.js';
 import { THEMES, THEME_IDS, theme, lineColor, overlayPaint, isSolid } from './themes.js';
 import { installIcons } from './icons.js';
 import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
@@ -146,8 +146,15 @@ function configureTerrain(url, maxzoom) {
   contourSpec = contourSource();
 }
 function contourUrl() {
-  const interval = settings.interval, mid = Math.max(50, interval);
-  return demSource.contourProtocolUrl({ overzoom: 0, thresholds: { 8: [500, 2500], 10: [200, 1000], 11: [100, 500], 12: [mid, mid * 5], 13: [mid, mid * 5], 14: [interval, interval * 5] }, contourLayer: 'contours', elevationKey: 'ele', levelKey: 'level' });
+  // Each tile zoom carries every level a view can draw on it (the style fades
+  // the fine ones in by map zoom: contourLayers in style.js). Flat, one tile zoom is on
+  // screen. Tilted 3D shows tiles down to about three zooms below the map, and
+  // a line missing from the coarser tiles would stop at their edge: whole
+  // hundreds then reach z8 and the fine lines z11 (any farther, they are
+  // about a pixel apart; on z10 they cost ~0.5 s and ~1.5 MB a tile).
+  const interval = settings.interval, fine = [interval, interval * 5], F = contourFadeZoom(interval);
+  const thresholds = settings.terrain3d ? { 8: [100, 500], [F ? F - 2 : 8]: fine } : { 8: [500, 2500], 10: [200, 1000], 11: [100, 500], [F ?? 12]: fine };
+  return demSource.contourProtocolUrl({ overzoom: 0, thresholds, contourLayer: 'contours', elevationKey: 'ele', levelKey: 'level' });
 }
 const contourSource = () => ({ type: 'vector', tiles: [contourUrl()], minzoom: 8, maxzoom: 15 });
 function currentStyle() {
@@ -174,7 +181,7 @@ for (const button of $('templates').querySelectorAll('button')) button.onclick =
 // Restyle the running map in place (template or cycling map changed): setStyle
 // would drop the route, places and overlays.
 let shownLook = null;
-const look = () => `${settings.template}/${settings.bike}/${settings.official}`;
+const look = () => `${settings.template}/${settings.bike}/${settings.official}/${settings.interval}`;
 function restyle() {
   shownLook = look();
   const next = currentStyle(), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -217,12 +224,14 @@ function updateSettings() {
   if (shownLook !== look()) restyle();
   // Routes on or off: base tiles with or without the trail attributes.
   if (shellReady && map.getSource('basemap') && shownBase !== baseUrl()) { shownBase = baseUrl(); map.getSource('basemap').setTiles([shownBase]); }
-  for (const [ids, visible] of [[['contour-lines', 'contour-labels'], settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['geology'], settings.geology && settings.geologyStyle === 'maps'], [['rocks-world-coarse', 'rocks-world', 'rocks'], settings.geology && settings.geologyStyle === 'rocks'], [['buildings'], !settings.aerial], [['outdoor-points', 'huts', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
+  for (const [ids, visible] of [[CONTOUR_LAYERS, settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['geology'], settings.geology && settings.geologyStyle === 'maps'], [['rocks-world-coarse', 'rocks-world', 'rocks'], settings.geology && settings.geologyStyle === 'rocks'], [['buildings'], !settings.aerial], [['outdoor-points', 'huts', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
     for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
   }
   const terrainOn = !!map.getTerrain();
   if (settings.terrain3d !== terrainOn) {
-    map.setTerrain(settings.terrain3d ? { source: 'terrain', exaggeration: 1.25 } : null);
+    map.setTerrain(settings.terrain3d ? { source: 'terrain', exaggeration: 1 } : null);
+    // Tilted views need contour levels on coarser tiles (contourUrl).
+    contourSpec = contourSource(); map.getSource('contour')?.setTiles(contourSpec.tiles);
     map.easeTo({ pitch: settings.terrain3d ? 60 : 0, duration: 700 });
     patchTerrain(map);
   }
@@ -997,7 +1006,10 @@ function showCredit() {
   if (link.textContent !== text) link.textContent = text;
 }
 function createMap() {
-  configureTerrain(shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', 12);
+  // Mapterhorn has every tile through z12 and regional high-resolution data
+  // (Alps, much of Europe) deeper; the service worker cuts any missing z13-14
+  // tile from its parent, so contours and offline areas stay whole.
+  configureTerrain(shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', shellReady ? 14 : 12);
   const camera = remembered('camera', null);
   shownBase = shellReady ? baseUrl() : null;
   map = new maplibregl.Map({ container: 'map', style: currentStyle(), center: camera?.center || [10.84, 45.89], zoom: Number.isFinite(camera?.zoom) ? camera.zoom : 12, bearing: camera?.bearing || 0, pitch: settings.terrain3d ? camera?.pitch ?? 60 : 0,

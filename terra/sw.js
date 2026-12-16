@@ -1,6 +1,6 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
 importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'geology-tiles.js', 'trails.js', 'tile-store.js');
-const VERSION = 'terra-v125';
+const VERSION = 'terra-v130';
 const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'coordinates.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'track-stats.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'geology.js', 'geology-tiles.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/refraction.js', '../js/refracteddisc.js', '../js/atmosphere.js', '../js/weather.js', '../js/cloudlayer.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainosmwater.js', '../js/terrainlakes.js', '../js/lakeice.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js', '../js/lenscalibration.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
@@ -242,28 +242,90 @@ async function withTrails(event, response, z, x, y, { trails, huts }) {
     return result !== bytes ? new Response(result, { headers: { 'Content-Type': 'application/x-protobuf' } }) : response;
   } catch { return response; }
 }
-async function autoTile(event, kind, z, x, y) {
+// A map tile: saved areas, then the network (fresh), then recently viewed.
+// null when none of them has it.
+const autoKey = (kind, z, x, y) => new URL(`tiles/auto/${kind}/${z}/${x}/${y}`, self.registration.scope).href;
+async function loadAutoTile(event, kind, z, x, y) {
   const saved = await savedTile(kind, z, x, y);
   if (saved) return saved;
   // The tile's own address: ?trails=1 and ?huts=1 ask for the same tile.
-  const browse = await caches.open(BROWSE), key = event.request.url.split('?')[0];
+  const browse = await caches.open(BROWSE), key = autoKey(kind, z, x, y), tile = `${z}/${x}/${y}`;
   const fetched = (async () => {
-    if (self.navigator.onLine === false) return null;
+    if (self.navigator.onLine === false || (kind === 'dem' && demMissing.has(tile))) return null;
     const url = kind === 'base' ? (await baseTemplate()).replace('{z}', z).replace('{x}', x).replace('{y}', y) : MAPTERHORN(z, x, y);
     const response = await fetch(url);
-    if (!response.ok) return response.status === 404 ? 'missing' : null;
+    if (!response.ok) {
+      if (response.status === 404 && kind === 'dem') { if (demMissing.size > 20000) demMissing.clear(); demMissing.add(tile); }
+      return null;
+    }
     const data = await response.arrayBuffer();
     const copy = new Response(data, { headers: { 'Content-Type': kind === 'base' ? 'application/x-protobuf' : 'image/webp', 'x-terra-fetched': String(Date.now()) } });
     event.waitUntil(remember(key, copy.clone()).catch(() => {}));
     return copy;
   })().catch(() => null);
   // Prefer fresh tiles online; a recently viewed copy answers offline.
-  const fresh = await fetched;
-  if (fresh instanceof Response) return fresh;
-  const cached = await browse.match(key);
-  if (cached) return cached;
+  return await fetched || await browse.match(key) || null;
+}
+async function autoTile(event, kind, z, x, y) {
+  const tile = await loadAutoTile(event, kind, z, x, y);
+  if (tile) return tile;
+  if (kind === 'dem' && z > DEM_FULL_ZOOM) {
+    const enlarged = await enlargedDem(event, z, x, y).catch(() => null);
+    if (enlarged) return enlarged;
+  }
   // An empty vector tile keeps MapLibre quiet; missing elevation is a 404.
   return kind === 'base' ? new Response(new ArrayBuffer(0), { headers: { 'Content-Type': 'application/x-protobuf', 'x-terra-missing': '1' } }) : new Response(null, { status: 404 });
+}
+
+// Elevation beyond z12. Mapterhorn has every land tile through z12 and deeper
+// tiles only where regional high-resolution data exists; saved areas stop at
+// z12. A z13-14 tile that is not there is cut from its nearest parent and
+// enlarged, interpolating heights (not colours, which would break the
+// Terrarium encoding), so MapLibre and the contours both get a whole tile.
+const DEM_FULL_ZOOM = 12, demMissing = new Set(), demParents = new Map();
+async function demHeights(event, z, x, y) {
+  const key = `${z}/${x}/${y}`;
+  if (demParents.has(key)) { const hit = demParents.get(key); demParents.delete(key); demParents.set(key, hit); return hit; }
+  const job = (async () => {
+    const response = await loadAutoTile(event, 'dem', z, x, y);
+    if (!response) return null;
+    const image = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const size = image.width, context = new OffscreenCanvas(size, size).getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0); image.close?.();
+    const pixels = context.getImageData(0, 0, size, size).data, heights = new Float32Array(size * size);
+    for (let i = 0; i < heights.length; i++) heights[i] = pixels[4 * i] * 256 + pixels[4 * i + 1] + pixels[4 * i + 2] / 256 - 32768;
+    return { size, heights };
+  })();
+  demParents.set(key, job);
+  while (demParents.size > 8) demParents.delete(demParents.keys().next().value);
+  job.then(result => { if (!result) demParents.delete(key); }, () => demParents.delete(key));
+  return job;
+}
+async function enlargedDem(event, z, x, y) {
+  if (typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function') return null;
+  for (let pz = z - 1; pz >= DEM_FULL_ZOOM; pz--) {
+    const d = z - pz, parent = await demHeights(event, pz, x >> d, y >> d);
+    if (!parent) continue;
+    // Output pixel centres in parent pixels; bilinear. Within half a pixel of
+    // the parent's edge the slope is extended rather than the height held, so
+    // hillshade shows no flat seam where two parents meet.
+    const { size, heights } = parent, n = 1 << d, ox = (x - ((x >> d) << d)) * size / n, oy = (y - ((y >> d) << d)) * size / n;
+    const out = new ImageData(size, size), data = out.data, last = size - 1;
+    for (let j = 0; j < size; j++) {
+      const v = oy + (j + .5) / n - .5, y0 = Math.min(last - 1, Math.max(0, Math.floor(v))), fy = v - y0;
+      for (let i = 0; i < size; i++) {
+        const u = ox + (i + .5) / n - .5, x0 = Math.min(last - 1, Math.max(0, Math.floor(u))), fx = u - x0, k = y0 * size + x0;
+        const h = (heights[k] * (1 - fx) + heights[k + 1] * fx) * (1 - fy) + (heights[k + size] * (1 - fx) + heights[k + size + 1] * fx) * fy;
+        const value = Math.min(65535.996, Math.max(0, h + 32768)), whole = Math.floor(value), o = 4 * (j * size + i);
+        data[o] = whole >> 8; data[o + 1] = whole & 255; data[o + 2] = Math.floor((value - whole) * 256); data[o + 3] = 255;
+      }
+    }
+    const canvas = new OffscreenCanvas(size, size);
+    canvas.getContext('2d').putImageData(out, 0, 0);
+    // PNG: lossless, so the encoded heights survive.
+    return new Response(await canvas.convertToBlob({ type: 'image/png' }), { headers: { 'Content-Type': 'image/png', 'x-terra-enlarged': String(pz) } });
+  }
+  return null;
 }
 
 self.addEventListener('message', event => {
