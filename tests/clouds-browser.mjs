@@ -65,6 +65,9 @@ try {
     const mean = d => { const s = [0, 0, 0, 0]; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { n++; for (let k = 0; k < 4; k++) s[k] += d[i + k]; } return n ? s.map(v => v / n) : null; };
     const cirrus = mean(read([L('cirrostratus', 8500, 9500, 1)], { sunAlt: -1.5, rotation: west, fov: 80 }));
     const low = mean(read([L('stratus', 900, 1500, 1)], { sunAlt: -1.5, rotation: west, fov: 80 }));
+    // Sunlit upper Ac/Ci must supply scattered sunlight to a low St bank.
+    // Amplifying the original blue clear-sky ambience made this fog blue.
+    const shadedFog = mean(read([L('stratus',900,1800,1),L('altocumulus',3500,4500,.85),L('cirrus',8000,9000,.15)],{sunAlt:19,eye:1300,rotation:west,fov:60}));
     // Drift: 30 km of wind moves the pattern.
     const drifted = l => read([{ ...L('altocumulus', 4000, 4800, .5), level: 700 }], { drift: { 700: [l, 0] } });
     const a = drifted(0), b = drifted(30000);
@@ -109,8 +112,9 @@ try {
       fullCover.push({withGrid,holes,minAlpha:lo,maxAlpha:hi});
     }
 
-    return { fullCover, overcastTexture, gridHalves, plainHalves, cover, belowUp, sea: fraction(sea), seaColour: mean(sea), fog, overcast: fraction(overcast), cirrus, low, changed: changed / (a.length / 4) };
+    return { shadedFog, fullCover, overcastTexture, gridHalves, plainHalves, cover, belowUp, sea: fraction(sea), seaColour: mean(sea), fog, overcast: fraction(overcast), cirrus, low, changed: changed / (a.length / 4) };
   });
+  assert.ok(result.shadedFog && result.shadedFog[2] < 1.15 * result.shadedFog[0], `Low clouds under a sunlit deck are too blue: ${result.shadedFog}`);
   for (const c of result.fullCover) {assert.equal(c.holes,0,`Overcast Ac leaves holes: ${JSON.stringify(c)}`);assert.ok(c.maxAlpha>c.minAlpha,'Overcast retains thickness variation');}
   for (const [c, measured] of result.cover) assert.ok(Math.abs(measured - c) < 0.12, `cover ${c}: measured ${measured.toFixed(2)}`);
   // Looking up with right = east: east is on the screen's left (x < W/2).

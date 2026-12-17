@@ -411,7 +411,7 @@ export function cloudUniforms(layers, { physical, eye, origin, drift, cover = nu
   const ox = origin[1] * 111320 * Math.cos(origin[0] * Math.PI / 180), oy = origin[0] * 110574;
   const fold = v => ((v % PERIOD) + PERIOD) % PERIOD;
   // Light left by the layers above each one (its own shading excluded).
-  const shade = cloudShade(layers, physical), aboveOf = base => { let f = { direct: 1, diffuse: 1 }; for (const x of shade) { if (x.base <= base) break; f = x; } return f; };
+  const shade = cloudShade(layers, physical), aboveOf = base => { let f = { direct: 1, diffuse: 1, irradiance: physical.irradiance }; for (const x of shade) { if (x.base <= base) break; f = x; } return f; };
   for (const l of layers.filter(l => l.cover > .02).slice(0, MAX_LAYERS)) {
     const shape = SHAPES[l.kind] || SHAPES.stratocumulus, tau = CLOUD_KINDS[l.kind]?.tau ?? 10, h = (l.base + l.top) / 2;
     // Direct sunlight reaching the layer's height (zero in the Earth's
@@ -419,7 +419,7 @@ export function cloudUniforms(layers, { physical, eye, origin, drift, cover = nu
     sourceTransmission(physical.medium, h, sun[2], true, T);
     const above = aboveOf(l.base);
     const sunX = T.map(v => physical.solarFlux * v * exposure * above.direct);
-    const skyX = physical.irradiance.map(v => v * exposure * above.diffuse);
+    const skyX = (above.irradiance || physical.irradiance).map(v => v * exposure);
     // City light on the base, mostly for low clouds.
     const cityX = [3e-6, 2.3e-6, 1.6e-6].map(v => (physical.pollution || 0) * v * 4 * Math.exp(-(l.base - eye) / 3000) * physical.exposure);
     // Noise coordinates: the wind frame (x along it), cells of `scale`.
@@ -495,15 +495,17 @@ export function cloudShade(layers, physical) {
   if (!layers?.length || !physical) return [];
   const mu = Math.max(physical.sun[2], .02), T = [0, 0, 0];
   sourceTransmission(physical.medium, 0, physical.sun[2], true, T);
-  let dir = physical.solarFlux * T[1] * Math.max(physical.sun[2], 0), sky = physical.irradiance[1];
-  const dir0 = dir, sky0 = Math.max(sky, 1e-30), out = [];
+  // Cloud droplets redistribute all colour bands. A scalar multiplier on
+  // clear-sky irradiance incorrectly keeps low clouds saturated blue under
+  // a sunlit deck. Carry the transmitted sunlight and diffuse RGB together.
+  let directRGB = T.map(v => physical.solarFlux * v * Math.max(physical.sun[2], 0)), skyRGB = [...physical.irradiance];
+  const dir0 = directRGB[1], sky0 = Math.max(skyRGB[1], 1e-30), out = [];
   for (const l of layers.filter(l => l.cover > .02).sort((a, b) => b.base - a.base)) {
     const tau = CLOUD_KINDS[l.kind]?.tau ?? 10, c = Math.max(0, Math.min(1, l.cover)), tc = 1 / (1 + .1125 * tau);
     const through = Math.exp(-tau / mu);
-    const diffuse = sky * (1 - c) + c * ((dir + sky) * tc - dir * through);
-    dir = dir * (1 - c * (1 - through));
-    sky = Math.max(0, diffuse);
-    out.push({ base: l.base, top: l.top, direct: dir0 > 0 ? dir / dir0 : 1, diffuse: sky0 > 1e-30 ? sky / sky0 : 1 });
+    skyRGB = skyRGB.map((v, k) => Math.max(0, v * (1 - c) + c * ((directRGB[k] + v) * tc - directRGB[k] * through)));
+    directRGB = directRGB.map(v => v * (1 - c * (1 - through)));
+    out.push({ base: l.base, top: l.top, direct: dir0 > 0 ? directRGB[1] / dir0 : 1, diffuse: skyRGB[1] / sky0, irradiance: skyRGB });
   }
   return out;
 }

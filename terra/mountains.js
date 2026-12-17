@@ -310,7 +310,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     const { sun, moon, illum, date, air } = sunNow();
     const moonText = moon.alt > 0 && illum !== undefined ? ` · Moon ${Math.round(illum * 100)}%` : '';
     const snow = snowAt(date), clouds = cloudsAt(date), snowText = (clouds ? ` · ${clouds.layers.map(l => `${CLOUD_ABBR[l.kind]} ${cloudCoverPercent(l.cover)}%`).join(', ')}` : weatherOn() && (profile || forecast) ? ' · clear' : '') + (snow && snow.snowy ? ` · snow above ${Math.round(snow.line / 50) * 50} m` : '');
-    const airText = air ? ` · ${air.temperature} °C, ${air.humidity}%${snowText}${forecast.stale ? ' (old forecast)' : ''}` : snowText;
+    const airText = air ? ` · ${air.temperature} °C, RH ${air.humidity}%${snowText}${forecast.stale ? ' (old forecast)' : ''}` : snowText;
     $('time-label').textContent = `${pad(date.getHours())}:${pad(date.getMinutes())}${dayName(lightDay)}${weatherOn() ? '' : ' · clear sky'} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}${airText}`;
     // Never move the thumb under the finger.
     if (!sliding) $('time-slider').value = String(date.getHours() * 60 + date.getMinutes());
