@@ -12,7 +12,7 @@ import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView, walkingDistance } from './walking.js';
 import { sunPosition } from './sun.js';
 import { refractionCoefficient } from '../js/refraction.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures, loadMarineForecast, marineAt } from '../js/weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudCoverPercent, cloudDrift, cloudCoverGrid, coverAt, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures, loadMarineForecast, marineAt } from '../js/weather.js';
 import { lakeIceTable, seasonStart } from '../js/lakeice.js';
 import { cloudLight } from '../js/cloudlayer.js';
 
@@ -309,7 +309,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const timeLabel = () => {
     const { sun, moon, illum, date, air } = sunNow();
     const moonText = moon.alt > 0 && illum !== undefined ? ` · Moon ${Math.round(illum * 100)}%` : '';
-    const snow = snowAt(date), clouds = cloudsAt(date), snowText = (clouds ? ` · ${clouds.layers.map(l => `${CLOUD_ABBR[l.kind]} ${Math.round(l.cover * 100)}%`).join(', ')}` : weatherOn() && (profile || forecast) ? ' · clear' : '') + (snow && snow.snowy ? ` · snow above ${Math.round(snow.line / 50) * 50} m` : '');
+    const snow = snowAt(date), clouds = cloudsAt(date), snowText = (clouds ? ` · ${clouds.layers.map(l => `${CLOUD_ABBR[l.kind]} ${cloudCoverPercent(l.cover)}%`).join(', ')}` : weatherOn() && (profile || forecast) ? ' · clear' : '') + (snow && snow.snowy ? ` · snow above ${Math.round(snow.line / 50) * 50} m` : '');
     const airText = air ? ` · ${air.temperature} °C, ${air.humidity}%${snowText}${forecast.stale ? ' (old forecast)' : ''}` : snowText;
     $('time-label').textContent = `${pad(date.getHours())}:${pad(date.getMinutes())}${dayName(lightDay)}${weatherOn() ? '' : ' · clear sky'} · Sun ${Math.round(sun.alt)}°, ${compassName(sun.az)}${moonText}${airText}`;
     // Never move the thumb under the finger.

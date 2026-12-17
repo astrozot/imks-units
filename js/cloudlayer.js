@@ -85,10 +85,9 @@ function fieldAt(x, y, shape, offsets) {
 }
 // Covers at which the shader gets each layer's threshold (denser near the
 // ends, where the quantiles change fastest), and those thresholds: no cloud
-// at 0 (above the largest value); at 1 the 98.5 % quantile, so a sheet the
-// grid makes overcast keeps its varying thickness (a threshold below the
-// whole field made it uniform, ending at a sharp line where the grid's cover
-// reached 100 %).
+// at 0 (above the largest value). At high cover retain the 98.5 % threshold
+// for thickness variation; clMask closes the remaining gaps independently.
+// Driving the threshold below the entire field flattened overcast texture.
 const COVERS = [0, .03, .1, .2, .35, .5, .65, .8, .9, .97, 1];
 const tables = new Map();
 function thresholdTable(kind) {
@@ -177,20 +176,28 @@ float clField(int i,vec2 q,float footprint,int octaves){
  return (1.0-cells)*fbm+cells*heap+clCluster[i]*patches;
 }
 // The threshold where a layer's cover is that of the grid there (shifted so
-// the eye keeps the forecast's cover): cloud-free below 1 %, overcast above 99 %.
+// the eye keeps the forecast's cover). At the overcast endpoint neighboring
+// cells cannot punch holes in a sky reported as completely covered.
 float clThrOf(int i,float c){
  c=clamp(c,0.0,1.0);
  for(int k=0;k<${COVERS.length - 2};k++)if(c<=CL_COVERS[k+1])return mix(clThrTable[k][i],clThrTable[k+1][i],(c-CL_COVERS[k])/(CL_COVERS[k+1]-CL_COVERS[k]));
  int n=${COVERS.length - 2};return mix(clThrTable[n][i],clThrTable[n+1][i],(c-CL_COVERS[n])/(CL_COVERS[n+1]-CL_COVERS[n]));
 }
-float clThr(int i,vec2 xy){
- float thr=clGeo[i].z;
- if(!clHasCover)return thr;
+float clCoverage(int i,vec2 xy){
+ if(!clHasCover)return clCoverL[i];
  int n=clCoverN;vec2 f=clamp((xy-clCoverBox.xy)*clCoverBox.zw,0.0,1.0)*float(n-1);
  ivec2 cell=min(ivec2(floor(f)),ivec2(n-2));vec2 a=f-vec2(cell);int k=cell.y*n+cell.x;
  vec3 g=mix(mix(clCoverGrid[k].rgb,clCoverGrid[k+1].rgb,a.x),mix(clCoverGrid[k+n].rgb,clCoverGrid[k+n+1].rgb,a.x),a.y)-clCoverEye;int b=int(clBand[i]+0.5);
- float d=b==0?g.r:b==1?g.g:g.b,c=clCoverL[i]+d;
- return clThrOf(i,c);
+ float d=b==0?g.r:b==1?g.g:g.b;
+ // A cloud amount is sky coverage at the observer. Fade the grid's
+ // contrast smoothly near full cover, preserving a continuous 100% deck.
+ return clamp(clCoverL[i]+d*smoothstep(0.0,0.05,1.0-clCoverL[i]),0.0,1.0);
+}
+float clThr(int i,vec2 xy){return clThrOf(i,min(clCoverage(i,xy),0.985));}
+float clMask(int i,vec2 xy,float d,float thr,float soft){
+ // Keep the density field for textured thickness, but close its last holes
+ // smoothly as coverage reaches one. Coverage and thickness are independent.
+ return max(smoothstep(thr-0.3*soft,thr+soft,d),smoothstep(0.985,1.0,clCoverage(i,xy)));
 }
 vec3 clSrgb(vec3 x){return mix(12.92*x,1.055*pow(max(x,vec3(0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),x));}
 // Noise coordinates of a horizontal offset (m east, north of the eye).
@@ -240,7 +247,7 @@ vec4 clInside(int i,vec3 o,vec3 v,float maxDist,float jitter){
   vec2 xy=(o.xy+s*v.xy),nq=clLocal(i,xy);
   // Details finer than the step would only add noise: blur them away.
   float footprint=max(s*clPixelAngle,ds)*clShape[i].y;
-  float e=clField(i,nq,footprint,3)-clThr(i,xy),m=smoothstep(-0.3*soft,soft,e);
+  float d=clField(i,nq,footprint,3),thr=clThr(i,xy),e=d-thr,m=clMask(i,xy,d,thr,soft);
   if(m<=0.0)continue;
   // The bank's top, softened by the height the step spans (long grazing
   // steps would otherwise flip in and out from pixel to pixel).
@@ -267,7 +274,7 @@ vec4 clLayer(int i,vec3 o,vec3 v,float maxDist,float jitter){
  vec2 nq=clLocal(i,(o.xy+s*v.xy));
  float footprint=s*clPixelAngle*clShape[i].y/max(mu,0.1);
  float d=clField(i,nq,footprint,${OCTAVES}),thr=clThr(i,(o.xy+s*v.xy)),soft=clShape[i].z;
- float m=smoothstep(thr-0.3*soft,thr+soft,d),dens=clamp((d-thr)/0.3,0.0,1.0);
+ float m=clMask(i,(o.xy+s*v.xy),d,thr,soft),dens=clamp((d-thr)/0.3,0.0,1.0);
  float tau=clGeo[i].w*m*(0.25+0.75*dens);
  // Haze between the eye and the cloud: its colour turns toward the sky's
  // light (alpha kept, so a far deck still hides what is behind it).
@@ -368,7 +375,7 @@ float clShadowToward(vec2 xy,float h,float footprint,vec3 L){
   float hm=max(h,(base+top)*0.5),part=clamp((top-max(h,base))/max(top-base,10.0),0.0,1.0);
   vec2 at=xy+(hm-h)/mu*L.xy,nq=clLocal(i,at);
   float d=clField(i,nq,footprint*clShape[i].y,3),thr=clThr(i,at),soft=clShape[i].z;
-  float m=smoothstep(thr-0.3*soft,thr+soft,d);
+  float m=clMask(i,at,d,thr,soft);
   if(clTower[i]>0.0)T*=1.0-0.9*m*part;
   else T*=exp(-clGeo[i].w*m*part/mu);
  }

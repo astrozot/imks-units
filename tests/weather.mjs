@@ -39,6 +39,9 @@ globalThis.fetch = async url => {
   }));
 };
 const W = await import('../js/weather.js');
+assert.equal(W.cloudCoverPercent(.999),99);
+assert.equal(W.cloudCoverPercent(1),100);
+assert.equal(W.cloudCoverPercent(.78),78);
 
 // Download, normalised series, the elevation passed on.
 const f = await W.loadForecast([45.8871, 10.8462], { elevation: 2004 });

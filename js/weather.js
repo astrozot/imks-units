@@ -558,6 +558,9 @@ export function refractionSource(surface, profile = null) {
 
 // Cloud kinds, by layer and conditions (see cloudLayersAt). tau: typical
 // vertical optical depth (two-stream transmission and the drawn opacity).
+// Reserve the displayed 100% for actual full coverage, rather than rounding
+// a broken 99.5% layer up to overcast.
+export const cloudCoverPercent = cover => cover >= 1 ? 100 : Math.max(0, Math.min(99, Math.round(cover * 100)));
 export const CLOUD_KINDS = {
   cumulus: { tau: 15 }, cumulonimbus: { tau: 80 }, stratocumulus: { tau: 10 }, stratus: { tau: 15 }, nimbostratus: { tau: 40 },
   altocumulus: { tau: 6 }, altostratus: { tau: 8 }, cirrus: { tau: 0.6 }, cirrostratus: { tau: 1.2 },

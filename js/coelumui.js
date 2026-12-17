@@ -1,7 +1,7 @@
 import { createPrecipitation, precipitationState } from './precipitation.js';
 import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
-import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures, loadMarineForecast, marineAt } from './weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudCoverPercent, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures, loadMarineForecast, marineAt } from './weather.js';
 import { lakeIceTable, seasonStart } from './lakeice.js';
 import { setWeatherRefraction } from './refraction.js';
 import {detailRiseSet} from './detailriseset.js';
@@ -640,7 +640,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   let airControlsKey = '';
   const airControls = () => {
     const shown = forecastAir || airPreferences, snow = skySnow(), clouds = skyClouds();
-    const cloudText = clouds ? (clouds.layers.length ? ` Clouds: ${clouds.layers.map(l => `${CLOUD_NAMES[l.kind]} ${Math.round(l.cover * 100)} % at ${(Math.round(l.base / 100) / 10).toLocaleString()}–${(Math.round(l.top / 100) / 10).toLocaleString()} km`).join(', ')}.` : ' No clouds.') : '';
+    const cloudText = clouds ? (clouds.layers.length ? ` Clouds: ${clouds.layers.map(l => `${CLOUD_NAMES[l.kind]} ${cloudCoverPercent(l.cover)} % at ${(Math.round(l.base / 100) / 10).toLocaleString()}–${(Math.round(l.top / 100) / 10).toLocaleString()} km`).join(', ')}.` : ' No clouds.') : '';
     const k = JSON.stringify([shown, !!forecastAir, airForecast, skyForecast?.fetched, skyForecast?.error, snow?.line, snow?.snowy, cloudText]);
     if (k === airControlsKey) return;
     airControlsKey = k;

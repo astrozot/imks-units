@@ -94,12 +94,30 @@ try {
       bands.push(Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2)));
     }
     const overcastTexture = Math.min(...bands.slice(0, 4));
-    return { overcastTexture, gridHalves, plainHalves, cover, belowUp, sea: fraction(sea), seaColour: mean(sea), fog, overcast: fraction(overcast), cirrus, low, changed: changed / (a.length / 4) };
+    // Campiglio regression: Ac 100% must remain a continuous layer, even
+    // when the coarse surrounding grid has lower middle-cloud fractions.
+    const deck = L('altocumulus', 3600, 4700, 1);
+    const origins = [[46.22671,10.82582],[45.9,10.8]];
+    const fullCover = [];
+    for (const origin of origins) for (const withGrid of [false,true]) {
+      const v = new Float32Array(4*4*3);
+      for(let j=0;j<4;j++)for(let i=0;i<4;i++)v.set([.78,.5+.5*i/3,.13],(j*4+i)*3);
+      const image=renderer.draw({W,H,radius:W/(2*Math.tan(80*RAD/4)),rotation:zenith,layers:[deck],physical:sky(20),eye:1522,origin,scale:1,cover:withGrid?{values:v,n:4,box:[-12000,-12000,12000,12000]}:null});
+      const t=document.createElement('canvas');t.width=W;t.height=H;const g=t.getContext('2d');g.drawImage(image,0,0);
+      const data=g.getImageData(0,0,W,H).data;let holes=0,lo=255,hi=0;
+      for(let k=3;k<data.length;k+=4){if(data[k]<127)holes++;lo=Math.min(lo,data[k]);hi=Math.max(hi,data[k]);}
+      fullCover.push({withGrid,holes,minAlpha:lo,maxAlpha:hi});
+    }
+
+    return { fullCover, overcastTexture, gridHalves, plainHalves, cover, belowUp, sea: fraction(sea), seaColour: mean(sea), fog, overcast: fraction(overcast), cirrus, low, changed: changed / (a.length / 4) };
   });
+  for (const c of result.fullCover) {assert.equal(c.holes,0,`Overcast Ac leaves holes: ${JSON.stringify(c)}`);assert.ok(c.maxAlpha>c.minAlpha,'Overcast retains thickness variation');}
   for (const [c, measured] of result.cover) assert.ok(Math.abs(measured - c) < 0.12, `cover ${c}: measured ${measured.toFixed(2)}`);
   // Looking up with right = east: east is on the screen's left (x < W/2).
   assert.ok(result.gridHalves[1] > result.gridHalves[0] + 0.3, `cover grid: west ${result.gridHalves[0]}, east ${result.gridHalves[1]} (without: ${result.plainHalves})`);
-  assert.ok(result.overcastTexture > 0.032, `a sheet the grid makes overcast is uniform (texture ${result.overcastTexture.toFixed(3)})`);
+  // Closing clear holes reduces opacity contrast; the continuous sheet must
+  // still retain measurable thickness texture rather than becoming uniform.
+  assert.ok(result.overcastTexture > 0.015, `a sheet the grid makes overcast is uniform (texture ${result.overcastTexture.toFixed(3)})`);
   assert.equal(result.belowUp, 0, 'looking up from above a layer: nothing');
   assert.ok(result.sea > 0.99 && result.seaColour[0] > 150, `sea of clouds below: ${result.sea}, ${result.seaColour}`);
   assert.ok(result.fog > 0.9, `fog inside a layer: ${result.fog}`);
