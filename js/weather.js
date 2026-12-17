@@ -25,7 +25,7 @@ export const WEATHER_SOURCE_URL = 'https://open-meteo.com/';
 // Forecast series: our name → Open-Meteo's hourly variable.
 const HOURLY = {
   temperature: 'temperature_2m', humidity: 'relative_humidity_2m', pressure: 'surface_pressure',
-  precipitation: 'precipitation', precipitationProbability: 'precipitation_probability', code: 'weather_code',
+  rain: 'rain', showers: 'showers', precipitation: 'precipitation', precipitationProbability: 'precipitation_probability', code: 'weather_code',
   cloud: 'cloud_cover', cloudLow: 'cloud_cover_low', cloudMid: 'cloud_cover_mid', cloudHigh: 'cloud_cover_high',
   wind: 'wind_speed_10m', gusts: 'wind_gusts_10m', windDirection: 'wind_direction_10m',
   freezingLevel: 'freezing_level_height', snowDepth: 'snow_depth', visibility: 'visibility', cape: 'cape', day: 'is_day',
@@ -728,9 +728,9 @@ export function forecastAt(forecast, date) {
   const out = { time: t };
   for (const name of CONTINUOUS) out[name] = lerp(forecast[name]?.[b.i] ?? null, forecast[name]?.[b.j] ?? null, b.f);
   const hour = t > forecast.time[b.i] ? b.j : b.i;
-  for (const name of ['precipitation', 'precipitationProbability', 'code', 'day', 'snowfall']) out[name] = forecast[name]?.[hour] ?? null;
-  const w = Math.round(b.f) ? b.j : b.i;
-  out.windDirection = forecast.windDirection?.[w] ?? null;
+  for (const name of ['rain', 'showers', 'precipitation', 'precipitationProbability', 'code', 'day', 'snowfall']) out[name] = forecast[name]?.[hour] ?? null;
+  const from = forecast.windDirection?.[b.i], to = forecast.windDirection?.[b.j];
+  out.windDirection = from == null ? to ?? null : to == null ? from : (from + (((to - from + 540) % 360) - 180) * b.f + 360) % 360;
   const a = forecast.air && bracket(forecast.air.time, t);
   for (const name of AIR_FIELDS) out[name] = a && forecast.air[name] ? lerp(forecast.air[name][a.i] ?? null, forecast.air[name][a.j] ?? null, a.f) : null;
   out.uv = uvAtElevation(out.uv, forecast);

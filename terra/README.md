@@ -509,6 +509,16 @@ to the scattering model's aerosol setting, swollen by the humidity), so a
 clear winter morning shows far ridges sharp and a humid summer afternoon
 softens them. The Light line shows the forecast temperature and humidity.
 
+**Falling rain and snow.** The selected hour’s rain and showers (mm) and new
+snowfall (cm) control density continuously, with finer drops for drizzle and
+both phases for mixed precipitation. Particles follow the local 10 m wind in
+world coordinates; turning the view changes their apparent direction.
+Forecast visibility fades distant terrain during precipitation. Hourly amounts
+are rendered as average rates, not exact shower timing. The independent layer
+is capped at 30 fps, stops when the panorama/page is hidden, and stays still
+with reduced motion. Clear sky and the live camera omit it. No forecast means
+no invented precipitation. Falling snow does not imply ground accumulation.
+
 **Snow.** With the same switch, the ground is snowy above the snow line of the
 chosen hour: snow depths are fetched for a grid of 49 places around the eye
 (42 km across, 7 km apart; offline, a saved area's grid), and the line is the

@@ -385,6 +385,21 @@ linear RGB. The model uses three colour bands; scattering beyond the first
 order is treated as isotropic.
 Relative humidity alone cannot predict visibility without aerosol composition,
 and clouds, fog formation and ice-crystal halo rings are not simulated.
+With **From the weather forecast**, Sky also shows falling rain and snow at
+this place and time. Hourly rain and convective-shower totals (mm) and new
+snowfall (cm) control particle density continuously; drizzle uses finer,
+more numerous droplets. Mixed precipitation can show both phases. Local
+10 m wind speed and direction carry particles in world coordinates, so drift
+changes correctly when turning or tilting the view. Forecast visibility adds
+a distance-dependent precipitation veil over terrain. Ground snow remains a
+separate forecast state. Hourly totals describe mean intensity, not the exact
+timing of individual showers. Unknown or out-of-range amounts add no particles.
+Precipitation uses an independent canvas capped at 30 fps, with a lower pixel
+budget on phones; it stops when hidden, outside the view, or playback is
+paused. Reduced motion keeps a static frame. It is omitted over the live
+camera and in geocentric/barycentric views. No lightning location or distant
+rain curtain is invented from the point forecast.
+
 Rise and set calculations continue to use standard refraction. Constellations, boundaries and minor planets have no
 topic settings yet. Ecliptic and each grid offer seven colours. Labels offers text size and separate constellation, star, solar-system
 and satellite name switches. Ground labels contains peak-name downloads and
@@ -1518,3 +1533,6 @@ compares GPU and CPU skies to reference transport integrations. Set
 
 Volumetric mountain-shadow check:
 `PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/atmosphere-terrain-shadow-browser.mjs`.
+
+Precipitation checks: `node tests/precipitation.mjs` and
+`PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/precipitation-browser.mjs`.

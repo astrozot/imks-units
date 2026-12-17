@@ -200,6 +200,15 @@ try {
   await page.waitForFunction(() => ![...document.querySelectorAll('#saved-packs .pack')].some(card => card.textContent.includes('Aerial area')));
   await page.evaluate(async camera => { const { map } = await import('/terra/app.js'); map.jumpTo(camera); }, camera);
   console.log('Aerial photos: national tiles saved and served offline, Esri online only, map layer and credit passed.');
+  // A saved local hourly forecast drives precipitation even without weather network access.
+  await page.evaluate(async () => {
+    const { map } = await import('/terra/app.js'), p = map.getCenter(), hour = Math.floor(Date.now() / 3600e3);
+    const time = Array.from({ length: 240 }, (_, i) => (hour - 24 + i) * 3600), series = value => time.map(() => value);
+    const f = { format: 1, fetched: Date.now(), place: [p.lat, p.lng], elevation: 1500, time,
+      rain: series(.37), showers: series(.11), snowfall: series(.14), precipitation: series(.68), code: series(61),
+      temperature: series(4), humidity: series(70), pressure: series(850), wind: series(36), windDirection: series(270), visibility: series(5000) };
+    await (await caches.open('imks-data-weather')).put(`https://weather.imks.invalid/v1/${p.lat.toFixed(2)},${p.lng.toFixed(2)},1500`, new Response(JSON.stringify(f)));
+  });
   // Online, a panorama can be computed anywhere: tap the map, then "Panorama from here".
   buildingMountains = true;
   await page.locator('#packs-dialog [data-close]').click();
@@ -212,6 +221,10 @@ try {
   await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.state === 'ready', null, { timeout: 60000 });
   assert.deepEqual((await page.evaluate(() => window.__panoStates)).slice(-2), ['labelling', 'ready'], 'The panorama is shown before its names');
   assert.ok(await page.locator('#mountain-dialog').isVisible());
+  await page.waitForFunction(() => Number(document.querySelector('#mountain-precipitation').dataset.rain) === .48);
+  assert.equal(await page.locator('#mountain-precipitation').getAttribute('data-snow'), '0.14');
+  const wind = JSON.parse(await page.locator('#mountain-precipitation').getAttribute('data-wind'));
+  assert.ok(Math.abs(wind[0] - 10) < 1e-10 && Math.abs(wind[1]) < 1e-10, 'Terra uses the local forecast wind without rounding');
   assert.match(await page.locator('#mountain-note').textContent(), /computed online/);
   const bearing = await page.locator('#mountain-bearing').textContent();
   await page.locator('#mountain-canvas').focus(); await page.keyboard.press('ArrowRight');
@@ -246,8 +259,10 @@ try {
   assert.equal(await page.locator('#sky-clear').getAttribute('aria-pressed'), 'true');
   assert.match(await page.locator('#time-label').textContent(), /^12:00 · clear sky · Sun/);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).weather), false);
+  await page.waitForFunction(() => document.querySelector('#mountain-precipitation').hidden);
   await page.click('#sky-forecast');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).weather), true);
+  await page.waitForFunction(() => !document.querySelector('#mountain-precipitation').hidden);
   await page.click('#mountain-time');
   // Hold on a slope: a magnifier with elevation and distance while held,
   // then a card for the ground point.

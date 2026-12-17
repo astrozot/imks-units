@@ -2140,3 +2140,5 @@ input[data-atmosphere-setting]:disabled { opacity: .55; cursor: default; }
 .coelum-btn[data-camera="true"] { color: #ffd27a; border-color: #ffd27a; }
 
 .coelum-ground-label-option { margin-bottom: 20px; }
+
+.coelum-precipitation { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

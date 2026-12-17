@@ -1,3 +1,4 @@
+import { createPrecipitation, precipitationState } from '../js/precipitation.js';
 import { createTerrainRenderer } from '../js/terrainrender.js';
 import { TERRAIN_SURFACE_VERSION } from '../js/terrainmesh.js';
 import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
@@ -150,6 +151,7 @@ const pad = n => String(n).padStart(2, '0');
 
 export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false, onWeather = () => {} } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
+  const precipitation = createPrecipitation($('mountain-precipitation'), { visible: () => !root.hidden });
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
   // With the camera overlay the view takes the camera's projection and
   // scale: cameraZoom magnifies its whole frame (1: fits the screen), and
@@ -459,6 +461,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     shownFov = gnomonic ? 2 * Math.atan(W / radius) / RAD : fov;
     view = { W, H, radius, rotation, gnomonic };
     const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0 || sliding, snow = snowAt(date), clouds = cameraOn() ? null : cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
+    const localWeather = weatherOn() && !cameraOn() && forecast?.time ? forecastAt(forecast, date) : null;
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
       // page's gradient shows through).
@@ -466,13 +469,14 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       // (the renderer, strip by strip); the sky follows once that has begun.
       const detail = Math.min(devicePixelRatio || 1, 3, Math.sqrt(8e6 / (W * H))), sharpSky = !moving && ['rendering', 'done'].includes(lastDetail);
       const backdrop = sky?.draw({ W, H, radius, rotation, gnomonic, moving, planetNames: labelsOn, scale: sharpSky ? detail : undefined }) || null;
-      const result = renderer.draw({ W, H, radius, rotation, gnomonic, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, refraction: refractionCoefficient(s.eye, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date) });
+      const result = renderer.draw({ W, H, radius, rotation, gnomonic, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, refraction: refractionCoefficient(s.eye, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, precipitation: precipitationState(localWeather), clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date) });
       lastDetail = result?.detail?.state ?? 'off';
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
       const horizon = H / 2 + radius * (gnomonic ? Math.tan(Math.max(-80, Math.min(80, alt)) * RAD) / 2 : Math.tan(alt * RAD / 2));
       root.style.background = `linear-gradient(#93adc4 0, #c4d3da ${horizon.toFixed(0)}px, #75705f ${horizon.toFixed(0)}px, #5d5a4c 100%)`;
       if (cameraOn()) camera.draw(W, H, radius, gnomonic);
+      precipitation.update({ forecast: localWeather, W, H, radius, rotation, gnomonic, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)) });
       drawLens(W, H, radius, rotation, gnomonic);
       drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2), gnomonic);
       $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(shownFov)}° wide${SHOW_PERF && result?.detail?.state === 'done' ? ` · ${result.width}×${result.height} in ${Math.round(result.detail.ms)} ms (${result.detail.strips} strips)` : ''}`;
@@ -885,7 +889,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   let facing = null, pushed = false;
   function close() {
     if (!isOpen()) return;
-    root.hidden = true; walking.close(); cancelLabels(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
+    root.hidden = true; precipitation.update(null); walking.close(); cancelLabels(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
     $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false'); $('mountain-busy').hidden = true;
     canvas.dataset.ready = 'false';
@@ -903,7 +907,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     redraw: () => { if (!$('time-panel').hidden) timeLabel(); requestDraw(); },
     open(at, { title: name = '', facing: direction = null } = {}) {
       const area = resolveArea(at);
-      walking.close(); cancelLabels(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
+      precipitation.update(null); walking.close(); cancelLabels(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
       place = at; title = name; facing = direction;
       az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
       canvas.dataset.ready = 'false';

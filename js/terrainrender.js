@@ -1,5 +1,5 @@
 import {createAerialPerspective,AERIAL_GLSL} from './aerialperspective.js';
-import { physicalSky, skyRadiance, SCATTERING_GLSL, scatteringUniforms } from './scattering.js';
+import { physicalSky, skyRadiance, displayRadiance, SCATTERING_GLSL, scatteringUniforms } from './scattering.js';
 import { terrainGpuMesh, terrainDrawGroups, TERRAIN_VERTEX_STRIDE } from './terrainlighting.js';
 import { lightVector } from './terrainmesh.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
@@ -1123,6 +1123,8 @@ in vec2 uv;
 uniform highp sampler2D image,depth;
 uniform sampler2D backdrop,clouds;
 uniform bool outlines,edgeAA,hasBackdrop,hasClouds;
+uniform float precipitationVisibility;
+uniform vec3 precipitationHaze;
 out vec4 colour;
 float distanceAt(vec2 p){return exp2(texture(depth,p).r*log2(1000001.0))-1.0;}
 // The frame is stored sRGB-encoded and read back linear: encode it again,
@@ -1143,6 +1145,9 @@ vec3 c=sampleColor.a>0.0?sampleColor.rgb/sampleColor.a:vec3(0);
 if(outlines && texture(depth,uv).r<1.0){vec2 px=1.0/vec2(textureSize(depth,0));float d=distanceAt(uv),edge=0.0;
 for(int k=0;k<4;k++){vec2 o=k==0?vec2(1,0):k==1?vec2(-1,0):k==2?vec2(0,1):vec2(0,-1);float nextD=distanceAt(uv+o*px);edge=max(edge,smoothstep(0.06,0.22,(nextD-d)/max(d,1.0)));}
 c*=1.0-edge*0.58;}
+// A forecast near-surface precipitation veil, fading terrain by its actual
+// distance. No screen-space rain-shaft polygons or invented storm positions.
+if(precipitationVisibility>0.0 && sampleColor.a>0.0)c=mix(precipitationHaze,c,exp(-3.912*distanceAt(uv)/precipitationVisibility));
 // An opaque backdrop (a sky drawn by the caller) under the terrain's coverage:
 // the canvas then has no partly transparent silhouette pixels to composite.
 // Clouds (premultiplied) over both: in front of the terrain where they are
@@ -1556,7 +1561,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, detail = 0, wind = null, lakeIce = null, sea = null }) {
+    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, precipitation = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, detail = 0, wind = null, lakeIce = null, sea = null }) {
       // globalThis.IMKS_WATER_WIND and IMKS_WATER_SEA override the wind and the
       // sea (renders for comparison).
       const water = waterWindParameters(globalThis.IMKS_WATER_WIND ?? wind);
@@ -1826,6 +1831,12 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       }
       if (canvas.width !== shown.width || canvas.height !== shown.height) { canvas.width = shown.width; canvas.height = shown.height; }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0,0,shown.width,shown.height); gl.bindVertexArray(empty); gl.useProgram(post);
+      gl.uniform1f(u(post,'precipitationVisibility'),atmosphere && precipitation?.active ? precipitation.visibility ?? 0 : 0);
+      // Use the physical sky under the forecast clouds, including at night;
+      // callers may supply placeholder display horizon colours.
+      const horizontal = Math.hypot(rotation[6], rotation[7]) || 1;
+      const haze = physical && precipitation?.active ? displayRadiance(skyRadiance(physical,[rotation[6]/horizontal,rotation[7]/horizontal,0],Infinity,airShade),physical.exposure) : [0,0,0];
+      gl.uniform3fv(u(post,'precipitationHaze'),haze);
       gl.uniform1i(u(post,'hasClouds'),hasClouds);
       if(hasClouds){gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);gl.uniform1i(u(post,'clouds'),3);}
       for (const [i, tex] of [shown.image, shown.depth].entries()) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u(post, i ? 'depth' : 'image'), i); }

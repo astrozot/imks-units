@@ -47,6 +47,9 @@ assert.equal(calls.length, 2);
 assert.match(calls[0], /latitude=45\.8900&longitude=10\.8500/);
 assert.match(calls[0], /elevation=2004/);
 assert.equal(f.time.length, HOURS);
+assert.ok(new URL(calls[0]).searchParams.get('hourly').split(',').includes('rain'));
+assert.ok(new URL(calls[0]).searchParams.get('hourly').split(',').includes('showers'));
+assert.equal(f.rain.length, HOURS); assert.equal(f.showers.length, HOURS);
 assert.equal(f.air.ground, 3000);
 assert.equal(f.elevation, 2004);
 

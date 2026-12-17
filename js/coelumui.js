@@ -1,3 +1,4 @@
+import { createPrecipitation, precipitationState } from './precipitation.js';
 import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
 import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures, loadMarineForecast, marineAt } from './weather.js';
@@ -360,7 +361,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       ${options.standalone ? '' : `<button type="button" class="coelum-btn" data-action="fullscreen" aria-pressed="false" aria-label="Full screen" title="Full screen">${ICONS.expand}</button>`}
     </div>
     <div class="coelum-viewport">
-      <div class="coelum-camera-actions coelum-hud"><button type="button" class="coelum-chip coelum-camera-close" data-action="camera-close" hidden>Close camera</button><button type="button" class="coelum-chip coelum-camera-lens" data-action="camera-lens" aria-pressed="false" title="Camera, field of view and calibration" hidden>Lens</button></div><canvas class="coelum-canvas" aria-hidden="true"></canvas><svg class="coelum-full" viewBox="0 0 600 600" role="img" tabindex="0" aria-label="Interactive sky; drag to look around, pinch or scroll to zoom"></svg>
+      <div class="coelum-camera-actions coelum-hud"><button type="button" class="coelum-chip coelum-camera-close" data-action="camera-close" hidden>Close camera</button><button type="button" class="coelum-chip coelum-camera-lens" data-action="camera-lens" aria-pressed="false" title="Camera, field of view and calibration" hidden>Lens</button></div><canvas class="coelum-canvas" aria-hidden="true"></canvas><canvas class="coelum-precipitation" aria-hidden="true" hidden></canvas><svg class="coelum-full" viewBox="0 0 600 600" role="img" tabindex="0" aria-label="Interactive sky; drag to look around, pinch or scroll to zoom"></svg>
       <svg class="coelum-follow-guide" hidden role="img" aria-label="Find selected object">
         <g class="coelum-follow-marker"><circle/><path d="M0 0H18M10 -8L18 0 10 8"/></g>
         <text text-anchor="middle"></text>
@@ -491,6 +492,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (button.isConnected) { button.disabled = false; button.textContent = 'Download local terrain'; }
   });
   const precisePosition=precisePositionControls($('[data-object-precision]'),formatTime,()=>updateUI(true));
+  const precipitation = createPrecipitation($('.coelum-precipitation'), { visible: () => root.isConnected && !root.hidden && !moons });
   const canvas = $('.coelum-canvas'), ctx = canvas.getContext('2d'), input = $('.coelum-search input'), results = $('.coelum-results'), searchDropdown = $('.coelum-search-dropdown'), searchKey = $('.coelum-search-key'), searchHint = $('.coelum-search-hint');
   const terrainLens = document.createElement('canvas');
   terrainLens.className = 'coelum-terrain-lens'; terrainLens.hidden = true;
@@ -1013,10 +1015,12 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       frame = animator(t);
     }
     // the planet's close-up covers the view: the sky is not drawn
-    if (moons) { hideTerrainLens(); moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
+    if (moons) { precipitation.update(null); hideTerrainLens(); moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
     applyLock();
     // The air (set or forecast) and snow for this place and hour.
-    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.terrainWind = skyWind(); layers.sky.terrainLakeIce = skyLakeIce(); layers.sky.terrainSea = skySea(); layers.sky.clouds = skyClouds(); airControls();
+    layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.terrainWind = skyWind(); layers.sky.terrainLakeIce = skyLakeIce(); layers.sky.terrainSea = skySea(); layers.sky.clouds = skyClouds();
+    const localWeather = mode === 'sky' && airForecast && atmosphereOn() && observerOrigin(place) === 'topocentric' && skyForecast?.time && !camera.active ? forecastAt(skyForecast, t * 1000) : null;
+    layers.sky.terrainPrecipitation = precipitationState(localWeather); airControls();
     setWeatherRefraction(refractionWeather(), t * 1000);
     const view = mark(), F = mountMatrix();
     // the camera in the horizon's frame, for drawing
@@ -1037,6 +1041,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       drawn = skyChart(frame, size, height, { ...layers.chart, ground: observerOrigin(place) === 'topocentric' && layers.chart.ground, horizontal: observerOrigin(place) === 'topocentric' && layers.chart.horizontal }, { ...shown, backdrop: ctx });
       svg.innerHTML = drawn.svg;
     }
+    precipitation.update({ forecast: localWeather, W: size, H: height, radius: skyRadius(size, height, view.scale), rotation: shown.rotation || lookAt(view.az, view.alt), paused: !playing, labels: drawn.hitLabels, light: Math.max(.08, Math.min(1, (frame.bodies.find(o => o.body === 'sun')?.alt ?? 10) / 18 + .3)) });
     if (camera.active && !camera.pending) camera.draw(size, height, skyRadius(size, height, view.scale));
     moonSizing.hidden = mode !== 'sky' || !drawn.moonSizing;
     if (mode === 'sky') for (const body of drawn.surfaceBodies) {
@@ -2918,7 +2923,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   resize.observe($('.coelum-timebar'));
   const stopLanguage = onLanguageChange(() => { animator = null; detailHTML = ''; updateUI(true); draw(); });
   const lifetime = new MutationObserver(() => {
-    if (!root.isConnected) { stopCamera(); window.removeEventListener('pagehide', cameraPageHide); stopLanguage(); closeTimezoneMap(false); closeDateWheels(false); cancelSkyPress(); cancelTerrain(); terrainSurface = null; terrainNames = null; setTerrain(null); applyHorizon(); releaseTerrainRaster(ctx); precisePosition.destroy(); hideDetailEvents(); stopAlmanac?.(); placeMap?.destroy(); stopPageZoom(); panelDismissal.abort(); moonEventsList.close(); stopSatellites(); stopOrientation(); cancelAnimationFrame(animation); cancelAnimationFrame(flight); cancelAnimationFrame(pending); clearTimeout(idleTimer); cancelResetHold(); for (const hold of controlHolds.values()) hold.cancel(); resize.disconnect(); lifetime.disconnect(); }
+    if (!root.isConnected) { precipitation.destroy(); stopCamera(); window.removeEventListener('pagehide', cameraPageHide); stopLanguage(); closeTimezoneMap(false); closeDateWheels(false); cancelSkyPress(); cancelTerrain(); terrainSurface = null; terrainNames = null; setTerrain(null); applyHorizon(); releaseTerrainRaster(ctx); precisePosition.destroy(); hideDetailEvents(); stopAlmanac?.(); placeMap?.destroy(); stopPageZoom(); panelDismissal.abort(); moonEventsList.close(); stopSatellites(); stopOrientation(); cancelAnimationFrame(animation); cancelAnimationFrame(flight); cancelAnimationFrame(pending); clearTimeout(idleTimer); cancelResetHold(); for (const hold of controlHolds.values()) hold.cancel(); resize.disconnect(); lifetime.disconnect(); }
   });
   lifetime.observe(root.closest('.sheet') || document.body, { childList: true, subtree: true });
   // A selected location is stored separately from the lookup cache. Repair it
@@ -2974,7 +2979,12 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     snapshot() {
       // Export the current frame as SVG even while the canvas is moving;
       // the realistic view is a picture of its canvas.
-      if (mode === 'sky') svg.innerHTML = `<image href="${canvas.toDataURL('image/png')}" width="${size}" height="${height}"/>`;
+      if (mode === 'sky') {
+        const picture = document.createElement('canvas'); picture.width = canvas.width; picture.height = canvas.height;
+        const g = picture.getContext('2d'); g.drawImage(canvas, 0, 0);
+        const weather = $('.coelum-precipitation'); if (!weather.hidden) g.drawImage(weather, 0, 0, picture.width, picture.height);
+        svg.innerHTML = `<image href="${picture.toDataURL('image/png')}" width="${size}" height="${height}"/>`;
+      }
       else svg.innerHTML = skyChart(frame, size, height, layers.chart, { ...views.chart, rotation: horizonCamera(views.chart.rotation), selected: longSelection ? trajectoryReference : selected, tracked: new Set(trajectories.keys()), revealed }).svg;
       updateUI(true);
       return svg;
