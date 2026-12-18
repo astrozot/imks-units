@@ -252,6 +252,38 @@ elevation tint are generated locally from the elevations. Labels use the
 device's own fonts and map pictograms are drawn locally, so nothing besides
 tiles is downloaded.
 
+### Rain radar
+
+**Rain radar** (Layers, online) draws what weather radars see: rain and snow
+in the last two hours, every 10 minutes, and 90 minutes ahead. A bar above the
+dock plays the frames or steps through them with its slider; forecast times
+are marked as such. Colours follow the echo strength, labelled with the rain
+rate it usually means (0.5 to 50 mm/h; Marshall–Palmer); purple is hail or
+very heavy rain. The rain is drawn over the map and under names, saved areas,
+tracks and routes; the overlay is never saved offline.
+
+- Italy: the Civil Protection's national composite
+  ([Radar-DPC](https://radar.protezionecivile.it/)), vertical maximum
+  reflectivity at ~1 km, new every 5 minutes. Terra reads the tiles of DPC's
+  own viewer, which carry values instead of colours. **They are not a
+  documented service** and may change; if they stop working, a small relay
+  around DPC's documented GeoTIFF download would replace them.
+- Elsewhere in Europe: EUMETNET OPERA's maximum-reflectivity composite (1 km,
+  every 5 minutes, about 5 minutes late), read by HTTP ranges from its
+  cloud-optimised GeoTIFFs. It includes no Italian radars. Where both cover a
+  place, the stronger echo is shown.
+- The forecast carries the latest composite along the rain's motion, measured
+  by optical flow between composites 30 minutes apart (Lagrangian
+  persistence). Showers are not born, do not grow and do not die in it. On 14
+  days of archived composites (55 cases over Europe, 17 rainy ones over
+  Italy) it beat simply holding the last frame still at every lead to 90
+  minutes on average, by ~20 % in Europe and ~10 % over Italy (critical
+  success index at 20 dBZ); beyond 90 minutes it no longer did over Italy.
+
+Everything runs in the browser (`../js/radar.js`, `../js/radar-worker.js`,
+`../js/radar-core.js`, shared with Aqua): about 0.5–2 MB for a regional view
+and its frames.
+
 ### Aerial photos
 
 **Geological map** (Layers, online) colours the ground under the shaded
@@ -711,6 +743,9 @@ non-commercial use), from MeteoSwiss, DWD, ECMWF and other national weather
 services; aerosols from Copernicus CAMS. Commercial use needs an Open-Meteo
 subscription or a self-hosted instance (only `../js/weather.js` changes).
 
+Rain radar: Radar-DPC, Dipartimento della Protezione Civile (CC BY-SA 4.0);
+EUMETNET OPERA composites (CC BY 4.0).
+
 Worldwide search: [Photon](https://photon.komoot.io/) public API by komoot
 (OpenStreetMap data, ODbL), fair use only; the typed query is sent to komoot.
 A self-hosted Photon needs only `PHOTON_URL` in `search.js` changed.
@@ -748,6 +783,7 @@ node tests/terra-walking.mjs
 node tests/terra-map-performance.mjs
 node tests/terra-route.mjs
 node tests/terra-places.mjs
+node tests/radar.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-download-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-walking-browser.mjs

@@ -2,6 +2,13 @@
 
 Sea charts for small boats (draft in progress).
 
+**Rain radar** (Chart settings, online) is Terra's radar overlay: the last two
+hours every 10 minutes and a 90-minute extrapolated forecast, from Radar-DPC
+in Italy and EUMETNET OPERA elsewhere in Europe, drawn over sea and land and
+under seamarks, names and routes. Radars see little beyond about 200 km
+offshore. See Terra's README (Rain radar) for sources and method; checks:
+`node tests/radar.mjs`.
+
 Coastal gaps in the coarse depth grid receive an inferred below-1.2 m tint.
 The fill is a bounded band along each shoreline, underneath marine depth
 shading and land. Island and lagoon shores remain separate rings, and vector

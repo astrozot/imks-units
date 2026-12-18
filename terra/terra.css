@@ -622,3 +622,24 @@ html.short-view.pano-open { background: #16201e; }
 .rock-legend .swatch { flex: none; width: 14px; height: 14px; border: 0; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
 
 #mountain-precipitation { pointer-events: none; }
+
+/* Rain radar (../js/radar.js): a time bar above the dock while the layer is on. */
+.radar-bar { position: fixed; z-index: 4; left: 50%; transform: translateX(-50%); bottom: calc(var(--dock-bottom) + 50px); width: min(94vw, 420px); padding: 6px 12px 7px 6px; border-radius: 16px; background: var(--dock-glass); box-shadow: 0 2px 10px rgba(20, 40, 30, .14); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: var(--ink); }
+.radar-bar[hidden] { display: none; }
+.radar-controls { display: flex; align-items: center; gap: 8px; }
+.radar-play { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 12px; color: var(--accent); }
+.radar-play svg { width: 20px; height: 20px; fill: currentColor; }
+/* The forecast part of the track is hatched. */
+.radar-slider { flex: 1; min-width: 0; height: 24px; margin: 0; accent-color: var(--accent); background: linear-gradient(to right, transparent var(--now), color-mix(in srgb, var(--accent) 22%, transparent) var(--now)) center / 100% 6px no-repeat; border-radius: 3px; }
+.radar-time { flex: none; display: flex; flex-direction: column; align-items: flex-end; min-width: 92px; font-size: .78rem; line-height: 1.15; color: var(--muted); }
+.radar-time b { font-size: .95rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.radar-bar.forecast .radar-time span { color: var(--warn); font-weight: 600; }
+.radar-legend { position: relative; height: 22px; margin: 3px 34px 0 42px; font-size: .66rem; color: var(--muted); }
+.radar-legend i { position: absolute; left: 0; right: 0; top: 0; height: 6px; border-radius: 3px; }
+.radar-legend span { position: absolute; top: 7px; transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+.radar-legend em { position: absolute; right: -34px; top: 3px; font-style: normal; }
+.radar-status { margin: 2px 0 0 42px; font-size: .75rem; color: var(--warn); }
+.radar-status:empty { display: none; }
+body.radar-on #notice { bottom: calc(var(--dock-bottom) + 136px); }
+@media (max-width: 759.98px) { body.sheet-open .radar-bar { display: none; } }
+@media (min-width: 760px) { .radar-bar { left: auto; right: 12px; transform: none; width: 400px; } }

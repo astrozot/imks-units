@@ -12,16 +12,17 @@ import { createSearch, tileFeature, searchWorld } from '../terra/search.js';
 import { mountainViewer } from '../terra/mountains.js';
 import { fetchTerrainNames } from '../js/terrainnames.js';
 import { EYE_HEIGHT } from '../js/terrainmesh.js';
+import { radarOverlay } from '../js/radar.js';
 
 const $ = id => document.getElementById(id);
 const NM = 1852;
 const remembered = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`aqua:${key}`)) ?? fallback; } catch { return fallback; } };
 const remember = (key, value) => { try { localStorage.setItem(`aqua:${key}`, JSON.stringify(value)); } catch { /* the chart works without saved preferences */ } };
-const DEFAULTS = { draft: 1.8, margin: 1, eye: 2.5, speed: 5, depthShading: true, contours: true, seabed: true, seamarks: true, night: false, skyline: false, weather: true, labels: { peaks: true, settlements: true, water: true, cabins: false }, anchorRadius: 40 };
+const DEFAULTS = { draft: 1.8, margin: 1, eye: 2.5, speed: 5, depthShading: true, contours: true, seabed: true, seamarks: true, night: false, radar: false, skyline: false, weather: true, labels: { peaks: true, settlements: true, water: true, cabins: false }, anchorRadius: 40 };
 let settings = { ...DEFAULTS, ...remembered('settings', {}) };
 const safety = () => settings.draft + settings.margin;
 const styleSettings = () => ({ ...settings, safety: safety() });
-let map, shellReady = false, openSheetId = null, noticeTimer, pin = null, pointPlace = null;
+let map, radar = null, shellReady = false, openSheetId = null, noticeTimer, pin = null, pointPlace = null;
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const autoUrl = kind => new URL(`tiles/auto/${kind}/`, location.href).href + '{z}/{x}/{y}';
 const depthUrl = () => shellReady ? autoUrl('depth') : null;
@@ -75,7 +76,7 @@ options('margin', [0.3, 0.5, 1, 1.5, 2, 3, 5], v => `${v} m`);
 options('eye', [1, 1.5, 2, 2.5, 3, 4, 5, 8, 12, 20], v => `${v} m`);
 options('speed', [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25], v => `${v} kn`);
 for (const id of ['draft', 'margin', 'eye', 'speed']) $(id).onchange = () => { settings[id] = Number($(id).value); updateSettings(); };
-for (const id of ['depthShading', 'contours', 'seabed', 'seamarks', 'night', 'skyline', 'weather']) $(id).onchange = () => { settings[id] = $(id).checked; updateSettings(); };
+for (const id of ['depthShading', 'contours', 'seabed', 'seamarks', 'night', 'radar', 'skyline', 'weather']) $(id).onchange = () => { settings[id] = $(id).checked; updateSettings(); };
 $('toggle-night').onclick = () => { settings.night = !settings.night; updateSettings(); };
 $('anchor-radius').onchange = () => { settings.anchorRadius = Number($('anchor-radius').value); updateSettings(); anchor.redraw(); };
 let shownNight = null;
@@ -85,7 +86,10 @@ function updateSettings() {
   root.dataset.theme = P.ui; root.classList.toggle('night', !!settings.night);
   document.querySelector('meta[name="theme-color"]').content = settings.night ? '#14110d' : '#123a5c';
   for (const id of ['draft', 'margin', 'eye', 'speed']) $(id).value = String(settings[id]);
-  for (const id of ['depthShading', 'contours', 'seabed', 'seamarks', 'night', 'skyline', 'weather']) $(id).checked = !!settings[id];
+  for (const id of ['depthShading', 'contours', 'seabed', 'seamarks', 'night', 'radar', 'skyline', 'weather']) $(id).checked = !!settings[id];
+  radar?.setEnabled(!!settings.radar);
+  const credit = $('map-credit');
+  if (credit) credit.textContent = `© OpenStreetMap · EMODnet${settings.radar ? ' · Radar DPC, OPERA' : ''}`;
   $('anchor-radius').value = String(settings.anchorRadius);
   $('toggle-night').setAttribute('aria-pressed', String(!!settings.night));
   const s = safety(), level = levelDepth(safetyLevel(s));
@@ -686,7 +690,7 @@ async function offlineShell() {
 }
 function creditControl() {
   return { onAdd() {
-    const link = node('button', '© OpenStreetMap · EMODnet'); link.type = 'button'; link.className = 'maplibregl-ctrl map-credit';
+    const link = node('button', `© OpenStreetMap · EMODnet${settings.radar ? ' · Radar DPC, OPERA' : ''}`); link.type = 'button'; link.className = 'maplibregl-ctrl map-credit'; link.id = 'map-credit';
     link.onclick = () => { openSheet('settings-dialog'); $('credits').scrollIntoView({ block: 'start' }); };
     return link;
   }, onRemove() {} };
@@ -698,6 +702,9 @@ function createMap() {
   map = new maplibregl.Map({ container: 'map', style: currentStyle(), center: camera?.center || [9.86, 44.03], zoom: Number.isFinite(camera?.zoom) ? camera.zoom : 10.5, bearing: camera?.bearing || 0,
     pixelRatio: mapPixelRatio(), maxTileCacheSize: 64, fadeDuration: 100, maxZoom: 18, minZoom: 2, maxPitch: 0, attributionControl: false, dragRotate: true });
   map.addControl(creditControl(), 'bottom-right');
+  // Rain over sea and land, under seamarks, names, routes and the boat.
+  radar = radarOverlay(map, maplibregl, { under: ['seamark-area-fill'] });
+  radar.setEnabled(!!settings.radar);
   map.addControl(new maplibregl.ScaleControl({ unit: 'nautical', maxWidth: 90 }), 'bottom-left');
   installSymbols(map);
   map.on('moveend', () => {

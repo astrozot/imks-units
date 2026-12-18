@@ -170,10 +170,12 @@
         <label class="row"><span>Seabed relief</span><input id="seabed" class="switch" type="checkbox"></label>
         <label class="row"><span>Lights, buoys &amp; harbours</span><input id="seamarks" class="switch" type="checkbox"></label>
         <label class="row"><span>Night colours</span><input id="night" class="switch" type="checkbox"></label>
+        <label class="row"><span>Rain radar</span><input id="radar" class="switch" type="checkbox"></label>
       </div>
       <ul id="depth-legend" class="depth-legend" aria-label="Depth shading"></ul>
       <p class="hint">Gaps next to the coast are tinted as assumed water below 1.2 m. This fill follows individual shorelines, including lagoon shores; it does not add soundings or alter model depths.</p>
       <p class="hint">Depths from the EMODnet Bathymetry model of Europe's seas (about 115 m between soundings, chart datum where known, otherwise mean sea level): good for passage planning, too coarse inside harbours and close to rocks. Water shallower than your safety depth (draft + margin, set under <b>Boat</b>) is tinted darker; the bold contour is the chart contour at or below it. The coast is OpenStreetMap's. Outside Europe there is no depth shading.</p>
+      <p class="hint">Rain radar: rain and snow seen by weather radars in the last two hours, every 10 minutes, and 90 minutes ahead estimated from their motion (the forecast cannot see showers form or fade, so trust it less the further ahead it goes). Italy from the Civil Protection's radars (Radar-DPC), the rest of Europe from EUMETNET OPERA; radars see little beyond about 200 km offshore. Needs a connection.</p>
       <p class="hint"><b>Not for navigation.</b> Aqua is a planning aid and a second opinion, not an official chart; seamarks are mapped by volunteers and may be missing, moved or out of date.</p>
       <h3>Panorama</h3>
       <div class="group">
@@ -181,7 +183,7 @@
         <label class="row"><span>Weather from the forecast</span><input id="weather" class="switch" type="checkbox"></label>
       </div>
       <h3 id="credits">Credits</h3>
-      <p class="hint credits">Map data and seamarks © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL), in the <a href="https://openmaptiles.org/">OpenMapTiles</a> schema, served by <a href="https://openfreemap.org/">OpenFreeMap</a>; seamark tagging after <a href="https://openseamap.org/">OpenSeaMap</a>. Depths: <a href="https://emodnet.ec.europa.eu/en/bathymetry">EMODnet Bathymetry</a> Consortium, EMODnet Digital Bathymetry (DTM). Land elevations (panorama): <a href="https://mapterhorn.com/attribution/">Mapterhorn and its sources</a>. Marine weather and forecasts: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0) with Météo-France, DWD, ECMWF and Copernicus Marine. Peak names: OpenStreetMap and <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). Map engine: <a href="https://maplibre.org/">MapLibre GL JS</a>.</p>
+      <p class="hint credits">Map data and seamarks © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL), in the <a href="https://openmaptiles.org/">OpenMapTiles</a> schema, served by <a href="https://openfreemap.org/">OpenFreeMap</a>; seamark tagging after <a href="https://openseamap.org/">OpenSeaMap</a>. Depths: <a href="https://emodnet.ec.europa.eu/en/bathymetry">EMODnet Bathymetry</a> Consortium, EMODnet Digital Bathymetry (DTM). Land elevations (panorama): <a href="https://mapterhorn.com/attribution/">Mapterhorn and its sources</a>. Marine weather and forecasts: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0) with Météo-France, DWD, ECMWF and Copernicus Marine. Rain radar: <a href="https://radar.protezionecivile.it/">Radar-DPC</a>, Dipartimento della Protezione Civile (CC BY-SA 4.0); <a href="https://www.eumetnet.eu/observations/opera-radar-animation/">EUMETNET OPERA</a> (CC BY 4.0). Peak names: OpenStreetMap and <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). Map engine: <a href="https://maplibre.org/">MapLibre GL JS</a>.</p>
       <nav class="apps"><a href="../">iMKS Units</a><a href="../coelum/">Coelum</a><a href="../terra/">Terra</a><a href="README.md">About Aqua</a></nav>
     </div>
   </section>
@@ -212,6 +214,7 @@
   <section id="mountain-dialog" class="pano" hidden aria-labelledby="mountain-title">
     <div class="mountain-scene">
       <canvas id="mountain-canvas" tabindex="0" aria-label="Panorama. Drag to look around; pinch or scroll to zoom; hold on a slope for its elevation and distance. Arrow keys move the view; plus and minus zoom."></canvas>
+      <canvas id="mountain-precipitation" aria-hidden="true" hidden></canvas>
       <canvas id="mountain-labels" aria-hidden="true"></canvas>
       <canvas id="pano-lens" role="img" hidden></canvas>
     </div>

@@ -27,12 +27,14 @@ import { placeTitle, placeLabel } from './places.js';
 import { weatherPanel } from './weather-ui.js';
 import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { loadForecastGrid, deleteForecastGrid, deleteAreaSeasonTemperatures } from '../js/weather.js';
+import { radarOverlay } from '../js/radar.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
 const remembered = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`terra:${key}`)) ?? fallback; } catch { return fallback; } };
 const remember = (key, value) => { try { localStorage.setItem(`terra:${key}`, JSON.stringify(value)); } catch { /* Map remains usable when preferences cannot be saved. */ } };
 let settings = preferences(remembered('settings', {}));
+let radar = null;
 let regions = [], map, demSource, demSpec, contourSpec, contourActor, geolocate, lastFix = null, positionMarker = null;
 let shellReady = false, noticeTimer, saveController, areaController, upgradingRegionId = null;
 // Moving areas saved before the shared file cache, then removing files no area lists.
@@ -208,7 +210,7 @@ function updateSettings() {
     $(`${key}-color`).value = color;
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'radar', 'terrain3d', 'skyline', 'center', 'weather']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('official').disabled = !settings.trails;
   $('interval').value = settings.interval;
@@ -221,6 +223,7 @@ function updateSettings() {
   $('toggle-aerial').title = settings.aerial ? 'Show the map' : 'Show aerial photos';
   showCenter(); showCredit();
   if (!map?.getLayer('hillshade')) return;
+  radar.setEnabled(settings.radar);
   if (shownLook !== look()) restyle();
   // Routes on or off: base tiles with or without the trail attributes.
   if (shellReady && map.getSource('basemap') && shownBase !== baseUrl()) { shownBase = baseUrl(); map.getSource('basemap').setTiles([shownBase]); }
@@ -238,7 +241,7 @@ function updateSettings() {
   updatePositionMarker(null);
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).onchange = event => { settings[key] = event.target.checked; exclusive(key); updateSettings(); if (key === 'skyline' || key === 'weather') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'radar', 'terrain3d', 'skyline', 'center', 'weather']) $(key).onchange = event => { settings[key] = event.target.checked; exclusive(key); updateSettings(); if (key === 'skyline' || key === 'weather') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
@@ -1003,6 +1006,7 @@ function showCredit() {
     const c = map.getCenter();
     text += ` · ${settings.geologyStyle === 'rocks' ? 'Rocks' : 'Geology'} ${globalThis.TerraGeology.mapAt(c.lat, c.lng, settings.geologyStyle).name}`;
   }
+  if (settings.radar) text += ' · Radar DPC, OPERA';
   if (link.textContent !== text) link.textContent = text;
 }
 function createMap() {
@@ -1015,6 +1019,8 @@ function createMap() {
   map = new maplibregl.Map({ container: 'map', style: currentStyle(), center: camera?.center || [10.84, 45.89], zoom: Number.isFinite(camera?.zoom) ? camera.zoom : 12, bearing: camera?.bearing || 0, pitch: settings.terrain3d ? camera?.pitch ?? 60 : 0,
     pixelRatio: mapPixelRatio(), maxTileCacheSize: 64, fadeDuration: 100, maxZoom: 18, minZoom: 2, maxPitch: 75, attributionControl: false });
   map.addControl(creditControl(), 'bottom-right');
+  // Rain over the map, under saved areas, tracks, routes and names.
+  radar = radarOverlay(map, maplibregl, { under: ['saved-areas'] });
   installIcons(map);
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
   geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: false, fitBoundsOptions: { maxZoom: 15 } });
