@@ -626,6 +626,9 @@ export function cloudLayersAt(profile, forecast, date, ground = 0) {
   if (cb > 0 && cb < ground0) cb += ground0;
   if (ct > 0 && ct < cb) ct += ground0;
   const convective = cape >= 100 && cb > 0 && ct - cb >= 1000;
+  calibrateCover(layers, profile, i, { ground0, lowTop, precipitation, convective });
+  for (let k = layers.length - 1; k >= 0; k--) if (layers[k].cover < .01) layers.splice(k, 1);
+  layers.sort((a, b) => a.base - b.base);
   for (const l of layers) {
     const band = l.base < lowTop ? 0 : l.base < 6000 ? 1 : 2;
     if (band === 0 && convective && l.top >= cb - 300) l.kind = ct >= 7000 && cape >= 800 ? 'cumulonimbus' : 'cumulus';
@@ -635,6 +638,43 @@ export function cloudLayersAt(profile, forecast, date, ground = 0) {
     Object.assign(l, windAt(profile, i, (l.base + l.top) / 2));
   }
   return layers;
+}
+// The pressure levels' cloud cover (diagnosed from humidity) runs well below
+// the model's own low, middle and high cover in a precipitating column (ice
+// clouds below 100 % relative humidity over water): 30–50 % per level under
+// an overcast snowfall. So the layers keep their heights from the levels but
+// take their cover from the model's: each band's combined cover (random
+// overlap) is scaled to the band's forecast cover, a band the levels miss
+// gets a layer at typical heights, and steady (not convective) precipitation
+// leaves at most PRECIPITATION_GAP of the sky clear overhead.
+const PRECIPITATION_MIN = .1, PRECIPITATION_GAP = .05;
+const combined = covers => 1 - covers.reduce((a, c) => a * (1 - Math.min(1, c)), 1);
+// The factor k (covers × k, each at most 1) whose combined cover is `target`.
+function scaleTo(covers, target) {
+  let lo = 0, hi = 1 / Math.min(...covers.filter(c => c > 0));
+  for (let n = 0; n < 40; n++) { const k = (lo + hi) / 2; if (combined(covers.map(c => c * k)) < target) lo = k; else hi = k; }
+  return covers.map(c => Math.min(1, c * hi));
+}
+function calibrateCover(layers, profile, i, { ground0, lowTop, precipitation, convective }) {
+  const bandOf = l => l.base < lowTop ? 0 : l.base < 6000 ? 1 : 2;
+  const typical = [[ground0 + 600, Math.min(lowTop, ground0 + 1600)], [Math.max(lowTop, 3500), Math.min(6000, Math.max(lowTop, 3500) + 1500)], [8000, 9500]];
+  ['cloudLow', 'cloudMid', 'cloudHigh'].forEach((name, b) => {
+    const v = profile[name]?.[i];
+    if (v == null) return;
+    const target = Math.max(0, Math.min(1, v / 100)), own = layers.filter(l => bandOf(l) === b && l.cover > 0);
+    if (own.length) scaleTo(own.map(l => l.cover), target).forEach((c, k) => { own[k].cover = c; });
+    else if (target >= .05 && typical[b][1] > typical[b][0]) layers.push({ base: typical[b][0], top: typical[b][1], cover: target, depth: typical[b][1] - typical[b][0], air: null });
+  });
+  if (convective || precipitation < PRECIPITATION_MIN) return;
+  // The precipitating deck: the lowest band below 6 km with a layer (or a new
+  // low layer), its largest layer raised until the whole sky is covered enough.
+  const floor = 1 - PRECIPITATION_GAP, clear = 1 - combined(layers.map(l => l.cover));
+  if (1 - clear >= floor) return;
+  let deck = null;
+  for (const b of [0, 1]) { const own = layers.filter(l => bandOf(l) === b); if (own.length) { deck = own.reduce((x, y) => y.cover > x.cover ? y : x); break; } }
+  if (!deck) { deck = { base: typical[0][0], top: Math.max(typical[0][1], typical[0][0] + 500), cover: 0, depth: 0, air: null }; deck.depth = deck.top - deck.base; layers.push(deck); }
+  const others = clear / (1 - Math.min(.999999, deck.cover));
+  deck.cover = Math.min(1, 1 - PRECIPITATION_GAP / others);
 }
 // The air in and around a run of levels k…e: lapse rate inside (K/km, from
 // the neighbours for a single level), lapse rate from its top to the level

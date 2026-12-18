@@ -158,6 +158,29 @@ assert.equal(ls[2].level, 300);
 Object.assign(profile, { cape: [1500], convectiveBase: [1200], convectiveTop: [9000] });
 profile.cc850 = [40]; profile.cc900 = [40];
 assert.equal(W.cloudLayersAt(profile, null, T0 * 1000, 100)[0].kind, 'cumulonimbus');
+// The levels' humidity-diagnosed cover under steady snow is far below the
+// model's own (Madonna di Campiglio, 18 Dec 2026 16 UTC: 45 % at most per
+// level, model low 53 % / middle 42 %, 0.8 mm): layers take the model's
+// cover per band and leave at most 5 % of the sky clear while it snows.
+const snowing = { elevation: 1611, time: [T0], cape: [0], precipitation: [.8], convectiveBase: [0], convectiveTop: [0], cloudLow: [53], cloudMid: [42], cloudHigh: [0] };
+for (const [l, z, c] of [[1000, 93, 20], [975, 303, 27], [950, 517, 32], [925, 736, 36], [900, 960, 39], [850, 1423, 45], [800, 1910, 37], [700, 2962, 33], [600, 4149, 16], [500, 5508, 5], [400, 7101, 0], [300, 9037, 0], [250, 10217, 0], [200, 11630, 0]]) { snowing[`z${l}`] = [z]; snowing[`cc${l}`] = [c]; }
+for (const l of [850, 700, 500, 300]) { snowing[`ws${l}`] = [5]; snowing[`wd${l}`] = [200]; }
+const clearSky = layers => layers.reduce((a, l) => a * (1 - l.cover), 1);
+ls = W.cloudLayersAt({ ...snowing, precipitation: [0], cloudLow: undefined, cloudMid: undefined, cloudHigh: undefined }, null, T0 * 1000, 1550);
+assert.ok(clearSky(ls) > .4, JSON.stringify(ls));                          // the levels alone: much blue sky
+ls = W.cloudLayersAt(snowing, null, T0 * 1000, 1550);
+assert.ok(Math.abs(clearSky(ls) - .05) < 1e-3, JSON.stringify(ls));
+assert.equal(ls[0].kind, 'nimbostratus');
+// Dry: each band's combined cover is the model's, a band the levels miss
+// gets a layer at typical heights, and one the model calls clear goes.
+const dry = { ...snowing, precipitation: [0], cloudLow: [53], cloudMid: [42], cloudHigh: [30] };
+dry.cc300 = [80];
+ls = W.cloudLayersAt(dry, null, T0 * 1000, 1550);
+assert.deepEqual(ls.map(l => Math.round(l.cover * 100)), [53, 42, 30], JSON.stringify(ls));
+ls = W.cloudLayersAt({ ...dry, cc300: [0] }, null, T0 * 1000, 1550);
+assert.ok(ls[2].base === 8000 && Math.abs(ls[2].cover - .3) < 1e-9);
+ls = W.cloudLayersAt({ ...dry, cloudHigh: [0] }, null, T0 * 1000, 1550);
+assert.equal(ls.length, 2);
 // Without a profile: the point forecast's covers at typical heights.
 const point = { time: [T0], cloudLow: [90], cloudMid: [0], cloudHigh: [50], precipitation: [2] };
 ls = W.cloudLayersAt(null, point, T0 * 1000, 300);
