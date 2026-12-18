@@ -15,6 +15,7 @@ import { refractionCoefficient } from '../js/refraction.js';
 import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudCoverPercent, cloudDrift, cloudCoverGrid, coverAt, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures, loadMarineForecast, marineAt } from '../js/weather.js';
 import { lakeIceTable, seasonStart } from '../js/lakeice.js';
 import { loadGeologyDrape } from './geology-drape.js';
+import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { cloudLight } from '../js/cloudlayer.js';
 
 const $ = id => document.getElementById(id);
@@ -169,7 +170,7 @@ export function compassScale(width, radius, rotation, measure, gnomonic = false)
 }
 const pad = n => String(n).padStart(2, '0');
 
-export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover' } = {}) {
+export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {} } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   const precipitation = createPrecipitation($('mountain-precipitation'), { visible: () => !root.hidden });
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
@@ -609,7 +610,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const cardStart = (title, kicker, values) => {
     const card = $('pano-card');
     showPanel(null);
-    card.replaceChildren();
+    card.replaceChildren(); delete card.dataset.rock;
     const close = document.createElement('button'); close.className = 'close'; close.type = 'button'; close.setAttribute('aria-label', 'Close'); close.innerHTML = '<svg><use href="#i-close"/></svg>'; close.onclick = () => { select(null); requestDraw(); };
     const h = document.createElement('h3'); h.textContent = title;
     const kind = document.createElement('p'); kind.className = 'kicker'; kind.textContent = kicker;
@@ -638,7 +639,25 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     const source = document.createElement('p'); source.className = 'hint';
     source.textContent = 'From the terrain model (no trees or buildings). Hold and slide to measure another point.';
     card.append(actions, source); card.hidden = false;
+    if (geologyShown() && geologyAvailable()) showProbeRock(card.querySelector('.rows'), hit);
     card.dataset.kind = 'terrain'; card.dataset.elevation = String(hit.elevation); card.dataset.distance = String(hit.distance);
+  }
+  // With geological colours: the rock at the point (the map's own lookup,
+  // online), its type and formation, and its age.
+  function showProbeRock(rows, hit) {
+    const at = probe, line = document.createElement('div'), label = document.createElement('span'), name = document.createElement('b');
+    line.className = 'rock-line'; label.textContent = 'Rock'; name.textContent = '…';
+    line.append(label, name); rows.after(line);
+    rockAt(hit.lat, hit.lon).then(rock => {
+      if (probe !== at || !line.isConnected) return;
+      if (!rock) { name.textContent = 'No geological map here'; return; }
+      // "Granite · Granito" says the same thing twice; keep one.
+      const same = rock.rock && rock.name.toLowerCase().startsWith(rock.rock.toLowerCase().slice(0, 5));
+      name.textContent = rock.rock && !same ? `${rock.rock} · ${rock.name}` : rock.name;
+      line.title = rock.source; $('pano-card').dataset.rock = rock.rock || rock.name;
+      const age = formatAge(rock.age);
+      if (age) { const small = document.createElement('small'); small.textContent = age; line.append(small); }
+    }, () => { if (probe === at) name.textContent = '—'; });
   }
   function select(feature, { hidden = false } = {}) {
     selected = hidden ? null : feature?.key || null;
@@ -687,7 +706,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   }
   $('mountain-time').onclick = () => {
     const show = $('time-panel').hidden;
-    if (show) { select(null); showPanel('time'); renderDays(); renderSky(); timeLabel(); } else showPanel(null);
+    if (show) { select(null); showPanel('time'); renderDays(); renderSky(); renderGround(); timeLabel(); } else showPanel(null);
   };
 
   // --- Height: the eye above the ground, as from a tower, a drone or a
@@ -782,6 +801,10 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // Layers › Panorama › Weather from the forecast.
   const renderSky = () => { const on = !!weatherOn(); $('sky-forecast').setAttribute('aria-pressed', String(on)); $('sky-clear').setAttribute('aria-pressed', String(!on)); };
   const setSky = on => { if (!!weatherOn() === on) return; onWeather(on); renderSky(); timeLabel(); requestDraw(); };
+  // Ground colours (as Layers › Panorama › Ground colours).
+  const geologyShown = () => ['rocks', 'maps'].includes(ground());
+  const renderGround = () => { for (const b of $('ground-modes').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.ground === ground())); };
+  for (const b of $('ground-modes').querySelectorAll('button')) b.onclick = () => { if (ground() === b.dataset.ground) return; onGround(b.dataset.ground); renderGround(); updateGround(); };
   $('sky-forecast').onclick = () => setSky(true);
   $('sky-clear').onclick = () => setSky(false);
   $('time-now').onclick = () => { lightMinutes = null; lightDay = 0; renderDays(); timeLabel(); requestDraw(); };
@@ -1025,7 +1048,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     close,
     redraw: () => { if (!$('time-panel').hidden) timeLabel(); requestDraw(); },
     // The ground's colours changed (land cover or a geological map).
-    setGround: () => updateGround(),
+    setGround: () => { renderGround(); updateGround(); },
     open(at, { title: name = '', facing: direction = null } = {}) {
       const area = resolveArea(at);
       precipitation.update(null); walking.close(); cancelLabels(); cancelGround(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;

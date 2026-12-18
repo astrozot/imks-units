@@ -301,6 +301,9 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .pano-card .rows dt { grid-row: 1; font-size: .76rem; } .pano-card .rows dd { grid-row: 2; }
 .pano-card .close { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: #eef1ea; color: var(--muted); }
 .pano-card .actions { margin-top: 10px; }
+.pano-card .rock-line { display: grid; gap: 1px; margin-top: 8px; }
+.pano-card .rock-line span { font-size: .76rem; color: var(--muted); }
+.pano-card .rock-line small { color: var(--muted); }
 .time-panel { position: absolute; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 96px); max-width: 420px; margin: 0 auto; padding: 12px 16px 14px; border-radius: 18px; background: rgba(22, 32, 30, .62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .time-head { display: flex; justify-content: space-between; align-items: center; font-size: .9rem; font-weight: 600; margin-bottom: 6px; }
 .time-head button { padding: 4px 12px; border-radius: 12px; background: #ffffff2a; color: #fff; font-weight: 650; }
