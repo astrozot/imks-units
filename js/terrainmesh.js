@@ -99,7 +99,8 @@ export function terrainForeground(surface) {
 // Trace the *rendered triangles* in horizontal ray planes. This includes the
 // exact 100 m cutoff and ring seams and avoids a second, expensive geodetic DEM
 // march whose peaks do not necessarily exist in the displayed mesh.
-export function meshHorizon(meshes,{step=.1,nearField=NEAR_FIELD,radius=150000}={}) {
+// lift: the eye raised this far (m) above the one the mesh was built for.
+export function meshHorizon(meshes,{step=.1,nearField=NEAR_FIELD,radius=150000,lift=0}={}) {
   const count=Math.round(360/step),slopes=new Float64Array(count).fill(-Infinity);
   const directions=Array.from({length:count},(_,i)=>[Math.sin(i*2*Math.PI/count),Math.cos(i*2*Math.PI/count)]);
   for(const {positions:p,indices} of meshes){
@@ -111,7 +112,7 @@ export function meshHorizon(meshes,{step=.1,nearField=NEAR_FIELD,radius=150000}=
     if(Math.max(distances[indices[i]],distances[indices[i+1]],distances[indices[i+2]])<nearField)continue;
     const ux=bx-ax,uy=by-ay,vx=cx-ax,vy=cy-ay,uz=p[b+2]-az,vz=p[c+2]-az,det=ux*vy-uy*vx;
     if(!det)continue;
-    const u0=(-ax*vy+ay*vx)/det,v0=(-ux*ay+uy*ax)/det,w0=1-u0-v0,z0=az+u0*uz+v0*vz;
+    const u0=(-ax*vy+ay*vx)/det,v0=(-ux*ay+uy*ax)/det,w0=1-u0-v0,z0=az-lift+u0*uz+v0*vz;
     let first=0,last=count-1;
     if(Math.min(u0,v0,w0)<-1e-9){
       let aa=bearings[indices[i]],ab=bearings[indices[i+1]],ac=bearings[indices[i+2]],swap;

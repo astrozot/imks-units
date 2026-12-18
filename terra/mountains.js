@@ -1,6 +1,6 @@
 import { createPrecipitation, precipitationState } from '../js/precipitation.js';
 import { createTerrainRenderer } from '../js/terrainrender.js';
-import { TERRAIN_SURFACE_VERSION } from '../js/terrainmesh.js';
+import { TERRAIN_SURFACE_VERSION, EYE_HEIGHT } from '../js/terrainmesh.js';
 import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { EARTH } from '../js/terrainmodel.js';
 import { openTerrainCaches } from '../js/terrainheights.js';
@@ -35,7 +35,7 @@ function workerJob(url, payload, signal, progress) {
     worker.onerror = event => finish(reject, new Error(event.message || 'Panorama preparation failed'));
     worker.onmessage = ({ data }) => {
       if (data.type === 'error' || data.error) finish(reject, new Error(data.text || data.error));
-      else if (data.groups) finish(resolve, Object.values(data.groups).flatMap(group => group.features));
+      else if (data.groups) finish(resolve, { features: Object.values(data.groups).flatMap(group => group.features), profile: data.profile ?? null });
       else progress(data.text || data.progress || 'Preparing the panorama…', data.fraction);
     };
     worker.postMessage(payload);
@@ -92,11 +92,30 @@ async function buildView(place, { offlineRegion, signal, progress }) {
   if (!validMountainView(data, { strict })) throw new Error(strict ? 'This offline landscape could not be completed. Download panorama terrain for the area again.' : 'The panorama could not be completed. Check the connection and try again.');
   return data;
 }
-// Names, summit snapping and sightlines for a view already on screen.
-export function computeViewLabels(surface, area, { signal }) {
+// Names, summit snapping and sightlines for a view already on screen, seen
+// from `lift` metres above the surface's eye: { features, profile } (profile:
+// the skyline traced from the raised eye, null without lift).
+export function computeViewLabels(surface, area, { signal, lift = 0 }) {
   const offlineRegion = area.online ? null : area.terrain?.id;
-  const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
-  return workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(offlineRegion ? { offlineRegion } : {}) }, signal, () => {});
+  const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, metrics: { nearField: surface.metrics?.nearField }, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
+  return workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(lift ? { lift } : {}), ...(offlineRegion ? { offlineRegion } : {}) }, signal, () => {});
+}
+// The eye's height above the ground (EYE_HEIGHT to MAX_EYE_HEIGHT m; the
+// view's lift is the excess over EYE_HEIGHT): a slider of 0…1000 in
+// square-root steps, finer near the ground, rounded to round heights.
+export const MAX_EYE_HEIGHT = 1000, MAX_LIFT = MAX_EYE_HEIGHT - EYE_HEIGHT;
+export const eyeHeightFromSlider = v => {
+  const m = EYE_HEIGHT + MAX_LIFT * (Math.max(0, Math.min(1000, v)) / 1000) ** 2, step = m < 20 ? 1 : m < 100 ? 5 : m < 500 ? 10 : 50;
+  return Math.max(EYE_HEIGHT, Math.round(m / step) * step);
+};
+export const sliderFromEyeHeight = m => Math.round(1000 * Math.sqrt(Math.max(0, Math.min(MAX_LIFT, m - EYE_HEIGHT)) / MAX_LIFT));
+// A label's direction (unit vector toward its point, `distance` m away
+// horizontally) seen from `dz` metres higher.
+export function raisedVector(v, distance, dz) {
+  const h = Math.hypot(v[0], v[1]);
+  if (!dz || !(h > 0)) return v;
+  const z = v[2] / h * distance - dz, length = Math.hypot(distance, z);
+  return [v[0] / h * distance / length, v[1] / h * distance / length, z / length];
 }
 export async function computeWalkingView(region, place, { signal, progress = () => {} }) {
   if (region.online) return buildView(place, { signal, progress });
@@ -158,6 +177,11 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // shownFov is the width shown either way.
   let cameraZoom = 1, shownFov = fov;
   let selected = null, hits = [], labelsOn = true, lightMinutes = null, lightDay = 0, placements = new Map();
+  // The eye raised `lift` metres above the view's own (2 m above the ground):
+  // the terrain moves down in the renderer at once; names and the skyline
+  // are traced again from the new height when the slider rests (until then
+  // labels move with the view, and the skyline is hidden).
+  let lift = 0, lifting = false, liftTimer = 0, viewArea = null;
   const pointers = new Map(); let pinch = null, tap = null;
   // Phone following (Coelum's tracker) and the camera overlay under the view.
   let phone = null, phoneRequest = 0;
@@ -300,7 +324,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const sunNow = () => {
     const where = current?.surface.place || place, date = lightDate(), air = airAt(date);
     if (sky) {
-      sky.update(date, where, current?.surface.eye ?? where[2] ?? 0, air, cloudsAt(date), refractionWeather());
+      const q = !lifting ? 0 : lift < 50 ? 10 : lift < 300 ? 25 : 50, raised = q ? Math.round(lift / q) * q : lift;
+      sky.update(date, where, (current?.surface.eye ?? where[2] ?? 0) + raised, air, cloudsAt(date), refractionWeather());
       const { sun, moon, illum, physical } = sky.lighting();
       return { sun, moon, illum, physical, date, air };
     }
@@ -330,17 +355,17 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     const top = $('mountain-dialog').querySelector('.pano-top').getBoundingClientRect().bottom - 18;
     const bottom = $('mountain-dialog').querySelector('.pano-bar').getBoundingClientRect().top - 8;
     const project = v => projectView(v, rotation, W, H, radius, gnomonic);
-    if (current && (skyline() || cameraOn())) drawSkyline(g, project, current.surface.profile);
+    if (current && (skyline() || cameraOn()) && current.skyline?.lift === lift) drawSkyline(g, project, current.skyline.profile);
     drawCompass(g, W, bottom, radius, rotation, gnomonic);
     drawProbe(g, project);
     if (!current || !labelsOn) return;
     const enabled = labelSettings();
-    const candidates = [];
+    const candidates = [], dz = lift - (current.labelLift ?? 0);
     for (const f of current.labels) {
       const group = terrainFeatureGroup(f);
       if (enabled[group] === false && f.key !== selected) continue;
       if (f.distance < 150) continue; // the summit or village you stand on
-      const p = project(f.vector); if (!p || p.x < 4 || p.x > W - 4 || p.y < top || p.y > bottom) continue;
+      const p = project(raisedVector(f.vector, f.distance, dz)); if (!p || p.x < 4 || p.x > W - 4 || p.y < top || p.y > bottom) continue;
       const score = f.key === selected ? -1e9 : group === 'peaks' ? -(f.skyline ? 1e6 : 0) - (f.elevation || 0) + f.distance / 400 : group === 'settlements' ? 2e5 + f.distance : group === 'cabins' ? 3e5 + f.distance : 4e5 + f.distance;
       candidates.push({ f, group, ...p, score });
     }
@@ -460,7 +485,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     const radius = gnomonic ? camera.geometry(W, H, { gnomonic: true }).radius * cameraZoom : W / (2 * Math.tan(fov * Math.PI / 720));
     shownFov = gnomonic ? 2 * Math.atan(W / radius) / RAD : fov;
     view = { W, H, radius, rotation, gnomonic };
-    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0 || sliding, snow = snowAt(date), clouds = cameraOn() ? null : cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
+    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0 || sliding || lifting, snow = snowAt(date), clouds = cameraOn() ? null : cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
     const localWeather = weatherOn() && !cameraOn() && forecast?.time ? forecastAt(forecast, date) : null;
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
@@ -469,7 +494,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       // (the renderer, strip by strip); the sky follows once that has begun.
       const detail = Math.min(devicePixelRatio || 1, 3, Math.sqrt(8e6 / (W * H))), sharpSky = !moving && ['rendering', 'done'].includes(lastDetail);
       const backdrop = sky?.draw({ W, H, radius, rotation, gnomonic, moving, planetNames: labelsOn, scale: sharpSky ? detail : undefined }) || null;
-      const result = renderer.draw({ W, H, radius, rotation, gnomonic, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye, refraction: refractionCoefficient(s.eye, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, precipitation: precipitationState(localWeather), clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date) });
+      const result = renderer.draw({ W, H, radius, rotation, gnomonic, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: s.metrics.nearField, eyeElevation: s.eye + lift, lift, refraction: refractionCoefficient(s.eye + lift, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, precipitation: precipitationState(localWeather), clouds: clouds && { ...clouds, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date) });
       lastDetail = result?.detail?.state ?? 'off';
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
@@ -503,7 +528,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     return unproject((x - rect.left - view.W / 2) / view.radius, (y - rect.top - view.H / 2) / view.radius, view.rotation, view.gnomonic);
   };
   const aim = (x, y) => {
-    const ray = screenRay(x, y), hit = ray && current && pickTerrainPoint(current.surface, ray);
+    const ray = screenRay(x, y), hit = ray && current && pickTerrainPoint(current.surface, ray, lift);
     return hit ? { ray, hit } : null;
   };
   const cancelPress = () => { clearTimeout(pressTimer); pressTimer = 0; };
@@ -578,7 +603,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // Card header shared by labels and ground points.
   const cardStart = (title, kicker, values) => {
     const card = $('pano-card');
-    $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false');
+    showPanel(null);
     card.replaceChildren();
     const close = document.createElement('button'); close.className = 'close'; close.type = 'button'; close.setAttribute('aria-label', 'Close'); close.innerHTML = '<svg><use href="#i-close"/></svg>'; close.onclick = () => { select(null); requestDraw(); };
     const h = document.createElement('h3'); h.textContent = title;
@@ -650,11 +675,56 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     if (lightDay && lightMinutes === null) { const now = new Date(); lightMinutes = now.getHours() * 60 + now.getMinutes(); }
     renderDays(); timeLabel(); requestDraw();
   };
+  // The Time and Height panels, one at a time (null: neither).
+  const PANELS = { time: ['time-panel', 'mountain-time'], height: ['height-panel', 'mountain-height'] };
+  function showPanel(name) {
+    for (const [key, [panel, button]] of Object.entries(PANELS)) { $(panel).hidden = key !== name; $(button).setAttribute('aria-pressed', String(key === name)); }
+  }
   $('mountain-time').onclick = () => {
-    const panel = $('time-panel'), show = panel.hidden;
-    panel.hidden = !show; $('mountain-time').setAttribute('aria-pressed', String(show));
-    if (show) { select(null); renderDays(); renderSky(); timeLabel(); }
+    const show = $('time-panel').hidden;
+    if (show) { select(null); showPanel('time'); renderDays(); renderSky(); timeLabel(); } else showPanel(null);
   };
+
+  // --- Height: the eye above the ground, as from a tower, a drone or a
+  // balloon. The slider and presets set it; Ground returns to 2 m.
+  const heightLabel = () => {
+    const s = current?.surface, above = Math.round(EYE_HEIGHT + lift);
+    $('height-label').textContent = `Eye ${above.toLocaleString()} m above ground${s ? ` (${Math.round(s.eye + lift).toLocaleString()} m)` : ''}`;
+    for (const b of $('height-presets').querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.height) === EYE_HEIGHT + lift));
+    $('height-ground').disabled = !lift;
+    $('mountain-height').classList.toggle('raised', !!lift);
+    canvas.dataset.lift = String(lift);
+    renderNote();
+  };
+  // Names and the skyline from the new height, once it rests.
+  const relabel = () => {
+    clearTimeout(liftTimer); liftTimer = 0;
+    if (!current || !viewArea || (current.labelLift === lift && current.skyline?.lift === lift)) return;
+    queueLabels(current, viewArea);
+  };
+  function setLift(value, { resting = true } = {}) {
+    const next = Math.max(0, Math.min(MAX_LIFT, Math.round(value)));
+    if (next !== lift) {
+      lift = next;
+      // A ground point picked from the old height no longer lies there.
+      if (probe) { select(null); }
+    }
+    if (document.activeElement !== $('height-slider') || resting) $('height-slider').value = String(sliderFromEyeHeight(EYE_HEIGHT + lift));
+    heightLabel(); requestDraw();
+    clearTimeout(liftTimer);
+    liftTimer = setTimeout(relabel, resting ? 0 : 400);
+  }
+  $('mountain-height').onclick = () => {
+    const show = $('height-panel').hidden;
+    if (show) { select(null); showPanel('height'); $('height-slider').value = String(sliderFromEyeHeight(EYE_HEIGHT + lift)); heightLabel(); } else showPanel(null);
+  };
+  const endLift = () => { if (!lifting) return; lifting = false; setLift(lift); };
+  $('height-slider').oninput = event => { lifting = true; setLift(eyeHeightFromSlider(Number(event.target.value)) - EYE_HEIGHT, { resting: false }); };
+  $('height-slider').onchange = endLift;
+  $('height-slider').addEventListener('blur', endLift);
+  for (const type of ['pointerup', 'pointercancel']) $('height-slider').addEventListener(type, endLift);
+  $('height-presets').onclick = event => { const b = event.target.closest('button[data-height]'); if (b) setLift(Number(b.dataset.height) - EYE_HEIGHT); };
+  $('height-ground').onclick = () => setLift(0);
   const slideTo = (minutes, note = '') => {
     sliding = true;
     lightMinutes = minutes;
@@ -772,9 +842,12 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // --- Search: turn to a named place and show its details.
   function focus(feature) {
     const label = current?.labels.find(f => f.key === feature.key);
-    if (label) { az = label.az; alt = clamp(label.alt ?? alt, -20, 40); fov = Math.min(fov, 50); select(label); requestDraw(); return; }
+    if (label) {
+      const v = raisedVector(label.vector, label.distance, lift - (current.labelLift ?? 0));
+      az = label.az; alt = clamp(Math.asin(v[2]) / RAD, -20, 40); fov = Math.min(fov, 50); select(label); requestDraw(); return;
+    }
     const at = current?.surface.place || place, { az: bearing, distance } = terrainFeaturePosition(at, feature.lat, feature.lon);
-    const eye = current?.surface.eye ?? 0, drop = distance ** 2 * .87 / (2 * EARTH);
+    const eye = (current?.surface.eye ?? 0) + lift, drop = distance ** 2 * .87 / (2 * EARTH);
     az = bearing; alt = Number.isFinite(feature.elevation) ? clamp(Math.atan2(feature.elevation - eye - drop, distance) / RAD, -20, 40) : alt;
     select({ ...feature, az: bearing, distance }, { hidden: true }); requestDraw();
   }
@@ -828,7 +901,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     // Walking on: the previous labels (tens of metres away) stay until this
     // view's own are computed.
     if (current !== data) current?.cancelCover?.();
-    if (current && !data.labels.length && walkingDistance(current.surface.place, data.surface.place) < NEAR_LABELS) data.labels = current.labels;
+    if (current && !data.labels.length && walkingDistance(current.surface.place, data.surface.place) < NEAR_LABELS) { data.labels = current.labels; data.labelLift = current.labelLift; }
+    data.skyline ||= { lift: 0, profile: data.surface.profile };
     renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes); current = data; place = at;
     canvas.dataset.ready = 'false'; canvas.dataset.place = JSON.stringify(at); canvas.dataset.eye = String(data.surface.eye);
     if (first && facing === null) {
@@ -839,7 +913,8 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     }
     loadWeather(data.surface.place, data.surface.eye);
     $('mountain-title').textContent = title || area.name;
-    $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)} · ${Math.round(data.surface.eye - 2).toLocaleString()} m · ${area.online ? 'computed online' : `offline · ${area.name}`}`;
+    viewArea = area; renderNote();
+    if (!$('height-panel').hidden) heightLabel();
     if (selected && !data.labels.some(f => f.key === selected)) select(null);
     queueLabels(data, area);
     // Land cover still downloading: slope colours until it arrives.
@@ -852,19 +927,25 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     requestDraw();
   }
 
+  function renderNote() {
+    if (!current || !viewArea || !place) return;
+    const ground = Math.round(current.surface.eye - EYE_HEIGHT).toLocaleString();
+    $('mountain-note').textContent = `${place[0].toFixed(5)}, ${place[1].toFixed(5)} · ${ground} m${lift ? ` · eye +${Math.round(EYE_HEIGHT + lift).toLocaleString()} m` : ''} · ${viewArea.online ? 'computed online' : `offline · ${viewArea.name}`}`;
+  }
+
   // --- Names after the view. One job at a time: while walking, a running
   // job finishes (its labels suit the next view too) and the newest view
   // is labelled next, rather than restarting with every GPS step.
   const NEAR_LABELS = 1000;
   let labelJob = null, labelTarget = null, autoFacing = null;
   const namesPending = () => !!current && !current.labels.length && (labelJob?.data === current || labelTarget?.data === current);
-  function queueLabels(data, area) { labelTarget = { data, area }; if (!labelJob) runLabels(); }
+  function queueLabels(data, area) { labelTarget = { data, area, lift }; if (!labelJob) runLabels(); }
   function runLabels() {
     const target = labelTarget; labelTarget = null;
     if (!target || !isOpen()) return;
     const job = labelJob = { data: target.data, controller: new AbortController() };
-    computeViewLabels(target.data.surface, target.area, { signal: job.controller.signal })
-      .then(labels => { if (labelJob === job) applyLabels(target.data, labels); })
+    computeViewLabels(target.data.surface, target.area, { signal: job.controller.signal, lift: target.lift })
+      .then(({ features, profile }) => { if (labelJob === job) applyLabels(target.data, features, target.lift, profile); })
       .catch(error => {
         if (labelJob !== job || job.controller.signal.aborted || current !== target.data) return;
         status({ kind: 'note', message: `Names unavailable: ${error.message}` });
@@ -872,9 +953,10 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       .finally(() => { if (labelJob !== job) return; labelJob = null; runLabels(); });
   }
   function cancelLabels() { labelJob?.controller.abort(); labelJob = null; labelTarget = null; autoFacing = null; }
-  function applyLabels(source, labels) {
+  function applyLabels(source, labels, at = 0, profile = null) {
     if (!current || (current !== source && walkingDistance(current.surface.place, source.surface.place) >= NEAR_LABELS)) return;
-    current.labels = labels;
+    current.labels = labels; current.labelLift = at;
+    if (current === source) current.skyline = { lift: at, profile: profile ?? source.surface.profile };
     if (autoFacing !== null && az === autoFacing && !following()) { const peak = highestPeak(labels); if (peak) az = peak.az; }
     autoFacing = null;
     if (canvas.dataset.state === 'labelling' && readyStatus) status(readyStatus);
@@ -891,7 +973,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     if (!isOpen()) return;
     root.hidden = true; precipitation.update(null); walking.close(); cancelLabels(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
-    $('time-panel').hidden = true; $('mountain-time').setAttribute('aria-pressed', 'false'); $('mountain-busy').hidden = true;
+    showPanel(null); $('mountain-busy').hidden = true; clearTimeout(liftTimer); lifting = false;
     canvas.dataset.ready = 'false';
     if (pushed && history.state?.terraPanorama) { pushed = false; history.back(); }
     pushed = false;
@@ -910,6 +992,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       precipitation.update(null); walking.close(); cancelLabels(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
       place = at; title = name; facing = direction;
       az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
+      lift = 0; lifting = false; clearTimeout(liftTimer); viewArea = null; showPanel(null); $('mountain-height').classList.remove('raised'); delete canvas.dataset.lift;
       canvas.dataset.ready = 'false';
       $('mountain-title').textContent = name || 'Panorama';
       $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)}`;

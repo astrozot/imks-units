@@ -629,8 +629,20 @@ keyboard. **Compass** turns the view with the phone (hold it upright; iOS asks
 for permission). **GPS** follows your position: fixes coalesce while a view is
 being built, updates need about 20 m of movement (or the fix accuracy, if
 larger), at least five seconds apart, and fixes worse than ±100 m wait. The
-eye stays 2 m above the terrain model's ground. The phone's back gesture or
-Escape returns to the map.
+eye is 2 m above the terrain model's ground; **Height** raises it, as from a
+tower, a drone or a balloon, up to 1,000 m (slider, finer near the ground, or
+10 / 30 / 100 / 300 / 1000 m; **Ground** returns; the title then shows the
+eye's height, and the button an outline). The view follows the slider at
+once: the terrain already built is drawn from the higher eye (its positions,
+heights and water levels are relative to the eye, so they move down by the
+lift in the shaders; shadows, sky visibility and water features do not
+depend on the eye and are kept). Names, their visibility and the skyline are
+traced again from the new height when the slider rests (labels move with the
+view meanwhile; the skyline outline waits), and the sky and refraction use
+the raised eye. The terrain still ends 150 km away, which can show from high
+up over flat land, and GPS keeps the height while walking. On phones the
+panorama's buttons show their icon above a short label, so five fit. The
+phone's back gesture or Escape returns to the map.
 
 Where panoramas come from:
 

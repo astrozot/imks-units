@@ -2,7 +2,8 @@ import { EARTH, destination } from './terrainmodel.js';
 
 // Intersect the displayed (already curvature-corrected) triangles, rather
 // than the skyline: a mountain behind the first visible slope must not win.
-export function pickTerrainPoint(surface, ray) {
+// lift: the eye raised this far (m) above the surface's own eye.
+export function pickTerrainPoint(surface, ray, lift = 0) {
   if (!surface || !ray.every(Number.isFinite)) return null;
   const [dx, dy, dz] = ray, horizontal = Math.hypot(dx, dy);
   const near = surface.metrics?.nearField ?? 2;
@@ -10,9 +11,9 @@ export function pickTerrainPoint(surface, ray) {
   for (const { positions: p, indices } of surface.meshes) {
     for (let i = 0; i < indices.length; i += 3) {
       const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
-      const ax = p[a], ay = p[a + 1], az = p[a + 2];
-      const ux = p[b] - ax, uy = p[b + 1] - ay, uz = p[b + 2] - az;
-      const vx = p[c] - ax, vy = p[c + 1] - ay, vz = p[c + 2] - az;
+      const ax = p[a], ay = p[a + 1], az = p[a + 2] - lift;
+      const ux = p[b] - ax, uy = p[b + 1] - ay, uz = p[b + 2] - p[a + 2];
+      const vx = p[c] - ax, vy = p[c + 1] - ay, vz = p[c + 2] - p[a + 2];
       const hx = dy * vz - dz * vy, hy = dz * vx - dx * vz, hz = dx * vy - dy * vx;
       const det = ux * hx + uy * hy + uz * hz;
       if (Math.abs(det) < 1e-12) continue;
@@ -29,7 +30,7 @@ export function pickTerrainPoint(surface, ray) {
   const distance = best * horizontal;
   const [lat, lon] = destination(surface.place[0], surface.place[1], Math.atan2(dx, dy) * 180 / Math.PI, distance);
   return { distance, lat, lon: ((lon + 180) % 360 + 360) % 360 - 180,
-    elevation: best * dz + surface.eye + distance ** 2 * .87 / (2 * EARTH) };
+    elevation: best * dz + surface.eye + lift + distance ** 2 * .87 / (2 * EARTH) };
 }
 
 export const terrainPointCoordinates = hit => `${hit.lat.toFixed(6)}, ${hit.lon.toFixed(6)}`;

@@ -26,6 +26,7 @@
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-height" viewBox="0 0 24 24"><path d="m2 21 6-9 4 5 3-3 7 7H2Z"/><path d="M17 11V3m-3 3 3-3 3 3"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
     <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></symbol>
@@ -374,11 +375,17 @@
       <div id="time-scrub" class="time-scrub"><input id="time-slider" type="range" min="0" max="1439" step="1" aria-label="Time of day"></div>
       <div class="time-sky" role="group" aria-label="Sky"><span>Sky</span><button id="sky-forecast" type="button" aria-pressed="true">Forecast</button><button id="sky-clear" type="button" aria-pressed="false">Clear</button></div>
     </div>
+    <div id="height-panel" class="time-panel height-panel" hidden>
+      <div class="time-head"><span id="height-label"></span><button id="height-ground" type="button">Ground</button></div>
+      <input id="height-slider" type="range" min="0" max="1000" step="1" value="0" aria-label="Eye height above the ground">
+      <div id="height-presets" class="time-days" role="group" aria-label="Height above the ground"><button type="button" data-height="10">10 m</button><button type="button" data-height="30">30 m</button><button type="button" data-height="100">100 m</button><button type="button" data-height="300">300 m</button><button type="button" data-height="1000">1000 m</button></div>
+    </div>
     <footer class="pano-bar">
       <span id="mountain-bearing" class="bearing"></span>
       <button id="mountain-compass" class="glass" type="button" aria-pressed="false" title="Point the phone to look around"><svg aria-hidden="true"><use href="#i-compass"/></svg><span>Compass</span></button>
       <button id="mountain-follow" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-follow"/></svg><span>GPS</span></button>
       <button id="mountain-time" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-clock"/></svg><span>Time</span></button>
+      <button id="mountain-height" class="glass" type="button" aria-pressed="false" title="Raise the eye above the ground"><svg aria-hidden="true"><use href="#i-height"/></svg><span>Height</span></button>
       <button id="mountain-labels-toggle" class="glass" type="button" aria-pressed="true"><svg aria-hidden="true"><use href="#i-tag"/></svg><span>Labels</span></button>
       <button id="mountain-refresh" class="glass" type="button" hidden>Update here</button>
       <button id="mountain-north" class="glass" type="button" hidden>North</button>

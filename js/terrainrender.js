@@ -23,9 +23,13 @@ uniform bool gnomonic;
 // air's own coefficient (refraction.js): the sea horizon and distant ridges
 // where the traced rays put them.
 uniform float bend;
+// The eye raised this far (m) above the one the mesh was built for: every
+// position is relative to the eye, so the terrain moves down instead.
+uniform float lift;
 out vec3 P;
 void main(){
  P=position;
+ P.z-=lift;
  P.z+=(0.87-bend)*dot(P.xy,P.xy)/(2.0*6371008.8);
  float d=max(length(P),1.0),z=dot(P,forward),w=gnomonic?2.0*z:max(d+z,0.001);
  // The same stereographic projection and handedness as projectVector();
@@ -44,13 +48,17 @@ uniform highp usampler2DArray heights;
 uniform float ringExtent[5],ringScale[5],ringOffset[5],ringTexel[5];
 uniform int ringSize[5];
 uniform int rings;
+// The eye's lift (see the vertex shader): set for the passes that compare
+// heights with eye-relative positions (scene, water); 0 for the light and
+// water-feature passes, whose results do not depend on the eye.
+uniform float lift;
 float curvature(vec2 q){return 0.87*dot(q,q)/(2.0*EARTH);}
 float texelSize(int k){return ringTexel[k];}
 vec2 texelPosition(int k,ivec2 i){return (vec2(i)+0.5)*texelSize(k)-ringExtent[k];}
 float rawHeight(int k,ivec2 i){
  i=clamp(i,ivec2(0),ivec2(ringSize[k]-1));
  uint h=texelFetch(heights,ivec3(i,k),0).r;
- return h==65535u?-1.0e6:float(h)*ringScale[k]+ringOffset[k];
+ return h==65535u?-1.0e6:float(h)*ringScale[k]+ringOffset[k]-lift;
 }
 float gridHeight(int k,vec2 q){
  vec2 t=(q+ringExtent[k])/texelSize(k)-0.5,f=fract(t);ivec2 i=ivec2(floor(t));
@@ -235,7 +243,7 @@ bool waterAt(int k,vec2 q){
  if(osm[k])return levelAt(k,q,false).r>0.5;
  vec4 lv=levelAt(k,q,true);
  float code=floor(lv.g*255.0+0.5)*65536.0+floor(lv.b*255.0+0.5)*256.0+floor(lv.a*255.0+0.5);
- return code>0.5&&abs(gridHeight(k,q)-((code-1.0)/16777214.0*20000.0-10000.0))<waterTolerance;
+ return code>0.5&&abs(gridHeight(k,q)-((code-1.0)/16777214.0*20000.0-10000.0-lift))<waterTolerance;
 }
 int ringOf(vec2 q){float m=max(abs(q.x),abs(q.y));for(int k=0;k<5;k++)if(k<rings&&m<ringExtent[k])return k;return -1;}`;
 const fetchFragment = `#version 300 es
@@ -453,7 +461,7 @@ float aerialVisibility(vec3 p,float spread){
   // Penumbra, or the height change between ray and ceiling (which descends
   // along the light) over the sample's stretch, whichever is wider.
   float w=max(max(3.0,c.g*1000.0*ceilingRadius),0.5*spread*(abs(p.z)/max(length(p),1.0)+ceilingSlope));
-  return smoothstep(-w,w,p.z-c.r);
+  return smoothstep(-w,w,p.z+lift-c.r);
  }
  return 1.0;
 }
@@ -809,7 +817,7 @@ void main(){
  if(ringIndex>=0){
   ivec2 ls=textureSize(levelMap,0);vec4 lv=texelFetch(levelMap,clamp(ivec2(uv*vec2(ls)),ivec2(0),ls-1),0);
   float code=floor(lv.g*255.0+0.5)*65536.0+floor(lv.b*255.0+0.5)*256.0+floor(lv.a*255.0+0.5);
-  float level=(code-1.0)/16777214.0*20000.0-10000.0,ground=gridHeight(ringIndex,P.xy);
+  float level=(code-1.0)/16777214.0*20000.0-10000.0-lift,ground=gridHeight(ringIndex,P.xy);
   if(osmWater){
    float cov=texture(levelMap,uv).r,fw=max(fwidth(cov),1e-3);
    wet=smoothstep(0.5-fw,0.5+fw,cov);
@@ -1561,7 +1569,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, precipitation = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, detail = 0, wind = null, lakeIce = null, sea = null }) {
+    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, precipitation = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, lift = 0, detail = 0, wind = null, lakeIce = null, sea = null }) {
       // globalThis.IMKS_WATER_WIND and IMKS_WATER_SEA override the wind and the
       // sea (renders for comparison).
       const water = waterWindParameters(globalThis.IMKS_WATER_WIND ?? wind);
@@ -1623,7 +1631,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // textures, and only present them again until something visible changes.
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
       const sceneKey=JSON.stringify([w,h,W,H,radius,gnomonic,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
-        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
+        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,lift,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
       const sceneReused=sceneKey===lastSceneKey;
@@ -1643,7 +1651,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform1f(u(scene,'farField'),farField);
       for (const [name, value] of Object.entries({ shadows, paper, moonSource, waterColor, volumeShadows })) gl.uniform1i(u(scene, name), value);
       gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY, ceilings?.front ?? noCeiling); gl.uniform1i(u(scene, 'ceilingMap'), 13);
-      gl.uniform1f(u(scene, 'shadowSpread'), shownSpread); gl.uniform1f(u(scene, 'ceilingTop'), maxHeight); gl.uniform1f(u(scene, 'ceilingRadius'), shownRadius); gl.uniform1f(u(scene, 'ceilingSlope'), Math.min(1, Math.abs(Math.tan(source.alt * Math.PI / 180))));
+      gl.uniform1f(u(scene, 'shadowSpread'), shownSpread); gl.uniform1f(u(scene, 'ceilingTop'), maxHeight - lift); gl.uniform1f(u(scene, 'ceilingRadius'), shownRadius); gl.uniform1f(u(scene, 'ceilingSlope'), Math.min(1, Math.abs(Math.tan(source.alt * Math.PI / 180))));
       ['normalMap','nextNormalMap','shadowMap','nextShadowMap','heights','levelMap','skyMap','nextSkyMap','coverMap','nextCoverMap','noiseMap'].forEach((name,i)=>gl.uniform1i(u(scene,name),i));
       gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, noise);
       gl.uniform2fv(u(scene,'noiseOrigin'),noiseOrigin);
@@ -1672,10 +1680,10 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const skyColour=sky||{zenith:[0.13,0.32,0.72],horizon:[0.6,0.73,0.88]};
       gl.uniform3fv(u(scene,'skyIrradiance'),physical?.irradiance||[0,0,0]);
       gl.uniform3fv(u(scene,'skyZenith'),skyColour.zenith);gl.uniform3fv(u(scene,'skyHorizon'),skyColour.horizon);
-      gl.uniform1f(u(scene,'eyeElevation'),eyeElevation);gl.uniform1f(u(scene,'bend'),1-refraction);gl.uniform1i(u(scene,'atmosphere'),atmosphere);gl.uniform1f(u(scene,'waterTolerance'),WATER_TOLERANCE);
+      gl.uniform1f(u(scene,'eyeElevation'),eyeElevation);gl.uniform1f(u(scene,'lift'),lift);gl.uniform1f(u(scene,'bend'),1-refraction);gl.uniform1i(u(scene,'atmosphere'),atmosphere);gl.uniform1f(u(scene,'waterTolerance'),WATER_TOLERANCE);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D_ARRAY,heights);
       useCover=landCover;
-      const triangles=drawMeshes(cull?forward:null,gnomonic?Math.atan(Math.hypot(W,H)/radius):2*Math.atan(Math.hypot(W,H)/(2*radius))); gl.disable(gl.DEPTH_TEST);
+      const triangles=drawMeshes(cull&&!lift?forward:null,gnomonic?Math.atan(Math.hypot(W,H)/radius):2*Math.atan(Math.hypot(W,H)/(2*radius))); gl.disable(gl.DEPTH_TEST);
       if(strip)gl.disable(gl.SCISSOR_TEST);
       return triangles;
       };
@@ -1711,7 +1719,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform2f(u(waterPass,'size'),W,H);gl.uniform1f(u(waterPass,'radius'),radius);gl.uniform1i(u(waterPass,'gnomonic'),gnomonic);
       gl.uniform1f(u(waterPass,'scale'),f.width/W);gl.uniform1f(u(waterPass,'copyScale'),f.copyWidth/W);
       gl.uniform1f(u(waterPass,'exposure'),exposure);gl.uniform1f(u(waterPass,'bend'),1-refraction);gl.uniform1f(u(waterPass,'eyeElevation'),eyeElevation);
-      gl.uniform1f(u(waterPass,'ceilingTop'),maxHeight);
+      gl.uniform1f(u(waterPass,'ceilingTop'),maxHeight-lift);gl.uniform1f(u(waterPass,'lift'),lift);
       gl.uniform3fv(u(waterPass,'waterSky'),waterSkyTable(physical,light,airShade));const la=Math.hypot(light[0],light[1])||1;gl.uniform2f(u(waterPass,'waterSkyAz'),light[0]/la,light[1]/la);
       if(!heights)gl.uniform1i(u(waterPass,'rings'),0);
       [[f.depth,'depth'],[f.mask,'waterMask'],[f.copy,'reflection']].forEach(([t,name],i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(u(waterPass,name),i);});
