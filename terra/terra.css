@@ -271,7 +271,8 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .pano-bar .zoom-btn { width: 36px; padding: 0; justify-content: center; font-size: 1.3rem; display: none; }
 @media (pointer: fine) { .pano-bar .zoom-btn { display: inline-flex; } }
 /* A raised eye shows on Height while its panel is closed. */
-.pano-bar #mountain-height.raised:not([aria-pressed="true"]) { box-shadow: inset 0 0 0 2px #f0b44c; }
+.pano-bar #mountain-height.raised:not([aria-pressed="true"]),
+.pano-bar #mountain-time.shifted:not([aria-pressed="true"]) { box-shadow: inset 0 0 0 2px #f0b44c; }
 /* Phones: five buttons fit with the icon above a small label, as tabs. */
 @media (max-width: 560px) {
   .pano-bar { gap: 4px; }

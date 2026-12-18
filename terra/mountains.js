@@ -331,7 +331,11 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     }
     return { sun: sunPosition(date, where[0], where[1]), moon: { az: 0, alt: -90 }, date, air };
   };
+  // The Time button is outlined while the view is not at the present
+  // moment, as Height is while the eye is raised.
+  const markTime = () => $('mountain-time').classList.toggle('shifted', lightMinutes !== null || lightDay !== 0);
   const timeLabel = () => {
+    markTime();
     const { sun, moon, illum, date, air } = sunNow();
     const moonText = moon.alt > 0 && illum !== undefined ? ` · Moon ${Math.round(illum * 100)}%` : '';
     const snow = snowAt(date), clouds = cloudsAt(date), snowText = (clouds ? ` · ${clouds.layers.map(l => `${CLOUD_ABBR[l.kind]} ${cloudCoverPercent(l.cover)}%`).join(', ')}` : weatherOn() && (profile || forecast) ? ' · clear' : '') + (snow && snow.snowy ? ` · snow above ${Math.round(snow.line / 50) * 50} m` : '');
@@ -727,7 +731,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   $('height-ground').onclick = () => setLift(0);
   const slideTo = (minutes, note = '') => {
     sliding = true;
-    lightMinutes = minutes;
+    lightMinutes = minutes; markTime();
     $('time-label').textContent = `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}${dayName(lightDay)}${note}`;
     requestDraw();
   };
@@ -992,7 +996,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       precipitation.update(null); walking.close(); cancelLabels(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
       place = at; title = name; facing = direction;
       az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
-      lift = 0; lifting = false; clearTimeout(liftTimer); viewArea = null; showPanel(null); $('mountain-height').classList.remove('raised'); delete canvas.dataset.lift;
+      lift = 0; lifting = false; clearTimeout(liftTimer); viewArea = null; showPanel(null); $('mountain-height').classList.remove('raised'); markTime(); delete canvas.dataset.lift;
       canvas.dataset.ready = 'false';
       $('mountain-title').textContent = name || 'Panorama';
       $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)}`;
