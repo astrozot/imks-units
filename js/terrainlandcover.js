@@ -54,8 +54,11 @@ export function mergeTiles(parts, size = 256) {
 }
 
 // Classes at texel centres of a ring (as the height grids), nearest pixel.
-export function resampleClasses({ tiles, place, zoom, extent, size, block = 32, tileSize = 256 }) {
-  const out = new Uint8Array(size * size), step = extent * 2 / size, P = tileSize, n = 2 ** zoom, nb = Math.ceil(size / block), L = nb + 1;
+export const resampleClasses = options => resampleTexels({ ...options, channels: 1 });
+// The same for tiles of `channels` bytes per pixel (4: RGBA); missing
+// tiles stay 0.
+export function resampleTexels({ tiles, place, zoom, extent, size, block = 32, tileSize = 256, channels = 1 }) {
+  const out = new Uint8Array(size * size * channels), step = extent * 2 / size, P = tileSize, n = 2 ** zoom, nb = Math.ceil(size / block), L = nb + 1;
   const gx = new Float64Array(L * L), gy = new Float64Array(L * L);
   for (let b = 0; b < L; b++) for (let a = 0; a < L; a++) {
     const x = -extent + (a * block + 0.5) * step, y = -extent + (b * block + 0.5) * step;
@@ -73,14 +76,17 @@ export function resampleClasses({ tiles, place, zoom, extent, size, block = 32, 
       const py = Math.floor((gy[k0] * (1 - u) + gy[k0 + 1] * u) * (1 - v) + (gy[k1] * (1 - u) + gy[k1 + 1] * u) * v);
       const tx = Math.floor(px / P), ty = Math.floor(py / P);
       if (tx !== lastX || ty !== lastY) { lastX = tx; lastY = ty; tile = tiles.get(`${zoom}/${((tx % n) + n) % n}/${ty}`); }
-      out[j * size + i] = tile ? tile[(py - ty * P) * P + (px - tx * P)] : 0;
+      if (!tile) continue;
+      const at = (py - ty * P) * P + (px - tx * P);
+      if (channels === 1) out[j * size + i] = tile[at];
+      else for (let c = 0, o = (j * size + i) * channels, s = at * channels; c < channels; c++) out[o + c] = tile[s + c];
     }
   }
   return out;
 }
 
 // Tiles (z/x/y) covering a ring's square, as for elevation.
-function tilesForRing(place, zoom, extent) {
+export function tilesForRing(place, zoom, extent) {
   const { south, north, west, east } = squareBounds(place, extent), jobs = new Map();
   const [x0, y1] = tileXY(south, west, zoom), [x1, y0] = tileXY(north, east, zoom);
   for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(2 ** zoom - 1, Math.floor(y1)); y++)

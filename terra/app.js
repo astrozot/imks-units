@@ -103,6 +103,7 @@ const viewer = mountainViewer({
   labels: () => settings.labels,
   skyline: () => settings.skyline,
   weather: () => settings.weather,
+  ground: () => settings.panoGround,
   onWeather: on => { settings.weather = on; $('weather').checked = on; updateSettings(); },
   onPosition: place => { if (map && !viewer.isOpen()) map.jumpTo({ center: [place[1], place[0]] }); else pendingCenter = place; },
   onShowOnMap: feature => { viewer.close(); map.jumpTo({ center: [feature.lon, feature.lat], zoom: Math.max(map.getZoom(), 13) }); showPoint({ lat: feature.lat, lon: feature.lon, title: feature.name, kind: feature.kind, elevation: feature.elevation }); },
@@ -218,6 +219,7 @@ function updateSettings() {
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
   $('geology-options').hidden = !settings.geology;
   for (const b of $('geology-style').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.style === settings.geologyStyle));
+  for (const b of $('pano-ground').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.ground === settings.panoGround));
   $('rock-legend').hidden = settings.geologyStyle !== 'rocks';
   $('toggle-aerial').setAttribute('aria-pressed', String(settings.aerial));
   $('toggle-aerial').title = settings.aerial ? 'Show the map' : 'Show aerial photos';
@@ -258,6 +260,7 @@ function exclusive(key) {
   if (key === 'geology' && settings.geology) settings.aerial = false;
 }
 for (const b of $('geology-style').querySelectorAll('button')) b.onclick = () => { settings.geologyStyle = b.dataset.style; updateSettings(); };
+for (const b of $('pano-ground').querySelectorAll('button')) b.onclick = () => { settings.panoGround = b.dataset.ground; updateSettings(); viewer.setGround(); };
 // The rock-type legend: one palette for every country.
 $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
   const item = node('li'), swatch = node('span', undefined, 'swatch');

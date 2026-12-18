@@ -14,6 +14,7 @@ import { sunPosition } from './sun.js';
 import { refractionCoefficient } from '../js/refraction.js';
 import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudCoverPercent, cloudDrift, cloudCoverGrid, coverAt, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures, loadMarineForecast, marineAt } from '../js/weather.js';
 import { lakeIceTable, seasonStart } from '../js/lakeice.js';
+import { loadGeologyDrape } from './geology-drape.js';
 import { cloudLight } from '../js/cloudlayer.js';
 
 const $ = id => document.getElementById(id);
@@ -168,7 +169,7 @@ export function compassScale(width, radius, rotation, measure, gnomonic = false)
 }
 const pad = n => String(n).padStart(2, '0');
 
-export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false, onWeather = () => {} } = {}) {
+export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover' } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   const precipitation = createPrecipitation($('mountain-precipitation'), { visible: () => !root.hidden });
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
@@ -928,8 +929,40 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       data.surface.metrics.landCover = result.coverMetrics;
       renderer.setCover(result.cover); requestDraw();
     });
+    updateGround(true);
     requestDraw();
   }
+
+  // --- Geological colours on the ground (ground(): 'cover', 'rocks' or
+  // 'maps'), online, after the view; kept with the view for both styles.
+  const GEOLOGY_NOTE = 'Adding geological colours…';
+  let drapeJob = null;
+  // fresh: the renderer's meshes were just set (they start without colours).
+  function updateGround(fresh = false) {
+    if (!current || !renderer) return;
+    const style = ['rocks', 'maps'].includes(ground()) ? ground() : null, data = current;
+    const same = drapeJob?.data === data && drapeJob.style === style, kept = style && data.drapes?.[style];
+    // Unchanged, or still loading (applied on arrival).
+    if (same && (!fresh || !kept)) return;
+    if (!same) { drapeJob?.controller?.abort(); drapeJob = { data, style, controller: null }; }
+    renderer.setDrape(kept || null); requestDraw();
+    if (!style || kept) return;
+    if (navigator.onLine === false) { status({ kind: 'note', message: 'Geological colours need a connection' }); return; }
+    const job = drapeJob, controller = job.controller = new AbortController();
+    if (!namesPending()) status({ kind: 'labelling', message: GEOLOGY_NOTE });
+    loadGeologyDrape(data.surface, style, { signal: controller.signal })
+      .then(grids => {
+        (data.drapes ||= {})[style] = grids;
+        if (drapeJob !== job || !renderer) return;
+        renderer.setDrape(grids); requestDraw();
+        if ($('mountain-progress').textContent === GEOLOGY_NOTE) $('mountain-busy').hidden = true;
+      })
+      .catch(error => {
+        if (drapeJob !== job || controller.signal.aborted) return;
+        status({ kind: 'note', message: `Geological colours unavailable: ${error.message}` });
+      });
+  }
+  const cancelGround = () => { drapeJob?.controller?.abort(); drapeJob = null; };
 
   function renderNote() {
     if (!current || !viewArea || !place) return;
@@ -970,12 +1003,12 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   $('mountain-refresh').onclick = () => walking.retry();
   new ResizeObserver(requestDraw).observe(canvas);
   canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); status({ kind: 'error', message: 'Graphics paused by the device. Reopen the panorama.' }); });
-  canvas.addEventListener('webglcontextrestored', () => { renderer?.destroy(); renderer = createTerrainRenderer(canvas); if (current) renderer.setMeshes(current.surface.meshes); requestDraw(); });
+  canvas.addEventListener('webglcontextrestored', () => { renderer?.destroy(); renderer = createTerrainRenderer(canvas); if (current) { renderer.setMeshes(current.surface.meshes); updateGround(true); } requestDraw(); });
 
   let facing = null, pushed = false;
   function close() {
     if (!isOpen()) return;
-    root.hidden = true; precipitation.update(null); walking.close(); cancelLabels(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
+    root.hidden = true; precipitation.update(null); walking.close(); cancelLabels(); cancelGround(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
     showPanel(null); $('mountain-busy').hidden = true; clearTimeout(liftTimer); lifting = false;
     canvas.dataset.ready = 'false';
@@ -991,9 +1024,11 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     isOpen,
     close,
     redraw: () => { if (!$('time-panel').hidden) timeLabel(); requestDraw(); },
+    // The ground's colours changed (land cover or a geological map).
+    setGround: () => updateGround(),
     open(at, { title: name = '', facing: direction = null } = {}) {
       const area = resolveArea(at);
-      precipitation.update(null); walking.close(); cancelLabels(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
+      precipitation.update(null); walking.close(); cancelLabels(); cancelGround(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
       place = at; title = name; facing = direction;
       az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
       lift = 0; lifting = false; clearTimeout(liftTimer); viewArea = null; showPanel(null); $('mountain-height').classList.remove('raised'); markTime(); delete canvas.dataset.lift;

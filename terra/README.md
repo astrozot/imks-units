@@ -534,6 +534,22 @@ lighter mesh budget for phones). The sky and the lighting are those of the
 current time (night is night: moonlit, or a silhouette under the stars).
 **Light** opens a slider for any time of day, and a row of days: today and the next six, the forecast's range, so a panorama shows the forecast weather (air, snow, clouds) and the Sun of the day chosen; **Now** returns to the present. The thumb and the time follow the finger at once; the view (sky, shadows, air and snow) follows a moment later, a few times a second while dragging, and settles on release.
 
+**Ground colours** (Panorama in Layers) colour the mountains by their land
+cover (default) or by a geological map, in the two styles of the map's
+**Geological map**: **Rock types** (one palette, legend in Layers) or
+**Survey maps** (each survey's own colours, with ISPRA's faults as lines).
+Online, after the view (`geology-drape.js`): the service worker draws the
+geological tiles as for the map — `tiles/auto/rocks-full` for rock types,
+which also fills Macrostrat's vector units with the rock palette where the
+map would draw them itself (`MACROSTRAT_ROCK`, evaluated in
+`geology-tiles.js`), `tiles/auto/geology` for survey maps — at zooms
+13/12/11/9/8 for the five rings (about 60 tiles), and a worker
+(`geology-drape-worker.js`) resamples them onto each ring like land cover.
+The renderer packs the colour into the ring's land-cover texture (class
+byte | 128, then sRGB), so no texture unit is added; there it replaces the
+cover, its vegetation tint and seasonal snow, under the same light. Water
+stays water. Both styles are kept with the view while it is open.
+
 With **Weather from the forecast** (Panorama in Layers, on by default) the air of
 the view follows the forecast for the chosen time: temperature, humidity and
 pressure at the eye, and the haze from the CAMS aerosol optical depth (brought

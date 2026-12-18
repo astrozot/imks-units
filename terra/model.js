@@ -1,9 +1,11 @@
 import { THEME_IDS, DEFAULT_THEME, theme } from './themes.js';
 // Path colours: null follows the map template.
-export const DEFAULTS = Object.freeze({ template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, pois: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', trails: false, official: false, radar: false, terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
+export const DEFAULTS = Object.freeze({ template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, pois: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', trails: false, official: false, radar: false, terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
 export const WALKING_TIMES = ['tobler-mod', 'tobler', 'din'];
 // Geological map: one rock-type palette everywhere, or each survey's own map.
 export const GEOLOGY_STYLES = ['rocks', 'maps'];
+// The panorama's ground: land cover, or a geological map's colours.
+export const PANO_GROUNDS = ['cover', ...GEOLOGY_STYLES];
 export const PACES = [.7, .8, .9, 1, 1.1, 1.2, 1.3, 1.4];
 export const COLOR_KEYS = ['hiking', 'cycling', 'track', 'footway'];
 export function preferences(value = {}) {
@@ -18,6 +20,7 @@ export function preferences(value = {}) {
   if ([20, 50, 100].includes(value.interval)) result.interval = value.interval;
   if (WALKING_TIMES.includes(value.walking)) result.walking = value.walking;
   if (GEOLOGY_STYLES.includes(value.geologyStyle)) result.geologyStyle = value.geologyStyle;
+  if (PANO_GROUNDS.includes(value.panoGround)) result.panoGround = value.panoGround;
   if (PACES.includes(value.pace)) result.pace = value.pace;
   return result;
 }

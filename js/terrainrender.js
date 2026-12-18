@@ -348,7 +348,7 @@ bool iceAt(int k,vec2 q){
  ivec2 s=k==0?textureSize(cover0,0):k==1?textureSize(cover1,0):k==2?textureSize(cover2,0):k==3?textureSize(cover3,0):textureSize(cover4,0);
  ivec2 i=clamp(ivec2(uv*vec2(s)),ivec2(0),s-1);
  uint c=k==0?texelFetch(cover0,i,0).r:k==1?texelFetch(cover1,i,0).r:k==2?texelFetch(cover2,i,0).r:k==3?texelFetch(cover3,i,0).r:texelFetch(cover4,i,0).r;
- return c==7u;
+ return (c&127u)==7u;
 }
 void main(){
  float E=ringExtent[ring];
@@ -492,18 +492,28 @@ const float LUSH[12]=float[12](0.0,1.0,1.0,1.0,0.6,0.0,0.0,0.0,0.0,1.0,1.0,0.6);
 const vec3 ROCK=vec3(0.46);
 vec3 slopeAlbedo(vec3 n){return mix(vec3(0.18,0.21,0.16),ROCK,1.0-smoothstep(0.15,0.65,n.z));}
 vec4 material(uint c,vec3 n){
+ c&=127u;
  if(c==0u)return vec4(slopeAlbedo(n),0.5);
  return vec4(mix(COVER[c],ROCK,LUSH[c]*(1.0-smoothstep(0.3,0.6,n.z))),LUSH[c]);
 }
+// A geological colour (setDrape) rides in the cover texture: class byte
+// | 128, then its sRGB colour in G, B, A. → colour and weight (0 or 1).
+vec4 drapeOf(uvec4 t){return (t.r&128u)!=0u?vec4(vec3(t.gba)/255.0,1.0):vec4(0);}
 // Blend the four nearest classes' materials (bilinear in colour), so 10 m
-// class edges are soft rather than blocky. Returns albedo and vegetation.
-vec4 coverAt(highp usampler2D map,float E,vec2 q,vec3 n){
+// class edges are soft rather than blocky. Returns albedo and vegetation;
+// drape: the geological colour, premultiplied by its weight, blended alike.
+vec4 coverAt(highp usampler2D map,float E,vec2 q,vec3 n,out vec4 drape){
  ivec2 size=textureSize(map,0),m=size-1;
  vec2 t=(q+E)/(2.0*E)*vec2(size)-0.5,f=fract(t);ivec2 i=ivec2(floor(t));
- vec4 a=material(texelFetch(map,clamp(i,ivec2(0),m),0).r,n),b=material(texelFetch(map,clamp(i+ivec2(1,0),ivec2(0),m),0).r,n);
- vec4 c=material(texelFetch(map,clamp(i+ivec2(0,1),ivec2(0),m),0).r,n),d=material(texelFetch(map,clamp(i+ivec2(1,1),ivec2(0),m),0).r,n);
+ uvec4 ta=texelFetch(map,clamp(i,ivec2(0),m),0),tb=texelFetch(map,clamp(i+ivec2(1,0),ivec2(0),m),0);
+ uvec4 tc=texelFetch(map,clamp(i+ivec2(0,1),ivec2(0),m),0),td=texelFetch(map,clamp(i+ivec2(1,1),ivec2(0),m),0);
+ vec4 a=material(ta.r,n),b=material(tb.r,n),c=material(tc.r,n),d=material(td.r,n);
+ drape=mix(mix(drapeOf(ta),drapeOf(tb),f.x),mix(drapeOf(tc),drapeOf(td),f.x),f.y);
  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
 }
+// Geological map colours as ground albedo: their sRGB made linear and
+// scaled, so the palest (~0.9) stays below fresh snow and shading reads.
+const float DRAPE_ALBEDO=0.6;
 // Ground-anchored variation from a fixed random texture (R: brightness,
 // G: hue) at 15, 80 and 400 m. Mipmaps average it out where a scale is
 // smaller than a pixel, so distant ground never shimmers.
@@ -858,7 +868,7 @@ void main(){
   }else if(code>0.5&&abs(ground-level)<waterTolerance)wet=1.0;
  }
  // Rivers and small lakes from land cover, where the ground is level.
- if(!osmWater&&wet==0.0&&hasCover&&n.z>0.97){ivec2 size=textureSize(coverMap,0);if(texelFetch(coverMap,clamp(ivec2((P.xy+extent)/(2.0*extent)*vec2(size)),ivec2(0),size-1),0).r==8u)wet=1.0;}
+ if(!osmWater&&wet==0.0&&hasCover&&n.z>0.97){ivec2 size=textureSize(coverMap,0);if((texelFetch(coverMap,clamp(ivec2((P.xy+extent)/(2.0*extent)*vec2(size)),ivec2(0),size-1),0).r&127u)==8u)wet=1.0;}
  bool lake=wet>0.0;
  vec4 waterMaps=lake?mix(textureLod(skyMap,vec3(uv,0),0.0),textureLod(nextSkyMap,vec3(nextUV,0),0.0),edge):vec4(0);
  if(wet>0.5)n=vec3(0,0,1);
@@ -906,9 +916,14 @@ void main(){
  vec3 albedo=vec3(0.79);
  vec2 variation=vec2(0);
  if(!paper){
-  vec4 surface=hasCover?coverAt(coverMap,extent,P.xy,n):vec4(slopeAlbedo(n),0.5);
-  if(edge>0.0&&nextHasCover)surface=mix(surface,coverAt(nextCoverMap,nextExtent,P.xy,n),edge);
+  vec4 drape=vec4(0),nextDrape=vec4(0);
+  vec4 surface=hasCover?coverAt(coverMap,extent,P.xy,n,drape):vec4(slopeAlbedo(n),0.5);
+  if(edge>0.0&&nextHasCover){surface=mix(surface,coverAt(nextCoverMap,nextExtent,P.xy,n,nextDrape),edge);drape=mix(drape,nextDrape,edge);}
   albedo=surface.rgb;
+  // Geological colours, where a map gives them, replace the cover (and
+  // its vegetation tint and seasonal snow: the rock is what is asked for).
+  float geology=drape.a;
+  if(geology>0.0){albedo=mix(albedo,DRAPE_ALBEDO*pow(drape.rgb/geology,vec3(2.2)),geology);surface.a*=1.0-geology;}
   // Patches of lighter and darker ground, and yellower or bluer vegetation.
   vec2 w=P.xy+noiseOrigin;
   variation=groundNoise(w);
@@ -921,7 +936,7 @@ void main(){
    // darkest cover) hides half of it.
    float line=snow.x-snow.z*n.y+0.6*snow.y*variation.x;
    float cover=smoothstep(line-snow.y,line+snow.y,height)*smoothstep(0.6,0.75,n.z);
-   cover*=mix(0.5,1.0,smoothstep(0.11,0.15,surface.g));
+   cover*=mix(0.5,1.0,smoothstep(0.11,0.15,surface.g))*(1.0-geology);
    albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.04*variation.x),cover);
   }
   albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.03*variation.x),wet*snowIce);
@@ -1443,6 +1458,31 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   // Sentinel-2 lake colours (terrainlakes.js palette, carried by ring 0's
   // land cover): LAKE_PALETTE × rgb, −1 for none.
   let lakeColours = new Float32Array(LAKE_PALETTE * 3).fill(-1), lakeRevision = 0;
+  // A ring's cover texture: land-cover classes (R8UI) or, with geological
+  // colours, RGBA8UI at the drape's size: class | 128 where the drape has a
+  // colour, and that sRGB colour (the scene shader's drapeOf).
+  function coverTexture(m) {
+    if (m.cover) gl.deleteTexture(m.cover);
+    m.cover = null;
+    const c = m.classes, d = m.drape;
+    if (!c && !d) return;
+    const alignment = gl.getParameter(gl.UNPACK_ALIGNMENT);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    if (!d) m.cover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, c.size, c.size, { data: c.classes });
+    else {
+      const n = d.size, data = new Uint8Array(n * n * 4), f = c ? c.size / n : 0;
+      for (let j = 0; j < n; j++) {
+        const row = c ? Math.min(c.size - 1, Math.floor((j + .5) * f)) * c.size : 0;
+        for (let i = 0; i < n; i++) {
+          const k = (j * n + i) * 4, cls = c ? c.classes[row + Math.min(c.size - 1, Math.floor((i + .5) * f))] : 0;
+          if (d.rgba[k + 3] < 128) { data[k] = cls; continue; }
+          data[k] = cls | 128; data[k + 1] = d.rgba[k]; data[k + 2] = d.rgba[k + 1]; data[k + 3] = d.rgba[k + 2];
+        }
+      }
+      m.cover = texture(gl.RGBA8UI, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, n, n, { data });
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, alignment);
+  }
   const takeLakeColours = grids => { const c = grids?.find(g => g?.lakeColours?.length === LAKE_PALETTE * 3)?.lakeColours; if (c) { lakeColours = Float32Array.from(c); lakeRevision++; } };
   function disposeMeshes() {
     for (const m of meshes) { gl.deleteVertexArray(m.vao); m.buffers.forEach((b) => gl.deleteBuffer(b)); if (m.level) gl.deleteTexture(m.level); if (m.lakeIds) gl.deleteTexture(m.lakeIds); if (m.cover) gl.deleteTexture(m.cover); for (const name of ['normal', 'shadow', 'shadowBack', 'sky']) if (m[name]) { gl.deleteTexture(m[name]); gl.deleteFramebuffer(m[name + 'Target']); } if (m.surfTarget) { gl.deleteFramebuffer(m.surfTarget); gl.deleteFramebuffer(m.featuresTarget); } }
@@ -1506,15 +1546,27 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     // Land cover that arrives after the meshes (one grid per mesh, or null):
     // only its textures are uploaded; until then the slope colours show.
     setCover(grids) {
-      gl.activeTexture(gl.TEXTURE8); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.activeTexture(gl.TEXTURE8);
       grids.forEach((g, i) => {
         const m = meshes[i];
         if (!m || !g) return;
-        if (m.cover) gl.deleteTexture(m.cover);
-        m.cover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, g.size, g.size, { data: g.classes });
+        m.classes = g; coverTexture(m);
       });
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); lastSceneKey = null; if (sharp) sharp.key = null;
+      lastSceneKey = null; if (sharp) sharp.key = null;
       takeLakeColours(grids); waterFeatures();
+    },
+    // Geological colours over the ground (Terra): one grid per mesh,
+    // { size, rgba } in the cover's layout (alpha ≥ 128 where a map gives
+    // a colour), or null; null for all removes them.
+    setDrape(grids) {
+      gl.activeTexture(gl.TEXTURE8);
+      meshes.forEach((m, i) => {
+        const g = grids?.[i] ?? null;
+        if (!m.grid || (g === (m.drape ?? null))) return;
+        m.drape = g; coverTexture(m);
+      });
+      // Classes are unchanged: the water features (glacier ice) stand.
+      lastSceneKey = null; if (sharp) sharp.key = null;
     },
     setMeshes(data) {
       disposeMeshes(); shownKey = ''; job = null; lastSceneKey = null; if (sharp) sharp.key = null;
@@ -1558,7 +1610,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         // initialized full-light maps until the complete back set is ready.
         gl.bindFramebuffer(gl.FRAMEBUFFER, m.shadowTarget); gl.clearColor(1, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
         gl.bindTexture(gl.TEXTURE_2D, m.shadow); gl.generateMipmap(gl.TEXTURE_2D);
-        if (m.coverSource) { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); m.cover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, m.coverSource.size, m.coverSource.size, { data: m.coverSource.classes }); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2); }
+        if (m.coverSource) { m.classes = m.coverSource; coverTexture(m); }
         delete m.coverSource;
         m.skySize = Math.max(64, m.shadowSize >> 1);
         m.sky = skyArray(m.skySize); m.skyTarget = layerTarget(m.sky, [0]); m.surfTarget = layerTarget(m.sky, [1]); m.featuresTarget = layerTarget(m.sky, [0, 1]); m.fetchKey = null; m.surfKey = null;

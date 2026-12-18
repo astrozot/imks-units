@@ -114,6 +114,9 @@ assert.deepEqual(ids(48.5, 9.0, 10), ['macrostrat-coarse', 'macrostrat'], 'Germa
 assert.deepEqual(ids(48.5, 9.0, 8), ['macrostrat'], 'no coarse copy up to z8');
 assert.deepEqual(ids(46.33, 9.6, 9), ['macrostrat-coarse', 'macrostrat', 'it', 'ch'], 'Valtellina–Bregaglia border: both, clipped, over Macrostrat');
 assert.deepEqual(ids(45.9, 6.87, 12), ['fr!'], 'Chamonix: BRGM');
+assert.deepEqual(plan(...tileOf(48.5, 9.0, 10), 'rocks-full').map(p => p.map.id), ['macrostrat-units-coarse', 'macrostrat-units'], 'panorama rock colours: Macrostrat units drawn in the tile');
+assert.deepEqual(plan(...tileOf(46.45, 11.85, 12), 'rocks-full').map(p => p.map.id + (p.whole ? '!' : '')), ['it!'], 'inside Italy, ISPRA alone');
+assert.deepEqual(plan(...tileOf(46.33, 9.6, 9), 'rocks-full').map(p => p.map.id), ['macrostrat-units-coarse', 'macrostrat-units', 'it', 'ch'], 'borders: national rock maps over the units');
 assert.equal(mapAt(46.17, 9.87).id, 'it'); assert.equal(mapAt(46.0, 8.95).id, 'ch'); assert.equal(mapAt(47.27, 11.39).id, 'at'); assert.equal(mapAt(48.5, 9.0).id, 'macrostrat');
 
 // --- Rock types: every table entry names a class; ISPRA's 48 lithology codes are all there.
@@ -136,24 +139,8 @@ assert.deepEqual(plan(...tileOf(45.9, 6.87, 12), 'rocks').map(p => p.map.id), []
 assert.deepEqual(plan(...tileOf(46.33, 9.6, 9), 'rocks').map(p => p.map.id), ['it', 'ch'], 'border: no Macrostrat raster under rock tiles');
 assert.equal(G.mapAt(45.9, 6.87, 'rocks').id, 'macrostrat');
 
-// Macrostrat's units: a small evaluator for the expression operators used.
-const evaluate = (e, p) => {
-  if (!Array.isArray(e)) return e;
-  const [op, ...a] = e, v = x => evaluate(x, p);
-  switch (op) {
-    case 'get': return p[a[0]] ?? null;
-    case 'literal': return a[0];
-    case 'coalesce': for (const x of a) { const r = v(x); if (r !== null && r !== undefined) return r; } return null;
-    case 'concat': return a.map(v).join('');
-    case 'downcase': return String(v(a[0])).toLowerCase();
-    case 'in': { const needle = v(a[0]), hay = v(a[1]); return Array.isArray(hay) ? hay.includes(needle) : String(hay).includes(needle); }
-    case 'any': return a.some(v); case 'all': return a.every(v); case '!': return !v(a[0]);
-    case '==': return v(a[0]) === v(a[1]); case '!=': return v(a[0]) !== v(a[1]);
-    case 'case': for (let i = 0; i + 1 < a.length; i += 2) if (v(a[i])) return v(a[i + 1]); return v(a.at(-1));
-    case 'match': { const x = v(a[0]); for (let i = 1; i + 1 < a.length; i += 2) if (a[i] === x) return v(a[i + 1]); return v(a.at(-1)); }
-    default: throw new Error(`operator ${op}`);
-  }
-};
+// Macrostrat's units, classified by the colour expression.
+const { evaluate } = G; // the module's own (the panorama's tiles use it)
 const macro = props => evaluate(G.MACROSTRAT_ROCK, props);
 assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'carbonate', lith: 'limestone', name: 'Limestone, Jurassic', b_int: 'Jurassic' }), 'carbonate');
 assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'siliciclastic', lith: 'Loamy gravel, sand, silt, blocks (moraine)', b_int: 'Pleistocene' }), 'loose');
@@ -170,5 +157,35 @@ assert.equal(macro({ lith: 'Water', name: 'Gewässer, Seen' }), 'none');
 assert.equal(macro({ name: 'Metamorphe Gesteine, meist Metamagmatite' }), 'metamorphic');
 assert.equal(evaluate(G.MACROSTRAT_COLOR, { lith: 'Water' }), 'rgba(0,0,0,0)');
 assert.equal(evaluate(G.MACROSTRAT_COLOR, { lith_class1: 'igneous', lith_type1: 'volcanic', lith: 'basalt' }), G.ROCKS.find(r => r.id === 'volcanic').color);
+
+// --- Vector tiles: a hand-made tile, one 'units' layer with a square
+// (hole inside) and a line; properties of every value type.
+{
+  const varint = n => { const out = []; while (n > 127) { out.push((n & 127) | 128); n = Math.floor(n / 128); } out.push(n); return out; };
+  const field = (tag, wire, body) => [...varint(tag * 8 + wire), ...(wire === 2 ? [...varint(body.length), ...body] : body)];
+  const text = t => [...new TextEncoder().encode(t)];
+  const zig = n => n >= 0 ? 2 * n : -2 * n - 1;
+  const command = (id, count) => id | (count << 3);
+  const ring = points => { const out = [command(1, 1), zig(points[0][0]), zig(points[0][1]), command(2, points.length - 1)]; for (let i = 1; i < points.length; i++) out.push(zig(points[i][0] - points[i - 1][0]), zig(points[i][1] - points[i - 1][1])); out.push(command(7, 1)); return out; };
+  const packed = values => values.flatMap(varint);
+  // Rings are relative to the previous point: the hole starts from the outer ring's end.
+  const square = ring([[0, 0], [4096, 0], [4096, 4096], [0, 4096]]), hole = [command(1, 1), zig(1000), zig(1000 - 4096), command(2, 3), zig(0), zig(1000), zig(1000), zig(0), zig(0), zig(-1000), command(7, 1)];
+  const doubleBytes = [...new Uint8Array(new Float64Array([2.5]).buffer)];
+  const values = [field(1, 2, text('granite')), field(3, 1, doubleBytes), field(6, 0, varint(zig(-3))), field(7, 0, [1])];
+  const layer = [
+    ...field(1, 2, text('units')), ...field(5, 0, varint(4096)),
+    ...['lith', 'size', 'delta', 'flag'].flatMap(k => field(3, 2, text(k))),
+    ...values.flatMap(v => field(4, 2, v)),
+    ...field(2, 2, [...field(2, 2, packed([0, 0, 1, 1, 2, 2, 3, 3])), ...field(3, 0, [3]), ...field(4, 2, packed([...square, ...hole]))]),
+    ...field(2, 2, [...field(3, 0, [2]), ...field(4, 2, packed([command(1, 1), zig(5), zig(5), command(2, 1), zig(10), zig(0)]))]),
+  ];
+  const decoded = G.decodeTile(new Uint8Array(field(3, 2, layer))).units;
+  assert.equal(decoded.extent, 4096);
+  assert.deepEqual(decoded.features[0].properties, { lith: 'granite', size: 2.5, delta: -3, flag: true });
+  assert.equal(decoded.features[0].type, 3);
+  assert.deepEqual(decoded.features[0].geometry, [[0, 0, 4096, 0, 4096, 4096, 0, 4096], [1000, 1000, 1000, 2000, 2000, 2000, 2000, 1000]]);
+  assert.deepEqual(decoded.features[1], { type: 2, properties: {}, geometry: [[5, 5, 15, 5]] });
+  assert.equal(evaluate(G.MACROSTRAT_ROCK, { lith_class1: 'igneous', lith_type1: 'plutonic', ...decoded.features[0].properties }), 'plutonic');
+}
 
 console.log('terra-geology: ok');

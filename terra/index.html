@@ -288,8 +288,9 @@
       <div class="group">
         <label class="row"><span>Skyline outline</span><input id="skyline" class="switch" type="checkbox"></label>
         <label class="row"><span>Weather from the forecast</span><input id="weather" class="switch" type="checkbox"></label>
+        <div class="row stacked"><span>Ground colours</span><div id="pano-ground" class="modes pano-ground" role="radiogroup" aria-label="Panorama ground colours"><button type="button" role="radio" data-ground="cover" aria-checked="true">Land cover</button><button type="button" role="radio" data-ground="rocks" aria-checked="false">Rock types</button><button type="button" role="radio" data-ground="maps" aria-checked="false">Survey maps</button></div></div>
       </div>
-      <p class="hint">Weather from the forecast gives the panorama, for its time, the forecast's haze, humidity, temperature and pressure (Open-Meteo, CAMS aerosols) and its cloud layers: their heights, cover and kinds are forecast, their shapes only plausible. Off (or Sky › Clear under Time in the panorama): no clouds and standard air (10 °C, 40 % humidity, standard pressure for the height, average haze). Snow above the forecast snow line is shown either way.</p>
+      <p class="hint">Weather from the forecast gives the panorama, for its time, the forecast's haze, humidity, temperature and pressure (Open-Meteo, CAMS aerosols) and its cloud layers: their heights, cover and kinds are forecast, their shapes only plausible. Off (or Sky › Clear under Time in the panorama): no clouds and standard air (10 °C, 40 % humidity, standard pressure for the height, average haze). Snow above the forecast snow line is shown either way. <b>Ground colours</b>: the mountains coloured by what covers them (forest, meadow, rock, ice) or by a geological map, in the styles of the map's Geological map (rock-type legend there): the rock everywhere, without vegetation or seasonal snow; online, and coarser than the terrain near you.</p>
       <h3>Panorama labels</h3>
       <div class="chips" id="label-chips">
         <label class="chip peaks"><input type="checkbox" data-label="peaks">Peaks</label>

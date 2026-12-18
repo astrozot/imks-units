@@ -111,6 +111,14 @@
     { id: 'ch', name: 'swisstopo', xyz: (z, x, y, tileZ) => `https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.geologie-${tileZ <= 10 ? 'geologische_karte' : 'geocover'}/default/current/3857/${z}/${x}/${y}.png`,
       pixels: 256, maxZoom: 16, filter: tileZ => tileZ <= 10 ? 'none' : 'saturate(1.45)' },
   ];
+  // Macrostrat's units as vectors, filled in rock colours (MACROSTRAT_ROCK),
+  // for the panorama's rock-type colours ('rocks-full' tiles): there no map
+  // draws them. Its small-scale maps stop at z8, as above.
+  const UNITS = 'https://tiles.macrostrat.org/carto';
+  const UNIT_MAPS = [
+    { id: 'macrostrat-units-coarse', name: 'Macrostrat', mvt: (z, x, y) => `${UNITS}/${z}/${x}/${y}.mvt`, maxZoom: 8 },
+    { id: 'macrostrat-units', name: 'Macrostrat', mvt: (z, x, y) => `${UNITS}/${z}/${x}/${y}.mvt`, maxZoom: 12 },
+  ];
   const MERCATOR = 20037508.342789244;
   const lonX = (lon, n) => (lon + 180) / 360 * n;
   const latY = (lat, n) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n;
@@ -145,9 +153,13 @@
     for (const r of rings) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (clip(r[j], r[j + 1], r[i], r[i + 1])) return true;
     return false;
   }
+  // The national maps of a style ('rocks-full': the rock-type maps).
+  const outlines = style => prepared(style === 'maps' ? 'maps' : 'rocks');
   // The maps a tile needs: [{ map, whole }] — `whole` when the tile lies
   // entirely inside that country (then nothing else is drawn). Survey maps
-  // put Macrostrat under border tiles; rock types leave that to the vector layer.
+  // put Macrostrat under border tiles; rock types leave that to the map's
+  // vector layer, except in 'rocks-full' tiles (the panorama's), which
+  // draw its units themselves.
   const planCache = new Map();
   function plan(z, x, y, style = 'maps') {
     const key = `${style}/${z}/${x}/${y}`;
@@ -155,13 +167,14 @@
     if (found) return found;
     const b = tileBox(z, x, y), [w, s, e, n] = b;
     found = [];
-    for (const { map, rings, box } of prepared(style)) {
+    for (const { map, rings, box } of outlines(style)) {
       if (e < box[0] || w > box[2] || n < box[1] || s > box[3]) continue;
       const crossed = edgeIn(rings, b);
       if (!crossed && inside(rings, (w + e) / 2, (s + n) / 2)) { found = [{ map, whole: true }]; break; }
       if (crossed) found.push({ map, whole: false });
     }
     if (style === 'maps' && !found.some(p => p.whole)) found.unshift({ map: MAPS[0], whole: false }, ...(z > 8 ? [{ map: MAPS[1], whole: false, under: true }] : []));
+    if (style === 'rocks-full' && !found.some(p => p.whole)) found.unshift({ map: UNIT_MAPS[1], whole: false }, ...(z > 8 ? [{ map: UNIT_MAPS[0], whole: false, under: true }] : []));
     // The coarse copy goes first (underneath).
     found.sort((a, b) => !!b.under - !!a.under);
     if (planCache.size > 20000) planCache.clear();
@@ -190,6 +203,7 @@
   // their tiles at z+1 (sharper) or, past their deepest zoom, a part of an
   // ancestor, enlarged.
   async function drawMap(context, map, z, x, y, get) {
+    if (map.mvt) return drawUnits(context, map, z, x, y, get);
     if (map.bbox) {
       const image = await bitmap(get, request(map.bbox(mercatorBox(z, x, y), z)));
       if (!image) return false;
@@ -208,6 +222,126 @@
     context.filter = map.filter?.(z) || 'none';
     for (const item of drawn) if (item) { const [image, dx, dy, dw, dh, sx, sy, sw, sh] = item; context.drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh); image.close?.(); }
     return drawn.length > 0 && drawn.every(Boolean);
+  }
+  // --- Mapbox vector tiles: just enough to read a layer's features, their
+  // properties and geometry (rings in tile units). → { name: { extent,
+  // features: [{ type, properties, geometry }] } }
+  function decodeTile(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), utf8 = new TextDecoder();
+    let pos = 0;
+    const varint = () => { let v = 0, m = 1, b; do { b = bytes[pos++]; v += (b & 127) * m; m *= 128; } while (b & 128 && pos < bytes.length); return v; };
+    const skip = wire => { if (wire === 0) varint(); else if (wire === 1) pos += 8; else if (wire === 2) pos += varint(); else if (wire === 5) pos += 4; else throw new Error('Unsupported vector tile'); };
+    // Calls field(tag, wire) for each field up to `end`; it reads or returns false to skip.
+    const fields = (end, field) => { while (pos < end) { const key = varint(), tag = Math.floor(key / 8), wire = key & 7; if (field(tag, wire) === false) skip(wire); } pos = end; };
+    const string = () => { const end = until(), s = utf8.decode(bytes.subarray(pos, end)); pos = end; return s; };
+    // The end of a length-delimited field (its length read first).
+    const until = () => { const n = varint(); return pos + n; };
+    const packed = () => { const end = until(), out = []; while (pos < end) out.push(varint()); return out; };
+    const zigzag = n => n % 2 ? -(n + 1) / 2 : n / 2;
+    const value = () => {
+      let v = null;
+      fields(until(), (tag, wire) => {
+        if (tag === 1 && wire === 2) v = string();
+        else if (tag === 2 && wire === 5) { v = view.getFloat32(pos, true); pos += 4; }
+        else if (tag === 3 && wire === 1) { v = view.getFloat64(pos, true); pos += 8; }
+        else if ((tag === 4 || tag === 5) && wire === 0) v = varint();
+        else if (tag === 6 && wire === 0) v = zigzag(varint());
+        else if (tag === 7 && wire === 0) v = !!varint();
+        else return false;
+      });
+      return v;
+    };
+    const layers = {};
+    fields(bytes.length, (tag, wire) => {
+      if (tag !== 3 || wire !== 2) return false;
+      const layer = { name: '', extent: 4096, keys: [], values: [], raw: [] };
+      fields(until(), (t, w) => {
+        if (t === 1 && w === 2) layer.name = string();
+        else if (t === 3 && w === 2) layer.keys.push(string());
+        else if (t === 4 && w === 2) layer.values.push(value());
+        else if (t === 5 && w === 0) layer.extent = varint();
+        else if (t === 2 && w === 2) {
+          const feature = { type: 0, tags: [], geometry: [] };
+          fields(until(), (ft, fw) => {
+            if (ft === 2 && fw === 2) feature.tags = packed();
+            else if (ft === 3 && fw === 0) feature.type = varint();
+            else if (ft === 4 && fw === 2) feature.geometry = packed();
+            else return false;
+          });
+          layer.raw.push(feature);
+        } else return false;
+      });
+      layers[layer.name] = { extent: layer.extent, features: layer.raw.map(f => {
+        const properties = {};
+        for (let i = 0; i + 1 < f.tags.length; i += 2) properties[layer.keys[f.tags[i]]] = layer.values[f.tags[i + 1]];
+        return { type: f.type, properties, geometry: geometryRings(f.geometry) };
+      }) };
+    });
+    return layers;
+  }
+  // MoveTo / LineTo / ClosePath commands → rings of [x, y, x, y…].
+  function geometryRings(commands) {
+    const rings = [], zig = n => (n >>> 1) ^ -(n & 1);
+    let x = 0, y = 0, ring = null;
+    for (let i = 0; i < commands.length;) {
+      const command = commands[i++], id = command & 7, count = command >>> 3;
+      if (id === 7) { if (ring) rings.push(ring); ring = null; continue; }
+      if (id !== 1 && id !== 2) break;
+      for (let k = 0; k < count && i + 1 < commands.length; k++) {
+        x += zig(commands[i++]); y += zig(commands[i++]);
+        if (id === 1 || !ring) { if (ring) rings.push(ring); ring = [x, y]; } else ring.push(x, y);
+      }
+    }
+    if (ring) rings.push(ring);
+    return rings;
+  }
+  // The MapLibre expressions MACROSTRAT_ROCK uses, evaluated on a feature's
+  // properties, so the panorama's tiles and the map colour units alike.
+  function evaluate(e, p) {
+    if (!Array.isArray(e)) return e;
+    const [op, ...a] = e, v = i => evaluate(a[i], p);
+    switch (op) {
+      case 'literal': return a[0];
+      case 'get': return p[a[0]] ?? null;
+      case 'coalesce': for (let i = 0; i < a.length; i++) { const r = v(i); if (r !== null && r !== undefined) return r; } return null;
+      case 'downcase': return String(v(0) ?? '').toLowerCase();
+      case 'concat': return a.map((_, i) => v(i) ?? '').join('');
+      case 'in': { const needle = v(0), hay = v(1); return Array.isArray(hay) ? hay.includes(needle) : typeof hay === 'string' && hay.includes(needle); }
+      case '==': return v(0) === v(1);
+      case '!=': return v(0) !== v(1);
+      case '!': return !v(0);
+      case 'all': return a.every((_, i) => v(i));
+      case 'any': return a.some((_, i) => v(i));
+      case 'case': for (let i = 0; i + 1 < a.length; i += 2) if (v(i)) return v(i + 1); return v(a.length - 1);
+      case 'match': { const input = v(0); for (let i = 1; i + 1 < a.length; i += 2) if (Array.isArray(a[i]) ? a[i].includes(input) : a[i] === input) return v(i + 1); return v(a.length - 1); }
+    }
+    throw new Error(`Unsupported expression: ${op}`);
+  }
+  // Macrostrat's units over the whole canvas for tile z/x/y, one path per
+  // rock colour (non-zero fill: vector tiles wind holes the other way).
+  // Past the source's deepest zoom, part of an ancestor, enlarged.
+  async function drawUnits(context, map, z, x, y, get) {
+    const level = Math.min(map.maxZoom, z), d = z - level, k = 2 ** d;
+    const tile = await get(map.mvt(level, x >> d, y >> d));
+    if (!tile) return true; // no tile: nothing mapped there
+    const units = decodeTile(tile.data).units;
+    if (!units) return true;
+    const paths = new Map();
+    for (const f of units.features) {
+      if (f.type !== 3) continue;
+      const color = ROCK[evaluate(MACROSTRAT_ROCK, f.properties)]?.color;
+      if (!color) continue;
+      let path = paths.get(color);
+      if (!path) paths.set(color, path = new Path2D());
+      for (const r of f.geometry) { path.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) path.lineTo(r[i], r[i + 1]); path.closePath(); }
+    }
+    const scale = SIZE * k / units.extent;
+    context.save();
+    context.filter = 'none';
+    context.setTransform(scale, 0, 0, scale, -(x % k) * SIZE, -(y % k) * SIZE);
+    for (const [color, path] of paths) { context.fillStyle = color; context.fill(path, 'nonzero'); }
+    context.restore();
+    return true;
   }
   function clipTo(context, rings, z, x, y) {
     const n = 2 ** z, path = new Path2D();
@@ -238,11 +372,11 @@
           if (ok) recolour(c);
         }
         context.save();
-        if (!whole && !map.id.startsWith('macrostrat')) clipTo(context, prepared(style).find(a => a.map === map).rings, z, x, y);
+        if (!whole && !map.id.startsWith('macrostrat')) clipTo(context, outlines(style).find(a => a.map === map).rings, z, x, y);
         if (layer) { if (ok) context.drawImage(layer, 0, 0); } else ok = await drawMap(context, map, z, x, y, get);
       } catch { ok = false; }
       context.restore();
-      any ||= ok; if (map.id !== 'macrostrat-coarse') complete &&= ok;
+      any ||= ok; if (!map.id.endsWith('coarse')) complete &&= ok;
     }
     if (!any) return null;
     const blob = await canvas.convertToBlob({ type: 'image/webp', quality: .9 });
@@ -270,5 +404,5 @@
     words(['melange']), 'fine',
     'other'];
   const MACROSTRAT_COLOR = ['match', MACROSTRAT_ROCK, ...ROCKS.flatMap(r => [r.id, r.color]), 'rgba(0,0,0,0)'];
-  globalThis.TerraGeology = { MAPS, ROCK_MAPS, ROCKS, IT_LITHOLOGY, IT_500K, AT_500K, CH_COLORS, MACROSTRAT_ROCK, MACROSTRAT_COLOR, plan, mapAt, renderTile, inside };
+  globalThis.TerraGeology = { MAPS, ROCK_MAPS, UNIT_MAPS, ROCKS, IT_LITHOLOGY, IT_500K, AT_500K, CH_COLORS, MACROSTRAT_ROCK, MACROSTRAT_COLOR, plan, mapAt, renderTile, inside, decodeTile, evaluate };
 })();
