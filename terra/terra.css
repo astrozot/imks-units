@@ -107,6 +107,7 @@ body.sheet-open #notice { bottom: auto; top: calc(var(--safe-top) + 60px); }
 .sheet h3 { margin: 18px 0 8px; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .kicker { margin: 0 0 8px; color: var(--muted); font-size: .9rem; }
 .hint { color: var(--muted); font-size: .84rem; margin: 8px 0; }
+.hint.warn { color: var(--warn); }
 .rows { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 4px 0 12px; font-size: .95rem; }
 .rows dt { color: var(--muted); } .rows dd { margin: 0; font-weight: 550; font-variant-numeric: tabular-nums; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

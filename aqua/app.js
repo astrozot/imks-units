@@ -6,6 +6,7 @@ import { marinePanel } from './marine.js';
 import { distance, bearing, destination, formatNm, formatCourse, formatKn, formatPosition, formatDuration, motion, depthAt, legs, shoalCheck } from './nav.js';
 import { areaBounds, plan, estimate, saveArea, removeArea, listAreas, areaAt } from './offline.js';
 import { APP_SHELL_VERSION } from './config.js';
+import { showStorageProtection, storageProtection } from '../terra/storage-status.js';
 import { ContourActor } from '../terra/contour-actor.js';
 import { mapPixelRatio, contourCacheSize, whenMapSettles } from '../terra/map-performance.js';
 import { createSearch, tileFeature, searchWorld } from '../terra/search.js';
@@ -661,6 +662,7 @@ function renderAreas() {
   if (!areas.length) list.append(node('p', 'No charts saved yet.', 'hint'));
   $('pack-count').textContent = areas.length; $('pack-count').dataset.n = areas.length;
   navigator.storage?.estimate?.().then(({ usage, quota }) => { $('storage-info').textContent = `Aqua and the other apps here use ${formatBytes(usage || 0)} of ${formatBytes(quota || 0)} available to this browser.`; }).catch(() => {});
+  showStorageProtection($('storage-protection'), 'Aqua', { saved: areas.length > 0 });
 }
 $('area-form').onsubmit = async event => {
   event.preventDefault();
@@ -773,6 +775,8 @@ async function start() {
   coverageStatus();
   for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-nav']) $(id).disabled = false;
   renderNav(); anchor.resume(); if (mob) { startGps(); keepAwake(true); anchor.chip(); }
+  // Saved charts: ask again each start that the browser keep them (it may have said no before).
+  if (listAreas().length) void storageProtection({ saved: true });
   if (!listAreas().length && !remembered('offline-tip', false)) { remember('offline-tip', true); notice('Tip: tap the cloud at the top left to save charts for offline use.'); }
 }
 start().catch(error => notice(`Could not open the chart: ${error.message}`));

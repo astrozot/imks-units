@@ -1,7 +1,7 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
 importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'geology-tiles.js', 'trails.js', 'tile-store.js');
-const VERSION = 'terra-v138';
-const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'coordinates.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'track-stats.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'geology.js', 'geology-tiles.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'storage.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'geology-drape.js', 'geology-drape-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
+const VERSION = 'terra-v139';
+const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'coordinates.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'track-stats.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'geology.js', 'geology-tiles.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'storage.js', 'storage-status.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'geology-drape.js', 'geology-drape-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/precipitation.js', '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/refraction.js', '../js/refracteddisc.js', '../js/atmosphere.js', '../js/weather.js', '../js/radar.js', '../js/radar-core.js', '../js/radar-worker.js', '../js/cloudlayer.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainosmwater.js', '../js/terrainlakes.js', '../js/lakeice.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js', '../js/lenscalibration.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
   '../js/astro.js', '../js/vsop87.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../img/moon.webp'];
@@ -10,6 +10,22 @@ const SHELL_URLS = new Set(FILES.map(file => new URL(file, self.registration.sco
 // without a connection. Bounded; saved areas are never pruned from here.
 const BROWSE = 'terra-browse', BROWSE_LIMIT = 6000;
 const OPENFREEMAP = 'https://tiles.openfreemap.org/planet', MAPTERHORN = (z, x, y) => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
+// A weak signal (one bar in a valley) must not hold the map. Every download
+// gives up after NETWORK_LIMIT (a stuck request would keep one of the map's
+// few request slots). Where a recently viewed copy can answer, the network
+// gets NETWORK_WAIT first; it then goes on in the background and refreshes
+// the copy for next time.
+const NETWORK_WAIT = 4000, NETWORK_LIMIT = 30000;
+const netFetch = (url, options = {}) => fetch(url, { ...options, signal: AbortSignal.timeout?.(NETWORK_LIMIT) });
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// `network`: the fresh answer, or null when it failed (it never rejects).
+// `kept`: the copy to use when the network is slow, or null.
+async function preferNetwork(event, network, kept) {
+  event.waitUntil(network);
+  const copy = await kept;
+  if (!copy) return network;
+  return await Promise.race([network, pause(NETWORK_WAIT).then(() => null)]) || copy;
+}
 // The version in the query bypasses the HTTP cache and GitHub Pages' CDN
 // (10 minutes), so a version never caches a mix of old and new files.
 self.addEventListener('install', event => event.waitUntil(caches.open(VERSION).then(cache => Promise.all(FILES.map(async file => {
@@ -103,7 +119,7 @@ async function savedTile(kind, z, x, y) {
   return null;
 }
 let template = null;
-const baseTemplate = () => template ||= fetch(OPENFREEMAP).then(r => r.json()).then(json => {
+const baseTemplate = () => template ||= netFetch(OPENFREEMAP).then(r => r.json()).then(json => {
   const url = json.tiles?.[0];
   if (!/^https:\/\/tiles\.openfreemap\.org\//.test(url)) throw new Error('Unexpected tile catalogue');
   return url;
@@ -131,7 +147,7 @@ async function geologyTile(event, style, z, x, y) {
   if (kept || self.navigator.onLine === false) return kept || new Response(null, { status: 404 });
   // Macrostrat's vector units, for the rock-type style (drawn by the map).
   if (style === 'macrostrat') {
-    const response = await fetch(`https://tiles.macrostrat.org/carto/${z}/${x}/${y}.mvt`);
+    const response = await netFetch(`https://tiles.macrostrat.org/carto/${z}/${x}/${y}.mvt`);
     if (!response.ok) return new Response(null, { status: 404 });
     const data = await response.arrayBuffer(), copy = () => new Response(data, { headers: { 'Content-Type': 'application/x-protobuf' } });
     event.waitUntil(remember(key, copy(), BROWSE_GEOLOGY, BROWSE_GEOLOGY_LIMIT).catch(() => {}));
@@ -145,7 +161,7 @@ async function geologyTile(event, style, z, x, y) {
 }
 // A missing tile is null; other failures throw (so a failing source falls back to Esri).
 const getImage = async url => {
-  const response = await fetch(url);
+  const response = await netFetch(url);
   if (response.status === 404 || response.status === 204) return null;
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return { data: new Uint8Array(await response.arrayBuffer()), type: response.headers.get('Content-Type') };
@@ -158,7 +174,8 @@ async function aerialTile(event, z, x, y) {
     if (hit) return hit;
   }
   const key = event.request.url;
-  if (self.navigator.onLine !== false) {
+  const network = (async () => {
+    if (self.navigator.onLine === false) return null;
     const source = TerraAerial.pick(z, x, y);
     if (source.offline) {
       try {
@@ -167,14 +184,15 @@ async function aerialTile(event, z, x, y) {
       } catch { /* Esri, then the recently viewed copy */ }
     }
     try {
-      const response = await fetch(TerraAerial.ESRI.url(z, x, y));
+      const response = await netFetch(TerraAerial.ESRI.url(z, x, y));
       if (response.ok) {
         const data = new Uint8Array(await response.arrayBuffer());
         if (TerraAerial.isPhoto(response.headers.get('Content-Type'), data)) return photo(data);
       }
     } catch { /* the recently viewed copy */ }
-  }
-  return (await (await caches.open(BROWSE_AERIAL)).match(key)) || new Response(null, { status: 404 });
+    return null;
+  })().catch(() => null);
+  return await preferNetwork(event, network, caches.open(BROWSE_AERIAL).then(cache => cache.match(key))) || new Response(null, { status: 404 });
 }
 // Trail cells (signed routes, difficulty) and hut files: saved areas first, then
 // recently viewed files, then the network. A file is fetched whole and kept
@@ -203,16 +221,18 @@ async function cellData(event, kind, x, y) {
   if (cached) try { kept = await parse(await cached.arrayBuffer()); } catch { await browse.delete(url).catch(() => {}); }
   const age = kept ? Date.now() - Number(cached.headers.get('x-terra-fetched') || 0) : Infinity;
   if (self.navigator.onLine !== false && age > TRAILS_REFRESH && !(trailMisses.get(miss) > Date.now())) {
-    try {
-      const response = await fetch(url, { cache: 'no-cache' });
+    // { cell } when the network answered (cell null: the server has none), else null.
+    const network = (async () => {
+      const response = await netFetch(url, { cache: 'no-cache' });
       // Outside the built area: ask again in an hour, not for every tile.
-      if (response.status === 404) { trailMisses.set(miss, Date.now() + 36e5); if (cached) await browse.delete(url).catch(() => {}); return null; }
-      if (response.ok) {
-        const data = await response.arrayBuffer(), cell = await parse(data);
-        event.waitUntil(remember(url, new Response(data, { headers: { 'x-terra-fetched': String(Date.now()) } }), BROWSE_TRAILS, BROWSE_TRAILS_LIMIT).catch(() => {}));
-        return cell;
-      }
-    } catch { /* the recently viewed copy, if any */ }
+      if (response.status === 404) { trailMisses.set(miss, Date.now() + 36e5); if (cached) await browse.delete(url).catch(() => {}); return { cell: null }; }
+      if (!response.ok) return null;
+      const data = await response.arrayBuffer(), cell = await parse(data);
+      event.waitUntil(remember(url, new Response(data, { headers: { 'x-terra-fetched': String(Date.now()) } }), BROWSE_TRAILS, BROWSE_TRAILS_LIMIT).catch(() => {}));
+      return { cell };
+    })().catch(() => null);
+    const answer = await preferNetwork(event, network, kept && { cell: kept });
+    if (answer) return answer.cell;
   }
   return kept;
 }
@@ -254,7 +274,7 @@ async function loadAutoTile(event, kind, z, x, y) {
   const fetched = (async () => {
     if (self.navigator.onLine === false || (kind === 'dem' && demMissing.has(tile))) return null;
     const url = kind === 'base' ? (await baseTemplate()).replace('{z}', z).replace('{x}', x).replace('{y}', y) : MAPTERHORN(z, x, y);
-    const response = await fetch(url);
+    const response = await netFetch(url);
     if (!response.ok) {
       if (response.status === 404 && kind === 'dem') { if (demMissing.size > 20000) demMissing.clear(); demMissing.add(tile); }
       return null;
@@ -264,8 +284,9 @@ async function loadAutoTile(event, kind, z, x, y) {
     event.waitUntil(remember(key, copy.clone()).catch(() => {}));
     return copy;
   })().catch(() => null);
-  // Prefer fresh tiles online; a recently viewed copy answers offline.
-  return await fetched || await browse.match(key) || null;
+  // Prefer fresh tiles online; a recently viewed copy answers offline, or
+  // when the network is slow.
+  return await preferNetwork(event, fetched, browse.match(key)) || null;
 }
 async function autoTile(event, kind, z, x, y) {
   const tile = await loadAutoTile(event, kind, z, x, y);

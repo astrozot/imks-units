@@ -7,11 +7,11 @@
 // Each comes from saved areas first ('aqua-saved', written by offline.js),
 // then from recently viewed copies, then from the network.
 importScripts('land.js', 'depth.js');
-const VERSION = 'aqua-v16';
+const VERSION = 'aqua-v17';
 const FILES = ['./', 'index.html', 'aqua.css', 'app.js', 'style.js', 'seamarks.js', 'symbols.js', 'marine.js', 'nav.js', 'offline.js', 'land.js', 'depth.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md',
   // Shared with Terra: look, map engine, search, orientation and the panorama.
   '../terra/terra.css', '../terra/vendor/maplibre-gl.js', '../terra/vendor/maplibre-gl.css', '../terra/vendor/maplibre-contour.js', '../terra/vendor/maplibre-LICENSE.txt', '../terra/vendor/contour-LICENSE.txt',
-  '../terra/contour-actor.js', '../terra/map-performance.js', '../terra/search.js', '../terra/coordinates.js', '../terra/orientation.js', '../terra/mountains.js', '../terra/pano-phone.js', '../terra/terrain-source.js', '../terra/walking.js', '../terra/sun.js', '../terra/sky.js', '../terra/stars.js',
+  '../terra/contour-actor.js', '../terra/storage-status.js', '../terra/map-performance.js', '../terra/search.js', '../terra/coordinates.js', '../terra/orientation.js', '../terra/mountains.js', '../terra/pano-phone.js', '../terra/terrain-source.js', '../terra/walking.js', '../terra/sun.js', '../terra/sky.js', '../terra/stars.js',
   '../terra/mountain-worker.js', '../terra/mountain-ring-worker.js', '../terra/mountain-cover-worker.js', '../terra/mountain-names-worker.js',
   '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/refraction.js', '../js/refracteddisc.js', '../js/atmosphere.js', '../js/weather.js', '../js/radar.js', '../js/radar-core.js', '../js/radar-worker.js', '../js/cloudlayer.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainosmwater.js', '../js/terrainlakes.js', '../js/lakeice.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js', '../js/lenscalibration.js',
   '../js/astro.js', '../js/vsop87.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../img/moon.webp'];
@@ -20,6 +20,22 @@ const SAVED = 'aqua-saved', BROWSE = 'aqua-browse', BROWSE_LIMIT = 6000, DEPTHS 
 const OPENFREEMAP = 'https://tiles.openfreemap.org/planet', MAPTERHORN = (z, x, y) => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
 const SEAMARKS = 'https://aqua-seamarks.marco-lombardi.workers.dev/v1/';
 const MARKS_REFRESH = 7 * 864e5;
+// A weak signal at sea must not hold the chart. Every download gives up after
+// NETWORK_LIMIT (a stuck request would keep one of the map's few request
+// slots). Where a recently viewed copy can answer, the network gets
+// NETWORK_WAIT first; it then goes on in the background and refreshes the
+// copy for next time.
+const NETWORK_WAIT = 4000, NETWORK_LIMIT = 30000;
+const netFetch = (url, options = {}) => fetch(url, { ...options, signal: AbortSignal.timeout?.(NETWORK_LIMIT) });
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// `network`: the fresh answer, or null when it failed (it never rejects).
+// `kept`: the copy to use when the network is slow, or null.
+async function preferNetwork(event, network, kept) {
+  event.waitUntil(network);
+  const copy = await kept;
+  if (!copy) return network;
+  return await Promise.race([network, pause(NETWORK_WAIT).then(() => null)]) || copy;
+}
 
 // The version in the query bypasses the HTTP cache and the CDN, so a version
 // never caches a mix of old and new files.
@@ -47,30 +63,28 @@ const saved = key => (savedCache ||= caches.open(SAVED)).then(cache => cache.mat
 const gunzip = bytes => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 
 let template = null;
-const baseTemplate = () => template ||= fetch(OPENFREEMAP).then(r => r.json()).then(json => {
+const baseTemplate = () => template ||= netFetch(OPENFREEMAP).then(r => r.json()).then(json => {
   const url = json.tiles?.[0];
   if (!/^https:\/\/tiles\.openfreemap\.org\//.test(url)) throw new Error('Unexpected tile catalogue');
   return url;
 }).catch(error => { template = null; throw error; });
 
 // Vector and elevation tiles: saved, then the network (kept as recently
-// viewed), then the recently viewed copy.
+// viewed), then the recently viewed copy (also when the network is slow).
 async function rawTile(event, kind, z, x, y, key) {
   const hit = await saved(key);
   if (hit) return hit;
-  if (online()) {
-    try {
-      const url = kind === 'base' ? (await baseTemplate()).replace('{z}', z).replace('{x}', x).replace('{y}', y) : MAPTERHORN(z, x, y);
-      const response = await fetch(url);
-      if (response.ok) {
-        const data = await response.arrayBuffer();
-        const copy = () => new Response(data, { headers: { 'Content-Type': kind === 'base' ? 'application/x-protobuf' : 'image/webp' } });
-        event.waitUntil(remember(key, copy(), BROWSE, BROWSE_LIMIT).catch(() => {}));
-        return copy();
-      }
-    } catch { /* the recently viewed copy */ }
-  }
-  return (await (await caches.open(BROWSE)).match(key)) || null;
+  const network = (async () => {
+    if (!online()) return null;
+    const url = kind === 'base' ? (await baseTemplate()).replace('{z}', z).replace('{x}', x).replace('{y}', y) : MAPTERHORN(z, x, y);
+    const response = await netFetch(url);
+    if (!response.ok) return null;
+    const data = await response.arrayBuffer();
+    const copy = () => new Response(data, { headers: { 'Content-Type': kind === 'base' ? 'application/x-protobuf' : 'image/webp' } });
+    event.waitUntil(remember(key, copy(), BROWSE, BROWSE_LIMIT).catch(() => {}));
+    return copy();
+  })().catch(() => null);
+  return await preferNetwork(event, network, caches.open(BROWSE).then(cache => cache.match(key))) || null;
 }
 async function baseTile(event, z, x, y, key) {
   const response = await rawTile(event, 'base', z, x, y, key);
@@ -89,7 +103,7 @@ function depthGrid(z, x, y) {
   const id = `${z}/${x}/${y}`;
   let found = grids.get(id);
   if (!found) {
-    found = AquaDepth.heights(z, x, y);
+    found = AquaDepth.heights(z, x, y, netFetch);
     grids.set(id, found);
     found.catch(() => grids.delete(id));
     if (grids.size > 12) grids.delete(grids.keys().next().value);
@@ -129,17 +143,18 @@ async function seamarkCell(event, name, key) {
   const cache = await caches.open(MARKS), kept = await cache.match(key);
   const age = kept ? Date.now() - Number(kept.headers.get('x-aqua-fetched') || 0) : Infinity;
   if (online() && age > MARKS_REFRESH) {
-    try {
-      const response = await fetch(`${SEAMARKS}${name}`, { cache: 'no-cache' });
+    const network = (async () => {
+      const response = await netFetch(`${SEAMARKS}${name}`, { cache: 'no-cache' });
       if (response.status === 404) return EMPTY_CELL();
-      if (response.ok) {
-        const text = await response.text();
-        JSON.parse(text);
-        const copy = () => new Response(text, { headers: { 'Content-Type': 'application/json', 'x-aqua-fetched': String(Date.now()) } });
-        event.waitUntil(remember(key, copy(), MARKS, MARKS_LIMIT).catch(() => {}));
-        return copy();
-      }
-    } catch { /* the kept copy */ }
+      if (!response.ok) return null;
+      const text = await response.text();
+      JSON.parse(text);
+      const copy = () => new Response(text, { headers: { 'Content-Type': 'application/json', 'x-aqua-fetched': String(Date.now()) } });
+      event.waitUntil(remember(key, copy(), MARKS, MARKS_LIMIT).catch(() => {}));
+      return copy();
+    })().catch(() => null);
+    const answer = await preferNetwork(event, network, kept);
+    if (answer) return answer;
   }
   // Unreachable and never fetched: an error, not an empty cell, so that the
   // map retries later and offline saving does not keep a cell without marks.

@@ -4,6 +4,7 @@ import { mapStyle, contourFadeZoom, CONTOUR_LAYERS, MAP_CREDIT, DEM_CREDIT } fro
 import { THEMES, THEME_IDS, theme, lineColor, overlayPaint, isSolid } from './themes.js';
 import { installIcons } from './icons.js';
 import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
+import { showStorageProtection } from './storage-status.js';
 import { areaBounds, downloadPlan, aerialPlan, downloadArea, verifyRegion, tileCacheName, AERIAL_TILE_BYTES } from './download.js';
 import './aerial-coverage.js';
 import './aerial.js';
@@ -694,6 +695,8 @@ async function renderRegions() {
   refreshAreaForecasts();
   const estimate = await navigator.storage?.estimate?.();
   $('storage-info').textContent = estimate?.quota ? `${formatBytes(estimate.usage || 0)} used of about ${formatBytes(estimate.quota)} available to Terra in this browser.` : '';
+  // Not awaited: Firefox's persist() waits for the user's answer to its prompt.
+  void showStorageProtection($('storage-protection'), 'Terra', { saved: regions.length > 0 });
 }
 // --- Forecasts for saved areas: a grid of full forecasts over each area (7×7
 // places at most, about 8 km apart), refreshed when older than 3 hours while
@@ -1057,7 +1060,6 @@ async function start() {
   coverageStatus();
   for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-track', 'open-places']) $(id).disabled = false;
   positions.start();
-  navigator.storage?.persisted?.().then(persisted => { if (!persisted && regions.length) navigator.storage.persist?.(); });
   // Offline maps live behind the status cloud: say so once, until an area is saved.
   if (!regions.length && !remembered('offline-tip', false)) { remember('offline-tip', true); notice('Tip: tap the cloud at the top left to save maps for offline use.'); }
 }
