@@ -17,6 +17,7 @@ html.night .maplibregl-canvas { filter: brightness(.92); }
 .nav-hud b { font-size: 1.02rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav-hud .pos b { font-size: .86rem; font-weight: 600; }
 body.hud .fabs { top: calc(var(--safe-top) + 112px); }
+#center-height.warn { color: var(--warn); }
 .alarm-chip.alarm { background: #d0213f; color: #fff; }
 .alarm-chip.alarm .rec-dot { background: #fff; animation: rec-pulse 1s ease-in-out infinite; }
 

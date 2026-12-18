@@ -803,8 +803,10 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const setSky = on => { if (!!weatherOn() === on) return; onWeather(on); renderSky(); timeLabel(); requestDraw(); };
   // Ground colours (as Layers › Panorama › Ground colours).
   const geologyShown = () => ['rocks', 'maps'].includes(ground());
-  const renderGround = () => { for (const b of $('ground-modes').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.ground === ground())); };
-  for (const b of $('ground-modes').querySelectorAll('button')) b.onclick = () => { if (ground() === b.dataset.ground) return; onGround(b.dataset.ground); renderGround(); updateGround(); };
+  // (Aqua has no geology layer and so no ground buttons.)
+  const groundButtons = () => $('ground-modes')?.querySelectorAll('button') ?? [];
+  const renderGround = () => { for (const b of groundButtons()) b.setAttribute('aria-pressed', String(b.dataset.ground === ground())); };
+  for (const b of groundButtons()) b.onclick = () => { if (ground() === b.dataset.ground) return; onGround(b.dataset.ground); renderGround(); updateGround(); };
   $('sky-forecast').onclick = () => setSky(true);
   $('sky-clear').onclick = () => setSky(false);
   $('time-now').onclick = () => { lightMinutes = null; lightDay = 0; renderDays(); timeLabel(); requestDraw(); };

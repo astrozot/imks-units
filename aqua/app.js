@@ -18,7 +18,7 @@ const $ = id => document.getElementById(id);
 const NM = 1852;
 const remembered = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`aqua:${key}`)) ?? fallback; } catch { return fallback; } };
 const remember = (key, value) => { try { localStorage.setItem(`aqua:${key}`, JSON.stringify(value)); } catch { /* the chart works without saved preferences */ } };
-const DEFAULTS = { draft: 1.8, margin: 1, eye: 2.5, speed: 5, depthShading: true, contours: true, seabed: true, seamarks: true, night: false, radar: false, skyline: false, weather: true, labels: { peaks: true, settlements: true, water: true, cabins: false }, anchorRadius: 40 };
+const DEFAULTS = { draft: 1.8, margin: 1, eye: 2.5, speed: 5, depthShading: true, contours: true, seabed: true, seamarks: true, night: false, radar: false, skyline: false, weather: true, center: true, labels: { peaks: true, settlements: true, water: true, cabins: false }, anchorRadius: 40 };
 let settings = { ...DEFAULTS, ...remembered('settings', {}) };
 const safety = () => settings.draft + settings.margin;
 const styleSettings = () => ({ ...settings, safety: safety() });
@@ -76,7 +76,7 @@ options('margin', [0.3, 0.5, 1, 1.5, 2, 3, 5], v => `${v} m`);
 options('eye', [1, 1.5, 2, 2.5, 3, 4, 5, 8, 12, 20], v => `${v} m`);
 options('speed', [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25], v => `${v} kn`);
 for (const id of ['draft', 'margin', 'eye', 'speed']) $(id).onchange = () => { settings[id] = Number($(id).value); updateSettings(); };
-for (const id of ['depthShading', 'contours', 'seabed', 'seamarks', 'night', 'radar', 'skyline', 'weather']) $(id).onchange = () => { settings[id] = $(id).checked; updateSettings(); };
+for (const id of ['depthShading', 'contours', 'seabed', 'seamarks', 'night', 'radar', 'skyline', 'weather', 'center']) $(id).onchange = () => { settings[id] = $(id).checked; updateSettings(); };
 $('toggle-night').onclick = () => { settings.night = !settings.night; updateSettings(); };
 $('anchor-radius').onchange = () => { settings.anchorRadius = Number($('anchor-radius').value); updateSettings(); anchor.redraw(); };
 let shownNight = null;
@@ -86,7 +86,8 @@ function updateSettings() {
   root.dataset.theme = P.ui; root.classList.toggle('night', !!settings.night);
   document.querySelector('meta[name="theme-color"]').content = settings.night ? '#14110d' : '#123a5c';
   for (const id of ['draft', 'margin', 'eye', 'speed']) $(id).value = String(settings[id]);
-  for (const id of ['depthShading', 'contours', 'seabed', 'seamarks', 'night', 'radar', 'skyline', 'weather']) $(id).checked = !!settings[id];
+  for (const id of ['depthShading', 'contours', 'seabed', 'seamarks', 'night', 'radar', 'skyline', 'weather', 'center']) $(id).checked = !!settings[id];
+  showCenter();
   radar?.setEnabled(!!settings.radar);
   const credit = $('map-credit');
   if (credit) credit.textContent = `© OpenStreetMap · EMODnet${settings.radar ? ' · Radar DPC, OPERA' : ''}`;
@@ -235,6 +236,40 @@ function placePin(lat, lon) {
   el.innerHTML = '<svg viewBox="0 0 30 40" aria-hidden="true"><path class="body" d="M15 1.2C7.4 1.2 1.2 7.2 1.2 14.7c0 9.6 11.3 20.8 12.8 22.2a1.4 1.4 0 0 0 2 0c1.5-1.4 12.8-12.6 12.8-22.2C28.8 7.2 22.6 1.2 15 1.2Z"/><circle class="eye" cx="15" cy="14.6" r="5"/></svg>';
   pin = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 1] }).setLngLat([lon, lat]).addTo(map);
 }
+// Depth at a point, with what makes it unknown: land, or a harbour basin.
+const formatDepth = d => `${d < 10 ? d.toFixed(1) : Math.round(d)} m`;
+function depthHere(lat, lon) {
+  // The chart's land is the vector map's: EMODnet's shore cells under it read as sea level.
+  const onLand = !!map.getLayer('land') && map.queryRenderedFeatures(map.project([lon, lat]), { layers: ['land'] }).length > 0;
+  // In a harbour basin the depth model only interpolates: say so instead.
+  const basin = !onLand && !!basinAt(seamarkData, [lat, lon]);
+  return (onLand || basin ? Promise.resolve(null) : depthAt([lat, lon], depthUrl())).then(d => ({ d, onLand, basin }));
+}
+
+// --- Chart centre: cross, depth and position -----------------------------------
+let centerFrame = 0, centerQuery = 0;
+function centerPoint() {
+  const box = map.getContainer().getBoundingClientRect(), p = map.unproject([box.width / 2, box.height / 2]);
+  return [p.lat, ((p.lng + 540) % 360) - 180];
+}
+function showCenter() {
+  const on = !!(map && settings.center);
+  $('crosshair').hidden = $('center-readout').hidden = !on;
+  document.querySelector('.top .bar').classList.toggle('centred', on);
+  if (!on || centerFrame) return;
+  centerFrame = requestAnimationFrame(() => {
+    centerFrame = 0;
+    const [lat, lon] = centerPoint(), query = ++centerQuery, height = $('center-height');
+    $('center-place').textContent = formatPosition([lat, lon]);
+    depthHere(lat, lon).then(({ d, onLand, basin }) => {
+      if (query !== centerQuery) return;
+      height.textContent = onLand ? 'Land' : basin ? 'Basin' : d === null ? '– m' : formatDepth(d);
+      height.classList.toggle('warn', d !== null && d < safety());
+    });
+  });
+}
+$('center-readout').onclick = () => { if (!map) return; const [lat, lon] = centerPoint(); showPoint({ lat, lon }); };
+
 function showPoint({ lat, lon, title = '', kind = '', rows = [], tags = null }) {
   pointPlace = [lat, lon, title];
   openSheet('point-sheet');
@@ -245,11 +280,7 @@ function showPoint({ lat, lon, title = '', kind = '', rows = [], tags = null }) 
   const add = (name, value) => { const dd = node('dd', value); list.append(node('dt', name), dd); return dd; };
   for (const [name, value] of rows) add(name, value);
   const depth = add('Depth', '…');
-  // The chart's land is the vector map's: EMODnet's shore cells under it read as sea level.
-  const onLand = map.getLayer('land') && map.queryRenderedFeatures(map.project([lon, lat]), { layers: ['land'] }).length > 0;
-  // In a harbour basin the depth model only interpolates: say so instead.
-  const basin = !onLand && basinAt(seamarkData, [lat, lon]);
-  (onLand || basin ? Promise.resolve(null) : depthAt([lat, lon], depthUrl())).then(d => { if (pointPlace?.[0] !== lat) return; depth.textContent = onLand ? 'Land' : basin ? 'Unknown in harbour basins: see the harbour plan or ask the harbour office' : d === null ? (shellReady ? 'Land, or no depth data here' : 'Unavailable') : `≈ ${d < 10 ? d.toFixed(1) : Math.round(d)} m${d < safety() ? ' · under your safety depth' : ''}`; depth.classList.toggle('warn', d !== null && d < safety()); });
+  depthHere(lat, lon).then(({ d, onLand, basin }) => { if (pointPlace?.[0] !== lat) return; depth.textContent = onLand ? 'Land' : basin ? 'Unknown in harbour basins: see the harbour plan or ask the harbour office' : d === null ? (shellReady ? 'Land, or no depth data here' : 'Unavailable') : `≈ ${formatDepth(d)}${d < safety() ? ' · under your safety depth' : ''}`; depth.classList.toggle('warn', d !== null && d < safety()); });
   add('Position', formatPosition([lat, lon]));
   if (lastFix) add('From you', `${formatCourse(bearing(lastFix, [lat, lon]))} · ${formatNm(distance(lastFix, [lat, lon]))}`);
   $('point-note').textContent = tags ? 'Mapped by OpenStreetMap volunteers: check against official charts and the List of Lights.' : '';
@@ -718,7 +749,9 @@ function createMap() {
     const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing() });
     coverageStatus(); updateFrame(); refreshSeamarks();
   });
-  map.on('move', () => { if (openSheetId === 'packs-dialog') updateFrame(); });
+  map.on('move', () => { if (openSheetId === 'packs-dialog') updateFrame(); showCenter(); });
+  map.on('idle', showCenter);
+  addEventListener('resize', showCenter);
   map.on('dragstart', () => { if (following) { following = false; locateState(); } });
   map.on('rotate', () => { $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
   map.on('click', event => {
