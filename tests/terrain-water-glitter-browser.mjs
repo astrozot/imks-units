@@ -50,12 +50,19 @@ try{
    const p=pixels(),at=(x,y)=>{const i=((c.height-1-y)*c.width+x)*4;return p[i]+p[i+1]+p[i+2];};
    let column=0,side=0;
    for(let y=175;y<240;y++){column+=at(300,y);side+=(at(200,y)+at(400,y))/2;}
-   out[name]={excess:(column-side)/65};
+   // The column's width just below the horizon (rows 190-215): each point of
+   // the disc lays its own glitter, so it is about as wide as the disc
+   // (radius·0.0093/2 ≈ 14 px), not the facets' thread (~5 px). Median
+   // over the rows: resolved waves break up a few.
+   const widths=[];
+   for(let y=190;y<216;y++){const base=(at(150,y)+at(450,y))/2,ex=[];for(let x=200;x<=400;x++)ex.push(at(x,y)-base);const m=Math.max(...ex);widths.push(ex.filter(v=>v>m/2).length);}
+   out[name]={excess:(column-side)/65,width:widths.sort((a,b)=>a-b)[13]};
   }
   return out;
  });
  assert.ok(results.halfSet.excess>1.8*Math.max(1,results.set.excess)&&results.halfSet.excess>8,`A half-set Sun still glitters on the sea: ${JSON.stringify(results)}`);
+ assert.ok(results.halfSet.width>=10,`A half-set Sun's glitter is as wide as its disc, not a thread: ${JSON.stringify(results)}`);
  assert.ok(results.open.max>=8,`Moon glitter shows on open water in twilight: ${JSON.stringify(results)}`);
  assert.ok(results.ridge.max<=2&&results.ridge.sum<results.open.sum*0.02,`A ridge hiding the Moon removes its glitter: ${JSON.stringify(results)}`);
- console.log('Water glitter browser: twilight Moon glitter on open water, removed by a ridge hiding the Moon; a half-set Sun glitters on the sea', JSON.stringify(results));
+ console.log('Water glitter browser: twilight Moon glitter on open water, removed by a ridge hiding the Moon; a half-set Sun glitters on the sea, as wide as its disc', JSON.stringify(results));
 }finally{await browser.close();server.close();}

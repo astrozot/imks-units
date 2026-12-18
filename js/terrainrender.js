@@ -727,22 +727,53 @@ float smithLambda(float c){c=clamp(c,1e-4,1.0);float a=c/(sqrt(WATER_M2)*sqrt(1.
 // a grazing angle. Glitter comes from the visible segment, as if from its
 // centroid; E already holds the visible fraction (atmTransmission's
 // smoothstep over the disc radius).
+// The disc's own extent is folded into the facets' slope distribution: near
+// grazing the facets' lobe is far narrower in azimuth than the disc (its
+// width there is ~2σ·(Sun's elevation + view's depression), a fraction of a
+// mrad), so a point Sun drew a thread of glitter where each point of the disc
+// lays its own column, as wide as the disc's visible chord.
 const float DISC_RADIUS=0.00465;
+// erfc(x), x≥0 (Abramowitz & Stegun 7.1.26), with a relative tail.
+float erfcPos(float x){float t=1.0/(1.0+0.3275911*x);return t*(0.254829592+t*(-0.284496736+t*(1.421413741+t*(-1.453152027+t*1.061405429))))*exp(-x*x);}
+// Density of one slope axis: a Gaussian (mean square m: Beckmann's, both
+// axes) convolved with a uniform spread of half-width a.
+float boxedSlope(float s,float a,float m){
+ s=abs(s);
+ if(a<0.05*sqrt(m)){float q=m+0.6667*a*a;return exp(-s*s/q)/sqrt(3.141592653589793*q);}
+ float k=sqrt(m),x1=(s+a)/k,x2=(s-a)/k;
+ float d=x2>=0.0?erfcPos(x2)-erfcPos(x1):2.0-erfcPos(-x2)-erfcPos(x1);
+ return max(d,0.0)/(4.0*a);
+}
 vec3 waterGlint(vec3 v,float cv,vec3 up,vec3 nrm,vec3 L,vec3 E){
  float e=asin(clamp(dot(L,up),-1.0,1.0)),u=e/DISC_RADIUS;
  if(u<=-1.0)return vec3(0);
+ // Visible part of the disc, in disc radii: its widest chord's half-width
+ // and its height.
+ float wid=1.0,hgt=2.0;
  if(u<1.0){
   // Segment above the horizon (at y=c=-u in disc radii): area A, centroid y.
   float c=-u,s=sqrt(1.0-c*c),A=acos(c)-c*s,y=2.0*s*s*s/(3.0*max(A,1e-6));
   vec3 across=L-dot(L,up)*up;float lf=length(across);
   e=max(e+y*DISC_RADIUS,1e-4);
   if(lf>1e-6)L=across/lf*cos(e)+up*sin(e);
+  wid=c>0.0?s:1.0;hgt=1.0-c;
  }
  // Facets about the resolved waves' normal (nrm; cv: the view's cosine to it).
  float cs=dot(L,nrm);
  if(cs<=0.0||cv<=1e-4)return vec3(0);
- vec3 h=normalize(L-v);float ch=max(dot(h,nrm),1e-3),t2=(1.0-ch*ch)/(ch*ch);
- float D=exp(-t2/WATER_M2)/(3.141592653589793*WATER_M2*ch*ch*ch*ch);
+ vec3 w=L-v,h=normalize(w);float wn=dot(w,nrm),ch=max(dot(h,nrm),1e-3);
+ // Slope axes: b across the light's direction, a toward it; t: the disc's
+ // extent along a (in the plane of nrm and L).
+ vec3 b=cross(nrm,L);float lb=length(b);
+ b=lb>1e-6?b/lb:normalize(cross(nrm,abs(nrm.x)<0.9?vec3(1,0,0):vec3(0,1,0)));
+ vec3 a=cross(b,nrm),t=cross(b,L);
+ float sa=dot(w,a)/wn,sb=dot(w,b)/wn;
+ // A disc radius in slope: across, r/wn exactly; along, by the derivative
+ // of sa. The chord as a uniform spread of the same variance (half-width
+ // √3/2 of the chord's); along it, the segment's variance (height²/16).
+ float da=DISC_RADIUS*(dot(t,a)*wn-dot(w,a)*dot(t,nrm))/(wn*wn);
+ float ma=WATER_M2+0.125*da*da*hgt*hgt;
+ float D=exp(-sa*sa/ma)/sqrt(3.141592653589793*ma)*boxedSlope(sb,0.8660254*DISC_RADIUS*wid/wn,WATER_M2)/(ch*ch*ch*ch);
  float G=1.0/(1.0+smithLambda(cv)+smithLambda(cs));
  return E*fresnelWater(dot(h,L))*D*G/(4.0*cv)*scatteringExposure;
 }
