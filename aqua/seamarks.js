@@ -5,6 +5,13 @@
 export const CELL = 2;
 export const AREA_TYPES = new Set(['restricted_area', 'military_area', 'production_area', 'marine_farm', 'dumping_ground', 'precautionary_area', 'cable_area', 'pipeline_area']);
 export const BASE = 'https://aqua-seamarks.marco-lombardi.workers.dev/v1/';
+// Harbour basins and marinas (seamark:type=harbour_basin, leisure=marina):
+// enclosed water that EMODnet's ~115 m grid cannot resolve. The chart marks
+// them "depth unknown" rather than guessing. Accepts raw OSM tags or cell tags
+// (seamark: prefix removed).
+// Possible future revision: real basin depths (dredged-area tags, port
+// authority surveys or national open data) where they exist.
+export const isBasin = t => !!t && (t['seamark:type'] === 'harbour_basin' || t.type === 'harbour_basin' || t.leisure === 'marina');
 export const cellKey = (x, y) => `${x}-${y}`;
 export const cellsFor = ([w, s, e, n]) => {
   const out = [];
@@ -40,6 +47,8 @@ export const COLOUR_HEX = { white: '#f7f3e3', red: '#e0262f', green: '#16a34a', 
 // Flare colour on the map (as electronic charts: white lights drawn yellow).
 export const flareColour = colour => ({ white: '#f2c200', yellow: '#f2c200', red: '#e0262f', green: '#16a34a', blue: '#1d4ed8', violet: '#7c3aed', orange: '#f28c28', amber: '#f2a900' }[colour] || '#c026d3');
 const CHARACTER_NAMES = { F: 'Fixed', Fl: 'Flashing', LFl: 'Long-flashing', Q: 'Quick', VQ: 'Very quick', UQ: 'Ultra quick', Iso: 'Isophase', Oc: 'Occulting', IQ: 'Interrupted quick', IVQ: 'Interrupted very quick', IUQ: 'Interrupted ultra quick', Mo: 'Morse', FFl: 'Fixed and flashing', FLFl: 'Fixed and long-flashing', OcFl: 'Occulting and flashing', Al: 'Alternating', 'Q+LFl': 'Quick + long flash', 'VQ+LFl': 'Very quick + long flash', 'UQ+LFl': 'Ultra quick + long flash' };
+// Alternating lights (Al.Fl, Al.Oc, …) change colour with the base rhythm.
+const baseCharacter = c => String(c || 'F').replace(/^Al\./, '');
 
 // The light's sectors (light:N:… tags) or its single light (light:…).
 export function lightsOf(t) {
@@ -63,7 +72,7 @@ export function lightLabel(lights, { height = true } = {}) {
   const ranges = lights.map(l => l.range).filter(Boolean), range = ranges.length ? `${Math.max(...ranges)}M` : '';
   return [`${character}${group}`, colours, period, h, range].filter(Boolean).join(' ');
 }
-export const characterName = c => CHARACTER_NAMES[c] || c || 'Fixed';
+export const characterName = c => /^Al\./.test(c || '') ? `Alternating ${(CHARACTER_NAMES[baseCharacter(c)] || baseCharacter(c)).toLowerCase()}` : CHARACTER_NAMES[c] || c || 'Fixed';
 
 // The light's rhythm as [on, off, on, off, …] seconds over one period:
 // the tagged sequence ("0.2+(2.8)+…": light, (eclipse)), else the usual
@@ -82,7 +91,7 @@ export function rhythm(light) {
     if (out.length % 2) out.push(0);
     if (out.length >= 2 && out.some(v => v > 0)) return out;
   }
-  const c = String(light.character || 'F'), period = light.period || null;
+  const c = baseCharacter(light.character), period = light.period || null;
   const groups = String(light.group ?? '').split('+').map(g => parseInt(g, 10)).filter(n => n > 0);
   const n = groups[0] || 1;
   const fill = (pattern, total) => { const sum = pattern.reduce((a, b) => a + b, 0); if (total && total > sum) pattern[pattern.length - 1] += total - sum; return pattern; };
@@ -129,7 +138,7 @@ export const geographicRange = (lightHeight, eyeHeight) => 2.075 * (Math.sqrt(Ma
 
 // --- Chart symbols ------------------------------------------------------------------------
 // Each feature gets the id of its symbol image; symbols.js draws ids on demand.
-const SHAPES = { conical: 'cone', can: 'can', spherical: 'sphere', pillar: 'pillar', spar: 'spar', barrel: 'barrel', super_buoy: 'super', ice_buoy: 'pillar' };
+const SHAPES = { conical: 'cone', can: 'can', spherical: 'sphere', pillar: 'pillar', spar: 'spar', barrel: 'barrel', 'super-buoy': 'super', super_buoy: 'super', ice_buoy: 'pillar' };
 const BEACON_SHAPES = { stake: 'stake', pole: 'stake', perch: 'stake', post: 'stake', withy: 'withy', tower: 'tower', lattice: 'lattice', pile: 'stake', cairn: 'cairn', buoyant: 'pillar' };
 function markSymbol(t, type) {
   const beacon = type.startsWith('beacon');
@@ -137,7 +146,7 @@ function markSymbol(t, type) {
   const category = t[`${type}:category`];
   let colours = list(t[`${type}:colour`]);
   // Usual colours where the mapper left them out (IALA A, as in Europe).
-  if (!colours.length) colours = type.endsWith('lateral') ? [category === 'starboard' ? 'green' : category === 'port' ? 'red' : category === 'preferred_channel_port' ? 'green' : 'red'] : type.endsWith('cardinal') ? ({ north: ['black', 'yellow'], south: ['yellow', 'black'], east: ['black', 'yellow', 'black'], west: ['yellow', 'black', 'yellow'] }[category] || ['yellow', 'black']) : type.endsWith('isolated_danger') ? ['black', 'red', 'black'] : type.endsWith('safe_water') ? ['red', 'white'] : type.endsWith('special_purpose') ? ['yellow'] : ['grey'];
+  if (!colours.length) colours = type.endsWith('lateral') ? ({ starboard: ['green'], port: ['red'], preferred_channel_port: ['green', 'red', 'green'], preferred_channel_starboard: ['red', 'green', 'red'] }[category] || ['red']) : type.endsWith('cardinal') ? ({ north: ['black', 'yellow'], south: ['yellow', 'black'], east: ['black', 'yellow', 'black'], west: ['yellow', 'black', 'yellow'] }[category] || ['yellow', 'black']) : type.endsWith('isolated_danger') ? ['black', 'red', 'black'] : type.endsWith('safe_water') ? ['red', 'white'] : type.endsWith('special_purpose') ? ['yellow'] : ['grey'];
   const pattern = t[`${type}:colour_pattern`] || (colours.length > 1 ? (type.endsWith('safe_water') ? 'vertical' : 'horizontal') : '');
   const fallback = type.endsWith('lateral') ? (category === 'starboard' || category === 'preferred_channel_port' ? 'cone' : 'can') : type.endsWith('cardinal') || type.endsWith('isolated_danger') ? 'pillar' : type.endsWith('safe_water') ? 'sphere' : 'can';
   const topShape = t['topmark:shape'] || (type.endsWith('cardinal') ? { north: '2 cones up', south: '2 cones down', east: '2 cones base together', west: '2 cones point together' }[category] : type.endsWith('isolated_danger') ? '2 spheres' : type.endsWith('safe_water') ? 'sphere' : '') || '';
@@ -160,8 +169,8 @@ export function classify(tags) {
   else if (type === 'marina' || type === 'small_craft_facility') symbol = 'marina';
   else if (type === 'anchorage' || type === 'anchor_berth') symbol = 'anchor';
   else if (type === 'mooring') symbol = t['mooring:category'] === 'buoy' ? 'mooringbuoy' : 'mooring';
-  else if (type === 'wreck') symbol = /dangerous|mast/.test(t['wreck:category'] || '') ? 'wreckdanger' : 'wreck';
-  else if (type === 'rock') symbol = t['rock:water_level'] === 'awash' ? 'rockawash' : t['rock:water_level'] === 'covers' ? 'rockcovers' : 'rock';
+  else if (type === 'wreck') symbol = ['dangerous', 'mast_showing'].includes(t['wreck:category']) ? 'wreckdanger' : 'wreck';
+  else if (type === 'rock') symbol = { awash: 'rockawash', covers: 'rockcovers', dry: 'rockdry', always_dry: 'rockdry' }[t['rock:water_level']] || 'rock';
   else if (type === 'obstruction') symbol = 'obstruction';
   else if (type === 'platform') symbol = 'platform';
   else if (type === 'landmark') symbol = 'landmark';
@@ -178,6 +187,8 @@ export function classify(tags) {
   return { type, kind: label, name, symbol, minzoom: z, rank, lights, range };
 }
 
+// Named with their symbol's main label (seamark-labels in style.js).
+const NAMED_EARLY = new Set(['harbour', 'marina', 'light_major', 'anchorage']);
 // GeoJSON from cell features [id, lon, lat, tags, optional area geometry].
 export function toGeoJSON(features) {
   const out = [];
@@ -188,8 +199,12 @@ export function toGeoJSON(features) {
       const category = humanize(tags[`${c.type}:category`]);
       out.push({ type: 'Feature', properties: { id, kind: c.kind, name: c.name, type: c.type, minzoom: c.minzoom, rank: c.rank, area: true, lon, lat, restriction, label: [c.name || category || c.kind, restriction].filter(Boolean).join(' · ') }, geometry });
     }
+    if (geometry && isBasin(tags)) out.push({ type: 'Feature', properties: { id, basin: true, name: c.name }, geometry });
     if (NOT_POINTS.has(c.type) && !c.lights.length) continue;
     const props = { id, kind: c.kind, name: c.name, symbol: c.symbol, minzoom: c.minzoom, rank: c.rank, type: c.type };
+    // Names of marks, minor lights, rocks and wrecks (buoy numbers identify them
+    // against charts and pilot books) once the chart is close enough to place them.
+    if (c.name && !NAMED_EARLY.has(c.type)) props.namezoom = Math.max(c.minzoom + 3, 13);
     if (c.lights.length) {
       const colours = [...new Set(c.lights.flatMap(l => list(l.colour)))];
       props.flare = `flare|${colours.length > 1 && c.lights.some(l => l.start !== null) ? 'sector' : colours[0] || 'white'}`;
@@ -201,6 +216,18 @@ export function toGeoJSON(features) {
     out.push({ type: 'Feature', id: out.length, properties: props, geometry: { type: 'Point', coordinates: [lon, lat] } });
   }
   return { type: 'FeatureCollection', features: out };
+}
+
+// Whether a point [lat, lon] lies in one of the basins of a toGeoJSON collection.
+const inRing = (x, y, ring) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+const inPolygon = (x, y, rings) => inRing(x, y, rings[0]) && !rings.slice(1).some(r => inRing(x, y, r));
+export function basinAt(collection, [lat, lon]) {
+  for (const f of collection?.features || []) {
+    if (!f.properties.basin) continue;
+    const g = f.geometry, polygons = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
+    if (polygons.some(p => inPolygon(lon, lat, p))) return f;
+  }
+  return null;
 }
 
 // Rows for a seamark's details sheet: [name, value] pairs.

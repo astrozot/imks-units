@@ -81,14 +81,18 @@ export async function saveArea({ name, bounds, signal, progress = () => {} }) {
             const headers = { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream' };
             if (depth) headers['X-Aqua-Depth'] = r.headers.get('X-Aqua-Depth') || '';
             await cache.put(job.key, new Response(data, { headers }));
-          } else if (job.kind === 'base' && r.status !== 404) failed.push(job);
-        } catch (error) { if (signal.aborted) throw error; if (job.kind === 'base') failed.push(job); }
+          } else if (r.status !== 404) failed.push(job);
+        } catch (error) { if (signal.aborted) throw error; failed.push(job); }
       }
       progress(++done, jobs.length, bytes);
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
-  if (failed.length > p.base.length * 0.02) throw new Error(`${failed.length} chart tiles could not be downloaded. Try again; tiles already saved are kept.`);
+  // A few chart tiles may fail (the map degrades locally). Depths and
+  // seamarks are the chart's safety content: any failure fails the save.
+  const lost = kind => failed.filter(job => kind.includes(job.kind)).length;
+  const missing = [lost(['base']) > p.base.length * 0.02 && `${lost(['base'])} chart tiles`, lost(['depth', 'depthc']) && `${lost(['depth', 'depthc'])} depth tiles`, lost(['cell']) && `${lost(['cell'])} seamark cells`].filter(Boolean);
+  if (missing.length) throw new Error(`${missing.join(', ')} could not be downloaded. Try again; files already saved are kept.`);
   const area = { id: crypto.randomUUID(), name, bounds, created: Date.now(), bytes, files: jobs.length, maxZoom: p.maxZoom };
   storeAreas([...listAreas(), area]);
   navigator.serviceWorker?.controller?.postMessage({ type: 'saved-changed' });

@@ -15,6 +15,14 @@ panorama terrain, including while following GPS. Advanced users can also
 import paired vector/elevation PMTiles archives. See [Terra's guide](terra/README.md)
 and the regional preparation tool (`tools/terra-region.py`).
 
+[![Aqua](https://img.shields.io/badge/Web_App-Aqua-teal)](https://astrozot.github.io/imks-units/aqua/)
+
+**[Aqua](aqua/)** is the fourth standalone app (a draft in progress): sea
+charts for small boats, with depth shading, navigation buoys, beacons and
+hazards, restricted and other marine areas, and Terra's rain radar over sea
+and land. Browse online or save areas for offline use. See
+[Aqua's guide](aqua/README.md).
+
 # iMKS Units
 
 For implemented astronomical corrections, validation results, remaining limits

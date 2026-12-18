@@ -1,6 +1,6 @@
 import { formatCoordinates } from '../terra/coordinates.js';
 import { mapStyle, MAP_CREDIT, DEPTH_CREDIT, palette, depthColors, contourFilter, contourWidth, safetyLevel, levelDepth } from './style.js';
-import { toGeoJSON, cellsFor, cellKey, details, rhythm, lightOn, flareColour, BASE as SEAMARK_BASE } from './seamarks.js';
+import { toGeoJSON, cellsFor, cellKey, details, rhythm, lightOn, flareColour, basinAt, BASE as SEAMARK_BASE } from './seamarks.js';
 import { installSymbols } from './symbols.js';
 import { marinePanel } from './marine.js';
 import { distance, bearing, destination, formatNm, formatCourse, formatKn, formatPosition, formatDuration, motion, depthAt, legs, shoalCheck } from './nav.js';
@@ -100,7 +100,6 @@ function updateSettings() {
   if (shownNight !== settings.night) { shownNight = settings.night; map.setStyle(currentStyle(), { diff: true }); afterStyle(); return; }
   const S = styleSettings();
   if (map.getLayer('depth')) { map.setPaintProperty('depth', 'color-relief-color', depthColors(S)); map.setPaintProperty('depth', 'color-relief-opacity', settings.depthShading ? 1 : 0); }
-  if (map.getLayer('coastal-shallows')) map.setLayoutProperty('coastal-shallows', 'visibility', settings.depthShading ? 'visible' : 'none');
   if (map.getLayer('seabed')) map.setLayoutProperty('seabed', 'visibility', settings.seabed ? 'visible' : 'none');
   for (const id of ['contours', 'contour-labels']) if (map.getLayer(id)) { map.setLayoutProperty(id, 'visibility', settings.contours ? 'visible' : 'none'); map.setFilter(id, contourFilter(S)); }
   if (map.getLayer('contours')) {
@@ -109,12 +108,13 @@ function updateSettings() {
     map.setPaintProperty('contours', 'line-width', contourWidth(isSafety));
     map.setPaintProperty('contour-labels', 'text-color', ['case', isSafety, P.safety, P.contourText]);
   }
-  for (const id of ['seamark-area-fill', 'seamark-area-boundaries', 'seamark-area-labels', 'seamark-sectors', 'seamark-flares', 'seamark-icons', 'seamark-labels']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', settings.seamarks ? 'visible' : 'none');
+  for (const id of ['harbour-basins', 'harbour-basin-edges']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', settings.depthShading || settings.contours ? 'visible' : 'none');
+  for (const id of ['seamark-area-fill', 'seamark-area-boundaries', 'seamark-area-labels', 'seamark-sectors', 'seamark-flares', 'seamark-icons', 'seamark-labels', 'seamark-names']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', settings.seamarks ? 'visible' : 'none');
   route.check();
 }
 function renderLegend() {
   const P = palette(settings), s = safety(), d3 = Math.max(3 * s, 20), f = v => `${+v.toFixed(1)} m`;
-  const rows = [[P.shoal2, `0–${f(s / 2)}; coastal gaps assumed below 1.2 m`], [P.shoal1, `${f(s / 2)}–${f(s)}: under your safety depth`], [P.mid, `${f(s)}–${f(2 * s)}`], [P.mid2, `${f(2 * s)}–${f(d3)}`], [P.deep, `deeper than ${f(d3)}`]];
+  const rows = [[P.shoal2, `0–${f(s / 2)}, including beaches EMODnet maps at about sea level`], [P.shoal1, `${f(s / 2)}–${f(s)}: under your safety depth`], [P.mid, `${f(s)}–${f(2 * s)}`], [P.mid2, `${f(2 * s)}–${f(d3)}`], [P.deep, `deeper than ${f(d3)}`], [P.unknown, 'harbour basins and marinas: depth unknown, see the harbour plan']];
   $('depth-legend').replaceChildren(...rows.map(([color, text]) => { const li = node('li'), sw = node('span', undefined, 'swatch'); sw.style.background = color; li.append(sw, text); return li; }));
 }
 
@@ -188,7 +188,7 @@ function loadCell(x, y) {
   let found = cells.get(key);
   if (!found) {
     const url = shellReady ? new URL(`seamarks/${key}.json`, location.href).href : `${SEAMARK_BASE}${key}.json`;
-    found = fetch(url).then(r => r.ok ? r.json() : { features: [] }).then(j => j.features || []).catch(() => { cells.delete(key); return []; });
+    found = fetch(url).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(j => j.features || []).catch(() => { cells.delete(key); return []; });
     cells.set(key, found);
     if (cells.size > 40) cells.delete(cells.keys().next().value);
   }
@@ -210,6 +210,8 @@ async function refreshSeamarks(force = false) {
   tagsById = new Map(all.map(f => [f[0], f[3]]));
   seamarkData = toGeoJSON(all);
   map.getSource('seamarks').setData(seamarkData);
+  // Harbour basins arrive with the cells: check the route against them.
+  if (route.points.length > 1) route.check();
 }
 
 // --- Taps: seamarks and points ---------------------------------------------------------
@@ -243,7 +245,11 @@ function showPoint({ lat, lon, title = '', kind = '', rows = [], tags = null }) 
   const add = (name, value) => { const dd = node('dd', value); list.append(node('dt', name), dd); return dd; };
   for (const [name, value] of rows) add(name, value);
   const depth = add('Depth', '…');
-  depthAt([lat, lon], depthUrl()).then(d => { if (pointPlace?.[0] !== lat) return; depth.textContent = d === null ? (shellReady ? 'Land, or no depth data here' : 'Unavailable') : `≈ ${d < 10 ? d.toFixed(1) : Math.round(d)} m${d < safety() ? ' · under your safety depth' : ''}`; depth.classList.toggle('warn', d !== null && d < safety()); });
+  // The chart's land is the vector map's: EMODnet's shore cells under it read as sea level.
+  const onLand = map.getLayer('land') && map.queryRenderedFeatures(map.project([lon, lat]), { layers: ['land'] }).length > 0;
+  // In a harbour basin the depth model only interpolates: say so instead.
+  const basin = !onLand && basinAt(seamarkData, [lat, lon]);
+  (onLand || basin ? Promise.resolve(null) : depthAt([lat, lon], depthUrl())).then(d => { if (pointPlace?.[0] !== lat) return; depth.textContent = onLand ? 'Land' : basin ? 'Unknown in harbour basins: see the harbour plan or ask the harbour office' : d === null ? (shellReady ? 'Land, or no depth data here' : 'Unavailable') : `≈ ${d < 10 ? d.toFixed(1) : Math.round(d)} m${d < safety() ? ' · under your safety depth' : ''}`; depth.classList.toggle('warn', d !== null && d < safety()); });
   add('Position', formatPosition([lat, lon]));
   if (lastFix) add('From you', `${formatCourse(bearing(lastFix, [lat, lon]))} · ${formatNm(distance(lastFix, [lat, lon]))}`);
   $('point-note').textContent = tags ? 'Mapped by OpenStreetMap volunteers: check against official charts and the List of Lights.' : '';
@@ -261,7 +267,8 @@ function showSeamark(feature) {
   showPoint({ lat, lon, title: d.name || d.kind, kind: d.name ? d.kind : '', rows: d.rows, tags });
   if (d.lights.length) startLight(d.lights.find(l => (l.range || 0) === d.range) || d.lights[0]);
 }
-const PICK = ['seamark-icons', 'seamark-flares'];
+// Tapping a mark's name or light label opens the mark too.
+const PICK = ['seamark-icons', 'seamark-flares', 'seamark-labels', 'seamark-names'];
 function inspect(event) {
   const r = 14, box = [[event.point.x - r, event.point.y - r], [event.point.x + r, event.point.y + r]];
   const features = map.queryRenderedFeatures(box, { layers: PICK.filter(id => map.getLayer(id)) });
@@ -544,17 +551,17 @@ const route = (() => {
       elapsed += l.distance;
       const li = node('li'), r = results?.[i], warn = r && ((r.shallow !== null && r.shallow < safety()) || r.land > 0.02);
       li.classList.toggle('warn', !!warn);
-      li.append(node('b', `${i + 1}→${i + 2}`), node('span', formatCourse(l.course)), node('span', formatNm(l.distance)), node('span', formatDuration(elapsed / NM / settings.speed)), node('small', r ? (r.shallow === null ? 'land / no data' : `min ${r.shallow < 10 ? r.shallow.toFixed(1) : Math.round(r.shallow)} m`) : ''));
+      li.append(node('b', `${i + 1}→${i + 2}`), node('span', formatCourse(l.course)), node('span', formatNm(l.distance)), node('span', formatDuration(elapsed / NM / settings.speed)), node('small', r ? [r.shallow === null ? (r.unknown > 0 ? '' : 'land / no data') : `min ${r.shallow < 10 ? r.shallow.toFixed(1) : Math.round(r.shallow)} m`, r.unknown > 0 ? 'harbour: depth unknown' : ''].filter(Boolean).join(' · ') : ''));
       li.onclick = () => map.fitBounds([[Math.min(l.from[1], l.to[1]), Math.min(l.from[0], l.to[0])], [Math.max(l.from[1], l.to[1]), Math.max(l.from[0], l.to[0])]], { padding: 60, maxZoom: 14 });
       return li;
     }));
-    $('route-note').textContent = points.length ? 'Tap the chart to add waypoints. Drag one to move it; tap it twice to remove it. Legs are straight (rhumb-line courses from each waypoint), checked every 100 m against the depth model.' : 'Tap the chart to add waypoints. Drag one to move it; tap it twice to remove it.';
+    $('route-note').textContent = points.length ? 'Tap the chart to add waypoints. Drag one to move it; tap it twice to remove it. Legs are great circles (the course shown is the initial true course), checked every 100 m against the depth model; harbour basins and marinas have no depths and are not checked.' : 'Tap the chart to add waypoints. Drag one to move it; tap it twice to remove it.';
   }
   async function check() {
     checking?.abort(); checked = null; render(); draw();
     if (points.length < 2 || !depthUrl()) return;
     const controller = checking = new AbortController();
-    try { const r = await shoalCheck(points, depthUrl(), { signal: controller.signal }); if (controller === checking) { checked = r; render(); draw(); } }
+    try { const r = await shoalCheck(points, depthUrl(), { signal: controller.signal, unknown: p => !!basinAt(seamarkData, p) }); if (controller === checking) { checked = r; render(); draw(); } }
     catch { /* superseded */ }
   }
   function changed() { save(); draw(); render(); check(); }

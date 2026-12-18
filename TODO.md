@@ -11,3 +11,4 @@
 - Better star motion, including double stars
 - Optional eyepiece and camera framing
 - Low priority, deferred: historical constellation artwork. Keep it out of the app for now; see [Hevelius findings and restart notes](work/hevelius-artwork.md).
+- Aqua: harbour basins and marinas are shown as "depth unknown" (EMODnet's ~115 m grid cannot resolve them). Revisit if real basin depths become available: OSM dredged-area depths, port authority surveys, or open national data (e.g. SHOM HOMONIM in France; nothing open found for Italy in Dec 2026).

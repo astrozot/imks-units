@@ -14,6 +14,26 @@ assert.ok(sampled([0, 0, 0, 0]).every(h => h === 0));
 assert.ok(AquaDepth.contourValue(0) === 0, 'Sea level is contour zero, not land');
 assert.equal(AquaDepth.contourValue(1), 1);
 
+// Near-zero EMODnet "land" next to the sea becomes sea level, within 400 m
+// only; real land beyond, open sea and no-data cells are untouched. Cells are
+// about 99 m square here (0.00089° at the equator).
+{
+  const row = [-3, -1, 0.2, 0.5, 2, 3, 4, 6, NaN, 5];
+  const box = [0, 0, 0.00089 * row.length, 0.00089];
+  const out = AquaDepth.fillShore({ width: row.length, height: 1, data: Float32Array.from(row) }, box).data;
+  assert.deepEqual([...out.slice(0, 8)], [-3, -1, 0, 0, 0, 0, 4, 6], 'Shore cells within 400 m of sea read as sea level');
+  assert.ok(Number.isNaN(out[8]), 'No-data cells stay unknown');
+  assert.equal(out[9], 5);
+  const inland = Float32Array.from([5, 6, 7, 8]);
+  assert.deepEqual([...AquaDepth.fillShore({ width: 2, height: 2, data: inland }, box).data], [5, 6, 7, 8]);
+}
+// Neighbouring tiles see the same sea for the fill: the request extends at
+// least 400 m beyond the tile on every side.
+for (const z of [7, 10]) {
+  const [w, s, e, n] = AquaDepth.tileBounds(z, 544 >> (10 - z), 371 >> (10 - z)), { box } = AquaDepth.request(z, 544 >> (10 - z), 371 >> (10 - z));
+  assert.ok((box[3] - n) * 111195 >= 400 && (w - box[0]) * 111195 * Math.cos(n * Math.PI / 180) >= 400, `z${z} request margin`);
+}
+
 // Small, uncompressed float TIFF returned by the mock coverage service.
 function tiff(values) {
   const tags = [[256, 2], [257, 2], [258, 32], [259, 1], [273, 8 + 2 + 7 * 12 + 4], [278, 2], [339, 3]];
@@ -82,4 +102,4 @@ await cache('aqua-saved').put(key, new Response('legacy saved image'));
 await cache('aqua-browse-depth').put(key, new Response('legacy browsed image'));
 response = await context.testDepthTile(event, 'depth', 10, 544, 325, key);
 assert.equal(response.status, 404, 'Offline legacy images must not restore the artifacts');
-console.log('Aqua depth: sea-level interpolation, empty coverage, contour zero and saved/browse cache migration passed.');
+console.log('Aqua depth: shore fill, request margins, sea-level interpolation, empty coverage, contour zero and saved/browse cache migration passed.');

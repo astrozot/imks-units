@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { areaGeometry, packageFeatures, query } from '../tools/aqua/seamarks.mjs';
-import { classify, details, toGeoJSON } from '../aqua/seamarks.js';
+import { classify, details, toGeoJSON, characterName, rhythm, basinAt, isBasin } from '../aqua/seamarks.js';
 const { elements } = JSON.parse(await fs.readFile(new URL('./fixtures/aqua-seamarks.json', import.meta.url)));
 const rows = packageFeatures(elements, [5, 27]);
 const data = toGeoJSON(rows);
@@ -44,4 +44,29 @@ try {
     assert.equal(packed.features[0][4].type, 'Polygon', 'Geometry reaches cells with no boundary nodes and survives mixed snapshots');
   }
 } finally { await fs.rm(work, { recursive: true, force: true }); }
-console.log('Aqua seamarks: reference buoy, wind farm, restrictions, legacy cells, multipolygons, holes and cell boundaries passed.');
+// Symbol and label details that charts depend on.
+assert.equal(classify({ type: 'wreck', 'wreck:category': 'non-dangerous' }).symbol, 'wreck', 'A non-dangerous wreck is not a dangerous one');
+assert.equal(classify({ type: 'wreck', 'wreck:category': 'dangerous' }).symbol, 'wreckdanger');
+assert.equal(classify({ type: 'buoy_lateral', 'buoy_lateral:category': 'preferred_channel_port' }).symbol, 'mark|u|cone|green+red+green|horizontal||', 'IALA A modified starboard mark');
+assert.equal(classify({ type: 'buoy_lateral', 'buoy_lateral:category': 'preferred_channel_starboard' }).symbol, 'mark|u|can|red+green+red|horizontal||', 'IALA A modified port mark');
+assert.match(classify({ type: 'buoy_safe_water', 'buoy_safe_water:shape': 'super-buoy' }).symbol, /^mark\|u\|super\|/);
+assert.equal(classify({ type: 'rock', 'rock:water_level': 'always_dry' }).symbol, 'rockdry', 'A dry rock is not an underwater rock');
+assert.equal(characterName('Al.Oc'), 'Alternating occulting');
+assert.ok(rhythm({ character: 'Al.Oc', period: 6 })[0] > 3, 'Alternating occulting lights are mostly lit');
+const named = toGeoJSON([[1, 10, 43, { type: 'buoy_cardinal', 'buoy_cardinal:category': 'north', name: 'KO 8' }], [2, 10, 43, { type: 'marina', name: 'Marina' }]]).features;
+assert.equal(named[0].properties.namezoom, 13, 'Buoy names show at close zoom');
+assert.equal(named[1].properties.namezoom, undefined, 'Marinas keep their main label');
+// Harbour basins and marinas: outlines harvested, drawn as depth unknown.
+assert.match(query([10, 42, 12, 44]), /way\.marks\["leisure"="marina"\]/);
+assert.match(query([10, 42, 12, 44]), /harbour_basin/);
+const square = [[10, 43], [10.01, 43], [10.01, 43.01], [10, 43.01], [10, 43]];
+const marinaWay = { type: 'way', id: 7, tags: { leisure: 'marina', name: 'Porto' }, geometry: square.map(([lon, lat]) => ({ lon, lat })) };
+assert.equal(areaGeometry(marinaWay).type, 'Polygon', 'Marina outlines are kept');
+assert.equal(areaGeometry({ ...marinaWay, tags: { leisure: 'park' } }), null);
+assert.ok(isBasin({ type: 'harbour_basin' }) && isBasin({ leisure: 'marina' }) && !isBasin({ type: 'harbour' }));
+const basinData = toGeoJSON([['w7', 10.005, 43.005, { leisure: 'marina', name: 'Porto' }, { type: 'Polygon', coordinates: [square] }]]);
+assert.ok(basinData.features.some(f => f.properties.basin && !f.properties.area), 'A marina outline is a basin, not a regulated area');
+assert.ok(basinData.features.some(f => f.properties.symbol === 'marina'), 'The marina keeps its symbol');
+assert.ok(basinAt(basinData, [43.005, 10.005]));
+assert.equal(basinAt(basinData, [43.02, 10.005]), null);
+console.log('Aqua seamarks: reference buoy, symbols, alternating lights, mark names, harbour basins, wind farm, restrictions, legacy cells, multipolygons, holes and cell boundaries passed.');

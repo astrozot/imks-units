@@ -89,10 +89,11 @@ export async function depthAt([lat, lon], url) {
   const h = (i, j) => { const k = (j * size + i) * 4; return data[k] * 256 + data[k + 1] + data[k + 2] / 256 - 32768; };
   const i = Math.floor(px), j = Math.floor(py), u = px - i, v = py - j;
   const corners = [h(i, j), h(i + 1, j), h(i, j + 1), h(i + 1, j + 1)];
-  // Next to land the corners disagree: the shallowest sea corner, else land.
-  if (corners.some(c => c >= 0)) { const sea = corners.filter(c => c < 0); return sea.length ? -Math.max(...sea) : null; }
+  // Land is +1 m in the tiles; sea level (0 m) is water. Next to land the
+  // corners disagree: the shallowest sea corner, else land.
+  if (corners.some(c => c > 0)) { const sea = corners.filter(c => c <= 0); return sea.length ? -Math.max(...sea) : null; }
   const value = (corners[0] * (1 - u) + corners[1] * u) * (1 - v) + (corners[2] * (1 - u) + corners[3] * u) * v;
-  return -value;
+  return Math.max(0, -value);
 }
 
 // A route's legs: course, distance, and the shallowest water on each leg
@@ -102,19 +103,23 @@ export function legs(points) {
   for (let i = 1; i < points.length; i++) out.push({ from: points[i - 1], to: points[i], course: bearing(points[i - 1], points[i]), distance: distance(points[i - 1], points[i]) });
   return out;
 }
-export async function shoalCheck(points, url, { step = 100, signal } = {}) {
+// unknown(p) marks points whose depth the model cannot give (harbour basins):
+// they count neither as land nor as shoal water.
+export async function shoalCheck(points, url, { step = 100, signal, unknown = () => false } = {}) {
   const result = [];
   for (const leg of legs(points)) {
     const n = Math.max(2, Math.min(400, Math.ceil(leg.distance / step))), course = leg.course;
-    let shallow = Infinity, at = null, land = 0, known = 0;
+    let shallow = Infinity, at = null, land = 0, known = 0, blind = 0;
     for (let k = 0; k <= n; k++) {
       signal?.throwIfAborted();
-      const p = destination(leg.from, course, leg.distance * k / n), d = await depthAt(p, url);
+      const p = destination(leg.from, course, leg.distance * k / n);
+      if (unknown(p)) { blind++; continue; }
+      const d = await depthAt(p, url);
       if (d === null) { land++; continue; }
       known++;
       if (d < shallow) { shallow = d; at = p; }
     }
-    result.push({ ...leg, shallow: known ? shallow : null, at, land: land / (n + 1) });
+    result.push({ ...leg, shallow: known ? shallow : null, at, land: land / (n + 1), unknown: blind / (n + 1) });
   }
   return result;
 }

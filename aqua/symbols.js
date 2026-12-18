@@ -3,7 +3,7 @@
 //   mark|u|<shape>|<colours+…>|<pattern>|<topmark>|<topmark colours>  buoys (u) and beacons (b)
 //   flare|<colour|sector>      light flares     sectors|<start:end:colour,…>  light sectors
 //   lighthouse, lightdot, lightvessel, harbour, marina, anchor, mooring, mooringbuoy, wreck,
-//   wreckdanger, rock, rockawash, rockcovers, obstruction, platform, landmark, rescue, pilot, fog, dot
+//   wreckdanger, rock, rockawash, rockcovers, rockdry, obstruction, platform, landmark, rescue, pilot, fog, dot
 //   boat (your position with a course)
 import { COLOUR_HEX, flareColour } from './seamarks.js';
 
@@ -152,6 +152,8 @@ function simple(id) {
     case 'rock': g.beginPath(); g.moveTo(o - 4, o); g.lineTo(o + 4, o); g.moveTo(o, o - 4); g.lineTo(o, o + 4); g.stroke(); break;
     case 'rockawash': g.beginPath(); g.moveTo(o - 4.5, o); g.lineTo(o + 4.5, o); g.moveTo(o, o - 4.5); g.lineTo(o, o + 4.5); g.stroke(); for (const [x, y] of [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]]) { g.beginPath(); g.arc(o + x, o + y, .9, 0, Math.PI * 2); g.fill(); } break;
     case 'rockcovers': g.beginPath(); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 4; g.moveTo(o - 4.5 * Math.cos(a), o - 4.5 * Math.sin(a)); g.lineTo(o + 4.5 * Math.cos(a), o + 4.5 * Math.sin(a)); } g.stroke(); break;
+    // A rock always above water: a small islet, not the underwater-rock cross.
+    case 'rockdry': halo(4.5); g.fillStyle = '#c9b98f'; g.beginPath(); g.ellipse(o, o, 4, 3, 0, 0, Math.PI * 2); g.fill(); g.stroke(); break;
     case 'obstruction': g.setLineDash([1.5, 1.8]); circle(6.5); g.setLineDash([]); circle(1.4, true); break;
     case 'platform': halo(6); g.strokeRect(o - 4.5, o - 4.5, 9, 9); circle(1.4, true); break;
     case 'landmark': halo(6); circle(4.5); circle(1.4, true); break;

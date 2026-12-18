@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { AREA_TYPES } from '../../aqua/seamarks.js';
+import { AREA_TYPES, isBasin } from '../../aqua/seamarks.js';
 
 export const CELL = 2, FORMAT = 'AQS1';
 // Europe from the Azores and the Canaries to the North Cape, east to the Black Sea.
@@ -38,8 +38,9 @@ export function compactTags(tags) {
 }
 
 export const query = ([w, s, e, n]) => {
-  const box = `${s},${w},${n},${e}`, areas = [...AREA_TYPES].join('|');
-  return `[out:json][timeout:180];(nwr["seamark:type"](${box});nwr["leisure"="marina"](${box});)->.marks;.marks out center tags;(way.marks["seamark:type"~"^(${areas})$"];rel.marks["seamark:type"~"^(${areas})$"];);out center geom;`;
+  const box = `${s},${w},${n},${e}`, areas = [...AREA_TYPES, 'harbour_basin'].join('|');
+  // Outlines of the regulated areas, and of harbour basins and marinas (drawn as "depth unknown").
+  return `[out:json][timeout:180];(nwr["seamark:type"](${box});nwr["leisure"="marina"](${box});)->.marks;.marks out center tags;(way.marks["seamark:type"~"^(${areas})$"];rel.marks["seamark:type"~"^(${areas})$"];way.marks["leisure"="marina"];rel.marks["leisure"="marina"];);out center geom;`;
 };
 async function overpass(box) {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -120,7 +121,7 @@ const inside = ([x, y], ring) => {
   return found;
 };
 export function areaGeometry(e) {
-  if (!AREA_TYPES.has(e.tags?.['seamark:type'])) return null;
+  if (!AREA_TYPES.has(e.tags?.['seamark:type']) && !isBasin(e.tags)) return null;
   const valid = g => g?.length >= 2 && g.every(p => Number.isFinite(p?.lon) && Number.isFinite(p?.lat));
   if (e.type === 'way') {
     if (!valid(e.geometry)) return null;

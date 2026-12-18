@@ -7,7 +7,7 @@
 // Each comes from saved areas first ('aqua-saved', written by offline.js),
 // then from recently viewed copies, then from the network.
 importScripts('land.js', 'depth.js');
-const VERSION = 'aqua-v12';
+const VERSION = 'aqua-v13';
 const FILES = ['./', 'index.html', 'aqua.css', 'app.js', 'style.js', 'seamarks.js', 'symbols.js', 'marine.js', 'nav.js', 'offline.js', 'land.js', 'depth.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md',
   // Shared with Terra: look, map engine, search, orientation and the panorama.
   '../terra/terra.css', '../terra/vendor/maplibre-gl.js', '../terra/vendor/maplibre-gl.css', '../terra/vendor/maplibre-contour.js', '../terra/vendor/maplibre-LICENSE.txt', '../terra/vendor/contour-LICENSE.txt',
@@ -79,7 +79,7 @@ async function baseTile(event, z, x, y, key) {
   if (!response) return new Response('Map tile unavailable offline', { status: 503 });
   let bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = new Uint8Array(await gunzip(bytes));
-  try { bytes = AquaLand.addLand(bytes, z); } catch { /* the tile without land */ }
+  try { bytes = AquaLand.addLand(bytes); } catch { /* the tile without land */ }
   return new Response(bytes, { headers: { 'Content-Type': 'application/x-protobuf' } });
 }
 
@@ -120,7 +120,8 @@ async function depthTile(event, kind, z, x, y, key) {
 }
 
 // Seamark cells: saved, else the recently viewed copy (refreshed weekly
-// online), else the network. A cell the server does not have is empty.
+// online), else the network. A cell the server does not have is empty; one
+// that could not be fetched is an error.
 const EMPTY_CELL = () => new Response('{"features":[]}', { headers: { 'Content-Type': 'application/json' } });
 async function seamarkCell(event, name, key) {
   const hit = await saved(key);
@@ -140,7 +141,9 @@ async function seamarkCell(event, name, key) {
       }
     } catch { /* the kept copy */ }
   }
-  return kept || EMPTY_CELL();
+  // Unreachable and never fetched: an error, not an empty cell, so that the
+  // map retries later and offline saving does not keep a cell without marks.
+  return kept || new Response('Seamarks unavailable', { status: 503 });
 }
 
 self.addEventListener('message', event => {
@@ -161,7 +164,7 @@ self.addEventListener('fetch', event => {
     return;
   }
   const cell = /^seamarks\/(-?\d+--?\d+\.json)$/.exec(path);
-  if (cell) { event.respondWith(seamarkCell(event, cell[1], key).catch(() => EMPTY_CELL())); return; }
+  if (cell) { event.respondWith(seamarkCell(event, cell[1], key).catch(() => new Response('Seamarks unavailable', { status: 503 }))); return; }
   url.search = ''; url.hash = '';
   if (!SHELL_URLS.has(url.href)) return;
   event.respondWith(caches.open(VERSION).then(async cache => (await cache.match(event.request, { ignoreSearch: true })) || fetch(event.request)));

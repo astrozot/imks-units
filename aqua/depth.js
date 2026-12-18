@@ -11,7 +11,8 @@
 //
 // 512 px web-mercator tiles, z7–10: EMODnet refuses boxes over about 3.5°, and
 // z10 is about its own resolution (the map enlarges beyond). Where EMODnet has
-// no data, tiles say +100 m (land: nothing is drawn).
+// no data, tiles say +100 m (land: nothing is drawn). Near-zero EMODnet land
+// next to the sea becomes sea level (fillShore).
 // Classic script: loaded by the service worker (importScripts) and by tests.
 (function (root) {
   'use strict';
@@ -19,24 +20,62 @@
   const MIN_ZOOM = 7, MAX_ZOOM = 10, SIZE = 512, NATIVE = 1 / 960;
   const LEVELS = Object.freeze([0, 2, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 4000, 5000]);
   const NO_DATA = 100;
-  const REVISION = '2';
+  const REVISION = '3';
+  const SHORE = 400, METRES_PER_DEGREE = 111195;
   const RAD = Math.PI / 180;
 
   const tileBounds = (z, x, y) => {
     const n = 2 ** z, lat = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) / RAD;
     return [x / n * 360 - 180, lat(y + 1), (x + 1) / n * 360 - 180, lat(y)];
   };
-  // EMODnet's box (west, south, east, north), with a one-pixel margin so that
-  // neighbouring tiles interpolate across their edges alike.
+  // EMODnet's box (west, south, east, north), with a margin wide enough that
+  // neighbouring tiles interpolate across their edges alike and see the same
+  // sea for the shoreline fill (fillShore).
   function request(z, x, y) {
     const [w, s, e, n] = tileBounds(z, x, y);
     const width = Math.min(SIZE, Math.ceil((e - w) / NATIVE)), height = Math.min(SIZE, Math.ceil((n - s) / NATIVE));
     const mx = (e - w) / width, my = (n - s) / height;
-    const box = [w - mx, s - my, e + mx, n + my];
+    const cell = Math.min(mx * Math.cos((s + n) / 2 * RAD), my) * METRES_PER_DEGREE;
+    const m = 1 + Math.ceil(SHORE / cell);
+    const box = [w - m * mx, s - m * my, e + m * mx, n + m * my];
     const url = `${WCS}?service=WCS&version=2.0.1&request=GetCoverage&coverageId=emodnet__mean&format=image/tiff`
       + `&subset=Long(${box[0].toFixed(7)},${box[2].toFixed(7)})&subset=Lat(${box[1].toFixed(7)},${box[3].toFixed(7)})`
-      + `&scalesize=i(${width + 2}),j(${height + 2})`;
-    return { url, box, width: width + 2, height: height + 2 };
+      + `&scalesize=i(${width + 2 * m}),j(${height + 2 * m})`;
+    return { url, box, width: width + 2 * m, height: height + 2 * m };
+  }
+
+  // EMODnet's land is a terrain model; along low shores its first "land"
+  // cells are near-zero values interleaved with shallow sea, often for a few
+  // hundred metres beyond the vector map's coastline. Drawn as land
+  // (transparent), they leave pale gaps that read as deep water between the
+  // beach and the shallows. Cells above zero within SHORE metres of EMODnet
+  // sea become sea level (0 m): the vector land drawn on top keeps the real
+  // coast. No-data cells (outside the survey) are left alone.
+  function fillShore(grid, box) {
+    const { width, height, data } = grid;
+    const dx = (box[2] - box[0]) / width * METRES_PER_DEGREE * Math.cos((box[1] + box[3]) / 2 * RAD);
+    const dy = (box[3] - box[1]) / height * METRES_PER_DEGREE, dd = Math.hypot(dx, dy);
+    const dist = new Float32Array(width * height).fill(Infinity);
+    let land = false;
+    for (let k = 0; k < data.length; k++) {
+      const v = data[k];
+      if (v <= 0 && v > -12000) dist[k] = 0; else if (v > 0 && v < 9000) land = true;
+    }
+    if (!land) return grid;
+    // Two-pass chamfer distance transform (metres, anisotropic cells).
+    const relax = (k, q, w) => { if (dist[q] + w < dist[k]) dist[k] = dist[q] + w; };
+    for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+      const k = j * width + i;
+      if (i > 0) relax(k, k - 1, dx);
+      if (j > 0) { relax(k, k - width, dy); if (i > 0) relax(k, k - width - 1, dd); if (i < width - 1) relax(k, k - width + 1, dd); }
+    }
+    for (let j = height - 1; j >= 0; j--) for (let i = width - 1; i >= 0; i--) {
+      const k = j * width + i;
+      if (i < width - 1) relax(k, k + 1, dx);
+      if (j < height - 1) { relax(k, k + width, dy); if (i < width - 1) relax(k, k + width + 1, dd); if (i > 0) relax(k, k + width - 1, dd); }
+    }
+    for (let k = 0; k < data.length; k++) if (data[k] > 0 && data[k] < 9000 && dist[k] <= SHORE) data[k] = 0;
+    return grid;
   }
 
   // Uncompressed float32 GeoTIFF (strips or tiles, either byte order).
@@ -153,7 +192,7 @@
     // The WCS also uses all-zero responses outside coverage. Test the whole
     // response, rather than deleting sea-level samples inside covered tiles.
     if (!grid.data.some(h => Number.isFinite(h) && h !== 0 && h > -12000 && h < 9000)) return null;
-    return resample(grid, req, z, x, y);
+    return resample(fillShore(grid, req.box), req, z, x, y);
   }
   // Quantised so that the PNGs compress (land is flat: the vector map draws
   // it): 1/8 m down to 50 m, then whole
@@ -164,5 +203,5 @@
   const quantContour = h => Math.round(contourValue(h) * 64) / 64;
   const encode = (h, kind) => terrariumPng(h, SIZE, kind === 'depthc' ? quantContour : quantDepth);
 
-  root.AquaDepth = Object.freeze({ REVISION, MIN_ZOOM, MAX_ZOOM, SIZE, LEVELS, NO_DATA, tileBounds, request, parseTiff, resample, contourValue, terrariumPng, heights, encode });
+  root.AquaDepth = Object.freeze({ REVISION, MIN_ZOOM, MAX_ZOOM, SIZE, LEVELS, NO_DATA, tileBounds, request, parseTiff, fillShore, resample, contourValue, terrariumPng, heights, encode });
 })(typeof self !== 'undefined' ? self : globalThis);
