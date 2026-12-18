@@ -2,7 +2,6 @@
 // telescope texture's planetocentric/east coordinate system and rotation.
 import { moons } from './astro.js';
 import { surfaceVector } from './skyview.js';
-import { MARS_FEATURES } from './marsdata.js';
 
 export const MARS_COLOR = '#ffc98f';
 export const MARS_MIN_RADIUS = 120;
@@ -24,21 +23,33 @@ function ellipseRing(shape) {
     return C.map((z, k) => z*Math.cos(angle) + Math.sin(angle)*(E[k]*x+N[k]*y)/Math.max(1e-12, length));
   });
 }
-const catalogue = MARS_FEATURES.map(([id, name, lon, lat, diameter, code, shape]) => {
-  const v = vector(lon, lat);
-  const rings = shape?.kind === 'polygon' ? shape.rings.map((r) => r.map(([x, y]) => vector(x, y)))
-    : shape?.kind === 'ellipse' ? [ellipseRing(shape)] : diameter > 0 ? [ellipseRing({ center: [lon, lat], major: diameter, minor: diameter, angle: 0 })] : [];
-  const extent = diameter || (shape?.major ?? Math.max(0, ...rings.flat().map((p) => 2*MARS_KM*Math.acos(Math.max(-1, Math.min(1, dot(v, p)))))));
-  return { id, name, lon, lat, diameter, code, type: TYPES[code] || 'Surface feature', shape, key: `mars:${id}`, v, rings, extent, major: prominent.has(name) };
-});
-const byKey = new Map(catalogue.map((f) => [f.key, f]));
+// The catalogue (marsdata.js, 690 KB, and the outlines built from it) loads
+// on first use, not with the apps: loadMarsFeatures(). Until it is here
+// nothing is found or drawn; asking starts the load (mountCoelum redraws
+// when it is done).
+let catalogue = [], byKey = new Map(), searchable = [], loading = null;
+export const marsFeaturesLoaded = () => catalogue.length > 0;
+export function loadMarsFeatures() {
+  return loading ||= import('./marsdata.js').then(({ MARS_FEATURES }) => {
+    catalogue = MARS_FEATURES.map(([id, name, lon, lat, diameter, code, shape]) => {
+      const v = vector(lon, lat);
+      const rings = shape?.kind === 'polygon' ? shape.rings.map((r) => r.map(([x, y]) => vector(x, y)))
+        : shape?.kind === 'ellipse' ? [ellipseRing(shape)] : diameter > 0 ? [ellipseRing({ center: [lon, lat], major: diameter, minor: diameter, angle: 0 })] : [];
+      const extent = diameter || (shape?.major ?? Math.max(0, ...rings.flat().map((p) => 2*MARS_KM*Math.acos(Math.max(-1, Math.min(1, dot(v, p)))))));
+      return { id, name, lon, lat, diameter, code, type: TYPES[code] || 'Surface feature', shape, key: `mars:${id}`, v, rings, extent, major: prominent.has(name) };
+    });
+    byKey = new Map(catalogue.map((f) => [f.key, f]));
+    searchable = catalogue.map((f) => ({ f, name: fold(f.name) }));
+  }, (error) => { loading = null; throw error; });
+}
+const wanted = () => { if (!loading) loadMarsFeatures().catch((error) => console.warn('Mars features unavailable', error)); };
 export const findMarsFeature = (key) => byKey.get(key) || null;
 export const marsDisk = (t) => ({ ...moons('mars', t), planet: 'mars', t, moons: [] });
 const fold = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const searchable = catalogue.map((f) => ({ f, name: fold(f.name) }));
 export function searchMarsFeatures(query, limit = 8) {
   const q = fold(query).replace(/^(mars|martian) +/, '').replace(/ +(mars|martian)$/, '');
   if (!q) return [];
+  wanted();
   return searchable.flatMap(({ f, name }) => {
     const score = name === q ? 0 : name.startsWith(q) ? 1 : name.split(' ').some((w) => w.startsWith(q)) ? 2 : name.includes(q) ? 3 : null;
     return score === null ? [] : [{ ...f, score }];
@@ -71,6 +82,7 @@ export function marsFeatureOutline(disk, feature, center, radius, north) {
 
 export function projectMarsFeatures(disk, center, radius, north, W, H, selected = null) {
   if (radius < MARS_MIN_RADIUS) return [];
+  wanted();
   const axes = basis(disk), c = Math.cos(north), s = Math.sin(north), projection = { disk, center, radius, north };
   return catalogue.flatMap((f) => {
     const size = radius*f.extent/MARS_KM;

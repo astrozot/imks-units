@@ -16,6 +16,62 @@ const FILES = ['./', 'index.html', 'aqua.css', 'app.js', 'style.js', 'seamarks.j
   '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/refraction.js', '../js/refracteddisc.js', '../js/atmosphere.js', '../js/weather.js', '../js/radar.js', '../js/radar-core.js', '../js/radar-worker.js', '../js/cloudlayer.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainosmwater.js', '../js/terrainlakes.js', '../js/lakeice.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js', '../js/lenscalibration.js',
   '../js/astro.js', '../js/vsop87.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../img/moon.webp'];
 const SHELL_URLS = new Set(FILES.map(file => new URL(file, self.registration.scope).href));
+// The site's root (files.json) and this worker's path from it; the cache of this version.
+const ROOT = new URL('../', self.registration.scope), WORKER = 'aqua/sw.js', CACHE = VERSION;
+// --- Incremental updates: the same code in sw.js, terra/sw.js, aqua/sw.js ---
+// files.json (written by tools/stamp-apps.mjs) holds the content hash of
+// every file the apps keep offline, and the version each service worker was
+// stamped for. A file whose hash is unchanged is copied from an app cache
+// already on this device (this app's previous version, or another app here
+// with the same file) instead of being downloaded again. Without a
+// files.json made for this very version, every file is downloaded, as
+// before: a list left stale can never mix old and new files. A cache stores
+// its own hashes last, so only a complete install lends files.
+const SHELL_CACHES = /^(imks|coelum|terra|aqua)-v\d+$/, SHELL_HASHES = new URL('.shell-files.json', ROOT).href;
+async function shellHashes() {
+  try {
+    const url = new URL('files.json', ROOT);
+    url.searchParams.set('v', CACHE);
+    const response = await fetch(url, { cache: 'reload' });
+    if (!response.ok) return null;
+    const { workers, files } = await response.json();
+    return workers?.[WORKER]?.version === VERSION && files ? files : null;
+  } catch { return null; }
+}
+// "url hash" → the name of an installed cache holding that file.
+async function installedFiles() {
+  const lenders = new Map();
+  for (const name of await caches.keys()) {
+    if (name === CACHE || !SHELL_CACHES.test(name)) continue;
+    try {
+      const listed = await caches.match(SHELL_HASHES, { cacheName: name });
+      if (listed) for (const [url, hash] of Object.entries(await listed.json())) lenders.set(`${url} ${hash}`, name);
+    } catch { /* not a lender */ }
+  }
+  return lenders;
+}
+// FILES, relative to `base`, into this version's cache.
+async function installShell(base) {
+  const cache = await caches.open(CACHE), hashes = await shellHashes(), lenders = hashes ? await installedFiles() : new Map(), own = {};
+  await Promise.all(FILES.map(async file => {
+    const key = new URL(file, base).href, hash = hashes?.[key.slice(ROOT.href.length)];
+    if (hash) {
+      own[key] = hash;
+      const lender = lenders.get(`${key} ${hash}`), kept = lender && await caches.match(key, { cacheName: lender });
+      if (kept) { await cache.put(key, kept); return; }
+    }
+    // The version in the query bypasses the HTTP cache and GitHub Pages' CDN
+    // (10 minutes): right after a push either could still answer with older
+    // files, and a mix of old and new modules breaks the app.
+    const url = new URL(file, base);
+    url.searchParams.set('v', CACHE);
+    const response = await fetch(url, { cache: 'reload' });
+    if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+    await cache.put(key, response);
+  }));
+  if (hashes) await cache.put(SHELL_HASHES, new Response(JSON.stringify(own), { headers: { 'Content-Type': 'application/json' } }));
+}
+// --- End of incremental updates ---
 const SAVED = 'aqua-saved', BROWSE = 'aqua-browse', BROWSE_LIMIT = 6000, DEPTHS = 'aqua-browse-depth', DEPTHS_LIMIT = 1500, MARKS = 'aqua-browse-seamarks', MARKS_LIMIT = 200;
 const OPENFREEMAP = 'https://tiles.openfreemap.org/planet', MAPTERHORN = (z, x, y) => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
 const SEAMARKS = 'https://aqua-seamarks.marco-lombardi.workers.dev/v1/';
@@ -37,15 +93,7 @@ async function preferNetwork(event, network, kept) {
   return await Promise.race([network, pause(NETWORK_WAIT).then(() => null)]) || copy;
 }
 
-// The version in the query bypasses the HTTP cache and the CDN, so a version
-// never caches a mix of old and new files.
-self.addEventListener('install', event => event.waitUntil(caches.open(VERSION).then(cache => Promise.all(FILES.map(async file => {
-  const url = new URL(file, self.registration.scope);
-  url.searchParams.set('v', VERSION);
-  const response = await fetch(url, { cache: 'reload' });
-  if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
-  await cache.put(new URL(file, self.registration.scope).href, response);
-}))).then(() => self.skipWaiting())));
+self.addEventListener('install', event => event.waitUntil(installShell(self.registration.scope).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('aqua-v') && key !== VERSION).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 
 const online = () => self.navigator.onLine !== false;

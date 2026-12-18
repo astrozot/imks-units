@@ -13,7 +13,11 @@ online, inside a saved area, or offline outside saved coverage (tap it to open
 terrain and your location (tap again to follow). While your location is shown,
 a blue cone shows where the phone points: the top edge of the screen when the
 phone is flat, the back camera when it is upright (it turns smoothly between
-the two, in portrait or landscape; iOS asks for motion access on the first tap). The bottom bar opens **Layers**,
+the two, in portrait or landscape). On an iPhone the first tap shows only your
+position; tap again while following to add the direction (the button turns
+into a compass, and iOS asks for motion access then), a third time to stop.
+iOS forgets that permission whenever it reloads the app, so it asks again only
+when you want the direction. The bottom bar opens **Layers**,
 **Route**, **Panorama** and **Offline**; panels slide up from the bottom on a phone and
 appear on the left on wide screens. Swipe a panel's header down to close it.
 

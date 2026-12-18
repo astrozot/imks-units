@@ -1,11 +1,16 @@
 // Catalogue, surface alignment and illumination: node tests/lunarfeatures.mjs
 import assert from 'node:assert/strict';
 import { LUNAR_FEATURES } from '../js/lunardata.js';
-import { projectLunarFeatures, pickLunarFeature, lunarFeatureDetails, LUNAR_MIN_RADIUS, lunarFeatureEllipse, searchLunarFeatures, findLunarFeature, lunarFeatureTarget, earthObservableLunarFeature } from '../js/lunarfeatures.js';
+import { projectLunarFeatures, pickLunarFeature, lunarFeatureDetails, LUNAR_MIN_RADIUS, lunarFeatureEllipse, searchLunarFeatures, findLunarFeature, lunarFeatureTarget, earthObservableLunarFeature, loadLunarFeatures, lunarFeaturesLoaded } from '../js/lunarfeatures.js';
 import { skyFrame, searchSky, searchAngularField, findObject } from '../js/coelum.js';
 import { surfaceVector } from '../js/skyview.js';
 import { moonDisk, equatorial, nextPhase, topocentric } from '../js/astro.js';
 const R = Math.PI / 180;
+// The catalogue loads on first use: nothing before, everything after.
+assert.equal(lunarFeaturesLoaded(), false);
+assert.equal(findLunarFeature('lunar:1296'), null);
+await loadLunarFeatures();
+assert.ok(lunarFeaturesLoaded());
 assert.ok(LUNAR_FEATURES.length > 9000);
 assert.equal(new Set(LUNAR_FEATURES.map((f) => f[0])).size, LUNAR_FEATURES.length);
 for (const [id, name, lon, lat, diameter] of LUNAR_FEATURES) {

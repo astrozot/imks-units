@@ -107,7 +107,7 @@ try{
   assert.equal(await page.locator('.coelum-detail').evaluate(el=>el.scrollWidth<=el.clientWidth),true,'Detail toolbar fits at '+width);
   const order=await page.locator('[data-object-precision]').evaluate(el=>{const frame=el.querySelector('[data-precise-frame]').getBoundingClientRect(),button=el.querySelector('[data-precise-position]').getBoundingClientRect();return button.top>=frame.bottom-1||button.left>=frame.right-1;});assert.ok(order,'JPL follows the coordinate switch at '+width);
   const layout=await page.evaluate(async()=>{
-   const {lunarFeatureDetails,searchLunarFeatures}=await import('/js/lunarfeatures.js'),heading=document.querySelector('[data-object-heading]'),old=heading.innerHTML,holder=document.createElement('div');
+   const {lunarFeatureDetails,searchLunarFeatures,loadLunarFeatures}=await import('/js/lunarfeatures.js');await loadLunarFeatures();const heading=document.querySelector('[data-object-heading]'),old=heading.innerHTML,holder=document.createElement('div');
    holder.innerHTML=lunarFeatureDetails(searchLunarFeatures('Montes Jura')[0]);heading.replaceChildren(holder.firstElementChild);
    const title=heading.querySelector('h3'),type=heading.querySelector('.coelum-object-head > span'),a=title.getBoundingClientRect(),b=type.getBoundingClientRect(),line=Number.parseFloat(getComputedStyle(title).lineHeight),box=heading.getBoundingClientRect();
    const result={title:title.textContent,height:a.height,line,typeBelow:b.y>=a.bottom-1,fits:b.right<=box.right+1};heading.innerHTML=old;return result;

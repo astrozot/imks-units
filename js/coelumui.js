@@ -38,8 +38,8 @@ import { releaseTerrainRaster, terrainStats } from './terrainraster.js';
 import { TERRAIN_GEOMETRY_REVISION, EYE_HEIGHT } from './terrainmesh.js';
 import { skyView as moonSystem } from './sky.js';
 import { moonsView, planetMap, moonDetailProfile, moonDetailStored, downloadMoonDetail, removeMoonDetail } from './skyview.js';
-import { pickLunarFeature, lunarFeatureDetails, findLunarFeature, lunarFeatureTarget, LUNAR_MIN_RADIUS } from './lunarfeatures.js';
-import { pickMarsFeature, marsFeatureDetails, findMarsFeature, marsFeatureTarget, marsFeatureState, projectMarsFeatures, MARS_MIN_RADIUS } from './marsfeatures.js';
+import { pickLunarFeature, lunarFeatureDetails, findLunarFeature, lunarFeatureTarget, LUNAR_MIN_RADIUS, loadLunarFeatures } from './lunarfeatures.js';
+import { pickMarsFeature, marsFeatureDetails, findMarsFeature, marsFeatureTarget, marsFeatureState, projectMarsFeatures, MARS_MIN_RADIUS, loadMarsFeatures } from './marsfeatures.js';
 
 const MOON_DETAIL_NOTE = moonDetailProfile.colorWidth === 4096
   ? 'NASA LRO colour at 4096 × 2048 and elevation at 2880 × 1440 (16-bit). 9.1 MB download, kept for offline use. Smaller maps limit memory use on this device.'
@@ -1068,6 +1068,12 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     mark();
     if (!pending) pending = requestAnimationFrame(() => { pending = 0; if (root.isConnected) draw(); });
   };
+  // The names of lunar and Martian features (lunarfeatures.js,
+  // marsfeatures.js: about 1 MB) load once the sky is up, not before it;
+  // draw again with them.
+  const featuresLater = () => Promise.all([loadLunarFeatures(), loadMarsFeatures()])
+    .then(() => { if (root.isConnected) requestDraw(); }, (error) => console.warn('Surface features unavailable', error));
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(featuresLater, { timeout: 2000 }); else setTimeout(featuresLater, 1000);
   const tick = (now) => {
     animation = 0;
     if (!root.isConnected || !playing) return;

@@ -1,11 +1,67 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
 importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'geology-tiles.js', 'trails.js', 'tile-store.js');
-const VERSION = 'terra-v139';
-const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'coordinates.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'track-stats.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'geology.js', 'geology-tiles.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'storage.js', 'storage-status.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'geology-drape.js', 'geology-drape-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
+const VERSION = 'terra-v140';
+const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'coordinates.js', 'orientation.js', 'pano-phone.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'track-stats.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'geology.js', 'geology-tiles.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'storage.js', 'storage-status.js', 'location.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'geology-drape.js', 'geology-drape-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/precipitation.js', '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/refraction.js', '../js/refracteddisc.js', '../js/atmosphere.js', '../js/weather.js', '../js/radar.js', '../js/radar-core.js', '../js/radar-worker.js', '../js/cloudlayer.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainosmwater.js', '../js/terrainlakes.js', '../js/lakeice.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js', '../js/lenscalibration.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
   '../js/astro.js', '../js/vsop87.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../img/moon.webp'];
 const SHELL_URLS = new Set(FILES.map(file => new URL(file, self.registration.scope).href));
+// The site's root (files.json) and this worker's path from it; the cache of this version.
+const ROOT = new URL('../', self.registration.scope), WORKER = 'terra/sw.js', CACHE = VERSION;
+// --- Incremental updates: the same code in sw.js, terra/sw.js, aqua/sw.js ---
+// files.json (written by tools/stamp-apps.mjs) holds the content hash of
+// every file the apps keep offline, and the version each service worker was
+// stamped for. A file whose hash is unchanged is copied from an app cache
+// already on this device (this app's previous version, or another app here
+// with the same file) instead of being downloaded again. Without a
+// files.json made for this very version, every file is downloaded, as
+// before: a list left stale can never mix old and new files. A cache stores
+// its own hashes last, so only a complete install lends files.
+const SHELL_CACHES = /^(imks|coelum|terra|aqua)-v\d+$/, SHELL_HASHES = new URL('.shell-files.json', ROOT).href;
+async function shellHashes() {
+  try {
+    const url = new URL('files.json', ROOT);
+    url.searchParams.set('v', CACHE);
+    const response = await fetch(url, { cache: 'reload' });
+    if (!response.ok) return null;
+    const { workers, files } = await response.json();
+    return workers?.[WORKER]?.version === VERSION && files ? files : null;
+  } catch { return null; }
+}
+// "url hash" → the name of an installed cache holding that file.
+async function installedFiles() {
+  const lenders = new Map();
+  for (const name of await caches.keys()) {
+    if (name === CACHE || !SHELL_CACHES.test(name)) continue;
+    try {
+      const listed = await caches.match(SHELL_HASHES, { cacheName: name });
+      if (listed) for (const [url, hash] of Object.entries(await listed.json())) lenders.set(`${url} ${hash}`, name);
+    } catch { /* not a lender */ }
+  }
+  return lenders;
+}
+// FILES, relative to `base`, into this version's cache.
+async function installShell(base) {
+  const cache = await caches.open(CACHE), hashes = await shellHashes(), lenders = hashes ? await installedFiles() : new Map(), own = {};
+  await Promise.all(FILES.map(async file => {
+    const key = new URL(file, base).href, hash = hashes?.[key.slice(ROOT.href.length)];
+    if (hash) {
+      own[key] = hash;
+      const lender = lenders.get(`${key} ${hash}`), kept = lender && await caches.match(key, { cacheName: lender });
+      if (kept) { await cache.put(key, kept); return; }
+    }
+    // The version in the query bypasses the HTTP cache and GitHub Pages' CDN
+    // (10 minutes): right after a push either could still answer with older
+    // files, and a mix of old and new modules breaks the app.
+    const url = new URL(file, base);
+    url.searchParams.set('v', CACHE);
+    const response = await fetch(url, { cache: 'reload' });
+    if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+    await cache.put(key, response);
+  }));
+  if (hashes) await cache.put(SHELL_HASHES, new Response(JSON.stringify(own), { headers: { 'Content-Type': 'application/json' } }));
+}
+// --- End of incremental updates ---
 // Tiles seen while browsing online, so recently viewed places keep working
 // without a connection. Bounded; saved areas are never pruned from here.
 const BROWSE = 'terra-browse', BROWSE_LIMIT = 6000;
@@ -26,15 +82,7 @@ async function preferNetwork(event, network, kept) {
   if (!copy) return network;
   return await Promise.race([network, pause(NETWORK_WAIT).then(() => null)]) || copy;
 }
-// The version in the query bypasses the HTTP cache and GitHub Pages' CDN
-// (10 minutes), so a version never caches a mix of old and new files.
-self.addEventListener('install', event => event.waitUntil(caches.open(VERSION).then(cache => Promise.all(FILES.map(async file => {
-  const url = new URL(file, self.registration.scope);
-  url.searchParams.set('v', VERSION);
-  const response = await fetch(url, { cache: 'reload' });
-  if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
-  await cache.put(new URL(file, self.registration.scope).href, response);
-}))).then(() => self.skipWaiting())));
+self.addEventListener('install', event => event.waitUntil(installShell(self.registration.scope).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('terra-v') && key !== VERSION).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 
 function openDatabase() {

@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { MARS_FEATURES } from '../js/marsdata.js';
-import { marsDisk, searchMarsFeatures, findMarsFeature, marsFeatureState, projectMarsFeatures, pickMarsFeature, marsFeatureDetails, MARS_MIN_RADIUS, marsFeatureOutline } from '../js/marsfeatures.js';
+import { marsDisk, searchMarsFeatures, findMarsFeature, marsFeatureState, projectMarsFeatures, pickMarsFeature, marsFeatureDetails, MARS_MIN_RADIUS, marsFeatureOutline, loadMarsFeatures, marsFeaturesLoaded } from '../js/marsfeatures.js';
 import { skyFrame, searchSky } from '../js/coelum.js';
 import { surfaceVector } from '../js/skyview.js';
 const R = Math.PI/180, start = Date.parse('2026-11-24T21:00:00Z')/1000;
+// The catalogue loads on first use: nothing before, everything after.
+assert.equal(marsFeaturesLoaded(), false);
+assert.deepEqual(searchMarsFeatures('Olympus'), []);
+await loadMarsFeatures();
+assert.ok(marsFeaturesLoaded());
 assert.equal(MARS_FEATURES.length, 2054);
 assert.equal(new Set(MARS_FEATURES.map((f) => f[0])).size, MARS_FEATURES.length, 'Duplicate Bohar record is collapsed by stable ID');
 assert.equal(MARS_FEATURES.filter((f) => f[5] === 'AA').length, 1242);

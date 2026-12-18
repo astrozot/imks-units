@@ -5,7 +5,9 @@
 // working offline. Caches named imks-data… hold downloads the user asked
 // for (coelum's fainter stars) and survive updates.
 const APP = new URL(self.registration.scope).pathname.endsWith("/coelum/") ? "coelum" : "imks";
-const CACHE = `${APP}-v368`;
+const VERSION = 'v369', CACHE = `${APP}-${VERSION}`;
+// The site's root (files.json) and this worker's path from it.
+const ROOT = new URL('./', location.href), WORKER = 'sw.js';
 const FILES = ["./", "index.html", "styles.css", "js/data.js", "js/unum.js", "js/units.js", "js/interp.js", "js/defs.js", "js/dates.js", "js/calendars.js", "js/sensors.js", "js/vsop87.js", "js/moons.js", "js/moongeometry.js", "js/moonposition.js", "js/moonseries.js", "js/astro.js", "js/skyview.js", "js/lunarfeatures.js", "js/marsfeatures.js", "js/marsdata.js", "js/lunardata.js", "js/coelum.js", "js/skycoordinates.js", "js/coelumsky.js", "js/coelumui.js", "js/mountswitch.js", "js/coelumtime.js", "js/almanac.js", "js/meteors.js", "js/skydateinput.js", "js/skydatewheel.js", "js/timezonemap.js", "js/globegl.js", "js/timezoneboundaries.js", "data/timezones.topo.json", "data/timezones-LICENSE.txt", "data/timezones-SOURCE.md", "data/coast-SOURCE.md", "js/pagezoom.js", "js/tzlookup.js", "data/tzlookup-LICENSE.txt", "data/lucide-LICENSE.txt", "js/phoneorientation.js", "js/phonecamera.js", "js/lenscalibration.js", "js/followguide.js", "js/skyraster.js", "js/skyhorizon.js", "js/skydata.js", "js/stardata.js", "js/eclipsemap.js", "js/osmmap.js", "js/snapshot.js", "js/coast.js", "js/countries.js", "data/countries-SOURCE.md", "js/catalog.js", "js/deepcatalog.js", "js/minorplanets.js", "js/sgp4.js", "js/lookup.js", "js/sky.js", "js/app.js", "js/functionhelp.js", "js/diagnostics.js", "js/eventview.js", "js/eventspanel.js", "js/mooneventspanel.js", "js/mooneventstime.js", "js/coelumapp.js", "js/satellites.js", "js/satmags.js", "js/occultations.js", "coelum/", "coelum/index.html", "coelum/manifest.webmanifest", "coelum/icon-180.png", "coelum/icon-192.png", "coelum/icon-512.png", "coelum/icon-maskable-512.png", "img/moon.webp", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "favicon.ico", "favicon-16.png", "favicon-32.png"];
 
 FILES.push('js/precipitation.js', 'js/skytransport.js', 'js/aerialperspective.js', 'js/scattering.js', 'js/refraction.js', 'js/refracteddisc.js', 'js/atmosphere.js', 'js/weather.js', 'js/cloudlayer.js', 'js/terrainlighting.js', 'js/skyterrain.js', 'js/terrainmodel.js', 'js/terrainmesh.js', 'js/terrainlod.js', 'js/terrainheights.js', 'js/terrainworker.js', 'js/terrainrender.js', 'js/terrainraster.js', 'data/water/index.json', 'js/terrainwater.js', 'js/terrainosmwater.js', 'js/terrainlakes.js', 'js/lakeice.js');
@@ -15,24 +17,71 @@ FILES.push('js/precisionconfig.js', 'js/lunarlimb.js');
 FILES.push('js/spk.js', 'js/precisionr2.js', 'js/precisiondata.js', 'js/precisionstatic.js', 'js/precisionnative.js');
 FILES.push('js/precisioncatalog.js', 'js/precisionpositions.js', 'js/precisionmoons.js', 'js/precisioninterpolate.js', 'js/precision-cio.js');
 FILES.push('js/i18n.js', 'js/translations.js');
+FILES.push('js/geolines.js');
 FILES.push('js/starmotion.js', 'js/binarydata.js');
 
 FILES.push('js/skytrajectory.js', 'js/detailriseset.js');
 FILES.push('js/terrainlandcover.js', 'js/terraintiles.js', 'js/terrainfeatures.js', 'js/terrainnames.js', 'js/terrainnamesworker.js');
 FILES.push('js/terrainlens.js', 'js/errorbox.js', 'js/terrainringworker.js', 'js/terrainlandcoverworker.js');
 
+// --- Incremental updates: the same code in sw.js, terra/sw.js, aqua/sw.js ---
+// files.json (written by tools/stamp-apps.mjs) holds the content hash of
+// every file the apps keep offline, and the version each service worker was
+// stamped for. A file whose hash is unchanged is copied from an app cache
+// already on this device (this app's previous version, or another app here
+// with the same file) instead of being downloaded again. Without a
+// files.json made for this very version, every file is downloaded, as
+// before: a list left stale can never mix old and new files. A cache stores
+// its own hashes last, so only a complete install lends files.
+const SHELL_CACHES = /^(imks|coelum|terra|aqua)-v\d+$/, SHELL_HASHES = new URL('.shell-files.json', ROOT).href;
+async function shellHashes() {
+  try {
+    const url = new URL('files.json', ROOT);
+    url.searchParams.set('v', CACHE);
+    const response = await fetch(url, { cache: 'reload' });
+    if (!response.ok) return null;
+    const { workers, files } = await response.json();
+    return workers?.[WORKER]?.version === VERSION && files ? files : null;
+  } catch { return null; }
+}
+// "url hash" → the name of an installed cache holding that file.
+async function installedFiles() {
+  const lenders = new Map();
+  for (const name of await caches.keys()) {
+    if (name === CACHE || !SHELL_CACHES.test(name)) continue;
+    try {
+      const listed = await caches.match(SHELL_HASHES, { cacheName: name });
+      if (listed) for (const [url, hash] of Object.entries(await listed.json())) lenders.set(`${url} ${hash}`, name);
+    } catch { /* not a lender */ }
+  }
+  return lenders;
+}
+// FILES, relative to `base`, into this version's cache.
+async function installShell(base) {
+  const cache = await caches.open(CACHE), hashes = await shellHashes(), lenders = hashes ? await installedFiles() : new Map(), own = {};
+  await Promise.all(FILES.map(async file => {
+    const key = new URL(file, base).href, hash = hashes?.[key.slice(ROOT.href.length)];
+    if (hash) {
+      own[key] = hash;
+      const lender = lenders.get(`${key} ${hash}`), kept = lender && await caches.match(key, { cacheName: lender });
+      if (kept) { await cache.put(key, kept); return; }
+    }
+    // The version in the query bypasses the HTTP cache and GitHub Pages' CDN
+    // (10 minutes): right after a push either could still answer with older
+    // files, and a mix of old and new modules breaks the app.
+    const url = new URL(file, base);
+    url.searchParams.set('v', CACHE);
+    const response = await fetch(url, { cache: 'reload' });
+    if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+    await cache.put(key, response);
+  }));
+  if (hashes) await cache.put(SHELL_HASHES, new Response(JSON.stringify(own), { headers: { 'Content-Type': 'application/json' } }));
+}
+// --- End of incremental updates ---
+
 self.addEventListener("install", (ev) => {
-  // Each version caches one consistent set of files. The version in the
-  // query bypasses both the HTTP cache and GitHub Pages' CDN (10 minutes):
-  // right after a push either could still answer with older files, and a
-  // mix of old and new modules breaks the apps until the next version.
-  ev.waitUntil(caches.open(CACHE).then((c) => Promise.all(FILES.map(async (f) => {
-    const url = new URL(f, location.href);
-    url.searchParams.set("v", CACHE);
-    const res = await fetch(url, { cache: "reload" });
-    if (!res.ok) throw new Error(`${f}: HTTP ${res.status}`);
-    await c.put(new URL(f, location.href).href, res);
-  }))).then(() => self.skipWaiting()));
+  // Each version caches one consistent set of files.
+  ev.waitUntil(installShell(location.href).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (ev) => {

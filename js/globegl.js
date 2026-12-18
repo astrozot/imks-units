@@ -1,7 +1,6 @@
 // GPU orthographic globe. Geographic vertices stay in VBOs; rotation and
 // projection are uniforms. Only a completed tap reads a small picking target.
-import { COAST_LEVELS, COAST_SCALE } from './coast.js';
-import { COUNTRY_LEVELS, COUNTRY_SCALE } from './countries.js';
+import { geoLines } from './geolines.js';
 const RAD = Math.PI / 180, EMPTY = [], segmentCache = new WeakMap(), coastCache = new WeakMap(), pickCache = new WeakMap();
 const unit = (lat, lon) => { const c = Math.cos(lat * RAD); return [c * Math.cos(lon * RAD), c * Math.sin(lon * RAD), Math.sin(lat * RAD)]; };
 function segments(lines, tolerance = 0) {
@@ -35,7 +34,7 @@ function geometryRanges(data) {
   rangeCache.set(data,ranges);return ranges;
 }
 
-function coastSegments(level, scale = COAST_SCALE) {
+function coastSegments(level, scale) {
   if (coastCache.has(level)) return coastCache.get(level);
   const out = new Float32Array(level.lines.reduce((n, line) => n + Math.max(0, line.length / 2 - 1) * 6, 0)); let at = 0;
   for (const line of level.lines) {
@@ -230,12 +229,16 @@ export function createGlobeGL(svg, { boundaries = null, selected = () => '', onL
       const zone=selected();
       if (zone !== highlightZone) { highlightZone=zone; const data=segments(boundaries?.byZone.get(zone)||EMPTY); gl.bindBuffer(gl.ARRAY_BUFFER,highlight.buffer); gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW); highlight.count=data.length/6;highlight.ranges=geometryRanges(data); }
       layer(highlight,[.61,.77,1,1],1.8);
-      const level=COAST_LEVELS.find(level=>level.tolerance<=tolerance)||COAST_LEVELS.at(-1);
-      if (!coasts.has(level)) { const data=coastSegments(level); coasts.set(level,geometry(data)); }
-      const countryLevel=COUNTRY_LEVELS.find(level=>level.tolerance<=tolerance)||COUNTRY_LEVELS.at(-1);
-      if(!countries.has(countryLevel))countries.set(countryLevel,geometry(coastSegments(countryLevel,COUNTRY_SCALE)));
-      layer(countries.get(countryLevel),[.46,.54,.65,.85],.65);
-      layer(coasts.get(level),[.71,.78,.85,1],.8);
+      // Coasts and borders once loaded (geolines.js; the view redraws then).
+      const geo=geoLines();
+      if(geo){
+        const level=geo.coast.find(level=>level.tolerance<=tolerance)||geo.coast.at(-1);
+        if (!coasts.has(level)) { const data=coastSegments(level,geo.coastScale); coasts.set(level,geometry(data)); }
+        const countryLevel=geo.countries.find(level=>level.tolerance<=tolerance)||geo.countries.at(-1);
+        if(!countries.has(countryLevel))countries.set(countryLevel,geometry(coastSegments(countryLevel,geo.countryScale)));
+        layer(countries.get(countryLevel),[.46,.54,.65,.85],.65);
+        layer(coasts.get(level),[.71,.78,.85,1],.8);
+      }
       if(model){const paths=sceneFor(model);
         layer(paths.outline,[.91,.75,.44,shadow ? .55 : 1],shadow ? .8 : 1.2,[4,3]);
         for(const band of paths.bands){polygon(band.fill,[1,.478,.27,shadow ? .25 : .7]);layer(band.edge,[1,.478,.27,shadow ? .5 : 1],1);}

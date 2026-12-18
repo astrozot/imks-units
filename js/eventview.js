@@ -8,6 +8,7 @@ import { createGlobeGL } from './globegl.js';
 // toast(message), sky(t, place, focus, options)?: Show in the sky, calc(place)?:
 // Calculate here, onResize(fn)?: fn on resizing the window }
 import { mapSVG, mapView, unproject } from "./eclipsemap.js";
+import { geoLines, whenGeoLines } from "./geolines.js";
 import { lunarAppearance, moonTexture } from './coelumsky.js';
 import { planetMap } from './skyview.js';
 import { osmMap, TILES } from "./osmmap.js";
@@ -236,12 +237,25 @@ function mountLunar(root, d, host, { head = "", caption = [] } = {}) {
 // The map of a solar eclipse, or of an occultation, small (tap for
 // mountMap)
 const occName = (o) => (typeof o.target === "string" ? o.target[0].toUpperCase() + o.target.slice(1) : o.target.name || o.names[0]);
+// Until the coasts and borders are loaded (geolines.js), a map is drawn
+// without them and filled in once they arrive, if it is still on the page.
+const pendingMaps = new Map();
+let mapIds = 0;
+function fillPendingMaps() {
+  for (const [id, m] of pendingMaps) {
+    const svg = document.getElementById(id);
+    if (svg) svg.innerHTML = mapSVG(m, 320, 240, mapView(m, 320, 240), m.place);
+  }
+  pendingMaps.clear();
+}
 function mapHTML(m) {
   const W = 320, H = 240, o = m.occ;
+  const id = geoLines() ? "" : `event-map-${++mapIds}`;
+  if (id) { pendingMaps.set(id, m); whenGeoLines(fillPendingMaps); }
   const key = o
     ? `${m.band.length ? `<i class="k-path"></i>${o.covers ? "wholly covered" : `${o.names[1]} wholly in front`} ` : ""}${m.penN.length || m.penS.length ? '<i class="k-partial"></i>limits ' : ""}<i class="k-begin"></i>begins <i class="k-end"></i>ends (${m.step < 1 ? "UTC" : "hour UTC"}) <i class="k-horizon"></i>${esc(occName(o))} rising or setting <i class="k-place"></i>place`
     : '<i class="k-path"></i>central path (UTC) <i class="k-partial"></i>where it is seen <i class="k-begin"></i>begins <i class="k-end"></i>ends (hour UTC) <i class="k-horizon"></i>at sunrise or sunset (bright: maximum) <i class="k-place"></i>place';
-  return `<svg class="map-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of the ${o ? "occultation" : "eclipse"}">${mapSVG(m, W, H, mapView(m, W, H), m.place)}</svg><p class="sky-hint map-key">${key}</p>`;
+  return `<svg${id ? ` id="${id}"` : ""} class="map-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of the ${o ? "occultation" : "eclipse"}">${mapSVG(m, W, H, mapView(m, W, H), m.place)}</svg><p class="sky-hint map-key">${key}</p>`;
 }
 
 // The zoom view of the map m (eclipseTrack or occultationTrack of
@@ -368,6 +382,8 @@ function mountMap(root, m, host, { head = "", caption = [], onSelectPlace = null
     svg.innerHTML = mapSVG(m, W, H, v, place, sim ? at : null, overlay);
   };
   function redraw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
+  // Coasts and borders load on first use (geolines.js): draw again with them.
+  whenGeoLines(() => { if (!lifecycle.signal.aborted && svg.isConnected) redraw(); });
   const size = () => {
     const zoom = v ? v.s / base0() : 1;
     W = Math.max(240, Math.round(svg.clientWidth));

@@ -2,7 +2,6 @@
 // including libration and observer parallax. Earthshine does not qualify as
 // illumination: automatic labels require direct sunlight. A feature explicitly
 // searched on the night side can remain marked in the whole-Moon view.
-import { LUNAR_FEATURES } from './lunardata.js';
 import { surfaceVector } from './skyview.js';
 import { moonDisk } from './astro.js';
 
@@ -10,13 +9,23 @@ export const LUNAR_COLOR = '#65b9ff';
 export const LUNAR_MIN_RADIUS = 120; // CSS pixels, independent of device/viewport
 const R = Math.PI / 180, MOON_KM = 1737.4;
 const prominent = new Set(['Tycho', 'Copernicus', 'Kepler', 'Aristarchus', 'Plato', 'Clavius', 'Eratosthenes', 'Archimedes', 'Aristoteles', 'Eudoxus', 'Ptolemaeus', 'Alphonsus', 'Arzachel', 'Theophilus', 'Cyrillus', 'Catharina', 'Posidonius', 'Gassendi', 'Grimaldi', 'Schickard', 'Petavius', 'Langrenus', 'Picard', 'Proclus', 'Stevinus', 'Janssen', 'Schiller', 'Montes Apenninus', 'Montes Alpes', 'Montes Caucasus', 'Vallis Alpes', 'Rupes Recta']);
-const catalogue = LUNAR_FEATURES.map(([id, name, lon, lat, diameter, code]) => ({
-  key: `lunar:${id}`, id, name, lon, lat, diameter, code,
-  major: ['ME', 'OC', 'SI'].includes(code) || prominent.has(name),
-  v: [Math.cos(lat * R) * Math.cos(lon * R), Math.cos(lat * R) * Math.sin(lon * R), Math.sin(lat * R)],
-}));
-
-const byKey = new Map(catalogue.map((feature) => [feature.key, feature]));
+// The catalogue (lunardata.js, 435 KB) loads on first use, not with the
+// apps: loadLunarFeatures(). Until it is here nothing is found or drawn;
+// asking starts the load (mountCoelum redraws when it is done).
+let catalogue = [], byKey = new Map(), searchable = [], loading = null;
+export const lunarFeaturesLoaded = () => catalogue.length > 0;
+export function loadLunarFeatures() {
+  return loading ||= import('./lunardata.js').then(({ LUNAR_FEATURES }) => {
+    catalogue = LUNAR_FEATURES.map(([id, name, lon, lat, diameter, code]) => ({
+      key: `lunar:${id}`, id, name, lon, lat, diameter, code,
+      major: ['ME', 'OC', 'SI'].includes(code) || prominent.has(name),
+      v: [Math.cos(lat * R) * Math.cos(lon * R), Math.cos(lat * R) * Math.sin(lon * R), Math.sin(lat * R)],
+    }));
+    byKey = new Map(catalogue.map((feature) => [feature.key, feature]));
+    searchable = catalogue.filter(earthObservableLunarFeature).map((feature) => ({ feature, name: fold(feature.name) }));
+  }, (error) => { loading = null; throw error; });
+}
+const wanted = () => { if (!loading) loadLunarFeatures().catch((error) => console.warn('Lunar features unavailable', error)); };
 export const findLunarFeature = (key) => byKey.get(key) || null;
 const fold = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // Conservative envelope around optical libration (7.9° longitude, 6.7°
@@ -29,10 +38,10 @@ export function earthObservableLunarFeature(feature) {
   const observerLat = Math.max(-8 * R, Math.min(8 * R, Math.atan2(z, x)));
   return x * Math.cos(observerLat) + z * Math.sin(observerLat) > 0;
 }
-const searchable = catalogue.filter(earthObservableLunarFeature).map((feature) => ({ feature, name: fold(feature.name) }));
 export function searchLunarFeatures(query, limit = 8) {
   const q = fold(query).replace(/^(moon|lunar) +/, '').replace(/ +(moon|lunar)$/, '');
   if (!q) return [];
+  wanted();
   return searchable.flatMap(({ feature, name }) => {
     const score = name === q ? 0 : name.startsWith(q) ? 1 : name.split(' ').some((word) => word.startsWith(q)) ? 2 : name.includes(q) ? 3 : null;
     return score === null ? [] : [{ ...feature, score }];
@@ -74,6 +83,7 @@ export function projectLunarFeatures(disk, center, radius, north, W, H, shadow =
   const fullLayer = radius >= LUNAR_MIN_RADIUS;
   // Keep explicit markers at whole-Moon zoom, retiring them at sky overview.
   if (!fullLayer && !(allowUnlitSelected && selected && radius >= 24)) return [];
+  wanted();
   const X = surfaceVector(disk, 0, 0), Y = surfaceVector(disk, 90, 0), Z = surfaceVector(disk, 0, 90);
   const c = Math.cos(north), s = Math.sin(north), result = [];
   for (const feature of catalogue) {

@@ -5,6 +5,7 @@ import { THEMES, THEME_IDS, theme, lineColor, overlayPaint, isSolid } from './th
 import { installIcons } from './icons.js';
 import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
 import { showStorageProtection } from './storage-status.js';
+import { shareGeolocation } from './location.js';
 import { areaBounds, downloadPlan, aerialPlan, downloadArea, verifyRegion, tileCacheName, AERIAL_TILE_BYTES } from './download.js';
 import './aerial-coverage.js';
 import './aerial.js';
@@ -35,6 +36,8 @@ const RAD = Math.PI / 180;
 const remembered = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`terra:${key}`)) ?? fallback; } catch { return fallback; } };
 const remember = (key, value) => { try { localStorage.setItem(`terra:${key}`, JSON.stringify(value)); } catch { /* Map remains usable when preferences cannot be saved. */ } };
 let settings = preferences(remembered('settings', {}));
+// One device location watch for the map, track recording and walking panoramas.
+shareGeolocation();
 let radar = null;
 let regions = [], map, demSource, demSpec, contourSpec, contourActor, geolocate, lastFix = null, positionMarker = null;
 let shellReady = false, noticeTimer, saveController, areaController, upgradingRegionId = null;
@@ -880,13 +883,23 @@ $('open-mountains').onclick = () => {
 };
 
 // --- Location ------------------------------------------------------------------------
-let stopHeading = null, headingMarker = null, heading = null;
+// The direction cone (compass) needs motion access. iOS asks for it within a
+// tap and forgets the answer whenever it reloads the app, so there the
+// location button asks only on a second tap, while following: first tap your
+// position, second tap also your direction, third tap off. Elsewhere the
+// direction shows from the first tap: recent Chrome has requestPermission
+// too, but grants it without asking.
+const COMPASS_ASKS = typeof globalThis.DeviceOrientationEvent?.requestPermission === 'function'
+  && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+let stopHeading = null, headingMarker = null, heading = null, compass = false, headingStarting = false;
 function locateState() {
-  const state = geolocate?._watchState;
-  $('locate').classList.toggle('following', state === 'ACTIVE_LOCK');
-  $('locate').classList.toggle('tracking', state === 'BACKGROUND' || state === 'WAITING_ACTIVE');
-  $('locate').setAttribute('aria-label', state === 'ACTIVE_LOCK' ? 'Stop following my location' : 'Show my location');
-  if (!state || state === 'OFF') endHeading();
+  const state = geolocate?._watchState, on = !!state && state !== 'OFF', button = $('locate');
+  if (!on) { compass = false; endHeading(); }
+  button.classList.toggle('following', state === 'ACTIVE_LOCK');
+  button.classList.toggle('tracking', state === 'BACKGROUND' || state === 'WAITING_ACTIVE');
+  button.classList.toggle('compass', compass);
+  button.querySelector('use')?.setAttribute('href', compass && COMPASS_ASKS ? '#i-compass' : '#i-locate');
+  button.setAttribute('aria-label', state !== 'ACTIVE_LOCK' ? 'Show my location' : compass || !COMPASS_ASKS ? 'Stop following my location' : 'Show my direction too');
   updatePositionMarker(null);
   updateHeadingMarker();
 }
@@ -923,20 +936,31 @@ function updateHeadingMarker() {
 }
 function endHeading() { stopHeading?.(); stopHeading = null; heading = null; }
 async function startHeading() {
-  if (stopHeading) return;
+  // Once at a time: positions arriving while iOS shows its prompt must not ask again.
+  if (stopHeading || headingStarting || !compass) return;
+  headingStarting = true;
   try {
-    stopHeading = await watchHeading(({ heading: value }) => {
+    const stop = await watchHeading(({ heading: value }) => {
       heading = heading === null ? value : heading + (((value - heading) % 360 + 540) % 360 - 180) * .3;
       heading = (heading + 360) % 360;
       if (!frameQueued) { frameQueued = true; requestAnimationFrame(() => { frameQueued = false; updateHeadingMarker(); }); }
     });
-  } catch { stopHeading = null; /* No compass: the location still works. */ }
+    // Location turned off while the prompt was open.
+    if (compass) stopHeading = stop; else stop();
+  } catch (error) {
+    // No compass (no sensor, or access refused): the location still works.
+    // Not asked again on every position; on an iPhone, say why.
+    if (compass) { compass = false; locateState(); if (COMPASS_ASKS) notice(`${error.message} Your position is still shown.`); }
+  } finally { headingStarting = false; }
 }
 let frameQueued = false;
 $('locate').onclick = () => {
   if (!geolocate) return;
-  // Orientation permission must be requested within the tap (iOS).
-  if (geolocate._watchState === 'OFF' || !geolocate._watchState) { startHeading(); positions.asked(); }
+  const state = geolocate._watchState;
+  // Second tap while following (iOS): the direction too, asking for motion
+  // access now, within the tap.
+  if (COMPASS_ASKS && state === 'ACTIVE_LOCK' && !compass) { compass = true; startHeading(); locateState(); return; }
+  if (state === 'OFF' || !state) { positions.asked(); compass = !COMPASS_ASKS; startHeading(); }
   geolocate.trigger(); setTimeout(locateState, 0);
 };
 $('north').onclick = () => map?.easeTo({ bearing: 0, pitch: settings.terrain3d ? map.getPitch() : 0, duration: 400 });
@@ -1033,7 +1057,7 @@ function createMap() {
   geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: false, fitBoundsOptions: { maxZoom: 15 } });
   map.addControl(geolocate, 'top-right');
   for (const event of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationfocus', 'userlocationlostfocus']) geolocate.on(event, () => setTimeout(locateState, 0));
-  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); positions.located(position); if (!stopHeading) startHeading(); locateState(); updatePositionMarker(false); });
+  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); positions.located(position); if (compass && !stopHeading) startHeading(); locateState(); updatePositionMarker(false); });
   geolocate.on('error', error => { locateState(); updatePositionMarker(true); notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.'); });
   map.on('moveend', () => {
     const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });

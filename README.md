@@ -60,6 +60,14 @@ local file. To try it locally, run `python3 -m http.server 8000` in this
 folder and open `http://localhost:8000/` (use Shift-reload after editing,
 as the service worker serves the cached copy first).
 
+Before committing changes to any app file, run `node tools/stamp-apps.mjs`.
+It records the content hash of every file the apps keep offline in
+`files.json` and bumps the version of each app whose files changed (Terra's
+and Aqua's `config.js` too). Installed apps then download only the changed
+files when they update. `node tools/stamp-apps.mjs --check` (also run by
+`tests/app-files.mjs`) reports an out-of-date `files.json`. An app whose
+`files.json` was not stamped for its version downloads every file, as before.
+
 `coelum(now, "Rome")` shows the sky above a place, offline, in two views.
 Use `coelum(now, here)` for the device position, or omit the place to use the
 location in Settings. The table gives the solar-system bodies' geometric

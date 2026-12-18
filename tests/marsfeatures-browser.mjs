@@ -96,7 +96,8 @@ try {
   const pick = await page.evaluate(async () => {
     const { skyFrame, lookAt } = await import('/js/coelum.js');
     const { skyScene } = await import('/js/coelumsky.js');
-    const { marsFeatureTarget, findMarsFeature } = await import('/js/marsfeatures.js');
+    const { marsFeatureTarget, findMarsFeature, loadMarsFeatures } = await import('/js/marsfeatures.js');
+    await loadMarsFeatures();
     const svg = document.querySelector('.coelum-full'), b = svg.getBoundingClientRect();
     const frame = skyFrame(window.marsTest.t, [41.892, 12.511, 20]);
     const canvas = document.createElement('canvas'); canvas.width = b.width; canvas.height = b.height;

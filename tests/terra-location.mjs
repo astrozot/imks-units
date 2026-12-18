@@ -1,0 +1,116 @@
+// Terra's shared location watch (terra/location.js): node tests/terra-location.mjs
+import assert from 'node:assert/strict';
+import { sharedGeolocation } from '../terra/location.js';
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+// A fake browser geolocation: counts native watches, sends fixes and errors.
+function fakeNative() {
+  const watches = new Map();
+  let id = 0, started = 0;
+  return {
+    watchPosition(success, error, options) { started++; watches.set(++id, { success, error, options }); return id; },
+    clearWatch(watch) { watches.delete(watch); },
+    fix(latitude, timestamp = Date.now()) { for (const w of [...watches.values()]) w.success({ coords: { latitude, longitude: 9, accuracy: 5 }, timestamp }); },
+    fail(code) { for (const w of [...watches.values()]) w.error({ code, message: `code ${code}` }); },
+    get open() { return watches.size; },
+    get started() { return started; },
+    get options() { return [...watches.values()][0]?.options; },
+  };
+}
+
+// Several users, one native watch with high accuracy.
+{
+  const native = fakeNative(), geo = sharedGeolocation(native, { linger: 50 });
+  const a = [], b = [];
+  const ia = geo.watchPosition(p => a.push(p.coords.latitude));
+  const ib = geo.watchPosition(p => b.push(p.coords.latitude), null, { maximumAge: 5000 });
+  assert.equal(native.started, 1, 'One native watch for every user');
+  assert.equal(native.options.enableHighAccuracy, true);
+  native.fix(45);
+  assert.deepEqual(a, [45]); assert.deepEqual(b, [45]);
+  // A late user gets the running watch's last fix at once (asynchronously),
+  // even an old one: the watch would have reported a move.
+  const c = [];
+  geo.watchPosition(p => c.push(p.coords.latitude));
+  assert.deepEqual(c, [], 'Never synchronously');
+  await wait(5);
+  assert.deepEqual(c, [45]);
+  native.fix(46);
+  assert.deepEqual(a, [45, 46], 'Every fix for every user');
+  assert.deepEqual(c, [45, 46]);
+  assert.equal(native.started, 1);
+  // The native watch outlives its last user by the linger, then stops.
+  for (const watch of [ia, ib, 3]) geo.clearWatch(watch);
+  assert.equal(geo.users, 0);
+  assert.equal(native.open, 1, 'Still running during the linger');
+  const e = [];
+  geo.watchPosition(p => e.push(p.coords.latitude));
+  await wait(80);
+  assert.equal(native.started, 1, 'Coming back within the linger reuses the watch');
+  assert.deepEqual(e, [46], 'and answers at once with its last fix');
+  geo.clearWatch(4);
+  await wait(80);
+  assert.equal(native.open, 0, 'Stopped after the linger');
+  // A new native watch: no old fix is handed out; the first new one is.
+  const f = [];
+  geo.watchPosition(p => f.push(p.coords.latitude));
+  await wait(5);
+  assert.deepEqual(f, [], 'The stopped watch\'s fix is forgotten');
+  assert.equal(native.started, 2);
+  native.fix(47);
+  assert.deepEqual(f, [47]);
+  // Page hidden: the last fix is forgotten too.
+  geo.forget();
+  const g = [];
+  geo.watchPosition(p => g.push(p.coords.latitude));
+  await wait(5);
+  assert.deepEqual(g, []);
+}
+
+// getCurrentPosition: one answer, then gone.
+{
+  const native = fakeNative(), geo = sharedGeolocation(native, { linger: 10 });
+  const got = [];
+  geo.getCurrentPosition(p => got.push(p.coords.latitude));
+  native.fix(10); native.fix(11);
+  assert.deepEqual(got, [10]);
+  assert.equal(geo.users, 0);
+}
+
+// Timeouts are each user's own; the watch goes on after one, as the browser's does.
+{
+  const native = fakeNative(), geo = sharedGeolocation(native, { linger: 10 });
+  const errors = [], fixes = [];
+  const id = geo.watchPosition(p => fixes.push(p.coords.latitude), e => errors.push(e.code), { timeout: 30 });
+  const quiet = [];
+  geo.watchPosition(() => {}, e => quiet.push(e.code));
+  await wait(45);
+  assert.deepEqual(errors, [3], 'TIMEOUT for the user that set one');
+  assert.deepEqual(quiet, [], 'No timeout for the user that did not');
+  assert.equal(errors.length && native.open, 1);
+  native.fix(20);
+  assert.deepEqual(fixes, [20], 'Fixes still arrive after a timeout');
+  geo.clearWatch(id);
+  await wait(45);
+  assert.deepEqual(errors, [3], 'No timeout after clearWatch');
+}
+
+// Denied: every user is told and dropped; the next request asks the browser again.
+{
+  const native = fakeNative(), geo = sharedGeolocation(native, { linger: 10 });
+  const errors = [];
+  geo.watchPosition(() => {}, e => errors.push(['a', e.code, e.PERMISSION_DENIED]));
+  geo.watchPosition(() => {}, e => errors.push(['b', e.code]));
+  native.fail(1);
+  assert.deepEqual(errors, [['a', 1, 1], ['b', 1]]);
+  assert.equal(geo.users, 0); assert.equal(native.open, 0);
+  geo.watchPosition(() => {});
+  assert.equal(native.started, 2, 'Asked again after a denial');
+  // Unavailable: told, but kept.
+  const kept = [];
+  geo.watchPosition(p => kept.push(p.coords.latitude), () => kept.push('unavailable'));
+  native.fail(2); native.fix(30);
+  assert.deepEqual(kept, ['unavailable', 30]);
+}
+
+console.log('Terra location: one shared watch, last fix for late users, own timeouts, linger, forgetting, single answers and denial passed.');

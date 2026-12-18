@@ -4,8 +4,7 @@
 // eclipse, the point of greatest eclipse and a place; from the track of
 // eclipseTrack() in astro.js.
 
-import { COAST_SCALE, COAST_LEVELS } from "./coast.js";
-import { COUNTRY_SCALE, COUNTRY_LEVELS } from "./countries.js";
+import { geoLines } from "./geolines.js";
 
 const RAD = Math.PI / 180;
 const coastLines = new Map();
@@ -187,7 +186,9 @@ function mapSVG(m, W, H, view, place = null, at = null, overlay = null, annotati
   // the other
   if (!annotationsOnly && at) for (const p of at.partial) svg += `<path class="map-shade${p.m ? "" : " edge"}" d="${ring(p.line)}"/>`;
   if (!annotationsOnly && overlay) svg += overlay(P, view, W, H);
-  if (!annotationsOnly) svg += `<path class="map-countries" d="${linesPath(geographicLines(COUNTRY_LEVELS, COUNTRY_SCALE, R), P, false, [W, H])}"/><path class="map-coast" d="${linesPath(geographicLines(COAST_LEVELS, COAST_SCALE, R), P, false, [W, H])}"/>`;
+  // Coasts and borders once loaded (geolines.js): callers redraw then.
+  const geo = geoLines();
+  if (!annotationsOnly && geo) svg += `<path class="map-countries" d="${linesPath(geographicLines(geo.countries, geo.countryScale, R), P, false, [W, H])}"/><path class="map-coast" d="${linesPath(geographicLines(geo.coast, geo.coastScale, R), P, false, [W, H])}"/>`;
   // the limits of the partial eclipse (older results: the outline of where
   // it is seen)
   if (!annotationsOnly) svg += `<path class="map-partial${at ? " faint" : ""}" d="${linesPath(m.outline || [...m.penN, ...m.penS], P, true)}"/>`;
