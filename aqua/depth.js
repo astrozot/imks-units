@@ -20,7 +20,7 @@
   const MIN_ZOOM = 7, MAX_ZOOM = 10, SIZE = 512, NATIVE = 1 / 960;
   const LEVELS = Object.freeze([0, 2, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 4000, 5000]);
   const NO_DATA = 100;
-  const REVISION = '3';
+  const REVISION = '4';
   const SHORE = 400, METRES_PER_DEGREE = 111195;
   const RAD = Math.PI / 180;
 
@@ -86,12 +86,24 @@
     const ifd = u32(4), count = u16(ifd), tags = {};
     for (let i = 0; i < count; i++) {
       const p = ifd + 2 + i * 12, tag = u16(p), type = u16(p + 2), n = u32(p + 4);
-      const size = type === 3 ? 2 : 4, at = n * size <= 4 ? p + 8 : u32(p + 8);
+      const size = type === 3 ? 2 : type === 12 ? 8 : 4, at = n * size <= 4 ? p + 8 : u32(p + 8);
       const values = [];
-      for (let k = 0; k < Math.min(n, 1e6); k++) values.push(type === 3 ? u16(at + k * 2) : u32(at + k * 4));
+      for (let k = 0; k < Math.min(n, 1e6); k++) values.push(type === 3 ? u16(at + k * 2) : type === 12 ? view.getFloat64(at + k * 8, little) : u32(at + k * 4));
       tags[tag] = values;
     }
     const width = tags[256][0], height = tags[257][0];
+    // Where the grid really is: EMODnet snaps the requested box to its own
+    // 1/960° cells and rescales, so the response can sit tens of metres
+    // (over 100 m at z7) away from the box that was asked for.
+    let box = null;
+    const t = tags[34264], tie = tags[33922], scale = tags[33550];
+    const [west, sx, north, sy] = t ? [t[3], t[0], t[7], -t[5]] : tie && scale ? [tie[3] - tie[0] * scale[0], scale[0], tie[4] + tie[1] * scale[1], scale[1]] : [];
+    if (sx > 0 && sy > 0) {
+      // GeoKey 1025 (raster type) 2: the transform names pixel centres.
+      const keys = tags[34735] ?? [], at = keys.findIndex((k, i) => i >= 4 && i % 4 === 0 && k === 1025);
+      const half = at >= 0 && keys[at + 3] === 2 ? .5 : 0;
+      box = [west - half * sx, north + half * sy - height * sy, west - half * sx + width * sx, north + half * sy];
+    }
     if ((tags[259]?.[0] ?? 1) !== 1) throw new Error('Compressed TIFF');
     if ((tags[258]?.[0] ?? 32) !== 32 || (tags[339]?.[0] ?? 3) !== 3) throw new Error('Not float32');
     const out = new Float32Array(width * height);
@@ -111,7 +123,7 @@
       const rows = tags[278]?.[0] ?? height, offsets = tags[273];
       offsets.forEach((offset, k) => read(offset, k * rows, 0, width, rows, width));
     }
-    return { width, height, data: out };
+    return { width, height, data: out, box };
   }
 
   // The tile's elevations (metres, SIZE × SIZE, rows by mercator latitude),
@@ -192,7 +204,8 @@
     // The WCS also uses all-zero responses outside coverage. Test the whole
     // response, rather than deleting sea-level samples inside covered tiles.
     if (!grid.data.some(h => Number.isFinite(h) && h !== 0 && h > -12000 && h < 9000)) return null;
-    return resample(fillShore(grid, req.box), req, z, x, y);
+    const box = grid.box ?? req.box;
+    return resample(fillShore(grid, box), { box }, z, x, y);
   }
   // Quantised so that the PNGs compress (land is flat: the vector map draws
   // it): 1/8 m down to 50 m, then whole

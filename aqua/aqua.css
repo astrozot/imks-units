@@ -36,8 +36,10 @@ body.hud .fabs { top: calc(var(--safe-top) + 112px); }
 .sea-hours .w small { display: block; color: var(--muted); font-size: .7rem; }
 .sea-hours .arrow { display: inline-block; font-style: normal; font-weight: 700; color: var(--accent-2); }
 .sea-hours .s { font-size: .74rem; color: var(--accent-2); }
-.weather.marine summary { flex-wrap: wrap; }
-.weather.marine summary .wx-now { display: grid; gap: 2px; }
+/* The chevron sits at the end of the last line instead of wrapping below. */
+.weather.marine summary { align-items: flex-end; }
+.weather.marine summary .wx-now { display: grid; gap: 2px; flex: 1; }
+.weather.marine summary::after { line-height: 1.2; }
 .weather.marine summary small { color: var(--muted); font-size: .8rem; }
 
 /* Depth legend under the chart switches. */
