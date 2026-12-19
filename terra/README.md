@@ -497,14 +497,24 @@ Saved areas share one store of files, keyed by what each file is (its source
 address, with the map snapshot version), so overlapping and neighbouring areas
 keep each tile once. A download reuses whatever is already saved, without a
 request: a second area next to the first fetches only its new map tiles and
-little of its panorama terrain, which reaches 150 km around. Each area lists
+little of its panorama terrain, which reaches 150 km around. Each map tile
+records its own OpenFreeMap snapshot, so a tile another area saved from an
+earlier snapshot is reused too (as are the panoramas' water outlines). The
+area's card gives the date of its map; when OpenFreeMap has a newer snapshot,
+**Update map** fetches the current one for the area's older tiles (one
+download within the limits above), then its panoramas' water outlines as far
+as those limits allow (any left over are fetched by updating again). Every
+saved area and panorama package that lists those tiles moves to the new
+copies, so the old ones are removed. Each area lists
 its files with their size and SHA-256 hash; a file stays while any saved area
 lists it, so **Remove** deletes only what no other area uses. Every downloaded
 file is checked, saved, read back and checked against its size and hash
 (reused ones are checked when reused). An area appears only when all its tiles
 (and panorama terrain, if requested) are complete; failed or cancelled
 downloads leave nothing behind. Areas saved by earlier versions, one store
-each, are moved into the shared one when Terra starts. Each saved area has **Show**,
+each, are moved into the shared one when Terra starts. Each saved area has **Show**
+(frames it beside the open sheet and blinks it three times in amber),
+**Update map** (when OpenFreeMap has a newer snapshot),
 **Add panoramas** (when saved without them), **Update panoramas** (when
 saved before panoramas kept water outlines, lake colours and ice
 temperatures), **Check** (re-verifies without

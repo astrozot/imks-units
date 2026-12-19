@@ -24,7 +24,7 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
-  let baseRequests = 0, concurrent = 0, maximum = 0, providerRequests = 0, offline = false, failMountains = false, buildingMountains = false, failArea = false;
+  let snapshot = 'test_snapshot', requestedTiles = [], baseRequests = 0, concurrent = 0, maximum = 0, providerRequests = 0, offline = false, failMountains = false, buildingMountains = false, failArea = false;
   let grass, low, high, jpeg, aerialRequests = 0, esriRequests = 0, ageaRequests = 0, trailRequests = 0, failTrails = false;
   // One trail cell around the default map centre (Riva, z12 2171/1459 in z8 cell 135/91),
   // packed by tools/trails: a signed route along the middle of the fixture's hiking path.
@@ -49,9 +49,9 @@ try {
     providerRequests++;
     if (offline) return route.abort();
     if (url.hostname === 'terra-tiles.marco-lombardi.workers.dev') {
-      if (pathname === '/tilejson') return route.fulfill({ json: { tiles: ['https://tiles.openfreemap.org/planet/test_snapshot/{z}/{x}/{y}.pbf'] }, headers: { 'Access-Control-Allow-Origin': '*' } });
+      if (pathname === '/tilejson') return route.fulfill({ json: { tiles: [`https://tiles.openfreemap.org/planet/${snapshot}/{z}/{x}/{y}.pbf`] }, headers: { 'Access-Control-Allow-Origin': '*' } });
       if (failArea) return route.fulfill({ status: 404, body: 'Synthetic missing tile', headers: { 'Access-Control-Allow-Origin': '*' } });
-      baseRequests++; concurrent++; maximum = Math.max(maximum, concurrent);
+      baseRequests++; requestedTiles.push(pathname.replace(/^\/tiles\/[^/]+\/|\.pbf$/g, '')); concurrent++; maximum = Math.max(maximum, concurrent);
       await new Promise(resolve => setTimeout(resolve, 2));
       await route.fulfill({ contentType: 'application/x-protobuf', body: fixture.vectorTile, headers: { 'Access-Control-Allow-Origin': '*' } });
       concurrent--; return;
@@ -129,6 +129,16 @@ try {
   assert.equal(await savedFiles(), filesBefore, 'Removing an area keeps files another area lists');
   await packCard('Direct area').getByRole('button', { name: 'Check', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('verified'));
+  // Show frames the area beside the open sheet and blinks it three times.
+  await packCard('Direct area').getByRole('button', { name: 'Show', exact: true }).click();
+  const blinks = await page.evaluate(async () => {
+    const { map } = await import('/terra/app.js'), seen = [];
+    const start = performance.now();
+    while (performance.now() - start < 3000) { seen.push(map.getPaintProperty('area-flash', 'line-opacity')); await new Promise(r => setTimeout(r, 40)); }
+    return { changes: seen.filter((v, i) => i && v !== seen[i - 1]).length, ons: seen.filter((v, i) => v === 1 && seen[i - 1] !== 1).length, cleared: !map.querySourceFeatures('area-flash').length };
+  });
+  assert.ok(await page.locator('#packs-dialog').isVisible(), 'The sheet stays open');
+  assert.equal(blinks.ons, 3, JSON.stringify(blinks));
   // Areas saved with one cache each (before the shared cache) are moved into it at start.
   await page.evaluate(async () => {
     const { read, saveTileRegion } = await import('/terra/storage.js'), { savedKey } = await import('/terra/saved-tiles.js');
@@ -153,6 +163,83 @@ try {
   await removeArea('Legacy area');
   assert.equal(await savedFiles(), filesBefore);
   console.log('Shared saved files: overlapping area without requests, removal keeping shared files, migration of per-area caches passed.');
+  // A new OpenFreeMap snapshot: an overlapping area reuses the tiles saved from
+  // the earlier one (each tile records its version), then "Update map" moves
+  // both areas to the new snapshot, keeping each tile once.
+  snapshot = 'test_snapshot2';
+  const regionNamed = name => page.evaluate(async name => (await (await import('/terra/storage.js')).read('regions')).find(record => record.name === name), name);
+  // The online map also asks for the new snapshot's tiles in view: only saved tiles are counted.
+  requestedTiles = [];
+  await page.fill('#area-name', 'Newer area'); await page.click('#download-area');
+  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('“Newer area” is saved and verified'), null, { timeout: 90000 });
+  const newer = await regionNamed('Newer area'), direct = await regionNamed('Direct area');
+  const directBase = new Set(direct.inventory.filter(t => t.kind === 'base').map(t => t.key)), newerBase = newer.inventory.filter(t => t.kind === 'base');
+  assert.ok(!requestedTiles.some(key => directBase.has(key)), 'Tiles from an earlier snapshot are not requested again');
+  assert.ok(newerBase.filter(t => !directBase.has(t.key)).every(t => requestedTiles.includes(t.key)));
+  assert.ok(newerBase.every(t => t.version === (directBase.has(t.key) ? 'test_snapshot' : 'test_snapshot2')));
+  assert.deepEqual(newer.mapVersions, ['test_snapshot2', 'test_snapshot'].filter(v => newerBase.some(t => t.version === v)));
+  // Saved areas (here with panoramas, which reuse the map's tiles for water outlines) list every shared file.
+  const distinctFiles = () => page.evaluate(async () => {
+    const { read } = await import('/terra/storage.js'), { entryKey } = await import('/terra/saved-tiles.js'), { packageOnly } = await import('/terra/terrain-source.js'), urls = new Set();
+    for (const region of await read('regions')) {
+      if (region.type === 'tiles') for (const t of region.inventory) urls.add(entryKey(region, t));
+      for (const resource of region.terrain?.resources || []) if (!packageOnly(resource.url)) urls.add(resource.url);
+    }
+    return urls.size;
+  });
+  assert.ok(newer.terrain?.resources.filter(r => r.url.includes('/planet/test_snapshot/')).length > 0, 'Water outlines reuse map tiles from the earlier snapshot');
+  // Offline panoramas ask for the package snapshot's address: the store reads the earlier copy.
+  const readsWater = (version = 'test_snapshot2') => page.evaluate(async ([id, version]) => {
+    const { read } = await import('/terra/storage.js'), { offlineTerrainStore } = await import('/terra/terrain-source.js');
+    const pkg = (await read('regions')).find(record => record.terrain?.id === id).terrain, store = await offlineTerrainStore(id);
+    const keys = pkg.resources.map(r => /\/planet\/[^/]+\/(\d+\/\d+\/\d+)\.pbf$/.exec(r.url)?.[1]).filter(Boolean);
+    // The package's TileJSON gives the address the views ask for.
+    const template = (await (await store.fetch('https://tiles.openfreemap.org/planet')).json()).tiles[0];
+    if (!template.includes(`/${version}/`)) return false;
+    for (const key of keys) if (!(await store.fetch(template.replace('{z}/{x}/{y}', key))).ok) return false;
+    return keys.length;
+  }, [newer.terrain.id, version]);
+  assert.ok(await readsWater() > 0);
+  assert.equal(await savedFiles(), await distinctFiles(), 'Each tile is stored once across snapshots');
+  requestedTiles = [];
+  await packCard('Direct area').getByRole('button', { name: 'Update map' }).click();
+  await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('now has the map'), null, { timeout: 90000 });
+  const updated = requestedTiles.filter(key => directBase.has(key));
+  assert.ok(updated.length === directBase.size && new Set(updated).size === directBase.size, 'The older tiles are downloaded once each');
+  assert.ok(!requestedTiles.some(key => newerBase.some(t => t.key === key && !directBase.has(key))), 'Tiles already from the new snapshot are not downloaded');
+  for (const name of ['Direct area', 'Newer area']) {
+    const area = await regionNamed(name);
+    assert.ok(area.inventory.filter(t => t.kind === 'base').every(t => t.version === 'test_snapshot2'), `${name} moved to the new snapshot`);
+    assert.deepEqual(area.mapVersions, ['test_snapshot2']); assert.equal(area.bytes, area.inventory.reduce((sum, t) => sum + t.bytes, 0) + (area.terrain ? area.terrain.resources.reduce((sum, r) => sum + r.bytes, 0) : 0));
+  }
+  assert.ok(!(await regionNamed('Newer area')).terrain.resources.some(r => r.url.includes('/planet/test_snapshot/')), 'Water outlines moved to the new snapshot');
+  assert.ok(await readsWater() > 0);
+  await page.waitForFunction(count => caches.open('terra-saved').then(c => c.keys()).then(keys => keys.length === count), await distinctFiles());
+  assert.equal(await page.locator('#saved-packs button', { hasText: 'Update map' }).count(), 0);
+  assert.equal(await page.evaluate(async () => (await fetch('/terra/tiles/auto/base/12/2171/1459')).headers.get('x-terra-missing')), null);
+  await packCard('Newer area').getByRole('button', { name: 'Check', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('verified'));
+  // Update map also refreshes the panoramas' water tiles beyond the map.
+  snapshot = 'test_snapshot3'; requestedTiles = [];
+  const third = await page.evaluate(async () => {
+    const { read } = await import('/terra/storage.js'), { updateAreaMap } = await import('/terra/download.js');
+    return updateAreaMap((await read('regions')).find(record => record.name === 'Newer area'), { signal: new AbortController().signal });
+  });
+  const newest = await regionNamed('Newer area'), waterOnly = newest.terrain.resources.filter(r => /\/planet\//.test(r.url) && !newest.inventory.some(t => t.kind === 'base' && r.url.endsWith(`/${t.key}.pbf`)));
+  assert.ok(third.water > 0 && third.water === waterOnly.length && third.skipped === 0, JSON.stringify(third));
+  assert.ok(newest.terrain.resources.filter(r => /\/planet\//.test(r.url)).every(r => r.url.includes('/planet/test_snapshot3/')), 'Water tiles moved to the new snapshot');
+  assert.ok(!newest.terrain.resources.some(r => r.url.endsWith('osm-versions.json')), 'Every water tile is from the TileJSON snapshot');
+  assert.equal(new Set(requestedTiles).size, requestedTiles.length, 'Each tile is downloaded once');
+  assert.ok(await readsWater('test_snapshot3') > 0);
+  await page.waitForFunction(count => caches.open('terra-saved').then(c => c.keys()).then(keys => keys.length === count), await distinctFiles());
+  assert.ok(await page.evaluate(async () => {
+    const { read } = await import('/terra/storage.js'), { verifyRegion } = await import('/terra/download.js');
+    return verifyRegion((await read('regions')).find(record => record.name === 'Newer area'));
+  }));
+  await page.reload(); await page.waitForFunction(() => !document.querySelector('#open-packs').disabled); await page.click('#open-packs');
+  await removeArea('Newer area');
+  assert.equal(await savedFiles(), filesBefore);
+  console.log('Map snapshots: tiles reused across snapshots, Update map moving overlapping areas and panorama water tiles to the new one, Show blinking the area passed.');
   // A failed download leaves nothing behind (elsewhere: here every tile is already saved).
   await page.evaluate(async () => { const { map } = await import('/terra/app.js'); map.jumpTo({ center: [9.6, 46.2], zoom: 12 }); });
   failArea = true; await page.fill('#area-name', 'Incomplete area'); await page.click('#download-area');

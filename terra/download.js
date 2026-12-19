@@ -1,10 +1,11 @@
 import { fetchTile } from './fetch.js';
 export { fetchTile } from './fetch.js';
 import { TILE_RELAY } from './config.js';
-import { saveTileRegion } from './storage.js';
+import { read, saveTileRegion } from './storage.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
-import { verifyTerrainPackage, terrainCacheName, sourceHash as hash } from './terrain-source.js';
-import { savedKey, sharedTiles, savedWriter, holdingStore, sweepSavedTiles } from './saved-tiles.js';
+import { verifyTerrainPackage, terrainCacheName, sourceHash as hash, OSM_VERSIONS_URL, osmVersionsFile } from './terrain-source.js';
+import { savedKey, entryKey, tileVersion, planetTile, sharedTiles, savedWriter, holdingStore, sweepSavedTiles, savedMapVersions, reuseMapTile, newestFirst } from './saved-tiles.js';
+import { OSM_WATER_TILEJSON } from '../js/terrainosmwater.js';
 import './aerial-coverage.js';
 import './aerial.js';
 import './trails.js';
@@ -36,7 +37,7 @@ export function tileJobs(bounds, minzoom, maxzoom, padding = 0) {
 export function downloadPlan(bounds) {
   if (bounds.length !== 4 || !bounds.every(Number.isFinite) || bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) throw new Error('Invalid download bounds.');
   const base = tileJobs(bounds, 0, 14);
-  if (base.length > MAX_BASE_TILES) throw new Error(`This area needs ${base.length.toLocaleString()} map tiles; the limit is 3,000. Choose a smaller area.`);
+  if (base.length > MAX_BASE_TILES) throw new Error(`Too large here: this area needs ${base.length.toLocaleString()} map tiles, and OpenFreeMap allows 3,000 per download. Choose a smaller size, or save it as several neighbouring areas.`);
   const dem = tileJobs(bounds, 0, 12, 1);
   return { base, dem, total: base.length + dem.length };
 }
@@ -82,7 +83,7 @@ export async function verifyRegion(region, { signal, progress = () => {}, only =
   const shared = region.store === 'shared', cache = shared ? await sharedTiles() : await caches.open(tileCacheName(region.id)), tiles = only ? region.inventory.filter(t => only.has(t)) : region.inventory; let done = 0;
   for (const tile of tiles) {
     signal?.throwIfAborted();
-    const response = await cache.match(shared ? savedKey(tile.kind, tile.key, region.sourceVersion) : tileURL(region.id, tile.kind, tile.key));
+    const response = await cache.match(shared ? entryKey(region, tile) : tileURL(region.id, tile.kind, tile.key));
     if (!response) throw new Error(`Offline tile is missing: ${tile.kind} ${tile.key}. Download this area again.`);
     const data = await response.arrayBuffer();
     if (data.byteLength !== tile.bytes || await hash(data) !== tile.sha256) throw new Error('An offline tile failed verification. Download this area again.');
@@ -99,6 +100,8 @@ export function validateVectorTile(bytes) {
 }
 // Files another saved area already holds are reused without a request, so
 // overlapping or neighbouring areas download (and store) only what is new.
+// Map tiles are reused from an earlier snapshot too (each inventory entry
+// names its own: `version`); "Update map" (updateAreaMap) refreshes them.
 // The store lock is held until the area is committed; afterwards, files no
 // saved area lists (a failed or cancelled download) are swept away.
 export async function downloadArea(options) {
@@ -110,18 +113,21 @@ async function saveArea({ name, bounds, signal, progress = () => {}, relay = TIL
   const controller = new AbortController(), abort = () => controller.abort(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
   const workSignal = controller.signal;
-  let done = 0, fetched = 0, reused = 0, baseBytes = 0, reserved = 0, index = 0, aerialBytes = 0, aerialTiles = 0, version;
+  let done = 0, fetched = 0, reused = 0, baseBytes = 0, reserved = 0, index = 0, aerialBytes = 0, aerialTiles = 0, version, versions;
   const total = plan.total + photos.jobs.length;
   // Written files are read back before committing; reused ones were checked when reused.
   const inventory = [], fresh = new Set();
   const file = {
     async reuse(kind, key) {
-      const kept = await writer.reuse(savedKey(kind, key, version)); if (!kept) return null;
-      const entry = { kind, key, bytes: kept.bytes, sha256: kept.sha256 }; inventory.push(entry); reused++; return entry;
+      let kept, tileVersion;
+      if (kind === 'base') { const found = await reuseMapTile(writer, versions, key, version); kept = found?.kept; tileVersion = found?.version; }
+      else kept = await writer.reuse(savedKey(kind, key));
+      if (!kept) return null;
+      const entry = { kind, key, ...(tileVersion ? { version: tileVersion } : {}), bytes: kept.bytes, sha256: kept.sha256 }; inventory.push(entry); reused++; return entry;
     },
     async put(kind, key, data, type) {
       const kept = await writer.put(savedKey(kind, key, version), data, { 'Content-Type': type });
-      const entry = { kind, key, bytes: kept.bytes, sha256: kept.sha256 }; inventory.push(entry); fresh.add(entry); fetched += kept.bytes; return entry;
+      const entry = { kind, key, ...(kind === 'base' ? { version } : {}), bytes: kept.bytes, sha256: kept.sha256 }; inventory.push(entry); fresh.add(entry); fetched += kept.bytes; return entry;
     },
   };
   const step = () => progress(`Downloading tiles… ${++done}/${total} · ${(fetched / 1e6).toFixed(1)} MB${reused ? ` · ${reused.toLocaleString()} already saved` : ''}`, done / total * .9);
@@ -129,10 +135,8 @@ async function saveArea({ name, bounds, signal, progress = () => {}, relay = TIL
   try {
     signal.throwIfAborted();
     progress('Reading the map tile catalogue…');
-    const metadata = await (await fetchTile(`${relay}/tilejson`, workSignal)).json();
-    const template = metadata.tiles?.[0];
-    version = template && /^https:\/\/tiles\.openfreemap\.org\/planet\/([a-zA-Z0-9_]+)\//.exec(template)?.[1];
-    if (!version) throw new Error('The map source returned an unsupported tile catalogue.');
+    version = await currentMapVersion(relay, workSignal);
+    versions = await savedMapVersions();
     await navigator.storage?.persist?.();
     progress(`Downloading tiles… 0/${total}`, 0);
     // At most four requests, including elevation requests. Reserve a full
@@ -188,7 +192,7 @@ async function saveArea({ name, bounds, signal, progress = () => {}, relay = TIL
     // Aerial totals count reused photos too.
     for (const entry of inventory) if (entry.kind === 'aerial' && !fresh.has(entry)) { aerialTiles++; aerialBytes += entry.bytes; }
     const bytes = inventory.reduce((sum, entry) => sum + entry.bytes, 0);
-    const region = { id, type: 'tiles', store: 'shared', name, created: Date.now(), bytes, bounds, demBounds: [-180, -85.0511287, 180, 85.0511287], baseMinZoom: 0, baseMaxZoom: 14, demMinZoom: 0, demMaxZoom: 12, inventory, sourceVersion: version, attribution: 'OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors; Mapterhorn elevations' };
+    const region = { id, type: 'tiles', store: 'shared', name, created: Date.now(), bytes, bounds, demBounds: [-180, -85.0511287, 180, 85.0511287], baseMinZoom: 0, baseMaxZoom: 14, demMinZoom: 0, demMaxZoom: 12, inventory, sourceVersion: version, mapVersions: newestFirst(inventory.filter(t => t.kind === 'base').map(t => t.version)), attribution: 'OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors; Mapterhorn elevations' };
     if (trailCells.length) Object.assign(region, { trailCells: trailCells.map(cell => cell.key), trailBytes: trailCells.reduce((sum, cell) => sum + cell.bytes, 0) });
     if (hutCells.length) Object.assign(region, { hutCells: hutCells.map(cell => cell.key) });
     if (aerialTiles) Object.assign(region, { aerialMaxZoom: photos.maxzoom, aerialTiles, aerialBytes, aerialSources: photos.sources });
@@ -205,4 +209,128 @@ async function saveArea({ name, bounds, signal, progress = () => {}, relay = TIL
     return region;
   } catch (error) { if (terrain) await caches.delete(terrainCacheName(terrain.id)); throw error; }
   finally { signal.removeEventListener('abort', abort); }
+}
+
+
+// The snapshot OpenFreeMap serves now (requests are pinned to it).
+export async function currentMapVersion(relay = TILE_RELAY, signal) {
+  const metadata = await (await fetchTile(`${relay}/tilejson`, signal)).json();
+  const version = /^https:\/\/tiles\.openfreemap\.org\/planet\/([a-zA-Z0-9_]+)\//.exec(metadata.tiles?.[0] || '')?.[1];
+  if (!version) throw new Error('The map source returned an unsupported tile catalogue.');
+  return version;
+}
+// "Update map": the area's map tiles from earlier snapshots are fetched from
+// the current one (one user-started download, within OpenFreeMap's limits),
+// then, as far as those limits allow, its panoramas' water outlines too.
+// Every saved area and panorama package listing one of those tiles then
+// moves to the new copy, so each tile is still stored once, and the sweep
+// removes the old copies no area lists any more.
+// → { version, tiles (map tiles updated), water (water tiles updated),
+//     skipped (water tiles left on their snapshot), fetched (bytes), changed (area ids) }
+export async function updateAreaMap(region, options) {
+  try { return await holdingStore(() => refreshAreaMap(region, options)); }
+  finally { await sweepSavedTiles().catch(() => {}); }
+}
+async function refreshAreaMap(region, { signal, progress = () => {}, relay = TILE_RELAY }) {
+  signal.throwIfAborted();
+  progress('Reading the map tile catalogue…');
+  const version = await currentMapVersion(relay, signal);
+  const area = (await read('regions')).find(record => record.id === region.id);
+  if (area?.type !== 'tiles' || area.store !== 'shared') throw new Error('This area cannot be updated. Download it again.');
+  const stale = area.inventory.filter(t => t.kind === 'base' && tileVersion(area, t) !== version).map(t => ({ key: t.key }));
+  if (stale.length > MAX_BASE_TILES) throw new Error(`This update needs ${stale.length.toLocaleString()} map tiles; OpenFreeMap allows 3,000 per download.`);
+  // The panoramas' water outlines beyond the map (best effort: those that do not fit keep their snapshot).
+  const mapKeys = new Set(stale.map(t => t.key));
+  for (const resource of area.terrain?.resources || []) {
+    const tile = planetTile(resource.url);
+    if (tile && tile.version !== version && !mapKeys.has(tile.key)) { mapKeys.add(tile.key); stale.push({ key: tile.key, water: true }); }
+  }
+  if (!stale.length) return { version, tiles: 0, water: 0, skipped: 0, fetched: 0, changed: [] };
+  const writer = savedWriter(await sharedTiles()), fresh = new Map(), written = [];
+  const controller = new AbortController(), abort = () => controller.abort(signal.reason);
+  signal.addEventListener('abort', abort, { once: true });
+  const workSignal = controller.signal;
+  let index = 0, done = 0, bytes = 0, reserved = 0, requests = 0, skipped = 0;
+  try {
+    await navigator.storage?.persist?.();
+    progress(`Updating map tiles… 0/${stale.length}`, 0);
+    // Four requests at a time, a maximum-size tile reserved before each (as saveArea).
+    const results = await Promise.allSettled(Array.from({ length: 4 }, async () => {
+      while (index < stale.length) {
+        workSignal.throwIfAborted();
+        const { key, water } = stale[index++], url = savedKey('base', key, version);
+        let reserving = false;
+        try {
+          // Another area may already hold it from this snapshot.
+          let kept = await writer.reuse(url);
+          if (!kept) {
+            // Map tiles come first: a water tile past the limits is left as it is.
+            const over = requests >= MAX_BASE_TILES || bytes + reserved + MAX_VECTOR_TILE > MAX_BASE_BYTES;
+            if (over && water) { skipped++; progress(`Updating map tiles… ${++done}/${stale.length}`, done / stale.length * .9); continue; }
+            if (over) { controller.abort(new Error('The update approaches the 50 MB download limit.')); throw workSignal.reason; }
+            reserved += MAX_VECTOR_TILE; reserving = true; requests++;
+            const response = await fetchTile(`${relay}/tiles/${version}/${key}.pbf`, workSignal).catch(error => { if (water && !workSignal.aborted) return null; throw error; });
+            if (!response) { skipped++; progress(`Updating map tiles… ${++done}/${stale.length}`, done / stale.length * .9); continue; }
+            const data = await response.arrayBuffer();
+            workSignal.throwIfAborted();
+            if (data.byteLength > MAX_VECTOR_TILE) throw new Error('A vector tile exceeds the download limit.');
+            validateVectorTile(new Uint8Array(data)); bytes += data.byteLength;
+            kept = await writer.put(url, data, { 'Content-Type': 'application/x-protobuf' });
+            written.push({ kind: 'base', key, version, bytes: kept.bytes, sha256: kept.sha256 });
+          }
+          fresh.set(key, kept);
+          progress(`Updating map tiles… ${++done}/${stale.length} · ${(bytes / 1e6).toFixed(1)} MB`, done / stale.length * .9);
+        } catch (error) { controller.abort(error); throw error; }
+        finally { if (reserving) reserved -= MAX_VECTOR_TILE; }
+      }
+    }));
+    const failure = results.find(r => r.status === 'rejected');
+    if (failure) throw controller.signal.reason || failure.reason;
+    signal.throwIfAborted();
+    await verifyRegion({ store: 'shared', inventory: written }, { signal, progress });
+    // Every area and package listing an updated tile from another snapshot moves to the new copy.
+    const changed = [];
+    for (const record of await read('regions')) {
+      let tiles = false, water = false;
+      if (record.type === 'tiles' && record.store === 'shared') for (const t of record.inventory) {
+        if (t.kind !== 'base') continue;
+        const from = tileVersion(record, t), now = fresh.get(t.key);
+        t.version = from;
+        if (now && from !== version) { Object.assign(t, { version, bytes: now.bytes, sha256: now.sha256 }); tiles = true; }
+      }
+      const pkg = record.terrain;
+      for (const resource of pkg?.resources || []) {
+        const tile = planetTile(resource.url), now = tile && tile.version !== version && fresh.get(tile.key);
+        if (now) { Object.assign(resource, { url: savedKey('base', tile.key, version), bytes: now.bytes, sha256: now.sha256 }); water = true; }
+      }
+      if (!tiles && !water) continue;
+      if (water) await rewriteOsmVersions(pkg);
+      if (tiles) {
+        record.mapVersions = newestFirst(record.inventory.filter(t => t.kind === 'base').map(t => t.version));
+        record.sourceVersion = record.mapVersions[0];
+      }
+      record.bytes = record.inventory.reduce((sum, t) => sum + t.bytes, 0) + (pkg?.bytes || 0);
+      await saveTileRegion(record); changed.push(record.id);
+    }
+    const waterTiles = stale.filter(t => t.water).length;
+    return { version, tiles: stale.length - waterTiles, water: waterTiles - skipped, skipped, fetched: bytes, changed };
+  } finally { signal.removeEventListener('abort', abort); }
+}
+// A package's water tiles after some moved to a new snapshot: its TileJSON
+// names the snapshot most of them are from, and OSM_VERSIONS_URL the others.
+async function rewriteOsmVersions(pkg) {
+  const own = await caches.open(terrainCacheName(pkg.id)), writer = savedWriter(own);
+  const counts = new Map();
+  for (const resource of pkg.resources) { const tile = planetTile(resource.url); if (tile) counts.set(tile.version, (counts.get(tile.version) || 0) + 1); }
+  const version = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1))[0]?.[0];
+  const tilejson = pkg.resources.find(resource => resource.url === OSM_WATER_TILEJSON);
+  if (version && tilejson) {
+    const body = new TextEncoder().encode(JSON.stringify({ tiles: [`https://tiles.openfreemap.org/planet/${version}/{z}/{x}/{y}.pbf`] }));
+    Object.assign(tilejson, await writer.put(OSM_WATER_TILEJSON, body.buffer, { 'content-type': 'application/json' }));
+  }
+  pkg.resources = pkg.resources.filter(resource => resource.url !== OSM_VERSIONS_URL);
+  const file = version && tilejson && osmVersionsFile(pkg.resources, version);
+  if (file) pkg.resources.push({ url: OSM_VERSIONS_URL, ...await writer.put(OSM_VERSIONS_URL, await file.arrayBuffer(), { 'content-type': 'application/json' }) });
+  else await own.delete(OSM_VERSIONS_URL);
+  pkg.bytes = pkg.resources.reduce((sum, resource) => sum + resource.bytes, 0);
 }

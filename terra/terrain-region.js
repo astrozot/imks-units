@@ -1,7 +1,7 @@
 import { fetchTile } from './fetch.js';
 import { terrainTilePlan, expandedBounds, catalogueKeys, sourceTiles } from './terrain-plan.js';
-import { TERRAIN_PACKAGE_VERSION, terrainCacheName, verifyTerrainPackage } from './terrain-source.js';
-import { sharedTiles, savedWriter } from './saved-tiles.js';
+import { TERRAIN_PACKAGE_VERSION, terrainCacheName, verifyTerrainPackage, OSM_VERSIONS_URL, osmVersionsFile } from './terrain-source.js';
+import { sharedTiles, savedWriter, savedKey, savedMapVersions, reuseMapTile } from './saved-tiles.js';
 import { decodeWaterTile } from '../js/terrainwater.js';
 import { LANDCOVER_SCHEMES } from '../js/terrainlandcover.js';
 import { decodeTerrainNameResponse, validateTerrainNameRows } from '../js/terrainnames.js';
@@ -135,17 +135,23 @@ export async function downloadWalkingTerrain({ bounds, signal, progress = () => 
     // area's views keep the DEM shoreline. A small TileJSON in the package
     // points the offline worker at them.
     const osmTiles = [];
+    let osmVersion = null;
     try {
       const metadata = await (await fetchTile(`${relay}/tilejson`, localSignal)).json();
       const version = /^https:\/\/tiles\.openfreemap\.org\/planet\/([a-zA-Z0-9_]+)\//.exec(metadata.tiles?.[0] || '')?.[1];
       if (!version) throw new Error('unsupported tile catalogue');
-      const planned = [];
+      osmVersion = version;
+      const planned = [], versions = await savedMapVersions();
       OSM_WATER_RINGS.forEach(({ zoom }, ring) => {
         for (const t of sourceTiles(expandedBounds(bounds, Math.SQRT2 * PANORAMA_RINGS[ring][1] + 1000), zoom))
           if (!planned.some(p => p.key === t.key)) planned.push({ ...t, ring, url: `https://tiles.openfreemap.org/planet/${version}/${t.key}.pbf`, source: `${relay}/tiles/${version}/${t.key}.pbf` });
       });
+      // Tiles saved from an earlier snapshot are reused under their own address.
       let missing = 0;
-      for (const t of planned) if (!await shared.reuse(t.url)) missing++;
+      for (const t of planned) {
+        const found = await reuseMapTile(shared, versions, t.key, version);
+        if (!found) missing++; else if (found.version !== version) t.url = savedKey('base', t.key, found.version);
+      }
       if (missing > osmBudget.tiles || missing * 60_000 > osmBudget.bytes) throw new Error(`${missing} more map tiles would exceed OpenFreeMap's download limits`);
       const tilejson = new Response(JSON.stringify({ tiles: [`https://tiles.openfreemap.org/planet/${version}/{z}/{x}/{y}.pbf`] }), { headers: { 'content-type': 'application/json' } });
       await save({ url: OSM_WATER_TILEJSON }, tilejson, catalogues);
@@ -160,6 +166,8 @@ export async function downloadWalkingTerrain({ bounds, signal, progress = () => 
     }));
     if (results.some(result => result.status === 'rejected')) throw controller.signal.reason;
     localSignal.throwIfAborted();
+    const versionsFile = osmVersion && osmVersionsFile(resources, osmVersion);
+    if (versionsFile) await save({ url: OSM_VERSIONS_URL }, versionsFile, catalogues);
     // Lake colours: best effort (without them offline views model the colours).
     let table = { version: 1, lakes: [] };
     try { table = await areaLakeTable(bounds, osmTiles, url => sharedCache.match(url), { signal: localSignal, progress }); }

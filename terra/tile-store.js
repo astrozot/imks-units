@@ -15,5 +15,12 @@
     if (kind === 'huts') { const [, x, y] = tile.split('/').map(Number); return globalThis.TerraTrails.hutsUrl(x, y); }
     throw new Error(`Unknown saved file kind: ${kind}`);
   }
-  globalThis.TerraStore = Object.freeze({ SAVED, key });
+  // Map tiles carry their own snapshot version: an area can reuse tiles another
+  // area saved from an earlier snapshot, and "Update map" moves tiles to a new
+  // one. Entries saved before that have none: the area's sourceVersion.
+  const tileVersion = (region, t) => t.version || region.sourceVersion;
+  const entryKey = (region, t) => key(t.kind, t.key, t.kind === 'base' ? tileVersion(region, t) : undefined);
+  // The snapshots an area's map tiles come from, newest first.
+  const mapVersions = region => region.mapVersions?.length ? region.mapVersions : region.sourceVersion ? [region.sourceVersion] : [];
+  globalThis.TerraStore = Object.freeze({ SAVED, key, tileVersion, entryKey, mapVersions });
 })();

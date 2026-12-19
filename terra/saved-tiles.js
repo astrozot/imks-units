@@ -6,8 +6,37 @@ import './tile-store.js';
 import { read, saveTileRegion } from './storage.js';
 import { SAVED_TILES, savedEntry, sourceHash, packageOnly, terrainCacheName } from './terrain-source.js';
 
-const { key: savedKey } = globalThis.TerraStore;
-export { savedKey };
+const { key: savedKey, entryKey, tileVersion, mapVersions } = globalThis.TerraStore;
+export { savedKey, entryKey, tileVersion, mapVersions };
+// An OpenFreeMap tile's address: its snapshot version and z/x/y.
+const PLANET = /^https:\/\/tiles\.openfreemap\.org\/planet\/([a-zA-Z0-9_]+)\/(\d+\/\d+\/\d+)\.pbf$/;
+export const planetTile = url => { const m = PLANET.exec(String(url)); return m ? { version: m[1], key: m[2] } : null; };
+// Every snapshot an area's tiles come from: its map's and its panoramas' water outlines'.
+export const areaSnapshots = region => newestFirst([...mapVersions(region), ...(region.terrain?.resources || []).map(r => planetTile(r.url)?.version).filter(Boolean)]);
+// Snapshot versions are dated (20250604_231001_pt): newest sorts last.
+export const newestFirst = versions => [...new Set(versions)].sort().reverse();
+
+// The snapshots under which saved areas (maps and panorama water outlines)
+// hold each map tile: z/x/y → versions, newest first.
+export async function savedMapVersions(records) {
+  const versions = new Map(), add = (key, version) => { const list = versions.get(key); if (!list) versions.set(key, [version]); else if (!list.includes(version)) list.push(version); };
+  for (const region of records || await read('regions')) {
+    if (region.type === 'tiles' && region.store === 'shared') for (const t of region.inventory) if (t.kind === 'base') add(t.key, tileVersion(region, t));
+    for (const resource of region.terrain?.resources || []) { const tile = planetTile(resource.url); if (tile) add(tile.key, tile.version); }
+  }
+  for (const [key, list] of versions) versions.set(key, newestFirst(list));
+  return versions;
+}
+// A map tile already saved: under `current` if it is there, else under the
+// newest earlier snapshot that holds it (a map tile hardly changes between
+// snapshots, and "Update map" refreshes them). → { version, kept } or null.
+export async function reuseMapTile(writer, versions, key, current, options) {
+  for (const version of [current, ...(versions.get(key) || []).filter(v => v !== current)]) {
+    const kept = await writer.reuse(savedKey('base', key, version), options);
+    if (kept) return { version, kept };
+  }
+  return null;
+}
 export const sharedTiles = () => caches.open(SAVED_TILES);
 // Downloads hold this lock (shared: several can run); the sweep takes it
 // exclusively and only when free, so it never removes files a download in any
@@ -38,7 +67,7 @@ export function savedWriter(cache) {
 async function listed() {
   const keep = new Set();
   for (const region of await read('regions')) {
-    if (region.type === 'tiles' && region.store === 'shared') for (const t of region.inventory) keep.add(new URL(savedKey(t.kind, t.key, region.sourceVersion)).href);
+    if (region.type === 'tiles' && region.store === 'shared') for (const t of region.inventory) keep.add(new URL(entryKey(region, t)).href);
     for (const resource of region.terrain?.resources || []) keep.add(new URL(resource.url).href);
   }
   return keep;
@@ -80,7 +109,7 @@ export function migrateSavedAreas({ progress = () => {} } = {}) {
         const legacy = await caches.open(`terra-region-${region.id}`);
         for (const tile of region.inventory) {
           const response = await legacy.match(legacyURL(region.id, tile.kind, tile.key)); if (!response) continue;
-          const kept = await adopt(shared, savedKey(tile.kind, tile.key, region.sourceVersion), response);
+          const kept = await adopt(shared, entryKey(region, tile), response);
           if (kept) Object.assign(tile, { bytes: kept.bytes, sha256: kept.sha256 });
         }
         region.store = 'shared';

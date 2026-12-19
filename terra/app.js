@@ -6,7 +6,8 @@ import { installIcons } from './icons.js';
 import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
 import { showStorageProtection } from './storage-status.js';
 import { shareGeolocation } from './location.js';
-import { areaBounds, downloadPlan, aerialPlan, downloadArea, verifyRegion, tileCacheName, AERIAL_TILE_BYTES } from './download.js';
+import { areaBounds, downloadPlan, aerialPlan, downloadArea, verifyRegion, tileCacheName, AERIAL_TILE_BYTES, currentMapVersion, updateAreaMap } from './download.js';
+import { mapVersions, areaSnapshots } from './saved-tiles.js';
 import './aerial-coverage.js';
 import './aerial.js';
 import './geology-tiles.js';
@@ -327,7 +328,8 @@ function visibleCenter() {
 // --- Status --------------------------------------------------------------------
 function coverageStatus() {
   if (!map) return;
-  const p = map.getCenter(), here = regions.find(region => containsPosition(region.bounds, [p.lat, p.lng]));
+  // The centre of the map left visible by an open sheet (where Show puts an area).
+  const p = visibleCenter(), here = regions.find(region => containsPosition(region.bounds, [p.lat, p.lng]));
   let text, state;
   if (here) { text = `${navigator.onLine ? 'Saved' : 'Offline'} · ${here.name}`; state = 'saved'; }
   else if (navigator.onLine) { text = shellReady ? 'Online map' : 'Online · offline saving unavailable'; state = 'online'; }
@@ -547,13 +549,37 @@ function addOverlays() {
   if (map.getSource('saved-areas')) return;
   map.addSource('saved-areas', { type: 'geojson', data: EMPTY });
   map.addSource('download-preview', { type: 'geojson', data: EMPTY });
+  map.addSource('area-flash', { type: 'geojson', data: EMPTY });
   // Under the labels, like the route: with 3D terrain, lines and fills above a symbol layer
   // start a second draped stack, i.e. a second 2048 px render target per terrain tile.
   const beforeId = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
   map.addLayer({ id: 'saved-areas', type: 'line', source: 'saved-areas', layout: { visibility: 'none' }, paint: { 'line-color': '#1f6fb5', 'line-width': 2, 'line-opacity': .8 } }, beforeId);
-  map.addLayer({ id: 'download-preview-fill', type: 'fill', source: 'download-preview', paint: { 'fill-color': '#1f4a3f', 'fill-opacity': .07 } }, beforeId);
-  map.addLayer({ id: 'download-preview', type: 'line', source: 'download-preview', paint: { 'line-color': '#1f4a3f', 'line-width': 2.5 } }, beforeId);
+  // A frame too large to save here (over OpenFreeMap's per-download limit) still shows, dashed in the warning colour.
+  const tooLarge = ['==', ['get', 'tooLarge'], true];
+  map.addLayer({ id: 'download-preview-fill', type: 'fill', source: 'download-preview', paint: { 'fill-color': ['case', tooLarge, '#9d3b1d', '#1f4a3f'], 'fill-opacity': .07 } }, beforeId);
+  map.addLayer({ id: 'download-preview', type: 'line', source: 'download-preview', paint: { 'line-color': ['case', tooLarge, '#9d3b1d', '#1f4a3f'], 'line-width': 2.5 } }, beforeId);
+  map.addLayer({ id: 'download-preview-over', type: 'line', source: 'download-preview', filter: tooLarge, paint: { 'line-color': '#fff', 'line-width': 2.5, 'line-dasharray': [2, 2] } }, beforeId);
+  map.addLayer({ id: 'area-flash', type: 'line', source: 'area-flash', paint: { 'line-color': '#e8a317', 'line-width': 4, 'line-opacity': 0 } }, beforeId);
   showSavedAreas();
+}
+// A saved area shown from its card: its frame blinks three times in amber
+// (held steady for a moment instead, with reduced motion).
+let flashTimer = null;
+function flashArea(bounds) {
+  if (!map?.getSource('area-flash')) return;
+  clearTimeout(flashTimer);
+  map.getSource('area-flash').setData(box(bounds));
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches, states = still ? [1, 1, 1, 1, 1, 0] : [1, 0, 1, 0, 1, 0];
+  let step = 0;
+  const tick = () => {
+    if (!map.getLayer('area-flash')) return;
+    map.setPaintProperty('area-flash', 'line-opacity', states[step]);
+    if (++step < states.length) flashTimer = setTimeout(tick, 320);
+    else map.getSource('area-flash').setData(EMPTY);
+  };
+  // After the frame has moved into view (fitFrame takes 400 ms).
+  map.setPaintProperty('area-flash', 'line-opacity', 0);
+  flashTimer = setTimeout(tick, 420);
 }
 
 // --- Map of data sources ------------------------------------------------------------
@@ -618,8 +644,11 @@ function aerialInfo(bounds) {
 function updateFrame() {
   if (!map || openSheetId !== 'packs-dialog') return;
   const c = visibleCenter(); frameCenter = [c.lng, c.lat];
+  let bounds = null; $('area-summary').classList.remove('warn');
   try {
-    const bounds = areaBounds(frameCenter, Number($('area-radius').value)), plan = downloadPlan(bounds);
+    bounds = areaBounds(frameCenter, Number($('area-radius').value));
+    // Drawn before planning: a frame over the tile limit still shows where it is.
+    let plan; try { plan = downloadPlan(bounds); } catch (error) { map.getSource('download-preview')?.setData(box(bounds, { tooLarge: true })); throw error; }
     map.getSource('download-preview')?.setData(box(bounds));
     $('area-summary').textContent = `${formatPlace([c.lat, c.lng])} · ${plan.base.length.toLocaleString()} map + ${plan.dem.length.toLocaleString()} elevation tiles`;
     // Aerial photos: only national orthophotos can be saved, so the option depends on the place.
@@ -628,7 +657,7 @@ function updateFrame() {
     $('download-area').disabled = !!areaController || !shellReady;
     const view = map.getBounds(), b = bounds;
     if (b[0] < view.getWest() || b[2] > view.getEast() || b[1] < view.getSouth() || b[3] > view.getNorth()) $('area-summary').textContent += ' · zoom out to see the whole frame';
-  } catch (error) { map.getSource('download-preview')?.setData(EMPTY); $('area-summary').textContent = error.message; $('download-area').disabled = true; }
+  } catch (error) { if (!bounds) map.getSource('download-preview')?.setData(EMPTY); $('area-summary').textContent = error.message; $('area-summary').classList.add('warn'); $('download-area').disabled = true; }
   if (!shellReady) $('area-summary').textContent = 'Offline saving needs Terra to be served over HTTPS (or localhost). Reload to retry.';
 }
 $('area-radius').onchange = () => {
@@ -659,7 +688,9 @@ async function renderRegions() {
   const center = map?.getCenter();
   for (const region of regions) {
     const card = node('div', undefined, 'pack'), badges = node('div', undefined, 'badges'), actions = node('div', undefined, 'card-actions');
-    card.append(node('strong', region.name), node('p', `${formatBytes(region.bytes)} · saved ${new Date(region.created).toLocaleDateString()}`));
+    const snapshots = region.type === 'tiles' ? mapVersions(region) : [], mapDate = snapshotDate(snapshots[0]);
+    const outdated = region.type === 'tiles' && !!mapSnapshot.version && areaSnapshots(region).some(v => v !== mapSnapshot.version);
+    card.append(node('strong', region.name), node('p', `${formatBytes(region.bytes)} · saved ${new Date(region.created).toLocaleDateString()}${mapDate ? ` · map of ${mapDate}${snapshots.length > 1 ? ' (some tiles older)' : ''}` : ''}${outdated ? ' · newer map available' : ''}`));
     badges.append(node('span', 'Map & contours', 'badge'));
     if (region.aerialTiles) badges.append(node('span', 'Aerial photos', 'badge'));
     if (region.trailCells?.length) badges.append(node('span', 'Trail routes', 'badge'));
@@ -668,13 +699,12 @@ async function renderRegions() {
     const forecastBadge = node('span', 'Forecast', 'badge off'); forecastBadge.hidden = true; badges.append(forecastBadge);
     areaForecastBadge(region, forecastBadge);
     if (region.attribution && region.type !== 'tiles') card.append(node('p', region.attribution));
-    actions.append(button('Show', () => {
-      closeSheet();
-      map.fitBounds([[region.bounds[0], region.bounds[1]], [region.bounds[2], region.bounds[3]]], { padding: 50, duration: 600 });
-    }));
+    // The sheet stays open: the area is framed beside it, as a new one, and flashes.
+    actions.append(button('Show', () => { fitFrame(region.bounds); flashArea(region.bounds); }));
     if (region.terrain?.version !== TERRAIN_PACKAGE_VERSION) actions.append(button('Add panoramas', () => upgradeWalkingTerrain(region)));
     // Saved before panoramas kept water outlines, lake colours and ice temperatures.
     else if (region.terrain && !region.terrain.water) actions.append(button('Update panoramas', () => upgradeWalkingTerrain(region)));
+    if (outdated) actions.append(button('Update map', () => updateMap(region)));
     if (region.type === 'tiles') actions.append(button('Check', async () => { notice('Checking saved tiles…'); await verifyRegion(region, { progress: text => { $('area-progress').textContent = text; } }); $('area-progress').textContent = ''; notice(region.terrain ? 'Map and panorama terrain verified.' : 'All saved map and elevation tiles verified.'); }));
     else actions.append(button('Export map', () => exportArchive(region, 'base')), button('Export elevation', () => exportArchive(region, 'dem')));
     const remove = button('Remove', async () => {
@@ -700,6 +730,23 @@ async function renderRegions() {
   $('storage-info').textContent = estimate?.quota ? `${formatBytes(estimate.usage || 0)} used of about ${formatBytes(estimate.quota)} available to Terra in this browser.` : '';
   // Not awaited: Firefox's persist() waits for the user's answer to its prompt.
   void showStorageProtection($('storage-protection'), 'Terra', { saved: regions.length > 0 });
+  checkMapSnapshot();
+}
+// OpenFreeMap's current snapshot, asked at most hourly while online: areas
+// with map tiles from an earlier one offer "Update map".
+const mapSnapshot = { version: null, checked: 0 };
+async function checkMapSnapshot() {
+  if (!navigator.onLine || !shellReady || Date.now() - mapSnapshot.checked < 3600e3 || !regions.some(r => r.type === 'tiles')) return;
+  mapSnapshot.checked = Date.now();
+  try {
+    const version = await currentMapVersion();
+    if (version !== mapSnapshot.version) { mapSnapshot.version = version; await renderRegions(); }
+  } catch { mapSnapshot.checked = 0; }
+}
+// Snapshot versions begin with their date (20250604_231001_pt).
+function snapshotDate(version) {
+  const m = /^(\d{4})(\d{2})(\d{2})_/.exec(version || '');
+  return m ? new Date(Date.UTC(m[1], m[2] - 1, m[3])).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
 }
 // --- Forecasts for saved areas: a grid of full forecasts over each area (7×7
 // places at most, about 8 km apart), refreshed when older than 3 hours while
@@ -781,6 +828,7 @@ $('area-form').onsubmit = async event => {
     const bounds = areaBounds(frameCenter, Number($('area-radius').value)), walking = $('area-mountains').checked, aerial = $('area-aerial').checked;
     await storageReady;
     const region = await downloadArea({ name, bounds, signal, progress, walking, aerial });
+    if (region.sourceVersion) mapSnapshot.version = region.sourceVersion;
     regionsChanged(region.id); await renderRegions(); $('area-name').value = '';
     progress(`“${name}” is saved and verified${walking ? ', with offline panoramas anywhere inside it' : ''}${region.aerialTiles ? ` and ${region.aerialTiles.toLocaleString()} aerial photo tiles` : ''}.`, 1);
     notice(`“${name}” is ready offline.`);
@@ -814,6 +862,27 @@ async function upgradeWalkingTerrain(region) {
     await sweepSavedTiles().catch(() => {});
     upgradingRegionId = null; downloadFinished();
   }
+}
+
+// Map tiles of an area from earlier snapshots are replaced by the current
+// one's; overlapping areas move to the new copies too (download.js).
+async function updateMap(region) {
+  if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
+  if (!shellReady) throw new Error('Offline support is not ready. Reload Terra first.');
+  areaController = new AbortController(); const { signal } = areaController; keepAwake(true);
+  $('download-area').disabled = true; $('cancel-area').hidden = false;
+  const progress = progressReporter();
+  $('area-form').scrollIntoView({ behavior: 'smooth' });
+  try {
+    await storageReady;
+    const result = await updateAreaMap(region, { signal, progress });
+    mapSnapshot.version = result.version;
+    for (const id of result.changed) regionsChanged(id);
+    await renderRegions();
+    const parts = [result.tiles && `${result.tiles.toLocaleString()} map tiles`, result.water && `${result.water.toLocaleString()} panorama water tiles`].filter(Boolean).join(' and ');
+    progress(parts ? `“${region.name}” now has the map of ${snapshotDate(result.version) || 'the current snapshot'} (${parts}, ${formatBytes(result.fetched)} downloaded)${result.skipped ? `; ${result.skipped.toLocaleString()} water tiles did not fit in this download: update again to fetch them` : ''}${result.changed.length > 1 ? '; overlapping areas share the new tiles' : ''}.` : `“${region.name}” already has the current map.`, 1);
+  } catch (error) { $('area-progress').textContent = signal.aborted ? 'Map update cancelled. The saved map is unchanged.' : error.message; }
+  finally { downloadFinished(); }
 }
 
 // --- Importing prepared archives (advanced) -------------------------------------------

@@ -9,7 +9,19 @@ export const TERRAIN_PACKAGE_VERSION = 1;
 export const SAVED_TILES = 'terra-saved';
 // Kept in each package's own cache: catalogue indexes, the water outlines'
 // TileJSON (it pins their snapshot) and the area's lake colours.
-const PACKAGE_FILES = new Set(['https://tiles.openfreemap.org/planet', 'https://imks.invalid/terra/lake-colours.json']);
+// The water outlines' map tiles another area saved from an earlier snapshot
+// are reused: OSM_VERSIONS_URL lists them (z/x/y → version), and the store
+// reads those instead of the TileJSON's snapshot.
+export const OSM_VERSIONS_URL = 'https://imks.invalid/terra/osm-versions.json';
+const PACKAGE_FILES = new Set(['https://tiles.openfreemap.org/planet', 'https://imks.invalid/terra/lake-colours.json', OSM_VERSIONS_URL]);
+const PLANET = /^(https:\/\/tiles\.openfreemap\.org\/planet\/)([a-zA-Z0-9_]+)\/(\d+\/\d+\/\d+)\.pbf$/;
+// The versions file of a package whose TileJSON names snapshot `version`
+// (null when every water tile is from it).
+export function osmVersionsFile(resources, version) {
+  const tiles = {};
+  for (const { url } of resources) { const m = PLANET.exec(url); if (m && m[2] !== version) tiles[m[3]] = m[2]; }
+  return Object.keys(tiles).length ? new Response(JSON.stringify({ version: 1, tiles }), { headers: { 'content-type': 'application/json' } }) : null;
+}
 export const packageOnly = url => new URL(url).pathname.endsWith('/index.json') || PACKAGE_FILES.has(String(url));
 // A file another area already saved, if intact. It is reused as it is: its
 // hash may differ from today's source, but every area listing it agrees.
@@ -35,10 +47,16 @@ async function packageReader(id) {
 export async function offlineTerrainStore(id) {
   const match = await packageReader(id), checked = new Set();
   const stats = { cached: 0, fetched: 0, bytes: 0 };
+  let versions;
+  const resolve = async url => {
+    const m = PLANET.exec(url); if (!m) return url;
+    versions ??= await match(OSM_VERSIONS_URL).then(r => r?.json()).then(j => j?.tiles || {}).catch(() => ({}));
+    return versions[m[3]] ? `${m[1]}${versions[m[3]]}/${m[3]}.pbf` : url;
+  };
   return {
     stats,
     async fetch(input) {
-      const url = String(input), response = await match(url);
+      const url = await resolve(String(input)), response = await match(url);
       if (!response) throw new Error('Required offline terrain data is missing. Download walking terrain for this area again.');
       if (!checked.has(url)) {
         const digest = response.headers.get('x-terra-sha256');

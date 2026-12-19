@@ -88,8 +88,11 @@ try {
   assert.equal(await page.evaluate(() => window.contourStats.duringMovement), 0, 'Do not start new contour extraction during pan/zoom');
   // All saved areas share one map source: opening areas never adds contour workers.
   for (let i = 0; i < 2; i++) {
-    await page.click('#open-packs'); await page.getByRole('button', { name: 'Show', exact: true }).click();
+    // Show keeps the sheet open (and flashes the area).
+    if (await page.locator('#packs-dialog').isHidden()) await page.click('#open-packs');
+    await page.getByRole('button', { name: 'Show', exact: true }).click();
   }
+  assert.ok(await page.locator('#packs-dialog').isVisible());
   assert.equal(await page.evaluate(() => window.contourStats.active), 1);
   // Exercise Safari's main-thread image-decode fallback with the actual
   // canvas and the vendored library's Terrarium decoding primitive.
