@@ -227,8 +227,8 @@ function updateSettings() {
   for (const b of $('geology-style').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.style === settings.geologyStyle));
   for (const b of $('pano-ground').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.ground === settings.panoGround));
   $('rock-legend').hidden = settings.geologyStyle !== 'rocks';
-  $('toggle-aerial').setAttribute('aria-pressed', String(settings.aerial));
-  $('toggle-aerial').title = settings.aerial ? 'Show the map' : 'Show aerial photos';
+  for (const b of $('layer-bar').querySelectorAll('[data-layer]')) b.setAttribute('aria-pressed', String(settings[b.dataset.layer]));
+  $('toggle-layers').classList.toggle('active', QUICK_LAYERS.some(key => settings[key]));
   showCenter(); showCredit();
   if (!map?.getLayer('hillshade')) return;
   radar.setEnabled(settings.radar);
@@ -272,7 +272,21 @@ $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
   const item = node('li'), swatch = node('span', undefined, 'swatch');
   swatch.style.background = rock.color; item.append(swatch, rock.label); return item;
 }));
-$('toggle-aerial').onclick = () => { settings.aerial = !settings.aerial; exclusive('aerial'); updateSettings(); };
+// Layers button: a strip of the overlays most often switched, plus the
+// whole Layers sheet. Green while any of them is on.
+const QUICK_LAYERS = ['aerial', 'radar', 'geology'];
+function showLayerBar(open) {
+  $('layer-bar').hidden = !open;
+  $('toggle-layers').setAttribute('aria-expanded', String(open));
+}
+$('toggle-layers').onclick = () => showLayerBar($('layer-bar').hidden);
+for (const b of $('layer-bar').querySelectorAll('[data-layer]')) b.onclick = () => {
+  const key = b.dataset.layer; settings[key] = !settings[key]; exclusive(key); updateSettings();
+};
+$('layer-more').onclick = () => { showLayerBar(false); openSheet('settings-dialog'); };
+// Closed by a tap elsewhere or Escape.
+document.addEventListener('pointerdown', event => { if (!$('layer-bar').hidden && !event.target.closest('.layer-pick')) showLayerBar(false); }, true);
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('layer-bar').hidden) { showLayerBar(false); $('toggle-layers').focus(); } });
 
 // --- Sheets --------------------------------------------------------------------
 const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet'];
@@ -1032,7 +1046,57 @@ $('locate').onclick = () => {
   if (state === 'OFF' || !state) { positions.asked(); compass = !COMPASS_ASKS; startHeading(); }
   geolocate.trigger(); setTimeout(locateState, 0);
 };
-$('north').onclick = () => map?.easeTo({ bearing: 0, pitch: settings.terrain3d ? map.getPitch() : 0, duration: 400 });
+// North button, three states like the location button: a turned map turns
+// north up; north up, the map turns with the phone (the compass, button
+// green); a tap then turns it north up again. Rotating the map by hand stops
+// it. The camera moves carry geolocateSource so following your position
+// (ACTIVE_LOCK) goes on.
+const HEADING_POSSIBLE = 'DeviceOrientationEvent' in window;
+let mapHeading = null, stopMapHeading = null, mapHeadingStarting = false, turnQueued = false, lastTurn = 0;
+const northUp = () => !map || Math.abs(map.getBearing()) < .5;
+function northState() {
+  const b = $('north'), on = !!stopMapHeading || mapHeadingStarting;
+  b.setAttribute('aria-pressed', String(on));
+  const label = on ? 'Stop turning the map with the phone' : northUp() && HEADING_POSSIBLE ? 'Turn the map with the phone' : 'Turn the map north up';
+  if (b.getAttribute('aria-label') !== label) { b.setAttribute('aria-label', label); b.title = on ? 'North up' : northUp() && HEADING_POSSIBLE ? 'Follow the compass' : 'North up'; }
+}
+function toNorth() { map?.easeTo({ bearing: 0, pitch: settings.terrain3d ? map.getPitch() : 0, duration: 400 }, { geolocateSource: true }); }
+function endMapHeading() { stopMapHeading?.(); stopMapHeading = null; mapHeading = null; mapHeadingStarting = false; northState(); }
+// One bearing change per frame at most, and none while a finger or an
+// animation moves the map (jumpTo would stop it): the next reading catches up.
+function turnMap(now) {
+  turnQueued = false;
+  if (!stopMapHeading || mapHeading === null || !map || map.isMoving()) return;
+  const off = Math.abs(((mapHeading - map.getBearing()) % 360 + 540) % 360 - 180);
+  if (off < .4 || now - lastTurn < 33) return;
+  lastTurn = now;
+  map.jumpTo({ bearing: mapHeading }, { geolocateSource: true });
+}
+async function startMapHeading() {
+  // Asks for motion access (iOS) at once, within the tap.
+  mapHeadingStarting = true; northState();
+  let seen = false;
+  try {
+    const stop = await watchHeading(({ heading: value }) => {
+      seen = true;
+      mapHeading = mapHeading === null ? value : mapHeading + (((value - mapHeading) % 360 + 540) % 360 - 180) * .25;
+      mapHeading = (mapHeading + 360) % 360;
+      if (!turnQueued) { turnQueued = true; requestAnimationFrame(turnMap); }
+    });
+    // Tapped off while the prompt was open.
+    if (!mapHeadingStarting) { stop(); return; }
+    stopMapHeading = stop;
+    // A computer has the event but no compass: say so instead of a green button doing nothing.
+    setTimeout(() => { if (stopMapHeading === stop && !seen) { endMapHeading(); notice('No compass reading on this device.'); } }, 3000);
+  } catch (error) { notice(error.message); }
+  finally { mapHeadingStarting = false; northState(); }
+}
+$('north').onclick = () => {
+  if (!map) return;
+  if (stopMapHeading || mapHeadingStarting) { endMapHeading(); toNorth(); return; }
+  if (!northUp() || !HEADING_POSSIBLE) { toNorth(); return; }
+  startMapHeading();
+};
 $('zoom-in').onclick = () => map?.zoomIn();
 $('zoom-out').onclick = () => map?.zoomOut();
 
@@ -1133,11 +1197,12 @@ function createMap() {
     coverageStatus(); updateFrame(); showCredit();
   });
   map.on('move', () => { if (openSheetId === 'packs-dialog') updateFrame(); showCenter(); });
-  map.on('rotate', () => { $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
+  map.on('rotate', () => { $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
+  map.on('rotatestart', event => { if (event.originalEvent && stopMapHeading) endMapHeading(); });
   map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } inspect(event); });
   map.on('error', () => {});
   map.on('load', () => {
-    addOverlays(); planner.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
+    addOverlays(); planner.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
   map.on('idle', () => { coverageStatus(); showCenter(); });
   addEventListener('resize', showCenter);
 }

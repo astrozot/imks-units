@@ -61,8 +61,18 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .fab { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--glass); box-shadow: var(--shadow); color: var(--ink); font-size: 1.4rem; font-weight: 600; }
 .fab.text { font-size: .95rem; font-weight: 750; letter-spacing: .02em; }
 .fab[aria-pressed="true"], .fab.active { background: var(--accent); color: #fff; }
-.fab.tracking { color: #1f6fb5; }
-.fab.following { background: #1f6fb5; color: #fff; }
+.fab.tracking { color: var(--accent-2); }
+.fab.following { background: var(--accent); color: #fff; }
+/* North: green while the map turns with the phone. */
+#north[aria-pressed="true"] .needle-s { fill: #fff; }
+/* Layers: a column of quick toggles opening below its button, over the ones beneath. */
+.layer-pick { position: relative; z-index: 1; }
+.layer-bar { position: absolute; top: calc(100% + 8px); right: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+.layer-bar[hidden] { display: none; }
+.layer-bar button { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--ink); }
+.layer-bar button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.layer-bar #layer-more { margin-top: 2px; box-shadow: inset 0 1px 0 var(--line); border-radius: 0 0 10px 10px; }
+@media (hover: hover) and (pointer: fine) { .layer-bar button:not([aria-pressed="true"]):hover { background: var(--sunken); } }
 #north svg { transition: transform .2s; stroke: none; }
 #north .needle-n { fill: #c3362d; } #north .needle-s { fill: #9aa39d; }
 .zoom { display: none; flex-direction: column; gap: 0; border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }

@@ -328,11 +328,47 @@ try {
   assert.equal(await frames(), 'visible');
   await page.locator('#packs-dialog [data-close]').click();
   assert.equal(await frames(), 'none');
-  await page.click('#toggle-aerial');
-  assert.equal(await page.evaluate(() => window.terraTestMap.getLayoutProperty('aerial', 'visibility')), 'visible');
-  assert.equal(await page.getAttribute('#toggle-aerial', 'aria-pressed'), 'true');
-  await page.click('#toggle-aerial');
-  assert.equal(await page.evaluate(() => window.terraTestMap.getLayoutProperty('aerial', 'visibility')), 'none');
+  // Layers button: a strip with aerial photos, rain radar and geology, green while one is on.
+  const visibility = id => page.evaluate(id => window.terraTestMap.getLayoutProperty(id, 'visibility'), id);
+  assert.ok(await page.isHidden('#layer-bar'));
+  await page.click('#toggle-layers');
+  assert.equal(await page.getAttribute('#toggle-layers', 'aria-expanded'), 'true');
+  await page.click('#layer-bar [data-layer="aerial"]');
+  assert.equal(await visibility('aerial'), 'visible');
+  assert.equal(await page.getAttribute('#layer-bar [data-layer="aerial"]', 'aria-pressed'), 'true');
+  assert.ok(await page.evaluate(() => document.querySelector('#toggle-layers').classList.contains('active')));
+  if (process.env.TERRA_LAYERS_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_LAYERS_SCREENSHOT });
+  await page.click('#layer-bar [data-layer="geology"]');
+  assert.equal(await visibility('aerial'), 'none', 'Geology replaces aerial photos');
+  assert.equal(await page.getAttribute('#layer-bar [data-layer="aerial"]', 'aria-pressed'), 'false');
+  assert.equal(await page.getAttribute('#layer-bar [data-layer="geology"]', 'aria-pressed'), 'true');
+  await page.click('#layer-bar [data-layer="geology"]');
+  assert.ok(!await page.evaluate(() => document.querySelector('#toggle-layers').classList.contains('active')));
+  await page.click('#layer-more');
+  assert.ok(await page.isHidden('#layer-bar'));
+  assert.ok(await page.isVisible('#settings-dialog'));
+  await page.locator('#settings-dialog [data-close]').click();
+  await page.click('#toggle-layers');
+  await page.mouse.click(200, 400);
+  assert.ok(await page.isHidden('#layer-bar'), 'A tap elsewhere closes the strip');
+  await page.keyboard.press('Escape'); // and the tap opened that place's details
+  await page.waitForFunction(() => document.querySelector('#point-sheet').hidden);
+  // North: turned map → north up; north up → follows the compass (green); again → north up.
+  await page.evaluate(() => window.terraTestMap.jumpTo({ bearing: 40 }));
+  await page.click('#north');
+  await page.waitForFunction(() => Math.abs(window.terraTestMap.getBearing()) < .5);
+  assert.equal(await page.getAttribute('#north', 'aria-pressed'), 'false');
+  await context.grantPermissions(['accelerometer', 'gyroscope', 'magnetometer'], { origin });
+  await page.click('#north');
+  assert.equal(await page.getAttribute('#north', 'aria-pressed'), 'true');
+  // A phone lying flat, its top edge toward 70°, read as a sensor would: again and again.
+  await page.waitForFunction(() => {
+    dispatchEvent(Object.assign(new Event('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation'), { alpha: 290, beta: 0, gamma: 0, absolute: true }));
+    return Math.abs(window.terraTestMap.getBearing() - 70) < 2;
+  }, null, { polling: 30 });
+  await page.click('#north');
+  assert.equal(await page.getAttribute('#north', 'aria-pressed'), 'false');
+  await page.waitForFunction(() => Math.abs(window.terraTestMap.getBearing()) < .5);
   // Track recorder: start, a point on request (and why not, when too close), live track, pause, resume, stop.
   await context.grantPermissions(['geolocation'], { origin });
   await context.setGeolocation({ latitude: 46.5, longitude: 11.35, accuracy: 8 });

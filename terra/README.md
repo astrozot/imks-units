@@ -9,16 +9,22 @@ service worker, preferences and regional data have separate namespaces.
 
 The map fills the screen. A status pill at the top says whether you are
 online, inside a saved area, or offline outside saved coverage (tap it to open
-**Offline**). On the right: search, north (shows the map rotation), **3D**
-terrain and your location (tap again to follow). While your location is shown,
+**Offline**). On the right: search; north, which shows the map rotation
+(when the map is turned, a tap turns it north up; when it is north up, a tap
+makes the map turn with the phone's compass, and the button turns green; a
+third tap, or turning the map by hand, stops it and turns it north up);
+**3D** terrain; layers, which opens a column of quick switches below it for
+aerial photos, the rain radar and the geological map, plus a button for all of
+**Layers** (the layers button is green while one of the three is on); and
+your location (tap again to follow). While your location is shown,
 a blue cone shows where the phone points: the top edge of the screen when the
 phone is flat, the back camera when it is upright (it turns smoothly between
 the two, in portrait or landscape). On an iPhone the first tap shows only your
 position; tap again while following to add the direction (the button turns
 into a compass, and iOS asks for motion access then), a third time to stop.
 iOS forgets that permission whenever it reloads the app, so it asks again only
-when you want the direction. The bottom bar opens **Layers**,
-**Route**, **Panorama** and **Offline**; panels slide up from the bottom on a phone and
+when you want the direction. The bottom bar opens **Route**,
+**Track**, **Places**, **Panorama** and, on the right, **Layers** (all the map options); panels slide up from the bottom on a phone and
 appear on the left on wide screens. Swipe a panel's header down to close it.
 
 **Tap anything on the map** — a peak, hut, spring, trail, road or empty
@@ -344,7 +350,7 @@ kept for revisits and offline viewing (`terra-browse-geology`, 3000 tiles);
 a tile with a failed part is shown but not kept. Tap the map for the rock at
 a point (see **Rock**).
 
-The photo button under **3D** (or Layers → **Aerial photos**) puts photos under the trails, roads, contours and
+The photo switch in the layers column under **3D** (or Layers → **Aerial photos**) puts photos under the trails, roads, contours and
 labels (shaded relief, elevation tint and buildings are hidden under them).
 The service worker (`tiles/auto/aerial/{z}/{x}/{y}`, logic in `aerial.js`)
 picks a source per tile:
