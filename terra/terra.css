@@ -65,13 +65,6 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .fab.following { background: var(--accent); color: #fff; }
 /* North: green while the map turns with the phone. */
 #north[aria-pressed="true"] .needle-s { fill: #fff; }
-/* Layers: a column of quick toggles opening below its button, over the ones beneath. */
-.layer-pick { position: relative; z-index: 1; }
-.layer-bar { position: absolute; top: calc(100% + 8px); right: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
-.layer-bar[hidden] { display: none; }
-.layer-bar button { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--ink); }
-.layer-bar button[aria-pressed="true"] { background: var(--accent); color: #fff; }
-@media (hover: hover) and (pointer: fine) { .layer-bar button:not([aria-pressed="true"]):hover { background: var(--sunken); } }
 #north svg { transition: transform .2s; stroke: none; }
 #north .needle-n { fill: #c3362d; } #north .needle-s { fill: #9aa39d; }
 .zoom { display: none; flex-direction: column; gap: 0; border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
@@ -639,6 +632,8 @@ html.short-view.pano-open { background: #16201e; }
 .rows dd.rock p span { color: var(--muted); }
 .rows dd.rock .rock-source { color: var(--muted); }
 /* Geological map: style choice and the rock-type legend (Layers). */
+.base-map { display: grid; grid-template-columns: repeat(3, 1fr); margin: 10px 0 6px; }
+.base-map button { height: 32px; padding: 0 6px; }
 .geology-style { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 6px; }
 .geology-style button { height: 32px; }
 .row.stacked { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 16px 12px; }

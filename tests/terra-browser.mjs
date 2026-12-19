@@ -59,8 +59,8 @@ try {
   for (const id of ['hiking', 'cycling', 'outdoor-points', 'contour-lines', 'landcover', 'water']) assert.ok(visible.includes(id), `${id} must render: ${visible}`);
   await page.click('#open-settings');
   // Geological map and aerial photos: one at a time.
-  const overlays = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return [document.querySelector('#aerial').checked, document.querySelector('#geology').checked, map.getLayoutProperty('aerial', 'visibility'), map.getLayoutProperty('geology', 'visibility')]; });
-  await page.click('label:has(#geology)');
+  const overlays = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); const checked = base => document.querySelector(`#base-map [data-base="${base}"]`).getAttribute('aria-checked') === 'true'; return [checked('aerial'), checked('geology'), map.getLayoutProperty('aerial', 'visibility'), map.getLayoutProperty('geology', 'visibility')]; });
+  await page.click('#base-map [data-base="geology"]');
   // Rock types by default (Macrostrat + national rock tiles), survey maps on request.
   const rockLayers = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return ['geology', 'rocks-world', 'rocks'].map(id => map.getLayoutProperty(id, 'visibility')); });
   assert.deepEqual(await rockLayers(), ['none', 'visible', 'visible']);
@@ -69,9 +69,9 @@ try {
   assert.deepEqual(await rockLayers(), ['visible', 'none', 'none']);
   assert.ok(await page.locator('#rock-legend').isHidden());
   assert.deepEqual(await overlays(), [false, true, 'none', 'visible']);
-  await page.click('label:has(#aerial)');
+  await page.click('#base-map [data-base="aerial"]');
   assert.deepEqual(await overlays(), [true, false, 'visible', 'none']);
-  await page.click('label:has(#aerial)');
+  await page.click('#base-map [data-base="map"]');
   assert.deepEqual(await overlays(), [false, false, 'none', 'none']);
   assert.ok(await page.locator('#geology-options').isHidden());
   for (const [id, value] of [['hiking-color', '#ff7700'], ['cycling-color', '#0044ff']]) await page.locator(`#${id}`).evaluate((el, color) => { el.value = color; el.dispatchEvent(new Event('input', { bubbles: true })); }, value);
@@ -328,30 +328,26 @@ try {
   assert.equal(await frames(), 'visible');
   await page.locator('#packs-dialog [data-close]').click();
   assert.equal(await frames(), 'none');
-  // Layers button: a strip with aerial photos, rain radar and geology, green while one is on.
+  // Base-map button: map → aerial photos → geological map → map, green off the plain map; radar button.
   const visibility = id => page.evaluate(id => window.terraTestMap.getLayoutProperty(id, 'visibility'), id);
-  assert.ok(await page.isHidden('#layer-bar'));
-  await page.click('#toggle-layers');
-  assert.equal(await page.getAttribute('#toggle-layers', 'aria-expanded'), 'true');
-  await page.click('#layer-bar [data-layer="aerial"]');
+  const baseButton = () => page.evaluate(() => { const b = document.querySelector('#toggle-base'); return [b.querySelector('use').getAttribute('href'), b.classList.contains('active')]; });
+  assert.deepEqual(await baseButton(), ['#i-map', false]);
+  await page.click('#toggle-base');
   assert.equal(await visibility('aerial'), 'visible');
-  assert.equal(await page.getAttribute('#layer-bar [data-layer="aerial"]', 'aria-pressed'), 'true');
-  assert.ok(await page.evaluate(() => document.querySelector('#toggle-layers').classList.contains('active')));
+  assert.deepEqual(await baseButton(), ['#i-photo', true]);
   if (process.env.TERRA_LAYERS_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_LAYERS_SCREENSHOT });
-  await page.click('#layer-bar [data-layer="geology"]');
+  await page.click('#toggle-base');
   assert.equal(await visibility('aerial'), 'none', 'Geology replaces aerial photos');
-  assert.equal(await page.getAttribute('#layer-bar [data-layer="aerial"]', 'aria-pressed'), 'false');
-  assert.equal(await page.getAttribute('#layer-bar [data-layer="geology"]', 'aria-pressed'), 'true');
-  await page.click('#layer-bar [data-layer="geology"]');
-  assert.ok(!await page.evaluate(() => document.querySelector('#toggle-layers').classList.contains('active')));
-  await page.click('#toggle-layers');
-  assert.ok(await page.isHidden('#layer-bar'), 'The layers button closes its column');
-  assert.equal(await page.getAttribute('#toggle-layers', 'aria-expanded'), 'false');
-  await page.click('#toggle-layers');
-  await page.mouse.click(200, 400);
-  assert.ok(await page.isHidden('#layer-bar'), 'A tap elsewhere closes the strip');
-  await page.keyboard.press('Escape'); // and the tap opened that place's details
-  await page.waitForFunction(() => document.querySelector('#point-sheet').hidden);
+  assert.ok([await visibility('rocks'), await visibility('geology')].includes('visible'), 'Geological map shown (in either style)');
+  assert.deepEqual(await baseButton(), ['#i-rock', true]);
+  await page.click('#toggle-base');
+  assert.deepEqual([await visibility('rocks'), await visibility('geology')], ['none', 'none']);
+  assert.deepEqual(await baseButton(), ['#i-map', false]);
+  await page.click('#toggle-radar');
+  assert.equal(await page.getAttribute('#toggle-radar', 'aria-pressed'), 'true');
+  assert.ok(await page.evaluate(() => document.querySelector('#radar').checked));
+  await page.click('#toggle-radar');
+  assert.equal(await page.getAttribute('#toggle-radar', 'aria-pressed'), 'false');
   // North: turned map → north up; north up → follows the compass (green); again → north up.
   await page.evaluate(() => window.terraTestMap.jumpTo({ bearing: 40 }));
   await page.click('#north');

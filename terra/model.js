@@ -20,6 +20,8 @@ export function preferences(value = {}) {
   if ([20, 50, 100].includes(value.interval)) result.interval = value.interval;
   if (WALKING_TIMES.includes(value.walking)) result.walking = value.walking;
   if (GEOLOGY_STYLES.includes(value.geologyStyle)) result.geologyStyle = value.geologyStyle;
+  // One base map at a time (see baseMap in app.js).
+  if (result.aerial && result.geology) result.geology = false;
   if (PANO_GROUNDS.includes(value.panoGround)) result.panoGround = value.panoGround;
   if (PACES.includes(value.pace)) result.pace = value.pace;
   return result;

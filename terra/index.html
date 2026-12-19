@@ -76,14 +76,8 @@
     <button id="locate" class="fab" type="button" aria-label="Show my location" title="My location"><svg aria-hidden="true"><use href="#i-locate"/></svg></button>
     <button id="north" class="fab" type="button" aria-label="Turn the map north up" title="North up"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="needle-n" d="M12 3 15 12H9Z"/><path class="needle-s" d="M12 21 9 12h6Z"/></svg></button>
     <button id="toggle-3d" class="fab text" type="button" aria-pressed="false" title="3D terrain">3D</button>
-    <div class="layer-pick">
-      <button id="toggle-layers" class="fab" type="button" aria-expanded="false" aria-controls="layer-bar" aria-label="Layers" title="Layers"><svg aria-hidden="true"><use href="#i-layers"/></svg></button>
-      <div id="layer-bar" class="layer-bar" role="group" aria-label="Map layers" hidden>
-        <button type="button" data-layer="aerial" aria-pressed="false" aria-label="Aerial photos" title="Aerial photos"><svg aria-hidden="true"><use href="#i-photo"/></svg></button>
-        <button type="button" data-layer="radar" aria-pressed="false" aria-label="Rain radar" title="Rain radar"><svg aria-hidden="true"><use href="#i-rain"/></svg></button>
-        <button type="button" data-layer="geology" aria-pressed="false" aria-label="Geological map" title="Geological map"><svg aria-hidden="true"><use href="#i-rock"/></svg></button>
-      </div>
-    </div>
+    <button id="toggle-base" class="fab" type="button" aria-label="Base map" title="Base map"><svg aria-hidden="true"><use href="#i-map"/></svg></button>
+    <button id="toggle-radar" class="fab" type="button" aria-pressed="false" aria-label="Rain radar" title="Rain radar"><svg aria-hidden="true"><use href="#i-rain"/></svg></button>
     <div class="zoom"><button id="zoom-in" class="fab" type="button" aria-label="Zoom in">+</button><button id="zoom-out" class="fab" type="button" aria-label="Zoom out">−</button></div>
   </div>
 
@@ -251,22 +245,17 @@
     <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="settings-title">Options</h2><button class="icon" data-close type="button" aria-label="Close options"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
       <div class="templates" id="templates" role="radiogroup" aria-label="Map style"></div>
-      <div class="group">
-        <label class="row"><span>Aerial photos</span><input id="aerial" class="switch" type="checkbox"></label>
-      </div>
-      <p class="hint">Esri World Imagery, or the national orthophotos in Italy, Switzerland, Austria, France and Spain. Those can also be saved with an offline area; elsewhere photos need a connection, and the map shows through where they are missing.</p>
-      <div class="group">
-        <label class="row"><span>Rain radar</span><input id="radar" class="switch" type="checkbox"></label>
-      </div>
-      <p class="hint">Rain and snow seen by weather radars in the last two hours, every 10 minutes, and 90 minutes ahead estimated from their motion (the forecast cannot see showers form or fade, so trust it less the further ahead it goes). Italy from the Civil Protection's radars (Radar-DPC), the rest of Europe from EUMETNET OPERA; needs a connection.</p>
-      <div class="group">
-        <label class="row"><span>Geological map</span><input id="geology" class="switch" type="checkbox"></label>
-      </div>
+      <div id="base-map" class="modes base-map" role="radiogroup" aria-label="Base map"><button type="button" role="radio" data-base="map" aria-checked="true">Map</button><button type="button" role="radio" data-base="aerial" aria-checked="false">Aerial photos</button><button type="button" role="radio" data-base="geology" aria-checked="false">Geology</button></div>
+      <p class="hint"><b>Aerial photos</b>: Esri World Imagery, or the national orthophotos in Italy, Switzerland, Austria, France and Spain. Those can also be saved with an offline area; elsewhere photos need a connection, and the map shows through where they are missing.</p>
       <div id="geology-options" hidden>
         <div id="geology-style" class="modes geology-style" role="radiogroup" aria-label="Geological map style"><button type="button" role="radio" data-style="rocks" aria-checked="true">Rock types</button><button type="button" role="radio" data-style="maps" aria-checked="false">Survey maps</button></div>
         <ul id="rock-legend" class="rock-legend" aria-label="Rock types"></ul>
       </div>
-      <p class="hint"><b>Rock types</b>: one set of colours everywhere, from ISPRA's lithological map 1:100,000 in Italy, the lithological maps 1:500,000 of Switzerland and Austria, Macrostrat elsewhere (coarse). <b>Survey maps</b>: each country's own geological map and colours: swisstopo GeoCover, ISPRA 1:100,000, GeoSphere Austria 1:500,000, BRGM in France. Tap the map for the rock at a point. Needs a connection (recently viewed places stay available); replaces aerial photos.</p>
+      <p class="hint"><b>Geology</b> colours the ground by its rock, in two styles. <b>Rock types</b>: one set of colours everywhere, from ISPRA's lithological map 1:100,000 in Italy, the lithological maps 1:500,000 of Switzerland and Austria, Macrostrat elsewhere (coarse). <b>Survey maps</b>: each country's own geological map and colours: swisstopo GeoCover, ISPRA 1:100,000, GeoSphere Austria 1:500,000, BRGM in France. Tap the map for the rock at a point. Needs a connection (recently viewed places stay available).</p>
+      <div class="group">
+        <label class="row"><span>Rain radar</span><input id="radar" class="switch" type="checkbox"></label>
+      </div>
+      <p class="hint">Rain and snow seen by weather radars in the last two hours, every 10 minutes, and 90 minutes ahead estimated from their motion (the forecast cannot see showers form or fade, so trust it less the further ahead it goes). Italy from the Civil Protection's radars (Radar-DPC), the rest of Europe from EUMETNET OPERA; needs a connection.</p>
       <div class="group">
         <label class="row"><span>Signed routes &amp; difficulty</span><input id="trails" class="switch" type="checkbox"></label>
         <label class="row"><span>Official trail grades</span><input id="official" class="switch" type="checkbox"></label>

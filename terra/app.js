@@ -217,7 +217,7 @@ function updateSettings() {
     $(`${key}-color`).value = color;
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'radar', 'terrain3d', 'skyline', 'center', 'weather']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'trails', 'official', 'radar', 'terrain3d', 'skyline', 'center', 'weather']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('official').disabled = !settings.trails;
   $('interval').value = settings.interval;
@@ -227,8 +227,14 @@ function updateSettings() {
   for (const b of $('geology-style').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.style === settings.geologyStyle));
   for (const b of $('pano-ground').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.ground === settings.panoGround));
   $('rock-legend').hidden = settings.geologyStyle !== 'rocks';
-  for (const b of $('layer-bar').querySelectorAll('[data-layer]')) b.setAttribute('aria-pressed', String(settings[b.dataset.layer]));
-  $('toggle-layers').classList.toggle('active', QUICK_LAYERS.some(key => settings[key]));
+  const base = baseMap(), next = BASE_MAPS[(BASE_MAPS.indexOf(base) + 1) % BASE_MAPS.length];
+  for (const b of $('base-map').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.base === base));
+  const baseButton = $('toggle-base');
+  baseButton.classList.toggle('active', base !== 'map');
+  baseButton.querySelector('use').setAttribute('href', BASE_ICONS[base]);
+  baseButton.setAttribute('aria-label', `${BASE_NAMES[base]}: tap for ${BASE_NAMES[next].toLowerCase()}`);
+  baseButton.title = `Show ${BASE_NAMES[next].toLowerCase()}`;
+  $('toggle-radar').setAttribute('aria-pressed', String(settings.radar));
   showCenter(); showCredit();
   if (!map?.getLayer('hillshade')) return;
   radar.setEnabled(settings.radar);
@@ -249,7 +255,7 @@ function updateSettings() {
   updatePositionMarker(null);
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'radar', 'terrain3d', 'skyline', 'center', 'weather']) $(key).onchange = event => { settings[key] = event.target.checked; exclusive(key); updateSettings(); if (key === 'skyline' || key === 'weather') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'trails', 'official', 'radar', 'terrain3d', 'skyline', 'center', 'weather']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline' || key === 'weather') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
@@ -260,11 +266,18 @@ $('pace').onchange = event => { settings.pace = Number(event.target.value); upda
 // Back to the template's own colours.
 $('reset-colors').onclick = () => { for (const key of COLOR_KEYS) settings[key] = null; updateSettings(); };
 $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updateSettings(); };
-// Aerial photos and geological maps would cover each other: one at a time.
-function exclusive(key) {
-  if (key === 'aerial' && settings.aerial) settings.geology = false;
-  if (key === 'geology' && settings.geology) settings.aerial = false;
-}
+// Base map: the map, aerial photos or the geological map, one at a time (they
+// would cover each other). Kept as the aerial and geology settings, never both on.
+const BASE_MAPS = ['map', 'aerial', 'geology'];
+const BASE_NAMES = { map: 'Map', aerial: 'Aerial photos', geology: 'Geological map' };
+const BASE_ICONS = { map: '#i-map', aerial: '#i-photo', geology: '#i-rock' };
+const baseMap = () => settings.aerial ? 'aerial' : settings.geology ? 'geology' : 'map';
+function setBaseMap(base) { settings.aerial = base === 'aerial'; settings.geology = base === 'geology'; updateSettings(); }
+for (const b of $('base-map').querySelectorAll('button')) b.onclick = () => setBaseMap(b.dataset.base);
+// Right column: the base-map button steps through them; the radar button
+// switches the rain radar (later, perhaps, a choice of weather layers).
+$('toggle-base').onclick = () => setBaseMap(BASE_MAPS[(BASE_MAPS.indexOf(baseMap()) + 1) % BASE_MAPS.length]);
+$('toggle-radar').onclick = () => { settings.radar = !settings.radar; updateSettings(); };
 for (const b of $('geology-style').querySelectorAll('button')) b.onclick = () => { settings.geologyStyle = b.dataset.style; updateSettings(); };
 for (const b of $('pano-ground').querySelectorAll('button')) b.onclick = () => { settings.panoGround = b.dataset.ground; updateSettings(); viewer.setGround(); };
 // The rock-type legend: one palette for every country.
@@ -272,20 +285,6 @@ $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
   const item = node('li'), swatch = node('span', undefined, 'swatch');
   swatch.style.background = rock.color; item.append(swatch, rock.label); return item;
 }));
-// Layers button: a column of the overlays most often switched. Green
-// while any of them is on.
-const QUICK_LAYERS = ['aerial', 'radar', 'geology'];
-function showLayerBar(open) {
-  $('layer-bar').hidden = !open;
-  $('toggle-layers').setAttribute('aria-expanded', String(open));
-}
-$('toggle-layers').onclick = () => showLayerBar($('layer-bar').hidden);
-for (const b of $('layer-bar').querySelectorAll('[data-layer]')) b.onclick = () => {
-  const key = b.dataset.layer; settings[key] = !settings[key]; exclusive(key); updateSettings();
-};
-// Closed by a tap elsewhere or Escape.
-document.addEventListener('pointerdown', event => { if (!$('layer-bar').hidden && !event.target.closest('.layer-pick')) showLayerBar(false); }, true);
-document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('layer-bar').hidden) { showLayerBar(false); $('toggle-layers').focus(); } });
 
 // --- Sheets --------------------------------------------------------------------
 const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet'];

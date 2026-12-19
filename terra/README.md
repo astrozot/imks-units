@@ -13,10 +13,10 @@ online, inside a saved area, or offline outside saved coverage (tap it to open
 location (tap again to follow); north, which shows the map rotation (when the
 map is turned, a tap turns it north up; when it is north up, a tap makes the
 map turn with the phone's compass, and the button turns green; a third tap, or
-turning the map by hand, stops it and turns it north up); **3D** terrain; and
-layers, which opens a column of quick switches below it for aerial photos, the
-rain radar and the geological map (the layers button is green while one of
-the three is on). While your location is shown,
+turning the map by hand, stops it and turns it north up); **3D** terrain; the
+base map, which steps through the map, aerial photos and the geological map
+(its icon shows the one on screen, and it is green off the plain map; the
+same choice is under **Base map** in Options); and the rain radar. While your location is shown,
 a blue cone shows where the phone points: the top edge of the screen when the
 phone is flat, the back camera when it is upright (it turns smoothly between
 the two, in portrait or landscape). On an iPhone the first tap shows only your
@@ -264,7 +264,7 @@ tiles is downloaded.
 
 ### Rain radar
 
-**Rain radar** (layers button or Options, online) draws what weather radars see: rain and snow
+**Rain radar** (radar button or Options, online) draws what weather radars see: rain and snow
 in the last two hours, every 10 minutes, and 90 minutes ahead. A bar above the
 dock plays the frames or steps through them with its slider; forecast times
 are marked as such. Colours follow the echo strength, labelled with the rain
@@ -296,7 +296,7 @@ and its frames.
 
 ### Aerial photos
 
-**Geological map** (layers button or Options, online) colours the ground under the shaded
+**Geological map** (base-map button, or Options → **Base map**, online) colours the ground under the shaded
 relief, lakes, contours, trails and labels, as on a printed geological map.
 It replaces aerial photos (one or the other), and comes in two styles:
 
@@ -350,7 +350,7 @@ kept for revisits and offline viewing (`terra-browse-geology`, 3000 tiles);
 a tile with a failed part is shown but not kept. Tap the map for the rock at
 a point (see **Rock**).
 
-The photo switch in the layers column (or Options → **Aerial photos**) puts photos under the trails, roads, contours and
+The base-map button (or Options → **Base map** → **Aerial photos**) puts photos under the trails, roads, contours and
 labels (shaded relief, elevation tint and buildings are hidden under them).
 The service worker (`tiles/auto/aerial/{z}/{x}/{y}`, logic in `aerial.js`)
 picks a source per tile:

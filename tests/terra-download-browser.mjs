@@ -277,10 +277,10 @@ try {
   assert.equal(served.slovenia, 200); assert.equal(esriRequests, 1, 'Outside national coverage, online photos come from Esri');
   // The map layer and its credit line.
   await page.locator('#packs-dialog [data-close]').click();
-  await page.click('#open-settings'); await page.check('#aerial');
+  await page.click('#open-settings'); await page.click('#base-map [data-base="aerial"]');
   assert.equal(await page.evaluate(async () => (await import('/terra/app.js')).map.getLayoutProperty('aerial', 'visibility')), 'visible');
   assert.match(await page.locator('#map-credit').textContent(), /Bolzano/);
-  await page.uncheck('#aerial'); await page.locator('#settings-dialog [data-close]').click();
+  await page.click('#base-map [data-base="map"]'); await page.locator('#settings-dialog [data-close]').click();
   await page.click('#open-packs');
   const removeAerial = page.locator('#saved-packs .pack', { hasText: 'Aerial area' }).getByRole('button', { name: 'Remove' });
   await removeAerial.click(); await page.locator('#saved-packs .pack', { hasText: 'Aerial area' }).getByRole('button', { name: 'Tap again to remove' }).click();
