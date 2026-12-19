@@ -272,8 +272,8 @@ $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
   const item = node('li'), swatch = node('span', undefined, 'swatch');
   swatch.style.background = rock.color; item.append(swatch, rock.label); return item;
 }));
-// Layers button: a strip of the overlays most often switched, plus the
-// whole Layers sheet. Green while any of them is on.
+// Layers button: a column of the overlays most often switched. Green
+// while any of them is on.
 const QUICK_LAYERS = ['aerial', 'radar', 'geology'];
 function showLayerBar(open) {
   $('layer-bar').hidden = !open;
@@ -283,7 +283,6 @@ $('toggle-layers').onclick = () => showLayerBar($('layer-bar').hidden);
 for (const b of $('layer-bar').querySelectorAll('[data-layer]')) b.onclick = () => {
   const key = b.dataset.layer; settings[key] = !settings[key]; exclusive(key); updateSettings();
 };
-$('layer-more').onclick = () => { showLayerBar(false); openSheet('settings-dialog'); };
 // Closed by a tap elsewhere or Escape.
 document.addEventListener('pointerdown', event => { if (!$('layer-bar').hidden && !event.target.closest('.layer-pick')) showLayerBar(false); }, true);
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('layer-bar').hidden) { showLayerBar(false); $('toggle-layers').focus(); } });

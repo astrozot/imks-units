@@ -9,14 +9,14 @@ service worker, preferences and regional data have separate namespaces.
 
 The map fills the screen. A status pill at the top says whether you are
 online, inside a saved area, or offline outside saved coverage (tap it to open
-**Offline**). On the right: search; north, which shows the map rotation
-(when the map is turned, a tap turns it north up; when it is north up, a tap
-makes the map turn with the phone's compass, and the button turns green; a
-third tap, or turning the map by hand, stops it and turns it north up);
-**3D** terrain; layers, which opens a column of quick switches below it for
-aerial photos, the rain radar and the geological map, plus a button for all of
-**Options** (the layers button is green while one of the three is on); and
-your location (tap again to follow). While your location is shown,
+**Offline**). At the top right is search; below it, from the top: your
+location (tap again to follow); north, which shows the map rotation (when the
+map is turned, a tap turns it north up; when it is north up, a tap makes the
+map turn with the phone's compass, and the button turns green; a third tap, or
+turning the map by hand, stops it and turns it north up); **3D** terrain; and
+layers, which opens a column of quick switches below it for aerial photos, the
+rain radar and the geological map (the layers button is green while one of
+the three is on). While your location is shown,
 a blue cone shows where the phone points: the top edge of the screen when the
 phone is flat, the back camera when it is upright (it turns smoothly between
 the two, in portrait or landscape). On an iPhone the first tap shows only your
@@ -350,7 +350,7 @@ kept for revisits and offline viewing (`terra-browse-geology`, 3000 tiles);
 a tile with a failed part is shown but not kept. Tap the map for the rock at
 a point (see **Rock**).
 
-The photo switch in the layers column under **3D** (or Options → **Aerial photos**) puts photos under the trails, roads, contours and
+The photo switch in the layers column (or Options → **Aerial photos**) puts photos under the trails, roads, contours and
 labels (shaded relief, elevation tint and buildings are hidden under them).
 The service worker (`tiles/auto/aerial/{z}/{x}/{y}`, logic in `aerial.js`)
 picks a source per tile:

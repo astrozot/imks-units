@@ -344,10 +344,9 @@ try {
   assert.equal(await page.getAttribute('#layer-bar [data-layer="geology"]', 'aria-pressed'), 'true');
   await page.click('#layer-bar [data-layer="geology"]');
   assert.ok(!await page.evaluate(() => document.querySelector('#toggle-layers').classList.contains('active')));
-  await page.click('#layer-more');
-  assert.ok(await page.isHidden('#layer-bar'));
-  assert.ok(await page.isVisible('#settings-dialog'));
-  await page.locator('#settings-dialog [data-close]').click();
+  await page.click('#toggle-layers');
+  assert.ok(await page.isHidden('#layer-bar'), 'The layers button closes its column');
+  assert.equal(await page.getAttribute('#toggle-layers', 'aria-expanded'), 'false');
   await page.click('#toggle-layers');
   await page.mouse.click(200, 400);
   assert.ok(await page.isHidden('#layer-bar'), 'A tap elsewhere closes the strip');
