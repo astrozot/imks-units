@@ -92,6 +92,12 @@ assert.equal(new TextDecoder().decode(await (await caches.match(`${SITE}terra/ap
 const kept = await caches.match(`${SITE}terra/terra.css`, { cacheName: next });
 assert.equal(new TextDecoder().decode(await kept.arrayBuffer()), await readFile(path.join(ROOT, 'terra/terra.css'), 'utf8'), 'Unchanged files are copied intact');
 
+// The worker updated without a new version (only sw.js changed): nothing downloaded again.
+site = fakeSite({ files: { 'terra/app.js': '// new app' }, filesJson: manifestFor('terra/sw.js', next, { 'terra/app.js': 'changed000000000' }) });
+await install('terra/sw.js', { caches, site, version: next });
+assert.deepEqual(site.fetched, ['files.json'], 'A reinstall of the same version downloads no file');
+assert.equal(shellFiles(next, caches).length, first);
+
 // files.json not made for this version (left stale, or missing): download everything.
 for (const filesJson of [manifestFor('terra/sw.js', 'terra-v1'), undefined]) {
   const later = next.replace(/\d+$/, n => +n + 1);
@@ -123,4 +129,4 @@ site = fakeSite({ filesJson: manifestFor('sw.js', imksNext) });
 await install('sw.js', { caches: partial, site, version: imksNext });
 assert.equal(site.fetched.length - 1, all, 'An unfinished install is not used');
 
-console.log(`App files: files.json current; first install ${first} files, update with one change 1 file, stale or missing files.json all files, Aqua beside Terra ${downloaded.length} of ${aquaAll.length}, unfinished installs ignored.`);
+console.log(`App files: files.json current; first install ${first} files, update with one change 1 file, same version 0 files, stale or missing files.json all files, Aqua beside Terra ${downloaded.length} of ${aquaAll.length}, unfinished installs ignored.`);

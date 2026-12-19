@@ -28,11 +28,13 @@ async function shellHashes() {
     return workers?.[WORKER]?.version === VERSION && files ? files : null;
   } catch { return null; }
 }
-// "url hash" → the name of an installed cache holding that file.
+// "url hash" → the name of an installed cache holding that file. This
+// version's own cache counts too: a worker updated without a new version
+// (only sw.js changed) then downloads nothing again.
 async function installedFiles() {
   const lenders = new Map();
   for (const name of await caches.keys()) {
-    if (name === CACHE || !SHELL_CACHES.test(name)) continue;
+    if (!SHELL_CACHES.test(name)) continue;
     try {
       const listed = await caches.match(SHELL_HASHES, { cacheName: name });
       if (listed) for (const [url, hash] of Object.entries(await listed.json())) lenders.set(`${url} ${hash}`, name);
@@ -72,14 +74,23 @@ const OPENFREEMAP = 'https://tiles.openfreemap.org/planet', MAPTERHORN = (z, x, 
 // gets NETWORK_WAIT first; it then goes on in the background and refreshes
 // the copy for next time.
 const NETWORK_WAIT = 4000, NETWORK_LIMIT = 30000;
+// Slow network: once a download is still going after NETWORK_WAIT, kept
+// copies answer at once for SLOW_FOR (downloads still go on in the
+// background and refresh them); slow downloads extend it, and one that
+// succeeds within FAST ends it. Saved areas never wait: they come first.
+const SLOW_FOR = 60000, FAST = 1500;
+let slowUntil = 0;
 const netFetch = (url, options = {}) => fetch(url, { ...options, signal: AbortSignal.timeout?.(NETWORK_LIMIT) });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 // `network`: the fresh answer, or null when it failed (it never rejects).
 // `kept`: the copy to use when the network is slow, or null.
 async function preferNetwork(event, network, kept) {
   event.waitUntil(network);
+  const started = Date.now(), slow = setTimeout(() => { slowUntil = Date.now() + SLOW_FOR; }, NETWORK_WAIT);
+  network.then(answer => { clearTimeout(slow); if (answer && Date.now() - started < FAST) slowUntil = 0; });
   const copy = await kept;
   if (!copy) return network;
+  if (Date.now() < slowUntil) return copy;
   return await Promise.race([network, pause(NETWORK_WAIT).then(() => null)]) || copy;
 }
 self.addEventListener('install', event => event.waitUntil(installShell(self.registration.scope).then(() => self.skipWaiting())));
@@ -172,14 +183,17 @@ const baseTemplate = () => template ||= netFetch(OPENFREEMAP).then(r => r.json()
   if (!/^https:\/\/tiles\.openfreemap\.org\//.test(url)) throw new Error('Unexpected tile catalogue');
   return url;
 }).catch(error => { template = null; throw error; });
-const browsePuts = {};
+const untilTrim = {};
 async function remember(request, response, name = BROWSE, limit = BROWSE_LIMIT) {
   const cache = await caches.open(name);
   await cache.put(request, response);
-  browsePuts[name] = (browsePuts[name] || 0) + 1;
-  if (browsePuts[name] % 100) return;
-  const keys = await cache.keys();
-  for (const key of keys.slice(0, Math.max(0, keys.length - limit))) await cache.delete(key);
+  // A fresh worker (iOS starts them often) checks on its first put; after that,
+  // only once a tenth of the limit has been added, so a cache may briefly run
+  // ~10% over. Oldest entries come first in keys(); they go together.
+  if (untilTrim[name] > 0) { untilTrim[name]--; return; }
+  untilTrim[name] = Math.ceil(limit / 10);
+  const keys = await cache.keys(), extra = keys.length - limit;
+  if (extra > 0) await Promise.all(keys.slice(0, extra).map(old => cache.delete(old)));
 }
 // Aerial photos: saved national tiles first, then the national source (inside
 // its outline), else Esri. Only national tiles are kept for offline use: Esri's

@@ -44,11 +44,13 @@ async function shellHashes() {
     return workers?.[WORKER]?.version === VERSION && files ? files : null;
   } catch { return null; }
 }
-// "url hash" → the name of an installed cache holding that file.
+// "url hash" → the name of an installed cache holding that file. This
+// version's own cache counts too: a worker updated without a new version
+// (only sw.js changed) then downloads nothing again.
 async function installedFiles() {
   const lenders = new Map();
   for (const name of await caches.keys()) {
-    if (name === CACHE || !SHELL_CACHES.test(name)) continue;
+    if (!SHELL_CACHES.test(name)) continue;
     try {
       const listed = await caches.match(SHELL_HASHES, { cacheName: name });
       if (listed) for (const [url, hash] of Object.entries(await listed.json())) lenders.set(`${url} ${hash}`, name);

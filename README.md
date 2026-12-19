@@ -65,7 +65,10 @@ It records the content hash of every file the apps keep offline in
 `files.json` and bumps the version of each app whose files changed (Terra's
 and Aqua's `config.js` too). Installed apps then download only the changed
 files when they update. `node tools/stamp-apps.mjs --check` (also run by
-`tests/app-files.mjs`) reports an out-of-date `files.json`. An app whose
+`tests/app-files.mjs`) reports an out-of-date `files.json`, and `--staged`
+checks the files staged for commit, also listing any file the apps keep
+offline that is not staged. A local `.git/hooks/pre-commit` runs `--staged`
+and stops such a commit (`git commit --no-verify` skips it). An app whose
 `files.json` was not stamped for its version downloads every file, as before.
 
 `coelum(now, "Rome")` shows the sky above a place, offline, in two views.
