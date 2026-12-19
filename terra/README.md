@@ -15,7 +15,7 @@ makes the map turn with the phone's compass, and the button turns green; a
 third tap, or turning the map by hand, stops it and turns it north up);
 **3D** terrain; layers, which opens a column of quick switches below it for
 aerial photos, the rain radar and the geological map, plus a button for all of
-**Layers** (the layers button is green while one of the three is on); and
+**Options** (the layers button is green while one of the three is on); and
 your location (tap again to follow). While your location is shown,
 a blue cone shows where the phone points: the top edge of the screen when the
 phone is flat, the back camera when it is upright (it turns smoothly between
@@ -24,7 +24,7 @@ position; tap again while following to add the direction (the button turns
 into a compass, and iOS asks for motion access then), a third time to stop.
 iOS forgets that permission whenever it reloads the app, so it asks again only
 when you want the direction. The bottom bar opens **Route**,
-**Track**, **Places**, **Panorama** and, on the right, **Layers** (all the map options); panels slide up from the bottom on a phone and
+**Track**, **Places**, **Panorama** and, on the right, **Options** (map style, layers and settings); panels slide up from the bottom on a phone and
 appear on the left on wide screens. Swipe a panel's header down to close it.
 
 **Tap anything on the map** — a peak, hut, spring, trail, road or empty
@@ -194,7 +194,7 @@ offline), sampled every 25 m or more; bridges and tunnels are interpolated
 on device-routed legs. Ascent and descent ignore changes under 4 m. Durations
 exclude breaks:
 
-- **Hike**: chosen in **Layers → Route times**, integrated along the profile
+- **Hike**: chosen in **Options → Route times**, integrated along the profile
   in stretches of at least 100 m and scaled by **My walking pace** (70–140 %):
   - *Modified Tobler* (default; Márquez-Pérez, Vallejo-Villalta and
     Álvarez-Francoso 2017, fitted to recorded hikes): 4.8·e^(−5.3·|0.7·s + 0.03|)
@@ -264,7 +264,7 @@ tiles is downloaded.
 
 ### Rain radar
 
-**Rain radar** (Layers, online) draws what weather radars see: rain and snow
+**Rain radar** (layers button or Options, online) draws what weather radars see: rain and snow
 in the last two hours, every 10 minutes, and 90 minutes ahead. A bar above the
 dock plays the frames or steps through them with its slider; forecast times
 are marked as such. Colours follow the echo strength, labelled with the rain
@@ -296,12 +296,12 @@ and its frames.
 
 ### Aerial photos
 
-**Geological map** (Layers, online) colours the ground under the shaded
+**Geological map** (layers button or Options, online) colours the ground under the shaded
 relief, lakes, contours, trails and labels, as on a printed geological map.
 It replaces aerial photos (one or the other), and comes in two styles:
 
 **Rock types** (default) uses one palette everywhere, with a legend in
-Layers: limestone & dolomite, marl/shale/flysch, sandstone & conglomerate,
+Options: limestone & dolomite, marl/shale/flysch, sandstone & conglomerate,
 granite & plutonic rocks, volcanic rocks, gneiss/schist/phyllite,
 greenstone/serpentinite/amphibolite, moraine/scree/alluvium, glacier, other.
 Each survey's legend is sorted into these classes (tables in
@@ -350,7 +350,7 @@ kept for revisits and offline viewing (`terra-browse-geology`, 3000 tiles);
 a tile with a failed part is shown but not kept. Tap the map for the rock at
 a point (see **Rock**).
 
-The photo switch in the layers column under **3D** (or Layers → **Aerial photos**) puts photos under the trails, roads, contours and
+The photo switch in the layers column under **3D** (or Options → **Aerial photos**) puts photos under the trails, roads, contours and
 labels (shaded relief, elevation tint and buildings are hidden under them).
 The service worker (`tiles/auto/aerial/{z}/{x}/{y}`, logic in `aerial.js`)
 picks a source per tile:
@@ -393,7 +393,7 @@ viewed national tiles are also kept (at most 1,500).
 
 ### Signed routes & difficulty
 
-Layers → **Signed routes & difficulty** (off by default) draws, over the usual
+Options → **Signed routes & difficulty** (off by default) draws, over the usual
 trails, the ways of OpenStreetMap hiking routes (`route=hiking|foot`) as one
 continuous line in the trail colour, whatever the way's type: a route stays red
 where OSM maps it as a track. Line patterns follow difficulty, as on printed
@@ -442,7 +442,7 @@ leaves out many paths, so routes appear there only on the paths it draws.
   exist; elsewhere the base map's own huts show from zoom 12–14. Mapped water is not a guarantee of supply or
   potability. Peaks (▲) and passes (`)(`) show their mapped elevation.
 
-**Layers** offers four map styles: **Classic**, **Contrast** (deeper colours,
+**Options** offers four map styles: **Classic**, **Contrast** (deeper colours,
 stronger relief and contours, darker labels, for bright sun), **Muted** (a pale
 base so your routes and markers stand out) and **Night** (dark and dim; the
 panels turn dark too, the panorama keeps its own look). Each style has its own
@@ -456,7 +456,7 @@ surface tag), widens cycle paths, keeps paths open to bikes, fades other paths
 and footways, and nearly hides paths closed to bikes. Signed cycle routes are
 not in the tiles, so they are not shown.
 
-**Layers** also changes relief, tint, contours and their interval
+**Options** also changes relief, tint, contours and their interval
 (20/50/100 m at zoom 14; coarser at wider scales), outdoor points, 3D terrain,
 and which kinds of panorama labels are shown. Choices persist and also apply
 offline.
@@ -554,10 +554,10 @@ lighter mesh budget for phones). The sky and the lighting are those of the
 current time (night is night: moonlit, or a silhouette under the stars).
 **Light** opens a slider for any time of day, and a row of days: today and the next six, the forecast's range, so a panorama shows the forecast weather (air, snow, clouds) and the Sun of the day chosen; **Now** returns to the present. The thumb and the time follow the finger at once; the view (sky, shadows, air and snow) follows a moment later, a few times a second while dragging, and settles on release.
 
-**Ground colours** (Panorama in Layers, or **Ground** under **Time** in the
+**Ground colours** (Panorama in Options, or **Ground** under **Time** in the
 panorama: Cover, Rocks, Survey) colour the mountains by their land
 cover (default) or by a geological map, in the two styles of the map's
-**Geological map**: **Rock types** (one palette, legend in Layers) or
+**Geological map**: **Rock types** (one palette, legend in Options) or
 **Survey maps** (each survey's own colours, with ISPRA's faults as lines).
 Online, after the view (`geology-drape.js`): the service worker draws the
 geological tiles as for the map — `tiles/auto/rocks-full` for rock types,
@@ -573,7 +573,7 @@ stays water. Both styles are kept with the view while it is open. With geologica
 on the terrain also gives the rock there (type and formation, and its age:
 the map's **Rock** lookup, `geology.js`) under elevation, distance and bearing.
 
-With **Weather from the forecast** (Panorama in Layers, on by default) the air of
+With **Weather from the forecast** (Panorama in Options, on by default) the air of
 the view follows the forecast for the chosen time: temperature, humidity and
 pressure at the eye, and the haze from the CAMS aerosol optical depth (brought
 to the scattering model's aerosol setting, swollen by the humidity), so a
@@ -655,9 +655,9 @@ Stars and planets appear when they would be visible to the eye: the limiting
 magnitude follows the local sky brightness, the Moon's light and extinction
 near the horizon. Planet names follow the **Labels** button. The sky is drawn
 behind the terrain on the same canvas, which is opaque. **Skyline outline** in
-**Layers** draws the terrain's profile as a thin line. Labels are stacked above their points with
+**Options** draws the terrain's profile as a thin line. Labels are stacked above their points with
 leader lines (peaks with elevation, towns, lakes and rivers, huts) and can be
-switched off with **Labels** or by kind in **Layers**. Tap a label for its
+switched off with **Labels** or by kind in **Options**. Tap a label for its
 elevation, distance and bearing, **Show on map**, or **View from there**. A
 compass scale runs along the bottom. The magnifier at the top right searches
 names around the viewpoint: choosing one turns the view to it and selects its

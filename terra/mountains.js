@@ -798,10 +798,10 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) scrubber.addEventListener(type, endScrub);
   // Sky: the forecast's clouds and air, or a clear sky with standard air
   // (when the forecast is wrong, or for a clean view). Same setting as
-  // Layers › Panorama › Weather from the forecast.
+  // Options › Panorama › Weather from the forecast.
   const renderSky = () => { const on = !!weatherOn(); $('sky-forecast').setAttribute('aria-pressed', String(on)); $('sky-clear').setAttribute('aria-pressed', String(!on)); };
   const setSky = on => { if (!!weatherOn() === on) return; onWeather(on); renderSky(); timeLabel(); requestDraw(); };
-  // Ground colours (as Layers › Panorama › Ground colours).
+  // Ground colours (as Options › Panorama › Ground colours).
   const geologyShown = () => ['rocks', 'maps'].includes(ground());
   // (Aqua has no geology layer and so no ground buttons.)
   const groundButtons = () => $('ground-modes')?.querySelectorAll('button') ?? [];

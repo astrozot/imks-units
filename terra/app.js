@@ -1150,7 +1150,7 @@ async function offlineShell() {
   });
   shellReady = true;
 }
-// Credits: one plain line on the map; the full list is at the end of Map layers.
+// Credits: one plain line on the map; the full list is at the end of Options.
 function creditControl() {
   return { onAdd() {
     const link = node('button'); link.type = 'button'; link.className = 'maplibregl-ctrl map-credit'; link.id = 'map-credit';

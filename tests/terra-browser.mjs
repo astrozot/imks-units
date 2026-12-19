@@ -121,7 +121,7 @@ try {
   await page.click('#center-readout');
   await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden);
   await page.locator('#point-sheet [data-close]').click();
-  // Credits: no MapLibre (i) popup; the map line opens Credits in Map layers.
+  // Credits: no MapLibre (i) popup; the map line opens Credits in Options.
   assert.equal(await page.locator('.maplibregl-ctrl-attrib').count(), 0);
   await page.click('#map-credit');
   await page.waitForFunction(() => !document.querySelector('#settings-dialog').hidden);

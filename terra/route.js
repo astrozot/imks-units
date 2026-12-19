@@ -208,7 +208,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     $('route-sheet').classList.toggle('busy', busy);
     const walk = walking(), pace = walk.pace === 1 ? '' : `, pace ${Math.round(walk.pace * 100)} %`;
     const model = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' }[walk.model];
-    const estimate = { hike: `Walking time: ${model}${pace}, without breaks (change in Layers).`, bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode];
+    const estimate = { hike: `Walking time: ${model}${pace}, without breaks (change in Options).`, bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode];
     let note;
     if (track) {
       const recorded = Number.isFinite(track.recorded) && track.recorded > 0 ? ` Recorded: ${formatDuration(track.recorded)} with breaks.` : '';
