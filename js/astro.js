@@ -213,13 +213,26 @@ function chebyshev(T) {
   chebAt = T;
 }
 // A series of longterm.js at the angle (tau) of its planet's terms: its value
-// and rate per millennium (units of 1e-10)
-function planetSeries(s, tau) {
-  const du = 10 / SPAN;
-  let i = 1, x = 0, dx = 0;
-  for (let k = 0; k < s[0]; k++, i++) { x += s[i] * chebValues[k]; dx += s[i] * chebSlopes[k] * du; }
+// and rate per millennium (units of 1e-10). The amplitudes of the periodic
+// terms change over millennia: they are evaluated at the middle of 16-day
+// segments, with their rates, and carried linearly within one (an error
+// below 0.001″); the secular part is evaluated exactly.
+const SEGMENT = 16 / 36525, amplitudes = new Map();
+function segmentAmplitudes(s, seg) {
+  let c = amplitudes.get(s);
+  if (c !== undefined && c.seg === seg) return c;
+  if (c === undefined) {
+    const f = [];
+    for (let i = 1 + s[0]; i < s.length; i += 2 + 2 * s[i + 1]) f.push(s[i]);
+    c = { seg: NaN, tau: 0, f: Float64Array.from(f), v: new Float64Array(4 * f.length) };
+    amplitudes.set(s, c);
+  }
+  // the middle of the segment, kept within the span (where u is clamped)
+  const T = Math.max(-SPAN, Math.min(SPAN, seg * SEGMENT)), du = 10 / SPAN;
+  chebyshev(T);
+  let i = 1 + s[0], j = 0;
   while (i < s.length) {
-    const f = s[i], n = s[i + 1];
+    const n = s[i + 1];
     i += 2;
     let a = 0, b = 0, da = 0, db = 0;
     for (let k = 0; k < n; k++) {
@@ -227,9 +240,35 @@ function planetSeries(s, tau) {
       b += s[i + n + k] * chebValues[k]; db += s[i + n + k] * chebSlopes[k];
     }
     i += 2 * n;
-    const c = Math.cos(f * tau), sn = Math.sin(f * tau);
-    x += a * c + b * sn;
-    dx += (da * c + db * sn) * du + f * (b * c - a * sn);
+    c.v[j++] = a; c.v[j++] = b; c.v[j++] = da * du; c.v[j++] = db * du;
+  }
+  c.seg = seg; c.tau = T / 10;
+  return c;
+}
+function planetSeries(s, T, rate) {
+  const tau = T / 10, c = segmentAmplitudes(s, Math.round(T / SEGMENT)), dt = tau - c.tau, v = c.v, freq = c.f;
+  // the secular part, and its rate: T_k(u) and T_k'(u) = k U_(k−1)(u)
+  const n = s[0], u = Math.max(-1, Math.min(1, T / SPAN));
+  let x = n > 0 ? s[1] : 0, dx = 0;
+  if (n > 1) {
+    let t0 = 1, t1 = u, u0 = 1, u1 = 2 * u;
+    x += s[2] * u;
+    dx += s[2];
+    for (let k = 2; k < n; k++) {
+      const t2 = 2 * u * t1 - t0, w = s[k + 1];
+      t0 = t1; t1 = t2;
+      x += w * t2;
+      dx += w * k * u1;
+      const u2 = 2 * u * u1 - u0;
+      u0 = u1; u1 = u2;
+    }
+    dx *= 10 / SPAN;
+  }
+  for (let m = 0, j = 0; m < freq.length; m++, j += 4) {
+    const f = freq[m], a = v[j] + v[j + 2] * dt, b = v[j + 1] + v[j + 3] * dt;
+    const cs = Math.cos(f * tau), sn = Math.sin(f * tau);
+    x += a * cs + b * sn;
+    if (rate) dx += v[j + 2] * cs + v[j + 3] * sn + f * (b * cs - a * sn);
   }
   return [x, dx];
 }
@@ -239,8 +278,7 @@ function planetSeries(s, tau) {
 // (au per day). longterm.js gives it in the fixed ecliptic of J2000.
 export function heliocentric(planet, T, velocity = false, frameT = T) {
   const p = PLANETS[planet], tau = T / 10;
-  chebyshev(T);
-  const [l, dl] = planetSeries(p.lon, tau), [b, db] = planetSeries(p.lat, tau), [r, dr] = planetSeries(p.dist, tau);
+  const [l, dl] = planetSeries(p.lon, T, velocity), [b, db] = planetSeries(p.lat, T, velocity), [r, dr] = planetSeries(p.dist, T, velocity);
   const L = p.mean[0] + p.mean[1] * tau + l * 1e-10, dL = p.mean[1] + dl * 1e-10;
   const B = b * 1e-10, dB = db * 1e-10, R = r * 1e-10, dR = dr * 1e-10;
   const cb = Math.cos(B), sb = Math.sin(B), cl = Math.cos(L), sl = Math.sin(L);
@@ -2154,42 +2192,28 @@ function siderealTime(t, lon) {
 }
 
 // ---------------------------------------------------------------------
-// Equinoxes and solstices (Meeus, chapter 27, for the years −1000 to
-// 3000): k = 0 March equinox, 1 June solstice, 2 September equinox,
-// 3 December solstice
+// Equinoxes and solstices: k = 0 March equinox, 1 June solstice,
+// 2 September equinox, 3 December solstice. The moment the Sun's apparent
+// longitude (of the date, with nutation and aberration) reaches 90k°,
+// solved from a nominal Gregorian date, for the years −13000 to 16999
+// (the span of longterm.js; the event nearest that date when the calendar
+// has drifted from the seasons)
 
-// mean times: before 1000, in thousands of years from 0; after, from 2000
-const SEASON_MEAN_0 = [
-  [1721139.29189, 365242.1374, 0.06134, 0.00111, -0.00071],
-  [1721233.25401, 365241.72562, -0.05323, 0.00907, 0.00025],
-  [1721325.70455, 365242.49558, -0.11677, -0.00297, 0.00074],
-  [1721414.39987, 365242.88257, -0.00769, -0.00933, -0.00006],
-];
-const SEASON_MEAN = [
-  [2451623.80984, 365242.37404, 0.05169, -0.00411, -0.00057],
-  [2451716.56767, 365241.62603, 0.00325, 0.00888, -0.0003],
-  [2451810.21715, 365242.01767, -0.11575, 0.00337, 0.00078],
-  [2451900.05952, 365242.74049, -0.06223, -0.00823, 0.00032],
-];
-const SEASON_TERMS = [
-  [485, 324.96, 1934.136], [203, 337.23, 32964.467], [199, 342.08, 20.186], [182, 27.85, 445267.112],
-  [156, 73.14, 45036.886], [136, 171.52, 22518.443], [77, 222.54, 65928.934], [74, 296.72, 3034.906],
-  [70, 243.58, 9037.513], [58, 119.81, 33718.147], [52, 297.17, 150.678], [50, 21.02, 2281.226],
-  [45, 247.54, 29929.562], [44, 325.15, 31555.956], [29, 60.93, 4443.417], [18, 155.12, 67555.328],
-  [17, 288.79, 4562.452], [16, 198.04, 62894.029], [14, 199.76, 31436.921], [12, 95.39, 14577.848],
-  [12, 287.11, 31931.756], [12, 320.81, 34777.259], [9, 227.73, 1222.114], [8, 15.45, 16859.074],
-];
+const SEASON_DATES = [[2, 20], [5, 21], [8, 22], [11, 21]];   // month (0–11), day
 
 // The Unix time (UT) of an equinox or solstice, or null out of range
 function season(year, k) {
-  if (!(year >= -1000 && year <= 3000)) return null;
-  const [mean, Y] = year < 1000 ? [SEASON_MEAN_0, year / 1000] : [SEASON_MEAN, (year - 2000) / 1000];
-  const jde0 = mean[k].reduce((s, c, i) => s + c * Y ** i, 0);
-  const T = (jde0 - 2451545) / 36525;
-  const W = 35999.373 * T - 2.47;
-  const dl = 1 + 0.0334 * cos(W) + 0.0007 * cos(2 * W);
-  const S = SEASON_TERMS.reduce((s, [a, b, c]) => s + a * cos(b + c * T), 0);
-  return (jde0 + 0.00001 * S / dl - 2440587.5) * 86400 - deltaT(year);
+  if (!(Number.isInteger(year) && year >= -13000 && year <= 16999)) return null;
+  const d = new Date(0); d.setUTCFullYear(year, ...SEASON_DATES[k]); d.setUTCHours(12);
+  let jd = d.getTime() / 864e5 + 2440587.5;   // TT
+  for (let i = 0; i < 20; i++) {
+    const lon = planetEcliptic("sun", (jd - 2451545) / 36525).lon;
+    // 0.9856° a day, from 0.953 in July to 1.019 in January
+    const step = ((lon - 90 * k + 540) % 360 - 180) / 0.9856;
+    jd -= step;
+    if (Math.abs(step) < 1e-7) break;
+  }
+  return (jd - 2440587.5) * 86400 - deltaT(2000 + (jd - 2451545) / 365.2425);
 }
 
 // The apparent longitude of the Sun (degrees) at the Unix time t

@@ -76,8 +76,7 @@ Use `coelum(now, here)` for the device position, or omit the place to use the
 location in Settings. The table gives the solar-system bodies' geometric
 altitudes and azimuths, including those below the horizon. Dates from year
 −13000 through 16999 are available (UTC), the span of JPL's DE441. Accuracy
-varies by date and model; equinox/solstice calculations retain their −1000–3000
-limit, and native JPL refinement requires hosted data coverage (currently
+varies by date and model; native JPL refinement requires hosted data coverage (currently
 −1000–3000 for planet-system barycentres). See [ACCURACY.md](ACCURACY.md). These are signed astronomical
 years in the proleptic Gregorian calendar: 0 is 1 BCE, −1 is 2 BCE, and
 −1000 is 1001 BCE. The date panel always displays `YYYY-MM-DD hh:mm:ss`
@@ -1103,7 +1102,14 @@ long-term parabola before it, and measured values afterwards. Update the
 `DELTA_T` rows there as IERS publishes new values. `node
 tests/longterm-positions.mjs` compares the Sun, Moon and planets with DE441
 from −13000 to 17000; `python tools/horizons-longterm-reference.py` fetches its
-references again. See [ACCURACY.md](ACCURACY.md#long-range-accuracy).
+references again. `node tests/seasons.mjs` checks the equinoxes and solstices
+against DE441 over the same span (`python tools/seasons-reference.py
+de441.bsp`), and `node tests/star-motion.mjs` the space motion of chart stars
+against ERFA at −13000 and 16999 (`python tools/star-motion-reference.py`).
+`python tools/native-chunk-reference.py --positions de441.bsp
+tests/fixtures/extended-native-states.json` recomputes the apparent positions
+that `tests/precision-extended.mjs` checks, with the app's clock and frames.
+See [ACCURACY.md](ACCURACY.md#long-range-accuracy).
 
 `js/moons.js` holds series for the major moons of Mars, Jupiter, Saturn,
 Uranus and Neptune, fitted to Horizons over 1900–2100. Their periodic
@@ -1260,7 +1266,9 @@ calculations run in a background worker, with at most 1 MiB of resident
 raw chunks and an 8 MiB persistent payload cache. No R2 bucket or server
 calculation is used; static asset requests use Cloudflare's free hosting.
 The versioned catalogue adds DE441 outside DE440, through the hosted
-astronomical-year range −1000–3000, plus MAR099, JUP365, SAT441, URA184 and
+astronomical-year range `HISTORICAL_YEARS` of `js/precisioncatalog.js`
+(currently −1000–3000; `node tools/prepare-native-chunks.mjs` prepares the
+years it is given, by default −13000–16999), plus MAR099, JUP365, SAT441, URA184 and
 NEP097 for native planet centres and 20 natural moons within their coverage.
 DE440 remains preferred whenever it covers the requested interval.
 `STATIC_DATA_URL` in

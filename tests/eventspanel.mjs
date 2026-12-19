@@ -86,5 +86,6 @@ seasons.list.forEach((e, i) => assert.ok(Math.abs(angle(solarLongitude(e.t) - (i
 assert.deepEqual(equinoxesSolstices(start, place, 8), seasons);
 const fourSeasons = equinoxesSolstices(start, null, 4);
 assert.deepEqual([...fourSeasons.list, ...equinoxesSolstices(fourSeasons.next, null, 4).list], seasons.list);
-assert.equal(equinoxesSolstices(Date.UTC(3001, 0, 1) / 1000, null, 4).list.length, 0);
+assert.equal(equinoxesSolstices(Date.UTC(17000, 0, 1) / 1000, null, 4).list.length, 0);
+assert.equal(equinoxesSolstices(Date.UTC(16999, 11, 1) / 1000, null, 4).list.length, 1);
 console.log('Event searches passed: phases, local conjunction filtering, average altitude, Moon illumination, oppositions, seasons, pagination and cancellation');

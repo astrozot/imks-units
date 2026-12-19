@@ -1,13 +1,15 @@
 // Mirror exact native SPK chunks relevant to the app's supported dates.
 // No sampling, fitting, yearly files or complete-kernel phone downloads.
-// node tools/prepare-native-chunks.mjs old-static-dir output-v3-dir cache-dir
+// node tools/prepare-native-chunks.mjs old-static-dir output-v3-dir cache-dir [first-year last-year]
+// The years (astronomical) default to the sky's −13000 to 16999; set
+// HISTORICAL_YEARS in js/precisioncatalog.js to them once published.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {constants} from 'node:fs';
 import {openSpk} from '../js/spk.js';
 import {NATIVE_SYSTEMS,PLANET_IDS} from '../js/precisioncatalog.js';
-const [old,out,cacheDir]=process.argv.slice(2);if(!old||!out||!cacheDir)throw new Error('Usage: node tools/prepare-native-chunks.mjs old-static-directory output-v3-directory cache-directory');
+const [old,out,cacheDir,firstYear='-13000',lastYear='16999']=process.argv.slice(2);if(!old||!out||!cacheDir)throw new Error('Usage: node tools/prepare-native-chunks.mjs old-static-directory output-v3-directory cache-directory');
 if(path.resolve(out)!==path.resolve(old,'v3'))throw new Error('Put the extended output in the base static directory’s v3 subdirectory');
 const ROOT='https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/',CHUNK=524288,BLOCK=4194304;
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -24,7 +26,10 @@ const previous=JSON.parse(await fs.readFile(path.join(old,'manifest.json'),'utf8
 if(previous.version!==2||!previous.kernels?.de440||!previous.earthOrientation)throw new Error('The base directory must contain the original v2 DE440/IERS catalogue');
 const manifest={...previous,version:3,created:new Date().toISOString(),kernels:{...previous.kernels}};
 for(const d of [previous.kernels.de440,previous.earthOrientation])await fs.cp(path.join(old,d.path),path.join(out,d.path),{recursive:true,force:false});
-const appStart=Date.parse('-001000-01-01T00:00:00Z')/86400000+2440587.5-14,appEnd=Date.parse('3001-01-01T00:00:00Z')/86400000+2440587.5+14;
+const yearStart=y=>{const d=new Date(0);d.setUTCFullYear(+y,0,1);return d.getTime()/86400000+2440587.5;};
+if(!Number.isInteger(+firstYear)||!Number.isInteger(+lastYear)||+firstYear>=+lastYear||+firstYear<-13000||+lastYear>16999)throw new Error('Years must be integers within -13000 to 16999');
+// two weeks beyond, for light time and event windows near the ends
+const appStart=yearStart(firstYear)-14,appEnd=yearStart(+lastYear+1)+14;
 for(const [id,source] of Object.entries(sources)){
  const publishedMd5=sums.get(source);if(!/^[0-9a-f]{32}$/.test(publishedMd5||''))throw new Error('Missing published JPL checksum');
  const cache=path.join(cacheDir,id+'-'+publishedMd5);await fs.mkdir(cache,{recursive:true});

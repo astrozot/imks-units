@@ -41,9 +41,9 @@ spans: see [Long-range accuracy](#long-range-accuracy) for what was measured
 against DE441 over the whole interval. Far from the present ΔT, catalog
 motion and DE441's own uncertainty, not the compact series, are the limits.
 
-Meeus equinox/solstice calculations still return unavailable outside −1000–3000.
-Native JPL requests still require the entire requested window inside published
-coverage; hosted DE441 records currently cover −1000–3000, with narrower
+Equinoxes and solstices cover the whole range. Native JPL requests still
+require the entire requested window inside published coverage; hosted DE441
+records currently cover −1000–3000, with narrower
 planetary-moon intervals. No native records are extrapolated. Wider sky dates
 do not expand downloaded data coverage. Regression checks exercise timezone
 round trips, date boundaries and finite sky geometry over the expanded range;
@@ -53,7 +53,7 @@ these test operation, not agreement with independent astronomical references.
 
 | Component | Current treatment |
 |---|---|
-| Catalog position and motion | ICRS/J2000 catalog directions; proper motion propagated in space. Calculator and precision reductions can include radial velocity where supplied. Chart catalogs do not supply radial velocity. |
+| Catalog position and motion | ICRS/J2000 catalog directions, propagated by rectilinear space motion: proper motion, parallax and radial velocity (5,761 of the 5,783 chart stars have one; the Gaia catalogue where it gives one); modelled binaries follow their orbits about a moving barycentre. |
 | Annual stellar parallax | Included where a positive catalog parallax is known. Missing/nonpositive parallax is treated as unknown. |
 | Observer position | Local WGS 84 position includes stellar diurnal parallax naturally. It is much smaller than annual parallax. |
 | Annual aberration | Included in drawing, selection/detail coordinates and calculator positions. Compact reduction uses an approximate heliocentric Earth velocity and first-order aberration. |
@@ -218,6 +218,32 @@ Further checks:
 | ΔT against Skyfield's copy of Table S15.2020 and its long-term patch | Within 0.05 s over −2000 to 2019; Stellarium's copy of the table is identical | Development comparison; source values in `js/astro.js` |
 | Calendar conversion | Julian and Gregorian dates agree with `js/calendars.js` on 20,000 random dates; the ten dropped days of October 1582 are rejected | [Browser test](tests/coelum-calendar-browser.mjs) |
 
+Equinoxes and solstices are solved from the Sun's apparent longitude of the
+date, for any year of the range, rather than from Meeus's −1000–3000
+polynomials. Against DE441 with ERFA's long-term ecliptic, nutation and
+aberration ([test](tests/seasons.mjs), [fixture](tests/fixtures/seasons-de441.json),
+[generator](tools/seasons-reference.py)) they agree within 22 s from −2000 to
+6000. Further out the difference reaches 6 minutes: there the app freezes the
+higher-order terms of the nutation arguments while ERFA extrapolates its
+polynomials, and the nutation in longitude (up to 17″, 7 minutes of the Sun's
+motion) is not known so far from the present. ΔT's uncertainty is far larger
+in those eras. The Gregorian calendar drifts from the seasons over these
+spans: in 16999 the March equinox falls on 4 March, in −13000 on 16 March.
+
+Star positions follow their space motion over the whole range. Against
+ERFA's `pmsafe` at −13000 and 16999, for the fastest and the brightest chart
+stars, they agree within 0.05″ for most and within 2.3×10⁻⁴ of the
+displacement for the fastest (14.6″ for Kapteyn's Star, which moves 17.8°),
+the light-time effect on the radial motion that the app leaves out
+([test](tests/star-motion.mjs), [generator](tools/star-motion-reference.py)).
+
+Native refinement with hosted DE441 records agrees with Skyfield, given the
+app's clock and long-term frames, within 0.0011″ and 0.0005 km at −1000, −653,
+1, 1500 and 3000 ([test](tests/precision-extended.mjs), references from
+`tools/native-chunk-reference.py --positions de441.bsp`). The earlier
+references used the IAU 2006 precession and an older ΔT even at −1000,
+and the test failed there by 6″ and 48 km.
+
 ΔT changed by up to about +550 s near −2000 and −140 s at year 0 compared with
 the earlier model. That is within its uncertainty, but it moves ancient eclipse
 tracks by up to a few degrees of longitude. In the settings, ΔT can be shifted
@@ -238,7 +264,7 @@ calculators.
 
 | Area | Limitation / possible improvement |
 |---|---|
-| Stellar catalogs | Missing or uncertain parallax/radial velocity, catalog epoch transformations, binaries and long extrapolations can dominate numerical reduction errors. Chart propagation does not include radial velocity. |
+| Stellar catalogs | Missing or uncertain parallax/radial velocity, catalog epoch transformations, binaries and long extrapolations can dominate numerical reduction errors. Over millennia the catalog errors grow with time (a 1 mas/yr proper-motion error is 15″ after 15,000 years), and real stars do not move in straight lines through the Galaxy. |
 | Earth rotation and civil time | Modelled ΔT, future UT1 and unknown future leap seconds limit event timing/geography. Before about 700 BCE ΔT rests on the tidal parabola alone, and its uncertainty reaches hours by −4000; the settings can shift it by ±1σ or ±2σ to show the effect. Native calculations report rotation uncertainty where IERS data are unavailable. |
 | Lunar terrain | Solar-eclipse and lunar-occultation contacts use a smooth mean limb. Terrain-dependent grazing contacts and Baily's beads require a validated DEM, orientation and line-of-sight limb model. Sky's terrain silhouette illustrates lunar edge effects using the loaded elevation map and topocentric orientation; it does not change contact calculations or provide validated bead timings. Surface lighting remains bump mapped. |
 | Planetary-moon events | Compact orbit errors, adopted radii, atmospheric limbs and grazing geometry affect timing. Mutual moon events, rings covering moons and local-observer parallax are outside the current geocentric event model. |
@@ -253,7 +279,7 @@ calculators.
 | Status | Work | Reason to revisit |
 |---|---|---|
 | Deferred by explicit decision | Barycentric Earth state and relativistic aberration in the compact path | A demonstrated requirement below the present ≈12 mas sampled residual; use existing native refinement first. |
-| Planned (long range, phase 3) | Wider hosted DE441 records, radial velocities for bright stars, equinoxes and solstices without the −1000–3000 limit | Native refinement and seasonal events for archaeoastronomy. |
+| Prepared, not published (long range, phase 3) | Hosted DE441 records for −13000 to 16999: `tools/prepare-native-chunks.mjs` now takes the years, by default the whole span | Publishing about 5,300 more assets (2.8 GB); then set `HISTORICAL_YEARS` in `js/precisioncatalog.js`. |
 | Candidate | Better stellar space-motion/radial-velocity coverage and explicit catalog uncertainty | High-proper-motion/nearby stars or long extrapolations become limiting. |
 | Candidate | Denser stellar/frame audits, especially near the Sun, poles, high proper motion and date limits | Expand evidence before tightening accuracy claims. |
 | Candidate | Full nutation series | A requirement below the present sub-mas sampled frame discrepancy justifies the additional model. |

@@ -51,7 +51,7 @@ add('sunday', 't[, place]', 'A named table of civil dawn, sunrise, solar noon, s
 add('phase', 't', '(illuminated fraction, age in days since new moon).', { t: observing.t }, ['phase(now)']);
 add('newmoon firstquarter fullmoon lastquarter', 't', 'The next phase as a date/time.', { t: observing.t });
 add('moonphases', 't', 'A named table of the next four principal phases, in time order.', { t: observing.t }, ['moonphases(today)']);
-add('seasons equinox solstice', 'year', 'seasons: a named table of four events; equinox: (March, September); solstice: (June, December), as dates.', { year: 'Gregorian year. Equinox and solstice calculations cover years −1000 to 3000.' }, ['seasons(2027)']);
+add('seasons equinox solstice', 'year', 'seasons: a named table of four events; equinox: (March, September); solstice: (June, December), as dates.', { year: 'Gregorian year. Equinox and solstice calculations cover years −13000 to 16999.' }, ['seasons(2027)']);
 add('place', 'name', '(latitude, longitude, height), with location uncertainties when available.', { name: 'Quoted city, place, or address. Large cities are built in; other places require an online lookup and are then kept.' }, ['place("Milan")']);
 add('altaz', 'body, t[, place]', '(altitude, azimuth), without atmospheric refraction.', { ...bodies, ...observing }, ['altaz("Mars", now, "Rome")']);
 add('radec dist', ['body', 'body, t[, place]'], 'radec: (right ascension, declination) in degrees; dist: distance, with length units.', { ...bodies, ...observing }, ['radec("Vega")', 'dist("Mars", now)']);
@@ -250,8 +250,8 @@ const notes = {
   sunday: ['Named table entries can be selected with dot notation; for example, sunday(today)."sunset" selects the sunset time.'],
   moonphases: ['Named table entries can be selected with dot notation; for example, moonphases(today)."full moon" selects the full-moon time.'],
   seasons: ['Named table entries can be selected with dot notation; for example, seasons(2027)."June solstice" selects the June solstice.'],
-  equinox: ['The supported years range from −1000 to 3000. Times are accurate to about a minute near the present day; uncertainty in Earth’s rotation makes distant dates less precise.'],
-  solstice: ['The supported years range from −1000 to 3000. Times are accurate to about a minute near the present day; uncertainty in Earth’s rotation makes distant dates less precise.'],
+  equinox: ['The supported years range from −13000 to 16999. Times are accurate to about 20 seconds within 4000 years of the present (to 7 minutes beyond); uncertainty in Earth’s rotation makes distant dates much less precise.'],
+  solstice: ['The supported years range from −13000 to 16999. Times are accurate to about 20 seconds within 4000 years of the present (to 7 minutes beyond); uncertainty in Earth’s rotation makes distant dates much less precise.'],
   place: ['Large cities are built in. Other places and addresses are looked up online through OpenStreetMap, with elevations from a terrain map, and the results are saved for reuse.'],
   altaz: ['Supported bodies include the Sun, Moon, planets, stars, deep-sky objects, minor planets, comets, and artificial satellites. Names such as "Vega", "M31", "Ceres", "12P", and "ISS" are accepted; objects not built in require an online lookup.'],
   radec: ['For a star, the one-argument form returns its catalog position in the ICRS frame at epoch J2000. Supplying t gives the apparent position at that date.'],

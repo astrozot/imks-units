@@ -720,13 +720,18 @@ function skyBuiltins(env, b) {
       .sort((a, b) => a[1] - b[1]).map(([l, x]) => [l, at(x, 60)]);
     return named("Moon phases", rows);
   };
+  // The error of an equinox or solstice (s): about 15 s from the Sun's
+  // position within 4000 years of 2000, up to 7 minutes beyond, where the
+  // nutation (17″ in longitude) is extrapolated; and the uncertainty of ΔT
+  const seasonError = (year) => Math.hypot(Math.abs(year - 2000) <= 4000 ? 20 : 420, deltaTError(year));
+  const seasonRange = (name) => `${name}: the years from ${String(MIN_SKY_YEAR).replace("-", "−")} to ${MAX_SKY_YEAR}`;
   // the equinoxes and solstices of a year (seasons(2027)."June solstice")
   b.seasons = (y) => {
     const year = yearArg(env, "seasons", y);
     const rows = ["March equinox", "June solstice", "September equinox", "December solstice"].map((l, k) => {
       const t = season(year, k);
-      if (t === null) throw new UnitError("seasons: the years from −1000 to 3000");
-      return [l, at(t, Math.hypot(60, deltaTError(year)))];
+      if (t === null) throw new UnitError(seasonRange("seasons"));
+      return [l, at(t, seasonError(year))];
     });
     return named(String(year), rows);
   };
@@ -738,15 +743,14 @@ function skyBuiltins(env, b) {
     b[name] = (t) => dateQ(env, UNum.uncertain(nextPhase(when(name, t), target), 60));
   }
   // equinoxes and solstices of a year, (March, September) and (June,
-  // December), to about a minute
+  // December)
   for (const [name, ks] of [["equinox", [0, 2]], ["solstice", [1, 3]]]) {
     b[name] = (y) => {
       const year = yearArg(env, name, y);
       return ks.map((k) => {
         const t = season(year, k);
-        if (t === null) throw new UnitError(`${name}: the years from −1000 to 3000`);
-        // a minute from the formula, and the uncertainty of ΔT
-        return dateQ(env, UNum.uncertain(t, Math.hypot(60, deltaTError(year))));
+        if (t === null) throw new UnitError(seasonRange(name));
+        return dateQ(env, UNum.uncertain(t, seasonError(year)));
       });
     };
   }

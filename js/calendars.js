@@ -438,7 +438,7 @@ const CALENDARS = {
   persian: [persianFromFixed, fixedFromPersian, 3, "Persian (Solar Hijri) calendar: persian(year, month, day)"],
   coptic: [copticFromFixed, fixedFromCoptic, 3, "Coptic calendar: coptic(year, month, day), month 13 is the 5 or 6 epagomenal days"],
   ethiopic: [(f) => copticFromFixed(f, ETHIOPIC_EPOCH), (y, m, d) => fixedFromCoptic(y, m, d, ETHIOPIC_EPOCH), 3, "Ethiopian calendar: ethiopic(year, month, day), month 13 is Pagume"],
-  french: [frenchFromFixed, fixedFromFrench, 3, "French Republican calendar: french(year, month, day), month 13 is the complementary days; from the autumn equinox at Paris, for the Gregorian years −1000 to 3000 (years −2790 to 1209)"],
+  french: [frenchFromFixed, fixedFromFrench, 3, "French Republican calendar: french(year, month, day), month 13 is the complementary days; from the autumn equinox at Paris, for the Gregorian years −13000 to 16999 (years −14791 to 15208)"],
   saka: [sakaFromFixed, fixedFromSaka, 3, "Indian national (Saka) calendar: saka(year, month, day)"],
   mayan: [mayanFromFixed, fixedFromMayan, 5, "Mayan long count: mayan(baktun, katun, tun, uinal, kin), 13.0.0.0.0 is 2012-12-21"],
 };

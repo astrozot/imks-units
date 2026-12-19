@@ -15,8 +15,9 @@ export const NATIVE_MOONS={
 export const nativeBody=name=>typeof name==='string'&&(['sun','moon'].includes(name.toLowerCase())||Object.hasOwn(PLANET_IDS,name.toLowerCase())||Object.hasOwn(NATIVE_MOONS,name.toLowerCase()));
 export const systemOf=name=>Object.keys(NATIVE_SYSTEMS).find(key=>NATIVE_SYSTEMS[key].center===NATIVE_MOONS[name]?.[0]);
 
-// Hosted records cover astronomical years -1000 through 3000. Wider UI
-// exploration bounds do not extend the published native data coverage.
+// Astronomical years of the published DE441 records (the hosted catalogue,
+// prepared by tools/prepare-native-chunks.mjs for these years). The UI offers
+// refinement only within them; change them when wider records are published.
 export const HISTORICAL_YEARS=[-1000,3000];
 export function selectNativeKernel(descriptors,jd,interval={fromJD:jd,toJD:jd}){
  const d=descriptors.de440;

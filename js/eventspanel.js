@@ -117,7 +117,7 @@ const PHASES = ["New Moon", "First quarter Moon", "Full Moon", "Last quarter Moo
 const SEASONS = ["March equinox", "June solstice", "September equinox", "December solstice"];
 function equinoxesSolstices(u, place, n) {
   const list = [];
-  for (let year = Math.max(-1000, new Date(u * 1000).getUTCFullYear()); year <= 3000 && list.length < n; year++) {
+  for (let year = Math.max(-13000, new Date(u * 1000).getUTCFullYear() - 1); year <= 16999 && list.length < n; year++) {
     for (let k = 0; k < SEASONS.length && list.length < n; k++) {
       const t = season(year, k);
       if (t > u) list.push({ name: SEASONS[k], body: "sun", t });

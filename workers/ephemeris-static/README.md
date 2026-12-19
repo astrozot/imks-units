@@ -34,9 +34,12 @@ precedence retained. Gaps or incompatible grids remain unavailable.
 No polynomial is extrapolated. DE440 is preferred whenever it covers the
 whole requested interval. DE441 covers astronomical years −1000–3000
 (1001 BCE–3000 CE), including 654 BCE
-(astronomical year −653). Supporting the complete DE441 historical span
-requires repackaging and publishing more native records. The sky's wider
-−2000–6000 exploration range does not extend this hosted coverage.
+(astronomical year −653). `tools/prepare-native-chunks.mjs` takes the years
+to prepare, by default the sky's whole range −13000–16999: about 5,900 DE441
+chunks (3.1 GB) instead of about 590, about 11,000 assets in all, which keeps the deployment below the
+Free plan's 20,000 files. After publishing them, set `HISTORICAL_YEARS` in
+`js/precisioncatalog.js` to the same years; until then the app does not
+offer refinement outside −1000–3000.
 
 The object detail card offers on-demand precise positions for the Sun,
 Moon, planets and the 20 existing natural moons. Topocentric and
