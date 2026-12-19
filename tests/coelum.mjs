@@ -37,7 +37,7 @@ assert.equal(calc.run('coelum(1, "Rome")').kind, 'error');
 }
 assert.equal(calc.run('coelum(now)').kind, 'error', 'Location is required without Settings');
 assert.equal(calc.run('coelum(now, (91, 0) deg)').kind, 'error');
-assert.equal(calc.run('coelum(6001.01.01 00:00 Z, "Rome")').kind, 'error');
+assert.equal(calc.run('coelum(17000.01.01 00:00 Z, "Rome")').kind, 'error');
 calc.env.location = [-33.9, 151.2, 50];
 assert.deepEqual(run('coelum(now)').coelum.place, calc.env.location);
 assert.deepEqual(run('coelum(now, (45, 9) deg)').coelum.place, [45, 9, 0]);
@@ -544,8 +544,8 @@ for (let year = -2000; year <= 6000; year += 100) for (const month of [0, 6]) {
   }
 }
 
-for (const year of [-2000, -1500, 4000, 6000]) {
+for (const year of [-13000, -9500, -2000, 4000, 16999]) {
   const value = run(`coelum(date(${year}, 6, 1), "Rome")`);
   assert.ok(value.coelum, `Calculator accepts exploration year ${year}`);
 }
-for (const year of [-2001, 6001]) assert.equal(calc.run(`coelum(date(${year}, 6, 1), "Rome")`).kind, 'error');
+for (const year of [-13001, 17000]) assert.equal(calc.run(`coelum(date(${year}, 6, 1), "Rome")`).kind, 'error');

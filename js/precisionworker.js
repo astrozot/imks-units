@@ -3,6 +3,7 @@ import { readPrecisionPack } from './precisionpack.js';
 import { makePrecisionEphemeris } from './precisionephem.js';
 import { solarLocal, lunarEclipse, lunarDiagram, occultationLocal, deltaTError, horizontal, eclipseTrack, occultationTrack, solarContacts, solarEclipse } from './astro.js';
 import { PLANET_IDS,HISTORICAL_YEARS,NATIVE_MOONS,NATIVE_SYSTEMS } from './precisioncatalog.js';
+import { setDeltaTShift } from './deltatshift.js';
 
 export async function calculatePrecisionEvent(job, pack) {
   const { kind, t, place, target, front } = job;
@@ -71,6 +72,7 @@ if (typeof self !== 'undefined' && typeof document === 'undefined') self.onmessa
     if(data.rangeError)pending.reject(new Error(value.message));else pending.resolve(new Uint8Array(value.buffer));return;
   }
   try {
+    setDeltaTShift(data.deltaTShift ?? 0);
     let buffer=data.buffer;
     if(data.nativeData||data.r2){
       const {nativeEphemerisPack}=await import('./precisionnative.js');

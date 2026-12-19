@@ -306,8 +306,8 @@ for (const [k, ms, year = 2027, tol = 90] of SEASONS) {
 
 // The Sun, the Moon and the planets, against JPL Horizons (DE441): apparent
 // geocentric right ascension and declination (degrees), distance (au), at
-// Julian days of TT from 1600 to 2400. Within 1″ for the Sun and the inner
-// planets, more for Uranus and Neptune (VSOP87), 2″ for the Moon.
+// Julian days of TT from 1600 to 2400. Within 1″ for the Sun and the planets
+// (series fitted to DE441), 1.5″ for Uranus, 2″ for the Moon.
 
 const PLACES = [
   ["sun", 2305500.5, 335.632568587, -10.166911338, 0.99075734919586], ["sun", 2415020.5, 281.045942957, -23.062916418, 0.98326627292084], ["sun", 2451545, 281.277554826, -23.032489039, 0.98332763198913],
@@ -331,10 +331,10 @@ const PLACES = [
 ];
 // Horizons observer coordinates use IAU76/80; normalize their directions
 // with independent ERFA rotations before comparing modern apparent RA/Dec.
-// The converted Uranus sample peaks at 4.017″ (the old rounded allowance
-// was 4″). Keep a 4.1″ envelope for this compact VSOP orbit model.
+// The converted Uranus sample peaks at 1.26″ with the series fitted to DE441
+// (4.017″ with VSOP87).
 const horizonFrames = new Map(JSON.parse(fs.readFileSync(new URL('tests/fixtures/horizons-frames.json', root))).frames.map((r) => [r.tt, r.matrix]));
-const PLACE_TOL = { sun: 0.3, moon: 2, mercury: 1, venus: 1, mars: 1.5, jupiter: 1, saturn: 1.5, uranus: 4.1, neptune: 6.5 };
+const PLACE_TOL = { sun: 0.3, moon: 2, mercury: 1, venus: 1, mars: 1, jupiter: 1, saturn: 1, uranus: 1.5, neptune: 1 };
 for (const [body, jd, ra, dec, au] of PLACES) {
   const t = (jd - 2440587.5) * 86400 - A.deltaT(2000 + (jd - 2451545) / 365.25);
   const p = A.equatorial(body, t), r = Math.PI / 180;

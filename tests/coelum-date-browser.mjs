@@ -163,7 +163,7 @@ try {
       window.dateWheelEventObserver = new MutationObserver(records => { window.dateWheelEventMutations += records.length; });
       window.dateWheelEventObserver.observe(document.querySelector('.coelum-events'), { childList: true, subtree: true, characterData: true });
     });
-    await scrollTo('year', 0, -2000);
+    await scrollTo('year', 0, -13000);
     await scrollTo('month', 2, 1);
     await scrollTo('day', 29, 1);
     assert.equal(await selected('year'), '0000');
@@ -214,17 +214,17 @@ try {
     await setTimeMode(page, 'utc');
     await input.click();
     await wheel('year').press('Home');
-    assert.equal(await selected('year'), '−2000');
+    assert.equal(await selected('year'), '−13000');
     await page.screenshot({ path: `/private/tmp/coelum-date-wheels-${locale}.png` });
     await page.click('[data-wheel-close]');
-    assert.match(await input.inputValue(), /^-2000-/);
+    assert.match(await input.inputValue(), /^-13000-/);
     await input.click();
     await wheel('year').press('End');
-    assert.equal(await selected('year'), '6000');
+    assert.equal(await selected('year'), '16999');
     await page.click('[data-wheel-close]');
-    assert.match(await input.inputValue(), /^6000-/);
+    assert.match(await input.inputValue(), /^16999-/);
     await toggle.click();
-    for (const value of ['-2001-06-01 12:00:00', '6001-06-01 12:00:00']) {
+    for (const value of ['-13001-06-01 12:00:00', '17000-06-01 12:00:00']) {
       await input.fill(value); await input.dispatchEvent('change');
       assert.equal(await input.evaluate(el => el.checkValidity()), false);
     }

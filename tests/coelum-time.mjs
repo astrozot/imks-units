@@ -50,10 +50,10 @@ assert.ok(Number.isNaN(parseSkyInput('2026-03-08 02:30:45', 'America/New_York'))
 assert.equal(parseSkyInput('2026-11-01 01:30:45', 'America/New_York'), t('2026-11-01T05:30:45Z'));
 
 // Bounds apply to the UTC instant, even when the displayed civil year differs.
-assert.equal(MIN_SKY_YEAR, -2000);
-assert.equal(MAX_SKY_YEAR, 6000);
-assert.equal(skyTimeInput(MIN_TIME, 'UTC', true), '-2000-01-01 00:00:00');
-assert.equal(skyTimeInput(MAX_TIME, 'UTC', true), '6000-12-31 23:59:59');
+assert.equal(MIN_SKY_YEAR, -13000);
+assert.equal(MAX_SKY_YEAR, 16999);
+assert.equal(skyTimeInput(MIN_TIME, 'UTC', true), '-13000-01-01 00:00:00');
+assert.equal(skyTimeInput(MAX_TIME, 'UTC', true), '16999-12-31 23:59:59');
 for (const zone of ['UTC', 'Europe/Rome', 'America/New_York', '+14:00', '-12:00']) {
   for (const time of [MIN_TIME, MIN_TIME + 1, MAX_TIME - 1, MAX_TIME]) {
     assert.equal(parseSkyInput(skyTimeInput(time, zone, true), zone), time);

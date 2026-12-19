@@ -61,6 +61,10 @@ for (const r of reference.deflection) {
 }
 // Independently validate the shared frame over the entire sky explorer date
 // range. The bounded 77-term model differs slightly from ERFA's full 2000A.
+// At least 1000 years from J2000 the references use ERFA's long-term
+// precession, and a CIO locator integrated numerically along the full CIP:
+// the app's tabulated s with its first-order nutation cross term stays
+// within 2 mas up to 2000 years from J2000 and 5 mas up to 4000.
 let frameMaximum = 0, rotationMaximum = 0;
 for (const r of reference.frames) {
   const T = (r.tt - 2451545) / 36525, f = apparentFrame(T);
@@ -72,7 +76,8 @@ for (const r of reference.frames) {
   }
   const delta = ((siderealTime(r.t, 0) - r.gast * 180 / Math.PI + 540) % 360 - 180) * 3600;
   rotationMaximum = Math.max(rotationMaximum, Math.abs(delta));
-  assert.ok(Math.abs(delta) < 0.002, 'Earth rotation uses the same modern equinox as the matrix');
+  const allowance = Math.abs(r.tt - 2451545) > 2000 * 365.25 ? 0.006 : 0.002;
+  assert.ok(Math.abs(delta) < allowance, `Earth rotation uses the same modern equinox as the matrix: ${delta} arcsec`);
 }
 // Retain the distance component of catalog space motion (not only its
 // angular direction) when converting parallax into a spatial position.

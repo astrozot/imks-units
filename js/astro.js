@@ -1,7 +1,11 @@
 // The Sun, the Moon and the planets: positions, rising and setting, phases
-// and sidereal time, after Meeus, "Astronomical Algorithms" (the Moon of
-// chapter 47 with its largest terms; the Sun and the planets from VSOP87,
-// in vsop87.js). Times are Unix seconds (UT), angles degrees, places
+// and sidereal time, after Meeus, "Astronomical Algorithms". The Sun, the
+// planets and, far from the present, the Moon come from longterm.js, fitted
+// to JPL DE441 for the years −13000 to 17000; the Moon from 1600 to 2400
+// from moonseries.js. The positions are turned to the mean ecliptic and
+// equinox of the date of the shared frame (precisionframes.js: IAU 2006,
+// long-term precession far from J2000), with a short nutation series;
+// apparentFrame turns their results to the modern apparent frame. Times are Unix seconds (UT), angles degrees, places
 // [latitude, longitude] in degrees, east positive, or [latitude,
 // longitude, height] with the height above sea level in metres. The bodies
 // are "sun", "moon", "mercury", "venus", "mars", "jupiter", "saturn",
@@ -14,14 +18,15 @@
 // elements of the epoch nearest to the date; or an artificial satellite,
 // as { sgp4, epoch } (sgp4.js, the epoch in Unix seconds).
 
-import { VSOP87 } from "./vsop87.js";
+import { SPAN, PLANETS, MOON as MOON_LONGTERM } from "./longterm.js";
 import { MOONS } from "./moons.js";
 import { MOON } from "./moonseries.js";
 import { moonContactGeometry, contactIntervals } from "./moongeometry.js";
 import { stellarState } from './starmotion.js';
 import { moonSeriesPosition } from "./moonposition.js";
 import { sgp4 } from "./sgp4.js";
-import { precisionFrame } from "./precisionframes.js";
+import { precisionFrame, meanFrame, eclipticPole } from "./precisionframes.js";
+import { deltaTShift } from "./deltatshift.js";
 
 const RAD = Math.PI / 180;
 const sin = (x) => Math.sin(x * RAD), cos = (x) => Math.cos(x * RAD);
@@ -32,40 +37,66 @@ const mod360 = (x) => x - 360 * Math.floor(x / 360);
 
 const jdOf = (t) => t / 86400 + 2440587.5;
 
-// TT − UT in seconds: the polynomials of Espenak and Meeus (2006) from −500
-// to 2005, fitted to ancient eclipses, then to occultations and to
-// measurements; measured values to 2026; after them the parabola of
-// Morrison and Stephenson (2004), the mean slowing by the tides (which
-// also holds before −500), from the last value, its rate going from the
-// present one to that of the parabola in some fifty years
-const parabola = (y) => -20 + 32 * ((y - 1820) / 100) ** 2;
-// [first year, origin, years per unit, coefficients]
-const DELTA_T_POLY = [
-  [-500, 0, 100, [10583.6, -1014.41, 33.78311, -5.952053, -0.1798452, 0.022174192, 0.0090316521]],
-  [500, 1000, 100, [1574.2, -556.01, 71.23472, 0.319781, -0.8503463, -0.005050998, 0.0083572073]],
-  [1600, 1600, 1, [120, -0.9808, -0.01532, 1 / 7129]],
-  [1700, 1700, 1, [8.83, 0.1603, -0.0059285, 0.00013336, -1 / 1174000]],
-  [1800, 1800, 1, [13.72, -0.332447, 0.0068612, 0.0041116, -0.00037436, 0.0000121272, -0.0000001699, 0.000000000875]],
-  [1860, 1860, 1, [7.62, 0.5737, -0.251754, 0.01680668, -0.0004473624, 1 / 233174]],
-  [1900, 1900, 1, [-2.79, 1.494119, -0.0598939, 0.0061966, -0.000197]],
-  [1920, 1920, 1, [21.2, 0.84493, -0.0761, 0.0020936]],
-  [1941, 1950, 1, [29.07, 0.407, -1 / 233, 1 / 2547]],
-  [1961, 1975, 1, [45.45, 1.067, -1 / 260, -1 / 718]],
-  [1986, 2000, 1, [63.86, 0.3345, -0.060374, 0.0017275, 0.000651814, 0.00002373599]],
+// TT − UT in seconds. From −720 to 2010 the cubic splines of Morrison,
+// Stephenson, Hohenkerk and Zawilski (2021, Proc. R. Soc. A 477, 20200776,
+// Table S15.2020: [first year, last year, a0, a1, a2, a3] for
+// a0 + a1 t + a2 t² + a3 t³, t the fraction of the interval), fitted to
+// ancient and medieval eclipses, occultations and, since 1962, to
+// measurements; measured values to 2026. Before −720, where no records
+// constrain it, the long-term parabola of Stephenson, Morrison and
+// Hohenkerk (2016), the mean slowing of the Earth by the tides, reached
+// over 800 years by a cubic matching value and rate (as Skyfield). After
+// the last value, the same parabola, its rate going from the present one
+// to that of the parabola in some fifty years.
+const parabola = (y) => -320 + 32.5 * ((y - 1825) / 100) ** 2;
+const parabolaRate = (y) => 65 * (y - 1825) / 1e4;
+const DELTA_T_S15 = [
+  [-720,-100,20371.848,-9999.586,776.247,409.16], [-100,400,11557.668,-5822.27,1303.151,-503.433], [400,1000,6535.116,-5671.519,-298.291,1085.087], [1000,1150,1650.393,-753.21,184.811,-25.346],
+  [1150,1300,1056.647,-459.628,108.771,-24.641], [1300,1500,681.149,-421.345,61.953,-29.414], [1500,1600,292.343,-192.841,-6.572,16.197], [1600,1650,109.127,-78.697,10.505,3.018],
+  [1650,1720,43.952,-68.089,38.333,-2.127], [1720,1800,12.068,2.507,41.731,-37.939], [1800,1810,18.367,-3.481,-1.126,1.918], [1810,1820,15.678,0.021,4.629,-3.812],
+  [1820,1830,16.516,-2.157,-6.806,3.25], [1830,1840,10.804,-6.018,2.944,-0.096], [1840,1850,7.634,-0.416,2.658,-0.539], [1850,1855,9.338,1.642,0.261,-0.883],
+  [1855,1860,10.357,-0.486,-2.389,1.558], [1860,1865,9.04,-0.591,2.284,-2.477], [1865,1870,8.255,-3.456,-5.148,2.72], [1870,1875,2.371,-5.593,3.011,-0.914],
+  [1875,1880,-1.126,-2.314,0.269,-0.039], [1880,1885,-3.21,-1.893,0.152,0.563], [1885,1890,-4.388,0.101,1.842,-1.438], [1890,1895,-3.884,-0.531,-2.474,1.871],
+  [1895,1900,-5.017,0.134,3.138,-0.232], [1900,1905,-1.977,5.715,2.443,-1.257], [1905,1910,4.923,6.828,-1.329,0.72], [1910,1915,11.142,6.33,0.831,-0.825],
+  [1915,1920,17.479,5.518,-1.643,0.262], [1920,1925,21.617,3.02,-0.856,0.008], [1925,1930,23.789,1.333,-0.831,0.127], [1930,1935,24.418,0.052,-0.449,0.142],
+  [1935,1940,24.164,-0.419,-0.022,0.702], [1940,1945,24.426,1.645,2.086,-1.106], [1945,1950,27.05,2.499,-1.232,0.614], [1950,1953,28.932,1.127,0.22,-0.277],
+  [1953,1956,30.002,0.737,-0.61,0.631], [1956,1959,30.76,1.409,1.282,-0.799], [1959,1962,32.652,1.577,-1.115,0.507], [1962,1965,33.621,0.868,0.406,0.199],
+  [1965,1968,35.093,2.275,1.002,-0.414], [1968,1971,37.956,3.035,-0.242,0.202], [1971,1974,40.951,3.157,0.364,-0.229], [1974,1977,44.244,3.199,-0.323,0.172],
+  [1977,1980,47.291,3.069,0.193,-0.192], [1980,1983,50.361,2.878,-0.384,0.081], [1983,1986,52.936,2.354,-0.14,-0.165], [1986,1989,54.984,1.577,-0.637,0.448],
+  [1989,1992,56.373,1.648,0.708,-0.276], [1992,1995,58.453,2.235,-0.121,0.11], [1995,1998,60.678,2.324,0.21,-0.313], [1998,2001,62.898,1.804,-0.729,0.109],
+  [2001,2004,64.083,0.674,-0.402,0.199], [2004,2007,64.553,0.466,0.194,-0.017], [2007,2010,65.197,0.804,0.144,-0.084], [2010,2013,66.061,0.839,-0.109,0.128],
+  [2013,2016,66.92,1.007,0.277,-0.095], [2016,2019,68.109,1.277,-0.007,-0.139],
 ];
-const DELTA_T = [[2005, 64.69], [2010, 66.07], [2015, 67.64], [2020, 69.36], [2026, 69.2]];
+const DELTA_T = [[2010, 66.07], [2015, 67.64], [2020, 69.36], [2026, 69.2]];
+const S15_END = DELTA_T[0][0], PATCH = 800;
 
+// the spline and its rate (s a year)
+function s15(y) {
+  const [y0, y1, a0, a1, a2, a3] = DELTA_T_S15.find((r) => y <= r[1]) ?? DELTA_T_S15.at(-1);
+  const h = y1 - y0, t = (y - y0) / h;
+  return [a0 + t * (a1 + t * (a2 + t * a3)), (a1 + t * (2 * a2 + 3 * t * a3)) / h];
+}
+
+// The modelled ΔT, shifted by the chosen multiple of its uncertainty
+// (deltatshift.js; zero unless chosen)
 function deltaT(y) {
-  const last = DELTA_T.at(-1);
-  if (y < DELTA_T_POLY[0][0]) return parabola(y);
-  if (y < DELTA_T[0][0]) {
-    const [, y0, unit, c] = DELTA_T_POLY.findLast(([from]) => from <= y), u = (y - y0) / unit;
-    return c.reduceRight((s, a) => s * u + a, 0);
+  const k = deltaTShift();
+  return k ? modelDeltaT(y) + k * deltaTError(y) : modelDeltaT(y);
+}
+function modelDeltaT(y) {
+  const first = DELTA_T_S15[0][0], last = DELTA_T.at(-1);
+  if (y < first - PATCH) return parabola(y);
+  if (y < first) {
+    // cubic Hermite from the parabola to the start of the splines
+    const x0 = first - PATCH, h = PATCH, t = (y - x0) / h;
+    const [p1, m1] = s15(first), p0 = parabola(x0), m0 = parabolaRate(x0) * h;
+    return (2 * t ** 3 - 3 * t * t + 1) * p0 + (t ** 3 - 2 * t * t + t) * m0 + (-2 * t ** 3 + 3 * t * t) * p1 + (t ** 3 - t * t) * m1 * h;
   }
+  if (y < S15_END) return s15(y)[0];
   if (y >= last[0]) {
     // the rate of the last ten years, against that of the parabola
     const [y0, d0] = last, tau = 50;
-    const dr = (d0 - deltaT(y0 - 10)) / 10 - 64 * (y0 - 1820) / 1e4;
+    const dr = (d0 - modelDeltaT(y0 - 10)) / 10 - parabolaRate(y0);
     return d0 + parabola(y) - parabola(y0) + dr * tau * (1 - Math.exp(-(y - y0) / tau));
   }
   const i = DELTA_T.findIndex(([x]) => x > y);
@@ -74,7 +105,9 @@ function deltaT(y) {
 }
 
 // The uncertainty of ΔT (s): before the telescope 0.8 s a century² from
-// 1820 (Morrison and Stephenson), 20 s in 1600, 5 s in 1700, 1 s in 1800;
+// 1820 (Morrison and Stephenson 2004; beyond −720, where no records
+// constrain the curve, an extrapolation), 20 s in 1600, 5 s in 1700, 1 s
+// in 1800;
 // after the last measurement the rate of the Earth's rotation wanders,
 // some tenths of a second a year from decade to decade: about 10 s in 25
 // years, growing as the years^1.5
@@ -95,13 +128,28 @@ function centuries(t) {
   return (jd + deltaT(2000 + (jd - 2451545) / 365.25) / 86400 - 2451545) / 36525;
 }
 
-// Legacy analytic-theory nutation and obliquity (degrees). Final apparent
-// coordinates use apparentFrame; these terms retain the ephemerides' frame.
+// The mean frame of the date (GCRS to the mean equator and equinox, rows,
+// and the mean obliquity), for the last few dates: light time and the
+// planets' moons ask for several near each other
+const meanCache = new Map();
+function meanOf(T) {
+  let m = meanCache.get(T);
+  if (!m) {
+    m = meanFrame(T);
+    if (meanCache.size > 16) meanCache.delete(meanCache.keys().next().value);
+    meanCache.set(T, m);
+  }
+  return m;
+}
+
+// Analytic-theory nutation (the four largest terms) and the mean obliquity
+// of the shared frame (degrees). Final apparent coordinates use
+// apparentFrame, which undoes this nutation exactly.
 function nutation(T) {
   const om = 125.04452 - 1934.136261 * T, ls = 280.4665 + 36000.7698 * T, lm = 218.3165 + 481267.8813 * T;
   const dpsi = (-17.2 * sin(om) - 1.32 * sin(2 * ls) - 0.23 * sin(2 * lm) + 0.21 * sin(2 * om)) / 3600;
   const deps = (9.2 * cos(om) + 0.57 * cos(2 * ls) + 0.1 * cos(2 * lm) - 0.09 * cos(2 * om)) / 3600;
-  const eps0 = 23.439291111 - 0.013004167 * T - 1.639e-7 * T * T + 5.036e-7 * T ** 3;
+  const eps0 = meanOf(T).obliquity / RAD;
   return { dpsi, eps: eps0 + deps, eps0 };
 }
 
@@ -127,38 +175,81 @@ export function apparentFrame(T) {
 }
 
 // ---------------------------------------------------------------------
-// The Sun and the planets (VSOP87D)
+// The Sun and the planets (longterm.js, in the VSOP87 frame)
 
 const AU = 149597870.7;        // km
 const C_AU = 173.1446327;      // the speed of light, au per day
 
-// Heliocentric position of a planet (au, rectangular, ecliptic and equinox
-// of the date); with velocity, also its velocity (au per day)
-export function heliocentric(planet, T, velocity = false) {
-  const tau = T / 10;
-  const [[L, dL], [B, dB], [R, dR]] = VSOP87[planet].map((powers) => {
-    let s = 0, ds = 0;
-    for (let k = powers.length - 1; k >= 0; k--) {
-      const t = powers[k];
-      let x = 0, dx = 0;
-      for (let i = 0; i < t.length; i += 3) {
-        const arg = t[i + 1] + t[i + 2] * tau;
-        x += t[i] * Math.cos(arg);
-        if (velocity) dx -= t[i] * t[i + 2] * Math.sin(arg);
-      }
-      // Horner, and its derivative
-      ds = ds * tau + s + dx;
-      s = s * tau + x;
+// The dynamical ecliptic and equinox of J2000 of VSOP87 to the equator of
+// the GCRS: to FK5 (Bretagnon and Francou), then FK5 to the ICRS (the
+// orientation of Hipparcos, as ERFA fk5hip; some 30 mas)
+const VSOP_GCRS = (() => {
+  const toFK5 = [[1, 0.000000440360, -0.000000190919], [-0.000000479966, 0.917482137087, -0.397776982902], [0, 0.397776982902, 0.917482137087]];
+  const as = RAD / 3600, [x, y, z] = [-19.9e-3 * as, -9.1e-3 * as, 22.9e-3 * as];
+  const toICRS = [[1, z, -y], [-z, 1, x], [y, -x, 1]];
+  return toICRS.map((r) => [0, 1, 2].map((j) => r[0] * toFK5[0][j] + r[1] * toFK5[1][j] + r[2] * toFK5[2][j]));
+})();
+// A J2000 VSOP87 vector to the mean ecliptic and equinox of the date T
+function vsopOfDate(v, T) {
+  const g = VSOP_GCRS.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+  const { matrix: m, obliquity: e } = meanOf(T), q = m.map((r) => r[0] * g[0] + r[1] * g[1] + r[2] * g[2]);
+  return [q[0], q[1] * Math.cos(e) + q[2] * Math.sin(e), -q[1] * Math.sin(e) + q[2] * Math.cos(e)];
+}
+
+// The Chebyshev polynomials T_k(u) of longterm.js, u = T / SPAN, and their
+// derivatives in u, for the last T asked
+const CHEB = 34, chebValues = new Float64Array(CHEB), chebSlopes = new Float64Array(CHEB);
+let chebAt = NaN;
+function chebyshev(T) {
+  if (T === chebAt) return;
+  const u = Math.max(-1, Math.min(1, T / SPAN));
+  let u0 = 1, u1 = 2 * u;  // U_k, for the derivatives k U_(k−1)
+  chebValues[0] = 1; chebValues[1] = u; chebSlopes[0] = 0; chebSlopes[1] = 1;
+  for (let k = 2; k < CHEB; k++) {
+    chebValues[k] = 2 * u * chebValues[k - 1] - chebValues[k - 2];
+    chebSlopes[k] = k * u1;
+    [u0, u1] = [u1, 2 * u * u1 - u0];
+  }
+  chebAt = T;
+}
+// A series of longterm.js at the angle (tau) of its planet's terms: its value
+// and rate per millennium (units of 1e-10)
+function planetSeries(s, tau) {
+  const du = 10 / SPAN;
+  let i = 1, x = 0, dx = 0;
+  for (let k = 0; k < s[0]; k++, i++) { x += s[i] * chebValues[k]; dx += s[i] * chebSlopes[k] * du; }
+  while (i < s.length) {
+    const f = s[i], n = s[i + 1];
+    i += 2;
+    let a = 0, b = 0, da = 0, db = 0;
+    for (let k = 0; k < n; k++) {
+      a += s[i + k] * chebValues[k]; da += s[i + k] * chebSlopes[k];
+      b += s[i + n + k] * chebValues[k]; db += s[i + n + k] * chebSlopes[k];
     }
-    return [s, ds];
-  });
+    i += 2 * n;
+    const c = Math.cos(f * tau), sn = Math.sin(f * tau);
+    x += a * c + b * sn;
+    dx += (da * c + db * sn) * du + f * (b * c - a * sn);
+  }
+  return [x, dx];
+}
+
+// Heliocentric position of a planet (au, rectangular, mean ecliptic and
+// equinox of the date, or of frameT); with velocity, also its velocity
+// (au per day). longterm.js gives it in the fixed ecliptic of J2000.
+export function heliocentric(planet, T, velocity = false, frameT = T) {
+  const p = PLANETS[planet], tau = T / 10;
+  chebyshev(T);
+  const [l, dl] = planetSeries(p.lon, tau), [b, db] = planetSeries(p.lat, tau), [r, dr] = planetSeries(p.dist, tau);
+  const L = p.mean[0] + p.mean[1] * tau + l * 1e-10, dL = p.mean[1] + dl * 1e-10;
+  const B = b * 1e-10, dB = db * 1e-10, R = r * 1e-10, dR = dr * 1e-10;
   const cb = Math.cos(B), sb = Math.sin(B), cl = Math.cos(L), sl = Math.sin(L);
-  const pos = [R * cb * cl, R * cb * sl, R * sb];
+  const pos = vsopOfDate([R * cb * cl, R * cb * sl, R * sb], frameT);
   if (!velocity) return pos;
   // per millennium to per day
   const v = [dR * cb * cl - R * sb * dB * cl - R * cb * sl * dL, dR * cb * sl - R * sb * dB * sl + R * cb * cl * dL, dR * sb + R * cb * dB]
     .map((x) => x / 365250);
-  return [pos, v];
+  return [pos, vsopOfDate(v, frameT)];
 }
 
 // Special display locations retain a reference terrestrial orientation in the
@@ -202,9 +293,9 @@ function barycentricEquatorial(body, t) {
           const b = y*cos(e.eps)+z*sin(e.eps);
           v = [x*cos(e.dpsi)+b*sin(e.dpsi),-x*sin(e.dpsi)+b*cos(e.dpsi),-y*sin(e.eps)+z*cos(e.eps)].map(x=>x/AU);
         }
-        return heliocentric('earth',epoch).map((x,i)=>x+v[i]);
+        return heliocentric('earth',epoch,false,T).map((x,i)=>x+v[i]);
       }
-      return typeof body === 'object' ? eclipticOfDate(orbitPosition(orbitOf(body,epoch),2451545+epoch*36525),T) : heliocentric(body,epoch);
+      return typeof body === 'object' ? eclipticOfDate(orbitPosition(orbitOf(body,epoch),2451545+epoch*36525),T) : heliocentric(body,epoch,false,T);
     };
     let g, delay=0;
     for(let i=0;i<3;i++) { g=position(delay).map((x,k)=>x-E[k]); delay=Math.hypot(...g)/C_AU; }
@@ -217,64 +308,52 @@ function barycentricEquatorial(body, t) {
 
 // The apparent ecliptic longitude and latitude (degrees) and distance (km)
 // of the Sun or a planet: the planet where it was when its light left
-// (light time), seen from the moving Earth (aberration), in the FK5 frame
-// and with nutation
+// (light time), seen from the moving Earth (aberration), with nutation
 function planetEcliptic(body, T) {
   const [E, V] = heliocentric("earth", T, true);
   let g = E.map((x) => -x);
   if (body !== "sun") {
     let tau = 0;
     for (let i = 0; i < 3; i++) {
-      const P = heliocentric(body, T - tau / 36525);
+      const P = heliocentric(body, T - tau / 36525, false, T);
       g = P.map((x, k) => x - E[k]);
       tau = Math.hypot(...g) / C_AU;
     }
   }
   const dist = Math.hypot(...g);
   const a = g.map((x, k) => x + dist * V[k] / C_AU);
-  let lon = Math.atan2(a[1], a[0]) / RAD;
-  const lat = Math.atan2(a[2], Math.hypot(a[0], a[1])) / RAD;
-  // to FK5 (Meeus 32.3)
-  const l1 = lon - 1.397 * T - 0.00031 * T * T;
-  lon += (-0.09033 + 0.03916 * (cos(l1) + sin(l1)) * Math.tan(lat * RAD)) / 3600;
-  return { lon: mod360(lon + nutation(T).dpsi), lat: lat + 0.03916 * (cos(l1) - sin(l1)) / 3600, dist: dist * AU };
+  const lon = Math.atan2(a[1], a[0]) / RAD, lat = Math.atan2(a[2], Math.hypot(a[0], a[1])) / RAD;
+  return { lon: mod360(lon + nutation(T).dpsi), lat, dist: dist * AU };
 }
 
 // ---------------------------------------------------------------------
 // The Moon: apparent ecliptic longitude and latitude (degrees), distance
-// (km). Terms: multiples of D, M, M′, F and the coefficient (10⁻⁶ degree
-// for longitude and latitude, m for distance)
+// (km)
 
-const MOON_LR = [
-  [0, 0, 1, 0, 6288774, -20905355], [2, 0, -1, 0, 1274027, -3699111], [2, 0, 0, 0, 658314, -2955968],
-  [0, 0, 2, 0, 213618, -569925], [0, 1, 0, 0, -185116, 48888], [0, 0, 0, 2, -114332, -3149],
-  [2, 0, -2, 0, 58793, 246158], [2, -1, -1, 0, 57066, -152138], [2, 0, 1, 0, 53322, -170733],
-  [2, -1, 0, 0, 45758, -204586], [0, 1, -1, 0, -40923, -129620], [1, 0, 0, 0, -34720, 108743],
-  [0, 1, 1, 0, -30383, 104755], [2, 0, 0, -2, 15327, 10321], [0, 0, 1, 2, -12528, 0],
-  [0, 0, 1, -2, 10980, 79661], [4, 0, -1, 0, 10675, -34782], [0, 0, 3, 0, 10034, -23210],
-  [4, 0, -2, 0, 8548, -21636], [2, 1, -1, 0, -7888, 24208], [2, 1, 0, 0, -6766, 30824],
-  [1, 0, -1, 0, -5163, -8379], [1, 1, 0, 0, 4987, -16675], [2, -1, 1, 0, 4036, -12831],
-  [2, 0, 2, 0, 3994, -10445], [4, 0, 0, 0, 3861, -11650], [2, 0, -3, 0, 3665, 14403],
-  [0, 1, -2, 0, -2689, -7003], [2, 0, -1, 2, -2602, 0], [2, -1, -2, 0, 2390, 10056],
-  [1, 0, 1, 0, -2348, 6322], [2, -2, 0, 0, 2236, -9884], [0, 1, 2, 0, -2120, 5751],
-  [0, 2, 0, 0, -2069, 0], [2, -2, -1, 0, 2048, -4950], [2, 0, 1, -2, -1773, 4130],
-  [2, 0, 0, 2, -1595, 0], [4, -1, -1, 0, 1215, -3958], [0, 0, 2, 2, -1110, 0],
-  [3, 0, -1, 0, -892, 3258], [2, 1, 1, 0, -810, 2616], [4, -1, -2, 0, 759, -1897],
-  [0, 2, -1, 0, -713, -2117], [2, 2, -1, 0, -700, 2354], [2, 1, -2, 0, 691, 0],
-  [2, -1, 0, -2, 596, 0], [4, 0, 1, 0, 549, -1423], [0, 0, 4, 0, 537, -1117],
-  [4, -1, 0, 0, 520, -1571], [1, 0, -2, 0, -487, -1739],
-];
-
-const MOON_B = [
-  [0, 0, 0, 1, 5128122], [0, 0, 1, 1, 280602], [0, 0, 1, -1, 277693], [2, 0, 0, -1, 173237],
-  [2, 0, -1, 1, 55413], [2, 0, -1, -1, 46271], [2, 0, 0, 1, 32573], [0, 0, 2, 1, 17198],
-  [2, 0, 1, -1, 9266], [0, 0, 2, -1, 8822], [2, -1, 0, -1, 8216], [2, 0, -2, -1, 4324],
-  [2, 0, 1, 1, 4200], [2, 1, 0, -1, -3359], [2, -1, -1, 1, 2463], [2, -1, 0, 1, 2211],
-  [2, -1, -1, -1, 2065], [0, 1, -1, -1, -1870], [4, 0, -1, -1, 1828], [0, 1, 0, 1, -1794],
-  [0, 0, 0, 3, -1749], [0, 1, -1, 1, -1565], [1, 0, 0, 1, -1491], [0, 1, 1, 1, -1475],
-  [0, 1, 1, -1, -1410], [0, 1, 0, -1, -1344], [1, 0, 0, -1, -1335], [0, 0, 3, 1, 1107],
-  [4, 0, 0, -1, 1021], [4, 0, -1, 1, 833],
-];
+// The lunar series give the ecliptic and equinox of the date of IAU 1976,
+// with the obliquity of IAU 1980, in which they were fitted: their
+// longitude (with nutation) and latitude to the mean ecliptic of the date
+// of the shared frame. The two differ by 0.1″ in 1600 and 2400, by
+// arcseconds by −1000.
+function fromLunarFrame(p, T) {
+  const m = meanOf(T);
+  if (!m.lunar) {
+    // lunar ecliptic → IAU 1976 mean equator of date → GCRS → shared mean
+    // equator of date → its ecliptic, applied to the axes (columns)
+    const e = (23.439291111 - 0.013004167 * T - 1.639e-7 * T * T + 5.036e-7 * T ** 3) * RAD, f = m.obliquity;
+    const unitAxes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    m.lunar = unitAxes.map(([x, y, z]) => {
+      const w = [x, y * Math.cos(e) - z * Math.sin(e), y * Math.sin(e) + z * Math.cos(e)];
+      const g = unitAxes.map((axis) => dot(precess1976(axis, T), w));
+      const q = precessVector(g, T);
+      return [q[0], q[1] * Math.cos(f) + q[2] * Math.sin(f), -q[1] * Math.sin(f) + q[2] * Math.cos(f)];
+    });
+  }
+  const n = nutation(T).dpsi, l = (p.lon - n) * RAD, b = p.lat * RAD;
+  const u = [Math.cos(b) * Math.cos(l), Math.cos(b) * Math.sin(l), Math.sin(b)];
+  const v = [0, 1, 2].map((i) => m.lunar[0][i] * u[0] + m.lunar[1][i] * u[1] + m.lunar[2][i] * u[2]);
+  return { lon: mod360(Math.atan2(v[1], v[0]) / RAD + n), lat: Math.atan2(v[2], Math.hypot(v[0], v[1])) / RAD, dist: p.dist };
+}
 
 // The Moon of moonseries.js (1600 to 2400): its apparent longitude (light
 // time, about 0.7″, and nutation), latitude and distance
@@ -306,28 +385,56 @@ function moonSeries(T) {
   return { lon: mod360(lon + nutation(T).dpsi), lat: sum(MOON.lat) / RAD, dist };
 }
 
-// The Moon of Meeus, far from the present
+// The Moon of longterm.js far from the present, of moonseries.js from 1600
+// to 2400; the two are blended over the years 1597.5–1600.5 and 2399.5–2402.5
+// (they differ by about 6″ there; moonseries.js diverges soon after its ends)
 function moonEcliptic(T) {
-  if (Math.abs(T) <= 4) return moonSeries(T);
-  const Lp = 218.3164477 + 481267.88123421 * T - 0.0015786 * T * T + T ** 3 / 538841 - T ** 4 / 65194000;
-  const D = 297.8501921 + 445267.1114034 * T - 0.0018819 * T * T + T ** 3 / 545868 - T ** 4 / 113065000;
-  const M = 357.5291092 + 35999.0502909 * T - 0.0001536 * T * T + T ** 3 / 24490000;
-  const Mp = 134.9633964 + 477198.8675055 * T + 0.0087414 * T * T + T ** 3 / 69699 - T ** 4 / 14712000;
-  const F = 93.272095 + 483202.0175233 * T - 0.0036539 * T * T - T ** 3 / 3526000 + T ** 4 / 863310000;
-  const A1 = 119.75 + 131.849 * T, A2 = 53.09 + 479264.29 * T, A3 = 313.45 + 481266.484 * T;
-  const E = 1 - 0.002516 * T - 0.0000074 * T * T;
-  // the terms with M shrink with the eccentricity of the Earth's orbit
-  const ecc = (m) => (m === 0 ? 1 : Math.abs(m) === 1 ? E : E * E);
-  let sl = 0, sr = 0, sb = 0;
-  for (const [d, m, mp, f, l, r] of MOON_LR) {
-    const arg = d * D + m * M + mp * Mp + f * F;
-    sl += l * ecc(m) * sin(arg);
-    sr += r * ecc(m) * cos(arg);
+  const w = Math.min(1, Math.max(0, (Math.abs(T) - 3.995) / 0.03)), k = w * w * (3 - 2 * w);
+  if (k === 1) return moonLongTerm(T);
+  const near = fromLunarFrame(moonSeries(T), T);
+  if (k === 0) return near;
+  const far = moonLongTerm(T);
+  return { lon: mod360(near.lon + k * (((far.lon - near.lon + 540) % 360) - 180)), lat: near.lat + k * (far.lat - near.lat), dist: near.dist + k * (far.dist - near.dist) };
+}
+// A Moon series of longterm.js (units of 1e-10 rad or 1e-4 km): lunar terms
+// begin with four integers (multipliers of D, M, M′, F), planetary terms
+// with a frequency (rad per day)
+function moonSeries3(s, args, days) {
+  let i = 1, x = 0;
+  for (let k = 0; k < s[0]; k++, i++) x += s[i] * chebValues[k];
+  while (i < s.length) {
+    let phase;
+    if (Number.isInteger(s[i])) { phase = s[i] * args[0] + s[i + 1] * args[1] + s[i + 2] * args[2] + s[i + 3] * args[3]; i += 4; }
+    else { phase = s[i] * days; i += 1; }
+    const n = s[i++];
+    let a = 0, b = 0;
+    for (let k = 0; k < n; k++) { a += s[i + k] * chebValues[k]; b += s[i + n + k] * chebValues[k]; }
+    i += 2 * n;
+    x += a * Math.cos(phase) + b * Math.sin(phase);
   }
-  for (const [d, m, mp, f, b] of MOON_B) sb += b * ecc(m) * sin(d * D + m * M + mp * Mp + f * F);
-  sl += 3958 * sin(A1) + 1962 * sin(Lp - F) + 318 * sin(A2);
-  sb += -2235 * sin(Lp) + 382 * sin(A3) + 175 * sin(A1 - F) + 175 * sin(A1 + F) + 127 * sin(Lp - Mp) - 115 * sin(Lp + Mp);
-  return { lon: mod360(Lp + sl / 1e6 + nutation(T).dpsi), lat: sb / 1e6, dist: 385000.56 + sr / 1000 };
+  return x;
+}
+// The Moon of longterm.js: in the plane of the mean ecliptic of date, from
+// the J2000 equinox, turned back to the J2000 ecliptic about their node,
+// then to the mean ecliptic of the date; with nutation and the light time,
+// as moonSeries
+function moonLongTerm(T) {
+  chebyshev(T);
+  const deg = (c) => c.reduce((s, a, k) => s + a * T ** k, 0) * RAD;
+  const L = deg([218.3164477, 481267.88123421, -0.0015786, 1 / 538841, -1 / 65194000]) - (5028.796195 * T + 1.1054348 * T * T) / 3600 * RAD;
+  const args = [deg([297.8501921, 445267.1114034, -0.0018819, 1 / 545868, -1 / 113065000]), deg([357.5291092, 35999.0502909, -0.0001536, 1 / 24490000]),
+    deg([134.9633964, 477198.8675055, 0.0087414, 1 / 69699, -1 / 14712000]), deg([93.272095, 483202.0175233, -0.0036539, -1 / 3526000, 1 / 863310000])];
+  const days = T * 36525;
+  const lon = L + moonSeries3(MOON_LONGTERM.lon, args, days) * 1e-10, lat = moonSeries3(MOON_LONGTERM.lat, args, days) * 1e-10;
+  const dist = moonSeries3(MOON_LONGTERM.dist, args, days) * 1e-4;
+  // the pole of the ecliptic of date in the J2000 ecliptic (VSOP87 axes)
+  const e = eclipticPole(T), k = [0, 1, 2].map((i) => VSOP_GCRS[0][i] * e[0] + VSOP_GCRS[1][i] * e[1] + VSOP_GCRS[2][i] * e[2]);
+  const s = Math.hypot(k[0], k[1]), c = k[2], n = s > 0 ? [-k[1] / s, k[0] / s, 0] : [1, 0, 0];
+  const v = [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
+  const nv = n[0] * v[0] + n[1] * v[1], cross = [n[1] * v[2], -n[0] * v[2], n[0] * v[1] - n[1] * v[0]];
+  const q = vsopOfDate(v.map((x, i) => x * c + cross[i] * s + n[i] * nv * (1 - c)), T);
+  const longitude = Math.atan2(q[1], q[0]) / RAD - 13.176358 / 86400 * dist / 299792.458;
+  return { lon: mod360(longitude + nutation(T).dpsi), lat: Math.atan2(q[2], Math.hypot(q[0], q[1])) / RAD, dist };
 }
 
 // The apparent ecliptic longitude and latitude (degrees) and distance (km)
@@ -790,9 +897,16 @@ function diameter(body, t, place) {
 // ---------------------------------------------------------------------
 // The moons of the planets (moons.js)
 
-// A vector of J2000 to the mean equator and equinox of the date (IAU 1976,
-// Meeus 21.2), T in Julian centuries
+// A vector of the GCRS (J2000) to the mean equator and equinox of the date
+// of the shared frame, T in Julian centuries
 export function precessVector([x, y, z], T) {
+  const m = meanOf(T).matrix;
+  return m.map((r) => r[0] * x + r[1] * y + r[2] * z);
+}
+
+// The same with the precession of IAU 1976 (Meeus 21.2), in which the
+// lunar series of moonseries.js was fitted (tools/moon.mjs)
+function precess1976([x, y, z], T) {
   const as = RAD / 3600;
   const zeta = (2306.2181 * T + 0.30188 * T * T + 0.017998 * T ** 3) * as;
   const zz = (2306.2181 * T + 1.09468 * T * T + 0.018203 * T ** 3) * as;
@@ -843,7 +957,7 @@ function system(planet, t, place = null) {
   };
   const observer = geometric(u), pv = observer.map((x) => x * P.dist), sv = geometric(unit(S.ra, S.dec)).map((x) => x * S.dist);
   const light = pv.map((x, k) => x - sv[k]), ln = Math.hypot(...light);
-  const [, hostVelocity] = heliocentric(planet, T - P.dist / AU / C_AU / 36525, true);
+  const [, hostVelocity] = heliocentric(planet, T - P.dist / AU / C_AU / 36525, true, T);
   const velocity = trueVector([hostVelocity[0], hostVelocity[1] * cos(n.eps0) - hostVelocity[2] * sin(n.eps0), hostVelocity[1] * sin(n.eps0) + hostVelocity[2] * cos(n.eps0)], T).map((x) => x * AU / 86400);
   return {
     sys, T, P, u, observer, beta, velocity, east, north, l: light.map((x) => x / ln), axes: [xAxis, yAxis, zAxis], pole: trueVector(precessVector(zAxis, T), T),

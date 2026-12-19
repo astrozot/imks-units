@@ -75,7 +75,7 @@ and stops such a commit (`git commit --no-verify` skips it). An app whose
 Use `coelum(now, here)` for the device position, or omit the place to use the
 location in Settings. The table gives the solar-system bodies' geometric
 altitudes and azimuths, including those below the horizon. Dates from year
-−2000 through 6000 are available for approximate exploration (UTC). Accuracy
+−13000 through 16999 are available (UTC), the span of JPL's DE441. Accuracy
 varies by date and model; equinox/solstice calculations retain their −1000–3000
 limit, and native JPL refinement requires hosted data coverage (currently
 −1000–3000 for planet-system barycentres). See [ACCURACY.md](ACCURACY.md). These are signed astronomical
@@ -1024,8 +1024,9 @@ a cache of its own.
 `node tests/coelum.mjs` checks sky-chart geometry and catalog positions at
 northern, southern and polar locations, and calculator integration.
 `node tests/stellar-positions.mjs` compares stellar positions with independent
-ERFA references, checks the shared frame/rotation from year −1000 through
-3000, isolates diurnal aberration and solar light deflection, and checks annual
+ERFA references, checks the shared frame/rotation from year −2000 through
+6000 (the long-term precession and an integrated CIO locator far from J2000;
+the reference tool takes about 20 minutes), isolates diurnal aberration and solar light deflection, and checks annual
 parallax,
 tile culling, selection and forward/reverse playback. Regenerate those
 references with `python tools/stellar-reference.py` (development dependency:
@@ -1081,9 +1082,28 @@ the calendars of `Intl` where it has them), the holidays, and the Sun, the
 Moon, the planets and the stars (against times from PyEphem and positions
 from JPL Horizons and astropy). It needs no packages and takes a few seconds.
 
-`js/vsop87.js` holds the VSOP87D series of the planets, truncated to about
-1″: `node tools/vsop87.mjs <dir> 1` writes it from the files `VSOP87D.mer`
-… `VSOP87D.nep` of ftp.imcce.fr/pub/ephem/planets/vsop87/ in `<dir>`.
+`js/longterm.js` holds the Sun, the planets and the Moon over −13000 to
+17000, fitted to JPL's DE441: heliocentric series of the planets (fixed J2000
+ecliptic) and a lunar series in the mean ecliptic of date, both with slowly
+varying amplitudes. `python tools/de441-samples.py de441.bsp samples.npz` and
+`python tools/de441-samples.py de441.bsp grid.npz grid` sample DE441 (the
+3.3 GB `de441.bsp` of ssd.jpl.nasa.gov/ftp/eph/planets/bsp/; needs numpy and
+jplephem), and `python tools/longterm-fit.py samples.npz grid.npz <dir>` fits
+the series (needs numpy and pyerfa; `<dir>` holds `VSOP87B.mer` …
+`VSOP87B.nep` of ftp.imcce.fr/pub/ephem/planets/vsop87/, whose largest terms
+seed the frequency search; about 3 minutes on 8 cores).
+
+`js/precisionframes.js` holds the long-term precession of Vondrák, Capitaine
+and Wallace (2011), used before 1000 and after 3000 and blended into IAU 2006
+in between. `js/precision-cio-longterm.js` tabulates the CIO locator integrated
+along that pole: `node tools/longterm-cio.mjs` writes it. ΔT in `js/astro.js`
+follows Table S15.2020 of Morrison, Stephenson, Hohenkerk and Zawilski (2021)
+from −720 to 2019 (the same values as Skyfield's and Stellarium's copies), the
+long-term parabola before it, and measured values afterwards. Update the
+`DELTA_T` rows there as IERS publishes new values. `node
+tests/longterm-positions.mjs` compares the Sun, Moon and planets with DE441
+from −13000 to 17000; `python tools/horizons-longterm-reference.py` fetches its
+references again. See [ACCURACY.md](ACCURACY.md#long-range-accuracy).
 
 `js/moons.js` holds series for the major moons of Mars, Jupiter, Saturn,
 Uranus and Neptune, fitted to Horizons over 1900–2100. Their periodic

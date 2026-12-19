@@ -343,11 +343,195 @@ try {
   await page.click('#toggle-base');
   assert.deepEqual([await visibility('rocks'), await visibility('geology')], ['none', 'none']);
   assert.deepEqual(await baseButton(), ['#i-map', false]);
-  await page.click('#toggle-radar');
-  assert.equal(await page.getAttribute('#toggle-radar', 'aria-pressed'), 'true');
-  assert.ok(await page.evaluate(() => document.querySelector('#radar').checked));
-  await page.click('#toggle-radar');
-  assert.equal(await page.getAttribute('#toggle-radar', 'aria-pressed'), 'false');
+  // Meteosat lightning, with the rain radar and in the storm layer's Live view.
+  const eumetsat = [];
+  await context.route('https://view.eumetsat.int/**', route => { eumetsat.push(route.request().url()); route.fulfill({ contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') }); });
+  // Weather button: a column of weather layers, one at a time, green while one is on.
+  const weatherState = () => page.evaluate(() => { const b = document.querySelector('#toggle-weather'); return [b.querySelector('use').getAttribute('href'), b.classList.contains('active'), document.querySelector('#weather-layer [aria-checked="true"]').dataset.weather]; });
+  assert.deepEqual(await weatherState(), ['#i-weather', false, 'none']);
+  await page.click('#toggle-weather');
+  assert.equal(await page.getAttribute('#toggle-weather', 'aria-expanded'), 'true');
+  await page.click('#weather-bar [data-weather="radar"]');
+  assert.ok(await page.isHidden('#weather-bar'), 'Choosing a layer closes the column');
+  assert.deepEqual(await weatherState(), ['#i-rain', true, 'radar']);
+  assert.ok(await page.isVisible('.radar-bar:not(.layer-bar)'));
+  // The last hour's lightning on top of the rain.
+  await page.waitForFunction(() => window.terraTestMap.getLayer('radar-lightning-recent'));
+  const radarOrder = await page.evaluate(() => window.terraTestMap.getStyle().layers.map(l => l.id).filter(id => /^radar/.test(id)));
+  assert.deepEqual(radarOrder.slice(-2), ['radar-lightning-hour', 'radar-lightning-recent'], radarOrder.join());
+  assert.ok(radarOrder.length > 2, 'rain layers under the lightning');
+  assert.match(await page.textContent('#map-credit'), /Radar DPC, OPERA · Lightning © EUMETSAT/);
+  // Snow, forecast view: a fake 7×7 grid whose places above 1,800 m are snowy.
+  const meteo = [];
+  await context.route('https://api.open-meteo.com/**', route => {
+    const q = new URL(route.request().url()).searchParams; meteo.push(q);
+    const lats = q.get('latitude').split(','), start = Math.floor(Date.now() / 36e5) * 3600 - 86400, time = Array.from({ length: 8 * 24 }, (_, i) => start + i * 3600);
+    // Storm grids: a thunderstorm everywhere 20 hours from now, calm otherwise.
+    const storm = q.get('hourly').startsWith('cape'), wind = q.get('hourly').startsWith('wind_speed_10m'), profile = q.get('hourly').startsWith('cloud_cover_1000hPa');
+    // Cloud profile: overcast at 850 and 800 hPa (1,500 and 2,000 m), clear elsewhere.
+    if (profile) {
+      const heights = { 1000: 100, 975: 300, 950: 500, 925: 750, 900: 1000, 850: 1500, 800: 2000, 700: 3000, 600: 4200, 500: 5500, 400: 7000, 300: 9000, 250: 10300, 200: 11800 };
+      const hourly = { time, cloud_cover_low: time.map(() => 100), cloud_cover_mid: time.map(() => 0), cloud_cover_high: time.map(() => 0), precipitation: time.map(() => 0), cape: time.map(() => 0) };
+      for (const [p, z] of Object.entries(heights)) { hourly[`geopotential_height_${p}hPa`] = time.map(() => z); hourly[`cloud_cover_${p}hPa`] = time.map(() => (p === '850' || p === '800') ? 100 : 0); hourly[`temperature_${p}hPa`] = time.map(() => 10 - z * .0065); }
+      return route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ elevation: 900, hourly }) });
+    }
+    // Wind grids: 10 km/h from the south at the ground (1,000 m), westerly aloft, stronger with height.
+    const level = (z, speed) => ({ z: time.map(() => z), speed: time.map(() => speed), dir: time.map(() => 270) });
+    const levels = { 900: level(950, 20), 850: level(1500, 30), 800: level(2000, 45), 700: level(3000, 70), 600: level(4200, 90), 500: level(5500, 100) };
+    if (wind) return route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(lats.map(() => ({ elevation: 1000, hourly: { time, wind_speed_10m: time.map(() => 10), wind_direction_10m: time.map(() => 180), wind_gusts_10m: time.map(() => 35),
+      ...Object.fromEntries(Object.entries(levels).flatMap(([p, l]) => [[`wind_speed_${p}hPa`, l.speed], [`wind_direction_${p}hPa`, l.dir], [`geopotential_height_${p}hPa`, l.z]])) } }))) });
+    const body = lats.map((_, k) => { const elevation = 400 + k * 60; return { elevation, hourly: storm
+      ? { time, cape: time.map(() => 300), lightning_potential: time.map((t, i) => i === 44 ? 3 : null), weather_code: time.map((t, i) => i === 44 ? 96 : 3), precipitation: time.map(() => 0), precipitation_probability: time.map(() => 10) }
+      : { time, snow_depth: time.map((t, i) => elevation > 1800 + (i > 100 ? 400 : 0) ? .4 : 0), freezing_level_height: time.map(() => 2000) } }; });
+    route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
+  });
+  await page.evaluate(() => { globalThis.IMKS_WEATHER_ONLINE = true; window.terraTestMap.jumpTo({ zoom: Math.max(10, window.terraTestMap.getZoom()) }); });
+  await page.click('#toggle-weather');
+  await page.click('#weather-bar [data-weather="snow"]');
+  assert.deepEqual(await weatherState(), ['#i-snow', true, 'snow']);
+  assert.ok(await page.isHidden('.radar-bar:not(.layer-bar)'), 'Snow replaces the radar');
+  await page.waitForFunction(() => /Snow above about 1,8\d0 m/.test(document.querySelector('.snow-bar .layer-text').textContent));
+  assert.equal(meteo.length, 1); assert.equal(meteo[0].get('hourly'), 'snow_depth,freezing_level_height');
+  assert.equal(await visibility('snow-line'), 'visible');
+  const ramp = await page.evaluate(() => window.terraTestMap.getPaintProperty('snow-line', 'color-relief-color'));
+  assert.ok(ramp[3] < 1850 && ramp[5] > 1750, `snow tint around the line: ${JSON.stringify(ramp)}`);
+  // Later in the week the line rises (the fake grid's snow melts below 2,200 m).
+  await page.locator('.snow-bar .layer-slider').evaluate(el => { el.value = el.max; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  assert.match(await page.textContent('.snow-bar .layer-text'), /Snow above about 2,[12]\d0 m/);
+  assert.match(await page.textContent('.snow-bar .radar-time span'), /in \d+ days/);
+  // Satellite view: the last six days of VIIRS snow maps, newest on top.
+  await page.click('.snow-bar .layer-mode [data-mode="satellite"]');
+  assert.ok(await page.isHidden('.snow-bar .layer-time') && await page.isVisible('.snow-bar .layer-note'));
+  await page.waitForFunction(() => window.terraTestMap.getSource('snow-sat-5')?.tiles);
+  const satellite = await page.evaluate(() => { const map = window.terraTestMap, ids = map.getStyle().layers.map(l => l.id); return { order: ids.filter(id => id.startsWith('snow-sat-')), newest: map.getSource('snow-sat-5').tiles[0], line: !!map.getLayer('snow-line') }; });
+  assert.deepEqual(satellite.order, ['snow-sat-0', 'snow-sat-1', 'snow-sat-2', 'snow-sat-3', 'snow-sat-4', 'snow-sat-5']);
+  assert.ok(satellite.newest.includes(`/VIIRS_NOAA21_NDSI_Snow_Cover/default/${new Date().toISOString().slice(0, 10)}/`), satellite.newest);
+  assert.ok(!satellite.line);
+  assert.match(await page.textContent('#map-credit'), /NASA GIBS/);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).snowView), 'satellite');
+  if (process.env.TERRA_SNOW_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_SNOW_SCREENSHOT });
+  await page.click('.snow-bar .layer-mode [data-mode="forecast"]');
+  // Tapping the shown layer again turns weather off.
+  await page.click('#toggle-weather');
+  await page.click('#weather-bar [data-weather="snow"]');
+  assert.deepEqual(await weatherState(), ['#i-weather', false, 'none']);
+  assert.ok(await page.isHidden('.snow-bar'));
+  assert.ok(!await page.evaluate(() => window.terraTestMap.getLayer('snow-line')));
+  // Thunderstorms, forecast view: calm now, the jump goes to the storm 20 hours ahead.
+  await page.click('#toggle-weather');
+  await page.click('#weather-bar [data-weather="storms"]');
+  assert.deepEqual(await weatherState(), ['#i-storm', true, 'storms']);
+  await page.waitForFunction(() => document.querySelector('.storm-bar .layer-text').textContent === 'No thunderstorms expected');
+  const stormRequests = meteo.filter(q => q.get('hourly').startsWith('cape'));
+  assert.equal(stormRequests.length, 3, '121 places in batches of 50');
+  assert.equal(stormRequests[0].get('hourly'), 'cape,lightning_potential,weather_code,precipitation,precipitation_probability');
+  assert.equal(await page.evaluate(() => window.terraTestMap.getSource('storm-risk')?.type), 'image');
+  assert.match(await page.textContent('.storm-next'), /^Next: /);
+  await page.click('.storm-next');
+  assert.equal(await page.textContent('.storm-bar .layer-text'), 'Thunderstorms expected here, with hail');
+  assert.match(await page.textContent('.storm-bar .radar-time span'), /in (19|20) h/);
+  assert.ok(await page.isHidden('.storm-next'));
+  assert.match(await page.textContent('#map-credit'), /Storm forecast/);
+  // Live view: the last hour and the last 15 minutes of Meteosat lightning, newest on top.
+  await page.click('.storm-bar .layer-mode [data-mode="live"]');
+  assert.ok(await page.isHidden('.storm-bar .layer-time') && await page.isVisible('.storm-bar .layer-note'));
+  await page.waitForFunction(() => window.terraTestMap.getSource('storm-live-recent')?.tiles);
+  const live = await page.evaluate(() => { const map = window.terraTestMap; return { order: map.getStyle().layers.map(l => l.id).filter(id => id.startsWith('storm-')), tiles: ['storm-live-hour', 'storm-live-recent'].map(id => map.getSource(id).tiles[0]) }; });
+  assert.deepEqual(live.order, ['storm-live-hour', 'storm-live-recent']);
+  const spans = live.tiles.map(url => { const [from, to] = decodeURIComponent(new URL(url.replace('{bbox-epsg-3857}', '0,0,1,1')).searchParams.get('time')).split('/').map(Date.parse); assert.ok(url.includes('layers=mtg_fd%3Ali_afa')); return (to - from) / 60e3; });
+  assert.deepEqual(spans, [60, 15]);
+  assert.match(await page.textContent('.storm-bar .layer-text'), /^Lightning to /);
+  assert.match(await page.textContent('#map-credit'), /EUMETSAT/);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).stormView), 'live');
+  if (process.env.TERRA_STORM_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_STORM_SCREENSHOT });
+  await page.click('.storm-bar .layer-mode [data-mode="forecast"]');
+  await page.click('#toggle-weather');
+  await page.click('#weather-bar [data-weather="storms"]');
+  assert.ok(await page.isHidden('.storm-bar'));
+  assert.ok(!await page.evaluate(() => window.terraTestMap.getLayer('storm-risk')));
+  // Wind: arrows at 2,500 m (between the 2,000 and 3,000 m levels), then at the ground.
+  await page.click('#toggle-weather');
+  await page.click('#weather-bar [data-weather="wind"]');
+  assert.deepEqual(await weatherState(), ['#i-wind', true, 'wind']);
+  await page.waitForFunction(() => /^2,500 m: /.test(document.querySelector('.wind-bar .layer-text').textContent));
+  assert.equal(await page.textContent('.wind-bar .layer-text'), '2,500 m: 58 km/h from the west');
+  const windRequests = meteo.filter(q => q.get('hourly').startsWith('wind_speed_10m'));
+  assert.equal(windRequests.length, 2, '81 places in batches of 50');
+  assert.ok(windRequests[0].get('hourly').includes('geopotential_height_700hPa'));
+  assert.ok(await page.isHidden('.wind-bar .layer-mode'), 'one view: no view buttons');
+  const arrows = await page.evaluate(async () => { const map = window.terraTestMap, f = (await map.getSource('wind-arrows').getData()).features; return { n: f.length, first: f[0].properties, top: map.getStyle().layers.at(-1).id }; });
+  assert.deepEqual([arrows.n, arrows.first, arrows.top], [81, { speed: 58, direction: 270 }, 'wind-arrows']);
+  await page.selectOption('.wind-height', '0');
+  assert.equal(await page.textContent('.wind-bar .layer-text'), 'Ground: 10 km/h from the south, gusts 35');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).windHeight), 0);
+  assert.match(await page.textContent('#map-credit'), /Wind: Open-Meteo/);
+  // Animate: particles on their own canvas over the map, remembered; off again clears it.
+  await page.click('.wind-animate');
+  assert.equal(await page.getAttribute('.wind-animate', 'aria-pressed'), 'true');
+  await page.waitForFunction(() => { const c = document.querySelector('.wind-particles'); if (!c || c.hidden || !c.width) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).windAnimate), true);
+  if (process.env.TERRA_WIND_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_WIND_SCREENSHOT });
+  await page.click('.wind-animate');
+  assert.ok(await page.isHidden('.wind-particles'));
+  await page.click('#toggle-weather');
+  await page.click('#weather-bar [data-weather="wind"]');
+  assert.ok(await page.isHidden('.wind-bar'));
+  assert.ok(!await page.evaluate(() => window.terraTestMap.getLayer('wind-arrows')));
+  // Low cloud: the ground between the deck's base and top tinted grey.
+  await page.click('#toggle-weather');
+  await page.click('#weather-bar [data-weather="cloud"]');
+  assert.deepEqual(await weatherState(), ['#i-fog', true, 'cloud']);
+  await page.waitForFunction(() => /^Cloud /.test(document.querySelector('.cloud-bar .layer-text').textContent));
+  assert.equal(await page.textContent('.cloud-bar .layer-text'), 'Cloud 1,250–2,500 m, clear above');
+  assert.equal(await visibility('cloud-ground'), 'visible');
+  const cloudRampStops = await page.evaluate(() => window.terraTestMap.getPaintProperty('cloud-ground', 'color-relief-color').slice(3).filter((_, i) => i % 2 === 0));
+  assert.ok(cloudRampStops.includes(1190) && cloudRampStops.includes(2560), JSON.stringify(cloudRampStops));
+  assert.match(await page.textContent('#map-credit'), /Cloud: Open-Meteo/);
+  if (process.env.TERRA_CLOUD_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_CLOUD_SCREENSHOT });
+  await page.click('#toggle-weather');
+  await page.click('#weather-bar [data-weather="cloud"]');
+  assert.ok(await page.isHidden('.cloud-bar'));
+  assert.ok(!await page.evaluate(() => window.terraTestMap.getLayer('cloud-ground')));
+  // Avalanches: fake bulletins for every region of the areas asked for, 3 above 2,000 m and 2 below.
+  await import('../terra/avalanche-regions.js');
+  const avalancheAreas = new Map(globalThis.TERRA_AVALANCHE_REGIONS.map(a => [a.key, a.regions.map(r => r.id)]));
+  const avalancheFiles = [];
+  await context.route('https://static.avalanche.report/**', route => {
+    const url = route.request().url(), [, date, key] = url.match(/(\d{4}-\d{2}-\d{2})-([^/]+)\.json$/) || [];
+    avalancheFiles.push(key);
+    const start = new Date(`${date}T00:00:00`), end = new Date(+start + 864e5);
+    const bulletins = [{ bulletinID: `${key}-${date}`, publicationTime: start.toISOString(), validTime: { startTime: start.toISOString(), endTime: end.toISOString() },
+      regions: (avalancheAreas.get(key) || []).map(id => ({ regionID: id, name: `Region ${id}` })),
+      dangerRatings: [{ mainValue: 'considerable', elevation: { lowerBound: '2000' } }, { mainValue: 'moderate', elevation: { upperBound: '2000' } }],
+      avalancheProblems: [{ problemType: 'wind_slab', aspects: ['N', 'NE', 'NW'], elevation: { lowerBound: '2200' } }] }];
+    route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ bulletins }) });
+  });
+  await page.evaluate(() => { globalThis.IMKS_AVALANCHE_ONLINE = true; });
+  await page.click('#toggle-weather');
+  await page.click('#weather-bar [data-weather="avalanche"]');
+  assert.deepEqual(await weatherState(), ['#i-avalanche', true, 'avalanche']);
+  await page.waitForFunction(() => /considerable/.test(document.querySelector('.avalanche-bar .layer-text').textContent));
+  assert.equal(await page.textContent('.avalanche-bar .layer-text'), '3 considerable above 2,000 m, 2 below');
+  assert.match(await page.textContent('.avalanche-bar .av-detail'), /^Region [^:]+: wind slab \(N, NE, NW above 2,200 m\)$/);
+  assert.ok(avalancheFiles.length >= 3, 'yesterday, today and tomorrow');
+  const avalancheMap = await page.evaluate(async () => { const map = window.terraTestMap, data = await map.getSource('avalanche-regions').getData(); return { n: data.features.length, first: data.features[0].properties, layers: ['avalanche-regions', 'avalanche-lines', 'avalanche-labels'].map(id => !!map.getLayer(id)) }; });
+  assert.ok(avalancheMap.n > 0);
+  assert.deepEqual([avalancheMap.first.level, avalancheMap.first.label, avalancheMap.layers], [3, '3 above 2,000 m\n2 below', [true, true, true]]);
+  assert.match(await page.textContent('#map-credit'), /Avalanches: EAWS services/);
+  if (process.env.TERRA_AVALANCHE_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_AVALANCHE_SCREENSHOT });
+  // Slopes: from zoom 12, image tiles of care/avoid slopes in place of the regions.
+  await page.click('.avalanche-bar .layer-mode [data-mode="slopes"]');
+  await page.evaluate(() => window.terraTestMap.jumpTo({ zoom: 12.5 }));
+  await page.waitForFunction(() => window.terraTestMap.getStyle().layers.some(l => l.id.startsWith('avalanche-slope-')));
+  assert.ok(!await page.evaluate(() => window.terraTestMap.getLayer('avalanche-regions')));
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).avalancheView), 'slopes');
+  await page.click('.avalanche-bar .layer-mode [data-mode="regions"]');
+  await page.click('#toggle-weather');
+  await page.click('#weather-bar [data-weather="avalanche"]');
+  assert.ok(await page.isHidden('.avalanche-bar'));
+  assert.ok(!await page.evaluate(() => window.terraTestMap.getStyle().layers.some(l => l.id.startsWith('avalanche-'))));
+  await page.evaluate(() => { globalThis.IMKS_AVALANCHE_ONLINE = false; });
+  await page.evaluate(() => { globalThis.IMKS_WEATHER_ONLINE = false; });
   // North: turned map → north up; north up → follows the compass (green); again → north up.
   await page.evaluate(() => window.terraTestMap.jumpTo({ bearing: 40 }));
   await page.click('#north');

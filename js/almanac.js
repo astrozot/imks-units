@@ -1,6 +1,6 @@
 // Civil-day almanac, computed locally with the same ephemerides as the sky.
 import { moonDisk, topocentric, riseSet, horizontal, horizonRefraction, transit, moonPhase, elongation, nextPhase, season, solarEclipse, lunarEclipse, opposition, greatestElongation } from './astro.js';
-import { skyDayBounds, skyTimeInput, skyTimeZone, skyClock, parseSkyInput } from './coelumtime.js';
+import { skyDayBounds, skyTimeInput, skyTimeZone, skyClock, parseSkyInput, SKY_YEARS } from './coelumtime.js';
 import { planetConjunctions } from './eventspanel.js';
 import { mountSkyDateWheels } from './skydatewheel.js';
 import { refraction } from './coelum.js';
@@ -209,7 +209,7 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
     dateOnly: true,
     apply: value => {
       const selected = parseSkyInput(`${value} 12:00`, zone);
-      if (!Number.isFinite(selected) || !validTime(selected)) return 'Choose a valid date from −2000 to 6000 in the selected timezone.';
+      if (!Number.isFinite(selected) || !validTime(selected)) return `Choose a valid date from ${SKY_YEARS} in the selected timezone.`;
       pendingDate = selected;
       return '';
     },
@@ -337,7 +337,7 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
     input.onchange = () => {
       const parsed = parseSkyInput(`${input.value.trim()} 12:00`, zone);
       const valid = Number.isFinite(parsed) && validTime(parsed);
-      input.setCustomValidity(valid ? '' : 'Enter a valid date from −2000 to 6000.');
+      input.setCustomValidity(valid ? '' : `Enter a valid date from ${SKY_YEARS}.`);
       if (valid) { date = parsed; render(); root.querySelector('[data-almanac-today]').focus({ preventScroll: true }); } else input.reportValidity();
     };
     // Let the summary paint before the wider event search, which yields

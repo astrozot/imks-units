@@ -632,6 +632,15 @@ html.short-view.pano-open { background: #16201e; }
 .rows dd.rock p span { color: var(--muted); }
 .rows dd.rock .rock-source { color: var(--muted); }
 /* Geological map: style choice and the rock-type legend (Layers). */
+/* Weather button: a column of weather layers opening below it, over the buttons beneath. */
+.weather-pick { position: relative; z-index: 1; }
+.pick-bar { position: absolute; top: calc(100% + 8px); right: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+.pick-bar[hidden] { display: none; }
+.pick-bar button { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--ink); }
+.pick-bar button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+@media (hover: hover) and (pointer: fine) { .pick-bar button:not([aria-pressed="true"]):hover { background: var(--sunken); } }
+.weather-layer { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 0; margin: 10px 0 6px; }
+.weather-layer button { height: 32px; padding: 0 6px; }
 .base-map { display: grid; grid-template-columns: repeat(3, 1fr); margin: 10px 0 6px; }
 .base-map button { height: 32px; padding: 0 6px; }
 .geology-style { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 6px; }
@@ -662,6 +671,35 @@ html.short-view.pano-open { background: #16201e; }
 .radar-legend em { position: absolute; right: -34px; top: 3px; font-style: normal; }
 .radar-status { margin: 2px 0 0 42px; font-size: .75rem; color: var(--warn); }
 .radar-status:empty { display: none; }
-body.radar-on #notice { bottom: calc(var(--dock-bottom) + 136px); }
+body.radar-on #notice, body.snow-on #notice, body.storm-on #notice, body.wind-on #notice, body.cloud-on #notice, body.avalanche-on #notice { bottom: calc(var(--dock-bottom) + 136px); }
+/* Snow (weather-layers.js): the radar's bar, with its view and the line in words. */
+.layer-head { display: flex; align-items: center; gap: 10px; margin: 0 0 4px 6px; }
+.layer-mode button { height: 26px; padding: 0 10px; font-size: .76rem; }
+.layer-text { flex: 1; min-width: 0; text-align: right; font-size: .8rem; font-weight: 650; color: var(--ink); }
+.layer-note { margin: 2px 0 2px 6px; font-size: .75rem; color: var(--muted); }
+.layer-bar [hidden] { display: none; }
+.storm-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px 0 0 42px; font-size: .72rem; color: var(--muted); }
+.storm-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 3px; vertical-align: -1px; }
+.storm-legend .risk-1 { background: rgb(250, 204, 21); }
+.storm-legend .risk-2 { background: rgb(245, 124, 0); }
+.storm-legend .risk-3 { background: rgb(200, 30, 120); }
+.storm-legend .risk-hail { background: rgb(40, 170, 230); }
+.radar-lightning-note { margin-left: 42px; }
+.wind-row { display: flex; align-items: center; gap: 10px; margin: 3px 0 0 6px; font-size: .76rem; color: var(--muted); }
+.wind-height { margin-left: 4px; padding: 2px 4px; border: 1px solid var(--line, rgba(0, 0, 0, .15)); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; font-weight: 600; }
+.wind-legend { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: .68rem; font-variant-numeric: tabular-nums; }
+.wind-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 2px; border-radius: 2px; }
+.wind-legend em { font-style: normal; }
+.wind-animate { padding: 2px 10px; border: 1px solid var(--line, rgba(0, 0, 0, .15)); border-radius: 8px; font-size: .74rem; font-weight: 600; color: var(--ink); }
+.wind-animate[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: #fff; }
+.wind-paused { font-size: .72rem; color: var(--muted); }
+.wind-particles { position: absolute; top: 0; left: 0; pointer-events: none; }
+.wind-particles[hidden] { display: none; }
+.av-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 9px; margin: 2px 0 0 6px; font-size: .7rem; color: var(--muted); }
+.av-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; border: 1px solid rgba(0, 0, 0, .15); }
+.av-legend em { flex-basis: 100%; font-style: normal; }
+.av-detail:empty { display: none; }
+.storm-next { margin-left: auto; padding: 2px 6px; border-radius: 8px; font-size: .74rem; font-weight: 600; color: var(--accent); }
+.storm-next:disabled { color: var(--muted); font-weight: 500; }
 @media (max-width: 759.98px) { body.sheet-open .radar-bar { display: none; } }
 @media (min-width: 760px) { .radar-bar { left: auto; right: 12px; transform: none; width: 400px; } }

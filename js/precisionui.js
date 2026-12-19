@@ -1,6 +1,7 @@
 // Lightweight event-panel controls. Numeric ephemeris code is worker-only;
 // even the worker is created only after the user requests a refinement.
 import { EPHEMERIS_YEARS, R2_DATA_URL, STATIC_DATA_URL } from './precisionconfig.js';
+import { deltaTShift } from './deltatshift.js';
 const CACHE = 'imks-data-precision-v1';
 let active = null;
 const abortError = () => new DOMException('Calculation cancelled', 'AbortError');
@@ -8,6 +9,8 @@ export async function clearPrecisionData(){active?.cancel();await caches.delete(
 
 export function precisionEvent(job, progress = () => {}) {
   active?.cancel();
+  // the worker models ΔT with the page's chosen shift
+  job = { ...job, deltaTShift: deltaTShift() };
   let worker, rejectJob, resolveJob, timer, session = null,legacyTransaction=null;
   let closed = false, live = false, nextUpdate = 0;
   const updates = new Map();

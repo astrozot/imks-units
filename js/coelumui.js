@@ -14,7 +14,7 @@ import { MountSwitcher } from './mountswitch.js';
 import { precisePositionControls } from './precisionpositions.js';
 import { preventPageZoom } from './pagezoom.js';
 import { mountMap } from './eventview.js';
-import { skyTimeInput, parseSkyInput, formatSkyTime, skyTimeZone, validSkyZone, skyDayBounds, skyClock, skyStatusTime } from './coelumtime.js';
+import { skyTimeInput, parseSkyInput, formatSkyTime, skyTimeZone, validSkyZone, skyDayBounds, skyClock, skyStatusTime, SKY_CALENDARS, skyCalendar, setSkyCalendar, skyDateIsJulian, SKY_YEARS } from './coelumtime.js';
 import { PhoneCamera, lensPanel } from './phonecamera.js';
 import { PhoneOrientation } from './phoneorientation.js';
 import { followGuide } from './followguide.js';
@@ -26,7 +26,8 @@ import tzlookup from './tzlookup.js';
 import { timezoneAt } from './timezoneboundaries.js';
 import { SAT_GROUPS, chosenGroups, chooseGroups, loadSatellites, onSatellites, satelliteList, satelliteStatus } from './satellites.js';
 import { stepPlaybackSpeed, formatPlaybackSpeed, setSatellites, skyObjectAt, skyFrame, createSkyAnimator, skyChart, unprojectSky, rotateSky, chartRadius, objectDetails, catalogDetailCoordinates, chartLegend, placeLabels, searchSky, searchAngularField, findObject, limitTime, pointVector, unit3, dot3, esc, R, SKY_IDENTITY, DEFAULT_LAYERS, lookAt, projectVector, refractVector, refraction, setFaintStars, faintCount, faintDepth, faintHasRadialVelocities, setMinorBodies, hasMoons, horizontalVector, diskRadius, horizonToGalactic } from './coelum.js';
-import { observerOrigin, riseSet, planetOf, siderealTime } from './astro.js';
+import { observerOrigin, riseSet, planetOf, siderealTime, deltaT, deltaTError } from './astro.js';
+import { DELTA_T_SHIFTS, deltaTShift, setDeltaTShift } from './deltatshift.js';
 import { searchPlaces, fetchPlace, fetchElevation, PLACE_LOOKUP_VERSION } from './lookup.js';
 import { skyScene, skyPointScale, nearbySkyObjects, SKY_LAYERS, defaultSkyView, skyRadius, moonTexture } from './coelumsky.js';
 import { storedHorizon, forgetHorizon, horizonAt } from './skyhorizon.js';
@@ -316,9 +317,17 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   try { if (localStorage.getItem('imks-coelum-moon-size') === 'actual') moonSize = 'actual'; } catch { /* private mode */ }
   try { if (localStorage.getItem('imks-coelum-mode') === 'sky') mode = 'sky'; } catch { /* private mode */ }
   root.dataset.mode = mode;
+  // The calendar of dates and the ΔT shift apply to every view and worker
+  try { setSkyCalendar(localStorage.getItem('imks-coelum-calendar')); setDeltaTShift(localStorage.getItem('imks-coelum-delta-t')); } catch { /* private mode */ }
+  const sigma = (k) => (k ? `${k > 0 ? '+' : '−'}${Math.abs(k) === 1 ? '' : Math.abs(k)}σ` : '');
   const layerSwitch = key => `<div class="coelum-switches coelum-layer-visibility"><label><input type="checkbox" role="switch" data-layer="${key}"><span>Show ${LAYERS.find(layer => layer[0] === key)[1].toLowerCase()}</span></label></div>`;
   const colorChoices = (key, label = 'Colour') => `<fieldset class="coelum-colors"><legend>${label}</legend>${LAYER_COLORS.map(([name, color]) => `<label title="${name}" style="--swatch:${color}"><input type="radio" name="${id}-${key}-color" data-layer-color="${key}" value="${color}" aria-label="${name}"><span></span></label>`).join('')}</fieldset>`;
   const settingsSections = [
+    ['calendar', 'Date and time', 'chart sky', `<div class="coelum-selects"><label>Calendar <select data-calendar>${Object.entries(SKY_CALENDARS).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
+        <label>ΔT (TT − UT) <select data-delta-t>${DELTA_T_SHIFTS.map((k) => `<option value="${k}">${k ? `Model ${sigma(k)}` : 'Model'}</option>`).join('')}</select></label></div>
+        <p class="coelum-panel-note">Historical sources and most ephemerides date events before 15 October 1582 in the Julian calendar; years are astronomical (0 = 1 BCE).</p>
+        <p class="coelum-panel-note" data-delta-t-note></p>
+        <p class="coelum-panel-note">ΔT, the difference between uniform time and the Earth’s rotation, comes from historical eclipses back to 720 BCE (Morrison, Stephenson, Hohenkerk and Zawilski 2021) and, before them, from the mean slowing of the Earth by the tides: its uncertainty grows to hours over the millennia. Times are universal time, the Earth’s rotation, so at a given time the stars stay put while the Moon moves along its orbit by about its own width for each hour of ΔT; every event comes earlier or later by the change, and an ancient eclipse is seen elsewhere on Earth. Rising and setting azimuths barely depend on it. Shifting it by its uncertainty shows how much a result does.</p>`],
     ['ground', 'Horizon', 'chart sky', `${layerSwitch('ground')}<div class="coelum-selects"><label>Horizon <select data-horizon aria-label="Horizon"><option value="flat">Flat</option><option value="terrain">Local terrain</option></select></label></div><p class="coelum-panel-note coelum-terrain-note"></p>        <div class="coelum-selects"><label>Appearance <select data-terrain-setting="style"><option value="landcover">Land cover colours</option><option value="natural">Muted earth</option><option value="paper">Pale relief</option></select></label></div>
         <div class="coelum-switches"><label><input type="checkbox" role="switch" data-terrain-setting="waterColor"><span>Blue water</span></label><label><input type="checkbox" role="switch" data-terrain-setting="shadows"><span>Terrain shadows</span></label><label><input type="checkbox" role="switch" data-terrain-setting="shadowSync"><span>Shadows in sync</span></label><label><input type="checkbox" role="switch" data-terrain-setting="outlines"><span>Ridge outlines</span></label></div>
         <div class="coelum-terrain-exposure"><label>Daylight exposure <output data-terrain-output="exposure"></output><input type="range" min="-2" max="2" step="0.1" data-terrain-setting="exposure"></label><label>Night exposure <output data-terrain-output="nightExposure"></output><input type="range" min="-2" max="2" step="0.1" data-terrain-setting="nightExposure"></label></div>
@@ -869,13 +878,13 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     // Keep the clock's text node stable while an input blur redraws the sky;
     // replacing it during pointerdown can cancel the pending click in WebKit.
     if (statusTime.textContent !== timeText) statusTime.textContent = timeText;
-    const displayedTime = fallbackTimeMode ? formatSkyTime(t, timeZone()) : formatTime(t);
+    const displayedTime = `${fallbackTimeMode ? formatSkyTime(t, timeZone()) : formatTime(t)}${skyDateIsJulian(t, timeZone()) ? ' (Julian calendar)' : ''}`;
     statusTime.parentElement.title = `Set the date and time · ${displayedTime}`;
     statusTime.parentElement.setAttribute('aria-label', `Date and time: ${displayedTime}`);
     const placeText = observerOrigin(place) === 'topocentric' ? placeLabel : translate(placeLabel);
     if (statusPlaceLabel.textContent !== placeText) statusPlaceLabel.textContent = placeText;
     statusPlace.title = `Choose the place · ${placeLabel}`;
-    const conditionText = observerOrigin(place) === 'topocentric' ? `${condition} · Sun ${sun.toFixed(1)}°` : observerOrigin(place) === 'geocentric' ? 'Geocentric' : 'Barycentric';
+    const conditionText = (observerOrigin(place) === 'topocentric' ? `${condition} · Sun ${sun.toFixed(1)}°` : observerOrigin(place) === 'geocentric' ? 'Geocentric' : 'Barycentric') + (deltaTShift() ? ` · ΔT ${sigma(deltaTShift())}` : '');
     if (statusCondition.textContent !== conditionText) statusCondition.textContent = conditionText;
     if (selected) {
       const o = findObject(frame, selected);
@@ -906,7 +915,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const mark = () => {
     const view = currentView();
     svg.dataset.rotation = (orient?.tracker.filtered ? phoneCamera() : view.rotation || []).join(','); svg.dataset.scale = String(view.scale);
-    if (mode === 'sky') { svg.dataset.az = view.az.toFixed(7); svg.dataset.alt = view.alt.toFixed(7); }
+    if (mode === 'sky') { svg.dataset.az = view.az.toFixed(10); svg.dataset.alt = view.alt.toFixed(10); }
     return view;
   };
   let pending = 0;
@@ -1779,6 +1788,32 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       return `<button type="button" class="coelum-chip" data-time-event="${e.t}"><span>${esc(e.label)}</span> <time>${esc(time.slice(0, 5))}<span class="coelum-event-seconds">${esc(time.slice(5))}</span></time></button>`;
     }).join('');
   };
+  // Calendar and ΔT shift: the selects, and ΔT at the chart's date
+  const duration = (x) => (x < 120 ? `${x.toFixed(1)} s` : x < 7200 ? `${(x / 60).toFixed(1)} min` : `${(x / 3600).toFixed(2)} h`);
+  const syncTimeSettings = () => {
+    $('[data-calendar]').value = skyCalendar();
+    $('[data-delta-t]').value = String(deltaTShift());
+    const year = 2000 + (t / 86400 + 2440587.5 - 2451545) / 365.25, k = deltaTShift(), error = deltaTError(year), model = deltaT(year) - k * error;
+    const sign = model < 0 ? '−' : '';
+    $('[data-delta-t-note]').textContent = `At the chart’s date ΔT is ${sign}${duration(Math.abs(model))} ± ${duration(error)}${k ? `; in use, ${sigma(k)}: ${deltaT(year) < 0 ? '−' : ''}${duration(Math.abs(deltaT(year)))}` : ''}.`;
+  };
+  const chooseTimeSettings = ({ calendar, shift } = {}) => {
+    if (calendar !== undefined) {
+      setSkyCalendar(calendar);
+      try { localStorage.setItem('imks-coelum-calendar', skyCalendar()); } catch { /* private mode */ }
+    }
+    if (shift !== undefined) {
+      setDeltaTShift(shift);
+      try { localStorage.setItem('imks-coelum-delta-t', String(deltaTShift())); } catch { /* private mode */ }
+    }
+    syncTimeSettings();
+    closeDateWheels(false);
+    eventsDay = null;
+    if (playing) pause(); else draw(true);
+    if (!panels.time.hidden) showTime();
+  };
+  syncTimeSettings();
+  $('[data-settings-section="calendar"]').addEventListener('toggle', (ev) => { if (ev.target.open) syncTimeSettings(); });
   const setTime = (time, keepDateWheels = false) => {
     timeInput.setCustomValidity('');
     if (!keepDateWheels) closeDateWheels(false);
@@ -1858,7 +1893,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const dateWheels = mountSkyDateWheels(wheelRoot, {
     apply: value => {
       const time = parseSkyInput(value, timeZone());
-      if (!Number.isFinite(time) || limitTime(time) !== time) return 'Choose a valid date in this timezone, within UTC years −2000 to 6000. Daylight-saving gaps are unavailable.';
+      if (!Number.isFinite(time) || limitTime(time) !== time) return `Choose a valid date in this timezone, within UTC years ${SKY_YEARS}. Daylight-saving gaps are unavailable.`;
       // Validate while scrolling; redraw the sky and daily events only on close.
       pendingDateTime = time;
       return '';
@@ -1901,7 +1936,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   timeInput.addEventListener('change', () => {
     const time = parseSkyInput(timeInput.value, timeZone());
     const valid = Number.isFinite(time) && limitTime(time) === time;
-    timeInput.setCustomValidity(valid ? '' : translate('Enter a valid date in the selected timezone as YYYY-MM-DD hh:mm:ss, within UTC years −2000 to 6000.'));
+    timeInput.setCustomValidity(valid ? '' : translate(`Enter a valid date in the selected timezone as YYYY-MM-DD hh:mm:ss, within UTC years ${SKY_YEARS}.`));
     if (valid) { setTime(time); syncDateInput(); } else timeInput.reportValidity();
   });
 
@@ -2444,6 +2479,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (ev.target.matches('[data-limit]')) layers.chart.magnitude = Number(ev.target.value);
     if (ev.target.matches('[data-label-size]')) { layers.chart.labelSize = layers.sky.labelSize = Number(ev.target.value); saveLayerPreferences(); }
     if (ev.target.matches('[data-horizon]')) { chooseHorizon(ev.target.value); return; }
+    if (ev.target.matches('[data-calendar], [data-delta-t]')) { chooseTimeSettings(ev.target.matches('[data-calendar]') ? { calendar: ev.target.value } : { shift: ev.target.value }); return; }
     if (ev.target.matches('[data-satellite-group]')) { chooseGroups([...root.querySelectorAll('[data-satellite-group]:checked')].map((b) => b.dataset.satelliteGroup)); return; }
     syncLayers(); draw();
   });
@@ -2661,6 +2697,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       if (orient) applyPhone();
       chooseGroups(SAT_GROUPS.filter(([, , chosen]) => chosen).map(([key]) => key));
       saveLayerPreferences(); await chooseHorizon('flat');
+      chooseTimeSettings({ calendar: 'gregorian', shift: 0 });
       applyHorizon(); syncLayers(); showTerrain(); draw();
       say('Configuration reset. Downloaded data kept.');
     }

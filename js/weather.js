@@ -181,6 +181,18 @@ export const cachedForecast = ([lat, lon], { elevation = null } = {}) => readCac
 export const WEATHER_GRID_CACHE = 'imks-data-weather-grids';
 const SNOW_HOURLY = { snowDepth: 'snow_depth', freezingLevel: 'freezing_level_height' };
 const COVER_HOURLY = { cloudLow: 'cloud_cover_low', cloudMid: 'cloud_cover_mid', cloudHigh: 'cloud_cover_high' };
+// Thunderstorm ingredients: instability (CAPE), DWD ICON-D2's lightning
+// potential index (central Europe, first two days; null elsewhere and
+// later), the weather code and rain.
+const STORM_HOURLY = { cape: 'cape', lightning: 'lightning_potential', code: 'weather_code', precipitation: 'precipitation', precipitationProbability: 'precipitation_probability' };
+// Wind 10 m above the ground and, for the air above, speed, direction and
+// height of the pressure levels from about 900 m to 5,500 m.
+export const RIDGE_WIND_LEVELS = [900, 850, 800, 700, 600, 500];
+const WIND_HOURLY = {
+  wind: 'wind_speed_10m', windDirection: 'wind_direction_10m', gusts: 'wind_gusts_10m',
+  ...Object.fromEntries(RIDGE_WIND_LEVELS.flatMap(p => [[`wind${p}`, `wind_speed_${p}hPa`], [`windDirection${p}`, `wind_direction_${p}hPa`], [`height${p}`, `geopotential_height_${p}hPa`]])),
+};
+const GRID_HOURLY = { snow: SNOW_HOURLY, cover: COVER_HOURLY, storm: STORM_HOURLY, wind: WIND_HOURLY };
 const KM = 111.32;
 // Places on a square grid over bounds [west, south, east, north] about
 // `spacing` km apart, at most max×max (the spacing grows for big areas).
@@ -205,7 +217,7 @@ export async function loadForecastGrid(id, bounds, { kind = 'full', spacing = 8,
   const age = cached ? Date.now() - cached.fetched : Infinity;
   if (cached && (age < maxAge || isOffline(offline))) return { ...cached, stale: age >= maxAge };
   if (isOffline(offline)) throw new Error('No forecast saved for this area (offline)');
-  if (!gridPending.has(id)) gridPending.set(id, download(gridPoints(bounds, { spacing, max }), { hourly: kind === 'snow' ? SNOW_HOURLY : kind === 'cover' ? COVER_HOURLY : HOURLY, air: kind === 'full', signal }).then(async forecasts => {
+  if (!gridPending.has(id)) gridPending.set(id, download(gridPoints(bounds, { spacing, max }), { hourly: GRID_HOURLY[kind] || HOURLY, air: kind === 'full', signal }).then(async forecasts => {
     const value = { format: FORMAT, id, kind, bounds, fetched: Date.now(), forecasts };
     await store(`grid/${id}`, value, { cacheName: WEATHER_GRID_CACHE, keep: 12, prunable: k => !k.startsWith('area-') });
     return value;
@@ -351,6 +363,37 @@ export function marineAt(marine, date) {
   if (best > 3 * HOUR) return null;
   const v = name => marine[name]?.[i];
   return { swell: v('swellHeight') != null ? { height: Math.round(v('swellHeight') * 20) / 20, period: Math.round(v('swellPeriod') * 2) / 2, direction: Math.round(v('swellDirection') / 5) * 5 } : null, windWavePeriod: v('windWavePeriod') != null ? Math.round(v('windWavePeriod') * 2) / 2 : null, windWaveHeight: v('windWaveHeight') != null ? Math.round(v('windWaveHeight') * 20) / 20 : null };
+}
+
+// Thunderstorm ingredients over a region around a place: an 11×11 grid
+// 100 km wide (10 km apart) centred on the place rounded to 0.2°, kept two
+// hours. Offline or on failure the newest saved grid that covers the place
+// and has CAPE (saved areas' full grids have all but the lightning index),
+// with stale: true. Null without any.
+export async function stormGrid(place, { offline = false, signal } = {}) {
+  const c = [+round(place[0], .2).toFixed(1), +round(place[1], .2).toFixed(1)];
+  try { return await loadForecastGrid(`storm-${c.join(',')}`, boundsAround(c, 50), { kind: 'storm', spacing: 10, max: 11, maxAge: 2 * HOUR, offline, signal }); }
+  catch (error) {
+    if (signal?.aborted) throw error;
+    const saved = (await savedGrids(place, 0)).filter(g => g.forecasts?.some(f => Array.isArray(f.cape))).sort((a, b) => b.fetched - a.fetched)[0];
+    return saved ? { ...saved, stale: true } : null;
+  }
+}
+
+// Wind through the height of the mountains over a region around a place: a
+// 9×9 grid 96 km wide (12 km apart; the air above the ground changes slowly
+// across it) centred on the place rounded to 0.2°, kept three hours.
+// Offline or on failure the newest saved grid covering the place with any
+// wind (saved areas' full grids have only the wind near the ground), with
+// stale: true. Null without any.
+export async function windGrid(place, { offline = false, signal } = {}) {
+  const c = [+round(place[0], .2).toFixed(1), +round(place[1], .2).toFixed(1)];
+  try { return await loadForecastGrid(`wind-${c.join(',')}`, boundsAround(c, 48), { kind: 'wind', spacing: 12, max: 9, offline, signal }); }
+  catch (error) {
+    if (signal?.aborted) throw error;
+    const saved = (await savedGrids(place, 0)).filter(g => g.forecasts?.some(f => Array.isArray(f.wind))).sort((a, b) => b.fetched - a.fetched)[0];
+    return saved ? { ...saved, stale: true } : null;
+  }
 }
 
 // Forecasts of snow depth around a place for snowLineFrom: a light grid

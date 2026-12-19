@@ -464,7 +464,9 @@ export function projectSky(alt, az, rotation = SKY_IDENTITY, stereographic = fal
 // the view's center (the stereographic view drops points behind it).
 export function projectVector(point, rotation, stereographic = false) {
   const v = [rotation[0] * point[0] + rotation[1] * point[1] + rotation[2] * point[2], rotation[3] * point[0] + rotation[4] * point[1] + rotation[5] * point[2], rotation[6] * point[0] + rotation[7] * point[1] + rotation[8] * point[2]];
-  const z = clamp(v[2]), angle = Math.acos(z), norm = Math.hypot(v[0], v[1]);
+  // atan2 rather than acos(z): near the center acos resolves only 1.5e-8 rad,
+  // pixels at the highest zooms
+  const z = clamp(v[2]), norm = Math.hypot(v[0], v[1]), angle = Math.atan2(norm, v[2]);
   if (angle < 1e-12) return { x: -0, y: -0, z };
   if (norm < 1e-12 && v[2] < 0) return { x: 2, y: 0, z };
   const k = (stereographic ? Math.tan(angle / 2) : angle / (Math.PI / 2)) / Math.max(norm, 1e-12);

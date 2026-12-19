@@ -1,11 +1,20 @@
 import { THEME_IDS, DEFAULT_THEME, theme } from './themes.js';
 // Path colours: null follows the map template.
-export const DEFAULTS = Object.freeze({ template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, pois: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', trails: false, official: false, radar: false, terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
+export const DEFAULTS = Object.freeze({ template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, pois: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', trails: false, official: false, radar: false, snow: false, snowView: 'forecast', storms: false, stormView: 'forecast', wind: false, windHeight: 2500, windAnimate: false, cloud: false, avalanche: false, avalancheView: 'regions', terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
 export const WALKING_TIMES = ['tobler-mod', 'tobler', 'din'];
 // Geological map: one rock-type palette everywhere, or each survey's own map.
 export const GEOLOGY_STYLES = ['rocks', 'maps'];
 // The panorama's ground: land cover, or a geological map's colours.
 export const PANO_GROUNDS = ['cover', ...GEOLOGY_STYLES];
+// Snow layer: the forecast snow line, or recent satellite views.
+export const SNOW_VIEWS = ['forecast', 'satellite'];
+// Thunderstorm layer: the forecast risk, or lightning seen live.
+export const STORM_VIEWS = ['forecast', 'live'];
+export const WEATHER_LAYERS = ['radar', 'snow', 'storms', 'wind', 'cloud', 'avalanche'];
+// Avalanche layer: the regions' danger levels, or steep slopes by the bulletin.
+export const AVALANCHE_VIEWS = ['regions', 'slopes'];
+// Wind layer heights (m; 0 the ground), as in weather-layers.js.
+export const WIND_HEIGHTS = [0, 1500, 2000, 2500, 3000, 3500, 4000];
 export const PACES = [.7, .8, .9, 1, 1.1, 1.2, 1.3, 1.4];
 export const COLOR_KEYS = ['hiking', 'cycling', 'track', 'footway'];
 export function preferences(value = {}) {
@@ -14,7 +23,7 @@ export function preferences(value = {}) {
   // A colour equal to the template's is not a choice (older versions stored the defaults).
   const lines = theme(result.template).lines;
   for (const k of COLOR_KEYS) if (/^#[0-9a-f]{6}$/i.test(value[k]) && value[k].toLowerCase() !== lines[k]) result[k] = value[k];
-  for (const k of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'radar', 'terrain3d', 'skyline', 'center', 'weather']) if (typeof value[k] === 'boolean') result[k] = value[k];
+  for (const k of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'radar', 'snow', 'storms', 'wind', 'windAnimate', 'cloud', 'avalanche', 'terrain3d', 'skyline', 'center', 'weather']) if (typeof value[k] === 'boolean') result[k] = value[k];
   result.labels = { ...DEFAULTS.labels };
   for (const k of Object.keys(DEFAULTS.labels)) if (typeof value.labels?.[k] === 'boolean') result.labels[k] = value.labels[k];
   if ([20, 50, 100].includes(value.interval)) result.interval = value.interval;
@@ -22,6 +31,13 @@ export function preferences(value = {}) {
   if (GEOLOGY_STYLES.includes(value.geologyStyle)) result.geologyStyle = value.geologyStyle;
   // One base map at a time (see baseMap in app.js).
   if (result.aerial && result.geology) result.geology = false;
+  // One weather layer at a time.
+  const on = WEATHER_LAYERS.find(k => result[k]);
+  for (const k of WEATHER_LAYERS) result[k] = k === on;
+  if (SNOW_VIEWS.includes(value.snowView)) result.snowView = value.snowView;
+  if (STORM_VIEWS.includes(value.stormView)) result.stormView = value.stormView;
+  if (WIND_HEIGHTS.includes(value.windHeight)) result.windHeight = value.windHeight;
+  if (AVALANCHE_VIEWS.includes(value.avalancheView)) result.avalancheView = value.avalancheView;
   if (PANO_GROUNDS.includes(value.panoGround)) result.panoGround = value.panoGround;
   if (PACES.includes(value.pace)) result.pace = value.pace;
   return result;

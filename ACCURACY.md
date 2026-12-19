@@ -1,6 +1,6 @@
 # Astronomical accuracy
 
-Updated: 2 December 2026.
+Updated: 19 December 2026.
 
 This document records the astronomical models in Astrolabium/Coelum, what has
 been validated, the remaining limitations, and possible future improvements.
@@ -31,19 +31,15 @@ Keep these kinds of evidence separate:
   stars and deep-sky objects show the same coordinate resolution as JPL
   positions: RA seconds to 3 decimal places, angular arcseconds to 2.
 
-The sky explorer accepts astronomical years −2000 through 6000, including year
-0, for approximate exploration. This is a practical exploration boundary, not a
-validated common accuracy interval. Individual models and validation sets cover
-narrower intervals. A supported UI date is not a uniform accuracy promise.
+The sky explorer accepts astronomical years −13000 through 16999, including
+year 0: the span of JPL's DE441, to which its Sun, Moon and planets are fitted.
+A supported UI date is not a uniform accuracy promise. Individual models and
+validation sets cover narrower intervals.
 
-The wider bounds follow the ±4000-year interval around J2000 discussed for the
-inner planets in the original [VSOP87 documentation](https://github.com/ctdk/vsop87/blob/master/vsop87.txt).
-That full-series result does not transfer to every body or to this app's
-truncated series: its truncation was audited over 1000–3000 only. Outer planets,
-the Meeus Moon fallback, catalog motion and modelled ΔT have different limits.
-The IAU 2006 precession polynomial also loses accuracy at distant epochs; see
-[Vondrák et al. (2011)](https://doi.org/10.1051/0004-6361/201117274).
-No new arcsecond-level accuracy claim is made for the added dates.
+Since December 2026 the planets, the Moon, the frame and ΔT are built for long
+spans: see [Long-range accuracy](#long-range-accuracy) for what was measured
+against DE441 over the whole interval. Far from the present ΔT, catalog
+motion and DE441's own uncertainty, not the compact series, are the limits.
 
 Meeus equinox/solstice calculations still return unavailable outside −1000–3000.
 Native JPL requests still require the entire requested window inside published
@@ -63,9 +59,9 @@ these test operation, not agreement with independent astronomical references.
 | Annual aberration | Included in drawing, selection/detail coordinates and calculator positions. Compact reduction uses an approximate heliocentric Earth velocity and first-order aberration. |
 | Diurnal aberration | Included in local apparent positions from Earth's rotational velocity; excluded from geocentric positions. |
 | Solar gravitational deflection | Included for stars and distant catalog objects before aberration. A bounded solar monopole model handles directions within the opaque solar disk safely. Detail cards report the included angular shift. |
-| Bias and precession | Shared IAU 2006 frame. Compact analytic ephemerides retain their original frame internally and their outputs are converted. |
+| Bias and precession | Shared IAU 2006 frame within 1500–2500; the long-term Vondrák et al. (2011) precession before 1000 and after 3000, blended smoothly between. Compact analytic ephemerides retain their original frame internally and their outputs are converted. |
 | Nutation | Shared 77-term IAU 2000B series with full fundamental arguments; tested against ERFA's full IAU 2000A model. |
-| Earth rotation | Shared frame uses CIO/equation-of-origins rotation. Compact calculations retain modelled TT/UT1; native refinement can use available IERS information. |
+| Earth rotation | Shared frame uses CIO/equation-of-origins rotation, with a CIO locator integrated along the long-term pole far from J2000. Compact calculations retain modelled TT/UT1; native refinement can use available IERS information. |
 | Coordinate conversions | Dated `radec`, `ecl`, `eq2ecl` and `ecl2eq` use a consistent equinox/obliquity, also used in longitude-event searches. |
 
 Solar deflection here is an astrometric direction correction. Magnification,
@@ -85,9 +81,9 @@ downloaded stars follow the drawing's current observer state.
 
 | Measurement | Sampled result | Evidence |
 |---|---:|---|
-| Compact stellar apparent positions against full ERFA reduction, 1900–2099 | Maximum discrepancy ≈0.0123″ (12.3 mas) | [Stellar checks](tests/stellar-positions.mjs), [independent references](tests/fixtures/stellar-positions.json) |
-| Shared frame against ERFA IAU 2006/2000A, selected dates from −1000 through 3000 | Maximum axis discrepancy ≈0.000919″ | Same checks/references |
-| Shared Earth rotation at those dates | Maximum discrepancy ≈0.000692″ | Same checks/references |
+| Compact stellar apparent positions against full ERFA reduction, 1900–2099 | Maximum discrepancy ≈0.0131″ (13.1 mas) | [Stellar checks](tests/stellar-positions.mjs), [independent references](tests/fixtures/stellar-positions.json) |
+| Shared frame against ERFA, 13 dates from −2000 through 6000 (IAU 2006/2000A within 1000 years of J2000, the long-term precession beyond) | Maximum axis discrepancy ≈0.00101″ | Same checks/references |
+| Shared Earth rotation at those dates | Maximum discrepancy ≈0.0050″, at the dates beyond 2000 years from J2000; the CIO locator there is integrated, not a series | Same checks/references |
 
 The full stellar comparison shares the app's TT/UT1 clock assumptions and
 disables atmospheric refraction and polar motion. Its synthetic catalog
@@ -97,13 +93,14 @@ not an exhaustive audit over four millennia.
 
 During development the largest sampled stellar discrepancy changed from
 0.924″ to 0.1681″ after solar deflection, then to 0.0123″ after the frame
-upgrade. The original 0.924″ case was a synthetic star near the Sun on
+upgrade; 0.0131″ after the long-range frame changes of December 2026 and 0.0130″
+with the series fitted to DE441. The original 0.924″ case was a synthetic star near the Sun on
 21 March 2026; most of that discrepancy was omitted solar deflection.
 
 ### Remaining stellar discrepancy and decision
 
-The main remaining contribution is the compact Earth state: truncated
-VSOP87 heliocentric position/velocity, versus the barycentric observer state
+The main remaining contribution is the compact Earth state: heliocentric
+position/velocity from the series fitted to DE441, versus the barycentric observer state
 needed for more precise stellar parallax and aberration. Other contributions
 include first-order aberration, the finite nutation series and small
 differences in space-motion propagation.
@@ -133,11 +130,12 @@ be validated and benchmarked before changing the default.
 
 ## Solar-system models and events
 
-The compact Sun/planet model uses truncated VSOP87D with planetary light time
-and observer aberration. “Planetary aberration” is the combined effect of light
-time and aberration, not a third independent correction to add. The Moon uses
-a refined compact series over 1600–2400 and a Meeus fallback outside that
-interval. Major planetary-moon series were fitted and audited over 1900–2100.
+The compact Sun/planet model uses series fitted to JPL's DE441 over −13000 to
+17000 (`js/longterm.js`), in the fixed J2000 ecliptic, with planetary light
+time and observer aberration. “Planetary aberration” is the combined effect of
+light time and aberration, not a third independent correction to add. The Moon
+uses a refined compact series over 1600–2400 and, outside it, a lunar series
+fitted to DE441 in the mean ecliptic of date. Major planetary-moon series were fitted and audited over 1900–2100.
 
 Implemented event geometry includes finite disks, planetary flattening,
 differential light time, the Sun's angular size, umbra/penumbra, visible
@@ -161,12 +159,87 @@ Prefer native refinement for critical outer-planet occultation calculations.
 More accurate parent-planet positions alone do not make compact satellite
 orbits or event geometry authoritative.
 
+## Long-range accuracy
+
+For long phenomena and archaeoastronomy, December 2026 changed the frame, the
+planetary series and ΔT so that they keep their accuracy far from J2000.
+
+| Part | Before | Now |
+|---|---|---|
+| Planets | VSOP87D (ecliptic of date), truncated for 1000–3000, with Meeus's FK5 correction | Heliocentric longitude, latitude and distance fitted to DE441 over −13000 to 17000 (Earth's centre; system barycentres from Mars on), in the VSOP87 J2000 ecliptic rotated to the ICRS (VSOP87→FK5 from vsop87.txt, FK5→ICRS from ERFA `fk5hip`). Each is a mean longitude plus a Chebyshev polynomial in time and periodic terms whose amplitudes are Chebyshev polynomials too, so they drift and the great inequalities keep their phase. The frequencies come from a frequency analysis of DE441, seeded by VSOP87B's largest terms. Largest heliocentric difference from DE441 over 200,000 random epochs: 2.1″ (Saturn's longitude); about 22,000 numbers for the eight planets |
+| Moon | Meeus's series outside 1600–2400 | Outside 1600–2400, a lunar series fitted to DE441 in the plane of the long-term mean ecliptic of date: Meeus's fundamental arguments (not refitted: they stay within about 1′ of DE441's motion even at −13000), periodic terms with slowly varying amplitudes, planetary terms from the 1600–2400 series. Within 13.7″ in longitude, 4.6″ in latitude and 3.3″ (6 km) in distance of DE441 over the whole span; about 4,600 numbers. Blended with the 1600–2400 series over three years at each of its ends |
+| Precession | IAU 2006 polynomial everywhere; the Moon and legacy coordinates in IAU 1976 | IAU 2006 within 1500–2500, [Vondrák, Capitaine and Wallace (2011)](https://doi.org/10.1051/0004-6361/201117274) before 1000 and after 3000, a smoothstep blend of the matrices between; the obliquity, the Moon's frame and sidereal time follow the same matrix |
+| Nutation | IAU 2000B with polynomial arguments | Unchanged, with the cubic and quartic argument terms frozen beyond ±4000 years of J2000 |
+| CIO locator *s* | IAU 2006 series (142″ wrong at −2000) | Far from J2000, integrated along the long-term pole (`js/precision-cio-longterm.js`, every 25 years from −14000 to 19000) with the secular, order-0 periodic and nutation cross terms; within 5 mas of ERFA over ±4000 years |
+| ΔT | Espenak and Meeus (2006) polynomials from −500, the Morrison and Stephenson (2004) parabola before | Table S15.2020 splines of [Morrison, Stephenson, Hohenkerk and Zawilski (2021)](https://doi.org/10.1080/00218828.2021.1873622) from −720 to 2019, the long-term parabola −320 + 32.5 u² before, joined by an 800-year cubic Hermite patch; measured values from 2010, extrapolation after. Uncertainty model unchanged |
+| Calendar | Proleptic Gregorian only | Optional historical calendar: Julian before 15 October 1582 |
+
+Measured against JPL DE441 (geocentric astrometric directions at TT, six dates
+in each of 28 years from −9500 to 9500 from JPL Horizons, and in 12 more years
+out to −13000 and 16999 from DE441 itself; maxima by era;
+[test](tests/longterm-positions.mjs),
+[Horizons fixture](tests/fixtures/horizons-longterm.json) and its
+[generator](tools/horizons-longterm-reference.py),
+[DE441 fixture](tests/fixtures/de441-longterm.json) and its
+[generator](tools/de441-samples.py); the two agree within 0.005″ at ±9500):
+
+| Body | 1000–3000 | −9500–9500 | −13000–16999 |
+|---|---|---|---|
+| Sun | 0.4″ | 0.6″ | 0.9″ |
+| Mercury | 0.6″ | 1.1″ | 1.3″ |
+| Venus | 1.3″ | 2.5″ | 2.8″ |
+| Mars | 2.0″ | 2.2″ | 1.8″ |
+| Jupiter | 0.7″ | 0.6″ | 0.9″ |
+| Saturn | 0.8″ | 1.4″ | 0.9″ |
+| Uranus | 0.8″ | 0.7″ | 1.2″ |
+| Neptune | 0.3″ | 0.3″ | 0.4″ |
+| Moon | 4.7″ (1.4″ in 1600–2400) | 7.7″ | 10.9″ |
+
+Over −6000 to 8000 the earlier models were off by up to 16″ (Sun), 2.2′
+(Mars), 59′ (Jupiter), 86′ (Saturn), 2.6′ (Neptune) and 48′ (the Moon), and
+VSOP87 was not meant for use beyond that. Near the present the fitted series
+match VSOP87 for the inner planets and improve on it for Uranus and Neptune
+(Uranus 1.3″ against Horizons over 1600–2400 in `tests/run.mjs`, from 4.0″).
+Venus and Mars are larger geocentrically than heliocentrically because the
+Earth's position error is magnified near inferior conjunction and opposition.
+DE441 itself is an integration fitted to modern observations, and its own
+uncertainty grows far from the present, most of all for the Moon, whose
+tidal acceleration is extrapolated. These figures measure the compact series
+against DE441, not DE441 against the sky.
+These positions are at TT. A date's local sky also depends on ΔT, which near
+−2000 is known only to about ±20 minutes (1σ) and is the dominant uncertainty
+for anything tied to the Earth's rotation.
+
+Further checks:
+
+| Scope | Result | Evidence |
+|---|---|---|
+| Long-term frame against ERFA `ltpb`, `nut06a` and an independently integrated *s*, −2000 to 6000 | Frame discrepancy ≤0.005″ beyond 2000 years from J2000, ≤0.002″ nearer | [Stellar references](tests/fixtures/stellar-positions.json), [generator](tools/stellar-reference.py) |
+| ΔT against Skyfield's copy of Table S15.2020 and its long-term patch | Within 0.05 s over −2000 to 2019; Stellarium's copy of the table is identical | Development comparison; source values in `js/astro.js` |
+| Calendar conversion | Julian and Gregorian dates agree with `js/calendars.js` on 20,000 random dates; the ten dropped days of October 1582 are rejected | [Browser test](tests/coelum-calendar-browser.mjs) |
+
+ΔT changed by up to about +550 s near −2000 and −140 s at year 0 compared with
+the earlier model. That is within its uncertainty, but it moves ancient eclipse
+tracks by up to a few degrees of longitude. In the settings, ΔT can be shifted
+by ±1σ or ±2σ for all views and workers. Times stay universal time, so a shift
+leaves the stars in place and moves events and the Moon along its orbit. The
+historical calendar changes only how dates are written and entered.
+
+Decisions: the sky explorer covers −13000 to 16999, DE441's span. The
+long-term Moon is fitted to about 10″ rather than to the 1″ of the
+1600–2400 series: far from the present the uncertainties of ΔT (hours) and of
+DE441's lunar orbit are far larger, and the smaller series keeps the download
+small (`js/longterm.js` is 220 KB, against 115 KB for the truncated VSOP87B it
+replaces). Evaluating a body takes about 17 µs (14 µs before). The proleptic
+Gregorian calendar stays the default, matching ISO dates and the other
+calculators.
+
 ## Limits that remain important
 
 | Area | Limitation / possible improvement |
 |---|---|
 | Stellar catalogs | Missing or uncertain parallax/radial velocity, catalog epoch transformations, binaries and long extrapolations can dominate numerical reduction errors. Chart propagation does not include radial velocity. |
-| Earth rotation and civil time | Modelled ΔT, future UT1 and unknown future leap seconds limit event timing/geography. Native calculations report rotation uncertainty where IERS data are unavailable. |
+| Earth rotation and civil time | Modelled ΔT, future UT1 and unknown future leap seconds limit event timing/geography. Before about 700 BCE ΔT rests on the tidal parabola alone, and its uncertainty reaches hours by −4000; the settings can shift it by ±1σ or ±2σ to show the effect. Native calculations report rotation uncertainty where IERS data are unavailable. |
 | Lunar terrain | Solar-eclipse and lunar-occultation contacts use a smooth mean limb. Terrain-dependent grazing contacts and Baily's beads require a validated DEM, orientation and line-of-sight limb model. Sky's terrain silhouette illustrates lunar edge effects using the loaded elevation map and topocentric orientation; it does not change contact calculations or provide validated bead timings. Surface lighting remains bump mapped. |
 | Planetary-moon events | Compact orbit errors, adopted radii, atmospheric limbs and grazing geometry affect timing. Mutual moon events, rings covering moons and local-observer parallax are outside the current geocentric event model. |
 | Atmospheric refraction | Sky uses configurable local pressure and temperature (pressure follows elevation by default); rise/set times retain standard refraction. Real vertical weather profiles near the horizon can dominate astrometric improvements. |
@@ -180,6 +253,7 @@ orbits or event geometry authoritative.
 | Status | Work | Reason to revisit |
 |---|---|---|
 | Deferred by explicit decision | Barycentric Earth state and relativistic aberration in the compact path | A demonstrated requirement below the present ≈12 mas sampled residual; use existing native refinement first. |
+| Planned (long range, phase 3) | Wider hosted DE441 records, radial velocities for bright stars, equinoxes and solstices without the −1000–3000 limit | Native refinement and seasonal events for archaeoastronomy. |
 | Candidate | Better stellar space-motion/radial-velocity coverage and explicit catalog uncertainty | High-proper-motion/nearby stars or long extrapolations become limiting. |
 | Candidate | Denser stellar/frame audits, especially near the Sun, poles, high proper motion and date limits | Expand evidence before tightening accuracy claims. |
 | Candidate | Full nutation series | A requirement below the present sub-mas sampled frame discrepancy justifies the additional model. |
@@ -232,6 +306,7 @@ Useful regression entry points:
 
 ```sh
 node tests/stellar-positions.mjs
+node tests/longterm-positions.mjs
 node tests/run.mjs
 node tests/astronomy-accuracy.mjs
 node tests/precision.mjs

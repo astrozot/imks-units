@@ -16,7 +16,11 @@ map turn with the phone's compass, and the button turns green; a third tap, or
 turning the map by hand, stops it and turns it north up); **3D** terrain; the
 base map, which steps through the map, aerial photos and the geological map
 (its icon shows the one on screen, and it is green off the plain map; the
-same choice is under **Base map** in Options); and the rain radar. While your location is shown,
+same choice is under **Base map** in Options); and weather, which opens a
+column of weather layers below it, the rain radar, snow, thunderstorms, wind, low cloud and avalanches, one at a time (tap
+one to show it, tap it again to hide it; the button is green and shows the
+layer's icon while one is on; the same choice is under **Weather layer** in
+Options). While your location is shown,
 a blue cone shows where the phone points: the top edge of the screen when the
 phone is flat, the back camera when it is upright (it turns smoothly between
 the two, in portrait or landscape). On an iPhone the first tap shows only your
@@ -264,7 +268,7 @@ tiles is downloaded.
 
 ### Rain radar
 
-**Rain radar** (radar button or Options, online) draws what weather radars see: rain and snow
+**Rain radar** (weather button or Options → **Weather layer**, online) draws what weather radars see: rain and snow
 in the last two hours, every 10 minutes, and 90 minutes ahead. A bar above the
 dock plays the frames or steps through them with its slider; forecast times
 are marked as such. Colours follow the echo strength, labelled with the rain
@@ -295,6 +299,136 @@ Everything runs in the browser (`../js/radar.js`, `../js/radar-worker.js`,
 and its frames.
 
 ### Aerial photos
+
+**Snow** (weather button or Options → **Weather layer**; `weather-layers.js`)
+shows where the ground is snowy, in two views chosen in its bar above the
+dock (remembered):
+
+- **Forecast**: the terrain above the forecast snow line is tinted pale blue,
+  every three hours for the next week (slider and play, as for the radar; the
+  bar says the line in words, "Snow above about 1,850 m"). The line comes from
+  the snow depths Open-Meteo forecasts for a 7×7 grid of places 42 km wide
+  around the map centre, each at its own model elevation (`snowForecasts` and
+  `snowLineFrom` in `../js/weather.js`, the same line as the panorama's snow),
+  fetched again when the centre moves to another 0.1° cell. It is one line for
+  the whole view, drawn on the elevation model as a `color-relief` layer
+  (so it also works offline over saved areas' terrain, from a saved area's
+  forecast grid), and is shown from zoom 8 in: farther out a single line
+  would mislead. Aspect is ignored: sunny south faces often thaw a few hundred
+  metres higher, north faces lower.
+- **Satellite**: NASA's daily VIIRS snow maps (NOAA-21, about 375 m, through
+  [GIBS](https://earthdata.nasa.gov/gibs), no key) of the last six days,
+  stacked newest on top: clouds and night are transparent in each day's map,
+  so every place shows its latest clear view, and stays blank only if clouds
+  hid it all six days. The maps' yellow-to-red palette is turned to blues.
+  Needs a connection; never saved offline.
+
+**Thunderstorms** (weather button or Options → **Weather layer**;
+`weather-layers.js`), two views chosen in its bar (remembered):
+
+- **Forecast**: the storm risk hour by hour for the next three days, drawn as
+  a soft field over an 11×11 grid of places 100 km wide around the map centre
+  (`stormGrid` in `../js/weather.js`; fetched again when the centre moves to
+  another 0.2° cell, kept two hours; offline, a saved area's forecast grid).
+  Each place and hour is *possible* (yellow), *likely* (orange) or *expected*
+  (magenta) (`stormLevel`): expected when the model forecasts a thunderstorm
+  (weather code 95, 96, 99) backed by DWD ICON-D2's lightning potential index
+  (from 2 J/kg) or CAPE (from 500 J/kg), or the index alone reaches 10 J/kg;
+  likely for the model's storm alone (in heavy winter rain and snow models
+  flag storms place by place without either), an index from 3 J/kg, or CAPE
+  from 1,500 J/kg with rain likely (probability 30 % or 0.1 mm); possible from
+  1.5 J/kg, or CAPE from 800 J/kg with rain likely (the route warnings' rule).
+  Hail (`hailFlags`) is drawn in ice blue over the level: the model's
+  thunderstorm with hail (weather codes 96 and 99, which Open-Meteo has only
+  in central Europe), or anywhere a likely storm with CAPE from 2,000 J/kg;
+  the bar then adds "with hail". The lightning index covers
+  central Europe for about two days and is missing elsewhere and later. Each
+  level holds an hour either side, since models place storms better in the
+  day than in the hour. The bar says the risk at the map centre ("here", its
+  nearest grid place) or within 25 km ("nearby"), and offers a jump to the
+  next hour with a risk nearby. Shown from zoom 7 in.
+- **Live**: lightning seen from space by the Lightning Imager on Meteosat
+  Third Generation (EUMETSAT's [EUMETView](https://view.eumetsat.int/) map
+  service, layer `mtg_fd:li_afa`, accumulated flash area, no key): one
+  request merges the last hour of five-minute products, drawn at half
+  opacity, and the last 15 minutes on top at full opacity. Data arrive about
+  10–15 minutes late; the window moves every five minutes. Needs a
+  connection. The same lightning (`lightningOverlay`) is drawn on top of the
+  **Rain radar**'s rain whenever the radar is on, always the latest hour
+  whatever time the radar's slider shows.
+
+**Wind** (weather button or Options → **Weather layer**; `weather-layers.js`)
+draws arrows where the wind blows, coloured by speed and labelled in km/h,
+hour by hour for the next four days, at a height chosen in its bar
+(remembered): the ground (Open-Meteo's wind 10 m up, with gusts in the bar's
+text) or 1,500–4,000 m in 500 m steps for ridges and summits. The grid is 9×9
+places 96 km wide, 12 km apart, around the map centre (`windGrid` in
+`../js/weather.js`, fetched again in another 0.2° cell, kept three hours): the
+air above the ground changes slowly across it. At a height the wind is
+interpolated as a vector between the ground wind and the pressure levels
+from 900 to 500 hPa above that place's ground (`windAt`); levels below the
+ground are left out (models fill them with made-up air), and a place more
+than 300 m higher than the chosen height gets no arrow. Colours: under 20,
+from 20, 40 (tiring on a ridge), 60 (hard to stand on an exposed crest), 80
+(dangerous), 100 km/h. Crests and passes speed the wind up, and gusts are not
+forecast above the ground. Arrows thin out among themselves as you zoom out
+and never hide names; shown from zoom 7. Offline, a saved area's forecast
+grid gives the ground wind.
+
+**Animate** in the wind bar (remembered, off by default) sets particles
+drifting with the wind on a canvas of their own over the map, so the map is
+not redrawn (`windParticles`). The wind is interpolated bilinearly between
+the grid's places (`windField`, `fieldAt`) and turned into screen motion on
+a 24 px grid each time the map stops: its direction by projecting a short
+step along it (so bearing and pitch are right), its speed exaggerated to
+0.9 px/s per km/h at any zoom; colours as the arrows'. Up to 1,500 particles,
+30 frames a second, trails fading each frame. For the battery it draws
+nothing while the map moves or the page is hidden, and stops after a minute
+without a touch, a move or a new hour (the bar says so; touching the map
+resumes it). The grid is 12 km apart at one height, so it shows the broad
+flow, not winds bending through valleys and passes.
+
+**Low cloud** (weather button or Options → **Weather layer**;
+`weather-layers.js`) tints the ground inside cloud grey, hour by hour for the
+next three days, so you can see whether a walk will be in fog and whether
+the summits rise above a sea of clouds. The cloud layers are the panorama's
+(`loadCloudProfile` and `cloudLayersAt` in `../js/weather.js`: cloud cover at
+14 pressure levels, calibrated to the model's low, middle and high cover)
+for the map centre rounded to 0.2°, fetched again in another cell. Layers
+with a base below 5,000 m and at least 30 % cover make bands, merged across
+gaps under 300 m (the profile splits one deep deck where low cloud becomes
+middle cloud) (`cloudBands`); each is drawn from its base to its top on the
+elevation model as a `color-relief` layer, darker with more cover and soft
+over 120 m at either edge (`cloudRamp`), and said in the bar ("Cloud
+1,100–2,350 m, clear above", `cloudText`). Shown from zoom 8 in: one profile
+for the view. Heights come from levels 500–1,000 m apart, so bases and tops
+are good to a few hundred metres. Needs a connection (or a cached profile).
+
+**Avalanches** (weather button or Options → **Weather layer**;
+`avalanche-layer.js`) maps the EAWS bulletins the route's avalanche check
+uses (`avalanche.js`: avalanche.report's files for yesterday, today and
+tomorrow, for the warning areas in view, at most 12, from zoom 6.5). Its times
+are now, this afternoon when a bulletin rates morning and afternoon apart,
+and tomorrow (morning and afternoon) once tomorrow's bulletin is out. Two
+views (remembered):
+
+- **Regions**: each micro-region filled in the EAWS colour of its highest
+  level then (`dangerSplit`; "+" levels as their whole level), outlined, and
+  from zoom 8 labelled with the level, or both levels and the elevation limit
+  where the rating changes with elevation ("3 above 2,200 m / 2 below").
+  Outlines are the regions' rings turned into GeoJSON polygons (even-odd:
+  `ringsToPolygons`). The bar gives the region at the map centre: its rating
+  in words and, below, its name and problems with aspects and elevations
+  (`regionText`).
+- **Slopes** (from zoom 12, at most 12 z12 elevation tiles): every second
+  pixel of the z12 Terrarium tiles (about 27 m) gets its slope and aspect
+  over about 50 m (`DemGrid.coarse`); slopes of 25–55° are classified by
+  the route check's `classify` against the bulletin of their region (looked
+  up per block of about 430 m) at their elevation: orange care, red avoid.
+  Only the slopes themselves: the runouts below them are not traced (the
+  route check does that along a route), wet-snow problems always count (no
+  warming test), and what a 13 m elevation model cannot see (gullies,
+  cornices, small terrain traps) is missing. A planning aid, not a decision.
 
 **Geological map** (base-map button, or Options → **Base map**, online) colours the ground under the shaded
 relief, lakes, contours, trails and labels, as on a printed geological map.
@@ -649,7 +783,7 @@ The sky uses Coelum's physical scattering model, the same one that hazes the
 distant terrain, so far ridges meet a matching horizon; it is never shown
 darker than a moonless night sky. The Sun and Moon (with its phase, its map
 once zoomed in, and a halo) and the planets Mercury to Uranus come from
-Coelum's ephemerides (VSOP87 and its lunar series); the 5,064 stars to V 6 come
+Coelum's ephemerides (series fitted to JPL's DE441); the 5,064 stars to V 6 come
 from `stars.js`, generated by `tools/terra-stars.mjs` from Coelum's catalogue.
 Stars and planets appear when they would be visible to the eye: the limiting
 magnitude follows the local sky brightness, the Moon's light and extinction

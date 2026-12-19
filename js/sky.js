@@ -26,10 +26,10 @@ const BODIES = ["sun", "moon", "mercury", "venus", "mars", "jupiter", "saturn", 
 const MOON_PLANETS = ["mars", "jupiter", "saturn", "uranus", "neptune"];
 
 // Errors of the apparent geocentric positions (arcseconds), from the
-// comparison with JPL Horizons over 1600 to 2400 (VSOP87 itself drifts for
-// Uranus and Neptune; the Moon 2″ near the interval ends, 10″ outside), and of the
-// distances (relative)
-const POS_ERR = { sun: 0.3, moon: 1.5, mercury: 1, venus: 1, mars: 1.5, jupiter: 1, saturn: 1.5, uranus: 4, neptune: 6 };
+// comparison with JPL Horizons over 1600 to 2400 and with DE441 over
+// −13000 to 17000 (the series of longterm.js; the Moon 2″ near the ends of
+// moonseries.js, about 12″ outside), and of the distances (relative)
+const POS_ERR = { sun: 0.5, moon: 1.5, mercury: 1, venus: 1.5, mars: 1.5, jupiter: 1, saturn: 1, uranus: 1.5, neptune: 1 };
 const DIST_ERR = { moon: 1e-5 };
 // Errors of the magnitudes: of the formulas against observations, and for
 // Mars its seasons and the face it shows (not modeled)
@@ -66,7 +66,7 @@ function posError(body, t, dist) {
   let e = POS_ERR[body];
   if (body === "moon") {
     const T = Math.abs(centuries(t));
-    e = T > 4 ? 10 : T > 3 ? 2 : e;
+    e = T > 4 ? 12 : T > 3 ? 2 : e;
   }
   if (typeof body === "object") {
     if (body.sgp4) return Math.min(SAT_KM(Math.abs(t - body.epoch) / 86400) / dist / RAD, 180);

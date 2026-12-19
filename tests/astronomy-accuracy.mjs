@@ -58,9 +58,11 @@ for (const [body, rows] of Object.entries(fixture.stellariumMain)) {
       ours = rotate(heliocentric(body, T), n.eps0 * rad);
       ref = precessVector(rotate(reference, 23.439291111 * rad), T);
     }
-    // ELP82B and the modern Horizons fit differ more near the endpoints;
-    // outside 1600–2400 the app deliberately uses its Meeus fallback.
-    const tolerance = body === 'moon' ? (Math.abs(T) < 4 ? 20 : 30) : 1;
+    // ELP82B and the modern Horizons fit differ more near the endpoints.
+    // The planets are fitted to DE441: they meet Stellarium's VSOP87 within
+    // VSOP87's own error, a few arcseconds for Uranus and Neptune by 1600
+    // and 2400 (tests/longterm-positions.mjs checks them against DE441).
+    const tolerance = body === 'moon' ? (Math.abs(T) < 4 ? 20 : 30) : body === 'uranus' || body === 'neptune' ? 8 : 1.5;
     assert.ok(angle(ours, ref) < tolerance, `${body} geometric Stellarium comparison at ${jd}`);
   }
 }
