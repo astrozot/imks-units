@@ -510,7 +510,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('#log-list .log-trip').length === 1);
   assert.match(await page.locator('#log-list .log-trip').textContent(), /275 points/);
   await page.locator('#log-list .log-trip').click();
-  await page.waitForFunction(() => /likely track between your logged positions.*one ride left out/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 60000 }).catch(async error => { throw new Error(`${error.message}: ${await page.locator('#route-note').textContent()} | ${await page.locator('#notice').textContent()}`); });
+  await page.waitForFunction(() => /likely walk between your logged positions.*one ride left out/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 60000 }).catch(async error => { throw new Error(`${error.message}: ${await page.locator('#route-note').textContent()} | ${await page.locator('#notice').textContent()}`); });
   assert.ok(!(await page.locator('#route-sheet').isHidden()));
   assert.equal(await page.locator('.route-point').count(), 2, 'Only the start and the end are markers');
   const logStops = await page.locator('#route-stop-list li').count();
@@ -534,7 +534,7 @@ try {
   await page.click('#open-track');
   await page.waitForFunction(() => /5 points/.test(document.querySelector('#log-list .log-trip')?.textContent));
   await page.locator('#log-list .log-trip').click();
-  await page.waitForFunction(() => /likely track between your logged positions/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 30000 });
+  await page.waitForFunction(() => /likely walk between your logged positions/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 30000 });
   assert.ok(await page.locator('#route-edit').isVisible() && await page.locator('#route-loop').isHidden());
   const editIdle = () => page.waitForFunction(() => /^Editing/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 30000 });
   await page.click('#route-edit');
@@ -599,6 +599,15 @@ try {
   await page.click('#route-undo');
   await editIdle();
   await viewShows(view => view.filter(f => f.state === 'anchor').length === 5, 'undone');
+  // Redo brings the dragged point back; undo again.
+  assert.ok(await page.locator('#route-redo').isVisible() && await page.locator('#route-redo').isEnabled(), 'Redo offered');
+  await page.click('#route-redo');
+  await editIdle();
+  await viewShows(view => view.filter(f => f.state === 'anchor').length === 6, 'redone');
+  assert.ok(await page.locator('#route-redo').isDisabled());
+  await page.click('#route-undo');
+  await editIdle();
+  await viewShows(view => view.filter(f => f.state === 'anchor').length === 5, 'undone again');
   await page.click('#route-restore');
   await editIdle();
   await viewShows(view => !view.some(f => f.state === 'straight'), 'started again');
@@ -610,14 +619,32 @@ try {
   await editIdle();
   await page.click('#route-edit');
   await viewShows(view => !view.some(f => f.state === 'anchor'), 'no handles once done');
+  assert.ok(await page.locator('#route-redo').isHidden(), 'Redo only while editing');
   await page.locator('#route-sheet [data-close]').click();
   await page.click('#open-track');
   await page.locator('#log-list .log-trip').click();
-  await page.waitForFunction(() => /likely track between your logged positions.*stretch/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 30000 });
+  const shownAs = word => page.waitForFunction(word => new RegExp(`likely ${word} between your logged positions.*stretch`).test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), word, { timeout: 30000 });
+  await shownAs('walk');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:route')).track.waypoints.filter(f => f[6] === 1).length), 1);
+  // Another mode while the trip is shown: traced again for it, the edits kept.
+  await page.click('#route-modes [data-mode="bike"]');
+  await shownAs('ride');
+  let bike = await keptTrip();
+  for (let i = 0; i < 50 && bike.mode !== 'bike'; i++) { await page.waitForTimeout(100); bike = await keptTrip(); }
+  assert.ok(bike.mode === 'bike' && bike.edited && bike.waypoints.filter(f => f[6] === 1).length === 1, 'traced for cycling, edits kept');
+  await page.click('#route-modes [data-mode="hike"]');
+  await shownAs('walk');
+  // A trip opens in its own mode, not the planner's (here set to Car).
+  await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
+  await page.click('#route-modes [data-mode="car"]');
+  await page.locator('#route-sheet [data-close]').click();
+  await page.click('#open-track');
+  await page.locator('#log-list .log-trip').click();
+  await shownAs('walk');
+  assert.equal(await page.getAttribute('#route-modes [data-mode="hike"]', 'aria-checked'), 'true');
   await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
   await page.locator('#route-sheet [data-close]').click();
-  console.log('Editing a rebuilt trip (join straight, add by dragging, undo, start again, kept) passed.');
+  console.log('Editing a rebuilt trip (join straight, add by dragging, undo/redo, start again, kept, mode change) passed.');
   assert.equal(providerRequests, before, 'Offline reload must make no provider requests');
   await page.click('#open-packs');
   await page.getByRole('button', { name: 'Remove', exact: true }).click();

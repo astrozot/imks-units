@@ -49,6 +49,7 @@
     <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Z"/><path d="M9 4v14m6-12v14"/></symbol>
     <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
     <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4v14m-3-3 3 3 3-3M17 20V6m-3 3 3-3 3 3"/></symbol>
     <symbol id="i-loop" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4h-4"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
@@ -212,6 +213,7 @@
       <input id="route-file" type="file" multiple hidden>
       <div class="route-actions">
         <button id="route-undo" type="button"><svg aria-hidden="true"><use href="#i-undo"/></svg><span>Undo</span></button>
+        <button id="route-redo" type="button" hidden><svg aria-hidden="true"><use href="#i-redo"/></svg><span>Redo</span></button>
         <button id="route-reverse" type="button"><svg aria-hidden="true"><use href="#i-swap"/></svg><span>Reverse</span></button>
         <button id="route-loop" type="button" aria-pressed="false" title="Return to the first point (loop)"><svg aria-hidden="true"><use href="#i-loop"/></svg><span>Loop</span></button>
         <button id="route-edit" type="button" aria-pressed="false" title="Correct the track: move it, add points, join stretches straight" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span></button>

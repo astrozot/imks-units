@@ -2,7 +2,7 @@
 // routed along the trails and streets, like a planned route; the routed legs
 // are then joined at the trail points nearest to the fixes (not at the fixes
 // themselves, which are off by a few metres), and the short spurs where a
-// leg runs out to a noisy fix and straight back are cut. Pure functions
+// leg runs out to a noisy fix and back are cut. Pure functions
 // (tested in Node); the routing itself is done by the route planner.
 // A fix is [time ms, lon, lat, accuracy m, trip id, gap]; gap = 1 for the
 // first fix after a pause (not joined to the one before).
@@ -11,7 +11,9 @@
 // form: the fixes, moved or with points added in between, plus a seventh
 // field: straight = 1 joins the waypoint to the next one with a straight line
 // instead of routing (where the map is wrong, e.g. a trail marked closed).
-// Waypoints placed by hand have accuracy 0: the line goes exactly there.
+// Waypoints placed by hand have accuracy 0: the line joins the trail
+// within 20 m of them (dropping one beside the trail means "along here"),
+// and goes out to one farther off; next to a straight stretch, exactly there.
 // Stretch i runs from waypoint i - 1 to waypoint i.
 import { distance } from './position-log.js';
 
@@ -37,7 +39,8 @@ export function planPairs(fixes, maxKmh) {
     const seconds = Math.max(1, (f[0] - anchor[0]) / 1000), straight = distance(anchor, f);
     if (forced) { pairs.push({ a: anchor, b: f, i, seconds, straight, forced: true }); anchor = f; return; }
     if (straight / seconds * 3.6 > maxKmh) { pairs.push({ a: anchor, b: f, i, ride: true }); anchor = f; return; }
-    if (straight < noiseOf(anchor, f)) {
+    // (A waypoint placed by hand is never merged into a stay: it was put there.)
+    if (straight < (anchor[3] === 0 || f[3] === 0 ? 3 : noiseOf(anchor, f))) {
       // Staying put: the same place, a later time (breaks stay breaks).
       pairs.push({ a: anchor, b: f, i, stay: true });
       anchor = [f[0], anchor[1], anchor[2], anchor[3], f[4], 0];
@@ -48,27 +51,94 @@ export function planPairs(fixes, maxKmh) {
   });
   return pairs;
 }
-// How far a fix may be from the trail before the line goes out to it: none
+// How far a fix may be from the trail before the line goes out to it: less
 // for a waypoint placed by hand (accuracy 0).
-export const reach = f => f[3] === 0 ? 3 : Math.max(40, 2 * (f[3] ?? 20));
+export const reach = f => f[3] === 0 ? 20 : Math.max(40, 2 * (f[3] ?? 20));
+const byHand = pair => pair.a[3] === 0 || pair.b[3] === 0;
 
 // Is a routed leg believable for this pair? Not if it would take longer than
 // the time you took, or if it is a long detour (the other side of a river).
-export function believable(pair, leg, maxKmh) {
-  if (!leg || leg.error || !leg.coords?.length) return false;
+// (Next to a waypoint placed by hand the time is only interpolated: not checked.)
+export function believable(pair, leg, maxKmh) { return !unbelievable(pair, leg, maxKmh); }
+// Why not: 'error' (no route), 'slow' (longer than you had time for), 'detour'; or ''.
+export function unbelievable(pair, leg, maxKmh) {
+  if (!leg || leg.error || !leg.coords?.length) return 'error';
   const length = leg.length ?? lineMetres(leg.coords);
-  return length / pair.seconds * 3.6 <= maxKmh && length <= 2.5 * pair.straight + 150;
+  if (length > 2.5 * pair.straight + 150) return 'detour';
+  return !byHand(pair) && length / pair.seconds * 3.6 > maxKmh ? 'slow' : '';
 }
 function lineMetres(coords) { let s = 0; for (let i = 1; i < coords.length; i++) s += metres(coords[i - 1], coords[i]); return s; }
 
-// How many points at the start of `line` retrace the end of `current`
-// backwards (a spur: out to a fix and back), if that spur is short.
-export function spurLength(current, line, limit = SPUR) {
-  let k = 0, length = 0;
-  while (k + 1 < line.length && current.length - 2 - k >= 0 && metres(line[k + 1], current[current.length - 2 - k]) < 8) {
-    length += metres(line[k], line[k + 1]); k++;
+// A short excursion where a leg ends at a fix and the next starts there:
+// the track runs out to the trail point nearest the fix and comes back to
+// where it was (along the same way, or along another one). Such a spur is
+// noise when it is short (`spur` each way), or, up to `LONG` each way, when
+// the fix itself lies near where the track would go on without it (a fix
+// that was matched to the wrong trail). Returns { p, q }, current[p] and
+// line[q] being the same place (within 10 m) or a little apart along the way
+// on (the fix within reach of the line between them): the part between is
+// cut; or null.
+export const LONG = 300;
+const flat = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos(b[1] * Math.PI / 180), (a[1] - b[1]) * 110574);
+function toSegment(x, a, b) {
+  const k = 111320 * Math.cos(x[1] * Math.PI / 180), ax = (a[0] - x[0]) * k, ay = (a[1] - x[1]) * 110574, bx = (b[0] - x[0]) * k, by = (b[1] - x[1]) * 110574;
+  const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy, t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+  return Math.hypot(ax + dx * t, ay + dy * t);
+}
+export function excursion(current, line, fix, spur = SPUR) {
+  const back = [0], forth = [0], r = reach(fix), at = [fix[1], fix[2]];
+  for (let j = current.length - 2; j >= 0 && back.at(-1) <= LONG; j--) back.push(back.at(-1) + flat(current[j], current[j + 1]));
+  for (let k = 1; k < line.length - 1 && forth.at(-1) <= LONG; k++) forth.push(forth.at(-1) + flat(line[k], line[k - 1]));
+  let best = null;
+  for (let j = 1; j < back.length; j++) {
+    const p = current.length - 1 - j;
+    for (let q = 1; q < forth.length; q++) {
+      const out = back[j], home = forth[q], most = Math.max(out, home);
+      // Out and back about as far (a loop that starts here is not a spur).
+      if (Math.min(out, home) < .3 * most || most > LONG || (best && out + home <= best.length)) continue;
+      // Back where it was, or (down another way) a little farther along.
+      const gap = flat(current[p], line[q]);
+      if (gap > r) continue;
+      // Long, farther along, or by a waypoint placed by hand: only where the
+      // fix is beside the track's way on.
+      if ((most > spur || gap >= 10 || fix[3] === 0) && toSegment(at, current[p], line[q]) > r) continue;
+      best = { p, q, length: out + home };
+    }
   }
-  return k && length <= limit ? k : 0;
+  return best && { p: best.p, q: best.q };
+}
+
+// A routed line without the out-and-backs a router sometimes makes in the
+// middle (into a side lane and straight back, a quirk of the map data): up to
+// `limit` each way, coming back over the same ground (within 5 m), so
+// hairpins, whose arms run side by side apart, stay. Its ends stay.
+export function despike(coords, limit = 100) {
+  const out = coords.slice();
+  for (let i = 0; i < out.length - 2; i++) {
+    let along = 0, best = -1;
+    for (let j = i + 1; j < out.length && along <= 2 * limit; j++) {
+      along += flat(out[j], out[j - 1]);
+      // (Back past point i: between two points of the way back, not at one.)
+      if (j > i + 2 && toSegment(out[i], out[j - 1], out[j]) <= 3 && retraced(out, i, j, limit)) best = j;
+    }
+    if (best < 0) continue;
+    // Back by point i before point `best`: what lies between goes (and
+    // `best` itself where it is the same point, unless it ends the line).
+    out.splice(i + 1, best - i - (best < out.length - 1 && flat(out[i], out[best]) < .5 ? 0 : 1));
+  }
+  return out;
+}
+// Do points i..j go out and come back the same way (the tip within `limit`)?
+function retraced(c, i, j, limit) {
+  let tip = i, far = 0;
+  for (let k = i + 1; k < j; k++) { const d = flat(c[i], c[k]); if (d > far) { far = d; tip = k; } }
+  if (far < 5 || far > limit) return false;
+  for (let k = tip + 1; k < j; k++) {
+    let near = Infinity;
+    for (let m = i; m < tip; m++) near = Math.min(near, toSegment(c[k], c[m], c[m + 1]));
+    if (near > 5) return false;
+  }
+  return true;
 }
 
 // Joins the pairs (with `leg` set on the routed ones) into track segments of
@@ -93,19 +163,18 @@ export function assemble(pairs, maxKmh, { stopEvery = 600000, spur = SPUR } = {}
       const end = current?.at(-1);
       line = [end && metres(end, at(a)) <= reach(a) ? [end[0], end[1], null, a[0]] : at(a), at(b)];
     } else if (believable(pair, pair.leg, maxKmh)) {
-      line = pair.leg.coords.map(c => [c[0], c[1], null, null]);
+      line = despike(pair.leg.coords).map(c => [c[0], c[1], null, null]);
       // A fix far from any trail (walking across a meadow): the line goes there.
       if (metres(line[0], at(a)) > reach(a)) line.unshift(at(a));
       if (metres(line.at(-1), at(b)) > reach(b)) line.push(at(b));
       line[0][3] = a[0]; line.at(-1)[3] = b[0];
     } else { guessed++; line = [at(a), at(b)]; }
-    // (Not at a waypoint placed by hand: going out to it and back is the point.)
-    if (current && a[3] !== 0) {
-      const k = spurLength(current, line, spur);
-      if (k) {
+    if (current && current.length > 1 && line.length > 2) {
+      const spurAt = excursion(current, line, a, spur);
+      if (spurAt) {
         cut++;
-        current.splice(current.length - k, k);
-        line = line.slice(k);
+        current.splice(spurAt.p + 1);
+        line = line.slice(spurAt.q);
         if (!Number.isFinite(current.at(-1)[3])) current.at(-1)[3] = a[0];
       }
     }

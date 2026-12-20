@@ -416,6 +416,7 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .edit-popup .maplibregl-popup-close-button, .edit-popup .maplibregl-popup-tip { display: none; }
 .edit-menu { display: grid; gap: 4px; min-width: 180px; }
 .edit-menu b { font-size: .78rem; font-weight: 650; color: var(--muted); padding: 0 4px 2px; }
+.edit-menu small { font-size: .76rem; color: var(--muted); padding: 0 4px 4px; line-height: 1.3; }
 .edit-menu button { text-align: left; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 650; font-size: .86rem; }
 .edit-menu button:disabled { background: none; color: var(--muted); }
 #route-edit-tools .text-link { padding: 0; background: none; color: var(--accent); font: inherit; font-weight: 650; text-decoration: underline; }

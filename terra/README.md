@@ -159,8 +159,12 @@ every pair of fixes is routed along the trails and streets like a planned leg
 (four at a time, cached, so the live track only routes its newest pair). Legs
 are joined at the trail points nearest the fixes, not at the fixes (which are
 a few metres off, e.g. inside a building), unless a fix is far from any trail;
-a leg that runs out to a noisy fix and straight back (a spur under 80 m) is
-cut; fixes closer than the noise count as staying put. A routed leg longer
+a leg that runs out to a noisy fix and back is cut: a spur under 80 m each
+way, or up to 300 m where the fix lies beside the track's way on (a fix
+matched to the wrong trail), whether it comes back the same way or down
+another one; fixes closer than the noise count as staying put. Out-and-backs
+a router makes in the middle of a leg (into a side lane and straight back, up
+to 100 m, over the same ground) are taken out too; hairpins stay. A routed leg longer
 than you could have walked in the time, or a detour over 2.5 × the straight
 distance + 150 m, is drawn straight, and pairs faster than walking (12 km/h;
 45 km/h for Bike) count as rides and are left out. Hundreds of fixes are
@@ -168,10 +172,15 @@ expected: they are drawn as faint dots (from zoom 13), only the start and end
 are markers, and a point in *Points along the route* (with its clock time) is
 added every ten minutes.
 
+A trip is traced on foot (Hike), whatever mode the planner was left in:
+picking *Bike* or *Car* while it is shown traces it again for that mode (its
+edits kept), and it opens in that mode next time. The note says which: the
+likely walk, ride or drive.
+
 The rebuilt track is kept (trip-tracks.js, IndexedDB `terra-trips`), so a
 trip opens at once the next time. *Stop* starts building it in the background,
 and *Show* waits for that build. A kept track belongs to the exact fixes it was
-built from (a key of their times, places and pauses): joining, splitting or a
+built from, and to its mode (a key of their times, places and pauses): joining, splitting or a
 new fix rebuilds it. A build where some leg could not be routed at all (no
 connection, no map tiles) is not kept, so the next showing tries again. The
 tracks of removed or joined trips are dropped when Terra starts. Rebuilding
@@ -191,18 +200,25 @@ shows as a handle, white for a recorded one, orange for one placed by hand.
 - Tap a stretch (from one waypoint to the next) to *Join with a straight line*
   instead of routing it, where the map is wrong (a trail marked closed, a
   missing path), or to *Follow the trails again*; or *Add a point here*, to
-  split it in two. Straight stretches are dashed; a stretch that could not be
-  routed is red.
+  split it in two. The menu says why a stretch is drawn straight.
+- Lines: solid along the trails; orange dashes straight by your choice; grey
+  dashes straight because the route found is a long detour or longer than
+  you had time to walk (outside editing these are drawn plain, as part of the
+  track); red where no route was found.
 - Tap a waypoint to remove it (not the start or the end).
 
-A waypoint placed by hand is reached exactly: the line goes out to it even off
-the trail, and the out-and-back is not cut as GPS noise. A straight stretch
-is never routed and never counts as a ride. *Undo* steps back through the
-edits; *Start again from the recorded points* restores the fixes. Each edit is
+A waypoint placed by hand within 20 m of a trail joins the trail there
+(dropping it beside a trail means "along here"); one farther off is reached,
+and the out-and-back to it is not cut as GPS noise. Next to a straight
+stretch it is reached exactly. It is never merged with its neighbours as
+staying put, and the time next to it (only interpolated) is not checked
+against the walking speed. A straight stretch is never routed and never
+counts as a ride. *Undo* and *Redo* step through the edits; *Start again from the recorded points* restores the fixes. Each edit is
 saved with the trip at once (trip-tracks.js: the waypoints, the line and the
 routed legs). If the trip changes afterwards (joined or split), its track is
-rebuilt from the recorded points and Terra says so. Changing the travel mode,
-closing the sheet or reversing the track ends editing (a reversed track has
+rebuilt from the recorded points and Terra says so. Changing the travel mode
+(which traces the waypoints again for it), closing the sheet or reversing the
+track ends editing (a reversed track has
 lost its times, so it can no longer be edited).
 
 For any track with times (a rebuilt log or a recorded GPX), Terra cuts the

@@ -2,7 +2,7 @@
 // statistics of tracks with times (speeds, climbing rates, pace).
 import assert from 'node:assert/strict';
 import { addFix, validLog, trips, removeTrip, joinTrips, logGpx, distance, fixesKey, LOG_LIMIT } from '../terra/position-log.js';
-import { planPairs, assemble, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from '../terra/log-trace.js';
+import { planPairs, assemble, believable, despike, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from '../terra/log-trace.js';
 import { timedStretches, trackStats, nearestPace } from '../terra/track-stats.js';
 import { resample, walkingSeconds, lineLength } from '../terra/route-profile.js';
 
@@ -167,10 +167,54 @@ function near(a, b, tolerance) { assert.ok(Math.abs(a - b) <= tolerance, `${a} â
   const first = result.segments[0];
   assert.deepEqual(first.at(-1).slice(0, 2), [10.82, 45.9], 'the straight stretch ends at its waypoint');
   assert.deepEqual(first.at(-2).slice(0, 2), [10.81, 45.9002], 'and starts where the routed track was');
-  // A waypoint placed by hand: the line goes exactly there, even a few metres off the trail.
-  const hand = moveWaypoint(list, 1, 10.81, 45.9001), handPairs = planPairs(hand.slice(0, 3), 12);
-  for (const p of handPairs) p.leg = trail(p.a, p.b);
-  const handLine = assemble(handPairs, 12, { stopEvery: 3600000 }).segments[0];
-  assert.ok(handLine.some(c => c[0] === 10.81 && c[1] === 45.9001 && c[3] === T + 10 * MIN), 'the line reaches the waypoint');
+  // A waypoint placed by hand beside the trail (11 m): the line stays on the trail.
+  const street = (a, b) => ({ coords: [[a[1], 45.9002], [(a[1] + b[1]) / 2, 45.9002], [b[1], 45.9002]] });
+  const handTrace = (lat, legs = street) => {
+    const pairs = planPairs(moveWaypoint(list, 1, 10.81, lat).slice(0, 3), 12);
+    for (const p of pairs) p.leg = legs(p.a, p.b);
+    return assemble(pairs, 12, { stopEvery: 3600000 });
+  };
+  const beside = handTrace(45.9001);
+  assert.ok(beside.segments[0].every(c => c[1] === 45.9002), 'joins the trail, no spike out to it');
+  assert.equal(beside.segments[0][2][3], T + 10 * MIN, 'the trail point there has its time');
+  // Farther off (67 m): the line goes there and back, and that is not cut as noise.
+  const off = handTrace(45.9008);
+  assert.ok(off.segments[0].some(c => c[0] === 10.81 && c[1] === 45.9008 && c[3] === T + 10 * MIN), 'the line reaches the waypoint');
+  assert.equal(off.cut, 0);
+  // Never merged into a stay, even 5 m from the last point; the time next to it is not checked.
+  const close = planPairs([at(0, 10.8, 45.9), [T + MIN, 10.80005, 45.9, 0, T, 0, 0]], 12);
+  assert.ok(close[0].route);
+  assert.ok(believable({ ...close[0], seconds: 1 }, { coords: [[10.8, 45.9], [10.80005, 45.9]], length: 4 }, 5), 'no speed check by a hand-placed point');
+}
+// Spurs at a fix that are not retraced point by point: out along one way, back along another.
+{
+  const E = 10.8, N = 45.9, f = (min, lon, lat, acc = 10) => [T0 + min * MIN, lon, lat, acc, T0, 0];
+  const leg = coords => ({ coords, length: lineLength(coords) });
+  // The fix is on the main street (at E+.002); the router took it to a lane 120 m north
+  // (a triangle: up one lane, back down another). The fix is beside the street: cut.
+  const fixes = [f(0, E, N), f(3, E + .002, N + .0001), f(6, E + .004, N)];
+  const pairs = planPairs(fixes, 12);
+  pairs[0].leg = leg([[E, N], [E + .0018, N], [E + .0019, N + .0011], [E + .002, N + .0011]]);
+  pairs[1].leg = leg([[E + .002, N + .0011], [E + .0021, N + .0011], [E + .0022, N + .00002], [E + .004, N]]);
+  const result = assemble(pairs, 12);
+  assert.equal(result.cut, 1, 'the triangle is cut');
+  assert.ok(result.segments[0].every(c => c[1] < N + .0005), 'nothing left up the lanes');
+  // The same shape with the fix up there (you went there): kept.
+  const went = planPairs([f(0, E, N), f(3, E + .002, N + .0011), f(6, E + .004, N)], 12);
+  went[0].leg = pairs[0].leg; went[1].leg = pairs[1].leg;
+  assert.ok(assemble(went, 12).segments[0].some(c => c[1] >= N + .0011), 'still goes up the lane');
+}
+// Out-and-backs inside a routed leg (into a lane and straight back) go; hairpins stay.
+{
+  const E = 10.8, N = 45.9, x = m => E + m / 77500, y = m => N + m / 111200;
+  const stub = [[x(0), y(0)], [x(20), y(0)], [x(20), y(15)], [x(21), y(15)], [x(21.5), y(1)], [x(40), y(0)]];
+  const clean = despike(stub);
+  assert.deepEqual(clean, [[x(0), y(0)], [x(20), y(0)], [x(40), y(0)]], 'the lane is gone');
+  // A switchback: up 40 m, turn, back 40 m 8 m beside it.
+  const hairpin = [[x(0), y(0)], [x(40), y(0)], [x(44), y(4)], [x(40), y(8)], [x(0), y(8)]];
+  assert.equal(despike(hairpin).length, 5);
+  // A long walk out and back is not a quirk to clean (over 100 m each way).
+  const long = [[x(0), y(0)], [x(0), y(150)], [x(1), y(150)], [x(1), y(1)], [x(50), y(0)]];
+  assert.equal(despike(long).length, 5);
 }
 console.log('terra-log: ok');
