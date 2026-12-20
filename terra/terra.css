@@ -6,6 +6,8 @@
   --safe-top: env(safe-area-inset-top, 0px);
   --dock-h: 64px; --gap: 12px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* A landscape phone's notch and rounded corners. */
+  --safe-left: env(safe-area-inset-left, 0px); --safe-right: env(safe-area-inset-right, 0px);
   --foot: max(6px, calc(var(--safe-bottom) - 20px));
   --dock-bottom: calc(var(--foot) + 22px);
   font: 16px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); background: var(--page); color-scheme: light;
@@ -28,7 +30,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #map { position: fixed; inset: 0; }
 
 /* Status pill */
-.top { position: fixed; z-index: 3; top: calc(var(--safe-top) + 10px); left: var(--gap); right: var(--gap); pointer-events: none; }
+.top { position: fixed; z-index: 3; top: calc(var(--safe-top) + 10px); left: calc(var(--gap) + var(--safe-left)); right: calc(var(--gap) + var(--safe-right)); pointer-events: none; }
 /* One bar: status symbol (tap: offline maps), map-centre elevation and
    coordinates (tap: place details), search. */
 .bar { pointer-events: auto; display: flex; align-items: center; height: 44px; max-width: 480px; padding: 0; border-radius: 14px; overflow: hidden; background: var(--glass); box-shadow: var(--shadow); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
@@ -57,7 +59,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .crosshair path { stroke: var(--cross); filter: drop-shadow(0 0 1.2px var(--map-halo)) drop-shadow(0 0 1px var(--map-halo)); }
 
 /* Map buttons */
-.fabs { position: fixed; z-index: 3; right: var(--gap); top: calc(var(--safe-top) + 64px); display: flex; flex-direction: column; gap: 10px; }
+.fabs { position: fixed; z-index: 3; right: calc(var(--gap) + var(--safe-right)); top: calc(var(--safe-top) + 64px); display: flex; flex-direction: column; gap: 10px; }
 .fab { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--glass); box-shadow: var(--shadow); color: var(--ink); font-size: 1.4rem; font-weight: 600; }
 .fab.text { font-size: .95rem; font-weight: 750; letter-spacing: .02em; }
 .fab[aria-pressed="true"], .fab.active { background: var(--accent); color: #fff; }
@@ -632,9 +634,12 @@ html.short-view.pano-open { background: #16201e; }
 .rows dd.rock p span { color: var(--muted); }
 .rows dd.rock .rock-source { color: var(--muted); }
 /* Geological map: style choice and the rock-type legend (Layers). */
-/* Weather button: a column of weather layers opening below it, over the buttons beneath. */
+/* Weather button: a row of weather layers unfolding to its left, level with
+   it (as Coelum's layers), so it never runs off a landscape screen nor under
+   a layer's bar; it scrolls sideways if the screen is too narrow. */
 .weather-pick { position: relative; z-index: 1; }
-.pick-bar { position: absolute; top: calc(100% + 8px); right: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+.pick-bar { position: absolute; top: 0; right: calc(100% + 8px); display: flex; flex-direction: row; gap: 4px; padding: 4px; max-width: calc(100vw - 2 * var(--gap) - 52px - var(--safe-left) - var(--safe-right)); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+.pick-bar button { flex: none; }
 .pick-bar[hidden] { display: none; }
 .pick-bar button { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--ink); }
 .pick-bar button[aria-pressed="true"] { background: var(--accent); color: #fff; }
@@ -713,5 +718,20 @@ body.radar-on #notice, body.snow-on #notice, body.storm-on #notice, body.wind-on
 .av-detail:empty { display: none; }
 .storm-next { margin-left: auto; padding: 2px 6px; border-radius: 8px; font-size: .74rem; font-weight: 600; color: var(--accent); }
 .storm-next:disabled { color: var(--muted); font-weight: 500; }
-@media (max-width: 759.98px) { body.sheet-open .radar-bar { display: none; } }
-@media (min-width: 760px) { .radar-bar { left: auto; right: 12px; transform: none; width: 400px; } }
+/* The tab on the shown layer's bar: hide the bar (the tab stays, with the
+   layer's icon, to bring it back) or turn the layer off. --layer-bar-h is
+   the bar's height (app.js). */
+.layer-tab { position: fixed; z-index: 4; right: calc(50% - min(47vw, 210px) + 12px); bottom: calc(var(--dock-bottom) + 50px + var(--layer-bar-h, 0px) + 4px); display: flex; gap: 2px; padding: 2px; border-radius: 12px; background: var(--dock-glass); box-shadow: 0 2px 10px rgba(20, 40, 30, .14); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.layer-tab button { display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 34px; height: 28px; padding: 0 6px; border-radius: 10px; color: var(--ink); }
+.layer-tab svg { width: 18px; height: 18px; }
+.layer-tab .tab-layer { display: none; color: var(--accent); }
+body.layer-bar-hidden .layer-tab .tab-layer { display: block; }
+body.layer-bar-hidden .radar-bar { display: none !important; }
+body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
+@media (hover: hover) and (pointer: fine) { .layer-tab button:hover { background: var(--sunken); } }
+/* Lightning keys in the rain radar's note, as drawn on the map. */
+.cross-key { font-weight: 900; font-size: .95rem; line-height: 1; text-shadow: 0 0 1px #280e00, 0 0 1px #280e00; }
+.cross-key.hour { color: rgb(255, 150, 0); }
+.cross-key.recent { color: rgb(230, 20, 40); }
+@media (max-width: 759.98px) { body.sheet-open :is(.radar-bar, .layer-tab) { display: none; } }
+@media (min-width: 760px) { .radar-bar { left: auto; right: calc(12px + var(--safe-right)); transform: none; width: 400px; } .layer-tab { right: calc(20px + var(--safe-right)); } }

@@ -10,18 +10,19 @@ import { UNum, ufuncs, atan2 } from "./unum.js";
 import { isDate, dateQ, yearArg } from "./dates.js";
 import { findObject, findPlace } from "./lookup.js";
 import { OCC_MAG, lunarOccultationsNow } from "./occultations.js";
+import { heliacalEvent, HELIACAL_KINDS } from "./heliacal.js";
 import { horizonEvent, horizonDeclination, declinationEvent, lunarStandstill, standstillAzimuths, refraction, unrefract } from "./archaeo.js";
 import { conjunction, opposition, occultation, occultationTrack, orbitAge, satellitePasses, horizontal, equatorial, topocentric, apparentEcliptic, apparentFrame, centuries, aspect, magnitude, diameter, transit, moons, planetDisk, moonEvents, planetOf, lunarEclipse, lunarDiagram, solarEclipse, solarLocal, eclipseTrack, riseSet, nextPhase, moonPhase, siderealTime, season, deltaTError } from "./astro.js";
 
 const RAD = Math.PI / 180;
 // the functions that take a place, (latitude, longitude): their lists
 // are not taken elementwise
-const SKY_FNS = ["coelum", "place", "passes", "sunday", "sun", "moon", "sunrise", "sunset", "noon", "moonrise", "moonset", "lst", "altaz", "radec", "dist", "diam", "rising", "setting", "transit", "solareclipse", "lunareclipse", "conjunction", "opposition", "occultation", "occultations", "riseaz", "setaz", "horizondec", "decaz", "standstill"];
+const SKY_FNS = ["coelum", "place", "passes", "sunday", "sun", "moon", "sunrise", "sunset", "noon", "moonrise", "moonset", "lst", "altaz", "radec", "dist", "diam", "rising", "setting", "transit", "solareclipse", "lunareclipse", "conjunction", "opposition", "occultation", "occultations", "riseaz", "setaz", "horizondec", "decaz", "standstill", "heliacal"];
 // the coordinate functions, whose points are lists (lon, lat)
 const COORD_FNS = ["horizondec", "eq2hor", "hor2eq", "eq2ecl", "ecl2eq", "eq2gal", "gal2eq", "precess", "sep", "pa"];
 // the functions whose first argument is the name of a body (a star or
 // another object too, for most)
-const BODY_FNS = ["passes", "altaz", "radec", "ecl", "dist", "mag", "illum", "elong", "diam", "rising", "setting", "riseaz", "setaz", "transit", "moons", "moonpos", "moonevents", "conjunction", "opposition", "occultation"];
+const BODY_FNS = ["passes", "altaz", "radec", "ecl", "dist", "mag", "illum", "elong", "diam", "rising", "setting", "riseaz", "setaz", "heliacal", "transit", "moons", "moonpos", "moonevents", "conjunction", "opposition", "occultation"];
 const BODIES = ["sun", "moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"];
 // the planets with moons in moons.js
 const MOON_PLANETS = ["mars", "jupiter", "saturn", "uranus", "neptune"];
@@ -751,6 +752,26 @@ function skyBuiltins(env, b) {
       const dD = step(at(D.n - h), at(D.n + h)) / (2 * h), dH = step(at(D.n, -0.01), at(D.n, 0.01)) / 0.02;
       return deg(e.az, Math.min(Math.hypot(dD * D.std, dH * 0.15), 180));
     });
+  };
+  // The next heliacal event of a star or a planet after t, from a place:
+  // its rising (first seen in the morning twilight, the default), its
+  // setting (last seen in the evening), or for Mercury and Venus also
+  // "evening first" and "morning last" (heliacal.js: Schaefer's model of
+  // vision). A table of that twilight: when it is first and last seen,
+  // the Sun's altitude when it is best seen, and where it is first seen.
+  // The times have the error of UT; the day itself depends on the
+  // clarity of the air, by a few days.
+  b.heliacal = (x, t, p, kind) => {
+    const body = bodyOf("heliacal", x, ["star"]), u = when("heliacal", t, '"Sirius", '), place = where("heliacal", p, '"Sirius", ');
+    const k = kind === undefined ? "rising" : typeof kind === "string" ? kind.trim().toLowerCase() : "";
+    if (!HELIACAL_KINDS[k]) throw new UnitError(`heliacal: the kinds are ${Object.keys(HELIACAL_KINDS).map((x) => `"${x}"`).join(", ")}`);
+    let e;
+    try { e = heliacalEvent(body, u, place, k); } catch (error) { throw new UnitError(error.message); }
+    if (!e) throw new UnitError(`heliacal: no ${HELIACAL_KINDS[k].text} of ${Name(body)} here within ${body === "venus" || body === "mars" ? "two years" : "a year"} (it may never be lost in the Sun's glare here, or never seen)`);
+    const err = (x) => Math.max(utError(x), 60);
+    const appears = HELIACAL_KINDS[k].appears;
+    return named(`${Name(body)}: ${HELIACAL_KINDS[k].text}`, [[appears ? "first seen" : "seen from", at(e.t, err(e.t))], [appears ? "seen until" : "last seen", at(e.end, err(e.end))],
+      ["Sun's altitude, best seen", deg(e.sun, 0.5)], ["altitude, first seen", deg(e.alt, 0.1)], ["azimuth, first seen", deg(e.az, 0.1)]]);
   };
   // The next lunar standstill after t: the mean node at the equinox (major)
   // or at 180° (minor), and the Moon's extreme declinations, north and

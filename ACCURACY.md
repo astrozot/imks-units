@@ -245,6 +245,19 @@ standard refraction; refraction near the horizon, which varies by about
 into the past with the obliquity: 29.25° at the major standstill of −2498,
 28.72° at that of 2025.
 
+Heliacal events (`js/heliacal.js`) follow Schaefer's model of the limits
+of vision with the parameters of the Swiss Ephemeris' implementation, which
+the [test](tests/heliacal.mjs) compares with ([fixture](tests/fixtures/heliacal-swisseph.json),
+[generator](tools/heliacal-reference.py)): of 67 risings, settings, first
+evenings and last mornings of stars from Memphis and Babylon from −2500 to
+2027 and of the planets in −568 and 2027, 51 fall on the same day, 14 a day
+apart, one two days, and Saturn's rising of −568 four days earlier, where the
+app's magnitude, with the rings, is half a magnitude brighter. Sirius rises
+heliacally from Memphis on 20 July 139 (Gregorian; 21 July Julian), a day
+after the date Censorinus records. The model itself, and the clarity of the
+air, which it takes as typical, limit these dates more: real sightings
+spread over several days. ΔT moves the times of day, not the days.
+
 Star positions follow their space motion over the whole range. Against
 ERFA's `pmsafe` at −13000 and 16999, for the fastest and the brightest chart
 stars, they agree within 0.05″ for most and within 2.3×10⁻⁴ of the

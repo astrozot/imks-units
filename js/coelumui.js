@@ -1,7 +1,7 @@
 import { createPrecipitation, precipitationState } from './precipitation.js';
 import { languageOptions, onLanguageChange, t as translate } from "./i18n.js";
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
-import { loadForecast, atmosphereFromForecast, clearSkyAtmosphere, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudCoverPercent, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures, loadMarineForecast, marineAt } from './weather.js';
+import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, loadCloudProfile, cloudLayersSmooth, cloudCoverPercent, cloudDrift, cloudCoverGrid, coverAt, WEATHER_ATTRIBUTION, loadSurfaceLayer, refractionSource, forecastAt, loadSeasonTemperatures, loadMarineForecast, marineAt } from './weather.js';
 import { lakeIceTable, seasonStart } from './lakeice.js';
 import { setWeatherRefraction } from './refraction.js';
 import {detailRiseSet} from './detailriseset.js';
@@ -334,7 +334,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         <p class="coelum-panel-note">Peak names identify visible summits from OpenStreetMap and GeoNames, placed on the terrain model’s summit nearest to each catalogued point; tap a summit or its name for elevation and distance. Coverage varies. Land cover colours come from ESA WorldCover; muted earth colours by slope only. While time runs, shadows normally catch up a moment later to keep the motion smooth; in sync, they are redrawn with every frame, at a lower frame rate on phones.</p>
         <p class="coelum-panel-note">The centre keeps the recommended brightness, including visible moonlight. Night exposure is used automatically after twilight. These options affect local terrain and are saved on this device.</p>
 `],
-    ['atmosphere', 'Atmosphere', 'sky', `${layerSwitch('atmosphere')}<div class="coelum-switches"><label><input type="checkbox" role="switch" data-clouds-shown><span>Show clouds (from the forecast)</span></label></div><p class="coelum-panel-note">Stars fade with twilight, moonlight and toward the horizon. Positions include refraction. Pressure and temperature set refraction. Humidity swells aerosols, softening distant mountains and broadening the Moon’s glow. Sky and mountain haze use physical Rayleigh and aerosol scattering, with ozone absorption and an approximate second scattering order. Clouds come only from the weather forecast. Without them the sky is clear: the clearest air of the forecast’s days at this place, with no fog, rain or snow.</p>
+    ['atmosphere', 'Atmosphere', 'sky', `${layerSwitch('atmosphere')}<div class="coelum-switches"><label><input type="checkbox" role="switch" data-clouds-shown><span>Show clouds (from the forecast)</span></label></div><p class="coelum-panel-note">Stars fade with twilight, moonlight and toward the horizon. Positions include refraction. Pressure and temperature set refraction. Humidity swells aerosols, softening distant mountains and broadening the Moon’s glow. Sky and mountain haze use physical Rayleigh and aerosol scattering, with ozone absorption and an approximate second scattering order. Clouds come only from the weather forecast. Without them the sky is clear: standard clear air, with pressure from the elevation and no fog, rain or snow.</p>
         <div class="coelum-switches"><label><input type="checkbox" role="switch" data-atmosphere-forecast><span>From the weather forecast</span></label></div>
         <p class="coelum-panel-note" data-atmosphere-forecast-note></p><div class="coelum-selects">
         <label>Pressure (hPa) <input type="number" min="0" max="1100" step="1" placeholder="Auto from elevation" data-atmosphere-setting="pressure"></label>
@@ -555,7 +555,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   // horizon distance around the place, over the pressure levels.
   let surfaceLayer = null, surfaceKey = '', refractionMemo = null;
   const refractionWeather = () => {
-    if (!airForecast || observerOrigin(place) !== 'topocentric' || !surfaceLayer) return null;
+    if (!airForecast || clearSky() || observerOrigin(place) !== 'topocentric' || !surfaceLayer) return null;
     if (refractionMemo?.surface !== surfaceLayer || refractionMemo.profile !== cloudProfile) refractionMemo = { surface: surfaceLayer, profile: cloudProfile, source: refractionSource(surfaceLayer, cloudProfile) };
     return refractionMemo.source;
   };
@@ -592,24 +592,18 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       if (area) snowForecasts(p).then(list => { if (snowKey === area) { snowSamples = list; draw(); } }).catch(() => {});
     }
   };
-  // Clear sky (atmosphere without clouds): the place's clearest air of the
-  // forecast's days (weather.js), with no fog, rain or snow; the hour's
-  // pressure and temperature still set refraction.
+  // Clear sky (atmosphere without clouds, with the forecast on): standard
+  // clear air, its pressure following the elevation, with no fog, rain or
+  // snow. Light pollution stays the user's.
   const clearSky = () => !cloudsShown;
-  let clearMemo = null;
-  const clearAir = () => {
-    if (!skyForecast?.time) return null;
-    if (clearMemo?.forecast !== skyForecast) clearMemo = { forecast: skyForecast, air: clearSkyAtmosphere(skyForecast) };
-    return clearMemo.air;
-  };
   const effectiveAir = () => {
     forecastAir = null;
     if (!airForecast || observerOrigin(place) !== 'topocentric') return airPreferences;
+    if (clearSky()) return forecastAir = atmosphereSettings({ ...ATMOSPHERE_DEFAULTS, lightPollution: airPreferences.lightPollution });
     ensureForecast();
     const a = skyForecast?.time && atmosphereFromForecast(skyForecast, Math.round(t / 3600) * 3600e3);
-    const haze = clearSky() ? clearAir() : a;
-    if (!haze) return airPreferences;
-    forecastAir = atmosphereSettings({ ...airPreferences, ...(a && { temperature: Math.round(a.temperature), pressure: a.pressure == null ? airPreferences.pressure : Math.round(a.pressure) }), humidity: Math.round(haze.humidity / 5) * 5, aerosol: haze.aerosol == null ? Math.min(airPreferences.aerosol, clearSky() ? 1 : 5) : Math.round(haze.aerosol * 20) / 20, dust: Math.round((haze.dust ?? 0) * 20) / 20 });
+    if (!a) return airPreferences;
+    forecastAir = atmosphereSettings({ ...airPreferences, temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? airPreferences.pressure : Math.round(a.pressure), aerosol: a.aerosol == null ? airPreferences.aerosol : Math.round(a.aerosol * 20) / 20, dust: Math.round((a.dust ?? 0) * 20) / 20 });
     return forecastAir;
   };
   // The forecast's cloud layers for the chart's hour, carried by the wind
@@ -675,8 +669,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     for (const el of root.querySelectorAll('[data-atmosphere-forecast]')) el.checked = airForecast;
     const age = skyForecast?.fetched ? Math.round((Date.now() - skyForecast.fetched) / 60000) : null;
     const snowText = snow ? (snow.snowy ? ` Snow on the terrain above about ${Math.round(snow.line / 50) * 50} m.` : ' No snow on the terrain.') : '';
-    const clearText = clearSky() ? ' Clear sky: the clearest air of the forecast’s days here, without clouds, fog, rain or snow.' : '';
-    const note = !airForecast ? '' : forecastAir ? `Forecast for this place and hour, updated ${age < 90 ? `${age} min` : `${Math.round(age / 60)} h`} ago${skyForecast.stale ? ' (saved; may be outdated)' : ''}${skyForecast.nearby ? `, from a saved forecast ${skyForecast.nearby.km.toFixed(0)} km away` : ''}.${clearText}${cloudText}${snowText} ${WEATHER_ATTRIBUTION}.`
+    const note = !airForecast ? '' : clearSky() && forecastAir ? 'Clear sky: standard clear air, with pressure from the elevation; no clouds, fog, rain or snow.' : forecastAir ? `Forecast for this place and hour, updated ${age < 90 ? `${age} min` : `${Math.round(age / 60)} h`} ago${skyForecast.stale ? ' (saved; may be outdated)' : ''}${skyForecast.nearby ? `, from a saved forecast ${skyForecast.nearby.km.toFixed(0)} km away` : ''}.${cloudText}${snowText} ${WEATHER_ATTRIBUTION}.`
       : skyForecast?.error ? `No forecast: ${skyForecast.error}. The values below apply.` : skyForecast?.time ? 'The chart’s time is outside the forecast (yesterday to 7 days ahead): the values below apply.' : observerOrigin(place) === 'topocentric' ? 'Loading the forecast…' : '';
     for (const el of root.querySelectorAll('[data-atmosphere-forecast-note]')) el.textContent = note;
   };

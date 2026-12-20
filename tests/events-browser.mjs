@@ -47,7 +47,7 @@ try {
     assert.equal(await panel.locator('details[open]').count(), 0);
     assert.equal(await panel.locator('[data-open-all]').textContent(), 'Open all');
     assert.deepEqual(await panel.locator('[data-category]').evaluateAll(els => els.map(el => el.dataset.category)),
-      ['seasons', 'standstills', 'phases', 'conjunctions', 'oppositions', 'elongations', 'solar', 'lunar', 'occultations', 'passes']);
+      ['seasons', 'standstills', 'phases', 'conjunctions', 'oppositions', 'elongations', 'heliacal', 'solar', 'lunar', 'occultations', 'passes']);
     await panel.locator('[data-action="close-panel"]').click();
   }
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -67,6 +67,8 @@ try {
   await conjunctions.locator('summary').click();
   await page.waitForFunction(() => globalThis.eventSearches.planetConjunctions > 0);
   await conjunctions.locator('summary').click();
+  // the toggle event, which stops the search, comes after the click
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))));
   const stopped = await conjunctions.innerHTML();
   await page.waitForTimeout(150);
   assert.equal(await conjunctions.innerHTML(), stopped, 'Closed section stops updating');
@@ -93,8 +95,9 @@ try {
   await toggleAll.click();
   await page.waitForFunction(() => document.querySelector('[data-open-all]').textContent === 'Close all');
   await panel.locator('[data-scope="here"]').click();
-  assert.equal(await toggleAll.textContent(), 'Open all', 'The newly available satellite category is collapsed');
+  assert.equal(await toggleAll.textContent(), 'Open all', 'The newly available local categories are collapsed');
   await panel.locator('[data-category="passes"] summary').click();
+  await panel.locator('[data-category="heliacal"] summary').click();
   await page.waitForFunction(() => document.querySelector('[data-open-all]').textContent === 'Close all');
   // from here: the azimuths of the sunrise and sunset at the equinoxes and
   // solstices, and of the standstills' extreme declinations
@@ -103,6 +106,8 @@ try {
     assert.match(await panel.locator(`[data-category="${kind}"] [data-event] small`).first().textContent(), /rise.*set.*\(azimuths\)/);
   }
   assert.match(await panel.locator('[data-category="standstills"] [data-event] b').first().textContent(), /^(Major|Minor) lunar standstill$/);
+  await panel.locator('[data-category="heliacal"] [data-more]').waitFor({ timeout: 120000 });
+  assert.match(await panel.locator('[data-category="heliacal"] [data-event] b').first().textContent(), /: (heliacal rising|heliacal setting|first evening|last morning)/);
   await panel.locator('[data-action="close-panel"]').click();
   await page.click('[data-action="events"]');
   assert.equal(await panel.locator('details[open]').count(), 0, 'A fresh panel starts collapsed');

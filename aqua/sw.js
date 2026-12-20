@@ -7,7 +7,7 @@
 // Each comes from saved areas first ('aqua-saved', written by offline.js),
 // then from recently viewed copies, then from the network.
 importScripts('land.js', 'depth.js');
-const VERSION = 'aqua-v29';
+const VERSION = 'aqua-v31';
 const FILES = ['./', 'index.html', 'aqua.css', 'app.js', 'style.js', 'seamarks.js', 'symbols.js', 'marine.js', 'nav.js', 'offline.js', 'land.js', 'depth.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md',
   // Shared with Terra: look, map engine, search, orientation and the panorama.
   '../terra/terra.css', '../terra/vendor/maplibre-gl.js', '../terra/vendor/maplibre-gl.css', '../terra/vendor/maplibre-contour.js', '../terra/vendor/maplibre-LICENSE.txt', '../terra/vendor/contour-LICENSE.txt',

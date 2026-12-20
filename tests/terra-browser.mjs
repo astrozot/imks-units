@@ -355,11 +355,15 @@ try {
   assert.ok(await page.isHidden('#weather-bar'), 'Choosing a layer closes the column');
   assert.deepEqual(await weatherState(), ['#i-rain', true, 'radar']);
   assert.ok(await page.isVisible('.radar-bar:not(.layer-bar)'));
-  // The last hour's lightning on top of the rain.
-  await page.waitForFunction(() => window.terraTestMap.getLayer('radar-lightning-recent'));
+  // The last hour's lightning on top of the rain, as crosses (one image of the view each window).
+  await page.waitForFunction(() => window.terraTestMap.getLayer('radar-lightning'));
   const radarOrder = await page.evaluate(() => window.terraTestMap.getStyle().layers.map(l => l.id).filter(id => /^radar/.test(id)));
-  assert.deepEqual(radarOrder.slice(-2), ['radar-lightning-hour', 'radar-lightning-recent'], radarOrder.join());
-  assert.ok(radarOrder.length > 2, 'rain layers under the lightning');
+  assert.equal(radarOrder.at(-1), 'radar-lightning', radarOrder.join());
+  assert.equal(await page.evaluate(() => window.terraTestMap.getLayer('radar-lightning').type), 'symbol', 'crosses, not filled areas');
+  assert.ok(radarOrder.length > 1, 'rain layers under the lightning');
+  for (let k = 0; k < 100 && eumetsat.length < 2; k++) await page.waitForTimeout(50);
+  assert.ok(eumetsat.length >= 2, 'the last hour and the last 15 minutes');
+  assert.ok(eumetsat.every(u => !u.includes('{bbox') && /width=\d+&height=\d+/.test(u)), 'a picture of the view, not tiles');
   assert.match(await page.textContent('#map-credit'), /Radar DPC, OPERA · Lightning © EUMETSAT/);
   // Snow, forecast view: a fake 7×7 grid whose places above 1,800 m are snowy.
   const meteo = [];

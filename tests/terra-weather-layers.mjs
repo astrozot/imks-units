@@ -2,7 +2,7 @@
 // forecast steps, the line in words, the satellite days, storm levels, the
 // risk in words and the live lightning window.
 import assert from 'node:assert/strict';
-import { snowRamp, forecastSteps, lineText, satelliteDates, ahead, stormLevel, stormLevels, hailFlags, gridShape, riskAt, windAt, windText, windFeatures, compassName, windField, fieldAt, cloudBands, cloudText, liveWindow, lightningTiles, fogLevel, fogLevels, fogText, snowCoverOf, snowColor, lightningPixels, LIGHTNING_COLORS, failText, gridServes } from '../terra/weather-layers.js';
+import { snowRamp, forecastSteps, lineText, satelliteDates, ahead, stormLevel, stormLevels, hailFlags, gridShape, riskAt, windAt, windText, windFeatures, compassName, windField, fieldAt, cloudBands, cloudText, liveWindow, lightningTiles, fogLevel, fogLevels, fogText, snowCoverOf, snowColor, lightningPixels, LIGHTNING_COLORS, crossLattice, crossFeatures, lightningImage, failText, gridServes } from '../terra/weather-layers.js';
 
 // Transparent below the transition, the full tint above it; never a zero-width ramp.
 assert.deepEqual(snowRamp({ line: 1800, width: 200 }).slice(3), [1700, 'rgba(185, 214, 242, 0)', 1900, 'rgba(185, 214, 242, 1)']);
@@ -157,6 +157,25 @@ assert.ok(blues[4][3] - blues[3][3] < 5, 'no jump at full cover');
   assert.deepEqual(at(3, 3), [...LIGHTNING_COLORS.hour[1], 255], 'many: the deep colour');
   assert.equal(at(0, 0)[3], 200, 'widened');
   assert.equal(at(4, 0)[3], 0, 'far from any flash');
+}
+
+// Lightning over the rain: crosses on a lattice fixed to the map, one a cell with a flash.
+{
+  const l = crossLattice([10.8, 46.6, 10.9, 46.65], 12.6), moved = crossLattice([10.81, 46.605, 10.91, 46.655], 12.2);
+  assert.equal(moved.size, l.size, 'one cell size for the whole zoom');
+  assert.ok(Math.abs(moved.minx / l.size - Math.round(moved.minx / l.size)) < 1e-9 && Math.abs(l.minx / l.size - Math.round(l.minx / l.size)) < 1e-9, 'cells snapped to the map: a pan keeps the crosses in place');
+  assert.ok(Math.abs(l.size / (2 * Math.PI * 6378137 / (512 * 4096)) - 11) < 1e-9, 'eleven screen pixels a cell at zoom 12');
+  assert.ok(l.maxx >= 1213430 && l.minx <= 1202262, 'covers the view');
+  const tilted = crossLattice([0, 30, 40, 60], 12);
+  assert.ok(tilted.cols <= 150 && tilted.rows <= 150, 'a wide (tilted) view: bigger cells, not a huge picture');
+  const url = lightningImage(0, 3600e3, l, 3);
+  assert.ok(url.includes(`width=${l.cols * 3}&height=${l.rows * 3}`) && url.includes(`bbox=${l.minx.toFixed(1)},`), url);
+  // 2×2 cells, 3 pixels each: a flash pixel of the last hour in the top-left cell, a recent one in the bottom-right.
+  const g = { ...l, cols: 2, rows: 2, maxy: l.miny + 2 * l.size }, img = () => new Uint8ClampedArray(6 * 6 * 4), hour = img(), recent = img();
+  hour[(1 * 6 + 2) * 4 + 3] = 255; recent[(5 * 6 + 3) * 4 + 3] = 255; hour[(4 * 6 + 0) * 4 + 3] = 30;
+  const f = crossFeatures(g, hour, recent, 3).features;
+  assert.deepEqual(f.map(x => x.properties.kind), ['hour', 'recent'], 'faint pixels are not flashes');
+  assert.ok(f[0].geometry.coordinates[1] > f[1].geometry.coordinates[1] && f[0].geometry.coordinates[0] < f[1].geometry.coordinates[0], 'rows from the north');
 }
 
 // Why a forecast failed, and whether a grid still serves the centre.

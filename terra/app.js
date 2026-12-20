@@ -32,7 +32,7 @@ import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { loadForecastGrid, deleteForecastGrid, deleteAreaSeasonTemperatures } from '../js/weather.js';
 import { radarOverlay } from '../js/radar.js';
 import { avalancheOverlay, AVALANCHE_CREDIT } from './avalanche-layer.js';
-import { snowOverlay, stormOverlay, lightningOverlay, windOverlay, WIND_CREDIT, cloudOverlay, CLOUD_CREDIT, SNOW_FORECAST_CREDIT, SNOW_SATELLITE_CREDIT, STORM_FORECAST_CREDIT, STORM_LIVE_CREDIT } from './weather-layers.js';
+import { snowOverlay, stormOverlay, lightningCrosses, windOverlay, WIND_CREDIT, cloudOverlay, CLOUD_CREDIT, SNOW_FORECAST_CREDIT, SNOW_SATELLITE_CREDIT, STORM_FORECAST_CREDIT, STORM_LIVE_CREDIT } from './weather-layers.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -240,6 +240,7 @@ function updateSettings() {
   for (const b of $('weather-layer').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.weather === weather));
   for (const b of $('weather-bar').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.weather === weather));
   const weatherButton = $('toggle-weather');
+  $('layer-tab').hidden = weather === 'none';
   weatherButton.classList.toggle('active', weather !== 'none');
   weatherButton.querySelector('use').setAttribute('href', WEATHER_ICONS[weather]);
   weatherButton.setAttribute('aria-label', weather === 'none' ? 'Weather layers' : `Weather layers: ${WEATHER_NAMES[weather].toLowerCase()}`);
@@ -290,7 +291,7 @@ $('toggle-base').onclick = () => setBaseMap(BASE_MAPS[(BASE_MAPS.indexOf(baseMap
 const WEATHER_NAMES = { none: 'Off', radar: 'Rain radar', snow: 'Snow', storms: 'Thunderstorms', wind: 'Wind', cloud: 'Fog', avalanche: 'Avalanches' };
 const WEATHER_ICONS = { none: '#i-weather', radar: '#i-rain', snow: '#i-snow', storms: '#i-storm', wind: '#i-wind', cloud: '#i-fog', avalanche: '#i-avalanche' };
 const weatherLayer = () => WEATHER_LAYERS.find(key => settings[key]) || 'none';
-function setWeatherLayer(kind) { for (const key of WEATHER_LAYERS) settings[key] = key === kind; updateSettings(); }
+function setWeatherLayer(kind) { for (const key of WEATHER_LAYERS) settings[key] = key === kind; showLayerBar(true); updateSettings(); }
 for (const b of $('weather-layer').querySelectorAll('button')) b.onclick = () => setWeatherLayer(b.dataset.weather);
 // While the shown layer loads (its forecast, or its tiles), the weather
 // button breathes (aria-busy, as Coelum's terrain buttons).
@@ -317,6 +318,24 @@ for (const b of $('weather-bar').querySelectorAll('button')) b.onclick = () => {
 };
 document.addEventListener('pointerdown', event => { if (!$('weather-bar').hidden && !event.target.closest('.weather-pick')) showWeatherBar(false); }, true);
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('weather-bar').hidden) { showWeatherBar(false); $('toggle-weather').focus(); } });
+// The tab over the shown layer's bar: hide the bar for a clear map (the tab
+// stays, with the layer's icon, to bring it back; choosing a layer shows it
+// again) or turn the layer off. It follows the bar's height.
+function showLayerBar(open) {
+  document.body.classList.toggle('layer-bar-hidden', !open);
+  const hide = $('layer-hide'), kind = weatherLayer();
+  hide.setAttribute('aria-expanded', String(open));
+  hide.setAttribute('aria-label', open ? "Hide the layer's bar" : `Show the bar of ${WEATHER_NAMES[kind]?.toLowerCase() ?? 'the layer'}`);
+  hide.title = open ? 'Hide the bar' : 'Show the bar';
+  hide.innerHTML = `<svg class="tab-layer" aria-hidden="true"><use href="${WEATHER_ICONS[kind] ?? '#i-weather'}"/></svg><svg aria-hidden="true"><use href="${open ? '#i-down' : '#i-up'}"/></svg>`;
+}
+$('layer-hide').onclick = () => showLayerBar(document.body.classList.contains('layer-bar-hidden'));
+$('layer-off').onclick = () => setWeatherLayer('none');
+const layerBarSize = new ResizeObserver(() => {
+  const bar = [...document.querySelectorAll('.radar-bar')].find(b => b.offsetHeight);
+  document.body.style.setProperty('--layer-bar-h', `${bar?.offsetHeight ?? 0}px`);
+});
+const watchLayerBars = () => { for (const bar of document.querySelectorAll('.radar-bar')) layerBarSize.observe(bar); };
 for (const b of $('geology-style').querySelectorAll('button')) b.onclick = () => { settings.geologyStyle = b.dataset.style; updateSettings(); };
 for (const b of $('pano-ground').querySelectorAll('button')) b.onclick = () => { settings.panoGround = b.dataset.ground; updateSettings(); viewer.setGround(); };
 // The rock-type legend: one palette for every country.
@@ -1228,10 +1247,10 @@ function createMap() {
   map.addControl(creditControl(), 'bottom-right');
   // Rain over the map, under saved areas, tracks, routes and names.
   radar = radarOverlay(map, maplibregl, { under: ['saved-areas'], onBusy: showWeatherBusy });
-  // With the rain, the last hour's lightning on top of it (added after the
-  // radar's layers, so above them).
-  radarLightning = lightningOverlay(map, { prefix: 'radar-lightning', under: ['saved-areas'] });
-  document.querySelector('.radar-bar:not(.layer-bar) .radar-status').insertAdjacentHTML('beforebegin', '<p class="layer-note radar-lightning-note">Orange spots: lightning in the last hour, seen by Meteosat; red: in the last 15 minutes.</p>');
+  // With the rain, the last hour's lightning on top of it as crosses, so the
+  // rain shows between them (added after the radar's layers, so above them).
+  radarLightning = lightningCrosses(map, { prefix: 'radar-lightning', under: ['saved-areas'] });
+  document.querySelector('.radar-bar:not(.layer-bar) .radar-status').insertAdjacentHTML('beforebegin', '<p class="layer-note radar-lightning-note"><span class="cross-key hour" aria-hidden="true">×</span> lightning in the last hour, seen by Meteosat; <span class="cross-key recent" aria-hidden="true">×</span> in the last 15 minutes.</p>');
   // Snow on the ground, under rivers, routes and names.
   snow = snowOverlay(map, { under: ['waterway', 'saved-areas'], mode: settings.snowView, onBusy: showWeatherBusy, onMode: view => { settings.snowView = view; remember('settings', settings); showCredit(); } });
   // Thunderstorm risk or live lightning, like the rain.
@@ -1242,6 +1261,7 @@ function createMap() {
   // Wind arrows, on top of everything but never hiding a name.
   wind = windOverlay(map, { height: settings.windHeight, animate: settings.windAnimate, onBusy: showWeatherBusy, onHeight: height => { settings.windHeight = height; remember('settings', settings); }, onAnimate: on => { settings.windAnimate = on; remember('settings', settings); } });
   storms = stormOverlay(map, { under: ['saved-areas'], mode: settings.stormView, onBusy: showWeatherBusy, onMode: view => { settings.stormView = view; remember('settings', settings); showCredit(); } });
+  watchLayerBars();
   // Tiles of the shown layer starting or finishing.
   for (const event of ['dataloading', 'sourcedata', 'idle']) map.on(event, showWeatherBusy);
   installIcons(map);

@@ -466,6 +466,117 @@ export function lightningOverlay(map, { prefix, under = [], onWindow = () => {} 
   };
 }
 
+// ---- Lightning as crosses, over the rain ----
+//
+// Over the rain radar, filled flash areas would hide the rain beneath. There
+// the lightning is drawn instead as small crosses (× marks) on a lattice
+// fixed to the map (one cell `CROSS_CELL` screen pixels wide at the whole
+// zoom below), one wherever a flash fell in the cell: the rain shows between
+// them, and they keep their size at any zoom. The lattice is read from one
+// EUMETView image of the view a few pixels a cell (so a single small flash
+// area is not skipped), at most every five minutes or when the view moves.
+const MERC = 6378137, CROSS_CELL = 11, CROSS_SUB = 3, CROSS_MAX = 150;
+const mercX = lon => MERC * lon * RAD, mercY = lat => MERC * Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * RAD / 2));
+const lonOf = x => x / MERC / RAD, latOf = y => (2 * Math.atan(Math.exp(y / MERC)) - Math.PI / 2) / RAD;
+// The lattice for a view ([west, south, east, north] in degrees) at a map
+// zoom: its cell (Web Mercator metres), snapped to the cells so a pan keeps
+// the crosses in place, and its columns and rows (cells grow when a tilted
+// view would need more than `max` either way).
+export function crossLattice([west, south, east, north], zoom, { cell = CROSS_CELL, max = CROSS_MAX } = {}) {
+  let size = 2 * Math.PI * MERC / (512 * 2 ** Math.floor(zoom)) * cell;
+  const x0 = mercX(west), x1 = mercX(east), y0 = mercY(south), y1 = mercY(north);
+  while ((x1 - x0) / size > max || (y1 - y0) / size > max) size *= 2;
+  const minx = Math.floor(x0 / size) * size, miny = Math.floor(y0 / size) * size;
+  const cols = Math.max(1, Math.ceil((x1 - minx) / size)), rows = Math.max(1, Math.ceil((y1 - miny) / size));
+  return { size, minx, miny, maxx: minx + cols * size, maxy: miny + rows * size, cols, rows, key: `${size.toFixed(2)}:${Math.round(minx / size)},${Math.round(miny / size)},${cols}x${rows}` };
+}
+export const lightningImage = (from, to, l, sub = CROSS_SUB) => lightningTiles(from, to).replace('width=256&height=256', `width=${l.cols * sub}&height=${l.rows * sub}`).replace('{bbox-epsg-3857}', [l.minx, l.miny, l.maxx, l.maxy].map(v => v.toFixed(1)).join(','));
+// The crosses of a lattice from the last hour's and the last 15 minutes'
+// images (RGBA, `sub` pixels a cell, rows from the north): one a cell with
+// a flash pixel, 'recent' when the last 15 minutes has one there. GeoJSON.
+export function crossFeatures(l, hour, recent, sub = CROSS_SUB) {
+  const w = l.cols * sub, features = [];
+  const hit = (data, i, j) => {
+    if (!data) return false;
+    for (let y = j * sub; y < (j + 1) * sub; y++) for (let x = i * sub; x < (i + 1) * sub; x++) if (data[(y * w + x) * 4 + 3] >= 64) return true;
+    return false;
+  };
+  for (let j = 0; j < l.rows; j++) for (let i = 0; i < l.cols; i++) {
+    const kind = hit(recent, i, j) ? 'recent' : hit(hour, i, j) ? 'hour' : null;
+    if (!kind) continue;
+    const x = l.minx + (i + .5) * l.size, y = l.maxy - (j + .5) * l.size;
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [+lonOf(x).toFixed(5), +latOf(y).toFixed(5)] }, properties: { kind, rank: kind === 'recent' ? 1 : 0 } });
+  }
+  return { type: 'FeatureCollection', features };
+}
+// A × in a colour with a dark rim, to read over any rain colour.
+function crossImage([r, g, b], ratio = 2) {
+  const s = 11 * ratio, canvas = document.createElement('canvas');
+  canvas.width = canvas.height = s;
+  const ctx = canvas.getContext('2d'), a = 2.5 * ratio, z = s - a;
+  ctx.lineCap = 'round';
+  for (const [width, colour] of [[4.2 * ratio, 'rgba(40, 14, 0, .85)'], [2 * ratio, `rgb(${r}, ${g}, ${b})`]]) {
+    ctx.lineWidth = width; ctx.strokeStyle = colour;
+    ctx.beginPath(); ctx.moveTo(a, a); ctx.lineTo(z, z); ctx.moveTo(z, a); ctx.lineTo(a, z); ctx.stroke();
+  }
+  return { image: ctx.getImageData(0, 0, s, s), ratio };
+}
+async function imagePixels(url, signal) {
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const bitmap = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bitmap, 0, 0); bitmap.close();
+  return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+}
+// Live lightning as crosses (with the rain radar): layer `${prefix}`, under
+// the first of `under` present. The same interface as lightningOverlay.
+export function lightningCrosses(map, { prefix, under = [] } = {}) {
+  const id = prefix, images = { hour: `${prefix}-hour`, recent: `${prefix}-recent` };
+  let enabled = false, timer = null, shownKey = '', ctl = null, busy = false, wait = null;
+  const empty = { type: 'FeatureCollection', features: [] };
+  function ensureLayers() {
+    if (!enabled || map.getLayer(id)) return;
+    try {
+      for (const [kind, name] of Object.entries(images)) if (!map.hasImage(name)) { const { image, ratio } = crossImage(LIGHTNING_COLORS[kind][0]); map.addImage(name, image, { pixelRatio: ratio }); }
+      if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty, attribution: STORM_LIVE_CREDIT });
+      map.addLayer({ id, type: 'symbol', source: id, layout: { 'icon-image': ['match', ['get', 'kind'], 'recent', images.recent, images.hour], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['get', 'rank'] } }, beforeId(map, under));
+      shownKey = ''; update();
+    } catch {
+      map.once('idle', ensureLayers);
+    }
+  }
+  async function update() {
+    if (!enabled || !map.getSource(id)) return;
+    const b = map.getBounds(), l = crossLattice([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], map.getZoom()), w = liveWindow(), key = `${l.key}@${w.to}`;
+    if (key === shownKey) return;
+    shownKey = key; ctl?.abort(); ctl = new AbortController();
+    const signal = ctl.signal;
+    busy = true;
+    try {
+      const [hour, recent] = await Promise.all([lightningImage(w.from, w.to, l), lightningImage(w.recent, w.to, l)].map(url => imagePixels(url, signal)));
+      if (!signal.aborted && enabled) map.getSource(id)?.setData(crossFeatures(l, hour, recent));
+    } catch {
+      if (!signal.aborted) shownKey = '';
+    } finally { if (!signal.aborted) busy = false; }
+  }
+  const moved = () => { clearTimeout(wait); wait = setTimeout(update, 250); };
+  map.on('styledata', ensureLayers);
+  map.on('moveend', () => { if (enabled) moved(); });
+  return {
+    setEnabled(on) {
+      if (on === enabled) return;
+      enabled = on;
+      clearInterval(timer); timer = null; clearTimeout(wait);
+      if (on) { timer = setInterval(update, 60e3); ensureLayers(); }
+      else { ctl?.abort(); busy = false; shownKey = ''; if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
+    },
+    get enabled() { return enabled; },
+    get window() { return liveWindow(); },
+    get loading() { return enabled && busy; },
+  };
+}
+
 // The image of a field on a grid: one pixel a place (`colors`: RGBA per
 // place, in the grid's order), with a transparent rim so the edge fades;
 // drawn smoothly, the pixels blend into a soft field.

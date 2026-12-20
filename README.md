@@ -1049,6 +1049,22 @@ bodies.
   Events panel lists them, from the place with those azimuths over its
   skyline; a tap shows the Moon at its farthest north.
 
+- **Heliacal risings and settings**: the first morning a star or a planet is
+  seen in the twilight after its days lost in the Sun's glare, and its last
+  evening before them; for Mercury and Venus also their first evening and
+  last morning (`js/heliacal.js`). Whether a point of light is seen follows
+  Schaefer's model of the limits of vision (1993, 2000): the extinction of
+  Rayleigh scattering, aerosols, ozone and water vapour, the brightness of
+  the twilight, daylight and night sky, and the eye's threshold, scotopic
+  or photopic, for an observer of 36 in clear air (40% humidity), with the
+  parameters of the Swiss Ephemeris' implementation. Each twilight is
+  searched minute by minute from the Sun 18° below the horizon. Moonlight
+  is left out: it would hide the fainter stars for days each month and make
+  their dates jump. `heliacal("Sirius", t, place[, kind])` gives the next one,
+  with when the object is first and last seen that day, the Sun's altitude
+  and where it stands; Coelum's Events panel lists those of the planets and
+  of the brightest stars in the coming year, from the place.
+
 ΔT limits the times, not the directions: far in the past a rising's azimuth
 stays precise while its hour is uncertain by up to hours (see
 [ACCURACY.md](ACCURACY.md#long-range-accuracy)).
@@ -1137,7 +1153,9 @@ long-term parabola before it, and measured values afterwards. Update the
 `DELTA_T` rows there as IERS publishes new values. `node
 tests/longterm-positions.mjs` compares the Sun, Moon and planets with DE441
 from −13000 to 17000; `python tools/horizons-longterm-reference.py` fetches its
-references again. `node tests/archaeo.mjs` checks the lunar standstills
+references again. `node tests/heliacal.mjs` checks heliacal events against
+the Swiss Ephemeris (`python tools/heliacal-reference.py ephe-dir`, with
+pyswisseph). `node tests/archaeo.mjs` checks the lunar standstills
 against DE441 (`python tools/standstill-reference.py de441.bsp`) and the
 risings over skylines. `node tests/seasons.mjs` checks the equinoxes and solstices
 against DE441 over the same span (`python tools/seasons-reference.py

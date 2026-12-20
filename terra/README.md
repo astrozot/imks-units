@@ -16,12 +16,15 @@ map turn with the phone's compass, and the button turns green; a third tap, or
 turning the map by hand, stops it and turns it north up); **3D** terrain; the
 base map, which steps through the map, aerial photos and the geological map
 (its icon shows the one on screen, and it is green off the plain map; the
-same choice is under **Base map** in Options); and weather, which opens a
-column of weather layers below it, the rain radar, snow, thunderstorms, wind, fog and avalanches, one at a time (tap
+same choice is under **Base map** in Options); and weather, which unfolds a
+row of weather layers to its left, level with it (it scrolls sideways on a narrow screen), the rain radar, snow, thunderstorms, wind, fog and avalanches, one at a time (tap
 one to show it, tap it again to hide it; the button is green and shows the
 layer's icon while one is on, and its icon breathes while the layer's
 forecast or tiles are loading, as Coelum's terrain buttons; the same choice
-is under **Weather layer** in Options). While your location is shown,
+is under **Weather layer** in Options). A small tab sits on the shown layer's
+bar: ⌄ hides the bar for a clear map (the tab stays, with the layer's icon,
+to bring it back; choosing a layer shows it again), × turns the layer off.
+While your location is shown,
 a blue cone shows where the phone points: the top edge of the screen when the
 phone is flat, the back camera when it is upright (it turns smoothly between
 the two, in portrait or landscape). On an iPhone the first tap shows only your
@@ -370,9 +373,14 @@ dock (remembered):
   orange, the last 15 minutes red, deeper with more flashes, each spot
   widened by a pixel so it stays visible zoomed out. Data arrive about
   10–15 minutes late; the window moves every five minutes. Needs a
-  connection. The same lightning (`lightningOverlay`) is drawn on top of the
-  **Rain radar**'s rain whenever the radar is on, always the latest hour
-  whatever time the radar's slider shows.
+  connection. With the **Rain radar** on, the same lightning is drawn on top
+  of the rain as small crosses (`lightningCrosses`), so the rain shows
+  between them: one × (orange, red for the last 15 minutes, with a dark rim)
+  in each cell of a lattice 11 screen pixels wide, fixed to the map for the
+  whole zoom, wherever a flash fell in it. The lattice is read from one
+  EUMETView picture of the view, three pixels a cell (`crossLattice`,
+  `crossFeatures`), fetched again when the view moves or the window does;
+  always the latest hour, whatever time the radar's slider shows.
 
 **Wind** (weather button or Options → **Weather layer**; `weather-layers.js`)
 draws arrows where the wind blows, coloured by speed and labelled in km/h,

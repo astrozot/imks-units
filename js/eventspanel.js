@@ -10,7 +10,9 @@
 // lunar standstills (archaeo.js), dated by the Moon's node, frame the Moon
 // at its farthest north;
 // from here, with the azimuths where their extreme declinations rise and
-// set. Over the local skyline when the terrain is ready.
+// set. Over the local skyline when the terrain is ready. From here, the
+// heliacal risings and settings (heliacal.js) of the planets and of the
+// brightest stars in the next year frame the object at its best.
 // A pass tapped is shown in the sky; the other events go to the app,
 // host.open(kind, event, place or null, explorer): Coelum draws them in a
 // sheet, iMKS computes them. host: { store, utc, formatTime, open, opens
@@ -19,6 +21,8 @@ import { observerOrigin, solarEclipse, solarLocal, lunarEclipse, horizontal, sat
 import { satelliteList, satelliteMagnitude, satelliteStatus, onSatellites } from "./satellites.js";
 import { OCC_MAG, lunarOccultations } from "./occultations.js";
 import { horizonEvent, lunarStandstill, standstillAzimuths } from "./archaeo.js";
+import { heliacalEvent, HELIACAL_KINDS } from "./heliacal.js";
+import { findObject } from "./lookup.js";
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const DAY = 86400;
@@ -235,6 +239,37 @@ function standstillRow(x, i) {
   }
   return `<button type="button" class="coelum-event" data-event="standstills" data-index="${i}"><b>${esc(x.name)}</b><span>${esc(host.formatTime(x.t))}</span><small>${esc(how.join(" · "))}</small></button>`;
 }
+// The heliacal events from here between u and u + span: of the planets
+// (with the first evenings and last mornings of Mercury and Venus) and of
+// the brightest stars and the Pleiades, those lost in the Sun's glare
+// there. Each object is a search of a year of twilights.
+const HELIACAL_STARS = ["Sirius", "Canopus", "Arcturus", "Vega", "Capella", "Rigel", "Procyon", "Achernar", "Betelgeuse", "Altair",
+  "Aldebaran", "Antares", "Spica", "Pollux", "Fomalhaut", "Deneb", "Regulus", "Alcyone"];
+async function heliacalEvents(u, span, place, job) {
+  const objects = [...PLANETS.slice(0, 5).map((b) => [b, KIND(b)]), ...HELIACAL_STARS.map((n) => [findObject({}, n), n])];
+  const list = [];
+  for (let i = 0; i < objects.length; i++) {
+    const [body, label] = objects[i];
+    const kinds = body === "mercury" || body === "venus" ? Object.keys(HELIACAL_KINDS) : ["rising", "setting"];
+    for (const kind of kinds) {
+      for (let from = u; ;) {
+        const e = heliacalEvent(body, from, place, kind);
+        if (!e || e.t >= u + span) break;
+        list.push({ body: label, name: `${label}: ${HELIACAL_KINDS[kind].text}`, t: e.t, best: e.best, sun: e.sun, alt: e.alt, az: e.az });
+        from = e.t + DAY;
+      }
+    }
+    job.done = (i + 1) / objects.length;
+    job.progress?.();
+    await new Promise((r) => setTimeout(r, 0));
+    if (job.stop) return null;
+  }
+  return list.sort((a, b) => a.t - b.t);
+}
+function heliacalRow(x, i) {
+  const how = `seen ${Math.round(x.alt)}° high at azimuth ${degrees(x.az)}, the Sun ${Math.abs(x.sun).toFixed(1)}° below the horizon`;
+  return `<button type="button" class="coelum-event" data-event="heliacal" data-index="${i}"><b>${esc(x.name)}</b><span>${esc(host.formatTime(x.t))}</span><small>${esc(how)}</small></button>`;
+}
 function skyEventRow(kind, x, i) {
   const at = found.at;
   const altitude = (body) => {
@@ -283,6 +318,12 @@ const SLOW = {
     none: (days) => `None within ${days} days.`,
     note: "Planets with each other and with the Moon, at equal ecliptic longitude as seen from Earth's center. From here: both bodies above the horizon; height is their average. Tap one to see the sky then.",
   },
+  heliacal: {
+    head: "Heliacal risings and settings", span: 365 * DAY, here: true, row: heliacalRow,
+    search: heliacalEvents, missing: () => null,
+    none: (days) => `None within ${days} days.`,
+    note: "The first mornings and last evenings the planets and the brightest stars are seen in the twilight here, from Schaefer's model of vision in clear air (an observer of 36): real sightings vary by a few days with the air. Tap one to see it when it is best seen.",
+  },
   passes: {
     head: "Satellite passes", span: DAY, here: true, row: passRow,
     search: (u, span, place, job) => satellitePassesSeen(u, place, span / 3600, job),
@@ -301,7 +342,7 @@ const SLOW = {
 // Order by subject: Sun/Moon cycles, planetary alignments, eclipses and
 // occultations, then artificial satellites. Keep this independent of how
 // each category is computed (SEARCHES versus SLOW).
-const CATEGORY_ORDER = ["seasons", "standstills", "phases", "conjunctions", "oppositions", "elongations", "solar", "lunar", "occultations", "passes"];
+const CATEGORY_ORDER = ["seasons", "standstills", "phases", "conjunctions", "oppositions", "elongations", "heliacal", "solar", "lunar", "occultations", "passes"];
 function renderEvents(body, explorer, expanded = new Set()) {
   for (const kind of Object.keys(jobs)) stopSearch(kind);
   const place = explorer.place, from = explorer.time, surface = observerOrigin(place) === 'topocentric';
@@ -393,6 +434,7 @@ function renderEvents(body, explorer, expanded = new Set()) {
     }
     const row = ev.target.closest("[data-event]"), kind = row?.dataset.event, x = row && found[kind].list[Number(row.dataset.index)];
     if (kind === "passes") showPass(x, explorer);
+    else if (kind === "heliacal") { explorer.closePanel(); explorer.setTime(x.best); explorer.focus(x.body, { fit: true }); }
     else if (["phases", "conjunctions", "oppositions", "seasons", "elongations", "standstills"].includes(kind)) {
       explorer.closePanel();
       explorer.setTime(kind === "standstills" ? x.north.t : x.t);
@@ -441,4 +483,4 @@ onSatellites(() => {
   if (shown?.body.isConnected && panel && !panel.hidden && !jobs.passes) renderEvents(shown.body, shown.explorer, new Set([...shown.body.querySelectorAll("[data-category][open]")].map(el => el.dataset.category)));
 });
 
-export { eventsPanel, moonPhases, planetConjunctions, planetOppositions, equinoxesSolstices, lunarStandstills, planetElongations };
+export { eventsPanel, heliacalEvents, moonPhases, planetConjunctions, planetOppositions, equinoxesSolstices, lunarStandstills, planetElongations };

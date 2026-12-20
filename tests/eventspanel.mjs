@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lunarStandstills, moonPhases, planetConjunctions, planetOppositions, equinoxesSolstices, planetElongations } from '../js/eventspanel.js';
+import { heliacalEvents, lunarStandstills, moonPhases, planetConjunctions, planetOppositions, equinoxesSolstices, planetElongations } from '../js/eventspanel.js';
 import { ecliptic, centuries, elongation, horizontal, aspect, solarLongitude, greatestElongation } from '../js/astro.js';
 
 const start = Date.UTC(2026, 10, 8, 12) / 1000, day = 86400;
@@ -112,4 +112,15 @@ for (const e of nextStandstills.list) {
   assert.match(e.name, /^(Major|Minor) lunar standstill$/);
   assert.ok(e.azimuths.north.rise.az < e.azimuths.south.rise.az, 'the northern extreme rises north of the southern');
 }
-console.log('Event searches passed: phases, local conjunction filtering, average altitude, Moon illumination, oppositions, seasons, pagination and cancellation');
+// Heliacal events from Rome in a year: in time order, the planets and the
+// bright stars, Sirius's rising in August
+const heliacal = await heliacalEvents(Date.UTC(2026, 10, 22) / 1000, 365 * day, [41.9, 12.5, 20], {});
+ordered(heliacal);
+const siriusRising = heliacal.find((e) => e.name === 'Sirius: heliacal rising (first morning)');
+assert.equal(new Date(siriusRising.t * 1000).toISOString().slice(0, 7), '2027-08');
+assert.ok(heliacal.some((e) => e.body === 'Venus' && /first evening/.test(e.name)) && heliacal.every((e) => e.sun < 0 && e.alt > 0 && e.best >= e.t));
+const stopped = { stop: false };
+const pending = heliacalEvents(start, 365 * day, place, stopped);
+stopped.stop = true;
+assert.equal(await pending, null, 'a heliacal search can be stopped');
+console.log('Event searches passed: phases, local conjunction filtering, average altitude, Moon illumination, oppositions, seasons, pagination and cancellation, standstills and heliacal events');
