@@ -20,7 +20,7 @@ few MiB for a first date/body, then reuses cached chunks. Published data:
 | Source | Native coverage used | Bodies |
 | --- | --- | --- |
 | DE440 | 1549-12-31 to 2650-01-25 | Sun, Earth/Moon and planet-system barycentres |
-| DE441 parts 1/2 | App years −1000 to 3000, outside DE440 | Historical/future Sun, Moon and planet-system barycentres |
+| DE441 parts 1/2 | App years −13000 to 16999, outside DE440 | Historical/future Sun, Moon and planet-system barycentres |
 | MAR099 | 1600-01-01 to 2600-01-02 | Mars centre, Phobos, Deimos |
 | JUP365 | 1600-01-10 to 2200-01-10 | Jupiter centre and four Galilean moons |
 | SAT441 | 1749-12-30 to 2250-01-06 | Saturn centre and eight major moons |
@@ -32,15 +32,15 @@ or contact window within native coverage. Compatible native record grids
 are joined across solution epochs with SPICE's inclusive-boundary
 precedence retained. Gaps or incompatible grids remain unavailable.
 No polynomial is extrapolated. DE440 is preferred whenever it covers the
-whole requested interval. DE441 covers astronomical years −1000–3000
-(1001 BCE–3000 CE), including 654 BCE
-(astronomical year −653). `tools/prepare-native-chunks.mjs` takes the years
+whole requested interval. DE441 covers astronomical years −13000–16999
+(13001 BCE–16999 CE), the sky's whole range. `tools/prepare-native-chunks.mjs` takes the years
 to prepare, by default the sky's whole range −13000–16999: about 5,900 DE441
 chunks (3.1 GB) instead of about 590, about 11,000 assets in all, which keeps the deployment below the
-Free plan's 20,000 files. After publishing them, set `HISTORICAL_YEARS` in
-`js/precisioncatalog.js` to the same years; until then the app does not
-offer refinement outside −1000–3000 (the worker itself accepts DE441's whole
-span, `DE441_YEARS`, bounded by the published records).
+Free plan's 20,000 files. `HISTORICAL_YEARS` in
+`js/precisioncatalog.js` names the published years (now −13000–16999); the
+app offers refinement only within them, while the worker itself accepts
+DE441's whole span, `DE441_YEARS`, bounded by the published records. Change
+it together with the published records.
 
 To extend an existing deployment, mirror it into a static directory (root
 v2 catalogue, `_headers`, `404.html` and `v3/` without the old DE441 chunk

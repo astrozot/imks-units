@@ -43,7 +43,7 @@ motion and DE441's own uncertainty, not the compact series, are the limits.
 
 Equinoxes and solstices cover the whole range. Native JPL requests still
 require the entire requested window inside published coverage; hosted DE441
-records currently cover −1000–3000, with narrower
+records cover −13000–16999, with narrower
 planetary-moon intervals. No native records are extrapolated. Wider sky dates
 do not expand downloaded data coverage. Regression checks exercise timezone
 round trips, date boundaries and finite sky geometry over the expanded range;
@@ -284,7 +284,7 @@ calculators.
 | Status | Work | Reason to revisit |
 |---|---|---|
 | Deferred by explicit decision | Barycentric Earth state and relativistic aberration in the compact path | A demonstrated requirement below the present ≈12 mas sampled residual; use existing native refinement first. |
-| Prepared, not published (long range, phase 3) | Hosted DE441 records for −13000 to 16999 (5,945 chunks, 2.9 GB; 11,144 assets in all), staged and verified | Deploy, then set `HISTORICAL_YEARS` in `js/precisioncatalog.js` to −13000–16999. |
+| Done (long range, phase 3) | Hosted DE441 records for −13000 to 16999 (5,945 chunks, 2.9 GB; 11,144 assets in all), published and verified live | `HISTORICAL_YEARS` in `js/precisioncatalog.js` is −13000–16999. |
 | Candidate | Better stellar space-motion/radial-velocity coverage and explicit catalog uncertainty | High-proper-motion/nearby stars or long extrapolations become limiting. |
 | Candidate | Denser stellar/frame audits, especially near the Sun, poles, high proper motion and date limits | Expand evidence before tightening accuracy claims. |
 | Candidate | Full nutation series | A requirement below the present sub-mas sampled frame discrepancy justifies the additional model. |

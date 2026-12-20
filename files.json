@@ -2,8 +2,8 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v376",
-   "digest": "a39612da34c50767"
+   "version": "v377",
+   "digest": "07f91d68edd5a22a"
   },
   "terra/sw.js": {
    "version": "terra-v154",
@@ -122,7 +122,7 @@
   "js/precision-cio.js": "da4fd38dc53fddde",
   "js/precision-gm.js": "f784312bdea61f37",
   "js/precision-nutation.js": "89e8862128fb6c97",
-  "js/precisioncatalog.js": "e091e2e9d902464d",
+  "js/precisioncatalog.js": "5d0608a9f83423b2",
   "js/precisionconfig.js": "a334c23b5ec61a0c",
   "js/precisiondata.js": "8da72e6784528bc2",
   "js/precisionephem.js": "dcf425b04b1f1c84",

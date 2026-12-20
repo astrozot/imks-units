@@ -18,7 +18,7 @@ export const systemOf=name=>Object.keys(NATIVE_SYSTEMS).find(key=>NATIVE_SYSTEMS
 // Astronomical years of the published DE441 records (the hosted catalogue,
 // prepared by tools/prepare-native-chunks.mjs for these years). The UI offers
 // refinement only within them; change them when wider records are published.
-export const HISTORICAL_YEARS=[-1000,3000];
+export const HISTORICAL_YEARS=[-13000,16999];
 // The years DE441 can serve at all (the sky's range); the worker accepts
 // them, bounded in practice by the records a catalogue publishes.
 export const DE441_YEARS=[-13000,16999];
