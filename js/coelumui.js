@@ -14,7 +14,7 @@ import { MountSwitcher } from './mountswitch.js';
 import { precisePositionControls } from './precisionpositions.js';
 import { preventPageZoom } from './pagezoom.js';
 import { mountMap } from './eventview.js';
-import { skyTimeInput, parseSkyInput, formatSkyTime, skyTimeZone, validSkyZone, skyDayBounds, skyClock, skyStatusTime, SKY_CALENDARS, skyCalendar, setSkyCalendar, skyDateIsJulian, SKY_YEARS } from './coelumtime.js';
+import { skyTimeInput, parseSkyInput, formatSkyTime, skyTimeZone, validSkyZone, skyDayBounds, skyClock, skyStatusTime, SKY_CALENDARS, skyCalendar, setSkyCalendar, skyDateIsJulian, SKY_YEARS, MIN_SKY_YEAR, MAX_SKY_YEAR } from './coelumtime.js';
 import { PhoneCamera, lensPanel } from './phonecamera.js';
 import { PhoneOrientation } from './phoneorientation.js';
 import { followGuide } from './followguide.js';
@@ -26,7 +26,7 @@ import tzlookup from './tzlookup.js';
 import { timezoneAt } from './timezoneboundaries.js';
 import { SAT_GROUPS, chosenGroups, chooseGroups, loadSatellites, onSatellites, satelliteList, satelliteStatus } from './satellites.js';
 import { stepPlaybackSpeed, formatPlaybackSpeed, setSatellites, skyObjectAt, skyFrame, createSkyAnimator, skyChart, unprojectSky, rotateSky, chartRadius, objectDetails, catalogDetailCoordinates, chartLegend, placeLabels, searchSky, searchAngularField, findObject, limitTime, pointVector, unit3, dot3, esc, R, SKY_IDENTITY, DEFAULT_LAYERS, lookAt, projectVector, refractVector, refraction, setFaintStars, faintCount, faintDepth, faintHasRadialVelocities, setMinorBodies, hasMoons, horizontalVector, diskRadius, horizonToGalactic } from './coelum.js';
-import { observerOrigin, riseSet, planetOf, siderealTime, deltaT, deltaTError } from './astro.js';
+import { observerOrigin, riseSet, planetOf, siderealTime, deltaT, deltaTError, season } from './astro.js';
 import { DELTA_T_SHIFTS, deltaTShift, setDeltaTShift } from './deltatshift.js';
 import { searchPlaces, fetchPlace, fetchElevation, PLACE_LOOKUP_VERSION } from './lookup.js';
 import { skyScene, skyPointScale, nearbySkyObjects, SKY_LAYERS, defaultSkyView, skyRadius, moonTexture } from './coelumsky.js';
@@ -34,7 +34,9 @@ import { storedHorizon, forgetHorizon, horizonAt } from './skyhorizon.js';
 import { prepareTerrain, restoreTerrain, forgetTerrain, storedTerrainHorizon, terrainAppearance, terrainKey, TERRAIN_DEFAULTS } from './skyterrain.js';
 import { prepareTerrainNames, prefetchTerrainNames } from './terrainnames.js';
 import { terrainFeatureDetails, terrainFeatureEnabled, terrainFeatureGroup, terrainNameGroups, TERRAIN_NAME_GROUPS, TERRAIN_NAME_COLORS } from './terrainfeatures.js';
-import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from './terrainlens.js';
+import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates, terrainLensLayout } from './terrainlens.js';
+import { alignmentSearch } from './alignment.js';
+import { lunarStandstill } from './archaeo.js';
 import { releaseTerrainRaster, terrainStats } from './terrainraster.js';
 import { TERRAIN_GEOMETRY_REVISION, EYE_HEIGHT } from './terrainmesh.js';
 import { skyView as moonSystem } from './sky.js';
@@ -512,8 +514,12 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const terrainMove = document.createElement('button');
   terrainMove.type = 'button'; terrainMove.className = 'coelum-terrain-action coelum-terrain-move'; terrainMove.hidden = true;
   viewport.append(terrainMove);
+  // What aligned with the lens' point of the horizon (alignment.js)
+  const terrainAlign = document.createElement('button');
+  terrainAlign.type = 'button'; terrainAlign.className = 'coelum-chip coelum-terrain-align'; terrainAlign.hidden = true;
+  viewport.append(terrainAlign);
   let lensPoint = null, lensRotation = null, lensHit = null, lensRay = null, lensSurface = null;
-  const hideTerrainLens = () => { lensPoint = lensHit = lensRay = lensSurface = null; terrainLens.hidden = terrainShare.hidden = terrainMove.hidden = true; delete terrainShare.dataset.copyCoordinates; };
+  const hideTerrainLens = () => { lensPoint = lensHit = lensRay = lensSurface = null; terrainLens.hidden = terrainShare.hidden = terrainMove.hidden = terrainAlign.hidden = true; delete terrainShare.dataset.copyCoordinates; };
   const updateTerrainLens = () => {
     if (!lensRay) return;
     if (mode !== 'sky' || moons || !drawn.terrainSurface || lensSurface !== terrainSurface) { hideTerrainLens(); return; }
@@ -524,7 +530,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     lensPoint = { x: size / 2 + q.x * radius, y: height / 2 + q.y * radius };
     if (q.z < -.95 || !Number.isFinite(lensPoint.x + lensPoint.y) || lensPoint.x < 0 || lensPoint.x > size || lensPoint.y < 0 || lensPoint.y > height) {
       // Keep the anchor so it reappears when the camera returns.
-      terrainLens.hidden = terrainShare.hidden = terrainMove.hidden = true; return;
+      terrainLens.hidden = terrainShare.hidden = terrainMove.hidden = terrainAlign.hidden = true; return;
     }
     const hit = lensHit;
     const { shareX, shareY, moveX, moveY } = drawTerrainLens(terrainLens, canvas, lensPoint, size, height, hit, { elevation: translate('Elevation'), distance: translate('Distance') });
@@ -532,7 +538,13 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     terrainShare.title = translate('Copy coordinates'); terrainShare.setAttribute('aria-label', translate('Copy coordinates'));
     terrainMove.style.left = `${moveX / size * 100}%`; terrainMove.style.top = `${moveY / height * 100}%`;
     terrainMove.title = translate('Move here'); terrainMove.setAttribute('aria-label', translate('Move here'));
-    terrainShare.hidden = terrainMove.hidden = !hit || pointers.size > 0;
+    terrainShare.hidden = terrainMove.hidden = terrainAlign.hidden = !hit || pointers.size > 0;
+    // above the lens (away from the point measured), or below the readings
+    // where there is no room
+    const lens = terrainLensLayout(lensPoint, size, height), above = lens.y - lens.radius - 40;
+    terrainAlign.textContent = translate('What aligned here?');
+    terrainAlign.style.left = `${Math.max(80, Math.min(size - 80, lens.x)) / size * 100}%`;
+    terrainAlign.style.top = `${(above >= 4 ? above : shareY + 42) / height * 100}%`;
     if (hit) terrainShare.dataset.copyCoordinates = terrainPointCoordinates(hit);
     else delete terrainShare.dataset.copyCoordinates;
     terrainLens.hidden = false;
@@ -1236,7 +1248,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const panels = { layerbar: $('.coelum-layerbar'), terrain: $('.coelum-terrain-panel'), layers: $('.coelum-toolbar'), legend: $('.coelum-legend'), time: $('.coelum-timepanel'), place: $('.coelum-placepanel'), map: $('.coelum-map-panel') };
   let topicSection = null, topicTrigger = null;
   const restoreTopic = () => {
-    if (!topicSection) return;
+    if (!topicSection) { $('[data-topic-content]').replaceChildren(); return; }
     topicSection.append($('[data-topic-content]').firstElementChild);
     topicSection = null;
   };
@@ -1248,6 +1260,49 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     panels.terrain.querySelector('h3').textContent = settingsSections.find(section => section[0] === key)[1];
     showPanel('terrain');
   };
+  // The alignment search from the lens: the direction (apparent, as drawn)
+  // over the chart's year ± 1000; a match jumps to its best year
+  let alignment = null;
+  const yearAt = (time) => new Date(time * 1000).getUTCFullYear();
+  const inYear = (y) => { const d = new Date(t * 1000); d.setUTCFullYear(y); return d.getTime() / 1000; };
+  const signed = (x, digits) => `${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(digits)}`;
+  const yearText = (y) => String(y).replace('-', '−');
+  const openAlignment = () => {
+    if (!lensRay) return;
+    const [dx, dy, dz] = lensRay, az = ((Math.atan2(dx, dy) / R) % 360 + 360) % 360, alt = Math.atan2(dz, Math.hypot(dx, dy)) / R;
+    const year = yearAt(t), from = Math.max(MIN_SKY_YEAR, year - 1000), to = Math.min(MAX_SKY_YEAR, year + 1000);
+    const r = alignmentSearch(az, alt, [place[0], place[1], place[2] || 0], { from, to });
+    alignment = { ...r, from, to };
+    const rows = r.matches.map((m, i) => `<button type="button" class="coelum-align-row" data-align="${i}"><b>${esc(m.what)}</b><span>${m.from === from && m.to === to ? translate('all the years') : `${yearText(m.from)} to ${yearText(m.to)}`}${m.body === 'Sun' && !m.what.includes('solstice') ? '' : ` · ${translate('best')} ${yearText(Math.round(m.best))}`}</span></button>`).join('');
+    const content = document.createElement('div');
+    content.className = 'coelum-align';
+    content.innerHTML = `<p class="coelum-panel-note">${translate('Azimuth')} ${az.toFixed(2)}°, ${translate('horizon')} ${signed(alt, 2)}°: ${translate('declination')} ${signed(r.dec, 2)}° ± ${(2 * r.sigma).toFixed(2)}°, ${translate(r.rising ? 'where bodies rise' : 'where bodies set')}. ${translate('Years')} ${yearText(from)} ${translate('to')} ${yearText(to)}.</p>`
+      + `<div class="coelum-align-list">${rows || `<p class="coelum-panel-note">${translate('Nothing within the window.')}</p>`}</div>`
+      + `<p class="coelum-panel-note">${translate('The Sun, the Moon (its standstills) and the named stars to magnitude 2 whose declination was within two sigmas of the direction’s (the azimuth and the horizon to 0.1°, the refraction to 0.15°). A match is a coincidence of directions, not evidence of intent: over centuries some bright star rises or sets almost anywhere.')}</p>`;
+    showPanel(null);
+    topicSection = null; topicTrigger = null;
+    $('[data-topic-content]').replaceChildren(content);
+    panels.terrain.querySelector('h3').textContent = translate('What aligned here');
+    showPanel('terrain');
+  };
+  const showAlignment = (m) => {
+    const best = Math.round(m.best);
+    let time = inYear(best);
+    if (m.body === 'Sun' && m.what.includes('solstice')) time = season(best, m.what.startsWith('June') ? 1 : 3) ?? time;
+    if (m.body === 'Moon' && m.what.includes('standstill')) {
+      const kind = m.what.includes('major') ? 'major' : 'minor';
+      let s = lunarStandstill(time - 9.3 * 365.25 * 86400);
+      if (s && s.kind !== kind) s = lunarStandstill(s.t + 86400);
+      if (s) time = s[m.what.includes('northern') ? 'north' : 'south'].t;
+    }
+    showPanel(null); hideTerrainLens();
+    setTime(limitTime(time));
+    explorer.focus(m.body);
+  };
+  panels.terrain.addEventListener('click', event => {
+    const row = event.target.closest('[data-align]');
+    if (row && alignment) showAlignment(alignment.matches[Number(row.dataset.align)]);
+  });
   panels.terrain.addEventListener('cancel', event => { event.preventDefault(); showPanel(null); });
   panels.terrain.addEventListener('click', event => { if (event.target === panels.terrain) {
     const rect = panels.terrain.getBoundingClientRect();
@@ -2596,6 +2651,11 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       catch (e) { say(e.message); }
       return;
     }
+    if (ev.target.closest('.coelum-terrain-align')) {
+      if (!lensHit || terrainAlign.hidden) return;
+      openAlignment();
+      return;
+    }
     if (ev.target.closest('.coelum-terrain-move')) {
       if (!lensHit || terrainMove.hidden) return;
       const { lat, lon, elevation } = lensHit;
@@ -2809,7 +2869,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   svg.addEventListener('pointerdown', (ev) => {
     if (ev.isPrimary && pointers.size) pointers.clear();
     cancelAnimationFrame(flight); flight = 0; pointers.set(ev.pointerId, point(ev));
-    terrainShare.hidden = terrainMove.hidden = true;
+    terrainShare.hidden = terrainMove.hidden = terrainAlign.hidden = true;
     try { svg.setPointerCapture(ev.pointerId); } catch { /* already gone */ }
     gesture = baseline(); cancelSkyPress();
     if (pointers.size === 1) skyPressTimer=setTimeout(()=>{

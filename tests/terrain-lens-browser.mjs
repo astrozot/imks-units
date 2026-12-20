@@ -155,6 +155,41 @@ try {
   await page.mouse.move(p.x,p.y); await page.mouse.down();
   await page.mouse.move(p.x+60,p.y); await page.waitForTimeout(650);
   assert.equal(await lens.isVisible(),false); await page.mouse.up();
+  // What aligned here: the Sun, the Moon and bright stars rising or setting
+  // at the lens' azimuth, in the dialog; a match goes to its best year
+  const align = page.locator('.coelum-terrain-align');
+  // toward the south-east: at the equator, the far southern stars
+  const q = { x: box.x + box.width*.2, y: p.y };
+  await page.mouse.move(q.x,q.y); await page.mouse.down();
+  await page.waitForTimeout(650);
+  assert.equal(await align.isVisible(),false,'The alignment search waits for the release');
+  await page.mouse.up();
+  assert.equal(await align.isVisible(),true,'What aligned here appears with the retained lens');
+  const alignBox = await align.boundingBox(), viewBox = await svg.boundingBox();
+  assert.ok(alignBox.x >= viewBox.x - 1 && alignBox.y >= viewBox.y - 1 && alignBox.x + alignBox.width <= viewBox.x + viewBox.width + 1 && alignBox.y + alignBox.height <= viewBox.y + viewBox.height + 1,'The alignment chip stays in the view');
+  await align.click();
+  const dialog = page.locator('.coelum-topic-dialog');
+  await dialog.waitFor({ state: 'visible' });
+  assert.equal(await dialog.locator('h3').textContent(),'What aligned here');
+  const note = await dialog.locator('.coelum-align > .coelum-panel-note').first().textContent();
+  const [, az, alt, dec, rises] = note.match(/Azimuth (\d+\.\d\d)°, horizon ([+−]\d+\.\d\d)°: declination ([+−]\d+\.\d\d)° ± \d\.\d\d°, where bodies (rise|set)\. Years 1026 to 3026\./).map((x) => x.replace('−', '-'));
+  // at the equator, sin δ = cos A cos h (h less the refraction, a fraction of a degree)
+  const rad = Math.PI / 180;
+  assert.ok(Math.abs(Math.asin(Math.cos(az * rad) * Math.cos(alt * rad)) / rad - dec) < .7, note);
+  assert.equal(rises, Number(az) < 180 ? 'rise' : 'set');
+  assert.match(await dialog.textContent(),/not evidence of intent/);
+  const matches = dialog.locator('.coelum-align-row');
+  assert.ok(await matches.count() > 2,'Bright southern stars rose there');
+  assert.match(await matches.first().textContent(),/rises \(magnitude .*\)\d+ to \d+ · best \d+$/);
+  const before = await page.evaluate(() => window.terrainExplorer.time);
+  const bestYear = Number((await matches.first().textContent()).match(/best (\d+)$/)[1]);
+  await matches.first().click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.notEqual(await page.evaluate(() => window.terrainExplorer.time),before,'A match sets the time to its best year');
+  assert.equal(await page.evaluate(() => new Date(window.terrainExplorer.time * 1000).getUTCFullYear()),bestYear,'The best year of the match');
+  assert.equal(await lens.isVisible(),false,'Going to a match dismisses the lens');
+  assert.equal(await dialog.locator('[data-topic-content] .coelum-align').count(),0,'The alignment list is removed on closing');
+  await page.evaluate((t) => window.terrainExplorer.setTime(t), before);
   // Move uses the precise centre and model elevation through the normal
   // place-change path, which notifies the host and refreshes the terrain.
   await page.mouse.move(p.x,p.y); await page.mouse.down();

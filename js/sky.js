@@ -11,13 +11,14 @@ import { isDate, dateQ, yearArg } from "./dates.js";
 import { findObject, findPlace } from "./lookup.js";
 import { OCC_MAG, lunarOccultationsNow } from "./occultations.js";
 import { heliacalEvent, HELIACAL_KINDS } from "./heliacal.js";
+import { alignmentSearch } from "./alignment.js";
 import { horizonEvent, horizonDeclination, declinationEvent, lunarStandstill, standstillAzimuths, refraction, unrefract } from "./archaeo.js";
 import { conjunction, opposition, occultation, occultationTrack, orbitAge, satellitePasses, horizontal, equatorial, topocentric, apparentEcliptic, apparentFrame, centuries, aspect, magnitude, diameter, transit, moons, planetDisk, moonEvents, planetOf, lunarEclipse, lunarDiagram, solarEclipse, solarLocal, eclipseTrack, riseSet, nextPhase, moonPhase, siderealTime, season, deltaTError } from "./astro.js";
 
 const RAD = Math.PI / 180;
 // the functions that take a place, (latitude, longitude): their lists
 // are not taken elementwise
-const SKY_FNS = ["coelum", "place", "passes", "sunday", "sun", "moon", "sunrise", "sunset", "noon", "moonrise", "moonset", "lst", "altaz", "radec", "dist", "diam", "rising", "setting", "transit", "solareclipse", "lunareclipse", "conjunction", "opposition", "occultation", "occultations", "riseaz", "setaz", "horizondec", "decaz", "standstill", "heliacal"];
+const SKY_FNS = ["coelum", "place", "passes", "sunday", "sun", "moon", "sunrise", "sunset", "noon", "moonrise", "moonset", "lst", "altaz", "radec", "dist", "diam", "rising", "setting", "transit", "solareclipse", "lunareclipse", "conjunction", "opposition", "occultation", "occultations", "riseaz", "setaz", "horizondec", "decaz", "standstill", "heliacal", "alignment"];
 // the coordinate functions, whose points are lists (lon, lat)
 const COORD_FNS = ["horizondec", "eq2hor", "hor2eq", "eq2ecl", "ecl2eq", "eq2gal", "gal2eq", "precess", "sep", "pa"];
 // the functions whose first argument is the name of a body (a star or
@@ -772,6 +773,31 @@ function skyBuiltins(env, b) {
     const appears = HELIACAL_KINDS[k].appears;
     return named(`${Name(body)}: ${HELIACAL_KINDS[k].text}`, [[appears ? "first seen" : "seen from", at(e.t, err(e.t))], [appears ? "seen until" : "last seen", at(e.end, err(e.end))],
       ["Sun's altitude, best seen", deg(e.sun, 0.5)], ["altitude, first seen", deg(e.alt, 0.1)], ["azimuth, first seen", deg(e.az, 0.1)]]);
+  };
+  // What a direction pointed to: alignment(azimuth, place[, horizon[,
+  // from[, to]]]) (alignment.js), the years -3000 to 2000 by default. The
+  // azimuth's and the horizon's uncertainties (0.1° if exact) set the
+  // window, two sigmas, and the Sun's and the Moon's discs widen it. A
+  // table: the direction's declination, then the Sun, the Moon and the
+  // stars to magnitude 2 that rose or set there, with the years (from, to,
+  // the best) and the body's declination in the best year.
+  b.alignment = (a, pl, h0, y0, y1) => {
+    const usage = 'alignment: alignment(azimuth, place[, horizon[, from year[, to year]]]), as in alignment(49.9 deg, "Stonehenge", 0.6 deg)';
+    if (!(a instanceof Q)) throw new UnitError(usage);
+    const A = env.checkPure(a, "alignment"), place = where("alignment", pl, "49.9 deg, ");
+    const H = h0 === undefined ? { n: 0, std: 0 } : env.checkPure(h0, "alignment");
+    const from = y0 === undefined ? -3000 : yearArg(env, "alignment", y0, usage.slice(11)), to = y1 === undefined ? Math.max(2000, from) : yearArg(env, "alignment", y1, usage.slice(11));
+    if (!(from <= to) || from < MIN_SKY_YEAR || to > MAX_SKY_YEAR) throw new UnitError(`alignment: the years are from ${String(MIN_SKY_YEAR).replace("-", "−")} to ${MAX_SKY_YEAR}, the first not after the second`);
+    if (!(Math.abs(H.n / RAD) < 30)) throw new UnitError("alignment: the horizon is an altitude, within 30° of level");
+    const r = alignmentSearch(A.n / RAD, H.n / RAD, place, { from, to, sigmaAz: A.std / RAD || 0.1, sigmaAlt: H.std / RAD || 0.1 });
+    const year = (y) => new Q(y);
+    const rows = [[`direction (${r.rising ? "rising" : "setting"})`, year(from), year(to), year(Math.round((from + to) / 2)), deg(r.dec, r.sigma)]];
+    for (const m of r.matches) rows.push([m.what, year(m.from), year(m.to), year(Math.round(m.best)), deg((m.body === "Moon" ? r.moonDec : r.dec) + m.offset, 0)]);
+    if (!r.matches.length) rows.push(["nothing within the window", year(from), year(to), year(Math.round((from + to) / 2)), deg(r.dec, r.sigma)]);
+    const v = [0, 1, 2, 3].map((j) => rows.map((x) => x[j + 1]));
+    v.heads = ["from", "to", "best", "declination"];
+    v.rows = rows.map((x) => x[0]);
+    return v;
   };
   // The next lunar standstill after t: the mean node at the equinox (major)
   // or at 180° (minor), and the Moon's extreme declinations, north and

@@ -258,6 +258,15 @@ after the date Censorinus records. The model itself, and the clarity of the
 air, which it takes as typical, limit these dates more: real sightings
 spread over several days. ΔT moves the times of day, not the days.
 
+The alignment search (`js/alignment.js`) puts the Moon's standstill limits
+at ε ± 5.29°, the mean obliquity plus or minus the greatest inclination of
+the Moon's orbit. Against the 22 standstills of DE441 from −12000 to 16000
+these agree within 0.024°, well inside the window of a surveyed direction
+(about ±0.4°). The stars' spans of years are found to the year, from
+declinations sampled every 200 years and refined where a star could enter
+the window (it moves at most 0.7° a century); the
+[test](tests/alignment.mjs) checks every span against a scan every 5 years.
+
 Star positions follow their space motion over the whole range. Against
 ERFA's `pmsafe` at −13000 and 16999, for the fastest and the brightest chart
 stars, they agree within 0.05″ for most and within 2.3×10⁻⁴ of the
