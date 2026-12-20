@@ -5,7 +5,12 @@
 // next solar and lunar eclipses, seen from there or anywhere on the Earth.
 // Moon phases, planetary conjunctions, oppositions and elongations use geocentric
 // times in either scope; a tap frames the body or pair in the local sky.
-// Equinoxes and solstices are worldwide events and frame the Sun.
+// Equinoxes and solstices are worldwide events and frame the Sun; from
+// here, with the azimuths where the Sun rises and sets on their days. The
+// lunar standstills (archaeo.js), dated by the Moon's node, frame the Moon
+// at its farthest north;
+// from here, with the azimuths where their extreme declinations rise and
+// set. Over the local skyline when the terrain is ready.
 // A pass tapped is shown in the sky; the other events go to the app,
 // host.open(kind, event, place or null, explorer): Coelum draws them in a
 // sheet, iMKS computes them. host: { store, utc, formatTime, open, opens
@@ -13,6 +18,7 @@
 import { observerOrigin, solarEclipse, solarLocal, lunarEclipse, horizontal, satellitePasses, nextPhase, moonPhase, conjunction, opposition, season, greatestElongation } from "./astro.js";
 import { satelliteList, satelliteMagnitude, satelliteStatus, onSatellites } from "./satellites.js";
 import { OCC_MAG, lunarOccultations } from "./occultations.js";
+import { horizonEvent, lunarStandstill, standstillAzimuths } from "./archaeo.js";
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const DAY = 86400;
@@ -115,15 +121,34 @@ const KIND = (k) => k[0].toUpperCase() + k.slice(1);
 const PLANETS = ["mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"];
 const PHASES = ["New Moon", "First quarter Moon", "Full Moon", "Last quarter Moon"];
 const SEASONS = ["March equinox", "June solstice", "September equinox", "December solstice"];
-function equinoxesSolstices(u, place, n) {
+// From here, the sunrise and the sunset nearest the event (upper limb),
+// over the skyline (terrain: a function of the azimuth) or a level horizon
+function sunAzimuths(t, place, terrain) {
+  const horizon = terrain || 0;
+  const rise = horizonEvent("sun", t - DAY / 2, place, true, { horizon, span: DAY });
+  const set = horizonEvent("sun", t - DAY / 2, place, false, { horizon, span: DAY });
+  return { rise: rise?.az ?? null, set: set?.az ?? null };
+}
+function equinoxesSolstices(u, place, n, terrain = null) {
   const list = [];
   for (let year = Math.max(-13000, new Date(u * 1000).getUTCFullYear() - 1); year <= 16999 && list.length < n; year++) {
     for (let k = 0; k < SEASONS.length && list.length < n; k++) {
       const t = season(year, k);
-      if (t > u) list.push({ name: SEASONS[k], body: "sun", t });
+      if (t > u) list.push({ name: SEASONS[k], body: "sun", t, ...(place && { azimuths: sunAzimuths(t, place, terrain) }) });
     }
   }
   return { list, next: list.length ? list.at(-1).t + 1 : u };
+}
+// Two at a time: each is a search of three years of the Moon's motion
+function lunarStandstills(u, place, n, terrain = null) {
+  const list = [];
+  for (let i = 0; i < Math.min(n, 2); i++) {
+    const s = lunarStandstill(u);
+    if (!s) break;
+    list.push({ ...s, name: `${KIND(s.kind)} lunar standstill`, body: "moon", ...(place && { azimuths: standstillAzimuths(s, place, { horizon: terrain || 0 }) }) });
+    u = s.t + 1;
+  }
+  return { list, next: u };
 }
 function moonPhases(u, place, n) {
   const list = [];
@@ -193,6 +218,23 @@ async function planetConjunctions(u, span, place, job) {
   }
   return list.sort((a, b) => a.t - b.t);
 }
+const degrees = (az) => `${az.toFixed(1)}°`;
+const sideText = (verb, a) => (a === null ? `does not ${verb}` : `${verb}s at ${degrees(a)}`);
+function seasonRow(x, i) {
+  const a = x.azimuths, over = found.terrain ? " over the skyline" : "";
+  const how = a ? `Sun ${sideText("rise", a.rise)}, ${sideText("set", a.set)}${over} (azimuths)` : "";
+  return `<button type="button" class="coelum-event" data-event="seasons" data-index="${i}"><b>${esc(x.name)}</b><span>${esc(host.formatTime(x.t))}</span>${how ? `<small>${esc(how)}</small>` : ""}</button>`;
+}
+function standstillRow(x, i) {
+  const dec = (e) => `${e.dec < 0 ? "−" : "+"}${Math.abs(e.dec).toFixed(2)}°`;
+  const how = [`Moon to ${dec(x.north)} and ${dec(x.south)}`];
+  if (x.azimuths) {
+    const az = (side, key) => x.azimuths[side][key]?.az;
+    const range = (key, a, b) => (a === undefined && b === undefined ? `never ${key}s` : `${key}s ${a === undefined ? "–" : degrees(a)} to ${b === undefined ? "–" : degrees(b)}`);
+    how.push(`${range("rise", az("north", "rise"), az("south", "rise"))}, ${range("set", az("south", "set"), az("north", "set"))}${found.terrain ? " over the skyline" : ""} (azimuths)`);
+  }
+  return `<button type="button" class="coelum-event" data-event="standstills" data-index="${i}"><b>${esc(x.name)}</b><span>${esc(host.formatTime(x.t))}</span><small>${esc(how.join(" · "))}</small></button>`;
+}
 function skyEventRow(kind, x, i) {
   const at = found.at;
   const altitude = (body) => {
@@ -232,7 +274,8 @@ const SEARCHES = { solar: [solarEclipses, solarRow, "Solar eclipses"], lunar: [l
   phases: [moonPhases, (x, i) => skyEventRow("phases", x, i), "Moon phases"],
   oppositions: [planetOppositions, (x, i) => skyEventRow("oppositions", x, i), "Planetary oppositions"],
   elongations: [planetElongations, (x, i) => skyEventRow("elongations", x, i), "Greatest elongations"],
-  seasons: [equinoxesSolstices, (x, i) => skyEventRow("seasons", x, i), "Equinoxes and solstices"] };
+  seasons: [equinoxesSolstices, seasonRow, "Equinoxes and solstices"],
+  standstills: [lunarStandstills, standstillRow, "Lunar standstills"] };
 const SLOW = {
   conjunctions: {
     head: "Conjunctions", span: 30 * DAY, row: (x, i) => skyEventRow("conjunctions", x, i),
@@ -258,13 +301,13 @@ const SLOW = {
 // Order by subject: Sun/Moon cycles, planetary alignments, eclipses and
 // occultations, then artificial satellites. Keep this independent of how
 // each category is computed (SEARCHES versus SLOW).
-const CATEGORY_ORDER = ["seasons", "phases", "conjunctions", "oppositions", "elongations", "solar", "lunar", "occultations", "passes"];
+const CATEGORY_ORDER = ["seasons", "standstills", "phases", "conjunctions", "oppositions", "elongations", "solar", "lunar", "occultations", "passes"];
 function renderEvents(body, explorer, expanded = new Set()) {
   for (const kind of Object.keys(jobs)) stopSearch(kind);
   const place = explorer.place, from = explorer.time, surface = observerOrigin(place) === 'topocentric';
   const scope = surface ? host.store.get("coelumScope", "here") : "anywhere";
-  const key = `${scope}|${Math.floor(from / 3600)}|${place.join(",")}|${satelliteStatus().fetched}|${satelliteList().length}`;
-  const at = scope === "here" ? place : null, render = ++renders;
+  const at = scope === "here" ? place : null, terrain = at && explorer.terrainHorizon || null, render = ++renders;
+  const key = `${scope}|${Math.floor(from / 3600)}|${place.join(",")}|${satelliteStatus().fetched}|${satelliteList().length}|${!!terrain}`;
   const categories = CATEGORY_ORDER.filter(kind => at || !SLOW[kind]?.here);
   body.innerHTML = `<div class="coelum-event-actions"><div class="coelum-seg coelum-event-scope" role="group" aria-label="Where">${[["here", "From here"], ["anywhere", "Anywhere"]].map(([s, label]) => `<button type="button" data-scope="${s}" ${!surface && s === "here" ? "disabled" : ""} aria-pressed="${s === scope}">${label}</button>`).join("")}</div><button type="button" class="coelum-chip" data-open-all>Open all</button></div>
     <p class="coelum-panel-note">${scope === "here" ? `Seen from ${esc(explorer.placeLabel)}` : "Anywhere on the Earth"}, after ${esc(host.formatTime(from))}.</p>
@@ -293,7 +336,7 @@ function renderEvents(body, explorer, expanded = new Set()) {
     if (jobs[kind] === job) jobs[kind] = null;
     if (body.isConnected) fillSlow(kind);
   };
-  if (found?.key !== key) found = { key, at };
+  if (found?.key !== key) found = { key, at, terrain };
   const fill = (kind) => {
     const section = body.querySelector(`[data-category="${kind}"]`);
     if (render !== renders || !section?.open || !body.isConnected) return;
@@ -302,7 +345,7 @@ function renderEvents(body, explorer, expanded = new Set()) {
       if (x.pending) searchSlow(kind, from + x.span);
       else fillSlow(kind);
     } else {
-      found[kind] ??= SEARCHES[kind][0](from, at, 4);
+      found[kind] ??= SEARCHES[kind][0](from, at, 4, terrain);
       const box = section.querySelector("[data-list]"), rows = found[kind].list.map(SEARCHES[kind][1]).join("");
       box.innerHTML = (rows || `<p class="coelum-panel-note">None seen here in the next decades.</p>`) + (found[kind].list.length ? `<button type="button" class="coelum-chip" data-more="${kind}">More</button>` : "");
     }
@@ -343,16 +386,16 @@ function renderEvents(body, explorer, expanded = new Set()) {
       return;
     }
     if (more) {
-      const [search] = SEARCHES[more], next = search(found[more].next, found.at, 4);
+      const [search] = SEARCHES[more], next = search(found[more].next, found.at, 4, found.terrain);
       found[more] = { list: [...found[more].list, ...next.list], next: next.next };
       fill(more);
       return;
     }
     const row = ev.target.closest("[data-event]"), kind = row?.dataset.event, x = row && found[kind].list[Number(row.dataset.index)];
     if (kind === "passes") showPass(x, explorer);
-    else if (["phases", "conjunctions", "oppositions", "seasons", "elongations"].includes(kind)) {
+    else if (["phases", "conjunctions", "oppositions", "seasons", "elongations", "standstills"].includes(kind)) {
       explorer.closePanel();
-      explorer.setTime(x.t);
+      explorer.setTime(kind === "standstills" ? x.north.t : x.t);
       if (kind === "conjunctions") explorer.focusPair(KIND(x.body), KIND(x.other));
       else explorer.focus(KIND(x.body), { fit: true });
     }
@@ -398,4 +441,4 @@ onSatellites(() => {
   if (shown?.body.isConnected && panel && !panel.hidden && !jobs.passes) renderEvents(shown.body, shown.explorer, new Set([...shown.body.querySelectorAll("[data-category][open]")].map(el => el.dataset.category)));
 });
 
-export { eventsPanel, moonPhases, planetConjunctions, planetOppositions, equinoxesSolstices, planetElongations };
+export { eventsPanel, moonPhases, planetConjunctions, planetOppositions, equinoxesSolstices, lunarStandstills, planetElongations };

@@ -986,8 +986,10 @@ limbs and the contacts not seen), and the next solar and lunar eclipses
 seen from the place, or anywhere on the Earth, after the time of the sky.
 It also lists the four Moon phases, conjunctions between planets and
 between a planet and the Moon, planetary oppositions to the Sun, and
-equinoxes and solstices (named by month for either hemisphere).
-Greatest elongations lists Mercury and Venus at their maximum angular
+equinoxes and solstices (named by month for either hemisphere; from the
+place, with the azimuths where the Sun rises and sets nearest each, over the
+local skyline once its terrain is downloaded), and the lunar standstills
+(see Archaeoastronomy below). Greatest elongations lists Mercury and Venus at their maximum angular
 distance from the Sun, with eastern/evening or western/morning labels
 and the angle in degrees. These Earth-centered events are listed in
 both scopes regardless of local altitude; tap one to center the planet.
@@ -1017,6 +1019,39 @@ occultations as a table. On the same site
 they share their storage (the places and objects looked up, the downloaded
 fainter stars, the UTC setting) and `sw.js`, registered for each folder with
 a cache of its own.
+
+### Archaeoastronomy
+
+`js/archaeo.js` serves the study of alignments over the whole range of
+dates, −13000 to 16999. Horizon altitudes are apparent, as surveyed, and the
+refraction of a standard atmosphere for the eye's height is added to the
+bodies.
+
+- **Risings and settings over a horizon**: the first gleam (upper limb), the
+  center or the whole disc of the Sun and the Moon over a level horizon or a
+  skyline, with the time and the azimuth. Coelum's rise and set detail lists
+  the azimuth of each event, theoretical and over the local terrain;
+  `riseaz` and `setaz` give it in the calculator for a level horizon at a
+  chosen altitude.
+- **Declinations of horizon points**: `horizondec((alt, az), place)` gives
+  the declination a point of the horizon marks (the refraction taken off; with
+  `"Moon"`, its parallax too), and `decaz(dec, place[, horizon])` the
+  azimuths where a declination rises and sets. Compare them with the Sun's
+  or the Moon's declination at the epoch of interest (`radec`), which follow
+  the obliquity's slow change.
+- **Lunar standstills**: the major standstill, when the Moon's ascending node
+  is at the equinox and its declination reaches ±(ε + i) in a month, and the
+  minor one 9.3 years later. `standstill(t[, place[, horizon]])` dates the
+  next by the mean node of Chapront et al. (2002) and gives the Moon's
+  extreme apparent geocentric declinations within 550 days of it, with their
+  times, to about 2″ of DE441; with a place, the azimuths where those
+  declinations rise and set (the Moon's center, its mean parallax). Coelum's
+  Events panel lists them, from the place with those azimuths over its
+  skyline; a tap shows the Moon at its farthest north.
+
+ΔT limits the times, not the directions: far in the past a rising's azimuth
+stays precise while its hour is uncertain by up to hours (see
+[ACCURACY.md](ACCURACY.md#long-range-accuracy)).
 
 ## Checks
 
@@ -1102,7 +1137,9 @@ long-term parabola before it, and measured values afterwards. Update the
 `DELTA_T` rows there as IERS publishes new values. `node
 tests/longterm-positions.mjs` compares the Sun, Moon and planets with DE441
 from −13000 to 17000; `python tools/horizons-longterm-reference.py` fetches its
-references again. `node tests/seasons.mjs` checks the equinoxes and solstices
+references again. `node tests/archaeo.mjs` checks the lunar standstills
+against DE441 (`python tools/standstill-reference.py de441.bsp`) and the
+risings over skylines. `node tests/seasons.mjs` checks the equinoxes and solstices
 against DE441 over the same span (`python tools/seasons-reference.py
 de441.bsp`), and `node tests/star-motion.mjs` the space motion of chart stars
 against ERFA at −13000 and 16999 (`python tools/star-motion-reference.py`).

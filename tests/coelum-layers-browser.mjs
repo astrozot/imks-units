@@ -64,7 +64,7 @@ try {
   });
   let g = await geometry();
   assert.ok(g.left >= 8 && g.right < g.anchorLeft && g.delta < 1 && g.rows === 1 && !g.scroll, JSON.stringify(g));
-  // Atmosphere: three states, atmosphere and clouds → atmosphere only → off.
+  // Atmosphere: three states, atmosphere and clouds → clear sky → off.
   {
     const button = page.locator('[data-toggle-layer="atmosphere"]'), air = page.locator('[data-layer="atmosphere"]'), clouds = page.locator('[data-clouds-shown]');
     const state = async () => [await button.getAttribute('data-atmosphere-state'), await button.getAttribute('aria-pressed'), await air.isChecked(), await clouds.isChecked()];

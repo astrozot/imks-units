@@ -47,7 +47,7 @@ try {
     assert.equal(await panel.locator('details[open]').count(), 0);
     assert.equal(await panel.locator('[data-open-all]').textContent(), 'Open all');
     assert.deepEqual(await panel.locator('[data-category]').evaluateAll(els => els.map(el => el.dataset.category)),
-      ['seasons', 'phases', 'conjunctions', 'oppositions', 'elongations', 'solar', 'lunar', 'occultations', 'passes']);
+      ['seasons', 'standstills', 'phases', 'conjunctions', 'oppositions', 'elongations', 'solar', 'lunar', 'occultations', 'passes']);
     await panel.locator('[data-action="close-panel"]').click();
   }
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -77,7 +77,7 @@ try {
   assert.equal(await phases.locator('[data-event]').count(), 4, 'Scope changes refresh expanded categories');
   await panel.locator('[data-open-all]').click();
   await page.waitForFunction(() => [...document.querySelectorAll('[data-category]')].every(el => el.open));
-  for (const kind of ['solar', 'lunar', 'phases', 'oppositions', 'elongations', 'seasons', 'conjunctions', 'occultations']) {
+  for (const kind of ['solar', 'lunar', 'phases', 'oppositions', 'elongations', 'seasons', 'standstills', 'conjunctions', 'occultations']) {
     await panel.locator(`[data-category="${kind}"] [data-more]`).waitFor({ timeout: 60000 });
   }
   assert.equal(await panel.locator('[data-category="passes"]').count(), 0, 'Anywhere omits local satellite passes');
@@ -96,6 +96,13 @@ try {
   assert.equal(await toggleAll.textContent(), 'Open all', 'The newly available satellite category is collapsed');
   await panel.locator('[data-category="passes"] summary').click();
   await page.waitForFunction(() => document.querySelector('[data-open-all]').textContent === 'Close all');
+  // from here: the azimuths of the sunrise and sunset at the equinoxes and
+  // solstices, and of the standstills' extreme declinations
+  for (const kind of ['seasons', 'standstills']) {
+    await panel.locator(`[data-category="${kind}"] [data-more]`).waitFor({ timeout: 60000 });
+    assert.match(await panel.locator(`[data-category="${kind}"] [data-event] small`).first().textContent(), /rise.*set.*\(azimuths\)/);
+  }
+  assert.match(await panel.locator('[data-category="standstills"] [data-event] b').first().textContent(), /^(Major|Minor) lunar standstill$/);
   await panel.locator('[data-action="close-panel"]').click();
   await page.click('[data-action="events"]');
   assert.equal(await panel.locator('details[open]').count(), 0, 'A fresh panel starts collapsed');

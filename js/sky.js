@@ -10,17 +10,18 @@ import { UNum, ufuncs, atan2 } from "./unum.js";
 import { isDate, dateQ, yearArg } from "./dates.js";
 import { findObject, findPlace } from "./lookup.js";
 import { OCC_MAG, lunarOccultationsNow } from "./occultations.js";
+import { horizonEvent, horizonDeclination, declinationEvent, lunarStandstill, standstillAzimuths, refraction, unrefract } from "./archaeo.js";
 import { conjunction, opposition, occultation, occultationTrack, orbitAge, satellitePasses, horizontal, equatorial, topocentric, apparentEcliptic, apparentFrame, centuries, aspect, magnitude, diameter, transit, moons, planetDisk, moonEvents, planetOf, lunarEclipse, lunarDiagram, solarEclipse, solarLocal, eclipseTrack, riseSet, nextPhase, moonPhase, siderealTime, season, deltaTError } from "./astro.js";
 
 const RAD = Math.PI / 180;
 // the functions that take a place, (latitude, longitude): their lists
 // are not taken elementwise
-const SKY_FNS = ["coelum", "place", "passes", "sunday", "sun", "moon", "sunrise", "sunset", "noon", "moonrise", "moonset", "lst", "altaz", "radec", "dist", "diam", "rising", "setting", "transit", "solareclipse", "lunareclipse", "conjunction", "opposition", "occultation", "occultations"];
+const SKY_FNS = ["coelum", "place", "passes", "sunday", "sun", "moon", "sunrise", "sunset", "noon", "moonrise", "moonset", "lst", "altaz", "radec", "dist", "diam", "rising", "setting", "transit", "solareclipse", "lunareclipse", "conjunction", "opposition", "occultation", "occultations", "riseaz", "setaz", "horizondec", "decaz", "standstill"];
 // the coordinate functions, whose points are lists (lon, lat)
-const COORD_FNS = ["eq2hor", "hor2eq", "eq2ecl", "ecl2eq", "eq2gal", "gal2eq", "precess", "sep", "pa"];
+const COORD_FNS = ["horizondec", "eq2hor", "hor2eq", "eq2ecl", "ecl2eq", "eq2gal", "gal2eq", "precess", "sep", "pa"];
 // the functions whose first argument is the name of a body (a star or
 // another object too, for most)
-const BODY_FNS = ["passes", "altaz", "radec", "ecl", "dist", "mag", "illum", "elong", "diam", "rising", "setting", "transit", "moons", "moonpos", "moonevents", "conjunction", "opposition", "occultation"];
+const BODY_FNS = ["passes", "altaz", "radec", "ecl", "dist", "mag", "illum", "elong", "diam", "rising", "setting", "riseaz", "setaz", "transit", "moons", "moonpos", "moonevents", "conjunction", "opposition", "occultation"];
 const BODIES = ["sun", "moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"];
 // the planets with moons in moons.js
 const MOON_PLANETS = ["mars", "jupiter", "saturn", "uranus", "neptune"];
@@ -694,6 +695,88 @@ function skyBuiltins(env, b) {
     if (!(h instanceof Q) || !dimEq(h.d, env.unitValue("m").d) || !(h.x.n >= 0)) throw new UnitError("dip: the argument is a height, as in dip(100[m])");
     const f = (x) => 1.76 / 60 * RAD * Math.sqrt(Math.max(x, 0));
     return env.convert(new Q(h.x.map(f, (x) => (x > 0 ? f(x) / (2 * x) : 0))), ["arcmin"]);
+  };
+
+  // Archaeoastronomy (archaeo.js). Horizons are apparent altitudes, as
+  // surveyed (0 by default, a level horizon); the refraction near the
+  // horizon varies by about 0.15° with the weather, which moves a rising
+  // along the body's path, and by about a quarter of itself in general.
+  const horizonArg = (name, h0) => (h0 === undefined ? 0 : env.checkPure(h0, name).n / RAD);
+  const sideways = (dAz) => ((dAz + 540) % 360) - 180;
+  // The azimuth where a body rises or sets next, its upper limb for the
+  // Sun and the Moon
+  const riseOrSetAz = (name, body, t, p, h0, rising) => {
+    const e = horizonEvent(body, t, p, rising, { horizon: horizonArg(name, h0) });
+    if (!e) throw new UnitError(`${name}: ${body === "sun" || body === "moon" ? "the " : ""}${Name(body)} does not ${rising ? "rise" : "set"} here within two days`);
+    // the azimuth's change per degree of altitude along the path; the
+    // body's own position (not the Earth's rotation, which moves the time)
+    const a = horizontal(body, e.t - 60, p), c = horizontal(body, e.t + 60, p);
+    const slope = sideways(c.az - a.az) / (c.alt - a.alt);
+    return deg(e.az, Math.min(Math.hypot(0.15 * slope, posError(body, e.t, a.dist)), 180));
+  };
+  for (const [name, rising] of [["riseaz", true], ["setaz", false]]) {
+    b[name] = (x, t, p, h0) => riseOrSetAz(name, bodyOf(name, x, ["star", "orbit"]), when(name, t, pre), where(name, p, pre), h0, rising);
+  }
+  // "Moon": its mean horizontal parallax (degrees)
+  const parallaxOf = (name, x) => {
+    if (x === undefined) return 0;
+    if (typeof x === "string" && x.trim().toLowerCase() === "moon") return 0.951;
+    throw new UnitError(`${name}: the last argument, if any, is "Moon", for its parallax`);
+  };
+  // The declination a point of the horizon (alt, az) marks, the refraction
+  // taken off; with "Moon", the Moon's geocentric declination when its
+  // center is there
+  b.horizondec = (q, pl, x) => {
+    const [alt, az] = point("horizondec", q), place = where("horizondec", pl, "(alt, az), "), parallax = parallaxOf("horizondec", x);
+    const height = place[2] || 0, lat = place[0];
+    const f = (al, a, la) => horizonDeclination(a, al, la, { height, parallax });
+    const A = alt.n / RAD, Z = az.n / RAD, d = f(A, Z, lat), h = 1e-4;
+    const dA = (f(A + h, Z, lat) - f(A - h, Z, lat)) / (2 * h), dZ = (f(A, Z + h, lat) - f(A, Z - h, lat)) / (2 * h), dL = (f(A, Z, lat + h) - f(A, Z, lat - h)) / (2 * h);
+    const err = Math.hypot(dA * alt.std / RAD, dZ * az.std / RAD, dL * (place.err?.[0] || 0), dA * 0.25 * refraction(unrefract(A, height), height));
+    return deg(d, err);
+  };
+  // Where a declination rises and sets over a horizon: (rising azimuth,
+  // setting azimuth) of a point (with "Moon", of the Moon's center, with
+  // its parallax)
+  b.decaz = (dec, pl, h0, x) => {
+    const usage = "decaz: decaz(declination, place[, horizon[, \"Moon\"]]), as in decaz(28.7 deg, \"Stonehenge\")";
+    if (!(dec instanceof Q)) throw new UnitError(usage);
+    const D = env.checkPure(dec, "decaz"), place = where("decaz", pl, "28.7 deg, "), horizon = horizonArg("decaz", h0);
+    const options = (dh = 0) => ({ horizon: horizon + dh, parallax: parallaxOf("decaz", x), height: place[2] || 0 });
+    return [true, false].map((rising) => {
+      const at = (d, dh = 0) => declinationEvent(d / RAD, place[0], rising, options(dh));
+      const e = at(D.n);
+      if (!e) throw new UnitError(`decaz: a declination of ${(D.n / RAD).toFixed(2)}° does not ${rising ? "rise" : "set"} there; it stays ${D.n / RAD * place[0] > 0 ? "above" : "below"} the horizon`);
+      const h = 1e-6, step = (a, b) => (a && b ? sideways(b.az - a.az) : 0);
+      const dD = step(at(D.n - h), at(D.n + h)) / (2 * h), dH = step(at(D.n, -0.01), at(D.n, 0.01)) / 0.02;
+      return deg(e.az, Math.min(Math.hypot(dD * D.std, dH * 0.15), 180));
+    });
+  };
+  // The next lunar standstill after t: the mean node at the equinox (major)
+  // or at 180° (minor), and the Moon's extreme declinations, north and
+  // south, with their times; with a place, also the azimuths where those
+  // declinations rise and set there (the Moon's center), over a horizon
+  b.standstill = (t, pl, h0) => {
+    const u = when("standstill", t), s = lunarStandstill(u);
+    if (!s) throw new UnitError("standstill: standstills are computed for years −13000 to 16999");
+    // the extremes: the Moon's position (not the Earth's rotation, which
+    // moves only the time), and in time where the declination, flat there,
+    // moves by as much (1.5° a day²), and the error of UT
+    const err = (e) => { const T = Math.abs(centuries(e.t)); return (T > 4 ? 12 : T > 3 ? 2 : POS_ERR.moon) / 3600; };
+    const time = (e) => at(e.t, Math.min(Math.hypot(Math.sqrt(2 * err(e) / 1.5) * 86400, utError(e.t)), 86400));
+    const rows = [[`${s.kind === "major" ? "Major" : "Minor"} standstill (the Moon's node at ${s.kind === "major" ? "0" : "180"}°)`, at(s.t, Math.max(utError(s.t), 30))],
+      ["Moon farthest north", time(s.north)], ["declination north", deg(s.north.dec, err(s.north))],
+      ["Moon farthest south", time(s.south)], ["declination south", deg(s.south.dec, err(s.south))]];
+    if (pl !== undefined) {
+      const place = where("standstill", pl), az = standstillAzimuths(s, place, { horizon: horizonArg("standstill", h0) });
+      for (const [side, label] of [["north", "farthest north"], ["south", "farthest south"]]) {
+        for (const [key, verb] of [["rise", "rises"], ["set", "sets"]]) {
+          const e = az[side][key];
+          if (e) rows.push([`${verb} ${label} (azimuth)`, deg(e.az, 0.15)]);
+        }
+      }
+    }
+    return named(`${s.kind === "major" ? "Major" : "Minor"} lunar standstill`, rows);
   };
 
   // The day of the Sun at a place, from t: civil dawn, sunrise, noon,

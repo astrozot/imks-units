@@ -24,6 +24,12 @@ for (const [name, body] of [['Sun', 'sun'], ['Moon', 'moon'], ['Mars', 'mars'], 
   }
   if (name !== 'Mars') assert.ok(result.terrain.rise[0] > result.theoretical.rise[0], 'Elevated eastern skyline delays rising');
   assert.ok(result.terrain.set[0] < result.theoretical.set[0], 'Elevated western skyline advances setting');
+  // each event with its azimuth: rising in the east, setting in the west
+  for (const events of [result.theoretical, result.terrain]) {
+    assert.equal(events.riseAz.length, events.rise.length);
+    assert.equal(events.setAz.length, events.set.length);
+    assert.ok(events.riseAz.every(az => az > 0 && az < 180) && events.setAz.every(az => az > 180 && az < 360), `${name} azimuths`);
+  }
 }
 for (const name of ['M31', 'Ceres', 'Io', 'Polaris']) {
   const object = findObject(frame, name);

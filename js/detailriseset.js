@@ -1,10 +1,12 @@
 // Rise/set for one selected chart object. Yield while scanning so selection
 // and playback stay responsive, including for rapidly moving satellites.
+// Each event also has its azimuth (riseAz and setAz, in the same order).
 import {skyObjectAt, refraction} from './coelum.js';
 import {horizonRefraction} from './astro.js';
 
 export async function detailRiseSet(object, start, end, place, terrain = null, {signal, position = skyObjectAt, yieldTask = () => new Promise(resolve => setTimeout(resolve, 0))} = {}) {
-  const theoretical = {rise: [], set: [], above: null}, local = terrain ? {rise: [], set: [], above: null} : null;
+  const events = () => ({rise: [], set: [], riseAz: [], setAz: [], above: null});
+  const theoretical = events(), local = terrain ? events() : null;
   const r = horizonRefraction(place[2]);
   const clearance = time => {
     const h = position(object, time, place);
@@ -29,7 +31,8 @@ export async function detailRiseSet(object, start, end, place, terrain = null, {
         if ((clearance(mid)[i] >= 0) === (fa[i] >= 0)) lo = mid; else hi = mid;
       }
       const time = (lo + hi) / 2;
-      if (time < end) events[fb[i] >= 0 ? 'rise' : 'set'].push(time);
+      const kind = fb[i] >= 0 ? 'rise' : 'set';
+      if (time < end) { events[kind].push(time); events[kind + 'Az'].push(position(object, time, place).az); }
     }
     a = b; fa = fb;
     if (++count % 32 === 0) await yieldTask();

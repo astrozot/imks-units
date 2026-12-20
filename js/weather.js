@@ -901,6 +901,27 @@ export function atmosphereFromForecast(forecast, date) {
   }
   return settings;
 }
+// The clear sky: the place at its best, not the hour's weather. Its haze and
+// humidity come from the forecast hour (yesterday to 7 days ahead) with the
+// least humid haze (aerosol × hygroscopic growth), so dusty or polluted
+// regions keep their cleanest real background. The result is capped at clean
+// continental air (aerosol 1, RH 60 %), so a week of haze or damp air still
+// gives a very clear sky. Null without forecast hours.
+export const CLEAR_SKY_LIMITS = Object.freeze({ humidity: 60, aerosol: 1 });
+export function clearSkyAtmosphere(forecast) {
+  if (!Array.isArray(forecast?.time)) return null;
+  const hours = Array.isArray(forecast.air?.time) && forecast.air.aod ? forecast.air.time : forecast.time;
+  let best = null, haze = Infinity;
+  for (const t of hours) {
+    const a = atmosphereFromForecast(forecast, t * 1000);
+    if (!a) continue;
+    const h = (a.aerosol ?? 1) * aerosolGrowth(a.humidity);
+    if (h < haze) { haze = h; best = a; }
+  }
+  if (!best) return null;
+  return { humidity: Math.min(best.humidity, CLEAR_SKY_LIMITS.humidity),
+    aerosol: best.aerosol == null ? null : Math.min(best.aerosol, CLEAR_SKY_LIMITS.aerosol), dust: best.dust ?? 0 };
+}
 
 // WMO weather codes as a few kinds of sky, for symbols and words.
 const CODES = [

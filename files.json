@@ -2,16 +2,16 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v377",
-   "digest": "07f91d68edd5a22a"
+   "version": "v381",
+   "digest": "6559c4e557b3d008"
   },
   "terra/sw.js": {
-   "version": "terra-v154",
-   "digest": "bc7451ad07eaeb87"
+   "version": "terra-v155",
+   "digest": "ca7316b385028480"
   },
   "aqua/sw.js": {
-   "version": "aqua-v28",
-   "digest": "f19e8955f17041fd"
+   "version": "aqua-v29",
+   "digest": "82a50615370deb4e"
   }
  },
  "files": {
@@ -19,7 +19,7 @@
   "aqua/": "3309aac002d82c9e",
   "aqua/app.js": "71c243b4a3a5f561",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "4e02aabe38459ecc",
+  "aqua/config.js": "3d3a7df807be6c03",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -64,6 +64,7 @@
   "js/aerialperspective.js": "72f873ef860321a7",
   "js/almanac.js": "c628ea92c5a4ffa4",
   "js/app.js": "1c1b5885237bdeb2",
+  "js/archaeo.js": "ee8fd318638ccb38",
   "js/astro.js": "a8411802ec3da889",
   "js/atmosphere.js": "4e81e9b341c3087b",
   "js/binarydata.js": "83e9a83b00fda411",
@@ -75,25 +76,25 @@
   "js/coelumapp.js": "1603dd95d11a9c25",
   "js/coelumsky.js": "6072728268eed443",
   "js/coelumtime.js": "1570de2f99f616de",
-  "js/coelumui.js": "549704e79f05e7ce",
+  "js/coelumui.js": "6fc80ceac169b6fb",
   "js/countries.js": "e8c6801ccfd0199d",
   "js/data.js": "ce79c4d75eb653c8",
   "js/dates.js": "412c71993d57bbd0",
   "js/deepcatalog.js": "bf61d37dc2c5777e",
   "js/defs.js": "a79eda9ba33f097f",
   "js/deltatshift.js": "c6579105635233c6",
-  "js/detailriseset.js": "3c405d99f1d000a8",
+  "js/detailriseset.js": "a6f70bb38d693b89",
   "js/diagnostics.js": "1c0b00847b308e12",
   "js/eclipsemap.js": "1d3aaaddd2b2673a",
   "js/errorbox.js": "08f280ca66f38abb",
-  "js/eventspanel.js": "87c16bbe5a84cf7a",
+  "js/eventspanel.js": "b67758f542c39d6d",
   "js/eventview.js": "66d83425ed88b88f",
   "js/followguide.js": "8f6c3fe1710ca38f",
-  "js/functionhelp.js": "1eb3816a209770a8",
+  "js/functionhelp.js": "0a9d1829120a6262",
   "js/geolines.js": "b6632a42922197f5",
   "js/globegl.js": "a1453097559985a4",
   "js/i18n.js": "d444120e2396cea2",
-  "js/interp.js": "6daa14ef5596ad31",
+  "js/interp.js": "8547d3428063b187",
   "js/lakeice.js": "c0edc8879152a1e4",
   "js/lenscalibration.js": "6abe2c4698874476",
   "js/longterm.js": "b02d7bb16c76d9b1",
@@ -147,7 +148,7 @@
   "js/scattering.js": "9f3ba3af06b1b6d3",
   "js/sensors.js": "8d5a6c90d91b7fb5",
   "js/sgp4.js": "7511d4b9455c77a6",
-  "js/sky.js": "d17b5985f62e7dcb",
+  "js/sky.js": "5f20d8f9ee9fc4aa",
   "js/skycoordinates.js": "1e5202f2d3a240aa",
   "js/skydata.js": "6aaa22a977094dd5",
   "js/skydateinput.js": "a0cf4a2a0a307bf9",
@@ -187,7 +188,7 @@
   "js/tzlookup.js": "a32a4d9db3dc71a9",
   "js/units.js": "e6dbe87ee323692d",
   "js/unum.js": "9a49931b0be4b060",
-  "js/weather.js": "146cc0514d9f8c45",
+  "js/weather.js": "943d768d9a6f6b8f",
   "manifest.webmanifest": "fa1cf0c3aaf56e37",
   "styles.css": "cef3c8941f792867",
   "terra/": "12e412cbe2c6642c",
@@ -197,7 +198,7 @@
   "terra/avalanche-layer.js": "8d961289c1036509",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "de1f81e0a62e1932",
-  "terra/config.js": "b10fd30eecef68cb",
+  "terra/config.js": "394db705e14d61e1",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
   "terra/download.js": "fbaed117af69f628",

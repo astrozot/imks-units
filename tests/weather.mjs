@@ -97,6 +97,13 @@ assert.equal(air.humidity, 40);
 const state = atmosphericState(air, 1500);
 assert.ok(Math.abs(AEROSOL_DEPTH * state.aerosol - 0.06) < 1e-9);
 assert.equal(aerosolGrowth(40), 1);
+// Clear sky: the forecast's least humid haze, capped at clean air.
+const clear = W.clearSkyAtmosphere({ ...f, humidity: f.humidity.map((_, i) => i === 7 ? 20 : 90), air: { ...f.air, aod: f.air.aod.map((_, i) => i === 7 ? 0.01 : 0.5) } });
+assert.equal(clear.humidity, 20);
+assert.ok(Math.abs(clear.aerosol - 0.01 * Math.E / (AEROSOL_DEPTH * aerosolGrowth(20))) < 1e-9);
+const hazy = W.clearSkyAtmosphere({ ...f, humidity: f.humidity.map(() => 95), air: { ...f.air, aod: f.air.aod.map(() => 0.8) } });
+assert.deepEqual([hazy.humidity, hazy.aerosol], [60, 1]);
+assert.equal(W.clearSkyAtmosphere({}), null);
 assert.equal(W.weatherKind(95).kind, 'thunder');
 assert.equal(W.weatherKind(1234).kind, 'unknown');
 

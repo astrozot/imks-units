@@ -230,6 +230,21 @@ motion) is not known so far from the present. ΔT's uncertainty is far larger
 in those eras. The Gregorian calendar drifts from the seasons over these
 spans: in 16999 the March equinox falls on 4 March, in −13000 on 16 March.
 
+The lunar standstills (`js/archaeo.js`) are dated by the mean node
+of Chapront et al. (2002), and their extremes are the Moon's own apparent
+geocentric declination, the greatest (major) or least (minor) of its
+monthly extremes within 550 days of the node. Against DE441 with ERFA's
+aberration and the long-term frame of `tools/longterm_frames.py`, at 22
+standstills from −12000 to 16000, they pick the same months and agree within
+1.2″ in declination ([test](tests/archaeo.mjs),
+[fixture](tests/fixtures/standstills-de441.json),
+[generator](tools/standstill-reference.py)). Their azimuths from a place
+are those of the extreme declinations with the Moon's mean parallax and
+standard refraction; refraction near the horizon, which varies by about
+0.15°, limits them more than the ephemeris. The declination reached grows
+into the past with the obliquity: 29.25° at the major standstill of −2498,
+28.72° at that of 2025.
+
 Star positions follow their space motion over the whole range. Against
 ERFA's `pmsafe` at −13000 and 16999, for the fastest and the brightest chart
 stars, they agree within 0.05″ for most and within 2.3×10⁻⁴ of the

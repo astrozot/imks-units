@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { moonPhases, planetConjunctions, planetOppositions, equinoxesSolstices, planetElongations } from '../js/eventspanel.js';
+import { lunarStandstills, moonPhases, planetConjunctions, planetOppositions, equinoxesSolstices, planetElongations } from '../js/eventspanel.js';
 import { ecliptic, centuries, elongation, horizontal, aspect, solarLongitude, greatestElongation } from '../js/astro.js';
 
 const start = Date.UTC(2026, 10, 8, 12) / 1000, day = 86400;
@@ -83,9 +83,33 @@ const seasons = equinoxesSolstices(start, null, 8);
 ordered(seasons.list);
 assert.deepEqual(seasons.list.slice(0, 4).map((e) => e.name), ['December solstice', 'March equinox', 'June solstice', 'September equinox']);
 seasons.list.forEach((e, i) => assert.ok(Math.abs(angle(solarLongitude(e.t) - (i + 3) % 4 * 90)) < 0.01));
-assert.deepEqual(equinoxesSolstices(start, place, 8), seasons);
+// from here, the same events, with the azimuths of the sunrise and sunset
+// nearest each: north of east at the June solstice, south at December's
+const localSeasons = equinoxesSolstices(start, place, 8);
+assert.deepEqual(localSeasons.list.map(({ azimuths, ...e }) => e), seasons.list);
+for (const e of localSeasons.list) {
+  assert.ok(e.azimuths.rise < 180 && e.azimuths.set > 180, `${e.name}: rises east, sets west`);
+  if (e.name === 'June solstice') assert.ok(e.azimuths.rise < 60 && e.azimuths.set > 300);
+  if (e.name.endsWith('equinox')) assert.ok(Math.abs(e.azimuths.rise - 90) < 2);
+}
+// over a skyline, the Sun rises later, further south (northern summer)
+const skyline = () => 5, june = localSeasons.list.find((e) => e.name === 'June solstice');
+const high = equinoxesSolstices(june.t - 1, place, 1, skyline).list[0];
+assert.ok(high.azimuths.rise > june.azimuths.rise + 2 && high.azimuths.set < june.azimuths.set - 2, 'a higher horizon narrows the day');
 const fourSeasons = equinoxesSolstices(start, null, 4);
 assert.deepEqual([...fourSeasons.list, ...equinoxesSolstices(fourSeasons.next, null, 4).list], seasons.list);
 assert.equal(equinoxesSolstices(Date.UTC(17000, 0, 1) / 1000, null, 4).list.length, 0);
 assert.equal(equinoxesSolstices(Date.UTC(16999, 11, 1) / 1000, null, 4).list.length, 1);
+// Lunar standstills, two at a time, a major and a minor in turn; from
+// here with the azimuths of their extreme declinations
+const standstills = lunarStandstills(start, null, 4);
+assert.equal(standstills.list.length, 2);
+ordered(standstills.list);
+assert.notEqual(standstills.list[0].kind, standstills.list[1].kind);
+const nextStandstills = lunarStandstills(standstills.next, place, 4);
+assert.notEqual(nextStandstills.list[0].kind, standstills.list[1].kind, 'More continues the alternation');
+for (const e of nextStandstills.list) {
+  assert.match(e.name, /^(Major|Minor) lunar standstill$/);
+  assert.ok(e.azimuths.north.rise.az < e.azimuths.south.rise.az, 'the northern extreme rises north of the southern');
+}
 console.log('Event searches passed: phases, local conjunction filtering, average altitude, Moon illumination, oppositions, seasons, pagination and cancellation');
