@@ -178,6 +178,39 @@ try {
   assert.ok(Math.abs(Math.asin(Math.cos(az * rad) * Math.cos(alt * rad)) / rad - dec) < .7, note);
   assert.equal(rises, Number(az) < 180 ? 'rise' : 'set');
   assert.match(await dialog.textContent(),/not evidence of intent/);
+  // the skyline's declinations: two charts, the lens' azimuth marked, and
+  // where the skyline crosses each line of reference
+  const charts = dialog.locator('.coelum-skyline-chart');
+  assert.equal(await charts.count(),2,'East and west charts');
+  assert.equal(await dialog.locator('.coelum-skyline-chart .marker').count(),1,'The lens azimuth is marked on its half');
+  assert.ok((await dialog.locator('.coelum-skyline-chart').first().locator('path.skyline').getAttribute('d')).length > 100,'The skyline is drawn');
+  assert.equal(await dialog.locator('.coelum-skyline-crossings tr').count(),9,'Five lines of the Sun, four of the Moon');
+  // at the equator over a level skyline the equinoxes are near due east and west
+  const equinoxes = await dialog.locator('.coelum-skyline-crossings tr').nth(2).locator('[data-skyline-az]').evaluateAll((bs) => bs.map((b) => Number(b.dataset.skylineAz)));
+  assert.equal(equinoxes.length,2);
+  assert.ok(Math.abs(equinoxes[0] - 90) < 1 && Math.abs(equinoxes[1] - 270) < 1,`equinoxes at ${equinoxes}`);
+  // a crossing chooses its azimuth, the dialog kept open
+  await dialog.locator('.coelum-skyline-crossings tr').nth(4).locator('[data-skyline-az]').first().click();
+  const solstice = await dialog.locator('.coelum-align > .coelum-panel-note').first().textContent();
+  assert.match(solstice,/where bodies rise/);
+  assert.ok(await dialog.locator('.coelum-align-row', { hasText: 'December solstice sunrise' }).count() === 1,`the December solstice sunrise: ${solstice}`);
+  // a tap on the west chart chooses a setting azimuth
+  await charts.nth(1).scrollIntoViewIfNeeded();
+  const west = await charts.nth(1).boundingBox();
+  await page.mouse.click(west.x + west.width * .5, west.y + west.height * .5);
+  const tapped = await dialog.locator('.coelum-align > .coelum-panel-note').first().textContent();
+  const tappedAz = Number(tapped.match(/Azimuth (\d+\.\d\d)°/)[1]);
+  assert.ok(tappedAz > 240 && tappedAz < 300 && /where bodies set/.test(tapped),tapped);
+  assert.equal(await charts.nth(1).locator('.marker').count(),1,'The tapped azimuth is marked');
+  // the profile as CSV
+  await dialog.locator('[data-skyline-csv]').click();
+  const csv = await page.evaluate(() => window.copiedCoordinates.at(-1));
+  assert.match(csv,/^azimuth \(deg\),skyline altitude \(deg\),declination \(deg\),Moon declination \(deg\)\n0\.00,/);
+  assert.equal(csv.trim().split('\n').length,1801);
+  // back to the lens' azimuth for the matches below
+  await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'hidden' });
+  await page.mouse.move(q.x,q.y); await page.mouse.down(); await page.waitForTimeout(650); await page.mouse.up();
+  await align.click(); await dialog.waitFor({ state: 'visible' });
   const matches = dialog.locator('.coelum-align-row');
   assert.ok(await matches.count() > 2,'Bright southern stars rose there');
   assert.match(await matches.first().textContent(),/rises \(magnitude .*\)\d+ to \d+ · best \d+$/);
@@ -190,6 +223,14 @@ try {
   assert.equal(await lens.isVisible(),false,'Going to a match dismisses the lens');
   assert.equal(await dialog.locator('[data-topic-content] .coelum-align').count(),0,'The alignment list is removed on closing');
   await page.evaluate((t) => window.terrainExplorer.setTime(t), before);
+  // from the Horizon settings: the charts alone, until an azimuth is chosen
+  await page.evaluate(() => document.querySelector('[data-terrain="declinations"]').click());
+  await dialog.waitFor({ state: 'visible' });
+  assert.equal(await dialog.locator('h3').textContent(),'Skyline declinations');
+  assert.equal(await charts.count(),2);
+  assert.equal(await dialog.locator('.coelum-align-row').count(),0,'No azimuth chosen yet');
+  assert.equal(await dialog.locator('.coelum-skyline-chart .marker').count(),0);
+  await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'hidden' });
   // Move uses the precise centre and model elevation through the normal
   // place-change path, which notifies the host and refreshes the terrain.
   await page.mouse.move(p.x,p.y); await page.mouse.down();

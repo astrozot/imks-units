@@ -266,6 +266,14 @@ these agree within 0.024°, well inside the window of a surveyed direction
 declinations sampled every 200 years and refined where a star could enter
 the window (it moves at most 0.7° a century); the
 [test](tests/alignment.mjs) checks every span against a scan every 5 years.
+Stars are matched where first seen rising or last seen setting, at the
+extinction angle of Schaefer's model (the heliacal events' model, on a dark,
+moonless night in clear air at 40% humidity): 1.4° for Sirius, 2.5° for a
+first-magnitude star and 3.2° for the second at sea level, as observers
+report. The clarity of the air limits it: at 80% humidity a first-magnitude
+star is first seen at 5°. The search allows a fifth of the angle for this,
+which may be too little in hazy air; there, the geometric match (where a
+star crosses the horizon) and the seen one bound the truth.
 
 Star positions follow their space motion over the whole range. Against
 ERFA's `pmsafe` at −13000 and 16999, for the fastest and the brightest chart

@@ -400,6 +400,28 @@ table.vals .ix.lbl { text-align: left; font-size: 13px; color: var(--text); whit
 .coelum-align-row b { font-weight: 600; }
 .coelum-align-row span { color: var(--c-muted); font-size: 12.5px; }
 .coelum-align-row:hover, .coelum-align-row:focus-visible { background: rgba(140, 184, 255, 0.16); outline: none; }
+.coelum-skyline { margin-top: 14px; }
+.coelum-skyline h4 { margin: 12px 0 4px; color: var(--c-muted); font: 600 11.5px system-ui, -apple-system, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; }
+.coelum-skyline-chart { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: manipulation; }
+.coelum-skyline-chart .grid { stroke: rgba(255, 255, 255, 0.09); }
+.coelum-skyline-chart .frame { fill: none; stroke: rgba(255, 255, 255, 0.25); }
+.coelum-skyline-chart text { font: 10px system-ui, -apple-system, sans-serif; }
+.coelum-skyline-chart .tick { fill: var(--c-muted); }
+.coelum-skyline-chart line.sun { stroke: #f5c451; stroke-width: 1; }
+.coelum-skyline-chart path.moon { fill: none; stroke: #c8d2e6; stroke-width: 1; stroke-dasharray: 4 3; }
+.coelum-skyline-chart .label.sun { fill: #f5c451; }
+.coelum-skyline-chart .label.moon { fill: #c8d2e6; }
+.coelum-skyline-chart .skyline { fill: none; stroke: #8cb8ff; stroke-width: 2; stroke-linejoin: round; }
+.coelum-skyline-chart .marker { stroke: #fff; stroke-width: 1.5; stroke-dasharray: 3 2; }
+.coelum-skyline-crossings { width: 100%; margin-top: 10px; border-collapse: collapse; font: 12.5px system-ui, -apple-system, sans-serif; }
+.coelum-skyline-crossings th { padding: 4px 6px 4px 0; color: var(--c-ink); font-weight: 500; text-align: left; vertical-align: middle; }
+.coelum-skyline-crossings th small { color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.coelum-skyline-crossings tr.sun th { border-left: 3px solid #f5c451; padding-left: 6px; }
+.coelum-skyline-crossings tr.moon th { border-left: 3px dashed #c8d2e6; padding-left: 6px; }
+.coelum-skyline-crossings td { padding: 3px 0; text-align: right; white-space: nowrap; }
+.coelum-skyline-az { margin: 0 0 0 4px; padding: 3px 7px; border: 1px solid var(--c-line); border-radius: 999px; background: rgba(255, 255, 255, 0.05); color: var(--c-ink); font: 12px system-ui, -apple-system, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; }
+.coelum-skyline-az:hover, .coelum-skyline-az:focus-visible { background: rgba(140, 184, 255, 0.16); outline: none; }
+.coelum-skyline .coelum-chip { margin-top: 10px; }
 .coelum-full { position: relative; z-index: 1; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; background: rgba(0, 0, 0, 0.001); outline: none; }
 /* no page zoom over the controls (they still scroll the page) */
 .coelum-app, .coelum-explorer, .coelum-panel, .coelum-topbar, .coelum-timebar, .coelum-detail { touch-action: pan-y; }

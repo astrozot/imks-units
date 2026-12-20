@@ -35,7 +35,8 @@ import { prepareTerrain, restoreTerrain, forgetTerrain, storedTerrainHorizon, te
 import { prepareTerrainNames, prefetchTerrainNames } from './terrainnames.js';
 import { terrainFeatureDetails, terrainFeatureEnabled, terrainFeatureGroup, terrainNameGroups, TERRAIN_NAME_GROUPS, TERRAIN_NAME_COLORS } from './terrainfeatures.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates, terrainLensLayout } from './terrainlens.js';
-import { alignmentSearch } from './alignment.js';
+import { alignmentSearch, skylineDeclinations, referenceLines, skylineCrossings } from './alignment.js';
+import { skylineChart, skylineChartAzimuth, skylineCSV } from './skylinechart.js';
 import { lunarStandstill } from './archaeo.js';
 import { releaseTerrainRaster, terrainStats } from './terrainraster.js';
 import { TERRAIN_GEOMETRY_REVISION, EYE_HEIGHT } from './terrainmesh.js';
@@ -1265,25 +1266,74 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   let alignment = null;
   const yearAt = (time) => new Date(time * 1000).getUTCFullYear();
   const inYear = (y) => { const d = new Date(t * 1000); d.setUTCFullYear(y); return d.getTime() / 1000; };
-  const signed = (x, digits) => `${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(digits)}`;
+  const signed = (x, digits) => { const v = Number(x.toFixed(digits)); return `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(digits)}`; };
   const yearText = (y) => String(y).replace('-', '−');
-  const openAlignment = () => {
-    if (!lensRay) return;
-    const [dx, dy, dz] = lensRay, az = ((Math.atan2(dx, dy) / R) % 360 + 360) % 360, alt = Math.atan2(dz, Math.hypot(dx, dy)) / R;
+  // The skyline's declinations (alignment.js), for the terrain's profile
+  // at this place; memoized
+  let skylineMemo = null;
+  const skylineNow = () => {
+    if (!terrain || observerOrigin(place) !== 'topocentric') return null;
+    const key = `${place[0]}|${place[1]}|${place[2] || 0}`;
+    if (skylineMemo?.terrain !== terrain || skylineMemo.key !== key) skylineMemo = { terrain, key, data: skylineDeclinations(terrain, place[0], place[2] || 0, 0.2) };
+    return skylineMemo.data;
+  };
+  // The dialog: the skyline's charts and crossings (with local terrain),
+  // and what aligned at an azimuth (az, alt: apparent, degrees), if chosen
+  let alignmentChoice = null;
+  const alignmentHTML = () => {
     const year = yearAt(t), from = Math.max(MIN_SKY_YEAR, year - 1000), to = Math.min(MAX_SKY_YEAR, year + 1000);
-    const r = alignmentSearch(az, alt, [place[0], place[1], place[2] || 0], { from, to });
-    alignment = { ...r, from, to };
-    const rows = r.matches.map((m, i) => `<button type="button" class="coelum-align-row" data-align="${i}"><b>${esc(m.what)}</b><span>${m.from === from && m.to === to ? translate('all the years') : `${yearText(m.from)} to ${yearText(m.to)}`}${m.body === 'Sun' && !m.what.includes('solstice') ? '' : ` · ${translate('best')} ${yearText(Math.round(m.best))}`}</span></button>`).join('');
+    const sky = skylineNow(), lines = referenceLines(year), choice = alignmentChoice;
+    let html = '';
+    if (choice) {
+      const r = alignmentSearch(choice.az, choice.alt, [place[0], place[1], place[2] || 0], { from, to });
+      alignment = { ...r, from, to };
+      const rows = r.matches.map((m, i) => `<button type="button" class="coelum-align-row" data-align="${i}"><b>${esc(m.what)}</b><span>${m.from === from && m.to === to ? translate('all the years') : `${yearText(m.from)} to ${yearText(m.to)}`}${m.body === 'Sun' && !m.what.includes('solstice') ? '' : ` · ${translate('best')} ${yearText(Math.round(m.best))}`}</span></button>`).join('');
+      html += `<p class="coelum-panel-note">${translate('Azimuth')} ${choice.az.toFixed(2)}°, ${translate('horizon')} ${signed(choice.alt, 2)}°: ${translate('declination')} ${signed(r.dec, 2)}° ± ${(2 * r.sigma).toFixed(2)}°, ${translate(r.rising ? 'where bodies rise' : 'where bodies set')}. ${translate('Years')} ${yearText(from)} ${translate('to')} ${yearText(to)}.</p>`
+        + `<div class="coelum-align-list">${rows || `<p class="coelum-panel-note">${translate('Nothing within the window.')}</p>`}</div>`
+        + `<p class="coelum-panel-note">${translate('The Sun, the Moon (its standstills) and the named stars to magnitude 2 whose declination was within two sigmas of the direction’s (the azimuth and the horizon to 0.1°, the refraction to 0.15°). Stars count where first seen rising or last seen setting, a few degrees up on a clear, dark night. A match is a coincidence of directions, not evidence of intent: over centuries some bright star rises or sets almost anywhere.')}</p>`;
+    } else alignment = null;
+    if (sky) {
+      const crossings = lines.map((l) => {
+        const cs = skylineCrossings(sky, l).sort((a, b) => a.az - b.az);
+        const cells = cs.map((c) => `<button type="button" class="coelum-skyline-az" data-skyline-az="${c.az.toFixed(3)}" data-skyline-alt="${c.alt.toFixed(3)}" title="${esc(translate(c.rising ? 'Rises' : 'Sets'))}, ${translate('skyline')} ${signed(c.alt, 1)}°">${c.rising ? '↑' : '↓'} ${c.az.toFixed(1)}°</button>`).join('');
+        return `<tr class="${l.moon ? 'moon' : 'sun'}"><th scope="row">${esc(translate(l.name))} <small>${signed(l.dec, 2)}°</small></th><td>${cells || '—'}</td></tr>`;
+      }).join('');
+      html += `<div class="coelum-skyline">`
+        + `<p class="coelum-panel-note">${translate('The declination each point of the local skyline marks, against the Sun’s and the Moon’s in')} ${yearText(year)}. ${translate('Tap a chart or an azimuth for what aligned there.')}</p>`
+        + `<h4>${translate('East: risings')}</h4>${skylineChart(sky, lines, { marker: choice?.az ?? null, title: translate('Skyline declinations, east') })}`
+        + `<h4>${translate('West: settings')}</h4>${skylineChart(sky, lines, { west: true, marker: choice?.az ?? null, title: translate('Skyline declinations, west') })}`
+        + `<table class="coelum-skyline-crossings"><tbody>${crossings}</tbody></table>`
+        + `<p class="coelum-panel-note">${translate('Solid: the Sun’s center at the solstices, cross-quarter days and equinoxes. Dashed: the Moon’s center at its standstill limits, with its parallax. Its upper limb shows about a quarter of a degree earlier. Buildings and trees are not in the terrain.')}</p>`
+        + `<button type="button" class="coelum-chip" data-skyline-csv>${translate('Copy as CSV')}</button></div>`;
+    } else if (!choice) {
+      html += `<p class="coelum-panel-note">${translate('Download local terrain in Horizon for the skyline’s declinations.')}</p>`;
+    }
+    return html;
+  };
+  const renderAlignment = () => {
     const content = document.createElement('div');
     content.className = 'coelum-align';
-    content.innerHTML = `<p class="coelum-panel-note">${translate('Azimuth')} ${az.toFixed(2)}°, ${translate('horizon')} ${signed(alt, 2)}°: ${translate('declination')} ${signed(r.dec, 2)}° ± ${(2 * r.sigma).toFixed(2)}°, ${translate(r.rising ? 'where bodies rise' : 'where bodies set')}. ${translate('Years')} ${yearText(from)} ${translate('to')} ${yearText(to)}.</p>`
-      + `<div class="coelum-align-list">${rows || `<p class="coelum-panel-note">${translate('Nothing within the window.')}</p>`}</div>`
-      + `<p class="coelum-panel-note">${translate('The Sun, the Moon (its standstills) and the named stars to magnitude 2 whose declination was within two sigmas of the direction’s (the azimuth and the horizon to 0.1°, the refraction to 0.15°). A match is a coincidence of directions, not evidence of intent: over centuries some bright star rises or sets almost anywhere.')}</p>`;
+    content.innerHTML = alignmentHTML();
+    $('[data-topic-content]').replaceChildren(content);
+  };
+  const openAlignment = (choice, title) => {
+    alignmentChoice = choice;
     showPanel(null);
     topicSection = null; topicTrigger = null;
-    $('[data-topic-content]').replaceChildren(content);
-    panels.terrain.querySelector('h3').textContent = translate('What aligned here');
+    renderAlignment();
+    panels.terrain.querySelector('h3').textContent = translate(title);
     showPanel('terrain');
+  };
+  const openLensAlignment = () => {
+    if (!lensRay) return;
+    const [dx, dy, dz] = lensRay;
+    openAlignment({ az: ((Math.atan2(dx, dy) / R) % 360 + 360) % 360, alt: Math.atan2(dz, Math.hypot(dx, dy)) / R }, 'What aligned here');
+  };
+  // a new azimuth from the charts or the crossings, the dialog kept open
+  const chooseSkylineAzimuth = (az, alt) => {
+    alignmentChoice = { az, alt: alt ?? terrain(az) };
+    renderAlignment();
+    $('[data-topic-content] .coelum-align-list')?.scrollIntoView?.({ block: 'nearest' });
   };
   const showAlignment = (m) => {
     const best = Math.round(m.best);
@@ -1299,9 +1349,23 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     setTime(limitTime(time));
     explorer.focus(m.body);
   };
-  panels.terrain.addEventListener('click', event => {
+  panels.terrain.addEventListener('click', async event => {
     const row = event.target.closest('[data-align]');
-    if (row && alignment) showAlignment(alignment.matches[Number(row.dataset.align)]);
+    if (row && alignment) { showAlignment(alignment.matches[Number(row.dataset.align)]); return; }
+    const crossing = event.target.closest('[data-skyline-az]');
+    if (crossing) { chooseSkylineAzimuth(Number(crossing.dataset.skylineAz), Number(crossing.dataset.skylineAlt)); return; }
+    const chart = event.target.closest('.coelum-skyline-chart');
+    if (chart && terrain) {
+      const pt = chart.createSVGPoint(); pt.x = event.clientX; pt.y = event.clientY;
+      const v = pt.matrixTransform(chart.getScreenCTM().inverse()), az = skylineChartAzimuth(Number(chart.dataset.az0), v.x);
+      if (az !== null) chooseSkylineAzimuth(Math.round(az * 10) / 10 % 360);
+      return;
+    }
+    if (event.target.closest('[data-skyline-csv]')) {
+      const sky = skylineNow();
+      if (!sky) return;
+      try { await navigator.clipboard.writeText(skylineCSV(sky)); say(translate('Skyline copied')); } catch { say(translate('Could not copy the skyline')); }
+    }
   });
   panels.terrain.addEventListener('cancel', event => { event.preventDefault(); showPanel(null); });
   panels.terrain.addEventListener('click', event => { if (event.target === panels.terrain) {
@@ -1708,7 +1772,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   });
   const showTerrain = (text) => {
     terrainNote.hidden = false;
-    const buttons = '<span class="coelum-chips"><button type="button" class="coelum-chip" data-terrain="refresh">Download terrain</button><button type="button" class="coelum-chip" data-terrain="forget">Forget</button></span>';
+    const buttons = `<span class="coelum-chips"><button type="button" class="coelum-chip" data-terrain="refresh">Download terrain</button><button type="button" class="coelum-chip" data-terrain="forget">Forget</button>${terrain && observerOrigin(place) === 'topocentric' ? '<button type="button" class="coelum-chip" data-terrain="declinations">Skyline declinations</button>' : ''}</span>`;
     const note = terrainSurface ? `The terrain around this place, from Mapterhorn elevation models out to 150 km. ${terrainSurface.persisted ? 'Saved for offline use.' : terrainSurface.persisted === undefined ? 'Saving for offline use…' : 'Available this session; offline storage did not respond (closing and reopening Coelum usually fixes this).'}${terrainSurface.eye < terrainSurface.pointGround ? ` This place’s elevation (${Math.round(terrainSurface.eye - EYE_HEIGHT)} m) is below the terrain model’s ground here (${Math.round(terrainSurface.pointGround)} m); set it in the Place panel.` : ''}${terrainSurface.metrics.samplingCoverage?.fallbackSamples ? ' Some areas use coarser source coverage.' : ''}${terrainSurface.metrics.geometryRevision !== TERRAIN_GEOMETRY_REVISION ? ' Download terrain again for finer mountain detail.' : ''}` : terrain ? 'A saved skyline is available. Download the mountain surfaces for shading and shadows.' : 'Download local mountains and their horizon (typically 30–50 MB), then use them offline. Source detail varies; buildings and trees are excluded.';
     const names = terrainNames?.surface === terrainSurface ? terrainNames : null;
     const nameNote = !terrainSurface || !terrainNameGroups(appearance).length ? '' : names?.status === 'ready'
@@ -2653,7 +2717,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }
     if (ev.target.closest('.coelum-terrain-align')) {
       if (!lensHit || terrainAlign.hidden) return;
-      openAlignment();
+      openLensAlignment();
       return;
     }
     if (ev.target.closest('.coelum-terrain-move')) {
@@ -2733,6 +2797,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (terrainAction === 'refresh') { chooseHorizon('terrain', true); return; }
     if (terrainAction === 'cancel') { cancelTerrain(); syncLayers(); showTerrain(); return; }
     if (terrainAction === 'names') { void loadCurrentTerrainNames(true); return; }
+    if (terrainAction === 'declinations') { openAlignment(null, 'Skyline declinations'); return; }
     if (terrainAction === 'forget') { cancelTerrain(); void forgetTerrain([...place]); forgetHorizon(place); terrainSurface = null; terrainNames = null; setTerrain(null); chooseHorizon('flat'); return; }
     const viewButton = ev.target.closest('[data-view]');
     if (viewButton) { setMode(viewButton.dataset.view); return; }

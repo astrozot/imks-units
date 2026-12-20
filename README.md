@@ -1079,11 +1079,27 @@ bodies.
   Moon matches at the limits of a major (ε + 5.29°) or minor (ε − 5.29°)
   standstill, or in some years of its cycle between them. Stars match in the
   spans of years their precession and proper motion brought them there,
-  each with the year of the best match. In Coelum, the terrain lens'
+  each with the year of the best match. A star counts where it is first
+  seen rising or last seen setting: at its extinction angle, from the
+  vision model of the heliacal events on a dark, moonless night in clear
+  air (about 2.5° up for a first-magnitude star at sea level, by when it
+  has moved several degrees of azimuth), or over the skyline if that is
+  higher; `"geometric"` as a last argument matches where it crosses the
+  horizon instead. In Coelum, the terrain lens'
   *What aligned here?* runs the same search for the point held, over the
   chart's year ± 1000; a match goes to its best year and selects the body.
   A match is a coincidence of directions, not evidence of intent: over
   centuries some bright star rises or sets at almost any azimuth.
+- **Skyline declinations**: with local terrain loaded, Horizon's *Skyline
+  declinations* (and the terrain lens' *What aligned here?*) charts the
+  declination each point of the skyline marks, east (risings) and west
+  (settings), against the lines of the chart's year: the Sun's center at
+  the solstices, cross-quarter days and equinoxes, and the Moon's at its
+  standstill limits, these with its parallax along the skyline. A table
+  gives the azimuths where the skyline crosses each line, and a tap on a
+  chart or an azimuth lists what aligned there. *Copy as CSV* copies the
+  profile every 0.2°: azimuth, skyline altitude, declination and the
+  Moon's declination. The terrain models leave out buildings and trees.
 
 ΔT limits the times, not the directions: far in the past a rising's azimuth
 stays precise while its hour is uncertain by up to hours (see
@@ -1178,8 +1194,10 @@ the Swiss Ephemeris (`python tools/heliacal-reference.py ephe-dir`, with
 pyswisseph). `node tests/archaeo.mjs` checks the lunar standstills
 against DE441 (`python tools/standstill-reference.py de441.bsp`) and the
 risings over skylines. `node tests/alignment.mjs` checks the alignment search: the Moon's
-limits against the same standstills, and the stars' spans of years against a
-scan of their declinations. `node tests/seasons.mjs` checks the equinoxes and solstices
+limits against the same standstills, the stars' spans of years against a
+scan of their declinations, and their azimuths where first seen against
+their risings over a horizon at that altitude, and the skyline's crossings
+of the lines of reference against the risings and settings over it. `node tests/seasons.mjs` checks the equinoxes and solstices
 against DE441 over the same span (`python tools/seasons-reference.py
 de441.bsp`), and `node tests/star-motion.mjs` the space motion of chart stars
 against ERFA at −13000 and 16999 (`python tools/star-motion-reference.py`).

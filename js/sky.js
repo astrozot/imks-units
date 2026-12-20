@@ -775,24 +775,27 @@ function skyBuiltins(env, b) {
       ["Sun's altitude, best seen", deg(e.sun, 0.5)], ["altitude, first seen", deg(e.alt, 0.1)], ["azimuth, first seen", deg(e.az, 0.1)]]);
   };
   // What a direction pointed to: alignment(azimuth, place[, horizon[,
-  // from[, to]]]) (alignment.js), the years -3000 to 2000 by default. The
+  // from[, to[, "geometric"]]]]) (alignment.js), the years -3000 to 2000 by
+  // default; the stars where first seen rising or last seen setting, or
+  // with "geometric" where they cross the horizon. The
   // azimuth's and the horizon's uncertainties (0.1° if exact) set the
   // window, two sigmas, and the Sun's and the Moon's discs widen it. A
   // table: the direction's declination, then the Sun, the Moon and the
   // stars to magnitude 2 that rose or set there, with the years (from, to,
   // the best) and the body's declination in the best year.
-  b.alignment = (a, pl, h0, y0, y1) => {
-    const usage = 'alignment: alignment(azimuth, place[, horizon[, from year[, to year]]]), as in alignment(49.9 deg, "Stonehenge", 0.6 deg)';
+  b.alignment = (a, pl, h0, y0, y1, how) => {
+    const usage = 'alignment: alignment(azimuth, place[, horizon[, from year[, to year[, "geometric"]]]]), as in alignment(49.9 deg, "Stonehenge", 0.6 deg)';
+    if (how !== undefined && !(typeof how === "string" && ["geometric", "seen"].includes(how.trim().toLowerCase()))) throw new UnitError('alignment: the last argument, if any, is "geometric" (the stars where they cross the horizon) or "seen" (where first or last seen, the default)');
     if (!(a instanceof Q)) throw new UnitError(usage);
     const A = env.checkPure(a, "alignment"), place = where("alignment", pl, "49.9 deg, ");
     const H = h0 === undefined ? { n: 0, std: 0 } : env.checkPure(h0, "alignment");
     const from = y0 === undefined ? -3000 : yearArg(env, "alignment", y0, usage.slice(11)), to = y1 === undefined ? Math.max(2000, from) : yearArg(env, "alignment", y1, usage.slice(11));
     if (!(from <= to) || from < MIN_SKY_YEAR || to > MAX_SKY_YEAR) throw new UnitError(`alignment: the years are from ${String(MIN_SKY_YEAR).replace("-", "−")} to ${MAX_SKY_YEAR}, the first not after the second`);
     if (!(Math.abs(H.n / RAD) < 30)) throw new UnitError("alignment: the horizon is an altitude, within 30° of level");
-    const r = alignmentSearch(A.n / RAD, H.n / RAD, place, { from, to, sigmaAz: A.std / RAD || 0.1, sigmaAlt: H.std / RAD || 0.1 });
+    const r = alignmentSearch(A.n / RAD, H.n / RAD, place, { from, to, sigmaAz: A.std / RAD || 0.1, sigmaAlt: H.std / RAD || 0.1, seen: how === undefined || how.trim().toLowerCase() === "seen" });
     const year = (y) => new Q(y);
     const rows = [[`direction (${r.rising ? "rising" : "setting"})`, year(from), year(to), year(Math.round((from + to) / 2)), deg(r.dec, r.sigma)]];
-    for (const m of r.matches) rows.push([m.what, year(m.from), year(m.to), year(Math.round(m.best)), deg((m.body === "Moon" ? r.moonDec : r.dec) + m.offset, 0)]);
+    for (const m of r.matches) rows.push([m.what, year(m.from), year(m.to), year(Math.round(m.best)), deg(m.decl, 0)]);
     if (!r.matches.length) rows.push(["nothing within the window", year(from), year(to), year(Math.round((from + to) / 2)), deg(r.dec, r.sigma)]);
     const v = [0, 1, 2, 3].map((j) => rows.map((x) => x[j + 1]));
     v.heads = ["from", "to", "best", "declination"];

@@ -116,6 +116,32 @@ export function limitingMagnitude(B, kx, c) {
   return -16.57 - 2.5 * log10(C1 * (1 + Math.sqrt(C2 * B * background)) ** 2 * intensity);
 }
 
+// The apparent altitude (degrees) where a star of a magnitude is first
+// seen as it rises (or last seen as it sets) in a dark, moonless night:
+// its "extinction angle", where the air's extinction, which grows toward
+// the horizon, no longer hides it against the night sky. At latitude lat,
+// in the conditions c; the night sky at the mean of the solar cycle, the
+// aerosols at their mean through the year. -Infinity if seen as soon as it
+// clears the horizon, null if never seen.
+const extinctionMemo = new Map();
+export function visibleAltitude(mag, lat, c) {
+  const key = `${mag}|${lat}|${c.height}|${c.pressure}|${c.temperature}|${c.humidity}|${c.age}|${c.acuity}`;
+  if (extinctionMemo.has(key)) return extinctionMemo.get(key);
+  const sun = { alt: -60, az: 0 }, year = 1990.33 + 11.1 / 4;
+  const margin = (alt) => { const { B, kx } = skyBrightness({ alt, az: 180 }, sun, null, 0, lat, year, c); return limitingMagnitude(B, kx, c) - mag; };
+  let a = 0, b = null;
+  if (margin(0) >= 0) b = 0;
+  else for (let x = 0.25; x <= 60; x += 0.25) { if (margin(x) >= 0) { b = x; break; } a = x; }
+  let alt = null;
+  if (b !== null) {
+    if (b > 0) for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (margin(m) >= 0) b = m; else a = m; }
+    alt = b > 0 ? b + refraction(b, c.height) : -Infinity;
+  }
+  if (extinctionMemo.size > 10000) extinctionMemo.clear();
+  extinctionMemo.set(key, alt);
+  return alt;
+}
+
 // The Sun and the Moon seen from a place at a time, shared by the objects
 // searched together, whose twilights are sampled at the same times
 const lightMemo = new Map();

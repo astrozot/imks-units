@@ -16,13 +16,17 @@
 //   parallax and its disc.
 // - Stars: those of the IAU's names to a magnitude, their declinations
 //   with precession and space motion, and the years when they were within
-//   the window.
+//   the window. Where they are first seen rising or last seen setting: a
+//   star is lost in the haze near the horizon, and a first-magnitude star
+//   is first seen some 2.5° up (its extinction angle), by then several
+//   degrees of azimuth from where it rose.
 //
 // A match is a coincidence of directions, not evidence of intent: with
 // enough stars and years, some star fits almost any azimuth.
 
 import { equatorial, apparentFrame } from './astro.js';
 import { horizonDeclination } from './archaeo.js';
+import { heliacalConditions, visibleAltitude } from './heliacal.js';
 import { STARS } from './catalog.js';
 import { CHART_STARS } from './stardata.js';
 
@@ -109,11 +113,13 @@ export function sunDays(dec, eps) {
 
 // The search. az, alt (apparent, degrees); place [lat, lon, height];
 // years from, to; options: sigmaAz, sigmaAlt (degrees), the window in
-// sigmas (2), and the stars' limiting magnitude (2). Returns { dec, sigma,
-// rising, matches: [{ body, what, from, to, best, offset (degrees, the
-// body's declination less the direction's then) }] }, the Sun's and the
-// Moon's first.
-export function alignmentSearch(az, alt, place, { from = -3000, to = 2000, sigmaAz = 0.1, sigmaAlt = 0.1, window = 2, magnitude: limit = 2 } = {}) {
+// sigmas (2), the stars' limiting magnitude (2), and seen (true: the stars
+// where first or last seen; false: where they cross the horizon). Returns
+// { dec, sigma, moonDec, rising, matches: [{ body, what, from, to, best,
+// offset (degrees, the body's declination less the direction's then),
+// decl (the body's declination then), alt (a star's, where seen) }] }, the
+// Sun's and the Moon's first.
+export function alignmentSearch(az, alt, place, { from = -3000, to = 2000, sigmaAz = 0.1, sigmaAlt = 0.1, window = 2, magnitude: limit = 2, seen = true } = {}) {
   const lat = place[0], height = place[2] || 0;
   const rising = ((az % 360) + 360) % 360 < 180;
   const point = directionDeclination(az, alt, lat, { height, sigmaAz, sigmaAlt });
@@ -122,26 +128,84 @@ export function alignmentSearch(az, alt, place, { from = -3000, to = 2000, sigma
   // the Sun: its disc may touch the point
   const sunHalf = half + SUN_SD * Math.abs(point.slope), lo = point.dec - sunHalf, hi = point.dec + sunHalf;
   const solstice = point.dec > 0 ? 'June' : 'December', sign = point.dec > 0 ? 1 : -1;
-  for (const s of spans((y) => sign * obliquity(y), lo, hi, from, to)) matches.push({ body: 'Sun', what: `${solstice} solstice ${side}`, ...s });
+  for (const s of spans((y) => sign * obliquity(y), lo, hi, from, to)) matches.push({ body: 'Sun', what: `${solstice} solstice ${side}`, decl: point.dec + s.offset, ...s });
   if (Math.abs(point.dec) < obliquity((from + to) / 2) - sunHalf) {
     const mid = (from + to) / 2, days = Math.abs(point.dec) <= sunHalf ? { text: 'at the equinoxes', cross: false } : sunDays(point.dec, obliquity(mid));
-    matches.push({ body: 'Sun', what: `${side} ${days.text}${days.cross ? ' (near the cross-quarter days)' : ''}`, from, to, best: mid, offset: 0 });
+    matches.push({ body: 'Sun', what: `${side} ${days.text}${days.cross ? ' (near the cross-quarter days)' : ''}`, from, to, best: mid, offset: 0, decl: point.dec });
   }
   // the Moon, with its parallax: the declination of its center there
   const moon = directionDeclination(az, alt, lat, { height, sigmaAz, sigmaAlt, parallax: MOON_PARALLAX });
   const moonHalf = window * moon.sigma + MOON_SD * Math.abs(moon.slope), mlo = moon.dec - moonHalf, mhi = moon.dec + moonHalf;
   const msign = moon.dec > 0 ? 1 : -1, north = moon.dec > 0 ? 'northern' : 'southern';
   for (const [kind, f] of [['major', (y) => msign * (obliquity(y) + MOON_I)], ['minor', (y) => msign * (obliquity(y) - MOON_I)]]) {
-    for (const s of spans(f, mlo, mhi, from, to)) matches.push({ body: 'Moon', what: `Moon${verb === 'rise' ? 'rise' : 'set'} at the ${north} limit of a ${kind} standstill`, ...s });
+    for (const s of spans(f, mlo, mhi, from, to)) matches.push({ body: 'Moon', what: `Moon${verb === 'rise' ? 'rise' : 'set'} at the ${north} limit of a ${kind} standstill`, decl: moon.dec + s.offset, ...s });
   }
   const eps = obliquity((from + to) / 2);
   if (Math.abs(moon.dec) > eps - MOON_I + moonHalf && Math.abs(moon.dec) < eps + MOON_I - moonHalf) {
-    matches.push({ body: 'Moon', what: `Moon${verb === 'rise' ? 'rise' : 'set'} in some years of its 18.6-year cycle`, from, to, best: (from + to) / 2, offset: 0 });
+    matches.push({ body: 'Moon', what: `Moon${verb === 'rise' ? 'rise' : 'set'} in some years of its 18.6-year cycle`, from, to, best: (from + to) / 2, offset: 0, decl: moon.dec });
   }
-  // the stars: at the horizon (no extinction angle), their centers
+  // the stars: where they are first seen rising (last seen setting), at
+  // their extinction angle above a lower horizon (heliacal.js: Schaefer's
+  // model, a dark moonless night, clear air), which the clarity of the air
+  // moves by about a fifth (seen: false, where they cross the horizon)
+  const air = heliacalConditions({ height });
   for (const star of alignmentStars(limit)) {
-    const f = (y) => equatorial(star, timeOfYear(y)).dec;
-    for (const s of spans(f, point.dec - half, point.dec + half, from, to)) matches.push({ body: star.name, what: `${star.name} ${verb}s (magnitude ${star.mag.toFixed(1).replace(/^-0\.0$/, '0.0').replace('-', '−')})`, mag: star.mag, ...s });
+    const above = seen ? visibleAltitude(star.mag, lat, air) : -Infinity;
+    if (above === null) continue;
+    const high = above > alt, at = high ? above : alt;
+    const p = high ? directionDeclination(az, at, lat, { height, sigmaAz, sigmaAlt: Math.hypot(sigmaAlt, 0.2 * above) }) : point;
+    const w = window * p.sigma, f = (y) => equatorial(star, timeOfYear(y)).dec;
+    const mag = star.mag.toFixed(1).replace(/^-0\.0$/, '0.0').replace('-', '−');
+    const note = high ? `, ${rising ? 'first' : 'last'} seen ${at.toFixed(1)}° high` : '';
+    for (const s of spans(f, p.dec - w, p.dec + w, from, to)) matches.push({ body: star.name, what: `${star.name} ${verb}s (magnitude ${mag}${note})`, mag: star.mag, alt: at, decl: p.dec + s.offset, ...s });
   }
   return { dec: point.dec, sigma: point.sigma, moonDec: moon.dec, rising, matches };
+}
+
+// The skyline's declinations: at each azimuth (every step degrees) the
+// skyline's apparent altitude (skyline(az), degrees) and the declinations
+// it marks, of a point (the Sun's center, a star) and of the Moon's center
+// (its mean parallax). { az, alt, dec, moon } arrays.
+export function skylineDeclinations(skyline, lat, height = 0, step = 0.5) {
+  const n = Math.round(360 / step), az = new Float64Array(n), alt = new Float64Array(n), dec = new Float64Array(n), moon = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    az[i] = i * step; alt[i] = skyline(az[i]);
+    dec[i] = horizonDeclination(az[i], alt[i], lat, { height });
+    moon[i] = horizonDeclination(az[i], alt[i], lat, { height, parallax: MOON_PARALLAX });
+  }
+  return { az, alt, dec, moon, step };
+}
+
+// The declinations of reference in a year: the Sun's center at the
+// solstices, the equinoxes and the cross-quarter days (45° of longitude
+// from both), and the Moon's center at the limits of the major and minor
+// standstills
+export function referenceLines(year) {
+  const eps = obliquity(year), cross = Math.asin(Math.sin(eps * RAD) * Math.SQRT1_2) / RAD;
+  return [
+    { key: 'june', name: 'June solstice', dec: eps, moon: false },
+    { key: 'may', name: 'May and August cross-quarters', dec: cross, moon: false },
+    { key: 'equinox', name: 'Equinoxes', dec: 0, moon: false },
+    { key: 'november', name: 'November and February cross-quarters', dec: -cross, moon: false },
+    { key: 'december', name: 'December solstice', dec: -eps, moon: false },
+    { key: 'major-north', name: 'Major standstill, north', dec: eps + MOON_I, moon: true },
+    { key: 'minor-north', name: 'Minor standstill, north', dec: eps - MOON_I, moon: true },
+    { key: 'minor-south', name: 'Minor standstill, south', dec: -(eps - MOON_I), moon: true },
+    { key: 'major-south', name: 'Major standstill, south', dec: -(eps + MOON_I), moon: true },
+  ];
+}
+
+// Where the skyline marks a declination: the azimuths (interpolated) where
+// its declination (the Moon's, for a line of the Moon) crosses it, each
+// with the skyline's altitude there and whether it is a rising (east)
+export function skylineCrossings(s, line) {
+  const d = line.moon ? s.moon : s.dec, n = d.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, a = d[i] - line.dec, b = d[j] - line.dec;
+    if (a === 0 || (a < 0) !== (b < 0)) {
+      const u = a === 0 ? 0 : a / (a - b), az = (s.az[i] + u * s.step) % 360;
+      out.push({ az, alt: s.alt[i] + u * (s.alt[j] - s.alt[i]), rising: az < 180 });
+    }
+  }
+  return out;
 }
