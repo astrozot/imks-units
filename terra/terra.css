@@ -684,6 +684,18 @@ body.radar-on #notice, body.snow-on #notice, body.storm-on #notice, body.wind-on
 .storm-legend .risk-2 { background: rgb(245, 124, 0); }
 .storm-legend .risk-3 { background: rgb(200, 30, 120); }
 .storm-legend .risk-hail { background: rgb(40, 170, 230); }
+.storm-legend .flash-hour { background: rgb(255, 150, 0); }
+.storm-legend .flash-recent { background: rgb(230, 20, 40); }
+.fog-legend { margin-left: 6px; }
+.fog-legend .fog-1 { background: rgba(140, 150, 165, .45); }
+.fog-legend .fog-2 { background: rgba(105, 115, 130, .65); }
+.fog-legend .fog-3 { background: rgba(70, 78, 92, .85); }
+.snow-legend { display: flex; align-items: center; gap: 6px; margin: 2px 0 0 6px; font-size: .7rem; color: var(--muted); }
+.snow-legend i { flex: 0 1 120px; height: 8px; border-radius: 4px; }
+/* A weather layer loading (forecast or tiles): its button breathes, as Coelum's terrain buttons. */
+#toggle-weather[aria-busy="true"] svg { animation: weather-breathe 1.8s ease-in-out infinite; will-change: opacity; }
+@keyframes weather-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { #toggle-weather[aria-busy="true"] svg { opacity: .6; } }
 .radar-lightning-note { margin-left: 42px; }
 .wind-row { display: flex; align-items: center; gap: 10px; margin: 3px 0 0 6px; font-size: .76rem; color: var(--muted); }
 .wind-height { margin-left: 4px; padding: 2px 4px; border: 1px solid var(--line, rgba(0, 0, 0, .15)); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; font-weight: 600; }

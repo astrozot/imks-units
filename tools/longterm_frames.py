@@ -8,11 +8,12 @@ import erfa
 import numpy as np
 
 
-def long_term_npb(tt):
-    """Long-term bias-precession with IAU 2000A nutation (GCRS to true of date)."""
+def long_term_npb(tt, nutation=None):
+    """Long-term bias-precession with IAU 2000A nutation (GCRS to true of
+    date), or with the nutation angles (dpsi, deps; radians) given."""
     epoch = 2000 + (tt - 2451545) / 365.25
     pole, ecliptic = erfa.ltpequ(epoch), erfa.ltpecl(epoch)
-    dpsi, deps = erfa.nut06a(tt, 0.0)
+    dpsi, deps = erfa.nut06a(tt, 0.0) if nutation is None else nutation
     return erfa.numat(np.arccos(np.sum(pole * ecliptic, axis=-1)), dpsi, deps) @ erfa.ltpb(epoch)
 
 

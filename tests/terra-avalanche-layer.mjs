@@ -3,7 +3,7 @@
 // classified on a synthetic slope.
 import assert from 'node:assert/strict';
 import { DemGrid } from '../terra/avalanche.js';
-import { ringsToPolygons, dangerSplit, regionText, regionFeatures, avalancheSteps, tileTerrain, slopePixels } from '../terra/avalanche-layer.js';
+import { ringsToPolygons, dangerSplit, regionText, regionFeatures, avalancheSteps, tileTerrain, slopePixels, slopeDem } from '../terra/avalanche-layer.js';
 
 // Even-odd rings: an outline with a hole, and a second outline; windings made opposite.
 const square = (w, s, e, n) => [w, s, e, s, e, n, w, n, w, s];
@@ -58,5 +58,8 @@ const south = bulletin({ problems: [{ type: 'wind_slab', aspects: new Set(['S'])
 assert.deepEqual(colourAt(slopePixels(terrain, new Map([['R-1', [south]]]), day), mid), [212, 42, 30, 190]);
 // Without a bulletin nothing is coloured.
 assert.ok(slopePixels(terrain, new Map(), day).every(v => v === 0));
+// From zoom 12 the z12 tiles, below it z11 with half the window in pixels (the same ~50 m).
+assert.deepEqual(slopeDem(12.3), { zoom: 12, step: 2, r: 2 });
+assert.deepEqual(slopeDem(10.6), { zoom: 11, step: 2, r: 1 });
 
 console.log('Terra avalanche layer: region polygons, danger split, region in words, times and slope classes passed.');

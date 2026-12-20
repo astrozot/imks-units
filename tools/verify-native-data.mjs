@@ -6,7 +6,7 @@ import {nativeEphemerisPack} from '../js/precisionnative.js';
 import {readPrecisionPack} from '../js/precisionpack.js';
 import {calculatePrecisionEvent} from '../js/precisionworker.js';
 const url=process.argv[2];if(!url)throw new Error('Supply the deployed v3 URL');
-const cases=[['moon','-000653-06-01T00:00:00Z','DE441'],['sun','2175-06-01T00:00:00Z','DE440'],['moon','2800-06-01T00:00:00Z','DE441'],...['mars','phobos','jupiter','io','saturn','titan','uranus','miranda','neptune','triton'].map(body=>[body,'2024-04-08T18:42:00Z','DE440'])];
+const cases=[['moon','-012000-06-01T00:00:00Z','DE441'],['moon','-000653-06-01T00:00:00Z','DE441'],['sun','2175-06-01T00:00:00Z','DE440'],['moon','2800-06-01T00:00:00Z','DE441'],['sun','+016000-06-01T00:00:00Z','DE441'],...['mars','phobos','jupiter','io','saturn','titan','uranus','miranda','neptune','triton'].map(body=>[body,'2024-04-08T18:42:00Z','DE440'])];
 const results=[];
 for(const [body,stamp,source] of cases){
  const session=await createStaticSession(url),job={kind:'position',body,t:Date.parse(stamp)/1000,place:[45.4642,9.19,120]};

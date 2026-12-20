@@ -2,13 +2,13 @@
 import { readPrecisionPack } from './precisionpack.js';
 import { makePrecisionEphemeris } from './precisionephem.js';
 import { solarLocal, lunarEclipse, lunarDiagram, occultationLocal, deltaTError, horizontal, eclipseTrack, occultationTrack, solarContacts, solarEclipse } from './astro.js';
-import { PLANET_IDS,HISTORICAL_YEARS,NATIVE_MOONS,NATIVE_SYSTEMS } from './precisioncatalog.js';
+import { PLANET_IDS,DE441_YEARS,NATIVE_MOONS,NATIVE_SYSTEMS } from './precisioncatalog.js';
 import { setDeltaTShift } from './deltatshift.js';
 
 export async function calculatePrecisionEvent(job, pack) {
   const { kind, t, place, target, front } = job;
   const native = pack.header.native === true, source=pack.header.source==='DE440s'?'DE440':pack.header.source;
-  const [first,last]=source==='DE441'?HISTORICAL_YEARS:native?[1550,2650]:[1900,2100],year=new Date(t*1000).getUTCFullYear();
+  const [first,last]=source==='DE441'?DE441_YEARS:native?[1550,2650]:[1900,2100],year=new Date(t*1000).getUTCFullYear();
   if (!Number.isFinite(t) || year<first || year>last) throw new RangeError(`${source} refinement covers astronomical years ${first}–${last}`);
   if (!['solar', 'lunar', 'occultation', 'position', 'moon-events'].includes(kind)) throw new Error('Unsupported precision calculation');
   if (!['lunar','moon-events'].includes(kind) && (!Array.isArray(place) || place.length < 2 || !place.slice(0,3).every(Number.isFinite) || (place.length > 3 && !['geocentric','barycentric'].includes(place[3])) || Math.abs(place[0]) > 90 || Math.abs(place[1]) > 180 || Math.abs(place[2] || 0) > 1e7)) throw new Error('Select a valid observing place first');

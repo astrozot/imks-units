@@ -30,8 +30,10 @@ const ICON = { play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v
 // `map`: the MapLibre map; `maplibregl`: its module (for the protocol);
 // `under`: layers the rain goes below, the first present (else the first
 // label layer). The bar is appended to document.body; its styles are in terra.css.
-export function radarOverlay(map, maplibregl, { under = [] } = {}) {
-  let enabled = false, frames = [], index = PAST, front = 0, shown = [null, null], playing = false, token = 0, timer = null, refreshed = 0;
+// `onBusy(on)`: the frames or the shown frame's tiles started or stopped loading.
+export function radarOverlay(map, maplibregl, { under = [], onBusy = () => {} } = {}) {
+  let enabled = false, frames = [], index = PAST, front = 0, shown = [null, null], playing = false, token = 0, timer = null, refreshed = 0, fetching = 0, waiting = 0, busy = false;
+  const busyNow = () => { const on = enabled && (fetching > 0 || waiting > 0); if (on !== busy) { busy = on; onBusy(on); } };
   const bar = document.createElement('section');
   bar.className = 'radar-bar'; bar.hidden = true; bar.setAttribute('aria-label', 'Rain radar');
   bar.innerHTML = `<div class="radar-controls"><button type="button" class="radar-play" aria-label="Play">${ICON.play}</button>
@@ -95,7 +97,10 @@ export function radarOverlay(map, maplibregl, { under = [] } = {}) {
       shown[back] = url;
       map.getSource(IDS[back]).setTiles([url]);
       map.setLayoutProperty(IDS[back], 'visibility', 'visible');
-      await loaded(IDS[back]);
+      // Waiting for a frame while playing is the animation's rhythm, not loading.
+      const watched = !playing;
+      if (watched) { waiting++; busyNow(); }
+      try { await loaded(IDS[back]); } finally { if (watched) { waiting--; busyNow(); } }
     }
     if (mine !== token || !map.getLayer(IDS[back])) return;
     map.setPaintProperty(IDS[back], 'raster-opacity', 1);
@@ -104,6 +109,7 @@ export function radarOverlay(map, maplibregl, { under = [] } = {}) {
   }
   async function load(force) {
     say(frames.length ? '' : 'Loading the radar…');
+    fetching++; busyNow();
     try {
       const { frames: next, status } = await call({ type: 'frames', force });
       refreshed = Date.now();
@@ -116,7 +122,7 @@ export function radarOverlay(map, maplibregl, { under = [] } = {}) {
       await show(same >= 0 ? same : PAST);
     } catch {
       say(navigator.onLine === false ? 'The radar needs a connection.' : 'The radar is not available right now.');
-    }
+    } finally { fetching--; busyNow(); }
   }
   async function animate() {
     while (playing) {
@@ -150,9 +156,10 @@ export function radarOverlay(map, maplibregl, { under = [] } = {}) {
         timer = setInterval(tick, 60e3);
       } else {
         setPlaying(false); clearInterval(timer); token++;
-        removeLayers();
+        removeLayers(); busyNow();
       }
     },
     get enabled() { return enabled; },
+    get loading() { return busy; },
   };
 }

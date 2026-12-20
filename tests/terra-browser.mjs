@@ -375,6 +375,8 @@ try {
       for (const [p, z] of Object.entries(heights)) { hourly[`geopotential_height_${p}hPa`] = time.map(() => z); hourly[`cloud_cover_${p}hPa`] = time.map(() => (p === '850' || p === '800') ? 100 : 0); hourly[`temperature_${p}hPa`] = time.map(() => 10 - z * .0065); }
       return route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ elevation: 900, hourly }) });
     }
+    // Fog grids: fog (300 m visibility) in the southern half, clear further north, low cloud everywhere.
+    if (q.get('hourly') === 'visibility,cloud_cover_low') return route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(lats.map((_, k) => ({ elevation: 500, hourly: { time, visibility: time.map(() => k <= 40 ? 300 : 20000), cloud_cover_low: time.map(() => 100) } }))) });
     // Wind grids: 10 km/h from the south at the ground (1,000 m), westerly aloft, stronger with height.
     const level = (z, speed) => ({ z: time.map(() => z), speed: time.map(() => speed), dir: time.map(() => 270) });
     const levels = { 900: level(950, 20), 850: level(1500, 30), 800: level(2000, 45), 700: level(3000, 70), 600: level(4200, 90), 500: level(5500, 100) };
@@ -477,21 +479,28 @@ try {
   await page.click('#weather-bar [data-weather="wind"]');
   assert.ok(await page.isHidden('.wind-bar'));
   assert.ok(!await page.evaluate(() => window.terraTestMap.getLayer('wind-arrows')));
-  // Low cloud: the ground between the deck's base and top tinted grey.
+  // Fog: the grid's fog as a soft image, fog at the centre, the cloud deck's heights in the note.
   await page.click('#toggle-weather');
   await page.click('#weather-bar [data-weather="cloud"]');
   assert.deepEqual(await weatherState(), ['#i-fog', true, 'cloud']);
-  await page.waitForFunction(() => /^Cloud /.test(document.querySelector('.cloud-bar .layer-text').textContent));
-  assert.equal(await page.textContent('.cloud-bar .layer-text'), 'Cloud 1,250–2,500 m, clear above');
-  assert.equal(await visibility('cloud-ground'), 'visible');
-  const cloudRampStops = await page.evaluate(() => window.terraTestMap.getPaintProperty('cloud-ground', 'color-relief-color').slice(3).filter((_, i) => i % 2 === 0));
-  assert.ok(cloudRampStops.includes(1190) && cloudRampStops.includes(2560), JSON.stringify(cloudRampStops));
-  assert.match(await page.textContent('#map-credit'), /Cloud: Open-Meteo/);
+  await page.waitForFunction(() => /^Fog here/.test(document.querySelector('.cloud-bar .layer-text').textContent));
+  const fogRequests = meteo.filter(q => q.get('hourly') === 'visibility,cloud_cover_low');
+  assert.equal(fogRequests.length, 2, '81 places in batches of 50');
+  assert.equal(fogRequests[0].get('past_days'), '0');
+  assert.equal(await page.evaluate(() => window.terraTestMap.getSource('fog-field')?.type), 'image');
+  assert.notEqual(await visibility('fog-field'), 'none');
+  await page.waitForFunction(() => /cloud 1,250–2,500 m, clear above/.test(document.querySelector('.cloud-bar .fog-cloud').textContent));
+  assert.match(await page.textContent('#map-credit'), /Fog: Open-Meteo/);
+  await page.waitForFunction(() => document.querySelector('#toggle-weather').getAttribute('aria-busy') === 'false');
+  // A small pan keeps the grid (no new request).
+  await page.evaluate(() => { const map = window.terraTestMap, c = map.getCenter(); map.jumpTo({ center: [c.lng + .05, c.lat + .03] }); });
+  await page.waitForTimeout(300);
+  assert.equal(meteo.filter(q => q.get('hourly') === 'visibility,cloud_cover_low').length, 2);
   if (process.env.TERRA_CLOUD_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_CLOUD_SCREENSHOT });
   await page.click('#toggle-weather');
   await page.click('#weather-bar [data-weather="cloud"]');
   assert.ok(await page.isHidden('.cloud-bar'));
-  assert.ok(!await page.evaluate(() => window.terraTestMap.getLayer('cloud-ground')));
+  assert.ok(!await page.evaluate(() => window.terraTestMap.getLayer('fog-field')));
   // Avalanches: fake bulletins for every region of the areas asked for, 3 above 2,000 m and 2 below.
   await import('../terra/avalanche-regions.js');
   const avalancheAreas = new Map(globalThis.TERRA_AVALANCHE_REGIONS.map(a => [a.key, a.regions.map(r => r.id)]));

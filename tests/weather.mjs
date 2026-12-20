@@ -127,6 +127,30 @@ online = true;
 await W.deleteForecastGrid('area-test');
 await assert.rejects(W.loadForecastGrid('area-test', area, { offline: true }));
 
+// Layer grids lie on a fixed lattice: grids around nearby centres share
+// their places, so a new grid redraws nothing where they overlap.
+{
+  const a = W.latticeGrid([46.02, 10.51], { spacing: 10, half: 5 }), b = W.latticeGrid([46.13, 10.66], { spacing: 10, half: 5 });
+  assert.equal(a.points.length, 121);
+  const key = p => p.join(','), shared = b.points.filter(p => new Set(a.points.map(key)).has(key(p)));
+  assert.ok(shared.length >= 80, `shared ${shared.length}`);
+  assert.notEqual(a.key, b.key);
+  assert.equal(W.latticeGrid([46.021, 10.512], { spacing: 10, half: 5 }).key, a.key, 'a small move keeps the grid');
+  // West to east, then south to north, about 10 km apart.
+  assert.ok(a.points[1][1] > a.points[0][1] && a.points[11][0] > a.points[0][0]);
+  assert.ok(Math.abs((a.points[1][1] - a.points[0][1]) * 111.32 * Math.cos(46 * Math.PI / 180) - 10) < .3);
+  // The storm grid: three days ahead only, no past day; the failure is thrown with its reason.
+  calls = [];
+  const storm = await W.stormGrid([46.02, 10.51]);
+  assert.equal(storm.forecasts.length, 121);
+  assert.ok(storm.centre && Math.abs(storm.centre[0] - 46.02) < .05);
+  const q = new URL(calls[0]).searchParams;
+  assert.equal(q.get('past_days'), '0'); assert.equal(q.get('forecast_days'), '4');
+  online = false;
+  await assert.rejects(W.windGrid([30, 30]), /Could not reach Open-Meteo/);
+  online = true;
+}
+
 // Snow line: places 0–3000 m, snowy above 1500 m.
 const snowGrid = await W.loadForecastGrid('pano-x', [10, 46, 10.3, 46.3], { kind: 'snow', spacing: 5 });
 assert.ok(!('temperature' in snowGrid.forecasts[0]) || !snowGrid.forecasts[0].temperature.length);

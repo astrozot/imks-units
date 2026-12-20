@@ -238,11 +238,16 @@ the light-time effect on the radial motion that the app leaves out
 ([test](tests/star-motion.mjs), [generator](tools/star-motion-reference.py)).
 
 Native refinement with hosted DE441 records agrees with Skyfield, given the
-app's clock and long-term frames, within 0.0011″ and 0.0005 km at −1000, −653,
-1, 1500 and 3000 ([test](tests/precision-extended.mjs), references from
-`tools/native-chunk-reference.py --positions de441.bsp`). The earlier
-references used the IAU 2006 precession and an older ΔT even at −1000,
-and the test failed there by 6″ and 48 km.
+app's clock and frames (and beyond 4000 years its nutation angles, which no
+model knows there), within 0.0011″ at −13000, −8000, −4000, −1000, −653, 1,
+1500, 3000, 6000, 12000 and 16999; distances within 0.5 m, and within 11 m
+beyond 4000 years, where the integrated CIO locators differ by a fraction of
+an arcsecond ([test](tests/precision-extended.mjs), references from
+`tools/native-chunk-reference.py`). The states rebuilt from the prepared
+chunks equal those of the complete `de441.bsp`. The earlier references used
+the IAU 2006 precession and an older ΔT even at −1000, and the test failed
+there by 6″ and 48 km. The fixture now describes the extended catalogue:
+until it is published, run the test with `EXTENDED_STAGED`.
 
 ΔT changed by up to about +550 s near −2000 and −140 s at year 0 compared with
 the earlier model. That is within its uncertainty, but it moves ancient eclipse
@@ -279,7 +284,7 @@ calculators.
 | Status | Work | Reason to revisit |
 |---|---|---|
 | Deferred by explicit decision | Barycentric Earth state and relativistic aberration in the compact path | A demonstrated requirement below the present ≈12 mas sampled residual; use existing native refinement first. |
-| Prepared, not published (long range, phase 3) | Hosted DE441 records for −13000 to 16999: `tools/prepare-native-chunks.mjs` now takes the years, by default the whole span | Publishing about 5,300 more assets (2.8 GB); then set `HISTORICAL_YEARS` in `js/precisioncatalog.js`. |
+| Prepared, not published (long range, phase 3) | Hosted DE441 records for −13000 to 16999 (5,945 chunks, 2.9 GB; 11,144 assets in all), staged and verified | Deploy, then set `HISTORICAL_YEARS` in `js/precisioncatalog.js` to −13000–16999. |
 | Candidate | Better stellar space-motion/radial-velocity coverage and explicit catalog uncertainty | High-proper-motion/nearby stars or long extrapolations become limiting. |
 | Candidate | Denser stellar/frame audits, especially near the Sun, poles, high proper motion and date limits | Expand evidence before tightening accuracy claims. |
 | Candidate | Full nutation series | A requirement below the present sub-mas sampled frame discrepancy justifies the additional model. |

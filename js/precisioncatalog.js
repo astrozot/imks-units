@@ -19,6 +19,9 @@ export const systemOf=name=>Object.keys(NATIVE_SYSTEMS).find(key=>NATIVE_SYSTEMS
 // prepared by tools/prepare-native-chunks.mjs for these years). The UI offers
 // refinement only within them; change them when wider records are published.
 export const HISTORICAL_YEARS=[-1000,3000];
+// The years DE441 can serve at all (the sky's range); the worker accepts
+// them, bounded in practice by the records a catalogue publishes.
+export const DE441_YEARS=[-13000,16999];
 export function selectNativeKernel(descriptors,jd,interval={fromJD:jd,toJD:jd}){
  const d=descriptors.de440;
  if(d&&interval.fromJD>=(d.fromJD??2287184.5)&&interval.toJD<=(d.toJD??2688976.5))return {id:'de440',source:'DE440'};

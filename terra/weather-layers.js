@@ -10,9 +10,13 @@
 //   panorama's snow), every three hours through the forecast. One line for
 //   the view, drawn on the elevation model (a color-relief layer), so it
 //   works on saved areas offline; zoomed far out a single line would mislead.
+//   The grid is fetched again only when the map centre has moved well away
+//   from it (zooming in on a corner of the view keeps the line).
 // - Satellite: NASA's daily VIIRS snow maps (NOAA-21) of the last days,
 //   newest on top: each place shows its latest clear view (clouds and night
-//   are transparent in each day's map).
+//   are transparent in each day's map), recoloured in the page to one blue
+//   ramp, paler for patchy snow (NASA's own palette jumps from salmon to
+//   red at full cover).
 //
 // Thunderstorms, two views:
 // - Forecast: the risk, hour by hour for three days, on an 11×11 grid 100 km
@@ -22,27 +26,37 @@
 //   (CAPE) with rain; hail in ice blue. A level holds an hour either side: models place
 //   storms well in the day but not to the hour.
 // - Live: lightning seen from space by Meteosat Third Generation's
-//   Lightning Imager (EUMETSAT's EUMETView map service), the last hour and,
-//   brighter, the last 15 minutes; refreshed every five minutes.
+//   Lightning Imager (EUMETSAT's EUMETView map service), the last hour in
+//   orange and the last 15 minutes in red (recoloured in the page: the
+//   service draws single flashes near white), widened by a pixel so they
+//   stay visible zoomed out; refreshed every five minutes.
 //
 // Wind: arrows on a 9×9 grid 96 km wide around the map centre (windGrid in
 // ../js/weather.js), at a height chosen in the bar (the ground, or 1,500 to
 // 4,000 m), hour by hour for four days, coloured by speed for walking on
 // exposed ridges.
 //
-// Low cloud: the ground inside cloud, hour by hour for three days: the
-// cloud layers of the panorama's profile at the map centre (loadCloudProfile
-// and cloudLayersAt in ../js/weather.js), each from its base to its top,
-// drawn on the elevation model like the snow line, so a sea of clouds shows
-// the valleys grey and the summits clear.
-import { snowForecasts, snowLineFrom, stormGrid, windGrid, RIDGE_WIND_LEVELS, loadCloudProfile, cloudLayersAt } from '../js/weather.js';
+// Fog and low cloud: hour by hour for three days on a 9×9 grid 80 km wide
+// (fogGrid in ../js/weather.js), drawn as a soft image like the storm risk:
+// fog (visibility under 1 km), mist (under 5 km) and low overcast (low
+// cloud over 80 %, where hills and summits may be in cloud). The bar adds
+// the heights of the cloud layers at the map centre, from the panorama's
+// profile (loadCloudProfile and cloudLayersAt).
+//
+// The forecast grids lie on fixed lattices (latticeGrid in ../js/weather.js)
+// and are fetched again only when the map centre has moved well away from
+// the grid's centre, so zooming or a short pan keeps the picture; a fetch
+// still running when the map moves on is cancelled. While a layer loads
+// (forecast or tiles), `loading` is true and onBusy is called (the weather
+// button breathes).
+import { snowForecasts, snowLineFrom, stormGrid, windGrid, fogGrid, latticeGrid, RIDGE_WIND_LEVELS, loadCloudProfile, cloudLayersAt } from '../js/weather.js';
 
 export const SNOW_FORECAST_CREDIT = 'Snow forecast: Open-Meteo';
 export const SNOW_SATELLITE_CREDIT = 'Snow: NASA GIBS, NOAA-21 VIIRS';
 export const STORM_FORECAST_CREDIT = 'Storm forecast: Open-Meteo, DWD';
 export const STORM_LIVE_CREDIT = 'Lightning © EUMETSAT';
 export const WIND_CREDIT = 'Wind: Open-Meteo';
-export const CLOUD_CREDIT = 'Cloud: Open-Meteo';
+export const CLOUD_CREDIT = 'Fog: Open-Meteo';
 const HOUR = 3600e3, DAY = 864e5, FRAME_MS = 700;
 const ICON = { play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>', pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>' };
 const when = t => new Date(t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
@@ -55,12 +69,48 @@ export function ahead(t, now, step = 3 * HOUR) {
 }
 // The layer under which overlays go: the first of `under` present, else the first labels.
 export const beforeId = (map, under) => under.find(id => map.getLayer(id)) || map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+// Why a forecast could not be had, in words (`what`: "the wind forecast").
+export function failText(what, error, online = typeof navigator === 'undefined' || navigator.onLine !== false) {
+  const What = what[0].toUpperCase() + what.slice(1);
+  if (!online) return `${What} needs a connection, or a saved area here.`;
+  if (error?.status === 429) return `Open-Meteo's free request limit is reached for now: ${what} will be back later.`;
+  if (error?.status === 'timeout') return `${What} took too long to arrive (slow connection?); moving the map tries again.`;
+  return `${What} is not available right now.`;
+}
+// Whether a grid still serves the map centre: within `km` of its centre
+// (saved grids without one: of their bounds' middle).
+export function gridServes(grid, place, km) {
+  const c = grid?.centre || (grid?.bounds && [(grid.bounds[1] + grid.bounds[3]) / 2, (grid.bounds[0] + grid.bounds[2]) / 2]);
+  return !!c && kmBetween(place, c) <= km;
+}
+// Map tiles recoloured in the page: `${name}://host/path…` fetches
+// https://host/path…, passes its pixels to recolor(data, width, height) and
+// returns a PNG. Registered once per name, on the page's MapLibre.
+const protocols = new Set();
+export function recolorProtocol(name, recolor) {
+  const gl = globalThis.maplibregl;
+  if (!gl || protocols.has(name)) return;
+  protocols.add(name);
+  gl.addProtocol(name, async (params, controller) => {
+    const response = await fetch(`https://${params.url.slice(name.length + 3)}`, { signal: controller?.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const bitmap = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bitmap, 0, 0); bitmap.close();
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    recolor(image.data, canvas.width, canvas.height);
+    ctx.putImageData(image, 0, 0);
+    return { data: await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer() };
+  });
+}
+// The sources of a list present on the map that are still loading tiles.
+export const sourcesLoading = (map, ids) => ids.some(id => map.getSource(id) && !map.isSourceLoaded(id));
 
 // The bar of a weather layer: views ({ id, text, timed }), a line of
 // text, a time slider with play for timed views, `extra` HTML (elements
 // with data-view show only in that view) and a status line. `onView(id)`
 // when the view is changed in the bar; `onStep()` when the slider moves.
-export function layerBar({ name, cls, views, view, step, extra = '', onView = () => {}, onStep = () => {} }) {
+export function layerBar({ name, cls, views, view, step, extra = '', onView = () => {}, onStep = () => {}, onBusy = () => {} }) {
   const bar = document.createElement('section');
   bar.className = `radar-bar layer-bar ${cls}`; bar.hidden = true; bar.setAttribute('aria-label', name);
   bar.innerHTML = `<div class="layer-head"><div class="modes layer-mode" role="radiogroup" aria-label="${name} view">${views.map(v => `<button type="button" role="radio" data-mode="${v.id}">${v.text}</button>`).join('')}</div><span class="layer-text"></span></div>
@@ -73,7 +123,9 @@ export function layerBar({ name, cls, views, view, step, extra = '', onView = ()
   const $ = sel => bar.querySelector(sel), slider = $('.layer-slider'), play = $('.radar-play');
   let playing = false;
   const ui = {
-    bar, $, view, steps: [], index: 0,
+    bar, $, view, steps: [], index: 0, loading: false,
+    // A forecast is being fetched (for the weather button's breathing).
+    setLoading(on) { if (ui.loading !== on) { ui.loading = on; onBusy(on); } },
     get time() { return ui.steps[ui.index]; },
     get timed() { return !!views.find(v => v.id === ui.view)?.timed; },
     say(text) { $('.radar-status').textContent = text || ''; },
@@ -103,7 +155,7 @@ export function layerBar({ name, cls, views, view, step, extra = '', onView = ()
       play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
       if (playing) animate();
     },
-    show(on) { bar.hidden = !on; if (!on) { ui.setPlaying(false); ui.say(''); } },
+    show(on) { bar.hidden = !on; if (!on) { ui.setPlaying(false); ui.say(''); ui.setLoading(false); } },
   };
   async function animate() {
     while (playing) {
@@ -126,7 +178,30 @@ export function layerBar({ name, cls, views, view, step, extra = '', onView = ()
 
 const LINE_ID = 'snow-line', SAT_DAYS = 6, SAT_IDS = Array.from({ length: SAT_DAYS }, (_, i) => `snow-sat-${i}`);
 const SNOW_MIN_ZOOM = 8, SNOW_STEP = 3 * HOUR, TINT = '185, 214, 242';
-const satelliteTiles = date => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA21_NDSI_Snow_Cover/default/${date}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png`;
+const SNOW_KEEP_KM = 8, SAT_PROTOCOL = 'snowsat';
+const satelliteTiles = date => `${SAT_PROTOCOL}://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA21_NDSI_Snow_Cover/default/${date}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png`;
+// NASA's snow palette (MODIS_NDSI_Snow_Cover): NDSI snow cover 1–99 runs
+// from (240, 240, 128) to (240, 133, 133), 100 is (255, 0, 0); other classes
+// (cloud, night, water) are transparent. The snow cover of a pixel, 1–100,
+// or 0 for none.
+export function snowCoverOf(r, g, b, a) {
+  if (a < 128) return 0;
+  if (r === 255 && g === 0 && b === 0) return 100;
+  if (r < 235 || r > 245 || g < 128) return 0;
+  return Math.max(1, Math.min(99, Math.round(1 + (240 - g) * 98 / 107)));
+}
+// Our ramp: pale blue for patchy snow to deep blue for full cover.
+export const SNOW_RAMP = [[1, [175, 215, 250, 120]], [50, [90, 150, 230, 175]], [100, [30, 80, 200, 215]]];
+export function snowColor(cover) {
+  if (!cover) return [0, 0, 0, 0];
+  let i = 1;
+  while (i < SNOW_RAMP.length - 1 && cover > SNOW_RAMP[i][0]) i++;
+  const [c0, a] = SNOW_RAMP[i - 1], [c1, b] = SNOW_RAMP[i], t = Math.max(0, Math.min(1, (cover - c0) / (c1 - c0)));
+  return a.map((v, k) => Math.round(v + (b[k] - v) * t));
+}
+function recolorSnow(data) {
+  for (let i = 0; i < data.length; i += 4) data.set(snowColor(snowCoverOf(data[i], data[i + 1], data[i + 2], data[i + 3])), i);
+}
 // Oldest first: drawn in that order, the newest ends on top.
 export const satelliteDates = (now = Date.now()) => Array.from({ length: SAT_DAYS }, (_, i) => new Date(now - (SAT_DAYS - 1 - i) * DAY).toISOString().slice(0, 10));
 // The tint: transparent below the transition, full above it.
@@ -152,15 +227,17 @@ export function lineText(snow, samples) {
 
 // `under`: layers the snow goes below, the first present. `onMode(mode)`:
 // the view was changed in the bar (to remember it).
-export function snowOverlay(map, { under = [], mode = 'forecast', onMode = () => {} } = {}) {
-  let enabled = false, forecasts = null, gridKey = null, token = 0;
+export function snowOverlay(map, { under = [], mode = 'forecast', onMode = () => {}, onBusy = () => {} } = {}) {
+  let enabled = false, forecasts = null, gridAt = null, token = 0, ctl = null;
   const ui = layerBar({
-    name: 'Snow', cls: 'snow-bar', view: mode, step: SNOW_STEP,
+    name: 'Snow', cls: 'snow-bar', view: mode, step: SNOW_STEP, onBusy,
     views: [{ id: 'forecast', text: 'Forecast', timed: true }, { id: 'satellite', text: 'Satellite' }],
-    extra: `<p class="layer-note" data-view="satellite">Each place as last seen clear from space in the past ${SAT_DAYS} days (NOAA-21 VIIRS); blank where clouds hid it all along.</p>`,
+    extra: `<div class="snow-legend" data-view="satellite" aria-hidden="true"><span>Patchy</span><i style="background:linear-gradient(to right, ${SNOW_RAMP.map(([, c]) => `rgba(${c.slice(0, 3).join(',')},${(c[3] / 255).toFixed(2)})`).join(', ')})"></i><span>Full snow cover</span></div>
+      <p class="layer-note" data-view="satellite">Each place as last seen clear from space in the past ${SAT_DAYS} days (NOAA-21 VIIRS): deeper blue, more of the ground white; blank where clouds hid it all along.</p>`,
     onView: view => { removeLayers(); onMode(view); ensureLayers(); showStep(); load(); },
     onStep: () => showStep(),
   });
+  recolorProtocol(SAT_PROTOCOL, recolorSnow);
 
   function ensureLayers() {
     if (!enabled) return;
@@ -172,8 +249,8 @@ export function snowOverlay(map, { under = [], mode = 'forecast', onMode = () =>
       if (ui.view === 'satellite' && !map.getLayer(SAT_IDS[0])) {
         satelliteDates().forEach((date, i) => {
           if (!map.getSource(SAT_IDS[i])) map.addSource(SAT_IDS[i], { type: 'raster', tiles: [satelliteTiles(date)], tileSize: 256, maxzoom: 8, attribution: SNOW_SATELLITE_CREDIT });
-          // The map's palette (yellow to red with more snow) turned to blues.
-          map.addLayer({ id: SAT_IDS[i], type: 'raster', source: SAT_IDS[i], paint: { 'raster-opacity': .8, 'raster-hue-rotate': 170, 'raster-saturation': -.25, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, beforeId(map, under));
+          // Recoloured by the snowsat:// protocol (recolorSnow).
+          map.addLayer({ id: SAT_IDS[i], type: 'raster', source: SAT_IDS[i], paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, beforeId(map, under));
         });
       }
     } catch {
@@ -196,23 +273,27 @@ export function snowOverlay(map, { under = [], mode = 'forecast', onMode = () =>
     if (on) map.setPaintProperty(LINE_ID, 'color-relief-color', snowRamp(snow));
     map.setLayoutProperty(LINE_ID, 'visibility', on ? 'visible' : 'none');
   }
-  // The forecast grid around the map centre, again when the map moves on.
+  // The forecast grid around the map centre, again when the map centre has
+  // moved more than SNOW_KEEP_KM from it.
   async function load() {
     if (!enabled || ui.view !== 'forecast') return;
-    const c = map.getCenter(), key = `${c.lat.toFixed(1)},${c.lng.toFixed(1)}`;
-    if (key === gridKey && forecasts) return;
-    gridKey = key;
-    const mine = ++token;
-    ui.say(forecasts ? '' : 'Loading the snow forecast…');
+    const c = map.getCenter(), place = [c.lat, c.lng];
+    if (forecasts && gridServes({ centre: gridAt }, place, SNOW_KEEP_KM)) return;
+    const at = latticeGrid(place, { spacing: 7, half: 3 }).centre;
+    if (ctl && gridAt && kmBetween(at, gridAt) < 1) return;
+    ctl?.abort(); ctl = new AbortController();
+    gridAt = at;
+    const mine = ++token, signal = ctl.signal;
+    ui.say(forecasts ? '' : 'Loading the snow forecast…'); ui.setLoading(true);
     try {
-      const next = await snowForecasts([c.lat, c.lng]);
+      const next = await snowForecasts(place, { signal });
       if (mine !== token) return;
-      if (!next) { forecasts = null; ui.setSteps([]); ui.say(navigator.onLine === false ? 'The snow forecast needs a connection, or a saved area here.' : 'The snow forecast is not available right now.'); showStep(); return; }
+      if (!next) { forecasts = null; ui.setSteps([]); ui.say(failText('the snow forecast')); showStep(); return; }
       forecasts = next; ui.setSteps(forecastSteps(next));
       ui.say(''); showStep();
-    } catch {
-      if (mine === token) { gridKey = null; ui.say('The snow forecast is not available right now.'); }
-    }
+    } catch (error) {
+      if (mine === token) { gridAt = null; ui.say(failText('the snow forecast', error)); }
+    } finally { if (mine === token) { ctl = null; ui.setLoading(false); } }
   }
   map.on('styledata', ensureLayers);
   map.on('moveend', () => { if (enabled && ui.view === 'forecast') { load(); showStep(); } });
@@ -224,10 +305,11 @@ export function snowOverlay(map, { under = [], mode = 'forecast', onMode = () =>
       ui.show(on);
       document.body.classList.toggle('snow-on', on);
       if (on) { ensureLayers(); showStep(); load(); }
-      else { token++; removeLayers(); }
+      else { token++; ctl?.abort(); ctl = null; removeLayers(); }
     },
     get enabled() { return enabled; },
     get mode() { return ui.view; },
+    get loading() { return ui.loading || sourcesLoading(map, ui.view === 'satellite' ? SAT_IDS : ['dem']); },
   };
 }
 
@@ -311,24 +393,50 @@ export function liveWindow(now = Date.now()) {
   return { from: to - HOUR, recent: to - 15 * 60e3, to };
 }
 const iso = t => new Date(t).toISOString().replace('.000Z', 'Z');
-// EUMETView's Lightning Imager accumulated flash area, flashes merged over [from, to].
-export const lightningTiles = (from, to) => `https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&layers=mtg_fd%3Ali_afa&styles=&format=image%2Fpng&transparent=true&crs=EPSG%3A3857&width=256&height=256&bbox={bbox-epsg-3857}&time=${iso(from)}%2F${iso(to)}`;
+// EUMETView's Lightning Imager accumulated flash area, flashes merged over
+// [from, to]; `scheme`: a recolouring protocol (lightningColors) or https.
+export const lightningTiles = (from, to, scheme = 'https') => `${scheme}://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&layers=mtg_fd%3Ali_afa&styles=&format=image%2Fpng&transparent=true&crs=EPSG%3A3857&width=256&height=256&bbox={bbox-epsg-3857}&time=${iso(from)}%2F${iso(to)}`;
 
-// Live lightning on the map: the last hour at half opacity and the last 15
-// minutes on top, the window moving on every five minutes. Layers
+// EUMETView's palette runs from near white (one flash in five minutes)
+// through orange to dark red (20 and more), unreadable on a light map. Each
+// flash pixel is redrawn in one of our colours (the last hour orange, the
+// last 15 minutes red), deeper with more flashes (EUMETView's green falls
+// from 255 to 0), and widened by a pixel so it does not vanish zoomed out.
+export const LIGHTNING_COLORS = { hour: [[255, 150, 0], [205, 70, 0]], recent: [[230, 20, 40], [140, 0, 60]] };
+export function lightningPixels(data, w, h, [light, deep]) {
+  const strength = new Float32Array(w * h).fill(-1);
+  for (let k = 0; k < w * h; k++) if (data[k * 4 + 3] >= 64) strength[k] = 1 - data[k * 4 + 1] / 255;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = -1;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const X = x + dx, Y = y + dy;
+      if (X >= 0 && Y >= 0 && X < w && Y < h) s = Math.max(s, strength[Y * w + X]);
+    }
+    const o = (y * w + x) * 4;
+    if (s < 0) { data[o + 3] = 0; continue; }
+    for (let c = 0; c < 3; c++) data[o + c] = Math.round(light[c] + (deep[c] - light[c]) * s);
+    data[o + 3] = strength[y * w + x] >= 0 ? 255 : 200;
+  }
+}
+const LIGHTNING_SCHEMES = { hour: 'lightning-hour', recent: 'lightning-recent' };
+
+// Live lightning on the map: the last hour in orange and the last 15
+// minutes in red on top, the window moving on every five minutes. Layers
 // `${prefix}-hour` and `${prefix}-recent`, under the first of `under`
 // present; for the storm layer's Live view and with the rain radar.
 // `onWindow(window)` each time the window moves.
 export function lightningOverlay(map, { prefix, under = [], onWindow = () => {} } = {}) {
   const ids = [`${prefix}-hour`, `${prefix}-recent`];
   let enabled = false, to = 0, timer = null;
-  const spans = w => [[w.from, w.to, .5], [w.recent, w.to, 1]];
+  for (const [kind, scheme] of Object.entries(LIGHTNING_SCHEMES)) recolorProtocol(scheme, (data, w, h) => lightningPixels(data, w, h, LIGHTNING_COLORS[kind]));
+  const scheme = i => globalThis.maplibregl ? Object.values(LIGHTNING_SCHEMES)[i] : 'https';
+  const spans = w => [[w.from, w.to, .85], [w.recent, w.to, 1]];
   function ensureLayers() {
     if (!enabled || map.getLayer(ids[0])) return;
     try {
       const w = liveWindow();
       spans(w).forEach(([from, until, opacity], i) => {
-        if (!map.getSource(ids[i])) map.addSource(ids[i], { type: 'raster', tiles: [lightningTiles(from, until)], tileSize: 256, maxzoom: 9, attribution: STORM_LIVE_CREDIT });
+        if (!map.getSource(ids[i])) map.addSource(ids[i], { type: 'raster', tiles: [lightningTiles(from, until, scheme(i))], tileSize: 256, maxzoom: 9, attribution: STORM_LIVE_CREDIT });
         if (!map.getLayer(ids[i])) map.addLayer({ id: ids[i], type: 'raster', source: ids[i], paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0 } }, beforeId(map, under));
       });
       to = w.to; onWindow(w);
@@ -340,7 +448,7 @@ export function lightningOverlay(map, { prefix, under = [], onWindow = () => {} 
     const w = liveWindow();
     if (!enabled || w.to === to || !map.getSource(ids[0])) return;
     to = w.to;
-    spans(w).forEach(([from, until], i) => map.getSource(ids[i])?.setTiles([lightningTiles(from, until)]));
+    spans(w).forEach(([from, until], i) => map.getSource(ids[i])?.setTiles([lightningTiles(from, until, scheme(i))]));
     onWindow(w);
   }
   map.on('styledata', ensureLayers);
@@ -354,32 +462,37 @@ export function lightningOverlay(map, { prefix, under = [], onWindow = () => {} 
     },
     get enabled() { return enabled; },
     get window() { return liveWindow(); },
+    get loading() { return enabled && sourcesLoading(map, ids); },
   };
 }
 
-// The risk image of a grid: one pixel a place, with a transparent rim so the
-// edge fades; drawn smoothly, the pixels blend into a soft field.
-function riskImage(shape, levels, hail = []) {
+// The image of a field on a grid: one pixel a place (`colors`: RGBA per
+// place, in the grid's order), with a transparent rim so the edge fades;
+// drawn smoothly, the pixels blend into a soft field.
+function fieldImage(shape, colors) {
   const w = shape.nx + 2, h = shape.ny + 2, canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d'), img = ctx.createImageData(w, h);
-  levels.forEach((level, i) => {
+  colors.forEach((color, i) => {
     const x = (i % shape.nx) + 1, y = shape.ny - Math.floor(i / shape.nx), o = (y * w + x) * 4;
-    img.data.set(hail[i] ? HAIL_COLOR : RISK_COLORS[level], o);
+    img.data.set(color, o);
   });
   ctx.putImageData(img, 0, 0);
   const west = shape.west - 1.5 * shape.dLon, east = shape.east + 1.5 * shape.dLon, south = shape.south - 1.5 * shape.dLat, north = shape.north + 1.5 * shape.dLat;
   return { url: canvas.toDataURL('image/png'), coordinates: [[west, north], [east, north], [east, south], [west, south]] };
 }
+const riskImage = (shape, levels, hail = []) => fieldImage(shape, levels.map((level, i) => hail[i] ? HAIL_COLOR : RISK_COLORS[level]));
 
-export function stormOverlay(map, { under = [], mode = 'forecast', onMode = () => {} } = {}) {
-  let enabled = false, grid = null, shape = null, gridKey = null, token = 0, levelCache = new Map();
+const GRID_KEEP_KM = 20;
+export function stormOverlay(map, { under = [], mode = 'forecast', onMode = () => {}, onBusy = () => {} } = {}) {
+  let enabled = false, grid = null, shape = null, token = 0, ctl = null, levelCache = new Map();
   const lightning = lightningOverlay(map, { prefix: 'storm-live', under, onWindow: w => { if (ui.view === 'live') ui.text(`Lightning to ${clock(w.to)}`); } });
   const ui = layerBar({
-    name: 'Thunderstorms', cls: 'storm-bar', view: mode, step: HOUR,
+    name: 'Thunderstorms', cls: 'storm-bar', view: mode, step: HOUR, onBusy,
     views: [{ id: 'forecast', text: 'Forecast', timed: true }, { id: 'live', text: 'Live' }],
     extra: `<div class="storm-legend" data-view="forecast">${STORM_WORDS.slice(1).map((w, i) => `<span><i class="risk-${i + 1}"></i>${w[0].toUpperCase()}${w.slice(1)}</span>`).join('')}<span><i class="risk-hail"></i>Hail</span><button type="button" class="storm-next" hidden></button></div>
-      <p class="layer-note" data-view="live">Lightning seen from space by Meteosat (MTG) in the last hour, brighter in the last 15 minutes; about 15 minutes late.</p>`,
+      <div class="storm-legend" data-view="live"><span><i class="flash-hour"></i>Last hour</span><span><i class="flash-recent"></i>Last 15 minutes</span></div>
+      <p class="layer-note" data-view="live">Lightning seen from space by Meteosat (MTG), deeper where it struck more; about 15 minutes late.</p>`,
     onView: view => { removeLayers(); onMode(view); ensureLayers(); showStep(); load(); },
     onStep: () => showStep(),
   });
@@ -425,25 +538,27 @@ export function stormOverlay(map, { under = [], mode = 'forecast', onMode = () =
       next.onclick = () => { ui.setPlaying(false); ui.setIndex(k); };
     }
   }
-  // The grid around the map centre, again when the map moves to another.
+  // The grid around the map centre, again when the centre has moved more
+  // than GRID_KEEP_KM from the grid's.
   async function load() {
     if (!enabled || ui.view !== 'forecast') return;
-    const c = centre(), key = `${Math.round(c[0] / .2)},${Math.round(c[1] / .2)}`;
-    if (key === gridKey && grid) return;
-    gridKey = key;
-    const mine = ++token;
-    ui.say(grid ? '' : 'Loading the storm forecast…');
+    const c = centre();
+    if (grid && gridServes(grid, c, GRID_KEEP_KM)) return;
+    ctl?.abort(); ctl = new AbortController();
+    const mine = ++token, signal = ctl.signal;
+    ui.say(grid ? '' : 'Loading the storm forecast…'); ui.setLoading(true);
     try {
-      const got = await stormGrid(c);
+      const got = await stormGrid(c, { signal });
       if (mine !== token) return;
-      if (!got) { grid = null; ui.setSteps([]); removeLayers(); ui.say(navigator.onLine === false ? 'The storm forecast needs a connection, or a saved area here.' : 'The storm forecast is not available right now.'); showStep(); return; }
       grid = got; shape = gridShape(got.forecasts); levelCache = new Map();
       if (map.getLayer(RISK_ID)) { map.removeLayer(RISK_ID); map.removeSource(RISK_ID); }
       ui.setSteps(forecastSteps(got.forecasts, Date.now(), { step: HOUR, span: STORM_SPAN }));
       ui.say(got.stale ? 'Saved forecast: it may be out of date.' : ''); showStep();
-    } catch {
-      if (mine === token) { gridKey = null; ui.say('The storm forecast is not available right now.'); }
-    }
+    } catch (error) {
+      if (mine !== token || signal.aborted) return;
+      if (!grid) { ui.setSteps([]); removeLayers(); showStep(); }
+      ui.say(failText('the storm forecast', error));
+    } finally { if (mine === token) { ctl = null; ui.setLoading(false); } }
   }
   map.on('styledata', ensureLayers);
   map.on('moveend', () => { if (enabled && ui.view === 'forecast') { load(); showStep(); } });
@@ -455,10 +570,11 @@ export function stormOverlay(map, { under = [], mode = 'forecast', onMode = () =
       ui.show(on);
       document.body.classList.toggle('storm-on', on);
       if (on) { ensureLayers(); showStep(); load(); }
-      else { token++; removeLayers(); }
+      else { token++; ctl?.abort(); ctl = null; removeLayers(); }
     },
     get enabled() { return enabled; },
     get mode() { return ui.view; },
+    get loading() { return ui.loading || lightning.loading; },
   };
 }
 
@@ -651,10 +767,10 @@ function windParticles(map, { onState = () => {} } = {}) {
   };
 }
 
-export function windOverlay(map, { height = 2500, animate = false, onHeight = () => {}, onAnimate = () => {} } = {}) {
-  let enabled = false, grid = null, gridKey = null, token = 0;
+export function windOverlay(map, { height = 2500, animate = false, onHeight = () => {}, onAnimate = () => {}, onBusy = () => {} } = {}) {
+  let enabled = false, grid = null, token = 0, ctl = null;
   const ui = layerBar({
-    name: 'Wind', cls: 'wind-bar', view: 'forecast', step: HOUR,
+    name: 'Wind', cls: 'wind-bar', view: 'forecast', step: HOUR, onBusy,
     views: [{ id: 'forecast', text: 'Forecast', timed: true }],
     extra: `<div class="wind-row"><label>At <select class="wind-height" aria-label="Wind height">${WIND_HEIGHTS.map(h => `<option value="${h}">${h ? `${h.toLocaleString('en')} m` : 'Ground'}</option>`).join('')}</select></label><div class="wind-legend" aria-hidden="true">${WIND_CLASSES.map(([v, c]) => `<span><i style="background:${c}"></i>${v || '<20'}</span>`).join('')}<em>km/h</em></div></div>
       <div class="wind-row wind-motion"><button type="button" class="wind-animate" aria-pressed="false">Animate</button><span class="wind-paused"></span></div>`,
@@ -701,23 +817,26 @@ export function windOverlay(map, { height = 2500, animate = false, onHeight = ()
     // While the forecast plays the particles follow each hour.
     particles.set(enabled && !zoomedOut ? windField(grid.forecasts, ui.time, height) : null, animate);
   }
+  // The grid around the map centre, again when the centre has moved more
+  // than GRID_KEEP_KM from the grid's.
   async function load() {
     if (!enabled) return;
-    const c = centre(), key = `${Math.round(c[0] / .2)},${Math.round(c[1] / .2)}`;
-    if (key === gridKey && grid) return;
-    gridKey = key;
-    const mine = ++token;
-    ui.say(grid ? '' : 'Loading the wind forecast…');
+    const c = centre();
+    if (grid && gridServes(grid, c, GRID_KEEP_KM)) return;
+    ctl?.abort(); ctl = new AbortController();
+    const mine = ++token, signal = ctl.signal;
+    ui.say(grid ? '' : 'Loading the wind forecast…'); ui.setLoading(true);
     try {
-      const got = await windGrid(c);
+      const got = await windGrid(c, { signal });
       if (mine !== token) return;
-      if (!got) { grid = null; ui.setSteps([]); removeLayers(); ui.say(navigator.onLine === false ? 'The wind forecast needs a connection, or a saved area here.' : 'The wind forecast is not available right now.'); showStep(); return; }
       grid = got;
       ui.setSteps(forecastSteps(got.forecasts, Date.now(), { step: HOUR, span: WIND_SPAN }));
       ui.say(got.stale ? 'Saved forecast: it may be out of date, and has only the wind near the ground.' : ''); showStep();
-    } catch {
-      if (mine === token) { gridKey = null; ui.say('The wind forecast is not available right now.'); }
-    }
+    } catch (error) {
+      if (mine !== token || signal.aborted) return;
+      if (!grid) { ui.setSteps([]); removeLayers(); showStep(); }
+      ui.say(failText('the wind forecast', error));
+    } finally { if (mine === token) { ctl = null; ui.setLoading(false); } }
   }
   map.on('styledata', ensureLayers);
   map.on('moveend', () => { if (enabled) { load(); showStep(); } });
@@ -729,15 +848,40 @@ export function windOverlay(map, { height = 2500, animate = false, onHeight = ()
       ui.show(on);
       document.body.classList.toggle('wind-on', on);
       if (on) { ensureLayers(); showStep(); load(); }
-      else { token++; removeLayers(); }
+      else { token++; ctl?.abort(); ctl = null; removeLayers(); }
     },
     get enabled() { return enabled; },
+    get loading() { return ui.loading; },
   };
 }
 
-// ---- Low cloud ----
+// ---- Fog and low cloud ----
 
-const CLOUD_ID = 'cloud-ground', CLOUD_MIN_ZOOM = 8, CLOUD_SPAN = 72 * HOUR, CLOUD_TINT = '112, 121, 132', CLOUD_EDGE = 120;
+const FOG_ID = 'fog-field', FOG_MIN_ZOOM = 7, FOG_SPAN = 72 * HOUR, FOG_KEEP_KM = 16;
+export const FOG_WORDS = ['clear', 'low overcast', 'poor visibility', 'fog'];
+// Colours (RGBA) in the fog image: greys, darker for thicker.
+const FOG_COLORS = [[0, 0, 0, 0], [140, 150, 165, 80], [105, 115, 130, 135], [70, 78, 92, 185]];
+// The fog of one place at one hour: 3 fog (visibility under 1 km), 2 poor
+// visibility (under 5 km: mist, or heavy rain or snow), 1 low overcast (low
+// cloud over 80 %: hills and summits may be in cloud), 0 none.
+export function fogLevel({ visibility = null, cloudLow = null } = {}) {
+  if (visibility != null && visibility < 1000) return 3;
+  if (visibility != null && visibility < 5000) return 2;
+  if (cloudLow != null && cloudLow > 80) return 1;
+  return 0;
+}
+export function fogLevels(forecasts, t) {
+  return forecasts.map(f => {
+    const i = f.time?.indexOf(Math.round(t / 1000)) ?? -1;
+    return i < 0 ? 0 : fogLevel({ visibility: f.visibility?.[i], cloudLow: f.cloudLow?.[i] });
+  });
+}
+// The fog at a place in words: its nearest grid place.
+export function fogText(forecasts, levels, place) {
+  let level = 0, best = Infinity;
+  forecasts.forEach((f, i) => { const d = kmBetween(place, f.place); if (d < best) { best = d; level = levels[i]; } });
+  return ['No fog here', 'Low overcast here: summits may be in cloud', 'Poor visibility here (under 5 km)', 'Fog here (visibility under 1 km)'][level];
+}
 // Layers that can touch the mountains (base below 5,000 m) and cover at
 // least 30 % of the sky, merged where they nearly meet (gaps under 300 m:
 // the levels are 500–1,000 m apart, and the profile splits one deep deck
@@ -752,22 +896,6 @@ export function cloudBands(layers, { maxBase = MOUNTAINS, minCover = .3 } = {}) 
   }
   return out;
 }
-// The tint: grey inside each band (stronger with more cover), clear
-// outside, softened over CLOUD_EDGE at base and top.
-export function cloudRamp(bands) {
-  const stops = [];
-  let at = -500;
-  const push = (z, alpha) => { z = Math.max(Math.round(z), at + 1); stops.push(z, `rgba(${CLOUD_TINT}, ${alpha})`); at = z; };
-  stops.push(-500, `rgba(${CLOUD_TINT}, 0)`);
-  for (const { base, top, cover } of bands) {
-    const a = +(.2 + .4 * cover).toFixed(2), e = Math.min(CLOUD_EDGE / 2, (top - base) / 2);
-    push(base - CLOUD_EDGE / 2, 0); push(base + e, a);
-    if (top - e > at) push(top - e, a);
-    push(top + CLOUD_EDGE / 2, 0);
-  }
-  push(Math.max(at + 1, 9000), 0);
-  return ['interpolate', ['linear'], ['elevation'], ...stops];
-}
 const metres = z => (Math.round(z / 50) * 50).toLocaleString('en');
 // The bands in words.
 export function cloudText(bands) {
@@ -778,55 +906,77 @@ export function cloudText(bands) {
   return `${patchy} ${parts.join(' and ')}${bands.at(-1).top < MOUNTAINS ? ', clear above' : ''}`;
 }
 
-export function cloudOverlay(map, { under = [] } = {}) {
-  let enabled = false, profile = null, key = null, token = 0;
+export function cloudOverlay(map, { under = [], onBusy = () => {} } = {}) {
+  let enabled = false, grid = null, shape = null, token = 0, ctl = null, profile = null, profileKey = null, levelCache = new Map();
   const ui = layerBar({
-    name: 'Low cloud', cls: 'cloud-bar', view: 'forecast', step: HOUR,
+    name: 'Fog and low cloud', cls: 'cloud-bar', view: 'forecast', step: HOUR, onBusy,
     views: [{ id: 'forecast', text: 'Forecast', timed: true }],
-    extra: `<p class="layer-note">Grey: the ground inside cloud (fog for walkers); one forecast for the view, from the map centre.</p>`,
+    extra: `<div class="storm-legend fog-legend">${FOG_WORDS.slice(1).reverse().map((w, i) => `<span><i class="fog-${3 - i}"></i>${w[0].toUpperCase()}${w.slice(1)}</span>`).join('')}</div>
+      <p class="layer-note fog-cloud"></p>`,
     onStep: () => showStep(),
   });
+  const cloudLine = ui.$('.fog-cloud');
+  const centre = () => { const c = map.getCenter(); return [c.lat, c.lng]; };
+  const levelsAt = t => { if (!levelCache.has(t)) levelCache.set(t, fogLevels(grid.forecasts, t)); return levelCache.get(t); };
+  const image = t => fieldImage(shape, levelsAt(t).map(level => FOG_COLORS[level]));
+
   function ensureLayers() {
-    if (!enabled || map.getLayer(CLOUD_ID) || !map.getSource('dem')) return;
+    if (!enabled || !grid || !ui.time || map.getLayer(FOG_ID)) return;
     try {
-      map.addLayer({ id: CLOUD_ID, type: 'color-relief', source: 'dem', layout: { visibility: 'none' }, minzoom: CLOUD_MIN_ZOOM - .5, paint: { 'color-relief-opacity': 1, 'color-relief-color': cloudRamp([]) } }, beforeId(map, under));
-      showStep();
+      if (!map.getSource(FOG_ID)) map.addSource(FOG_ID, { type: 'image', ...image(ui.time) });
+      map.addLayer({ id: FOG_ID, type: 'raster', source: FOG_ID, minzoom: FOG_MIN_ZOOM, paint: { 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, beforeId(map, under));
     } catch {
       map.once('idle', ensureLayers);
     }
   }
-  function removeLayers() { if (map.getLayer(CLOUD_ID)) map.removeLayer(CLOUD_ID); }
+  function removeLayers() {
+    if (map.getLayer(FOG_ID)) map.removeLayer(FOG_ID);
+    if (map.getSource(FOG_ID)) map.removeSource(FOG_ID);
+  }
+  // The field at the slider's time, the fog at the centre in words and the
+  // heights of the cloud layers there.
   function showStep() {
     ui.label();
-    const t = ui.time, zoomedOut = map.getZoom() < CLOUD_MIN_ZOOM;
-    const layers = profile && t ? cloudLayersAt(profile, null, t, 0) : null, bands = layers && cloudBands(layers);
-    ui.text(!profile ? '' : zoomedOut ? 'Zoom in to see the low cloud' : cloudText(bands));
-    if (!map.getLayer(CLOUD_ID)) return;
-    const on = !!bands?.length && !zoomedOut;
-    if (on) map.setPaintProperty(CLOUD_ID, 'color-relief-color', cloudRamp(bands));
-    map.setLayoutProperty(CLOUD_ID, 'visibility', on ? 'visible' : 'none');
+    const t = ui.time, layers = profile && t ? cloudLayersAt(profile, null, t, 0) : null;
+    cloudLine.textContent = layers ? `At the centre: ${cloudText(cloudBands(layers)).replace(/^./, c => c.toLowerCase())}.` : '';
+    if (!grid || !t) { ui.text(''); return; }
+    if (map.getZoom() < FOG_MIN_ZOOM) { ui.text('Zoom in to see the fog'); if (map.getLayer(FOG_ID)) map.setLayoutProperty(FOG_ID, 'visibility', 'none'); return; }
+    ui.text(fogText(grid.forecasts, levelsAt(t), centre()));
+    if (!map.getLayer(FOG_ID)) ensureLayers();
+    else { map.getSource(FOG_ID).updateImage(image(t)); map.setLayoutProperty(FOG_ID, 'visibility', 'visible'); }
   }
-  // The profile at the map centre rounded to 0.2° (cloud fields are
-  // coarse), again when the map moves to another.
+  // The grid around the map centre, again when the centre has moved more
+  // than FOG_KEEP_KM from the grid's; the cloud profile at the centre
+  // rounded to 0.2° (cloud fields are coarse).
   async function load() {
     if (!enabled) return;
-    const c = map.getCenter(), place = [Math.round(c.lat / .2) * .2, Math.round(c.lng / .2) * .2], next = place.map(v => v.toFixed(1)).join(',');
-    if (next === key && profile) return;
-    key = next;
-    const mine = ++token;
-    ui.say(profile ? '' : 'Loading the cloud forecast…');
+    const c = centre();
+    loadProfile(c);
+    if (grid && gridServes(grid, c, FOG_KEEP_KM)) return;
+    ctl?.abort(); ctl = new AbortController();
+    const mine = ++token, signal = ctl.signal;
+    ui.say(grid ? '' : 'Loading the fog forecast…'); ui.setLoading(true);
+    try {
+      const got = await fogGrid(c, { signal });
+      if (mine !== token) return;
+      grid = got; shape = gridShape(got.forecasts); levelCache = new Map();
+      removeLayers();
+      ui.setSteps(forecastSteps(got.forecasts, Date.now(), { step: HOUR, span: FOG_SPAN }));
+      ui.say(got.stale ? 'Saved forecast: it may be out of date.' : ''); showStep();
+    } catch (error) {
+      if (mine !== token || signal.aborted) return;
+      if (!grid) { ui.setSteps([]); removeLayers(); showStep(); }
+      ui.say(failText('the fog forecast', error));
+    } finally { if (mine === token) { ctl = null; ui.setLoading(false); } }
+  }
+  async function loadProfile(c) {
+    const place = [Math.round(c[0] / .2) * .2, Math.round(c[1] / .2) * .2], key = place.map(v => v.toFixed(1)).join(',');
+    if (key === profileKey) return;
+    profileKey = key;
     try {
       const got = await loadCloudProfile(place);
-      if (mine !== token) return;
-      profile = got;
-      ui.setSteps(forecastSteps([got], Date.now(), { step: HOUR, span: CLOUD_SPAN }));
-      ui.say(got.stale ? 'Saved forecast: it may be out of date.' : ''); showStep();
-    } catch {
-      if (mine !== token) return;
-      key = null;
-      if (!profile) { ui.setSteps([]); showStep(); }
-      ui.say(navigator.onLine === false ? 'The cloud forecast needs a connection.' : 'The cloud forecast is not available right now.');
-    }
+      if (profileKey === key && enabled) { profile = got; showStep(); }
+    } catch { if (profileKey === key) { profileKey = null; profile = null; showStep(); } }
   }
   map.on('styledata', ensureLayers);
   map.on('moveend', () => { if (enabled) { load(); showStep(); } });
@@ -838,8 +988,9 @@ export function cloudOverlay(map, { under = [] } = {}) {
       ui.show(on);
       document.body.classList.toggle('cloud-on', on);
       if (on) { ensureLayers(); showStep(); load(); }
-      else { token++; removeLayers(); }
+      else { token++; ctl?.abort(); ctl = null; removeLayers(); }
     },
     get enabled() { return enabled; },
+    get loading() { return ui.loading; },
   };
 }

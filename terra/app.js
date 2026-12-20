@@ -245,6 +245,7 @@ function updateSettings() {
   weatherButton.setAttribute('aria-label', weather === 'none' ? 'Weather layers' : `Weather layers: ${WEATHER_NAMES[weather].toLowerCase()}`);
   showCenter(); showCredit();
   if (!map?.getLayer('hillshade')) return;
+  queueMicrotask(showWeatherBusy);
   radar.setEnabled(settings.radar); radarLightning.setEnabled(settings.radar); snow.setEnabled(settings.snow); storms.setEnabled(settings.storms); wind.setEnabled(settings.wind); cloud.setEnabled(settings.cloud); avalanche.setEnabled(settings.avalanche);
   if (shownLook !== look()) restyle();
   // Routes on or off: base tiles with or without the trail attributes.
@@ -286,11 +287,23 @@ for (const b of $('base-map').querySelectorAll('button')) b.onclick = () => setB
 $('toggle-base').onclick = () => setBaseMap(BASE_MAPS[(BASE_MAPS.indexOf(baseMap()) + 1) % BASE_MAPS.length]);
 // Weather layers, one at a time (each brings its own time bar): the rain
 // radar and snow. Kept as the radar and snow settings, never both on.
-const WEATHER_NAMES = { none: 'Off', radar: 'Rain radar', snow: 'Snow', storms: 'Thunderstorms', wind: 'Wind', cloud: 'Low cloud', avalanche: 'Avalanches' };
+const WEATHER_NAMES = { none: 'Off', radar: 'Rain radar', snow: 'Snow', storms: 'Thunderstorms', wind: 'Wind', cloud: 'Fog', avalanche: 'Avalanches' };
 const WEATHER_ICONS = { none: '#i-weather', radar: '#i-rain', snow: '#i-snow', storms: '#i-storm', wind: '#i-wind', cloud: '#i-fog', avalanche: '#i-avalanche' };
 const weatherLayer = () => WEATHER_LAYERS.find(key => settings[key]) || 'none';
 function setWeatherLayer(kind) { for (const key of WEATHER_LAYERS) settings[key] = key === kind; updateSettings(); }
 for (const b of $('weather-layer').querySelectorAll('button')) b.onclick = () => setWeatherLayer(b.dataset.weather);
+// While the shown layer loads (its forecast, or its tiles), the weather
+// button breathes (aria-busy, as Coelum's terrain buttons).
+const WEATHER_OVERLAYS = { radar: () => [radar, radarLightning], snow: () => [snow], storms: () => [storms], wind: () => [wind], cloud: () => [cloud], avalanche: () => [avalanche] };
+let busyFrame = 0;
+function showWeatherBusy() {
+  if (busyFrame) return;
+  busyFrame = requestAnimationFrame(() => {
+    busyFrame = 0;
+    const kind = weatherLayer(), busy = kind !== 'none' && !!map && (WEATHER_OVERLAYS[kind]?.() || []).some(o => o?.loading);
+    $('toggle-weather').setAttribute('aria-busy', String(busy));
+  });
+}
 // The weather button opens a column of them; tapping one shows it (or, if
 // shown, hides it) and closes the column.
 function showWeatherBar(open) {
@@ -525,15 +538,16 @@ const distance = (a, b) => {
 const formatDistance = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
 
 // Ground elevation from the same Terrarium tiles as the map (saved or online).
-// demTile(x, y): the z12 tile's RGBA pixels ({ size, data }), one shared
-// request per tile (the centre readout asks on every frame of a pan; the
-// avalanche check reads all tiles along a route).
+// demTile(x, y, zoom = 12): the tile's RGBA pixels ({ size, data }), one
+// shared request per tile (the centre readout asks on every frame of a pan;
+// the avalanche check reads all tiles along a route; the avalanche layer's
+// slopes also read z11).
 const DEM_ZOOM = 12, demTiles = new Map();
-function demTile(x, y) {
-  const key = `${DEM_ZOOM}/${x}/${y}`;
+function demTile(x, y, zoom = DEM_ZOOM) {
+  const key = `${zoom}/${x}/${y}`;
   let pending = demTiles.get(key);
   if (!pending) {
-    const url = (shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp').replace('{z}', DEM_ZOOM).replace('{x}', x).replace('{y}', y);
+    const url = (shellReady ? autoUrl('dem') : 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp').replace('{z}', zoom).replace('{x}', x).replace('{y}', y);
     pending = (async () => {
       const response = await fetch(url); if (!response.ok) throw new Error('no tile');
       const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
@@ -1213,21 +1227,23 @@ function createMap() {
     pixelRatio: mapPixelRatio(), maxTileCacheSize: 64, fadeDuration: 100, maxZoom: 18, minZoom: 2, maxPitch: 75, attributionControl: false });
   map.addControl(creditControl(), 'bottom-right');
   // Rain over the map, under saved areas, tracks, routes and names.
-  radar = radarOverlay(map, maplibregl, { under: ['saved-areas'] });
+  radar = radarOverlay(map, maplibregl, { under: ['saved-areas'], onBusy: showWeatherBusy });
   // With the rain, the last hour's lightning on top of it (added after the
   // radar's layers, so above them).
   radarLightning = lightningOverlay(map, { prefix: 'radar-lightning', under: ['saved-areas'] });
-  document.querySelector('.radar-bar:not(.layer-bar) .radar-status').insertAdjacentHTML('beforebegin', '<p class="layer-note radar-lightning-note">Yellow to red spots: lightning in the last hour, seen by Meteosat (brighter: last 15 minutes).</p>');
+  document.querySelector('.radar-bar:not(.layer-bar) .radar-status').insertAdjacentHTML('beforebegin', '<p class="layer-note radar-lightning-note">Orange spots: lightning in the last hour, seen by Meteosat; red: in the last 15 minutes.</p>');
   // Snow on the ground, under rivers, routes and names.
-  snow = snowOverlay(map, { under: ['waterway', 'saved-areas'], mode: settings.snowView, onMode: view => { settings.snowView = view; remember('settings', settings); showCredit(); } });
+  snow = snowOverlay(map, { under: ['waterway', 'saved-areas'], mode: settings.snowView, onBusy: showWeatherBusy, onMode: view => { settings.snowView = view; remember('settings', settings); showCredit(); } });
   // Thunderstorm risk or live lightning, like the rain.
-  // The ground inside cloud, under rivers, routes and names.
-  cloud = cloudOverlay(map, { under: ['waterway', 'saved-areas'] });
+  // Fog and low cloud, under rivers, routes and names.
+  cloud = cloudOverlay(map, { under: ['waterway', 'saved-areas'], onBusy: showWeatherBusy });
   // Avalanche danger by region, or steep slopes by the bulletin, under routes and names.
-  avalanche = avalancheOverlay(map, { under: ['saved-areas'], mode: settings.avalancheView, demTile, onMode: view => { settings.avalancheView = view; remember('settings', settings); } });
+  avalanche = avalancheOverlay(map, { under: ['saved-areas'], mode: settings.avalancheView, demTile, onBusy: showWeatherBusy, onMode: view => { settings.avalancheView = view; remember('settings', settings); } });
   // Wind arrows, on top of everything but never hiding a name.
-  wind = windOverlay(map, { height: settings.windHeight, animate: settings.windAnimate, onHeight: height => { settings.windHeight = height; remember('settings', settings); }, onAnimate: on => { settings.windAnimate = on; remember('settings', settings); } });
-  storms = stormOverlay(map, { under: ['saved-areas'], mode: settings.stormView, onMode: view => { settings.stormView = view; remember('settings', settings); showCredit(); } });
+  wind = windOverlay(map, { height: settings.windHeight, animate: settings.windAnimate, onBusy: showWeatherBusy, onHeight: height => { settings.windHeight = height; remember('settings', settings); }, onAnimate: on => { settings.windAnimate = on; remember('settings', settings); } });
+  storms = stormOverlay(map, { under: ['saved-areas'], mode: settings.stormView, onBusy: showWeatherBusy, onMode: view => { settings.stormView = view; remember('settings', settings); showCredit(); } });
+  // Tiles of the shown layer starting or finishing.
+  for (const event of ['dataloading', 'sourcedata', 'idle']) map.on(event, showWeatherBusy);
   installIcons(map);
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
   geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: false, fitBoundsOptions: { maxZoom: 15 } });

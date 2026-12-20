@@ -2,16 +2,16 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v375",
-   "digest": "a1f802a46696227c"
+   "version": "v376",
+   "digest": "a39612da34c50767"
   },
   "terra/sw.js": {
-   "version": "terra-v152",
-   "digest": "65eccb982f30ebbc"
+   "version": "terra-v154",
+   "digest": "bc7451ad07eaeb87"
   },
   "aqua/sw.js": {
-   "version": "aqua-v27",
-   "digest": "ee0921281d528ee9"
+   "version": "aqua-v28",
+   "digest": "f19e8955f17041fd"
   }
  },
  "files": {
@@ -19,7 +19,7 @@
   "aqua/": "3309aac002d82c9e",
   "aqua/app.js": "71c243b4a3a5f561",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "5a23015e287ece95",
+  "aqua/config.js": "4e02aabe38459ecc",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -122,7 +122,7 @@
   "js/precision-cio.js": "da4fd38dc53fddde",
   "js/precision-gm.js": "f784312bdea61f37",
   "js/precision-nutation.js": "89e8862128fb6c97",
-  "js/precisioncatalog.js": "39fac85b154ddc8a",
+  "js/precisioncatalog.js": "e091e2e9d902464d",
   "js/precisionconfig.js": "a334c23b5ec61a0c",
   "js/precisiondata.js": "8da72e6784528bc2",
   "js/precisionephem.js": "dcf425b04b1f1c84",
@@ -136,10 +136,10 @@
   "js/precisionr2.js": "44fe07f9fdb88f4e",
   "js/precisionstatic.js": "631be6d38f7fa785",
   "js/precisionui.js": "e4ef73895af0a67e",
-  "js/precisionworker.js": "f4607fe9eb042133",
+  "js/precisionworker.js": "7bd11db181201083",
   "js/radar-core.js": "224a036711cd1f15",
   "js/radar-worker.js": "2e14119be937028c",
-  "js/radar.js": "bda1f7b78f3cb627",
+  "js/radar.js": "2c12182c1300796d",
   "js/refracteddisc.js": "5bdd2785235c5934",
   "js/refraction.js": "4005c5142b635bd1",
   "js/satellites.js": "3996c4b4ab58b330",
@@ -187,17 +187,17 @@
   "js/tzlookup.js": "a32a4d9db3dc71a9",
   "js/units.js": "e6dbe87ee323692d",
   "js/unum.js": "9a49931b0be4b060",
-  "js/weather.js": "6a35714dcd0a811e",
+  "js/weather.js": "146cc0514d9f8c45",
   "manifest.webmanifest": "fa1cf0c3aaf56e37",
   "styles.css": "cef3c8941f792867",
-  "terra/": "e794707efa99c061",
+  "terra/": "12e412cbe2c6642c",
   "terra/aerial-coverage.js": "f11d614770d6f759",
   "terra/aerial.js": "339578bb769e651d",
-  "terra/app.js": "593a1c25240bee1f",
-  "terra/avalanche-layer.js": "3c1bea4a4622feaf",
-  "terra/avalanche-regions.js": "2f44f8d869cde7ee",
+  "terra/app.js": "8aa14d2b5ed30716",
+  "terra/avalanche-layer.js": "8d961289c1036509",
+  "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "de1f81e0a62e1932",
-  "terra/config.js": "5bf931a6451b355b",
+  "terra/config.js": "b10fd30eecef68cb",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
   "terra/download.js": "fbaed117af69f628",
@@ -212,7 +212,7 @@
   "terra/icon-maskable-512.png": "51c6b2335e451250",
   "terra/icon.svg": "ace96c6ae196ca92",
   "terra/icons.js": "77f7be33fed6ec05",
-  "terra/index.html": "e794707efa99c061",
+  "terra/index.html": "12e412cbe2c6642c",
   "terra/location.js": "7480307b69ad7b64",
   "terra/log-trace.js": "07c18943655c2559",
   "terra/log-ui.js": "ff5fe81d0fcc479b",
@@ -229,7 +229,7 @@
   "terra/places-ui.js": "4616fff980f95bd8",
   "terra/places.js": "7580b74d58a29c2e",
   "terra/position-log.js": "539b4f72766a8097",
-  "terra/README.md": "1e3a0361e4ebd6b2",
+  "terra/README.md": "c42fa41233c8dddb",
   "terra/route-graph.js": "40602ab1ecbaca20",
   "terra/route-profile.js": "c0c16f23696a0818",
   "terra/route-weather.js": "f377e94170885b1e",
@@ -244,7 +244,7 @@
   "terra/storage.js": "912c70cbfefa2bdf",
   "terra/style.js": "3e89ca9d7d554712",
   "terra/sun.js": "37e8e476b6d730f0",
-  "terra/terra.css": "f9f3dc987fa276ce",
+  "terra/terra.css": "f8944b97ab4f07fa",
   "terra/terrain-plan.js": "574b69b1374201fe",
   "terra/terrain-region.js": "93ba967bbc30862c",
   "terra/terrain-source.js": "c3efdd65f09ec777",
@@ -262,7 +262,7 @@
   "terra/vendor/pmtiles-LICENSE.txt": "0371c38f338835f7",
   "terra/vendor/pmtiles.js": "afc49d216fd24c0a",
   "terra/walking.js": "6a62c7e8e6efff8a",
-  "terra/weather-layers.js": "b5764b194ffa556d",
+  "terra/weather-layers.js": "2b6f33b8c5fce130",
   "terra/weather-ui.js": "41aa10a96f1b4a71"
  }
 }

@@ -54,24 +54,27 @@ const cacheURL = k => `https://weather.imks.invalid/v${FORMAT}/${k}`;
 // answers with a list). Elevations: one per place, or null for the
 // provider's terrain model at each place.
 const BATCH = 50;
-function forecastURL(points, elevations, hourly) {
-  const q = new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(hourly).join(','), models: 'best_match', timezone: 'GMT', timeformat: 'unixtime', past_days: '1', forecast_days: '7' });
+// `days`: [past, forecast] days.
+function forecastURL(points, elevations, hourly, days = [1, 7]) {
+  const q = new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(hourly).join(','), models: 'best_match', timezone: 'GMT', timeformat: 'unixtime', past_days: String(days[0]), forecast_days: String(days[1]) });
   if (elevations) q.set('elevation', elevations.map(h => String(Math.round(h))).join(','));
   return `https://api.open-meteo.com/v1/forecast?${q}`;
 }
 const airURL = points => `https://air-quality-api.open-meteo.com/v1/air-quality?${new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(AIR).join(','), timezone: 'GMT', timeformat: 'unixtime', past_days: '1', forecast_days: '5' })}`;
 
-async function getJSON(url, signal) {
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), TIMEOUT);
+async function getJSON(url, signal, timeout = TIMEOUT) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
   const abort = () => ctl.abort(); signal?.addEventListener('abort', abort);
   try {
     const response = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
     const body = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(body?.reason || `HTTP ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(body?.reason || `HTTP ${response.status}`), { status: response.status });
     return body;
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new Error(`Could not reach Open-Meteo (${error.name === 'AbortError' ? 'timed out' : error.message})`);
+    // status 429: Open-Meteo's free request limit (per minute, hour or day);
+    // 'timeout': no answer in time.
+    throw Object.assign(new Error(`Could not reach Open-Meteo (${error.name === 'AbortError' ? 'timed out' : error.message})`), { status: error.name === 'AbortError' ? 'timeout' : error.status });
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }
 const series = (hourly, names) => Object.fromEntries(Object.entries(names).map(([ours, theirs]) => [ours, hourly?.[theirs] || []]));
@@ -79,12 +82,12 @@ const list = body => Array.isArray(body) ? body : [body];
 
 // Forecasts for places ([[lat, lon], …]), in batches; air quality only
 // when `air` (haze is a refinement: a forecast without it is still one).
-async function download(points, { elevations = null, hourly = HOURLY, air = true, signal } = {}) {
+async function download(points, { elevations = null, hourly = HOURLY, air = true, days, timeout, signal } = {}) {
   const out = [], fetched = Date.now();
   for (let i = 0; i < points.length; i += BATCH) {
     const part = points.slice(i, i + BATCH), heights = elevations?.slice(i, i + BATCH) ?? null;
     const [forecasts, airs] = await Promise.all([
-      getJSON(forecastURL(part, heights, hourly), signal).then(list),
+      getJSON(forecastURL(part, heights, hourly, days), signal, timeout).then(list),
       air ? getJSON(airURL(part), signal).then(list).catch(error => { if (signal?.aborted) throw error; return []; }) : [],
     ]);
     part.forEach((place, j) => {
@@ -192,7 +195,8 @@ const WIND_HOURLY = {
   wind: 'wind_speed_10m', windDirection: 'wind_direction_10m', gusts: 'wind_gusts_10m',
   ...Object.fromEntries(RIDGE_WIND_LEVELS.flatMap(p => [[`wind${p}`, `wind_speed_${p}hPa`], [`windDirection${p}`, `wind_direction_${p}hPa`], [`height${p}`, `geopotential_height_${p}hPa`]])),
 };
-const GRID_HOURLY = { snow: SNOW_HOURLY, cover: COVER_HOURLY, storm: STORM_HOURLY, wind: WIND_HOURLY };
+const FOG_HOURLY = { visibility: 'visibility', cloudLow: 'cloud_cover_low' };
+const GRID_HOURLY = { snow: SNOW_HOURLY, cover: COVER_HOURLY, storm: STORM_HOURLY, wind: WIND_HOURLY, fog: FOG_HOURLY };
 const KM = 111.32;
 // Places on a square grid over bounds [west, south, east, north] about
 // `spacing` km apart, at most max×max (the spacing grows for big areas).
@@ -208,16 +212,33 @@ export function boundsAround([lat, lon], km) {
   const dLat = km / KM, dLon = km / (KM * Math.cos(lat * Math.PI / 180));
   return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
 }
+// A square grid of (2·half + 1)² places on a fixed lattice `spacing` km
+// apart, around the lattice place nearest to `place`. Grids around nearby
+// places share their places, so a grid fetched after the map moved shows
+// the same values where it overlaps the last one (a grid of its own around
+// each centre would sample the model elsewhere and redraw everything). The
+// longitude step is set per 5° of latitude. Places run west to east, then
+// south to north. { key, centre, bounds, points }.
+export function latticeGrid([lat, lon], { spacing, half }) {
+  const band = Math.round(lat / 5) * 5, dLat = spacing / KM, dLon = spacing / (KM * Math.cos(band * Math.PI / 180));
+  const ci = Math.round(lat / dLat), cj = Math.round(lon / dLon), points = [];
+  for (let j = -half; j <= half; j++) for (let i = -half; i <= half; i++) points.push([+((ci + j) * dLat).toFixed(4), +((cj + i) * dLon).toFixed(4)]);
+  return { key: `${spacing}k${half}@${band},${ci},${cj}`, centre: [ci * dLat, cj * dLon], points,
+    bounds: [(cj - half) * dLon, (ci - half) * dLat, (cj + half) * dLon, (ci + half) * dLat].map(v => +v.toFixed(4)) };
+}
 const gridPending = new Map();
-// The grid `id` over `bounds` (see gridPoints). kind 'full' (every
-// variable, with haze) or 'snow'. Returns { id, kind, bounds, fetched,
-// forecasts, stale }; offline or on failure the saved one (stale) or throws.
-export async function loadForecastGrid(id, bounds, { kind = 'full', spacing = 8, max = 7, maxAge = 3 * HOUR, offline = false, signal } = {}) {
+// The grid `id` over `bounds` (see gridPoints; or the given `points`).
+// kind 'full' (every variable, with haze), 'snow', 'storm', 'wind',
+// 'cover' or 'fog'; `days`: [past, forecast] days to fetch. Returns { id,
+// kind, bounds, fetched, forecasts, stale }; offline or on failure the
+// saved one (stale) or throws.
+export async function loadForecastGrid(id, bounds, { kind = 'full', spacing = 8, max = 7, points = null, days, maxAge = 3 * HOUR, offline = false, signal } = {}) {
   const cached = await readCached(`grid/${id}`, WEATHER_GRID_CACHE);
   const age = cached ? Date.now() - cached.fetched : Infinity;
   if (cached && (age < maxAge || isOffline(offline))) return { ...cached, stale: age >= maxAge };
   if (isOffline(offline)) throw new Error('No forecast saved for this area (offline)');
-  if (!gridPending.has(id)) gridPending.set(id, download(gridPoints(bounds, { spacing, max }), { hourly: GRID_HOURLY[kind] || HOURLY, air: kind === 'full', signal }).then(async forecasts => {
+  // Grids are big (up to 121 places): more time than a single forecast.
+  if (!gridPending.has(id)) gridPending.set(id, download(points || gridPoints(bounds, { spacing, max }), { hourly: GRID_HOURLY[kind] || HOURLY, air: kind === 'full', days, timeout: 2 * TIMEOUT, signal }).then(async forecasts => {
     const value = { format: FORMAT, id, kind, bounds, fetched: Date.now(), forecasts };
     await store(`grid/${id}`, value, { cacheName: WEATHER_GRID_CACHE, keep: 12, prunable: k => !k.startsWith('area-') });
     return value;
@@ -365,46 +386,47 @@ export function marineAt(marine, date) {
   return { swell: v('swellHeight') != null ? { height: Math.round(v('swellHeight') * 20) / 20, period: Math.round(v('swellPeriod') * 2) / 2, direction: Math.round(v('swellDirection') / 5) * 5 } : null, windWavePeriod: v('windWavePeriod') != null ? Math.round(v('windWavePeriod') * 2) / 2 : null, windWaveHeight: v('windWaveHeight') != null ? Math.round(v('windWaveHeight') * 20) / 20 : null };
 }
 
-// Thunderstorm ingredients over a region around a place: an 11×11 grid
-// 100 km wide (10 km apart) centred on the place rounded to 0.2°, kept two
-// hours. Offline or on failure the newest saved grid that covers the place
-// and has CAPE (saved areas' full grids have all but the lightning index),
-// with stale: true. Null without any.
-export async function stormGrid(place, { offline = false, signal } = {}) {
-  const c = [+round(place[0], .2).toFixed(1), +round(place[1], .2).toFixed(1)];
-  try { return await loadForecastGrid(`storm-${c.join(',')}`, boundsAround(c, 50), { kind: 'storm', spacing: 10, max: 11, maxAge: 2 * HOUR, offline, signal }); }
+// The grids of the map's weather layers, on fixed lattices (latticeGrid)
+// around a place, fetched for the days the layers show. Offline or on
+// failure: the newest saved grid that covers the place and has what the
+// layer needs, with stale: true; without one the error is thrown (its
+// status says why: 429 Open-Meteo's request limit, 'timeout').
+async function layerGrid(prefix, place, { spacing, half, kind, days, maxAge = 3 * HOUR, has, offline, signal }) {
+  const g = latticeGrid(place, { spacing, half });
+  try { return { ...await loadForecastGrid(`${prefix}-${g.key}`, g.bounds, { kind, points: g.points, days, maxAge, offline, signal }), centre: g.centre }; }
   catch (error) {
     if (signal?.aborted) throw error;
-    const saved = (await savedGrids(place, 0)).filter(g => g.forecasts?.some(f => Array.isArray(f.cape))).sort((a, b) => b.fetched - a.fetched)[0];
-    return saved ? { ...saved, stale: true } : null;
+    const saved = (await savedGrids(place, 0)).filter(x => x.forecasts?.some(has)).sort((x, y) => y.fetched - x.fetched)[0];
+    if (saved) return { ...saved, stale: true };
+    throw error;
   }
 }
-
-// Wind through the height of the mountains over a region around a place: a
-// 9×9 grid 96 km wide (12 km apart; the air above the ground changes slowly
-// across it) centred on the place rounded to 0.2°, kept three hours.
-// Offline or on failure the newest saved grid covering the place with any
-// wind (saved areas' full grids have only the wind near the ground), with
-// stale: true. Null without any.
-export async function windGrid(place, { offline = false, signal } = {}) {
-  const c = [+round(place[0], .2).toFixed(1), +round(place[1], .2).toFixed(1)];
-  try { return await loadForecastGrid(`wind-${c.join(',')}`, boundsAround(c, 48), { kind: 'wind', spacing: 12, max: 9, offline, signal }); }
-  catch (error) {
-    if (signal?.aborted) throw error;
-    const saved = (await savedGrids(place, 0)).filter(g => g.forecasts?.some(f => Array.isArray(f.wind))).sort((a, b) => b.fetched - a.fetched)[0];
-    return saved ? { ...saved, stale: true } : null;
-  }
-}
+// Thunderstorm ingredients: an 11×11 grid 100 km wide (10 km apart), three
+// days ahead, kept two hours (saved areas' full grids have all but the
+// lightning index).
+export const stormGrid = (place, { offline = false, signal } = {}) =>
+  layerGrid('storm', place, { spacing: 10, half: 5, kind: 'storm', days: [0, 4], maxAge: 2 * HOUR, has: f => Array.isArray(f.cape), offline, signal });
+// Wind through the height of the mountains: a 9×9 grid 96 km wide (12 km
+// apart; the air above the ground changes slowly across it), four days
+// ahead, kept three hours (saved areas' grids have only the wind near the
+// ground).
+export const windGrid = (place, { offline = false, signal } = {}) =>
+  layerGrid('wind', place, { spacing: 12, half: 4, kind: 'wind', days: [0, 5], has: f => Array.isArray(f.wind), offline, signal });
+// Fog and low cloud: a 9×9 grid 80 km wide (10 km apart) of visibility and
+// low cloud cover, three days ahead, kept two hours.
+export const fogGrid = (place, { offline = false, signal } = {}) =>
+  layerGrid('fog', place, { spacing: 10, half: 4, kind: 'fog', days: [0, 4], maxAge: 2 * HOUR, has: f => Array.isArray(f.visibility) && Array.isArray(f.cloudLow), offline, signal });
 
 // Forecasts of snow depth around a place for snowLineFrom: a light grid
-// 42 km wide (7×7 places, 7 km apart) fetched for it, else, offline or on
-// failure, the places of any saved grid within 25 km. Null without any.
+// 42 km wide (7×7 places, 7 km apart, on a fixed lattice) fetched for it,
+// else, offline or on failure, the places of any saved grid within 25 km.
+// Null without any.
 export async function snowForecasts(place, { offline = false, signal } = {}) {
-  const id = `pano-${place[0].toFixed(1)},${place[1].toFixed(1)}`;
-  try { return (await loadForecastGrid(id, boundsAround([+place[0].toFixed(1), +place[1].toFixed(1)], 21), { kind: 'snow', spacing: 7, max: 7, offline, signal })).forecasts; }
+  const g = latticeGrid(place, { spacing: 7, half: 3 });
+  try { return (await loadForecastGrid(`pano-${g.key}`, g.bounds, { kind: 'snow', points: g.points, offline, signal })).forecasts; }
   catch (error) {
     if (signal?.aborted) throw error;
-    const near = (await savedGrids(place, 25)).flatMap(g => g.forecasts).filter(f => distanceKm(place, f.place) <= 25);
+    const near = (await savedGrids(place, 25)).flatMap(x => x.forecasts).filter(f => distanceKm(place, f.place) <= 25);
     return near.length ? near : null;
   }
 }

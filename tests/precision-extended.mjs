@@ -7,6 +7,9 @@ import {nativeEphemerisPack} from '../js/precisionnative.js';
 import {readPrecisionPack} from '../js/precisionpack.js';
 import {calculatePrecisionEvent} from '../js/precisionworker.js';
 import {NATIVE_MOONS,NATIVE_SYSTEMS} from '../js/precisioncatalog.js';
+import {precisionClock} from '../js/precisionephem.js';
+// The UT whose TT is a reference date: ΔT reaches days far from the present
+const utcOf=jd=>{let t=(jd-2440587.5)*86400;for(let i=0;i<4;i++)t+=(jd-precisionClock({orientation:()=>null},t).ttJD)*86400;return t;};
 const dir=process.env.EXTENDED_STAGED,url=process.env.EXTENDED_URL;
 if(!dir&&!url)throw new Error('Set EXTENDED_STAGED or EXTENDED_URL to test extended native data');
 const base=url||'https://native.test/',fetcher=url?fetch:async(url)=>{
@@ -18,7 +21,7 @@ const groups=new Map();
 for(const row of refs.states){const key=row[0]+':'+row[3];if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
 for(const rows of groups.values()){
  const [id,,,jd]=rows[0],session=await createStaticSession(base,()=>{},undefined,fetcher),system=Object.keys(NATIVE_SYSTEMS).find(s=>NATIVE_SYSTEMS[s].kernel===id);
- const job={kind:'position',body:system||'moon',...(system?{system}:{}),t:(jd-2440587.5)*86400,place:[45.4642,9.19,120],transport:'static'};
+ const job={kind:'position',body:system||'moon',...(system?{system}:{}),t:utcOf(jd),place:[45.4642,9.19,120],transport:'static'};
  // Planetary reference rows include each planet; request its barycentric
  // records through a tiny synthetic occultation job containing two bodies.
  const main=readPrecisionPack(await nativeEphemerisPack(job,session.descriptors,session.read));
@@ -52,6 +55,10 @@ for(const q of refs.positions||[]){
  const dra=((p.ra-q.ra+540)%360-180)*Math.cos(q.dec*Math.PI/180),error=Math.hypot(dra,p.dec-q.dec)*3600;
  assert.ok(error<.005,`${q.body} at ${q.t}, place=${q.place}: ${error} arcsec vs Skyfield (RA ${dra*3600}, Dec ${(p.dec-q.dec)*3600})`);maxApparentArcsec=Math.max(maxApparentArcsec,error);
  const rangeError=Math.abs(p.dist-q.dist);maxApparentRangeKm=Math.max(maxApparentRangeKm,rangeError);
- assert.ok(rangeError<.002,`${q.body} at ${q.t}: ${p.dist-q.dist} km distance vs Skyfield`);session.dispose();
+ // Beyond 4000 years the Earth's orientation (the CIO locator, integrated
+ // along the app's or ERFA's nutation) differs by a fraction of an
+ // arcsecond: metres in a topocentric distance
+ const farYears=Math.abs(q.t/86400/365.25+30)>4000;
+ assert.ok(rangeError<(farYears?.02:.002),`${q.body} at ${q.t}: ${p.dist-q.dist} km distance vs Skyfield`);session.dispose();
 }
 console.log(JSON.stringify({nativeStates:cases,maxPositionKm,maxVelocityKmDay,nativeMoonPositions:moonsChecked,apparentPositions:refs.positions?.length||0,maxApparentArcsec,maxApparentRangeKm,maxRawBytes},null,2));

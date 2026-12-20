@@ -2,7 +2,7 @@
 // forecast steps, the line in words, the satellite days, storm levels, the
 // risk in words and the live lightning window.
 import assert from 'node:assert/strict';
-import { snowRamp, forecastSteps, lineText, satelliteDates, ahead, stormLevel, stormLevels, hailFlags, gridShape, riskAt, windAt, windText, windFeatures, compassName, windField, fieldAt, cloudBands, cloudRamp, cloudText, liveWindow, lightningTiles } from '../terra/weather-layers.js';
+import { snowRamp, forecastSteps, lineText, satelliteDates, ahead, stormLevel, stormLevels, hailFlags, gridShape, riskAt, windAt, windText, windFeatures, compassName, windField, fieldAt, cloudBands, cloudText, liveWindow, lightningTiles, fogLevel, fogLevels, fogText, snowCoverOf, snowColor, lightningPixels, LIGHTNING_COLORS, failText, gridServes } from '../terra/weather-layers.js';
 
 // Transparent below the transition, the full tint above it; never a zero-width ramp.
 assert.deepEqual(snowRamp({ line: 1800, width: 200 }).slice(3), [1700, 'rgba(185, 214, 242, 0)', 1900, 'rgba(185, 214, 242, 1)']);
@@ -114,12 +114,6 @@ const deck = cloudBands([{ base: 1100, top: 2350, cover: .95 }, { base: 2500, to
 assert.deepEqual(deck, [{ base: 1100, top: 4800, cover: .95 }]);
 assert.deepEqual(cloudBands([{ base: 500, top: 1500, cover: .8 }, { base: 2200, top: 3000, cover: .5 }]).length, 2);
 assert.deepEqual(cloudBands([]), []);
-// The tint: clear below the base and above the top, grey inside, inputs always rising.
-const ramp = cloudRamp([{ base: 1000, top: 2000, cover: 1 }, { base: 3000, top: 3050, cover: .5 }]);
-const zs = ramp.slice(3).filter((_, i) => i % 2 === 0), colours = ramp.slice(3).filter((_, i) => i % 2 === 1);
-assert.ok(zs.every((z, i) => !i || z > zs[i - 1]), `rising: ${zs}`);
-const alphaAt = z => { const k = zs.findIndex(v => v >= z); return Number(colours[k].match(/([\d.]+)\)$/)[1]); };
-assert.equal(alphaAt(500), 0); assert.equal(alphaAt(1500), .6); assert.equal(alphaAt(2600), 0); assert.ok(alphaAt(3025) > 0); assert.equal(alphaAt(5000), 0);
 // In words.
 assert.equal(cloudText(null), 'No cloud forecast here');
 assert.equal(cloudText([]), 'No cloud on the mountains');
@@ -128,4 +122,51 @@ assert.equal(cloudText([{ base: 20, top: 900, cover: .5 }]), 'Patchy cloud up to
 assert.equal(cloudText([{ base: 550, top: 2350, cover: .9 }, { base: 3500, top: 6000, cover: 1 }]), 'Cloud 550–2,350 m and above 3,500 m');
 assert.equal(cloudText([{ base: 0, top: 6000, cover: 1 }]), 'Cloud at every height');
 
-console.log('Terra weather layers: snow tint, forecast steps, line in words, satellite days, storm levels, risk in words, live window, wind profile, wind field and low cloud passed.');
+// Fog: visibility first, then low overcast; the nearest place in words.
+assert.equal(fogLevel({ visibility: 400, cloudLow: 100 }), 3);
+assert.equal(fogLevel({ visibility: 3000, cloudLow: 10 }), 2);
+assert.equal(fogLevel({ visibility: 20000, cloudLow: 95 }), 1);
+assert.equal(fogLevel({ visibility: 20000, cloudLow: 50 }), 0);
+assert.equal(fogLevel({}), 0);
+const fogT = Date.UTC(2026, 11, 19, 6) / 1000;
+const foggy = [{ place: [45.5, 9.2], time: [fogT], visibility: [300], cloudLow: [100] }, { place: [46, 9.2], time: [fogT], visibility: [24000], cloudLow: [20] }];
+assert.deepEqual(fogLevels(foggy, fogT * 1000), [3, 0]);
+assert.deepEqual(fogLevels(foggy, fogT * 1000 + 3600e3), [0, 0], 'outside the forecast');
+assert.equal(fogText(foggy, [3, 0], [45.52, 9.21]), 'Fog here (visibility under 1 km)');
+assert.equal(fogText(foggy, [3, 0], [45.98, 9.2]), 'No fog here');
+
+// Snow from space: NASA's palette back to cover, then one rising ramp.
+assert.equal(snowCoverOf(240, 240, 128, 255), 1);
+assert.equal(snowCoverOf(240, 133, 133, 255), 99);
+assert.equal(snowCoverOf(255, 0, 0, 255), 100);
+assert.equal(snowCoverOf(240, 187, 130, 255), 50);
+assert.equal(snowCoverOf(200, 200, 200, 255), 0, 'not a snow colour');
+assert.equal(snowCoverOf(255, 0, 0, 0), 0, 'transparent');
+assert.deepEqual(snowColor(0), [0, 0, 0, 0]);
+const blues = [1, 30, 60, 99, 100].map(snowColor);
+assert.ok(blues.every((c, i) => !i || (c[2] <= blues[i - 1][2] && c[3] >= blues[i - 1][3])), 'deeper and more opaque with more snow');
+assert.ok(blues[4][3] - blues[3][3] < 5, 'no jump at full cover');
+
+// Lightning: flash pixels in our colour, deeper with more flashes, widened by one pixel.
+{
+  const w = 5, h = 5, data = new Uint8ClampedArray(w * h * 4), set = (x, y, rgba) => data.set(rgba, (y * w + x) * 4);
+  set(1, 1, [255, 255, 204, 255]); set(3, 3, [128, 0, 38, 255]);
+  lightningPixels(data, w, h, LIGHTNING_COLORS.hour);
+  const at = (x, y) => [...data.slice((y * w + x) * 4, (y * w + x) * 4 + 4)];
+  assert.deepEqual(at(1, 1), [...LIGHTNING_COLORS.hour[0], 255], 'one flash: the light colour');
+  assert.deepEqual(at(3, 3), [...LIGHTNING_COLORS.hour[1], 255], 'many: the deep colour');
+  assert.equal(at(0, 0)[3], 200, 'widened');
+  assert.equal(at(4, 0)[3], 0, 'far from any flash');
+}
+
+// Why a forecast failed, and whether a grid still serves the centre.
+assert.equal(failText('the wind forecast', { status: 429 }), "Open-Meteo's free request limit is reached for now: the wind forecast will be back later.");
+assert.match(failText('the wind forecast', { status: 'timeout' }), /^The wind forecast took too long/);
+assert.equal(failText('the wind forecast', null, false), 'The wind forecast needs a connection, or a saved area here.');
+assert.equal(failText('the wind forecast', new Error('x')), 'The wind forecast is not available right now.');
+assert.ok(gridServes({ centre: [46, 9] }, [46.1, 9.1], 20));
+assert.ok(!gridServes({ centre: [46, 9] }, [46.3, 9], 20));
+assert.ok(gridServes({ bounds: [8.5, 45.5, 9.5, 46.5] }, [46, 9], 1), 'saved grid: its bounds');
+assert.ok(!gridServes(null, [46, 9], 20));
+
+console.log('Terra weather layers: snow tint, forecast steps, line in words, satellite days and colours, storm levels, risk in words, live window and colours, wind profile, wind field, fog, cloud heights and failures passed.');

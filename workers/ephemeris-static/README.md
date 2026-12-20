@@ -39,7 +39,17 @@ to prepare, by default the sky's whole range −13000–16999: about 5,900 DE441
 chunks (3.1 GB) instead of about 590, about 11,000 assets in all, which keeps the deployment below the
 Free plan's 20,000 files. After publishing them, set `HISTORICAL_YEARS` in
 `js/precisioncatalog.js` to the same years; until then the app does not
-offer refinement outside −1000–3000.
+offer refinement outside −1000–3000 (the worker itself accepts DE441's whole
+span, `DE441_YEARS`, bounded by the published records).
+
+To extend an existing deployment, mirror it into a static directory (root
+v2 catalogue, `_headers`, `404.html` and `v3/` without the old DE441 chunk
+directories, every chunk checked against its index), then run
+`node tools/prepare-native-chunks.mjs static static/v3 cache` and deploy
+`static` as below. Check a local copy with
+`EXTENDED_STAGED=static/v3 node tests/precision-extended.mjs` and
+`node tools/verify-native-data.mjs <url>/v3/` against a local server or the
+deployment.
 
 The object detail card offers on-demand precise positions for the Sun,
 Moon, planets and the 20 existing natural moons. Topocentric and

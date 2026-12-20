@@ -33,13 +33,18 @@ def apparent_positions(eph, dates):
     Mercury and Venus, with the app's clock and its frames: IAU 2006/2000A
     within 500 years of J2000, the long-term precession with IAU 2000A
     nutation and an integrated CIO locator at least 1000 years away (the app
-    blends the two between, which is not checked here)."""
+    blends the two between, which is not checked here). Beyond 4000 years the
+    app holds the higher terms of the nutation arguments while ERFA extends
+    its polynomials; neither is known there, so the app's nutation angles
+    are shared too, like its clock."""
     out = []
     for year, month, day in dates:
         t = (float(julian_date(year, month, day)) - 2440587.5) * 86400
         # Share only the declared ancient/future clock assumption;
         # all state, observer and apparent-position work is Skyfield.
-        script = "import {precisionClock} from './js/precisionephem.js';console.log(JSON.stringify(precisionClock({orientation:()=>null},Number(process.argv[1]))));"
+        script = ("import {precisionClock} from './js/precisionephem.js';import {precisionFrame} from './js/precisionframes.js';"
+                  "const c=precisionClock({orientation:()=>null},Number(process.argv[1])),f=precisionFrame(c.ttJD,true);"
+                  "console.log(JSON.stringify({...c,dpsi:f.dpsi,deps:f.deps}));")
         c = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', script, '--', str(t)], cwd=ROOT))
         years = abs(c['ttJD'] - 2451545) / 365.25
         if 500 < years < 1000:
@@ -54,7 +59,7 @@ def apparent_positions(eph, dates):
             clock.M = erfa.pnm06a(2451545., c['ttJD']-2451545.)
             clock.gast = float(erfa.gst06a(2451545., c['ut1JD']-2451545., 2451545., c['ttJD']-2451545.))*12/np.pi
         else:
-            clock.M = long_term_npb(c['ttJD'])
+            clock.M = long_term_npb(c['ttJD'], (c['dpsi'], c['deps']) if years > 4000 else None)
             era = erfa.era00(2451545., c['ut1JD']-2451545.)
             clock.gast = float(erfa.anp(era - erfa.eors(clock.M, long_term_s(c['ttJD']))))*12/np.pi
         clock.MT = clock.M.T
@@ -68,8 +73,9 @@ def apparent_positions(eph, dates):
     return out
 
 
-EVALUATOR = 'Skyfield ' + skyfield.__version__ + ' with ERFA ' + erfa.__version__ + ' pnm06a/gst06a within 500 years of J2000, ltpb/nut06a with an integrated CIO locator from 1000 years'
-DE441_DATES = {'de441-part1': [(-1000, 1, 2), (-653, 6, 1), (1, 6, 1), (1500, 6, 1)], 'de441-part2': [(2800, 6, 1), (3000, 12, 30)]}
+EVALUATOR = 'Skyfield ' + skyfield.__version__ + ' with ERFA ' + erfa.__version__ + ' pnm06a/gst06a within 500 years of J2000, ltpb/nut06a with an integrated CIO locator from 1000 years (the app\'s nutation angles beyond 4000 years)'
+DE441_DATES = {'de441-part1': [(-13000, 1, 15), (-8000, 6, 1), (-4000, 6, 1), (-1000, 1, 2), (-653, 6, 1), (1, 6, 1), (1500, 6, 1)],
+               'de441-part2': [(2800, 6, 1), (3000, 12, 30), (6000, 6, 1), (12000, 6, 1), (16999, 12, 15)]}
 
 if sys.argv[1] == '--positions':
     kernel, fixture = map(pathlib.Path, sys.argv[2:4])

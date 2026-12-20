@@ -8,7 +8,10 @@
 // - Slopes: steep slopes coloured care (orange) or avoid (red) by the route
 //   check's rules (classify: steepness over ~50 m against the danger at the
 //   slope's elevation, more so in the problems' aspects and elevations),
-//   computed from the z12 elevation tiles of the view, from zoom 12 in.
+//   computed from the elevation tiles of the view: z12 from zoom 12 in, z11
+//   from zoom 10.5 (each pixel there spans two of z12, so the same ~50 m
+//   baseline is one pixel instead of two; the z11 heights are averages, so
+//   short steep steps read a little gentler).
 //   Slopes themselves only: the runouts below them are not traced (the
 //   route check does that for a route).
 // Times: now, the afternoon when a bulletin rates it apart, and tomorrow
@@ -18,7 +21,11 @@ import { layerBar, beforeId } from './weather-layers.js';
 
 export const AVALANCHE_CREDIT = 'Avalanches: EAWS services';
 const FILL_ID = 'avalanche-regions', LINE_ID = 'avalanche-lines', LABEL_ID = 'avalanche-labels', SLOPE_PREFIX = 'avalanche-slope-';
-const REGION_MIN_ZOOM = 6.5, SLOPE_MIN_ZOOM = 12, MAX_KEYS = 12, DEM_ZOOM = 12, STEP = 2, BLOCK = 16, HOUR = 3600e3;
+const REGION_MIN_ZOOM = 6.5, SLOPE_MIN_ZOOM = 10.5, MAX_KEYS = 12, MAX_TILES = 16, BLOCK = 16, HOUR = 3600e3;
+// Elevation tiles for the slopes at a map zoom: their zoom, the sampling
+// step and the slope window (pixels): the window is ±26 m either way;
+// samples ~26 m apart from z12, ~52 m from z11 (about a screen pixel there).
+export const slopeDem = mapZoom => mapZoom >= 12 ? { zoom: 12, step: 2, r: 2 } : { zoom: 11, step: 2, r: 1 };
 const DEG = Math.PI / 180;
 
 // ---- Regions ----
@@ -90,15 +97,15 @@ export function avalancheSteps(bulletins, now = Date.now()) {
 
 // ---- Slopes ----
 
-// The care/avoid image of one z12 tile at a time: every STEP-th pixel's
-// slope over ~50 m (rock steeper than 55° left out), classified against the
-// bulletin of its region (looked up once per BLOCK pixels). `slopes` holds
-// the tile's terrain for reuse at other times.
-export function tileTerrain(grid, x, y, areas) {
-  const n = grid.size / STEP, slope = new Float32Array(n * n).fill(NaN), aspect = new Float32Array(n * n), ele = new Float32Array(n * n), region = new Array(Math.ceil(n / BLOCK) ** 2).fill(null);
-  const world = grid.world;
+// The care/avoid terrain of one elevation tile: every `step`-th pixel's
+// slope over ~50 m (window ±r pixels; rock steeper than 55° left out) and
+// the warning region (looked up once per BLOCK samples), kept for reuse at
+// other times (slopePixels classifies it).
+export function tileTerrain(grid, x, y, areas, { step = 2, r = 2 } = {}) {
+  const n = grid.size / step, slope = new Float32Array(n * n).fill(NaN), aspect = new Float32Array(n * n), ele = new Float32Array(n * n), region = new Array(Math.ceil(n / BLOCK) ** 2).fill(null);
+  const world = grid.world, STEP = step;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const gx = x * grid.size + i * STEP, gy = y * grid.size + j * STEP, w = grid.coarse(gx, gy, 2);
+    const gx = x * grid.size + i * STEP, gy = y * grid.size + j * STEP, w = grid.coarse(gx, gy, r);
     if (!w || w.slope < 25 || w.slope > 55) continue;
     slope[j * n + i] = w.slope; aspect[j * n + i] = w.aspect; ele[j * n + i] = grid.height(gx, gy);
   }
@@ -127,20 +134,21 @@ export function slopePixels({ n, slope, aspect, ele, region, blocks }, regions, 
   }
   return data;
 }
-const tileCorners = (x, y) => {
-  const n = 2 ** DEM_ZOOM, lon = i => i / n * 360 - 180, lat = j => Math.atan(Math.sinh(Math.PI * (1 - 2 * j / n))) / DEG;
+const tileCorners = (x, y, z) => {
+  const n = 2 ** z, lon = i => i / n * 360 - 180, lat = j => Math.atan(Math.sinh(Math.PI * (1 - 2 * j / n))) / DEG;
   return [[lon(x), lat(y)], [lon(x + 1), lat(y)], [lon(x + 1), lat(y + 1)], [lon(x), lat(y + 1)]];
 };
 
-export function avalancheOverlay(map, { under = [], mode = 'regions', demTile, onMode = () => {} } = {}) {
+// demTile(x, y, zoom): an elevation tile's RGBA pixels ({ size, data }).
+export function avalancheOverlay(map, { under = [], mode = 'regions', demTile, onMode = () => {}, onBusy = () => {} } = {}) {
   let enabled = false, areas = null, keys = '', bulletins = [], regions = new Map(), token = 0, slopeJob = 0, grid = null;
-  // One height grid for all tiles (slopes at a tile's edge need its
-  // neighbours); a tile's terrain is worked out again when more of its
+  // One height grid for all tiles of a zoom (slopes at a tile's edge need
+  // its neighbours); a tile's terrain is worked out again when more of its
   // neighbours have arrived.
   const terrain = new Map(), shown = new Set();
   const neighbours = (x, y) => { let k = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && grid.tiles.has(`${x + dx}/${y + dy}`)) k++; return k; };
   const ui = layerBar({
-    name: 'Avalanches', cls: 'avalanche-bar', view: mode, step: HOUR,
+    name: 'Avalanches', cls: 'avalanche-bar', view: mode, step: HOUR, onBusy,
     views: [{ id: 'regions', text: 'Regions', timed: true }, { id: 'slopes', text: 'Slopes', timed: true }],
     extra: `<p class="layer-note av-detail"></p>
       <div class="av-legend" data-view="regions">${[1, 2, 3, 4, 5].map(L => `<span><i style="background:${DANGER_COLOURS[L]}"></i>${L} ${DANGER_NAMES[L]}</span>`).join('')}</div>
@@ -167,7 +175,7 @@ export function avalancheOverlay(map, { under = [], mode = 'regions', demTile, o
   }
   function removeSlopes() { for (const id of shown) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); } shown.clear(); }
   function removeLayers() {
-    slopeJob++;
+    slopeJob++; ui.setLoading(false);
     for (const id of [LABEL_ID, LINE_ID, FILL_ID]) if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(FILL_ID)) map.removeSource(FILL_ID);
     removeSlopes();
@@ -192,39 +200,46 @@ export function avalancheOverlay(map, { under = [], mode = 'regions', demTile, o
   // page stays responsive); their terrain is kept for other times.
   async function drawSlopes() {
     const job = ++slopeJob, t = ui.time;
-    if (map.getZoom() < SLOPE_MIN_ZOOM) { removeSlopes(); ui.say('Zoom in to see the slopes.'); return; }
+    if (map.getZoom() < SLOPE_MIN_ZOOM) { removeSlopes(); ui.setLoading(false); ui.say('Zoom in to see the slopes.'); return; }
     if (!t) return;
     ui.say('');
-    const b = map.getBounds(), n = 2 ** DEM_ZOOM, tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => Math.floor((1 - Math.asinh(Math.tan(lat * DEG)) / Math.PI) / 2 * n);
+    const dem = slopeDem(map.getZoom()), z = dem.zoom;
+    const b = map.getBounds(), n = 2 ** z, tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => Math.floor((1 - Math.asinh(Math.tan(Math.max(-85, Math.min(85, lat)) * DEG)) / Math.PI) / 2 * n);
     const wanted = [];
     for (let y = ty(b.getNorth()); y <= ty(b.getSouth()); y++) for (let x = tx(b.getWest()); x <= tx(b.getEast()); x++) wanted.push([x, y]);
-    if (wanted.length > 12) { ui.say('Zoom in to see the slopes.'); return; }
-    for (const id of [...shown]) if (!wanted.some(([x, y]) => id === `${SLOPE_PREFIX}${x}-${y}`)) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); shown.delete(id); }
+    if (wanted.length > MAX_TILES) { removeSlopes(); ui.setLoading(false); ui.say('Zoom in to see the slopes.'); return; }
+    const idOf = (x, y) => `${SLOPE_PREFIX}${z}-${x}-${y}`;
+    for (const id of [...shown]) if (!wanted.some(([x, y]) => id === idOf(x, y))) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); shown.delete(id); }
+    ui.setLoading(true);
+    try { await slopesOf(job, t, dem, wanted, idOf); } finally { if (job === slopeJob) ui.setLoading(false); }
+  }
+  async function slopesOf(job, t, dem, wanted, idOf) {
+    const z = dem.zoom;
     // Heights first (all the view's tiles), then each tile's slopes.
     for (const [x, y] of wanted) {
-      if (grid?.tiles.has(`${x}/${y}`)) continue;
+      if (grid?.zoom === z && grid.tiles.has(`${x}/${y}`)) continue;
       try {
-        const tile = await demTile(x, y);
+        const tile = await demTile(x, y, z);
         if (job !== slopeJob) return;
-        if (!grid || grid.size !== tile.size) { grid = new DemGrid(DEM_ZOOM, tile.size); terrain.clear(); }
+        if (!grid || grid.size !== tile.size || grid.zoom !== z) { grid = new DemGrid(z, tile.size); terrain.clear(); }
         grid.add(x, y, DemGrid.decode(tile));
-        if (grid.tiles.size > 30) grid.tiles.delete(grid.tiles.keys().next().value);
+        if (grid.tiles.size > 2 * MAX_TILES) grid.tiles.delete(grid.tiles.keys().next().value);
       } catch { if (job === slopeJob) ui.say('The elevation tiles for the slopes are not available here.'); }
     }
     for (const [x, y] of wanted) {
       const key = `${x}/${y}`;
-      if (!grid?.tiles.has(key)) continue;
+      if (grid?.zoom !== z || !grid.tiles.has(key)) continue;
       const around = neighbours(x, y);
       if (!terrain.has(key) || terrain.get(key).around < around) {
-        terrain.set(key, { ...tileTerrain(grid, x, y, areas), around });
-        if (terrain.size > 16) terrain.delete(terrain.keys().next().value);
+        terrain.set(key, { ...tileTerrain(grid, x, y, areas, dem), around });
+        if (terrain.size > MAX_TILES + 4) terrain.delete(terrain.keys().next().value);
         await new Promise(resolve => setTimeout(resolve, 0));
         if (job !== slopeJob) return;
       }
       const tt = terrain.get(key), canvas = document.createElement('canvas');
       canvas.width = canvas.height = tt.n;
       canvas.getContext('2d').putImageData(new ImageData(slopePixels(tt, regions, t), tt.n, tt.n), 0, 0);
-      const id = `${SLOPE_PREFIX}${x}-${y}`, image = { url: canvas.toDataURL('image/png'), coordinates: tileCorners(x, y) };
+      const id = idOf(x, y), image = { url: canvas.toDataURL('image/png'), coordinates: tileCorners(x, y, z) };
       if (map.getSource(id)) map.getSource(id).updateImage(image);
       else {
         map.addSource(id, { type: 'image', ...image });
@@ -244,8 +259,8 @@ export function avalancheOverlay(map, { under = [], mode = 'regions', demTile, o
       const next = inView.slice(0, MAX_KEYS).map(a => a.key).sort().join(',');
       if (next === keys) { showStep(); return; }
       if (!next) { keys = ''; bulletins = []; regions = new Map(); ui.setSteps([]); ui.say('No avalanche warning service covers this area.'); showStep(); return; }
-      ui.say(bulletins.length ? '' : 'Loading the avalanche bulletins…');
-      const got = await loadBulletins(next.split(','));
+      ui.say(bulletins.length ? '' : 'Loading the avalanche bulletins…'); ui.setLoading(true);
+      const got = await loadBulletins(next.split(',')).finally(() => { if (mine === token) ui.setLoading(false); });
       if (mine !== token) return;
       keys = next; bulletins = got; regions = byRegion(got);
       ui.setSteps(avalancheSteps(got));
@@ -269,5 +284,6 @@ export function avalancheOverlay(map, { under = [], mode = 'regions', demTile, o
     },
     get enabled() { return enabled; },
     get mode() { return ui.view; },
+    get loading() { return ui.loading; },
   };
 }
