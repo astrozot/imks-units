@@ -349,7 +349,8 @@ const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'sett
 const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places', 'log-sheet': 'open-track' };
 function openSheet(id) {
   openSheetId = id;
-  for (const sheet of SHEETS) $(sheet).hidden = sheet !== id;
+  // (A sheet opens at its own size, however it was left.)
+  for (const sheet of SHEETS) { if (sheet !== id) $(sheet).style.maxHeight = ''; $(sheet).hidden = sheet !== id; }
   for (const [sheet, control] of Object.entries(DOCK)) $(control).classList.toggle('open', sheet === id);
   document.body.classList.toggle('sheet-open', !!id);
   if (id !== 'point-sheet') { pin?.remove(); pin = null; }
@@ -364,11 +365,34 @@ function openSheet(id) {
 const closeSheet = () => { if (openSheetId) openSheet(null); };
 for (const sheet of SHEETS) $(sheet).querySelector('[data-close]').onclick = closeSheet;
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && openSheetId && !viewer.isOpen() && !search.isOpen()) closeSheet(); });
-// Swipe a sheet down by its header to close it.
+// Phones: drag a sheet by its header to make it lower or taller (the map
+// stays usable above it); dragged below its header, it closes. Side panels
+// (wide screens): swipe down to close.
+const phone = matchMedia('(max-width: 759px)');
 for (const sheet of SHEETS) {
-  const head = $(sheet).querySelector('.sheet-head'); let start = null;
-  head.addEventListener('pointerdown', event => { start = event.clientY; });
-  head.addEventListener('pointerup', event => { if (start !== null && event.clientY - start > 50) closeSheet(); start = null; });
+  const box = $(sheet), head = box.querySelector('.sheet-head'); let drag = null;
+  head.addEventListener('pointerdown', event => {
+    if (event.target.closest('button, input, select, a, [role="radio"]')) return;
+    drag = { y: event.clientY, height: box.getBoundingClientRect().height, moved: false };
+    head.setPointerCapture?.(event.pointerId);
+  });
+  head.addEventListener('pointermove', event => {
+    if (!drag || !phone.matches) return;
+    const dy = event.clientY - drag.y;
+    if (!drag.moved && Math.abs(dy) < 6) return;
+    drag.moved = true; box.classList.add('dragging');
+    // (Never lower than the header and a strip of the sheet: the route's buttons stay.)
+    box.style.maxHeight = `${Math.round(Math.max(head.offsetHeight + 72, Math.min(innerHeight * .88, drag.height - dy)))}px`;
+  });
+  const end = event => {
+    if (!drag) return;
+    const dy = event.clientY - drag.y, was = drag; drag = null; box.classList.remove('dragging');
+    if (!phone.matches) { if (dy > 50) closeSheet(); return; }
+    if (was.moved && was.height - dy < head.offsetHeight * .9) closeSheet();
+    else if (!was.moved) box.style.maxHeight = box.style.maxHeight ? '' : `${head.offsetHeight + 96}px`;
+  };
+  head.addEventListener('pointerup', end);
+  head.addEventListener('pointercancel', () => { drag = null; box.classList.remove('dragging'); });
 }
 $('open-settings').onclick = () => openSheet(openSheetId === 'settings-dialog' ? null : 'settings-dialog');
 $('open-packs').onclick = () => {

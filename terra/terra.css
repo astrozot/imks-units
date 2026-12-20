@@ -104,10 +104,11 @@ body.sheet-open #notice { bottom: auto; top: calc(var(--safe-top) + 60px); }
 @keyframes rise { from { transform: translateY(40px); opacity: .4; } }
 .sheet-head { position: relative; display: flex; align-items: center; gap: 8px; padding: 18px 12px 6px 20px; }
 .sheet-head h2 { flex: 1; margin: 0; font-size: 1.2rem; letter-spacing: -.01em; line-height: 1.25; }
+@media (max-width: 759px) { .sheet-head { touch-action: none; cursor: grab; } .sheet { transition: max-height .15s ease-out; } .sheet.dragging { transition: none; } }
 .grab { position: absolute; top: 7px; left: 50%; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: var(--grab); }
 .icon { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--muted); }
 .sheet-head .icon { background: var(--sunken); }
-.sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 20px; -webkit-overflow-scrolling: touch; }
+.sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 20px; -webkit-overflow-scrolling: touch; }
 .sheet h3 { margin: 18px 0 8px; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .kicker { margin: 0 0 8px; color: var(--muted); font-size: .9rem; }
 .hint { color: var(--muted); font-size: .84rem; margin: 8px 0; }
@@ -382,6 +383,8 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .stop-badge[data-end="end"] { background: #c3362d; border-color: #c3362d; color: #fff; }
 .route.busy .route-stops ol { opacity: .45; }
 .route-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }
+/* Always in reach, however low the sheet is dragged. */
+.sheet .route-actions { position: sticky; bottom: -12px; z-index: 1; margin: 4px -18px -12px; padding: 4px 18px 10px; background: var(--paper); }
 .route-actions button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 0 4px; border-radius: 10px; font-size: .7rem; font-weight: 650; color: var(--ink); white-space: nowrap; }
 .route-actions button svg { width: 19px; height: 19px; }
 .route-actions button:not(:disabled):active { background: var(--accent-soft); }

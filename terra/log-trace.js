@@ -141,6 +141,21 @@ function retraced(c, i, j, limit) {
   return true;
 }
 
+// An uncertain fix (worse than ±UNCERTAIN m, not placed by hand) is left
+// out when going through it is a clear detour, longer by more than twice its
+// accuracy (at least 50 m), and the route that skips it still passes within
+// its reach: it is noise, matched to the wrong trail. `inLeg` and `outLeg`
+// are the routed legs to and from it, `across` the leg skipping it.
+export const UNCERTAIN = 20;
+export function skippable(fix, inLeg, outLeg, across) {
+  if (!(fix[3] > UNCERTAIN) || ![inLeg, outLeg, across].every(l => l && !l.error && l.coords?.length > 1)) return false;
+  const length = l => l.length ?? lineMetres(l.coords), at = [fix[1], fix[2]];
+  if (length(inLeg) + length(outLeg) <= length(across) + Math.max(50, 2 * fix[3])) return false;
+  let near = Infinity;
+  for (let k = 1; k < across.coords.length; k++) near = Math.min(near, toSegment(at, across.coords[k - 1], across.coords[k]));
+  return near <= reach(fix);
+}
+
 // Joins the pairs (with `leg` set on the routed ones) into track segments of
 // [lon, lat, ele, time] points: a new segment every `stopEvery` ms (a route
 // point), `joined[i]` = segment i continues segment i - 1. Rides and pauses

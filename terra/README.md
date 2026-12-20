@@ -33,7 +33,11 @@ into a compass, and iOS asks for motion access then), a third time to stop.
 iOS forgets that permission whenever it reloads the app, so it asks again only
 when you want the direction. The bottom bar opens **Route**,
 **Track**, **Places**, **Panorama** and, on the right, **Options** (map style, layers and settings); panels slide up from the bottom on a phone and
-appear on the left on wide screens. Swipe a panel's header down to close it.
+appear on the left on wide screens. On a phone, drag a panel's header to make
+it lower or taller (a tap on the header brings it back to its size; dragged
+below its header, it closes); on wide screens, swipe the header down to close.
+The route's buttons stay at the bottom of its panel however low it is, and
+*Edit* lowers it by itself.
 
 **Tap anything on the map** — a peak, hut, spring, trail, road or empty
 ground — for its name, type, mapped details, coordinates and elevation (mapped
@@ -142,21 +146,25 @@ it runs and Terra is open, Terra follows your position and keeps a fix every
 two minutes when you move (every quarter of an hour when you do not), plus one
 whenever you tap the location button, *Add a point now*, or come back to Terra
 (once you are beyond the GPS noise, 25 m or the fix's accuracy, or a minute has
-passed; otherwise a notice says why no point was added). Nothing runs in the
+passed; otherwise a notice says why no point was added). A point that is due
+waits for the position to settle: the best fix of the next 15 s is kept, at
+once if it is within ±10 m, and never one worse than ±50 m (those are Wi-Fi
+or cell positions, not GPS; Terra keeps waiting until one is). Under trees,
+in valleys or between buildings GPS is often ±15–50 m: such points are kept
+with their accuracy and used loosely when the track is rebuilt. Nothing runs in the
 background: web apps cannot, so a locked phone records nothing and the track
 is rebuilt along the trails between the points. *Pause* / *Resume* keep the
 same trip but leave the time in between out of the track; *Stop* ends it (stop
 and start again to split), and *Join* in the trip list puts a trip together
 with the one before. A chip under the top bar shows the state while a trip is
 recorded or paused, and *Show the track while recording* draws the trip live
-(its own red layer, under a planned route). Fixes worse than ±150 m are
-skipped. The log stays in this browser (`terra:log`, entries
+(its own red layer, under a planned route). The log stays in this browser (`terra:log`, entries
 `[time, lon, lat, accuracy, trip id, gap]`, at most 20 000; older entries
 without a trip are grouped by day, split after four hours) and exports as GPX.
 
 Tapping a trip rebuilds the likely track in the route sheet (log-trace.js):
 every pair of fixes is routed along the trails and streets like a planned leg
-(four at a time, cached, so the live track only routes its newest pair). Legs
+(two at a time, cached, so the live track only routes its newest pair). Legs
 are joined at the trail points nearest the fixes, not at the fixes (which are
 a few metres off, e.g. inside a building), unless a fix is far from any trail;
 a leg that runs out to a noisy fix and back is cut: a spur under 80 m each
@@ -164,7 +172,11 @@ way, or up to 300 m where the fix lies beside the track's way on (a fix
 matched to the wrong trail), whether it comes back the same way or down
 another one; fixes closer than the noise count as staying put. Out-and-backs
 a router makes in the middle of a leg (into a side lane and straight back, up
-to 100 m, over the same ground) are taken out too; hairpins stay. A routed leg longer
+to 100 m, over the same ground) are taken out too; hairpins stay. An
+uncertain fix (worse than ±20 m) is left out when going through it is a
+detour longer than twice its accuracy (at least 50 m) and the route that
+skips it still passes within its reach: in *Edit* it shows as a grey handle,
+and dragging it where you were makes it count. A routed leg longer
 than you could have walked in the time, or a detour over 2.5 × the straight
 distance + 150 m, is drawn straight, and pairs faster than walking (12 km/h;
 45 km/h for Bike) count as rides and are left out. Hundreds of fixes are
@@ -247,8 +259,13 @@ Where routes come from:
   footways and steps; driving uses road-class speeds and one-way streets.
   Private ways (`access=no`) are strongly avoided, not excluded. There are no
   turn restrictions or detailed access rules, so these routes are
-  approximate. The device router also answers online when BRouter cannot be
-  reached. Offline legs outside saved areas are refused; nothing is fetched.
+  approximate (the tiles do not say where a footway meets a road, so a
+  crossing can be missed and the route go round). The device router also
+  answers online when BRouter cannot be reached; when BRouter's public server
+  turns a request away as busy ("thread-priority-watchdog"), it is asked
+  twice more first. Legs routed on the device are asked of BRouter again the
+  next time a trip is shown or edited online, and a stretch's menu in *Edit*
+  says when it was routed on the device. Offline legs outside saved areas are refused; nothing is fetched.
 
 Elevations come from the same terrain model as the map (saved elevations
 offline), sampled every 25 m or more; bridges and tunnels are interpolated

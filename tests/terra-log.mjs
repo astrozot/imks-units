@@ -1,8 +1,8 @@
 // Terra's position log (fixes taken only while the app is open) and the
 // statistics of tracks with times (speeds, climbing rates, pace).
 import assert from 'node:assert/strict';
-import { addFix, validLog, trips, removeTrip, joinTrips, logGpx, distance, fixesKey, LOG_LIMIT } from '../terra/position-log.js';
-import { planPairs, assemble, believable, despike, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from '../terra/log-trace.js';
+import { addFix, settle, validLog, trips, removeTrip, joinTrips, logGpx, distance, fixesKey, LOG_LIMIT } from '../terra/position-log.js';
+import { planPairs, assemble, believable, despike, skippable, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from '../terra/log-trace.js';
 import { timedStretches, trackStats, nearestPace } from '../terra/track-stats.js';
 import { resample, walkingSeconds, lineLength } from '../terra/route-profile.js';
 
@@ -14,8 +14,8 @@ const add = (log, f, explicit = false) => addFix(log, f, { explicit, trip: T0 })
 // while following, after 2 min if moved, after 15 min if not.
 {
   const T = T0;
-  let { log, result } = add([], fix(0, 0, 400), true);
-  assert.equal(result, 'inaccurate'); assert.equal(log.length, 0);
+  let { log, result } = add([], fix(0, 0, 65), true);
+  assert.equal(result, 'inaccurate', 'never worse than ± 50 m'); assert.equal(log.length, 0);
   ({ log, result } = add(log, fix(0, 0, 40), true)); assert.equal(result, 'added');
   assert.equal(log[0][4], T, 'trip id'); assert.equal(log[0][5], 0);
   // A clearly better fix moments later replaces it; a similar one does not.
@@ -65,6 +65,20 @@ const add = (log, f, explicit = false) => addFix(log, f, { explicit, trip: T0 })
   const text = logGpx(list);
   assert.equal((text.match(/<trkseg>/g) || []).length, 3);
   assert.ok(text.includes('<time>2026-07-04T06:00:00.000Z</time>'));
+}
+
+// Waiting for a settled position: the best fix, at once within 10 m, after 15 s within 50 m.
+{
+  const at = (s, accuracy) => ({ time: T0 + s * 1000, accuracy }), now = s => T0 + s * 1000;
+  let step = settle(null, at(0, 65), now(0));
+  assert.ok(!step.take && step.waiting.best.accuracy === 65);
+  step = settle(step.waiting, at(5, 30), now(5)); assert.ok(!step.take, 'not good enough yet');
+  step = settle(step.waiting, at(8, 35), now(8)); assert.equal(step.waiting.best.accuracy, 30, 'keeps the best');
+  const timed = settle(step.waiting, null, now(16)); assert.equal(timed.take.accuracy, 30, 'after 15 s the best within 50 m');
+  assert.equal(settle(step.waiting, at(9, 6), now(9)).take.accuracy, 6, 'at once when good');
+  const poor = settle(settle(null, at(0, 80), now(0)).waiting, null, now(40));
+  assert.ok(!poor.take && poor.waiting, 'never worse than 50 m: keeps waiting');
+  assert.equal(settle(settle(null, at(0, 15), now(0)).waiting, at(70, 45), now(70)).take.accuracy, 45, 'a best over a minute old is forgotten');
 }
 
 // The track between fixes: routed legs joined at the trail, short spurs cut.
@@ -216,5 +230,20 @@ function near(a, b, tolerance) { assert.ok(Math.abs(a - b) <= tolerance, `${a} �
   // A long walk out and back is not a quirk to clean (over 100 m each way).
   const long = [[x(0), y(0)], [x(0), y(150)], [x(1), y(150)], [x(1), y(1)], [x(50), y(0)]];
   assert.equal(despike(long).length, 5);
+}
+// An uncertain fix that makes a detour, with the route skipping it passing near: left out.
+{
+  const E = 10.8, N = 45.9, x = m => E + m / 77500, y = m => N + m / 111200;
+  const leg = coords => ({ coords, length: lineLength(coords) });
+  const across = leg([[x(0), y(0)], [x(200), y(0)]]);
+  // Matched to a lane 60 m north: in and out along it.
+  const inLeg = leg([[x(0), y(0)], [x(100), y(0)], [x(100), y(60)]]), outLeg = leg([[x(100), y(60)], [x(100), y(0)], [x(200), y(0)]]);
+  const fixAt = (northM, accuracy) => [T0, x(100), y(northM), accuracy, T0, 0];
+  assert.ok(skippable(fixAt(30, 35), inLeg, outLeg, across), '± 35 m, 30 m off the way on, 120 m detour');
+  assert.ok(!skippable(fixAt(30, 15), inLeg, outLeg, across), 'a good fix is kept');
+  assert.ok(!skippable(fixAt(30, 0), inLeg, outLeg, across), 'a point placed by hand is kept');
+  assert.ok(!skippable(fixAt(85, 35), inLeg, outLeg, across), 'far from the way on: you were there');
+  assert.ok(!skippable(fixAt(30, 70), inLeg, outLeg, across), 'detour within twice its accuracy');
+  assert.ok(!skippable(fixAt(30, 35), inLeg, outLeg, { error: 'x' }));
 }
 console.log('terra-log: ok');

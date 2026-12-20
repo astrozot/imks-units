@@ -5,7 +5,7 @@
 // button or come back to Terra. Never in the background: web apps cannot. A
 // chip under the top bar shows that a trip is being recorded; the trip can be
 // drawn live on the map.
-import { addFix, validLog, trips, removeTrip, joinTrips, logGpx, MOVING_EVERY, STILL_EVERY } from './position-log.js';
+import { addFix, settle, validLog, trips, removeTrip, joinTrips, logGpx, MOVING_EVERY, STILL_EVERY, GOOD_ACCURACY, WORST_ACCURACY, SETTLE_SECONDS } from './position-log.js';
 import { pruneTripTracks } from './trip-tracks.js';
 
 const $ = id => document.getElementById(id);
@@ -24,7 +24,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   let rec = { state: STATES.includes(saved.state) ? saved.state : 'off', trip: Number.isFinite(saved.trip) ? saved.trip : null, gap: !!saved.gap };
   let live = remembered('rec-live', true) === true;
   let log = validLog(remembered('log', []));
-  let askedAt = 0, announceNext = false, watchId = null, ticker = null, seen = null;
+  let askedAt = 0, announceNext = false, watchId = null, ticker = null, seen = null, waiting = null, waitTimer = null;
   if (rec.state !== 'off' && !rec.trip) rec.state = 'off';
 
   const save = () => remember('log', log);
@@ -34,10 +34,14 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
 
   // --- Taking fixes ---------------------------------------------------------------
   // `explicit`: you asked (Start, Resume, location button, "Add a point now", back to Terra).
+  const fixOf = position => ({ time: position.timestamp || Date.now(), lon: position.coords.longitude, lat: position.coords.latitude, accuracy: position.coords.accuracy });
   function record(position, { explicit = false, announce = explicit } = {}) {
     if (rec.state !== 'on') return null;
     seen = { position, at: Date.now() };
-    const outcome = addFix(log, { time: position.timestamp || Date.now(), lon: position.coords.longitude, lat: position.coords.latitude, accuracy: position.coords.accuracy }, { explicit, trip: rec.trip, gap: rec.gap });
+    return log1(fixOf(position), { explicit, announce });
+  }
+  function log1(fix, { explicit = false, announce = explicit } = {}) {
+    const outcome = addFix(log, fix, { explicit, trip: rec.trip, gap: rec.gap });
     if (outcome.log !== log) {
       log = outcome.log; save();
       if (outcome.result === 'added' && rec.gap) { rec.gap = false; saveRec(); }
@@ -54,21 +58,49 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     else if (result === 'same') notice(`No new point: you are ${Math.round(moved)} m from the last one, taken ${Math.round(seconds)} s ago. A point is added once you are ${Math.round(noise)} m away or a minute has passed.`);
     else if (result === 'inaccurate') notice(`No new point: your position is too uncertain (± ${accuracy} m). Try again in the open.`);
   }
-  // Following your position while recording and Terra is in front.
+  // Following your position while recording and Terra is in front. When a
+  // point is due, Terra waits for the position to settle (settle(): up to
+  // SETTLE_SECONDS for the best fix, never one worse than WORST_ACCURACY).
   function follow() {
     const wanted = rec.state === 'on' && !document.hidden && !!navigator.geolocation;
     if (wanted && watchId === null) {
       watchId = navigator.geolocation.watchPosition(p => {
-        const explicit = Date.now() - askedAt < ASKED_FOR;
-        const outcome = record(p, { explicit, announce: false });
-        // The first decision after you asked is the one to report.
-        if (explicit && outcome && ['added', 'same', 'improved'].includes(outcome.result)) { if (askedAt && announceNext) tell(outcome); askedAt = 0; announceNext = false; }
+        if (rec.state !== 'on') return;
+        seen = { position: p, at: Date.now() };
+        const explicit = Date.now() - askedAt < ASKED_FOR, fix = fixOf(p);
+        if (!waiting) {
+          // Due (by time and distance, whatever the accuracy)? Otherwise only a better fix of the last point.
+          const due = addFix(log, { ...fix, accuracy: Math.min(fix.accuracy, GOOD_ACCURACY) }, { explicit, trip: rec.trip, gap: rec.gap }).result === 'added';
+          if (!due) { decided(log1(fix, { explicit, announce: false }), explicit); return; }
+          waiting = { since: Date.now(), best: null, explicit };
+          clearTimeout(waitTimer); waitTimer = setTimeout(() => wait(null), SETTLE_SECONDS * 1000 + 50);
+        }
+        wait(fix, explicit);
       }, error => {
         if (error.code === 1) { notice('Recording needs location access: allow it for Terra in your browser settings.'); stopWatch(); }
       }, { enableHighAccuracy: true, maximumAge: 5000 });
     } else if (!wanted) stopWatch();
   }
-  function stopWatch() { if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; }
+  // One more fix (or none: time has passed) while waiting for a settled position.
+  function wait(fix, explicit = false) {
+    if (!waiting || rec.state !== 'on') { waiting = null; return; }
+    const was = waiting, { take, waiting: next } = settle(waiting, fix, Date.now());
+    if (take) { waiting = null; clearTimeout(waitTimer); decided(log1(take, { explicit: was.explicit, announce: false }), was.explicit); return; }
+    waiting = { ...next, explicit: was.explicit || explicit };
+    // (Past the settling time with nothing good enough yet: look again now and then.)
+    if (!fix) waitTimer = setTimeout(() => wait(null), 5000);
+  }
+  // The first decision after you asked is the one to report.
+  function decided(outcome, explicit) {
+    if (explicit && outcome && ['added', 'same', 'improved'].includes(outcome.result)) { if (askedAt && announceNext) tell(outcome); askedAt = 0; announceNext = false; }
+  }
+  function stopWatch() {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    // Leaving: the best fix seen while waiting is logged if it is good enough.
+    if (waiting?.best && waiting.best.accuracy <= WORST_ACCURACY && rec.state === 'on') log1(waiting.best, { explicit: waiting.explicit, announce: false });
+    waiting = null; clearTimeout(waitTimer);
+  }
   function ask(announce) { askedAt = Date.now(); announceNext = announce; }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && rec.state === 'on') ask(false); follow(); update(); });
 
@@ -107,7 +139,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     notice('Finding your position…');
     try {
       // The position Terra is following, if fresh and good; otherwise a new fix.
-      const p = seen && Date.now() - seen.at < 15000 && seen.position.coords.accuracy <= 20 ? seen.position : await bestFix();
+      const p = seen && Date.now() - seen.at < 15000 && seen.position.coords.accuracy <= GOOD_ACCURACY ? seen.position : await bestFix(SETTLE_SECONDS, GOOD_ACCURACY);
       if (!p) { notice('Your position is unavailable right now.'); return; }
       record(p, { explicit: true });
     } finally { button.disabled = false; }
@@ -136,7 +168,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     for (const [id, shown] of [['rec-start', state === 'off'], ['rec-pause', state === 'on'], ['rec-resume', state === 'paused'], ['rec-stop', state !== 'off'], ['rec-now', state === 'on'], ['rec-show', state === 'off' ? trips(log).at(-1)?.fixes.length > 1 : n > 1]]) $(id).hidden = !shown;
     $('rec-show').lastChild.textContent = state === 'off' ? 'Last trip' : 'Statistics';
     $('log-hint').textContent = state === 'on'
-      ? `A point every ${MOVING_EVERY / 60} min while you move (every ${STILL_EVERY / 60} min when you stay put), and whenever you tap the location button or come back to Terra. Nothing is recorded while the phone is locked or Terra is in the background: the track then follows the trails between the points.`
+      ? `A point every ${MOVING_EVERY / 60} min while you move (every ${STILL_EVERY / 60} min when you stay put), and whenever you tap the location button or come back to Terra; each waits up to ${SETTLE_SECONDS} s for a precise position (within ± ${WORST_ACCURACY} m, at once within ± ${GOOD_ACCURACY} m). Nothing is recorded while the phone is locked or Terra is in the background: the track then follows the trails between the points.`
       : state === 'paused' ? 'Paused: no points are added. Resume to go on with the same trip; the time in between is left out of the track.' : '';
     $('log-hint').hidden = state === 'off';
     showLive(live && state !== 'off' && trip ? trip.fixes : null);

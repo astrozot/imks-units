@@ -612,6 +612,24 @@ try {
   await page.waitForFunction(() => /too far apart to have been walked/.test(document.querySelector('#notice').textContent));
   assert.ok(await page.isVisible('#route-sheet'));
   await page.locator('#route-sheet [data-close]').click();
+  // Phones: a sheet is dragged lower by its header (and stays open, its
+  // actions in reach), a tap on the header brings it back, dragged away it closes.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.click('#open-route');
+  await page.waitForTimeout(400);
+  const sheetBox = () => page.locator('#route-sheet').boundingBox();
+  const tall = await sheetBox();
+  const dragHead = async (from, to) => { await page.mouse.move(195, from); await page.mouse.down(); await page.mouse.move(195, (from + to) / 2, { steps: 4 }); await page.mouse.move(195, to, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(300); };
+  await dragHead(tall.y + 10, tall.y + 10 + (tall.height - 70) / 2);
+  const low = await sheetBox();
+  assert.ok(await page.isVisible('#route-sheet') && low.height < tall.height - 40 && low.height >= 120, `dragged lower: ${JSON.stringify([tall, low])}`);
+  const undo = await page.locator('#route-undo').boundingBox();
+  assert.ok(undo.y >= low.y && undo.y + undo.height <= 844 + 1, `the route actions stay in reach: ${JSON.stringify(undo)}`);
+  await page.mouse.click(195, low.y + 10); await page.waitForTimeout(300);
+  assert.ok(Math.abs((await sheetBox()).height - tall.height) < 4, 'a tap brings it back');
+  await dragHead(tall.y + 10, 840);
+  assert.ok(await page.locator('#route-sheet').isHidden(), 'dragged away: closed');
+  await page.setViewportSize({ width: 1100, height: 800 });
   await page.click('#open-settings');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, [], 'No uncaught errors');

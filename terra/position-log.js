@@ -5,8 +5,13 @@
 // An entry is [time ms, lon, lat, accuracy m, trip id, gap]: the trip id is
 // the time the trip was started; gap = 1 on the first fix after a pause.
 export const LOG_LIMIT = 20000;
-// Fixes less accurate than this (Wi-Fi or cell positions) are not logged.
-export const WORST_ACCURACY = 150;
+// Fixes less accurate than this are never logged: they are Wi-Fi or cell
+// positions, not GPS (uncertain GPS fixes are logged with their accuracy;
+// the trace treats them loosely, log-trace.js).
+export const WORST_ACCURACY = 50;
+// When a point is due, the fixes of the next SETTLE_SECONDS are watched and
+// the best is logged: at once if it is this good.
+export const GOOD_ACCURACY = 10, SETTLE_SECONDS = 15;
 // While Terra is open: a fix every MOVING_EVERY s when you have moved, every STILL_EVERY s when not.
 export const MOVING_EVERY = 120, STILL_EVERY = 900;
 const RAD = Math.PI / 180;
@@ -52,6 +57,21 @@ export function addFix(log, fix, { explicit = false, trip = null, gap = false } 
     if (!explicit && seconds < STILL_EVERY && !(seconds >= MOVING_EVERY && moved > noise)) return { log, result: 'recent', moved, seconds, noise };
   }
   return { log: [...log, entry].slice(-LOG_LIMIT), result: 'added' };
+}
+
+// Waiting for a well determined position once a point is due: `waiting` is
+// { since, best } (null to start), `fix` the new { time, accuracy, ... } (or
+// null: time has passed), `now` ms. Returns { take, waiting }: the fix to log
+// (the best seen; at once within GOOD_ACCURACY, after SETTLE_SECONDS within
+// WORST_ACCURACY), or what to keep waiting with. A best older than a minute
+// is forgotten (you have moved on).
+export function settle(waiting, fix, now) {
+  let best = waiting?.best && now - waiting.best.time <= 60000 ? waiting.best : null;
+  if (fix && Number.isFinite(fix.accuracy) && !(best && best.accuracy <= fix.accuracy)) best = fix;
+  const since = waiting?.since ?? now;
+  if (best && best.accuracy <= GOOD_ACCURACY) return { take: best, waiting: null };
+  if (best && best.accuracy <= WORST_ACCURACY && now - since >= SETTLE_SECONDS * 1000) return { take: best, waiting: null };
+  return { take: null, waiting: { since, best } };
 }
 
 // Trips: the fixes with the same trip id, oldest first.
