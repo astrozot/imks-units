@@ -1,0 +1,31 @@
+// The tracks rebuilt from recorded trips (route.js, trace), kept so a trip
+// opens at once instead of being routed again, and so a corrected track can
+// later be kept as edited. One record per trip id:
+// { id, key, mode, built, track: { segments, joined, guessed, rides } }.
+// `key` (fixesKey in position-log.js) says which fixes it was built from: a
+// trip that was joined, split or grew since is rebuilt.
+let connection;
+function database() {
+  return connection ||= new Promise((resolve, reject) => {
+    const request = indexedDB.open('terra-trips', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('tracks', { keyPath: 'id' });
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => { connection = null; reject(request.error); };
+  });
+}
+async function run(mode, work) {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('tracks', mode), result = work(tx.objectStore('tracks'));
+    tx.oncomplete = () => resolve(result?.result);
+    tx.onabort = tx.onerror = () => reject(tx.error);
+  });
+}
+export const loadTripTrack = id => run('readonly', store => store.get(id));
+export const saveTripTrack = record => run('readwrite', store => { store.put(record); });
+// Drops the tracks of trips that are gone (removed, or joined onto another).
+export async function pruneTripTracks(ids) {
+  const keep = new Set(ids);
+  const stored = await run('readonly', store => store.getAllKeys());
+  if (stored.some(id => !keep.has(id))) await run('readwrite', store => { for (const id of stored) if (!keep.has(id)) store.delete(id); });
+}

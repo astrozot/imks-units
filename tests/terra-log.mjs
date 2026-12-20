@@ -1,8 +1,8 @@
 // Terra's position log (fixes taken only while the app is open) and the
 // statistics of tracks with times (speeds, climbing rates, pace).
 import assert from 'node:assert/strict';
-import { addFix, validLog, trips, removeTrip, joinTrips, logGpx, distance, LOG_LIMIT } from '../terra/position-log.js';
-import { planPairs, assemble } from '../terra/log-trace.js';
+import { addFix, validLog, trips, removeTrip, joinTrips, logGpx, distance, fixesKey, LOG_LIMIT } from '../terra/position-log.js';
+import { planPairs, assemble, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from '../terra/log-trace.js';
 import { timedStretches, trackStats, nearestPace } from '../terra/track-stats.js';
 import { resample, walkingSeconds, lineLength } from '../terra/route-profile.js';
 
@@ -42,6 +42,16 @@ const add = (log, f, explicit = false) => addFix(log, f, { explicit, trip: T0 })
   const joined = joinTrips(log, list[0], list[1]);
   assert.deepEqual(trips(joined).map(t => [t.fixes.length, t.pauses]), [[7, 2]]);
   assert.equal(removeTrip(log, list[1]).length, 6);
+  // A kept track is reused only for the same fixes: a join, a new or improved fix changes the key.
+  const key = fixesKey(list[0].fixes);
+  assert.equal(fixesKey(trips(log)[0].fixes), key, 'same fixes, same key');
+  assert.match(key, /^6:[0-9a-z]+$/);
+  assert.notEqual(fixesKey(trips(joined)[0].fixes), key, 'joined');
+  assert.notEqual(fixesKey(list[0].fixes.slice(0, -1)), key, 'one fix fewer');
+  const moved = list[0].fixes.map((e, i) => i === 2 ? [e[0], e[1], e[2] + 1e-5, e[3], e[4], e[5]] : e);
+  assert.notEqual(fixesKey(moved), key, 'a fix improved in place');
+  const accuracy = list[0].fixes.map(e => [e[0], e[1], e[2], 99, e[4], e[5]]);
+  assert.equal(fixesKey(accuracy), key, 'accuracy alone does not change the track');
 }
 
 // Older logs without trips: one per day, split after four hours without fixes.
@@ -120,5 +130,47 @@ function near(a, b, tolerance) { assert.ok(Math.abs(a - b) <= tolerance, `${a} â
   assert.equal(ride.moving, 0); assert.equal(ride.transport, 1200);
   // No times, no stretches.
   assert.equal(timedStretches([{ coords: coords.map(c => [c[0], c[1], null, null]), samples }], model).length, 0);
+}
+// Editing a rebuilt trip: the waypoints change, the line is traced again from them.
+{
+  const T = T0, at = (m, lon, lat, gap = 0) => [T + m * MIN, lon, lat, 10, T, gap];
+  const fixes = [at(0, 10.8, 45.9), at(10, 10.81, 45.9), at(20, 10.82, 45.9), at(40, 10.83, 45.9, 1), at(50, 10.84, 45.9)];
+  const list = waypointsOf(fixes);
+  assert.deepEqual(list[0], [...fixes[0], 0], 'a seventh field: straight to the next');
+  assert.notEqual(list[0], fixes[0]);
+  // Moved by hand: keeps its time, accuracy 0 (placed exactly).
+  const moved = moveWaypoint(list, 1, 10.8123456, 45.9011);
+  assert.deepEqual(moved[1], [T + 10 * MIN, 10.812346, 45.9011, 0, T, 0, 0]);
+  assert.deepEqual(list[1], [...fixes[1], 0], 'the list itself is not changed');
+  // Added on stretch 2 (waypoint 1 â†’ 2), a quarter of the way: the time in between.
+  const added = insertWaypoint(setStraight(list, 2, true), 2, 10.812, 45.9005, .25);
+  assert.equal(added.length, 6);
+  assert.deepEqual(added[2], [T + 12.5 * MIN, 10.812, 45.9005, 0, T, 0, 1], 'joins on straight, like the stretch it split');
+  assert.equal(added[1][6], 1);
+  assert.equal(insertWaypoint(list, 3, 10.8, 45.9).length, 5, 'not across a pause');
+  assert.ok(editableStretch(list, 2) && !editableStretch(list, 3) && !editableStretch(list, 0) && !editableStretch(list, 5));
+  // Removed: not the ends; a pause it started moves on; the new stretch is straight only if both were.
+  assert.equal(removeWaypoint(list, 0).length, 5); assert.equal(removeWaypoint(list, 4).length, 5);
+  const gone = removeWaypoint(list, 3);
+  assert.deepEqual(gone.map(f => f[5]), [0, 0, 0, 1]);
+  assert.equal(removeWaypoint(setStraight(list, 2, true), 2)[1][6], 0);
+  assert.equal(removeWaypoint(setStraight(setStraight(list, 2, true), 3, true), 2)[1][6], 1);
+  // Straight by choice: never routed, never a ride, drawn from the track's end to the waypoint.
+  const straight = setStraight(list, 2, true), pairs = planPairs(straight, 12);
+  assert.deepEqual(pairs.map(p => [p.i, p.route ? 'route' : p.forced ? 'forced' : p.gap ? 'gap' : '?']), [[1, 'route'], [2, 'forced'], [3, 'gap'], [4, 'route']]);
+  const far = setStraight(waypointsOf([at(0, 10.8, 45.9), at(1, 11.3, 45.9)]), 1, true);
+  assert.ok(planPairs(far, 12)[0].forced, 'even faster than walking');
+  const trail = (a, b) => ({ coords: [[a[1], a[2] + .0002], [(a[1] + b[1]) / 2, a[2] + .0003], [b[1], b[2] + .0002]] });
+  for (const p of pairs) if (p.route) p.leg = trail(p.a, p.b);
+  const result = assemble(pairs, 12, { stopEvery: 3600000 });
+  assert.equal(result.straightened, 1); assert.equal(result.guessed, 0);
+  const first = result.segments[0];
+  assert.deepEqual(first.at(-1).slice(0, 2), [10.82, 45.9], 'the straight stretch ends at its waypoint');
+  assert.deepEqual(first.at(-2).slice(0, 2), [10.81, 45.9002], 'and starts where the routed track was');
+  // A waypoint placed by hand: the line goes exactly there, even a few metres off the trail.
+  const hand = moveWaypoint(list, 1, 10.81, 45.9001), handPairs = planPairs(hand.slice(0, 3), 12);
+  for (const p of handPairs) p.leg = trail(p.a, p.b);
+  const handLine = assemble(handPairs, 12, { stopEvery: 3600000 }).segments[0];
+  assert.ok(handLine.some(c => c[0] === 10.81 && c[1] === 45.9001 && c[3] === T + 10 * MIN), 'the line reaches the waypoint');
 }
 console.log('terra-log: ok');

@@ -9,7 +9,9 @@ import { routeAvalanche, CLASS_COLOURS } from './avalanche.js';
 import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine, timeShape } from './route-profile.js';
 import { parseTrackFile, buildTrack, recordedSeconds } from './track-file.js';
 import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stats.js';
-import { planPairs, assemble } from './log-trace.js';
+import { planPairs, assemble, believable, reach, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from './log-trace.js';
+import { fixesKey } from './position-log.js';
+import { loadTripTrack, saveTripTrack } from './trip-tracks.js';
 
 const BROUTER = 'https://brouter.de/brouter';
 const PROFILE = { hike: 'hiking-mountain', bike: 'trekking', car: 'car-fast' };
@@ -71,8 +73,16 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       return { coords, brunnel: null, seconds: Number(feature.properties?.['total-time']) || null, source: 'brouter' };
     } finally { clearTimeout(timer); }
   }
-  const legKey = (a, b) => `${mode}|${a[0].toFixed(6)},${a[1].toFixed(6)}|${b[0].toFixed(6)},${b[1].toFixed(6)}`;
+  const legKey = (a, b, legMode = mode) => `${legMode}|${a[0].toFixed(6)},${a[1].toFixed(6)}|${b[0].toFixed(6)},${b[1].toFixed(6)}`;
+  // A planned leg: its line and its elevation profile.
   async function computeLeg(from, to) {
+    const leg = await routeLeg(from, to);
+    if (leg.error) return leg;
+    leg.samples ||= await (leg.profiled ||= legProfile(leg));
+    return leg;
+  }
+  // The line alone (a rebuilt trip needs no profile per leg: the joined track gets one).
+  async function routeLeg(from, to) {
     const key = legKey(from, to);
     if (cache.has(key)) return cache.get(key);
     const job = (async () => {
@@ -87,7 +97,6 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
         try { leg = await deviceRoute(from, to); } catch (error) { return { error: error.message }; }
       }
       leg.length = lineLength(leg.coords);
-      leg.samples = await legProfile(leg);
       return leg;
     })();
     cache.set(key, job);
@@ -196,7 +205,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (track) for (let i = 1; i < legs.length; i++) if (!track.joined?.[i]) features.push({ type: 'Feature', properties: { state: 'gap' }, geometry: { type: 'LineString', coordinates: [legs[i - 1].to.slice(0, 2), legs[i].from.slice(0, 2)] } });
     // A rebuilt log: every logged position as a small dot (there are often hundreds).
     if (track?.fixes) features.push({ type: 'Feature', properties: { state: 'fix' }, geometry: { type: 'MultiPoint', coordinates: track.fixes } });
-    map?.getSource('route')?.setData({ type: 'FeatureCollection', features });
+    map?.getSource('route')?.setData({ type: 'FeatureCollection', features: editing ? editFeatures() : features });
     // While legs are being routed again, the previous figures stay (dimmed).
     const busy = legs.some(l => l.pending), fresh = totals();
     if (fresh || !busy || !routed()) profile = fresh;
@@ -210,7 +219,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     const model = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' }[walk.model];
     const estimate = { hike: `Walking time: ${model}${pace}, without breaks (change in Options).`, bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode];
     let note;
-    if (track) {
+    if (editing) note = editNote();
+    else if (track) {
       const recorded = Number.isFinite(track.recorded) && track.recorded > 0 ? ` Recorded: ${formatDuration(track.recorded)} with breaks.` : '';
       const gaps = track.rides ?? legs.filter((l, i) => i && !track.joined?.[i]).length;
       if (busy) note = `Reading the elevations of “${track.name}”…`;
@@ -224,9 +234,14 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       note = `${source}. ${estimate}`;
     }
     $('route-note').textContent = note;
-    $('route-undo').disabled = !!track || !points.length;
+    $('route-undo').disabled = editing ? !undoStack.length : !!track || !points.length;
+    $('route-edit').hidden = !editable(); $('route-loop').hidden = editable();
+    $('route-edit').setAttribute('aria-pressed', String(editing));
+    $('route-edit-tools').hidden = !(editing && track.trip && !sameWaypoints(track.waypoints, waypointsOf(track.trip.fixes)));
+    $('route-import').disabled = editing;
     $('route-clear').disabled = !track && !points.length;
     for (const id of ['route-reverse', 'route-fit']) $(id).disabled = !routed();
+    $('route-reverse').disabled ||= editing;
     $('route-loop').disabled = !!track || points.length < 2;
     $('route-loop').setAttribute('aria-pressed', String(loop));
     $('route-gpx').disabled = !profile;
@@ -439,18 +454,21 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
 
   // --- Controls --------------------------------------------------------------------
   function setMode(next) {
+    // (Edited stretches were traced for the other mode.)
+    if (next !== mode) stopEditing({ redraw: false });
     mode = next;
     for (const b of document.querySelectorAll('#route-modes [data-mode]')) b.setAttribute('aria-checked', String(b.dataset.mode === mode));
     compute();
   }
   for (const b of document.querySelectorAll('#route-modes [data-mode]')) b.onclick = () => { if (b.dataset.mode !== mode) setMode(b.dataset.mode); };
-  $('route-undo').onclick = () => { points.pop(); compute(); };
+  $('route-undo').onclick = () => { if (editing) { if (undoStack.length) retrace(undoStack.pop()); return; } points.pop(); compute(); };
   // A loop keeps its start and runs the other way round.
   $('route-reverse').onclick = () => {
     // A reversed track keeps its recorded time but loses its timestamps.
     if (track) {
       const n = track.segments.length, joined = track.joined && track.segments.map((s, i) => i > 0 && !!track.joined[n - i]);
-      track = { ...track, segments: track.segments.slice().reverse().map(s => s.map(p => [p[0], p[1], p[2], null]).reverse()), joined }; trackLegs = null; compute(); return;
+      // (No longer the trip as recorded: it cannot be edited or saved with it.)
+      track = { ...track, segments: track.segments.slice().reverse().map(s => s.map(p => [p[0], p[1], p[2], null]).reverse()), joined, trip: null, waypoints: null }; trackLegs = null; compute(); return;
     }
     points = loop ? [points[0], ...points.slice(1).reverse()] : points.reverse(); compute();
   };
@@ -481,7 +499,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     delete clear.dataset.armed; clear.lastChild.textContent = 'Clear';
     points = []; loop = false; dropTrack(); compute();
   };
-  function dropTrack() { track = null; trackLegs = null; while (markers.length) markers.pop().remove(); }
+  function dropTrack() { stopEditing({ redraw: false }); track = null; trackLegs = null; while (markers.length) markers.pop().remove(); }
   // Import: GPX, KML or KMZ files, several at once (parts of one tour, or
   // routes exported from Apple Health). The picker accepts any file, since
   // iOS greys out .gpx files it does not recognise.
@@ -517,26 +535,255 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     await Promise.all(Array.from({ length: Math.min(ROUTE_CONCURRENCY, todo.length) }, async () => {
       while (next < todo.length && current()) {
         const pair = todo[next++];
-        pair.leg = await computeLeg(lonLat(pair.a), lonLat(pair.b));
+        pair.leg = await routeLeg(lonLat(pair.a), lonLat(pair.b));
         done++; if (current()) progress(done, todo.length);
       }
     }));
-    return current() ? assemble(pairs, max, { stopEvery: STOP_EVERY }) : null;
+    if (!current()) return null;
+    // failed: legs that could not be routed at all (drawn straight, like guesses).
+    return { ...assemble(pairs, max, { stopEvery: STOP_EVERY }), failed: todo.filter(p => p.leg?.error).length, pairs };
   }
-  // A trip from the position log ({ name, fixes }), shown as a track.
-  async function rebuild({ name, fixes }) {
+  // What a kept track holds: its line, and the routed legs (so editing it
+  // later routes only the stretches that change).
+  const trackParts = result => ({ segments: result.segments, joined: result.joined, guessed: result.guessed + (result.straightened || 0), rides: result.rides });
+  const keptLegs = pairs => pairs.filter(p => p.route && p.leg && !p.leg.error).map(p => ({ from: [p.a[1], p.a[2]], to: [p.b[1], p.b[2]], coords: p.leg.coords, seconds: p.leg.seconds ?? null, source: p.leg.source }));
+  function seedLegs(list, legMode) {
+    for (const l of list || []) {
+      const key = legKey(l.from, l.to, legMode);
+      if (!cache.has(key)) cache.set(key, Promise.resolve({ coords: l.coords, brunnel: null, seconds: l.seconds, source: l.source, length: lineLength(l.coords) }));
+    }
+  }
+  // A recorded trip's track ({ id, fixes } → { segments, joined, guessed, rides, waypoints }):
+  // the one kept for exactly these fixes (trip-tracks.js; with `waypoints`
+  // when it was edited), the one being built (Stop starts building at once;
+  // Show then waits for it), or a new build. A build is kept only when every
+  // leg was routed: one that failed (no connection, no map tiles) is tried
+  // again next time. `dropped`: an edited track was set aside because the
+  // trip changed (joined or split) since.
+  const building = new Map();
+  function tripTrack({ id, fixes }, progress) {
+    const key = fixesKey(fixes), name = `${id}|${key}`;
+    let build = building.get(name);
+    if (!build) {
+      const listeners = new Set();
+      build = { listeners, last: null };
+      const tell = (done, all) => { build.last = [done, all]; for (const listener of listeners) listener(done, all); };
+      build.job = (async () => {
+        const kept = id != null ? await loadTripTrack(id).catch(() => null) : null;
+        if (kept?.key === key && kept.track) { seedLegs(kept.legs, kept.mode); return { ...kept.track, waypoints: kept.edited ? kept.waypoints : null }; }
+        const result = await trace(fixes, { progress: tell });
+        const parts = trackParts(result);
+        if (id != null && !result.failed) await saveTripTrack({ id, key, mode, built: Date.now(), track: parts, legs: keptLegs(result.pairs) }).catch(() => {});
+        return { ...parts, waypoints: null, dropped: !!kept?.edited };
+      })();
+      building.set(name, build);
+      const done = () => building.delete(name);
+      build.job.then(done, done);
+    }
+    if (progress) { build.listeners.add(progress); if (build.last) progress(...build.last); }
+    return build.job;
+  }
+  // A trip from the position log ({ id, name, fixes }), shown as a track.
+  async function rebuild(trip) {
+    const { name, fixes } = trip;
     if (fixes.length < 2) { notice('A trip needs at least two logged positions.'); return; }
     const run = ++generation;
     dropTrack(); points = []; loop = false; legs = []; profile = null; render();
     $('route-sheet').classList.add('busy');
-    const result = await trace(fixes, { current: () => run === generation, progress: (done, all) => { $('route-note').textContent = `Rebuilding the track along the trails and streets: ${done} of ${all}…`; } });
-    if (!result) return;
+    let result;
+    try {
+      result = await tripTrack(trip, (done, all) => { if (run === generation) $('route-note').textContent = `Rebuilding the track along the trails and streets: ${done} of ${all}…`; });
+    } catch (error) {
+      if (run === generation) { $('route-sheet').classList.remove('busy'); render(); notice(`Could not rebuild this trip: ${error.message}`); }
+      return;
+    }
+    if (run !== generation) return;
     $('route-sheet').classList.remove('busy');
-    const { segments, joined, guessed, rides } = result;
+    const { segments, joined, guessed, rides, waypoints, dropped } = result;
+    if (dropped) notice('This trip changed since its track was edited (joined or split): it was rebuilt from the recorded points.');
     if (!segments.length) { notice('These positions are too far apart to have been walked.'); render(); return; }
-    track = { name, segments, joined, recorded: (fixes.at(-1)[0] - fixes[0][0]) / 1000, log: true, guessed, rides, fixes: fixes.map(e => [e[1], e[2]]) };
+    const list = waypoints ?? waypointsOf(fixes);
+    // trip: what the track is saved under; waypoints: what Edit changes.
+    track = { name, segments, joined, recorded: (fixes.at(-1)[0] - fixes[0][0]) / 1000, log: true, guessed, rides, fixes: list.map(e => [e[1], e[2]]),
+      trip: trip.id != null ? { id: trip.id, key: fixesKey(fixes), fixes } : null, waypoints: list };
     compute(); fit();
   }
+
+  // --- Editing a rebuilt trip --------------------------------------------------------
+  // The waypoints (the recorded fixes, moved or with points added) are what is
+  // edited; the line is always traced again from them, routing only the
+  // stretches that changed. Dragging the line adds a waypoint there; dragging
+  // a waypoint moves it; tapping a stretch can join it straight; tapping a
+  // waypoint can remove it. Every edit is saved with the trip at once.
+  let editing = false, editBusy = false, editPairs = [], editRun = 0, undoStack = [], editMenuPopup = null, drag = null;
+  const stretchLines = new Map();
+  const editable = () => !!(track?.log && track.trip && track.waypoints?.length > 1);
+  const lonLatOf = f => [f[1], f[2]];
+  async function startEditing() {
+    if (!editable() || editing) return;
+    const shown = track, kept = await loadTripTrack(track.trip.id).catch(() => null);
+    if (track !== shown) return;
+    if (kept?.key === track.trip.key) seedLegs(kept.legs, kept.mode);
+    editing = true; undoStack = [];
+    await retrace(track.waypoints, { save: false });
+  }
+  function stopEditing({ redraw = true } = {}) {
+    if (!editing) return;
+    editing = false; editBusy = false; editRun++; editPairs = []; undoStack = []; drag = null;
+    closeEditMenu(); setPreview(null);
+    if (map) map.getCanvas().style.cursor = '';
+    if (redraw) render();
+  }
+  function edit(next) {
+    undoStack.push(track.waypoints);
+    if (undoStack.length > 100) undoStack.shift();
+    retrace(next);
+  }
+  async function retrace(list, { save = true } = {}) {
+    const run = ++editRun, shown = track;
+    track.waypoints = list; editBusy = true; render();
+    const result = await trace(list, { current: () => run === editRun && track === shown });
+    if (!result) return;
+    editBusy = false; editPairs = result.pairs; setPreview(null);
+    const parts = trackParts(result);
+    if (parts.segments.length) { Object.assign(track, parts, { fixes: list.map(lonLatOf) }); trackLegs = null; }
+    compute();
+    if (save) saveTripTrack({ id: track.trip.id, key: track.trip.key, mode, built: Date.now(), edited: true, waypoints: list, track: parts, legs: keptLegs(result.pairs) })
+      .catch(() => notice('Could not save the edited track on this device.'));
+  }
+  // The map's features while editing: every stretch on its own (to be
+  // grabbed or tapped) and every waypoint as a handle.
+  function editFeatures() {
+    const features = [], max = MAX_SPEED[mode];
+    stretchLines.clear();
+    for (const p of editPairs) {
+      if (p.gap || p.stay) continue;
+      const a = lonLatOf(p.a), b = lonLatOf(p.b);
+      let state = 'ok', coords;
+      if (p.forced) { state = 'straight'; coords = [a, b]; }
+      else if (p.ride) { state = 'ride'; coords = [a, b]; }
+      else if (p.leg?.error) { state = 'error'; coords = [a, b]; }
+      else if (!believable(p, p.leg, max)) { state = 'guess'; coords = [a, b]; }
+      else {
+        coords = p.leg.coords.map(c => [c[0], c[1]]);
+        if (haversine(coords[0], a) > reach(p.a)) coords.unshift(a);
+        if (haversine(coords.at(-1), b) > reach(p.b)) coords.push(b);
+      }
+      stretchLines.set(p.i, coords);
+      features.push({ type: 'Feature', properties: { state, stretch: p.i }, geometry: { type: 'LineString', coordinates: coords } });
+    }
+    track.waypoints.forEach((f, i) => features.push({ type: 'Feature', properties: { state: 'anchor', point: i, hand: f[3] === 0 ? 1 : 0 }, geometry: { type: 'Point', coordinates: lonLatOf(f) } }));
+    return features;
+  }
+  function editNote() {
+    if (editBusy) return `Tracing “${track.name}” again along the trails…`;
+    const failed = editPairs.filter(p => p.leg?.error).length;
+    return `Editing “${track.name}”: drag the track to add a point there and move it, or drag a point. Tap a stretch to join it with a straight line (where the map is wrong), or a point to remove it.${failed ? ` ${failed === 1 ? 'One stretch' : `${failed} stretches`} could not be routed (red).` : ''}`;
+  }
+  // The dashed lines from the dragged point to its neighbours.
+  function setPreview(view) {
+    const features = view ? [
+      { type: 'Feature', properties: { kind: 'line' }, geometry: { type: 'LineString', coordinates: [view.from, view.at, view.to].filter(Boolean) } },
+      { type: 'Feature', properties: { kind: 'point' }, geometry: { type: 'Point', coordinates: view.at } },
+    ] : [];
+    map?.getSource('route-edit')?.setData({ type: 'FeatureCollection', features });
+  }
+  // What is under the pointer: a waypoint ({ point }) before a stretch
+  // ({ stretch, lngLat, fraction }: the nearest place on its line).
+  function pick(point) {
+    const r = 14, box = [[point.x - r, point.y - r], [point.x + r, point.y + r]], d2 = q => (q.x - point.x) ** 2 + (q.y - point.y) ** 2;
+    const handles = map.queryRenderedFeatures(box, { layers: ['route-handles'] });
+    if (handles.length) {
+      const best = handles.map(f => ({ i: f.properties.point, d: d2(map.project(lonLatOf(track.waypoints[f.properties.point] || [0, 0, 0]))) })).sort((a, b) => a.d - b.d)[0];
+      if (track.waypoints[best.i]) return { point: best.i };
+    }
+    let found = null;
+    const stretches = new Set(map.queryRenderedFeatures(box, { layers: ['route-line', 'route-straight', 'route-pending'] }).map(f => f.properties.stretch).filter(Number.isInteger));
+    for (const i of stretches) {
+      const coords = stretchLines.get(i); if (!coords || !editableStretch(track.waypoints, i)) continue;
+      const screen = coords.map(c => map.project(c));
+      let total = 0; const along = [0];
+      for (let k = 1; k < screen.length; k++) { total += Math.hypot(screen[k].x - screen[k - 1].x, screen[k].y - screen[k - 1].y); along.push(total); }
+      for (let k = 1; k < screen.length; k++) {
+        const a = screen[k - 1], b = screen[k], dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+        const t = len ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / len)) : 0;
+        const q = { x: a.x + dx * t, y: a.y + dy * t }, d = d2(q);
+        if (!found || d < found.d) found = { d, stretch: i, at: q, fraction: total ? (along[k - 1] + Math.sqrt(len) * t) / total : .5 };
+      }
+    }
+    if (!found) return null;
+    const ll = map.unproject([found.at.x, found.at.y]);
+    return { stretch: found.stretch, lngLat: [ll.lng, ll.lat], fraction: found.fraction };
+  }
+  function neighbours(hit) {
+    const list = track.waypoints;
+    if (hit.point !== undefined) return { from: editableStretch(list, hit.point) ? lonLatOf(list[hit.point - 1]) : null, to: editableStretch(list, hit.point + 1) ? lonLatOf(list[hit.point + 1]) : null };
+    return { from: lonLatOf(list[hit.stretch - 1]), to: lonLatOf(list[hit.stretch]) };
+  }
+  function onDown(e) {
+    const original = e.originalEvent;
+    // Only presses on the map itself (not on the menu or a marker).
+    if (!editing || !track || $('route-sheet').hidden || original.target !== map.getCanvas()) return;
+    if (original.touches?.length > 1 || original.button > 0) { drag = null; return; }
+    // (The menu stays through the click that opened it; a press elsewhere closes it.)
+    closeEditMenu();
+    const hit = pick(e.point); if (!hit) return;
+    e.preventDefault();
+    drag = { hit, start: e.point, at: [e.lngLat.lng, e.lngLat.lat], moved: false };
+  }
+  function onMove(e) {
+    if (!editing || !map) return;
+    if (!drag) { if (e.type === 'mousemove' && !e.originalEvent.buttons) map.getCanvas().style.cursor = pick(e.point) ? 'grab' : ''; return; }
+    if (e.originalEvent.touches?.length > 1) { drag = null; setPreview(null); return; }
+    if (!drag.moved && Math.hypot(e.point.x - drag.start.x, e.point.y - drag.start.y) < 6) return;
+    if (!drag.moved) { drag.moved = true; closeEditMenu(); map.getCanvas().style.cursor = 'grabbing'; }
+    drag.at = [e.lngLat.lng, e.lngLat.lat];
+    setPreview({ ...neighbours(drag.hit), at: drag.at });
+  }
+  function onUp() {
+    if (!drag) return;
+    const { hit, moved, at } = drag; drag = null; lastTap = Date.now();
+    if (map) map.getCanvas().style.cursor = '';
+    if (!moved) { editMenu(hit); return; }
+    const list = track.waypoints;
+    if (hit.point !== undefined) edit(moveWaypoint(list, hit.point, at[0], at[1]));
+    else edit(insertWaypoint(list, hit.stretch, at[0], at[1], hit.fraction));
+  }
+  const timeOf = f => clockTime(f[0]);
+  function editMenu(hit) {
+    const list = track.waypoints;
+    if (hit.point !== undefined) {
+      const i = hit.point, f = list[i], end = i === 0 || i === list.length - 1;
+      showMenu(lonLatOf(f), `${f[3] === 0 ? 'Point placed by hand' : 'Recorded point'}, ${timeOf(f)}`, [
+        [end ? 'The start and end stay' : 'Remove this point', () => edit(removeWaypoint(list, i)), end],
+      ]);
+    } else {
+      const i = hit.stretch, straight = list[i - 1][6] === 1;
+      showMenu(hit.lngLat, `Stretch ${timeOf(list[i - 1])}–${timeOf(list[i])}`, [
+        ['Add a point here', () => edit(insertWaypoint(list, i, hit.lngLat[0], hit.lngLat[1], hit.fraction))],
+        straight ? ['Follow the trails again', () => edit(setStraight(list, i, false))] : ['Join with a straight line', () => edit(setStraight(list, i, true))],
+      ]);
+    }
+  }
+  function showMenu(lngLat, title, items) {
+    closeEditMenu();
+    const box = document.createElement('div'); box.className = 'edit-menu';
+    const head = document.createElement('b'); head.textContent = title; box.append(head);
+    for (const [label, run, disabled] of items) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.disabled = !!disabled;
+      b.onclick = () => { closeEditMenu(); run(); };
+      box.append(b);
+    }
+    // Taps on the menu are not taps on the map (no route point added).
+    for (const type of ['pointerdown', 'mousedown', 'touchstart', 'click']) box.addEventListener(type, event => { event.stopPropagation(); lastTap = Date.now(); });
+    editMenuPopup = new maplibregl.Popup({ maxWidth: '260px', className: 'edit-popup', focusAfterOpen: false, closeOnClick: false }).setLngLat(lngLat).setDOMContent(box).addTo(map);
+  }
+  function closeEditMenu() { editMenuPopup?.remove(); editMenuPopup = null; }
+  const sameWaypoints = (a, b) => a.length === b.length && a.every((f, i) => f.every((v, k) => v === b[i][k]));
+  $('route-edit').onclick = () => { if (editing) stopEditing(); else startEditing(); };
+  $('route-restore').onclick = () => { if (editing && track?.trip) edit(waypointsOf(track.trip.fixes)); };
+  // Closing the sheet ends editing (the handles would otherwise stay on the map).
+  new MutationObserver(() => { if ($('route-sheet').hidden) stopEditing(); }).observe($('route-sheet'), { attributes: true, attributeFilter: ['hidden'] });
   // The trip being recorded, drawn live on the map (its own layer, so a
   // planned route stays). Each new fix routes one more pair.
   let liveFixes = null, liveBusy = false;
@@ -594,11 +841,22 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       map.addLayer({ id: 'route-avalanche', type: 'line', source: 'route-avalanche', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['match', ['get', 'cls'], 2, CLASS_COLOURS[2], CLASS_COLOURS[1]], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 9, 15, 18], 'line-opacity': .75 } }, beforeId);
       map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'ok'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 15, 6] } }, beforeId);
       map.addLayer({ id: 'route-fixes', type: 'circle', source: 'route', filter: ['==', ['get', 'state'], 'fix'], minzoom: 13, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, .8, 17, 2.2], 'circle-color': '#7a3000', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 13, .25, 16, .55] } }, beforeId);
-      map.addLayer({ id: 'route-pending', type: 'line', source: 'route', filter: ['match', ['get', 'state'], ['ok', 'fix'], false, true], paint: { 'line-color': ['match', ['get', 'state'], 'error', '#c3362d', 'gap', COLOR, '#5d6a63'], 'line-width': ['match', ['get', 'state'], 'gap', 2, 2.5], 'line-dasharray': [1.5, 1.5] } }, beforeId);
+      map.addLayer({ id: 'route-pending', type: 'line', source: 'route', filter: ['match', ['get', 'state'], ['ok', 'fix', 'straight', 'anchor'], false, true], paint: { 'line-color': ['match', ['get', 'state'], 'error', '#c3362d', 'gap', COLOR, '#5d6a63'], 'line-width': ['match', ['get', 'state'], 'gap', 2, 2.5], 'line-dasharray': [1.5, 1.5] } }, beforeId);
+      // Editing a trip: stretches joined straight, the waypoints, and the point being dragged.
+      map.addLayer({ id: 'route-straight', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'straight'], layout: { 'line-cap': 'round' }, paint: { 'line-color': COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 15, 5], 'line-dasharray': [2, 1.2] } }, beforeId);
+      map.addLayer({ id: 'route-handles', type: 'circle', source: 'route', filter: ['==', ['get', 'state'], 'anchor'], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3.5, 16, 6], 'circle-color': ['match', ['get', 'hand'], 1, COLOR, '#fff'], 'circle-stroke-color': ['match', ['get', 'hand'], 1, '#fff', COLOR], 'circle-stroke-width': 2 } });
+      map.addSource('route-edit', { type: 'geojson', data: EMPTY });
+      map.addLayer({ id: 'route-edit-line', type: 'line', source: 'route-edit', filter: ['==', ['get', 'kind'], 'line'], paint: { 'line-color': '#1d2b26', 'line-width': 2, 'line-dasharray': [1.5, 1.5] } });
+      map.addLayer({ id: 'route-edit-point', type: 'circle', source: 'route-edit', filter: ['==', ['get', 'kind'], 'point'], paint: { 'circle-radius': 7, 'circle-color': COLOR, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
+      for (const type of ['mousedown', 'touchstart']) map.on(type, onDown);
+      for (const type of ['mousemove', 'touchmove']) map.on(type, onMove);
+      for (const type of ['mouseup', 'touchend']) map.on(type, onUp);
+      addEventListener('mouseup', onUp);
+      map.on('touchcancel', () => { drag = null; setPreview(null); });
       setMode(mode);
     },
     add(lngLat) {
-      if (Date.now() - lastTap < 400) return;
+      if (Date.now() - lastTap < 400 || editing) return;
       if (track) { notice('Clear the imported track to plan a route.'); return; }
       if (points.length >= 60) { notice('A route can have up to 60 points.'); return; }
       points.push([lngLat.lng, lngLat.lat]); compute();
@@ -608,6 +866,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     fit,
     hasRoute: () => points.length > 0 || !!track,
     rebuild,
+    // Builds and keeps a trip's track in the background (when recording stops).
+    prepareTrip: trip => { if (trip?.fixes.length > 1) tripTrack(trip).catch(() => {}); },
     live,
   };
 }

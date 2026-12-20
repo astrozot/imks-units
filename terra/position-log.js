@@ -70,6 +70,13 @@ export function trips(log) {
   }
   return out.sort((a, b) => a.start - b.start);
 }
+// A short key for a trip's fixes (times, places, pauses): changes when the
+// trip is joined, split, grows or a fix is improved. FNV-1a, 32 bits.
+export function fixesKey(fixes) {
+  let h = 0x811c9dc5;
+  for (const e of fixes) for (const c of `${e[0]},${e[1]},${e[2]},${e[5] ? 1 : 0};`) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return `${fixes.length}:${h.toString(36)}`;
+}
 export function removeTrip(log, trip) { return log.filter(e => e[4] !== trip.id); }
 // Joins `later` onto `earlier` (the time between them becomes a pause).
 export function joinTrips(log, earlier, later) {

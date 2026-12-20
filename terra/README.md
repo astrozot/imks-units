@@ -168,6 +168,43 @@ expected: they are drawn as faint dots (from zoom 13), only the start and end
 are markers, and a point in *Points along the route* (with its clock time) is
 added every ten minutes.
 
+The rebuilt track is kept (trip-tracks.js, IndexedDB `terra-trips`), so a
+trip opens at once the next time. *Stop* starts building it in the background,
+and *Show* waits for that build. A kept track belongs to the exact fixes it was
+built from (a key of their times, places and pauses): joining, splitting or a
+new fix rebuilds it. A build where some leg could not be routed at all (no
+connection, no map tiles) is not kept, so the next showing tries again. The
+tracks of removed or joined trips are dropped when Terra starts. Rebuilding
+routes the legs only; the elevation profile is worked out once, for the joined
+track.
+
+*Edit* (in place of *Loop* for a rebuilt trip) corrects the track where the
+rebuild went wrong. What is edited is the list of waypoints (the recorded
+fixes), never the computed line: after every edit the trip is traced again
+from its waypoints, and only the stretches that changed are routed (the legs
+are kept with the trip, so starting to edit routes nothing). Every waypoint
+shows as a handle, white for a recorded one, orange for one placed by hand.
+
+- Drag the line anywhere: a waypoint is added on that stretch and moved where
+  you drop it (its time falls in between, by the distance along the stretch).
+- Drag a waypoint to move it (it keeps its time).
+- Tap a stretch (from one waypoint to the next) to *Join with a straight line*
+  instead of routing it, where the map is wrong (a trail marked closed, a
+  missing path), or to *Follow the trails again*; or *Add a point here*, to
+  split it in two. Straight stretches are dashed; a stretch that could not be
+  routed is red.
+- Tap a waypoint to remove it (not the start or the end).
+
+A waypoint placed by hand is reached exactly: the line goes out to it even off
+the trail, and the out-and-back is not cut as GPS noise. A straight stretch
+is never routed and never counts as a ride. *Undo* steps back through the
+edits; *Start again from the recorded points* restores the fixes. Each edit is
+saved with the trip at once (trip-tracks.js: the waypoints, the line and the
+routed legs). If the trip changes afterwards (joined or split), its track is
+rebuilt from the recorded points and Terra says so. Changing the travel mode,
+closing the sheet or reversing the track ends editing (a reversed track has
+lost its times, so it can no longer be edited).
+
 For any track with times (a rebuilt log or a recorded GPX), Terra cuts the
 track into stretches of at least five minutes between timed points: slower
 than 0.5 km/h with little climbing is a break, faster than walking is a ride.

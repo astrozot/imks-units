@@ -610,7 +610,7 @@ const planner = routePlanner({
 // --- Track recorder: fixes taken only while Terra is open --------------------------
 const positions = positionLog({ notice, remember, remembered, openSheet,
   showTrip: trip => { openSheet('route-sheet'); planner.rebuild(trip); },
-  showLive: fixes => planner.live(fixes) });
+  showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip) });
 $('open-track').onclick = () => openSheet(openSheetId === 'log-sheet' ? null : 'log-sheet');
 
 // --- Overlays: saved areas and the download frame ---------------------------------

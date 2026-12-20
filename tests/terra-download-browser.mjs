@@ -525,6 +525,99 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.route-point').length === 0);
   await page.locator('#route-sheet [data-close]').click();
   console.log('Position log rebuilt offline with statistics passed.');
+  // Editing a trip: the waypoints change, the line is traced again from them
+  // (offline, on the device). Five fixes along the hiking path, 5 min apart.
+  await page.evaluate(([a, b]) => {
+    const t0 = Date.parse('2026-07-05T07:00:00Z');
+    localStorage.setItem('terra:log', JSON.stringify(Array.from({ length: 5 }, (_, i) => [t0 + i * 300000, a.lng + (b.lng - a.lng) * i / 4, a.lat + (b.lat - a.lat) * i / 4, 8, t0, 0])));
+  }, [a, b]);
+  await page.click('#open-track');
+  await page.waitForFunction(() => /5 points/.test(document.querySelector('#log-list .log-trip')?.textContent));
+  await page.locator('#log-list .log-trip').click();
+  await page.waitForFunction(() => /likely track between your logged positions/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 30000 });
+  assert.ok(await page.locator('#route-edit').isVisible() && await page.locator('#route-loop').isHidden());
+  const editIdle = () => page.waitForFunction(() => /^Editing/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 30000 });
+  await page.click('#route-edit');
+  await editIdle();
+  assert.equal(await page.getAttribute('#route-edit', 'aria-pressed'), 'true');
+  const editView = () => page.evaluate(async () => (await window.terraTestMap.getSource('route').getData()).features.map(f => ({ ...f.properties, coords: f.geometry.coordinates })));
+  assert.equal((await editView()).filter(f => f.state === 'anchor').length, 5, 'every waypoint is a handle');
+  const keptTrip = () => page.evaluate(() => new Promise(resolve => {
+    const request = indexedDB.open('terra-trips');
+    request.onsuccess = () => { const one = request.result.transaction('tracks').objectStore('tracks').get(Date.parse('2026-07-05T07:00:00Z')); one.onsuccess = () => { request.result.close(); resolve(one.result); }; };
+  }));
+  // A routed stretch, close up, and a place in its middle on the screen.
+  const span = f => Math.hypot(f.coords.at(-1)[0] - f.coords[0][0], f.coords.at(-1)[1] - f.coords[0][1]);
+  const stretch = (await editView()).filter(f => f.state === 'ok').sort((a, b) => span(b) - span(a))[0];
+  assert.ok(stretch, 'a routed stretch');
+  const screenAt = coords => page.evaluate(async c => { const map = window.terraTestMap, box = map.getCanvas().getBoundingClientRect(), p = map.project(c); return [box.left + p.x, box.top + p.y]; }, coords);
+  // (Fixes closer than the GPS noise count as staying put: their handles can lie on a stretch.)
+  await page.evaluate(c => window.terraTestMap.jumpTo({ center: c, zoom: 16 }), stretch.coords[0]);
+  await page.waitForFunction(() => window.terraTestMap.loaded());
+  const freeSpot = i => page.evaluate(async i => {
+    const map = window.terraTestMap, features = (await map.getSource('route').getData()).features;
+    const line = features.find(f => f.properties.stretch === i && f.properties.state !== 'anchor').geometry.coordinates;
+    const handles = features.filter(f => f.properties.state === 'anchor').map(f => map.project(f.geometry.coordinates));
+    let best = null;
+    for (let t = .05; t < .96; t += .01) {
+      const c = [line[0][0] + (line.at(-1)[0] - line[0][0]) * t, line[0][1] + (line.at(-1)[1] - line[0][1]) * t], p = map.project(c);
+      const room = Math.min(...handles.map(h => Math.hypot(h.x - p.x, h.y - p.y)));
+      if (!best || room > best.room) best = { c, room };
+    }
+    const idle = new Promise(resolve => map.once('idle', resolve));
+    map.jumpTo({ center: best.c }); map.triggerRepaint();
+    await idle;
+    return best.c;
+  }, i);
+  const middle = await freeSpot(stretch.stretch);
+  // Tap: the stretch's menu; join it straight.
+  let [x, y] = await screenAt(middle);
+  await page.mouse.click(x, y);
+  await page.waitForFunction(() => document.querySelector('.edit-menu'), null, { timeout: 3000 }).catch(async error => { throw new Error(`${error.message}: ${await page.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return `${el?.tagName}.${el?.className} ${innerWidth}x${innerHeight} at ${x},${y}`; }, [x, y])} ${JSON.stringify(errors)} ${await page.evaluate(() => JSON.stringify(window.terraTestMap.queryRenderedFeatures({ layers: ["route-line", "route-handles", "route-pending"] }).map(f => f.properties).slice(0, 8)))}`); });
+  if (process.env.TERRA_EDIT_SCREENSHOT) await page.screenshot({ path: `${process.env.TERRA_EDIT_SCREENSHOT}-menu.png` });
+  assert.match(await page.locator('.edit-menu b').textContent(), /^Stretch \d\d?:\d\d.*–\d\d?:\d\d/);
+  await page.getByRole('button', { name: 'Join with a straight line' }).click();
+  await editIdle();
+  // (The map's source takes the new data a moment later.)
+  const viewShows = async (test, what) => { for (let i = 0; i < 50; i++) { if (test(await editView())) return; await page.waitForTimeout(100); } assert.fail(what); };
+  await viewShows(view => view.some(f => f.state === 'straight' && f.stretch === stretch.stretch), 'drawn straight');
+  let kept = await keptTrip();
+  for (let i = 0; i < 50 && !kept.edited; i++) { await page.waitForTimeout(100); kept = await keptTrip(); }
+  assert.ok(kept.edited && kept.waypoints[stretch.stretch - 1][6] === 1, 'saved with the trip');
+  assert.ok(await page.locator('#route-edit-tools').isVisible(), 'Start again is offered');
+  // Drag the straight stretch's middle aside: a new waypoint, placed by hand.
+  [x, y] = await screenAt(await freeSpot(stretch.stretch));
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 20, y + 30, { steps: 5 }); await page.mouse.move(x + 40, y + 60, { steps: 5 }); await page.mouse.up();
+  await editIdle();
+  await viewShows(view => view.filter(f => f.state === 'anchor').length === 6, 'a waypoint added');
+  assert.equal((await editView()).filter(f => f.state === 'anchor' && f.hand).length, 1, 'placed by hand');
+  assert.equal(await page.evaluate(() => document.querySelectorAll('.route-point').length), 2);
+  // Both halves stay straight, like the stretch they split.
+  await viewShows(view => view.filter(f => f.state === 'straight').length === 2, 'both halves straight');
+  if (process.env.TERRA_EDIT_SCREENSHOT) await page.screenshot({ path: `${process.env.TERRA_EDIT_SCREENSHOT}-dragged.png` });
+  // Undo, then Start again: back to the recorded points.
+  await page.click('#route-undo');
+  await editIdle();
+  await viewShows(view => view.filter(f => f.state === 'anchor').length === 5, 'undone');
+  await page.click('#route-restore');
+  await editIdle();
+  await viewShows(view => !view.some(f => f.state === 'straight'), 'started again');
+  assert.ok(await page.locator('#route-edit-tools').isHidden());
+  // Kept edits come back: join straight again, close, open the trip again.
+  [x, y] = await screenAt(middle);
+  await page.mouse.click(x, y);
+  await page.getByRole('button', { name: 'Join with a straight line' }).click();
+  await editIdle();
+  await page.click('#route-edit');
+  await viewShows(view => !view.some(f => f.state === 'anchor'), 'no handles once done');
+  await page.locator('#route-sheet [data-close]').click();
+  await page.click('#open-track');
+  await page.locator('#log-list .log-trip').click();
+  await page.waitForFunction(() => /likely track between your logged positions.*stretch/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 30000 });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:route')).track.waypoints.filter(f => f[6] === 1).length), 1);
+  await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
+  await page.locator('#route-sheet [data-close]').click();
+  console.log('Editing a rebuilt trip (join straight, add by dragging, undo, start again, kept) passed.');
   assert.equal(providerRequests, before, 'Offline reload must make no provider requests');
   await page.click('#open-packs');
   await page.getByRole('button', { name: 'Remove', exact: true }).click();

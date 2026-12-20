@@ -208,11 +208,13 @@
       </div>
       <details id="route-stops" class="route-stops" hidden><summary>Points along the route</summary><ol id="route-stop-list"></ol></details>
       <p id="route-note" class="hint" role="status"></p>
+      <p id="route-edit-tools" class="hint" hidden><button id="route-restore" type="button" class="text-link">Start again from the recorded points</button></p>
       <input id="route-file" type="file" multiple hidden>
       <div class="route-actions">
         <button id="route-undo" type="button"><svg aria-hidden="true"><use href="#i-undo"/></svg><span>Undo</span></button>
         <button id="route-reverse" type="button"><svg aria-hidden="true"><use href="#i-swap"/></svg><span>Reverse</span></button>
         <button id="route-loop" type="button" aria-pressed="false" title="Return to the first point (loop)"><svg aria-hidden="true"><use href="#i-loop"/></svg><span>Loop</span></button>
+        <button id="route-edit" type="button" aria-pressed="false" title="Correct the track: move it, add points, join stretches straight" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span></button>
         <button id="route-fit" type="button" title="Show the whole route"><svg aria-hidden="true"><use href="#i-fit"/></svg><span>All</span></button>
         <button id="route-import" type="button" title="Import a track (GPX, KML or KMZ)"><svg aria-hidden="true"><use href="#i-saved"/></svg><span>Import</span></button>
         <button id="route-gpx" type="button" title="Export as GPX"><svg aria-hidden="true"><use href="#i-share"/></svg><span>Export</span></button>

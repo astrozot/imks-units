@@ -381,7 +381,7 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .stop-badge[data-end="loop"] { background: conic-gradient(#2f8a4f 0 50%, #c3362d 0); border-color: #fff; color: #fff; box-shadow: 0 0 0 1px #c9cfc4; }
 .stop-badge[data-end="end"] { background: #c3362d; border-color: #c3362d; color: #fff; }
 .route.busy .route-stops ol { opacity: .45; }
-.route-actions { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 4px; }
+.route-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }
 .route-actions button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 0 4px; border-radius: 10px; font-size: .7rem; font-weight: 650; color: var(--ink); white-space: nowrap; }
 .route-actions button svg { width: 19px; height: 19px; }
 .route-actions button:not(:disabled):active { background: var(--accent-soft); }
@@ -411,6 +411,14 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .route-point[data-end="end"] { background: #c3362d; border-color: #fff; color: #fff; }
 .route-point.fixed { cursor: default; pointer-events: none; }
 .route-point[data-armed] { background: var(--ink); border-color: #fff; color: #fff; }
+/* Editing a trip: the menu for a tapped stretch or point. */
+.edit-popup .maplibregl-popup-content { padding: 8px; border-radius: 12px; background: var(--panel, #fff); color: var(--ink); box-shadow: 0 4px 18px rgba(0, 0, 0, .25); }
+.edit-popup .maplibregl-popup-close-button, .edit-popup .maplibregl-popup-tip { display: none; }
+.edit-menu { display: grid; gap: 4px; min-width: 180px; }
+.edit-menu b { font-size: .78rem; font-weight: 650; color: var(--muted); padding: 0 4px 2px; }
+.edit-menu button { text-align: left; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 650; font-size: .86rem; }
+.edit-menu button:disabled { background: none; color: var(--muted); }
+#route-edit-tools .text-link { padding: 0; background: none; color: var(--accent); font: inherit; font-weight: 650; text-decoration: underline; }
 .route-hover { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #c94f00; box-shadow: 0 0 0 2px rgba(255, 255, 255, .6); pointer-events: none; }
 
 /* iPhone home-screen app with a short viewport (class set from app.js): iOS

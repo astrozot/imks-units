@@ -592,9 +592,26 @@ try {
   await page.click('#rec-stop');
   await page.waitForFunction(() => document.querySelector('#rec-chip').hidden && /Trip saved: 3 points/.test(document.querySelector('#notice').textContent));
   assert.equal(await liveFixes(), 0, 'no live track once stopped');
+  // Stop builds the trip's track and keeps it (here: two rides, nothing to route).
+  // (Read only once Terra has made the database: opening it first would make it without its store.)
+  const keptTracks = () => page.evaluate(async () => {
+    if (!(await indexedDB.databases()).some(d => d.name === 'terra-trips')) return [];
+    return new Promise(resolve => {
+      const request = indexedDB.open('terra-trips');
+      request.onsuccess = () => { const db = request.result; if (!db.objectStoreNames.contains('tracks')) { db.close(); resolve([]); return; } const all = db.transaction('tracks').objectStore('tracks').getAll(); all.onsuccess = () => { db.close(); resolve(all.result); }; };
+      request.onerror = () => resolve([]);
+    });
+  });
+  for (let i = 0; i < 100 && !(await keptTracks()).length; i++) await page.waitForTimeout(100);
+  const [kept] = await keptTracks();
+  assert.match(kept.key, /^3:/); assert.equal(kept.mode, 'hike'); assert.deepEqual(kept.track.segments, []);
   assert.equal(await page.locator('#log-list li').count(), 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  await page.locator('#log-sheet [data-close]').click();
+  // Last trip opens the kept track (no routing again): here, nothing walked.
+  await page.click('#rec-show');
+  await page.waitForFunction(() => /too far apart to have been walked/.test(document.querySelector('#notice').textContent));
+  assert.ok(await page.isVisible('#route-sheet'));
+  await page.locator('#route-sheet [data-close]').click();
   await page.click('#open-settings');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, [], 'No uncaught errors');

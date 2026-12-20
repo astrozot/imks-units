@@ -6,6 +6,7 @@
 // chip under the top bar shows that a trip is being recorded; the trip can be
 // drawn live on the map.
 import { addFix, validLog, trips, removeTrip, joinTrips, logGpx, MOVING_EVERY, STILL_EVERY } from './position-log.js';
+import { pruneTripTracks } from './trip-tracks.js';
 
 const $ = id => document.getElementById(id);
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
@@ -17,7 +18,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const ASKED_FOR = 90000;
 const STATES = ['off', 'on', 'paused'];
 
-export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive }) {
+export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive, prepareTrip = () => {} }) {
   const saved = remembered('rec', {});
   // state: off | on | paused; trip: id of the trip being recorded; gap: the next fix follows a pause.
   let rec = { state: STATES.includes(saved.state) ? saved.state : 'off', trip: Number.isFinite(saved.trip) ? saved.trip : null, gap: !!saved.gap };
@@ -97,6 +98,8 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   $('rec-stop').onclick = () => {
     const trip = current();
     setState('off');
+    // The track along the trails is built now and kept, so Show opens it at once.
+    if (trip?.fixes.length > 1) prepareTrip(described(trip));
     notice(trip && trip.fixes.length > 1 ? `Trip saved: ${plural(trip.fixes.length, 'point')}.` : 'Recording stopped.', trip?.fixes.length > 1 ? { label: 'Show', run: () => showTrip(described(trip)) } : undefined);
   };
   $('rec-now').onclick = async () => {
@@ -114,7 +117,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   $('rec-live').onchange = event => { live = event.target.checked; remember('rec-live', live); update(); };
   $('rec-chip').onclick = () => openSheet('log-sheet');
 
-  const described = trip => ({ name: `${dayName(trip.start)}, ${clock(trip.start)}–${clock(trip.end)}`, fixes: trip.fixes });
+  const described = trip => ({ id: trip.id, name: `${dayName(trip.start)}, ${clock(trip.start)}–${clock(trip.end)}`, fixes: trip.fixes });
 
   // --- What you see -------------------------------------------------------------
   function update() {
@@ -188,6 +191,10 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
+
+  // Tracks kept for trips that are gone (removed, joined onto another). Only
+  // at start, so a removal can still be undone without rebuilding.
+  pruneTripTracks(trips(log).map(t => t.id)).catch(() => {});
 
   return {
     // Re-read: another tab may have recorded meanwhile.
