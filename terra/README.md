@@ -121,7 +121,24 @@ screen and **Export** saves it as GPX (shared on phones, downloaded elsewhere).
 **Clear** (tap twice) removes everything. Drag along the profile to see each
 place on the map with its distance, elevation and gradient. The route stays on
 the map when the panel is closed (taps then inspect the map again) and is
-remembered for the next visit.
+remembered for the next visit. While legs are being routed the figures dim
+and the note under them counts the legs, with a spinner.
+
+*Edit* changes a planned route the way it corrects a rebuilt trip (below):
+
+- Drag the route line anywhere: a point is added on that leg and moved where
+  you drop it. Drag a numbered point to move it.
+- Tap a leg for *Add a point here* or *Join with a straight line* (where the
+  map is wrong or has no path; *Follow the trails again* undoes it). The menu
+  says when a leg was routed on the device or could not be routed.
+  Straight legs are drawn as orange dashes, also outside *Edit*, and are kept
+  with the route (a point is `[lon, lat, 1]` when the leg from it to the next
+  is straight); a point added on a straight leg keeps both halves straight.
+- Tap a point to remove it (a route keeps at least two). A tap on the map
+  away from the route adds a point at the end.
+- *Undo* and *Redo* step through the edits (moving points, Loop and Reverse
+  included); *Redo* takes *Import*'s place while editing. Changing the travel
+  mode routes the route again and stays in *Edit*.
 
 **Import** shows a recorded or planned track from GPX (tracks and routes), KML
 (LineStrings and `gx:Track`s) or KMZ files in place of the planned route, with

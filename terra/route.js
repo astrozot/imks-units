@@ -40,7 +40,10 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   const saved = remembered('route', {});
   let mode = PROFILE[saved.mode] ? saved.mode : 'hike';
   let loop = saved.loop === true;
-  let points = Array.isArray(saved.points) ? saved.points.filter(p => Array.isArray(p) && p.every(Number.isFinite)).slice(0, 60) : [];
+  // A planned route's points: [lon, lat] or [lon, lat, 1], where 1 means the
+  // leg from this point to the next is a straight line (set in Edit).
+  const point = (lon, lat, straight = false) => straight ? [lon, lat, 1] : [lon, lat];
+  let points = Array.isArray(saved.points) ? saved.points.filter(p => Array.isArray(p) && p.length >= 2 && p.every(Number.isFinite)).slice(0, 60).map(p => point(p[0], p[1], p[2] === 1)) : [];
   let markers = [], legs = [], profile = null;
   // The imported track ({ name, segments, recorded }) and its legs with profiles.
   // A track rebuilt from the position log also has `joined` (joined[i]: part i
@@ -98,12 +101,18 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     } finally { clearTimeout(timer); }
   }
   const legKey = (a, b, legMode = mode) => `${legMode}|${a[0].toFixed(6)},${a[1].toFixed(6)}|${b[0].toFixed(6)},${b[1].toFixed(6)}`;
-  // A planned leg: its line and its elevation profile.
-  async function computeLeg(from, to) {
-    const leg = await routeLeg(from, to);
+  // A planned leg: its line and its elevation profile (a straight one: the
+  // line between its points, where the map is wrong or has no path).
+  async function computeLeg(from, to, straight = false) {
+    const leg = straight ? straightLeg(from, to) : await routeLeg(from, to);
     if (leg.error) return leg;
     leg.samples ||= await (leg.profiled ||= legProfile(leg));
     return leg;
+  }
+  function straightLeg(from, to) {
+    const key = `straight|${legKey(from, to)}`;
+    if (!cache.has(key)) cache.set(key, { coords: [from, to], brunnel: null, seconds: null, source: 'straight', length: haversine(from, to) });
+    return cache.get(key);
   }
   // The line alone (a rebuilt trip needs no profile per leg: the joined track gets one).
   async function routeLeg(from, to, legMode = mode) {
@@ -171,10 +180,10 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     }
     // A loop adds a last leg back to the first point.
     const stops = loop && points.length > 1 ? [...points, points[0]] : points;
-    legs = stops.slice(1).map((p, i) => ({ from: stops[i], to: p, pending: true }));
+    legs = stops.slice(1).map((p, i) => ({ from: [stops[i][0], stops[i][1]], to: [p[0], p[1]], straight: stops[i][2] === 1, pending: true }));
     render();
     for (let i = 0; i < legs.length; i++) {
-      const result = await computeLeg(legs[i].from, legs[i].to);
+      const result = await computeLeg(legs[i].from, legs[i].to, legs[i].straight);
       if (run !== generation) return;
       legs[i] = { ...legs[i], ...result, pending: false };
       render();
@@ -218,9 +227,14 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // --- Drawing ----------------------------------------------------------------------
   function render() {
     drawMarkers();
-    const features = legs.map(leg => (leg.pending && !leg.coords) || leg.error
-      ? { type: 'Feature', properties: { state: leg.error ? 'error' : 'pending' }, geometry: { type: 'LineString', coordinates: [leg.from, leg.to] } }
-      : { type: 'Feature', properties: { state: 'ok' }, geometry: { type: 'LineString', coordinates: leg.coords.map(c => [c[0], c[1]]) } });
+    // (A planned route's legs carry their number, `stretch`: Edit grabs and taps them.)
+    if (!track) stretchLines.clear();
+    const features = legs.map((leg, i) => {
+      const state = leg.error ? 'error' : leg.pending && !leg.coords ? 'pending' : leg.source === 'straight' ? 'straight' : 'ok';
+      const coordinates = state === 'error' || state === 'pending' ? [leg.from, leg.to] : leg.coords.map(c => [c[0], c[1]]);
+      if (!track) stretchLines.set(i + 1, { coords: coordinates, state, source: leg.source });
+      return { type: 'Feature', properties: track ? { state } : { state, stretch: i + 1 }, geometry: { type: 'LineString', coordinates } };
+    });
     // Points off the network: a dashed line to where the route starts or ends.
     for (const leg of legs) if (leg.coords && !leg.error) for (const [point, end] of [[leg.from, leg.coords[0]], [leg.to, leg.coords.at(-1)]]) {
       if (haversine(point, end) > 3) features.push({ type: 'Feature', properties: { state: 'gap' }, geometry: { type: 'LineString', coordinates: [point, [end[0], end[1]]] } });
@@ -229,7 +243,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (track) for (let i = 1; i < legs.length; i++) if (!track.joined?.[i]) features.push({ type: 'Feature', properties: { state: 'gap' }, geometry: { type: 'LineString', coordinates: [legs[i - 1].to.slice(0, 2), legs[i].from.slice(0, 2)] } });
     // A rebuilt log: every logged position as a small dot (there are often hundreds).
     if (track?.fixes) features.push({ type: 'Feature', properties: { state: 'fix' }, geometry: { type: 'MultiPoint', coordinates: track.fixes } });
-    map?.getSource('route')?.setData({ type: 'FeatureCollection', features: editing ? editFeatures() : features });
+    map?.getSource('route')?.setData({ type: 'FeatureCollection', features: editing && track ? editFeatures() : features });
     // While legs are being routed again, the previous figures stay (dimmed).
     const busy = legs.some(l => l.pending), fresh = totals();
     if (fresh || !busy || !routed()) profile = fresh;
@@ -238,12 +252,12 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     $('route-up').textContent = profile && profile.samples.some(s => Number.isFinite(s.ele)) ? metres(profile.up) : '–';
     $('route-down').textContent = profile && profile.samples.some(s => Number.isFinite(s.ele)) ? metres(profile.down) : '–';
     $('route-time').textContent = profile ? formatDuration(profile.seconds) : '–';
-    $('route-sheet').classList.toggle('busy', busy);
+    $('route-sheet').classList.toggle('routing', busy);
     const walk = walking(), pace = walk.pace === 1 ? '' : `, pace ${Math.round(walk.pace * 100)} %`;
     const model = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' }[walk.model];
     const estimate = { hike: `Walking time: ${model}${pace}, without breaks (change in Options).`, bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode];
     let note;
-    if (editing) note = editNote();
+    if (editing && track) note = editNote();
     else if (track) {
       const recorded = Number.isFinite(track.recorded) && track.recorded > 0 ? ` Recorded: ${formatDuration(track.recorded)} with breaks.` : '';
       const gaps = track.rides ?? legs.filter((l, i) => i && !track.joined?.[i]).length;
@@ -252,21 +266,26 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       else note = `Imported “${track.name}”${legs.length > 1 ? ` (${legs.length} parts)` : ''}. ${estimate}${recorded}`;
     } else if (points.length < 2) note = points.length ? 'Tap the map for the next point.' : 'Tap the map to add points in order. Drag a point to move it; tap it twice to remove it.';
     else if (busy) note = `Routing ${legs.filter(l => !l.pending).length + 1} of ${legs.length}…`;
-    else if (failed.length) note = `No route for leg ${failed.join(' ')}`;
+    else if (failed.length) note = `No route for leg ${failed.join(' ')}${editing ? ' Tap a leg to join it with a straight line.' : ''}`;
     else {
-      const source = profile.sources.has('device') ? (profile.sources.has('brouter') ? 'Routed online by BRouter and on this device' : `Routed on this device from ${navigator.onLine ? 'map tiles' : 'saved maps'} (approximate)`) : 'Routed online by BRouter';
-      note = `${source}. ${estimate}`;
+      const { sources } = profile, straight = legs.filter(l => l.source === 'straight').length;
+      const source = sources.has('device') ? (sources.has('brouter') ? 'Routed online by BRouter and on this device' : `Routed on this device from ${navigator.onLine ? 'map tiles' : 'saved maps'} (approximate)`) : sources.has('brouter') ? 'Routed online by BRouter' : 'Straight lines between the points';
+      const straights = straight && straight < legs.length ? `, ${straight === 1 ? 'one leg' : `${straight} legs`} straight by your choice` : '';
+      note = editing ? `${planEditNote} ${source}${straights}.` : `${source}${straights}. ${estimate}`;
     }
     $('route-note').textContent = note;
     $('route-undo').disabled = editing ? !undoStack.length : !!track || !points.length;
     $('route-redo').hidden = !editing; $('route-redo').disabled = !redoStack.length;
-    $('route-edit').hidden = !editable(); $('route-loop').hidden = editable();
+    // (A planned route keeps Loop next to Edit; a trip has no loop to make.
+    // Import makes room for Redo while editing.)
+    $('route-edit').hidden = !editable(); $('route-loop').hidden = !!track && editable();
     $('route-edit').setAttribute('aria-pressed', String(editing));
-    $('route-edit-tools').hidden = !(editing && track.trip && !sameWaypoints(track.waypoints, waypointsOf(track.trip.fixes)));
-    $('route-import').disabled = editing;
+    $('route-edit').title = track ? 'Correct the track: move it, add points, join stretches straight' : 'Change the route: add points along it, join legs straight';
+    $('route-edit-tools').hidden = !(editing && track?.trip && !sameWaypoints(track.waypoints, waypointsOf(track.trip.fixes)));
+    $('route-import').hidden = editing;
     $('route-clear').disabled = !track && !points.length;
     for (const id of ['route-reverse', 'route-fit']) $(id).disabled = !routed();
-    $('route-reverse').disabled ||= editing;
+    $('route-reverse').disabled ||= editing && !!track;
     $('route-loop').disabled = !!track || points.length < 2;
     $('route-loop').setAttribute('aria-pressed', String(loop));
     $('route-gpx').disabled = !profile;
@@ -311,7 +330,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     // A loop's last point is its first.
     if (track && loop && all.length > 1) all = all.slice(0, -1);
     // While a trip is edited its waypoints are the handles: only its ends keep markers.
-    const shown = editing && all.length > 2 ? [0, all.length - 1] : all.map((_, i) => i), list = shown.map(i => all[i]);
+    const shown = editing && track && all.length > 2 ? [0, all.length - 1] : all.map((_, i) => i), list = shown.map(i => all[i]);
     while (markers.length > list.length) markers.pop().remove();
     list.forEach((p, i) => {
       let m = markers[i];
@@ -319,18 +338,27 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
         const el = document.createElement('button'); el.type = 'button'; el.className = 'route-point';
         m = new maplibregl.Marker({ element: el }).setLngLat(p).addTo(map);
         el.addEventListener('pointerdown', () => { lastTap = Date.now(); });
-        el.addEventListener('click', event => { event.stopPropagation(); lastTap = Date.now(); if (!m._dragged && !track) tapPoint(markers.indexOf(m)); m._dragged = false; });
-        m.on('dragstart', () => { m._dragged = true; });
-        m.on('dragend', () => { const at = markers.indexOf(m), ll = m.getLngLat(); points[at] = [ll.lng, ll.lat]; lastTap = Date.now(); compute(); setTimeout(() => { m._dragged = false; }, 0); });
+        el.addEventListener('click', event => {
+          event.stopPropagation(); lastTap = Date.now();
+          if (!m._dragged && !track) { if (editing) editMenu({ point: markers.indexOf(m) }); else tapPoint(markers.indexOf(m)); }
+          m._dragged = false;
+        });
+        m.on('dragstart', () => { m._dragged = true; closeEditMenu(); });
+        m.on('dragend', () => {
+          const at = markers.indexOf(m), ll = m.getLngLat(), next = points.slice();
+          next[at] = point(ll.lng, ll.lat, points[at][2] === 1); lastTap = Date.now();
+          if (editing) edit({ points: next, loop }); else { points = next; compute(); }
+          setTimeout(() => { m._dragged = false; }, 0);
+        });
         markers[i] = m;
       }
-      m.setLngLat(p).setDraggable(!track);
+      m.setLngLat([p[0], p[1]]).setDraggable(!track);
       const el = m.getElement(), n = shown[i] + 1, end = i === 0 ? (loop && all.length > 1 ? 'loop' : 'start') : n === all.length && !loop ? 'end' : '';
       el.classList.toggle('fixed', !!track); el.tabIndex = track ? -1 : 0;
       el.textContent = n; el.dataset.end = end;
       // Start and end above the others where they meet.
       el.style.zIndex = end ? 1 : '';
-      el.setAttribute('aria-label', track ? `Track point ${n}` : `Route point ${n}. Tap twice to remove.`);
+      el.setAttribute('aria-label', track ? `Track point ${n}` : editing ? `Route point ${n}. Tap for options.` : `Route point ${n}. Tap twice to remove.`);
     });
   }
   function tapPoint(i) {
@@ -487,8 +515,9 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
 
   // --- Controls --------------------------------------------------------------------
   function setMode(next) {
-    // (Edited stretches were traced for the other mode.)
-    if (next !== mode) stopEditing({ redraw: false });
+    // (A trip's edited stretches were traced for the other mode; a planned
+    // route is simply routed again, still in Edit.)
+    if (next !== mode && track) stopEditing({ redraw: false });
     // A recorded trip is traced again for the new mode (its edits kept).
     if (next !== mode && track?.log && track.trip) { rebuild({ id: track.trip.id, name: track.name, fixes: track.trip.fixes }, { travel: next }); return; }
     showMode(next);
@@ -505,9 +534,17 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       // (No longer the trip as recorded: it cannot be edited or saved with it.)
       track = { ...track, segments: track.segments.slice().reverse().map(s => s.map(p => [p[0], p[1], p[2], null]).reverse()), joined, trip: null, waypoints: null }; trackLegs = null; compute(); return;
     }
-    points = loop ? [points[0], ...points.slice(1).reverse()] : points.reverse(); compute();
+    if (editing) edit({ points: reversed(), loop }); else { points = reversed(); compute(); }
   };
-  $('route-loop').onclick = () => { loop = !loop; compute(); };
+  // The points the other way round, each straight leg still straight.
+  // (points[i][2]: the leg from point i to the next, the last one's back to
+  // the first in a loop.)
+  function reversed() {
+    const n = points.length, straight = i => points[i][2] === 1, at = (i, flag) => point(points[i][0], points[i][1], flag);
+    if (!loop) return points.map((_, j) => at(n - 1 - j, j < n - 1 && straight(n - 2 - j)));
+    return points.map((_, j) => at(j ? n - j : 0, straight(n - j - 1)));
+  }
+  $('route-loop').onclick = () => { if (editing && !track) edit({ points, loop: !loop }); else { loop = !loop; compute(); } };
   $('route-fit').onclick = () => fit();
   $('route-gpx').onclick = async () => {
     if (!profile) return;
@@ -653,16 +690,16 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     travel ||= trip.id != null ? keptMode(await loadTripTrack(trip.id).catch(() => null)) : TRIP_MODE;
     if (run !== generation) return;
     showMode(travel); render();
-    $('route-sheet').classList.add('busy');
+    $('route-sheet').classList.add('routing');
     let result;
     try {
       result = await tripTrack(trip, (done, all) => { if (run === generation) $('route-note').textContent = `Rebuilding the track along the trails and streets: ${done} of ${all}…`; }, travel);
     } catch (error) {
-      if (run === generation) { $('route-sheet').classList.remove('busy'); render(); notice(`Could not rebuild this trip: ${error.message}`); }
+      if (run === generation) { $('route-sheet').classList.remove('routing'); render(); notice(`Could not rebuild this trip: ${error.message}`); }
       return;
     }
     if (run !== generation) return;
-    $('route-sheet').classList.remove('busy');
+    $('route-sheet').classList.remove('routing');
     const { segments, joined, guessed, rides, skipped, waypoints, dropped } = result;
     if (dropped) notice('This trip changed since its track was edited (joined or split): it was rebuilt from the recorded points.');
     if (!segments.length) { notice('These positions are too far apart to have been walked.'); render(); return; }
@@ -679,20 +716,28 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // stretches that changed. Dragging the line adds a waypoint there; dragging
   // a waypoint moves it; tapping a stretch can join it straight; tapping a
   // waypoint can remove it. Every edit is saved with the trip at once.
+  // A planned route is edited the same way: its points are the waypoints
+  // (its numbered markers the handles), each edit routes it again, and
+  // Undo / Redo step through the edits ({ points, loop }).
   let editing = false, editBusy = false, editPairs = [], editRun = 0, undoStack = [], redoStack = [], editMenuPopup = null, drag = null;
   const stretchLines = new Map();
-  const editable = () => !!(track?.log && track.trip && track.waypoints?.length > 1);
+  const editable = () => track ? !!(track.log && track.trip && track.waypoints?.length > 1) : points.length > 1;
+  const planEditNote = 'Editing: drag the route to add a point there, or drag a point. Tap a leg to join it with a straight line (where the map is wrong) or add a point; tap a point to remove it.';
   const lonLatOf = f => [f[1], f[2]];
   async function startEditing() {
     if (!editable() || editing) return;
+    if (!track) { editing = true; undoStack = []; redoStack = []; lowerSheet(); render(); return; }
     const shown = track, kept = await loadTripTrack(track.trip.id).catch(() => null);
     if (track !== shown) return;
     if (kept?.key === track.trip.key) seedLegs(kept.legs, kept.mode);
     editing = true; undoStack = []; redoStack = [];
-    // Phones: the sheet goes low, so the track can be worked on (drag its header to change that).
+    lowerSheet();
+    await retrace(track.waypoints, { save: false });
+  }
+  // Phones: the sheet goes low, so the route can be worked on (drag its header to change that).
+  function lowerSheet() {
     const sheet = $('route-sheet');
     if (matchMedia('(max-width: 759px)').matches && sheet.getBoundingClientRect().height > innerHeight * .36) sheet.style.maxHeight = `${Math.round(innerHeight * .34)}px`;
-    await retrace(track.waypoints, { save: false });
   }
   function stopEditing({ redraw = true } = {}) {
     if (!editing) return;
@@ -701,14 +746,25 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (map) map.getCanvas().style.cursor = '';
     if (redraw) render();
   }
-  function edit(next) {
-    undoStack.push(track.waypoints); redoStack = [];
-    if (undoStack.length > 100) undoStack.shift();
-    retrace(next);
+  // What an edit changes: a trip's waypoints, or a planned route's points and loop.
+  const editState = () => track ? track.waypoints : { points, loop };
+  function applyEdit(next) {
+    if (track) { retrace(next); return; }
+    points = next.points; loop = next.loop; closeEditMenu();
+    compute();
   }
-  // Undo and redo step through the edits (each a list of waypoints).
-  function undoEdit() { if (undoStack.length) { redoStack.push(track.waypoints); retrace(undoStack.pop()); } }
-  function redoEdit() { if (redoStack.length) { undoStack.push(track.waypoints); retrace(redoStack.pop()); } }
+  function edit(next) {
+    undoStack.push(editState()); redoStack = [];
+    if (undoStack.length > 100) undoStack.shift();
+    applyEdit(next);
+  }
+  // Undo and redo step through the edits.
+  function undoEdit() { if (undoStack.length) { redoStack.push(editState()); applyEdit(undoStack.pop()); } }
+  function redoEdit() { if (redoStack.length) { undoStack.push(editState()); applyEdit(redoStack.pop()); } }
+  // A planned route: a point added on leg `i` (from point i to point i + 1,
+  // the last one back to point 1 in a loop); on a straight leg both halves stay straight.
+  const insertPoint = (i, lon, lat) => { const next = points.slice(); next.splice(i, 0, point(lon, lat, points[i - 1][2] === 1)); return next; };
+  const setLegStraight = (i, on) => points.map((p, k) => k === i - 1 ? point(p[0], p[1], on) : p);
   async function retrace(list, { save = true } = {}) {
     const run = ++editRun, shown = track;
     track.waypoints = list; editBusy = true; render();
@@ -764,7 +820,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // ({ stretch, lngLat, fraction }: the nearest place on its line).
   function pick(point) {
     const r = 14, box = [[point.x - r, point.y - r], [point.x + r, point.y + r]], d2 = q => (q.x - point.x) ** 2 + (q.y - point.y) ** 2;
-    const handles = map.queryRenderedFeatures(box, { layers: ['route-handles'] });
+    const handles = track ? map.queryRenderedFeatures(box, { layers: ['route-handles'] }) : [];
     if (handles.length) {
       const best = handles.map(f => ({ i: f.properties.point, d: d2(map.project(lonLatOf(track.waypoints[f.properties.point] || [0, 0, 0]))) })).sort((a, b) => a.d - b.d)[0];
       if (track.waypoints[best.i]) return { point: best.i };
@@ -772,7 +828,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     let found = null;
     const stretches = new Set(map.queryRenderedFeatures(box, { layers: ['route-line', 'route-straight', 'route-pending'] }).map(f => f.properties.stretch).filter(Number.isInteger));
     for (const i of stretches) {
-      const coords = stretchLines.get(i)?.coords; if (!coords || !editableStretch(track.waypoints, i)) continue;
+      const coords = stretchLines.get(i)?.coords; if (!coords || (track && !editableStretch(track.waypoints, i))) continue;
       const screen = coords.map(c => map.project(c));
       let total = 0; const along = [0];
       for (let k = 1; k < screen.length; k++) { total += Math.hypot(screen[k].x - screen[k - 1].x, screen[k].y - screen[k - 1].y); along.push(total); }
@@ -788,6 +844,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     return { stretch: found.stretch, lngLat: [ll.lng, ll.lat], fraction: found.fraction };
   }
   function neighbours(hit) {
+    if (!track) return { from: points[hit.stretch - 1], to: points[hit.stretch % points.length] };
     const list = track.waypoints;
     if (hit.point !== undefined) return { from: editableStretch(list, hit.point) ? lonLatOf(list[hit.point - 1]) : null, to: editableStretch(list, hit.point + 1) ? lonLatOf(list[hit.point + 1]) : null };
     return { from: lonLatOf(list[hit.stretch - 1]), to: lonLatOf(list[hit.stretch]) };
@@ -795,10 +852,11 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   function onDown(e) {
     const original = e.originalEvent;
     // Only presses on the map itself (not on the menu or a marker).
-    if (!editing || !track || $('route-sheet').hidden || original.target !== map.getCanvas()) return;
+    if (!editing || $('route-sheet').hidden || original.target !== map.getCanvas()) return;
     if (original.touches?.length > 1 || original.button > 0) { drag = null; return; }
-    // (The menu stays through the click that opened it; a press elsewhere closes it.)
-    closeEditMenu();
+    // (The menu stays through the click that opened it; a press elsewhere
+    // closes it, and adds no route point.)
+    if (editMenuPopup) { closeEditMenu(); lastTap = Date.now(); }
     const hit = pick(e.point); if (!hit) return;
     e.preventDefault();
     drag = { hit, start: e.point, at: [e.lngLat.lng, e.lngLat.lat], moved: false };
@@ -817,12 +875,14 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     const { hit, moved, at } = drag; drag = null; lastTap = Date.now();
     if (map) map.getCanvas().style.cursor = '';
     if (!moved) { editMenu(hit); return; }
+    if (!track) { if (points.length < 60) edit({ points: insertPoint(hit.stretch, at[0], at[1]), loop }); else notice('A route can have up to 60 points.'); return; }
     const list = track.waypoints;
     if (hit.point !== undefined) edit(moveWaypoint(list, hit.point, at[0], at[1]));
     else edit(insertWaypoint(list, hit.stretch, at[0], at[1], hit.fraction));
   }
   const timeOf = f => clockTime(f[0]);
   function editMenu(hit) {
+    if (!track) { planMenu(hit); return; }
     const list = track.waypoints;
     if (hit.point !== undefined) {
       const i = hit.point, f = list[i], end = i === 0 || i === list.length - 1;
@@ -840,6 +900,20 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
         straight ? ['Follow the trails again', () => edit(setStraight(list, i, false))] : ['Join with a straight line', () => edit(setStraight(list, i, true))],
       ]);
     }
+  }
+  function planMenu(hit) {
+    const n = points.length;
+    if (hit.point !== undefined) {
+      const i = hit.point, p = points[i];
+      showMenu([p[0], p[1]], `Point ${i + 1}`, '', [[n > 2 ? 'Remove this point' : 'A route needs two points', () => edit({ points: points.filter((_, k) => k !== i), loop }), n <= 2]]);
+      return;
+    }
+    const i = hit.stretch, straight = points[i - 1][2] === 1, shown = stretchLines.get(i) || {};
+    const why = straight ? 'Straight by your choice.' : shown.state === 'error' ? 'No route found.' : shown.source === 'device' ? 'Routed on this device (approximate: BRouter did not answer).' : '';
+    showMenu(hit.lngLat, `Leg ${i} → ${i % n + 1}`, why, [
+      ['Add a point here', () => edit({ points: insertPoint(i, hit.lngLat[0], hit.lngLat[1]), loop }), n >= 60],
+      straight ? ['Follow the trails again', () => edit({ points: setLegStraight(i, false), loop })] : ['Join with a straight line', () => edit({ points: setLegStraight(i, true), loop })],
+    ]);
   }
   function showMenu(lngLat, title, detail, items) {
     closeEditMenu();
@@ -952,10 +1026,12 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       if (track && !$('route-sheet').hidden) fit();
     },
     add(lngLat) {
-      if (Date.now() - lastTap < 400 || editing) return;
+      if (Date.now() - lastTap < 400 || (editing && track)) return;
       if (track) { notice('Clear the imported track to plan a route.'); return; }
       if (points.length >= 60) { notice('A route can have up to 60 points.'); return; }
-      points.push([lngLat.lng, lngLat.lat]); compute();
+      // (While a planned route is edited, a tap on the map extends it, as an edit.)
+      if (editing) { edit({ points: [...points, point(lngLat.lng, lngLat.lat)], loop }); return; }
+      points.push(point(lngLat.lng, lngLat.lat)); compute();
     },
     opened() { drawProfile(); },
     refresh() { render(); },

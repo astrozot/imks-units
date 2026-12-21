@@ -459,7 +459,51 @@ try {
   assert.ok(stops[1].includes(figures[0]), `The last point carries the route distance: ${stops[1]} / ${figures[0]}`);
   if (process.env.TERRA_ROUTE_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_ROUTE_SCREENSHOT });
   await page.click('[data-mode="bike"]');
-  await page.waitForFunction(() => !document.querySelector('#route-sheet').classList.contains('busy') && /Routed on this device/.test(document.querySelector('#route-note').textContent));
+  await page.waitForFunction(() => !document.querySelector('#route-sheet').classList.contains('routing') && /Routed on this device/.test(document.querySelector('#route-note').textContent));
+  // Edit a planned route: Loop stays, a leg joined straight, a point added by
+  // dragging the line, Undo / Redo through the edits.
+  assert.ok(await page.locator('#route-edit').isVisible() && await page.locator('#route-loop').isVisible());
+  const planIdle = () => page.waitForFunction(() => /^Editing/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('routing'), null, { timeout: 30000 });
+  await page.click('#route-edit');
+  await planIdle();
+  assert.ok(await page.locator('#route-redo').isVisible() && await page.locator('#route-import').isHidden());
+  const planView = () => page.evaluate(async () => (await window.terraTestMap.getSource('route').getData()).features.filter(f => Number.isInteger(f.properties.stretch)).map(f => ({ ...f.properties, coords: f.geometry.coordinates })));
+  // The middle of leg 1, on the map clear of the sheet.
+  const legMiddle = () => page.evaluate(async () => {
+    const map = window.terraTestMap, line = (await map.getSource('route').getData()).features.find(f => f.properties.stretch === 1).geometry.coordinates;
+    const c = line[Math.floor(line.length / 2)], mid = line.length > 2 ? c : [(line[0][0] + line[1][0]) / 2, (line[0][1] + line[1][1]) / 2];
+    const idle = new Promise(resolve => map.once('idle', resolve));
+    map.easeTo({ center: mid, offset: [220, 0], duration: 0 }); map.triggerRepaint();
+    await idle;
+    const box = map.getCanvas().getBoundingClientRect(), p = map.project(mid);
+    return [box.left + p.x, box.top + p.y];
+  });
+  let [px, py] = await legMiddle();
+  await page.mouse.click(px, py);
+  await page.waitForSelector('.edit-menu', { timeout: 3000 });
+  assert.match(await page.locator('.edit-menu b').textContent(), /^Leg 1 → 2/);
+  await page.getByRole('button', { name: 'Join with a straight line' }).click();
+  await planIdle();
+  const planShows = async (test, what) => { for (let i = 0; i < 50; i++) { if (test(await planView())) return; await page.waitForTimeout(100); } assert.fail(what); };
+  await planShows(view => view.length === 1 && view[0].state === 'straight', 'leg 1 drawn straight');
+  assert.match(await page.textContent('#route-note'), /Straight lines between the points/);
+  [px, py] = await legMiddle();
+  await page.mouse.move(px, py); await page.mouse.down(); await page.mouse.move(px + 20, py + 30, { steps: 5 }); await page.mouse.move(px + 40, py + 60, { steps: 5 }); await page.mouse.up();
+  await planIdle();
+  await planShows(view => view.length === 2 && view.every(f => f.state === 'straight'), 'a point added: both halves straight');
+  assert.equal(await page.locator('.route-point').count(), 3);
+  await page.click('#route-undo'); await planIdle();
+  assert.equal(await page.locator('.route-point').count(), 2);
+  await page.click('#route-redo'); await planIdle();
+  assert.equal(await page.locator('.route-point').count(), 3);
+  await page.click('#route-undo'); await page.click('#route-undo'); await planIdle();
+  await planShows(view => view.length === 1 && view[0].state === 'ok', 'routed again after undo');
+  assert.ok(await page.locator('#route-undo').isDisabled());
+  await page.click('#route-edit');
+  assert.equal(await page.getAttribute('#route-edit', 'aria-pressed'), 'false');
+  assert.match(await page.textContent('#route-note'), /^Routed on this device/);
+  assert.ok(await page.locator('#route-import').isVisible() && await page.locator('#route-redo').isHidden());
+  console.log('Planned route editing passed.');
   await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
   await page.waitForFunction(() => document.querySelectorAll('.route-point').length === 0);
   console.log('Offline on-device route with profile passed.');
@@ -489,7 +533,7 @@ try {
   // The track survives a reload of the sheet's state (remembered).
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:route')).track.segments.length), 2);
   await page.locator('#route-reverse').click();
-  await page.waitForFunction(() => /Imported “Two days”/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'));
+  await page.waitForFunction(() => /Imported “Two days”/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('routing'));
   await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
   await page.waitForFunction(() => document.querySelectorAll('.route-point').length === 0 && /Tap the map/.test(document.querySelector('#route-note').textContent));
   await page.locator('#route-sheet [data-close]').click();
@@ -510,11 +554,11 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('#log-list .log-trip').length === 1);
   assert.match(await page.locator('#log-list .log-trip').textContent(), /275 points/);
   await page.locator('#log-list .log-trip').click();
-  await page.waitForFunction(() => /likely walk between your logged positions.*one ride left out/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 60000 }).catch(async error => { throw new Error(`${error.message}: ${await page.locator('#route-note').textContent()} | ${await page.locator('#notice').textContent()}`); });
+  await page.waitForFunction(() => /likely walk between your logged positions.*one ride left out/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('routing'), null, { timeout: 60000 }).catch(async error => { throw new Error(`${error.message}: ${await page.locator('#route-note').textContent()} | ${await page.locator('#notice').textContent()}`); });
   assert.ok(!(await page.locator('#route-sheet').isHidden()));
-  assert.equal(await page.locator('.route-point').count(), 2, 'Only the start and the end are markers');
   const logStops = await page.locator('#route-stop-list li').count();
   assert.ok(logStops >= 10 && logStops <= 25, `A route point every ten minutes: ${logStops}`);
+  assert.equal(await page.locator('.route-point').count(), logStops, 'A marker at every route point, as listed');
   assert.match(await page.locator('#route-stop-list li').first().textContent(), /\d\d:\d\d/, 'Points carry their clock times');
   const recordText = await page.locator('#route-record').textContent();
   assert.ok(await page.locator('#route-record').isVisible(), 'Track statistics');
@@ -534,9 +578,9 @@ try {
   await page.click('#open-track');
   await page.waitForFunction(() => /5 points/.test(document.querySelector('#log-list .log-trip')?.textContent));
   await page.locator('#log-list .log-trip').click();
-  await page.waitForFunction(() => /likely walk between your logged positions/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 30000 });
+  await page.waitForFunction(() => /likely walk between your logged positions/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('routing'), null, { timeout: 30000 });
   assert.ok(await page.locator('#route-edit').isVisible() && await page.locator('#route-loop').isHidden());
-  const editIdle = () => page.waitForFunction(() => /^Editing/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), null, { timeout: 30000 });
+  const editIdle = () => page.waitForFunction(() => /^Editing/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('routing'), null, { timeout: 30000 });
   await page.click('#route-edit');
   await editIdle();
   assert.equal(await page.getAttribute('#route-edit', 'aria-pressed'), 'true');
@@ -623,7 +667,7 @@ try {
   await page.locator('#route-sheet [data-close]').click();
   await page.click('#open-track');
   await page.locator('#log-list .log-trip').click();
-  const shownAs = word => page.waitForFunction(word => new RegExp(`likely ${word} between your logged positions.*stretch`).test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('busy'), word, { timeout: 30000 });
+  const shownAs = word => page.waitForFunction(word => new RegExp(`likely ${word} between your logged positions.*stretch`).test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('routing'), word, { timeout: 30000 });
   await shownAs('walk');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:route')).track.waypoints.filter(f => f[6] === 1).length), 1);
   // Another mode while the trip is shown: traced again for it, the edits kept.
