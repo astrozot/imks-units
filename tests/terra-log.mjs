@@ -2,7 +2,7 @@
 // statistics of tracks with times (speeds, climbing rates, pace).
 import assert from 'node:assert/strict';
 import { addFix, settle, validLog, trips, removeTrip, joinTrips, logGpx, distance, fixesKey, LOG_LIMIT } from '../terra/position-log.js';
-import { planPairs, assemble, believable, despike, skippable, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from '../terra/log-trace.js';
+import { planPairs, assemble, believable, despike, skippable, fitTrace, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from '../terra/log-trace.js';
 import { timedStretches, trackStats, nearestPace } from '../terra/track-stats.js';
 import { resample, walkingSeconds, lineLength } from '../terra/route-profile.js';
 
@@ -81,7 +81,12 @@ const add = (log, f, explicit = false) => addFix(log, f, { explicit, trip: T0 })
   assert.equal(settle(settle(null, at(0, 15), now(0)).waiting, at(70, 45), now(70)).take.accuracy, 45, 'a best over a minute old is forgotten');
 }
 
-// The track between fixes: routed legs joined at the trail, short spurs cut.
+// The track between fixes: routed legs joined at the trail; nothing is cut from them.
+const fakeRouter = legs => {
+  const key = (a, b) => `${a[1]},${a[2]}|${b[1]},${b[2]}`, asked = [];
+  const leg = (a, b) => { asked.push(key(a, b)); const coords = legs[key(a, b)]; return coords ? { coords, length: lineLength(coords) } : { error: 'no route' }; };
+  return { asked, routeAll: async pairs => { for (const p of pairs) if (p.route && !p.leg) p.leg = leg(p.a, p.b); }, routeOne: async (a, b) => leg(a, b) };
+};
 {
   const E = 10.8, N = 45.9, f = (min, lon, lat, acc = 10, gap = 0) => [T0 + min * MIN, lon, lat, acc, T0, gap];
   const leg = coords => ({ coords, length: lineLength(coords) });
@@ -91,19 +96,56 @@ const add = (log, f, explicit = false) => addFix(log, f, { explicit, trip: T0 })
   assert.deepEqual(pairs.map(p => p.route ? 'route' : p.stay ? 'stay' : p.ride ? 'ride' : 'gap'), ['route', 'route', 'stay', 'ride', 'gap']);
   pairs[0].leg = leg([[E, N], [E + .001, N], [E + .001, N + .0003]]);
   pairs[1].leg = leg([[E + .001, N + .0003], [E + .001, N], [E + .002, N]]);
-  const { segments, joined, guessed, rides, cut } = assemble(pairs, 12);
-  assert.equal(cut, 1, 'the spur up the side street is cut'); assert.equal(guessed, 0); assert.equal(rides, 1);
+  const { segments, joined, guessed, rides } = assemble(pairs, 12);
+  assert.equal(guessed, 0); assert.equal(rides, 1);
   assert.equal(segments.length, 1); assert.deepEqual(joined, [false]);
-  assert.deepEqual(segments[0].map(c => [c[0], c[1]]), [[E, N], [E + .001, N], [E + .002, N], [E + .002, N]], 'starts on the street, not at the fix; ends with the stay');
-  assert.equal(segments[0][1][3], T0 + 2 * MIN, 'the cut fix keeps its time at the junction');
+  assert.deepEqual(segments[0].map(c => [c[0], c[1]]), [[E, N], [E + .001, N], [E + .001, N + .0003], [E + .001, N], [E + .002, N], [E + .002, N]], 'starts on the street, not at the fix; nothing cut; ends with the stay');
+  assert.equal(segments[0][2][3], T0 + 2 * MIN, 'the fix has its time where the legs meet');
   assert.equal(segments[0].at(-1)[3], T0 + 5 * MIN);
-  // A long walk out and back is kept; a long detour is drawn straight.
-  const out = planPairs([f(0, E, N), f(10, E, N + .003), f(20, E + .0005, N)], 12);
-  out[0].leg = leg([[E, N], [E, N + .003]]); out[1].leg = leg([[E, N + .003], [E, N], [E + .0005, N]]);
-  assert.equal(assemble(out, 12).cut, 0);
+  // A long detour is drawn straight.
   const far = planPairs([f(0, E, N), f(10, E, N + .001)], 12);
   far[0].leg = leg([[E, N], [E + .01, N], [E + .01, N + .001], [E, N + .001]]);
   assert.equal(assemble(far, 12).guessed, 1);
+}
+// Fixes that do not fit are left out and the trip routed again without them.
+{
+  const E = 10.8, N = 45.9, f = (min, lon, lat, acc = 10) => [T0 + min * MIN, lon, lat, acc, T0, 0];
+  const k = (a, b) => `${a[1]},${a[2]}|${b[1]},${b[2]}`;
+  // The middle fix 33 m up a side street (Â± 10 m): the route without it passes 33 m away.
+  const side = [f(0, E, N), f(2, E + .001, N + .0003), f(4, E + .002, N)];
+  const router = fakeRouter({
+    [k(side[0], side[1])]: [[E, N], [E + .001, N], [E + .001, N + .0003]],
+    [k(side[1], side[2])]: [[E + .001, N + .0003], [E + .001, N], [E + .002, N]],
+    [k(side[0], side[2])]: [[E, N], [E + .001, N], [E + .002, N]],
+  });
+  const fitted = await fitTrace(side, 12, router);
+  assert.deepEqual(fitted.skipped, [1], 'the side-street fix is left out');
+  assert.deepEqual(fitted.pairs.map(p => p.i), [2], 'one leg from the first fix to the last');
+  assert.ok(assemble(fitted.pairs, 12).segments[0].every(c => c[1] === N), 'the line stays on the street');
+  assert.ok(fitted.routed.some(p => p.a === side[0] && p.b === side[2]), 'the leg skipping it is kept');
+  // A walk 333 m up and back (the fix at the end): the route without it passes far away. Kept.
+  const walk = [f(0, E, N), f(10, E, N + .003), f(20, E + .0005, N)];
+  const there = await fitTrace(walk, 12, fakeRouter({
+    [k(walk[0], walk[1])]: [[E, N], [E, N + .003]], [k(walk[1], walk[2])]: [[E, N + .003], [E, N], [E + .0005, N]], [k(walk[0], walk[2])]: [[E, N], [E + .0005, N]],
+  }));
+  assert.deepEqual(there.skipped, []);
+  // Matched to a lane 120 m north, up one way and down another, the fix on the street: left out.
+  const lane = [f(0, E, N), f(3, E + .002, N + .0001), f(6, E + .004, N)];
+  const lanes = { [k(lane[0], lane[1])]: [[E, N], [E + .0018, N], [E + .0019, N + .0011], [E + .002, N + .0011]], [k(lane[1], lane[2])]: [[E + .002, N + .0011], [E + .0021, N + .0011], [E + .0022, N + .00002], [E + .004, N]], [k(lane[0], lane[2])]: [[E, N], [E + .004, N]] };
+  assert.deepEqual((await fitTrace(lane, 12, fakeRouter(lanes))).skipped, [1], 'the lanes are left out');
+  // The same with the fix up there (you went there): kept.
+  const went = [lane[0], f(3, E + .002, N + .0011), lane[2]];
+  assert.deepEqual((await fitTrace(went, 12, fakeRouter({ [k(went[0], went[1])]: lanes[k(lane[0], lane[1])], [k(went[1], went[2])]: lanes[k(lane[1], lane[2])], [k(went[0], went[2])]: lanes[k(lane[0], lane[2])] }))).skipped, []);
+  // A bend around a corner at the fix (11 m in, 28 m out, the ends 37 m apart) does not even raise a doubt.
+  const x = m => E + m / 77500, y = m => N + m / 111200;
+  const bend = [f(0, x(-27), y(-137)), f(3, x(0), y(0), 5), f(6, x(22), y(163))];
+  const corner = fakeRouter({ [k(bend[0], bend[1])]: [[x(-27), y(-137)], [x(11), y(-18)], [x(6), y(-10)], [x(5), y(-7)], [x(-2), y(-3)]], [k(bend[1], bend[2])]: [[x(-2), y(-3)], [x(-6), y(-1)], [x(-16), y(6)], [x(-14), y(15)], [x(-12), y(22)], [x(-2), y(41)], [x(22), y(163)]] });
+  const round = await fitTrace(bend, 12, corner);
+  assert.deepEqual(round.skipped, []); assert.equal(corner.asked.length, 2, 'no leg skipping it asked for');
+  assert.ok(assemble(round.pairs, 12).segments[0].some(c => Math.abs(c[0] - x(-16)) < 1e-9), 'the track goes round the corner');
+  // A waypoint placed by hand is never left out.
+  const hand = [side[0], [...side[1].slice(0, 3), 0, T0, 0, 0], side[2]];
+  assert.deepEqual((await fitTrace(hand, 12, fakeRouter({ [k(hand[0], hand[1])]: [[E, N], [E + .001, N], [E + .001, N + .0003]], [k(hand[1], hand[2])]: [[E + .001, N + .0003], [E + .001, N], [E + .002, N]], [k(hand[0], hand[2])]: [[E, N], [E + .002, N]] }))).skipped, []);
 }
 
 function near(a, b, tolerance) { assert.ok(Math.abs(a - b) <= tolerance, `${a} â‰‰ ${b} Â± ${tolerance}`); }
@@ -191,32 +233,13 @@ function near(a, b, tolerance) { assert.ok(Math.abs(a - b) <= tolerance, `${a} â
   const beside = handTrace(45.9001);
   assert.ok(beside.segments[0].every(c => c[1] === 45.9002), 'joins the trail, no spike out to it');
   assert.equal(beside.segments[0][2][3], T + 10 * MIN, 'the trail point there has its time');
-  // Farther off (67 m): the line goes there and back, and that is not cut as noise.
+  // Farther off (67 m): the line goes there and back.
   const off = handTrace(45.9008);
   assert.ok(off.segments[0].some(c => c[0] === 10.81 && c[1] === 45.9008 && c[3] === T + 10 * MIN), 'the line reaches the waypoint');
-  assert.equal(off.cut, 0);
   // Never merged into a stay, even 5 m from the last point; the time next to it is not checked.
   const close = planPairs([at(0, 10.8, 45.9), [T + MIN, 10.80005, 45.9, 0, T, 0, 0]], 12);
   assert.ok(close[0].route);
   assert.ok(believable({ ...close[0], seconds: 1 }, { coords: [[10.8, 45.9], [10.80005, 45.9]], length: 4 }, 5), 'no speed check by a hand-placed point');
-}
-// Spurs at a fix that are not retraced point by point: out along one way, back along another.
-{
-  const E = 10.8, N = 45.9, f = (min, lon, lat, acc = 10) => [T0 + min * MIN, lon, lat, acc, T0, 0];
-  const leg = coords => ({ coords, length: lineLength(coords) });
-  // The fix is on the main street (at E+.002); the router took it to a lane 120 m north
-  // (a triangle: up one lane, back down another). The fix is beside the street: cut.
-  const fixes = [f(0, E, N), f(3, E + .002, N + .0001), f(6, E + .004, N)];
-  const pairs = planPairs(fixes, 12);
-  pairs[0].leg = leg([[E, N], [E + .0018, N], [E + .0019, N + .0011], [E + .002, N + .0011]]);
-  pairs[1].leg = leg([[E + .002, N + .0011], [E + .0021, N + .0011], [E + .0022, N + .00002], [E + .004, N]]);
-  const result = assemble(pairs, 12);
-  assert.equal(result.cut, 1, 'the triangle is cut');
-  assert.ok(result.segments[0].every(c => c[1] < N + .0005), 'nothing left up the lanes');
-  // The same shape with the fix up there (you went there): kept.
-  const went = planPairs([f(0, E, N), f(3, E + .002, N + .0011), f(6, E + .004, N)], 12);
-  went[0].leg = pairs[0].leg; went[1].leg = pairs[1].leg;
-  assert.ok(assemble(went, 12).segments[0].some(c => c[1] >= N + .0011), 'still goes up the lane');
 }
 // Out-and-backs inside a routed leg (into a lane and straight back) go; hairpins stay.
 {
@@ -231,7 +254,7 @@ function near(a, b, tolerance) { assert.ok(Math.abs(a - b) <= tolerance, `${a} â
   const long = [[x(0), y(0)], [x(0), y(150)], [x(1), y(150)], [x(1), y(1)], [x(50), y(0)]];
   assert.equal(despike(long).length, 5);
 }
-// An uncertain fix that makes a detour, with the route skipping it passing near: left out.
+// Left out when going through it is a detour and the route skipping it passes within its reach.
 {
   const E = 10.8, N = 45.9, x = m => E + m / 77500, y = m => N + m / 111200;
   const leg = coords => ({ coords, length: lineLength(coords) });
@@ -240,7 +263,8 @@ function near(a, b, tolerance) { assert.ok(Math.abs(a - b) <= tolerance, `${a} â
   const inLeg = leg([[x(0), y(0)], [x(100), y(0)], [x(100), y(60)]]), outLeg = leg([[x(100), y(60)], [x(100), y(0)], [x(200), y(0)]]);
   const fixAt = (northM, accuracy) => [T0, x(100), y(northM), accuracy, T0, 0];
   assert.ok(skippable(fixAt(30, 35), inLeg, outLeg, across), 'Â± 35 m, 30 m off the way on, 120 m detour');
-  assert.ok(!skippable(fixAt(30, 15), inLeg, outLeg, across), 'a good fix is kept');
+  assert.ok(!skippable(fixAt(50, 10), inLeg, outLeg, across), 'a good fix 50 m off is kept');
+  assert.ok(skippable(fixAt(30, 10), inLeg, outLeg, across), 'a good fix 30 m off, 120 m detour: left out');
   assert.ok(!skippable(fixAt(30, 0), inLeg, outLeg, across), 'a point placed by hand is kept');
   assert.ok(!skippable(fixAt(85, 35), inLeg, outLeg, across), 'far from the way on: you were there');
   assert.ok(!skippable(fixAt(30, 70), inLeg, outLeg, across), 'detour within twice its accuracy');

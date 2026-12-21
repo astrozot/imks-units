@@ -1,8 +1,9 @@
 // The likely track between logged positions. Every two consecutive fixes are
-// routed along the trails and streets, like a planned route; the routed legs
-// are then joined at the trail points nearest to the fixes (not at the fixes
-// themselves, which are off by a few metres), and the short spurs where a
-// leg runs out to a noisy fix and back are cut. Pure functions
+// routed along the trails and streets, like a planned route; fixes that do
+// not fit (the line would run out to them and back) are left out and the
+// trip routed again without them (fitTrace). The routed legs are joined at
+// the trail points nearest to the fixes (not at the fixes themselves, which
+// are off by a few metres); nothing is cut from them. Pure functions
 // (tested in Node); the routing itself is done by the route planner.
 // A fix is [time ms, lon, lat, accuracy m, trip id, gap]; gap = 1 for the
 // first fix after a pause (not joined to the one before).
@@ -21,8 +22,6 @@ const point = (lon, lat) => [0, lon, lat];
 const metres = (a, b) => distance(point(a[0], a[1]), point(b[0], b[1]));
 // Fixes closer than this to the last one count as staying put (GPS jitter).
 export const noiseOf = (a, b) => Math.max(20, a[3] ?? 20, b[3] ?? 20);
-// A spur shorter than this (out to a fix and back) is noise, not a walk out and back.
-export const SPUR = 80;
 
 // The pairs to route: `{ a, b, seconds, straight }`, plus `{ stay }` where the
 // fixes are in the same place, `{ ride }` where they are too far apart for
@@ -69,15 +68,12 @@ export function unbelievable(pair, leg, maxKmh) {
 }
 function lineMetres(coords) { let s = 0; for (let i = 1; i < coords.length; i++) s += metres(coords[i - 1], coords[i]); return s; }
 
-// A short excursion where a leg ends at a fix and the next starts there:
-// the track runs out to the trail point nearest the fix and comes back to
-// where it was (along the same way, or along another one). Such a spur is
-// noise when it is short (`spur` each way), or, up to `LONG` each way, when
-// the fix itself lies near where the track would go on without it (a fix
-// that was matched to the wrong trail). Returns { p, q }, current[p] and
-// line[q] being the same place (within 10 m) or a little apart along the way
-// on (the fix within reach of the line between them): the part between is
-// cut; or null.
+// Does the line run out and come back where a leg ends at a fix and the
+// next starts there? Out to the trail point nearest the fix and back to where
+// it was, along the same way or down another one a little farther along
+// (then three times as long as the step it saves: a bend around a corner is
+// not a spur), up to LONG each way. A sign that the fix does not fit: the
+// trace then tries without it (fitTrace); nothing is cut.
 export const LONG = 300;
 const flat = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos(b[1] * Math.PI / 180), (a[1] - b[1]) * 110574);
 function toSegment(x, a, b) {
@@ -85,27 +81,22 @@ function toSegment(x, a, b) {
   const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy, t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
   return Math.hypot(ax + dx * t, ay + dy * t);
 }
-export function excursion(current, line, fix, spur = SPUR) {
-  const back = [0], forth = [0], r = reach(fix), at = [fix[1], fix[2]];
-  for (let j = current.length - 2; j >= 0 && back.at(-1) <= LONG; j--) back.push(back.at(-1) + flat(current[j], current[j + 1]));
-  for (let k = 1; k < line.length - 1 && forth.at(-1) <= LONG; k++) forth.push(forth.at(-1) + flat(line[k], line[k - 1]));
-  let best = null;
+export function spurAt(into, out) {
+  if (into.length < 2 || out.length < 2) return false;
+  const back = [0], forth = [0];
+  for (let j = into.length - 2; j >= 0 && back.at(-1) <= LONG; j--) back.push(back.at(-1) + flat(into[j], into[j + 1]));
+  for (let k = 1; k < out.length && forth.at(-1) <= LONG; k++) forth.push(forth.at(-1) + flat(out[k], out[k - 1]));
   for (let j = 1; j < back.length; j++) {
-    const p = current.length - 1 - j;
+    const p = into.length - 1 - j;
     for (let q = 1; q < forth.length; q++) {
-      const out = back[j], home = forth[q], most = Math.max(out, home);
+      const a = back[j], b = forth[q], most = Math.max(a, b);
       // Out and back about as far (a loop that starts here is not a spur).
-      if (Math.min(out, home) < .3 * most || most > LONG || (best && out + home <= best.length)) continue;
-      // Back where it was, or (down another way) a little farther along.
-      const gap = flat(current[p], line[q]);
-      if (gap > r) continue;
-      // Long, farther along, or by a waypoint placed by hand: only where the
-      // fix is beside the track's way on.
-      if ((most > spur || gap >= 10 || fix[3] === 0) && toSegment(at, current[p], line[q]) > r) continue;
-      best = { p, q, length: out + home };
+      if (most < 5 || most > LONG || Math.min(a, b) < .3 * most) continue;
+      const gap = flat(into[p], out[q]);
+      if (gap < 10 || (gap <= 40 && a + b >= 3 * gap)) return true;
     }
   }
-  return best && { p: best.p, q: best.q };
+  return false;
 }
 
 // A routed line without the out-and-backs a router sometimes makes in the
@@ -141,28 +132,70 @@ function retraced(c, i, j, limit) {
   return true;
 }
 
-// An uncertain fix (worse than ±UNCERTAIN m, not placed by hand) is left
-// out when going through it is a clear detour, longer by more than twice its
-// accuracy (at least 50 m), and the route that skips it still passes within
-// its reach: it is noise, matched to the wrong trail. `inLeg` and `outLeg`
-// are the routed legs to and from it, `across` the leg skipping it.
+// Fitting the fixes: a fix that does not fit, routed through, makes the
+// line run out and back (a spur), end away from it, or (an uncertain fix,
+// worse than ±UNCERTAIN m) take a detour. Such a fix is tried without: it is
+// left out when going through it is longer, by more than twice its accuracy
+// (at least 20 m), than the route that skips it, and that route still passes
+// within its reach (twice its accuracy, at least 40 m). Otherwise you went there: it stays. Waypoints placed
+// by hand always stay.
 export const UNCERTAIN = 20;
+const lineOf = leg => despike(leg.coords);
+export function suspicious(fix, inLeg, outLeg) {
+  if (fix[3] === 0) return false;
+  if (fix[3] > UNCERTAIN) return true;
+  const into = lineOf(inLeg), out = lineOf(outLeg), at = [fix[1], fix[2]];
+  return flat(into.at(-1), at) > reach(fix) || spurAt(into, out);
+}
 export function skippable(fix, inLeg, outLeg, across) {
-  if (!(fix[3] > UNCERTAIN) || ![inLeg, outLeg, across].every(l => l && !l.error && l.coords?.length > 1)) return false;
-  const length = l => l.length ?? lineMetres(l.coords), at = [fix[1], fix[2]];
-  if (length(inLeg) + length(outLeg) <= length(across) + Math.max(50, 2 * fix[3])) return false;
+  if (fix[3] === 0 || ![inLeg, outLeg, across].every(l => l && !l.error && l.coords?.length > 1)) return false;
+  const length = l => lineMetres(lineOf(l)), at = [fix[1], fix[2]], margin = Math.max(20, 2 * (fix[3] ?? 20));
+  if (length(inLeg) + length(outLeg) <= length(across) + margin) return false;
+  const line = lineOf(across);
   let near = Infinity;
-  for (let k = 1; k < across.coords.length; k++) near = Math.min(near, toSegment(at, across.coords[k - 1], across.coords[k]));
+  for (let k = 1; k < line.length; k++) near = Math.min(near, toSegment(at, line[k - 1], line[k]));
   return near <= reach(fix);
+}
+// The pairs to join, after leaving out the fixes that do not fit: routed by
+// `routeAll(pairs, first)` (sets `leg` on the routed pairs) and
+// `routeOne(a, b)` (the leg skipping a fix), a few rounds (a fix left out
+// changes its neighbours' legs). `pairs[].i` keep the fixes' own indices.
+// Returns { pairs, skipped, routed } (routed: every pair routed, to keep), or
+// null once `current()` is false.
+export async function fitTrace(fixes, maxKmh, { routeAll, routeOne, current = () => true, rounds = 3 }) {
+  const skipped = new Set(), routed = [];
+  let pairs;
+  for (let round = 0; ; round++) {
+    const kept = fixes.map((f, k) => k).filter(k => !skipped.has(k));
+    pairs = planPairs(kept.map(k => fixes[k]), maxKmh).map(p => ({ ...p, i: kept[p.i] }));
+    await routeAll(pairs, round === 0);
+    if (!current()) return null;
+    routed.push(...pairs);
+    if (round >= rounds) break;
+    const drop = [];
+    for (let n = 1; n < kept.length - 1; n++) {
+      const k = kept[n], f = fixes[k], into = pairs.find(p => p.i === k), out = pairs.find(p => p.i === kept[n + 1]);
+      // (Not two neighbours in one round: each was judged with the other in place.)
+      if (drop.includes(kept[n - 1]) || !into?.route || !out?.route || out.a !== f) continue;
+      if (!believable(into, into.leg, maxKmh) || !believable(out, out.leg, maxKmh) || !suspicious(f, into.leg, out.leg)) continue;
+      const across = await routeOne(into.a, out.b);
+      if (!current()) return null;
+      routed.push({ route: true, a: into.a, b: out.b, leg: across });
+      if (skippable(f, into.leg, out.leg, across)) drop.push(k);
+    }
+    if (!drop.length) break;
+    for (const k of drop) skipped.add(k);
+  }
+  return { pairs, skipped: [...skipped].sort((a, b) => a - b), routed };
 }
 
 // Joins the pairs (with `leg` set on the routed ones) into track segments of
 // [lon, lat, ele, time] points: a new segment every `stopEvery` ms (a route
 // point), `joined[i]` = segment i continues segment i - 1. Rides and pauses
 // end a segment without joining.
-export function assemble(pairs, maxKmh, { stopEvery = 600000, spur = SPUR } = {}) {
+export function assemble(pairs, maxKmh, { stopEvery = 600000 } = {}) {
   const segments = [], joined = [];
-  let current = null, currentStart = 0, guessed = 0, rides = 0, cut = 0, straightened = 0;
+  let current = null, currentStart = 0, guessed = 0, rides = 0, straightened = 0;
   const at = (f, time = f[0]) => [f[1], f[2], null, time];
   for (const pair of pairs) {
     const { a, b } = pair;
@@ -184,15 +217,6 @@ export function assemble(pairs, maxKmh, { stopEvery = 600000, spur = SPUR } = {}
       if (metres(line.at(-1), at(b)) > reach(b)) line.push(at(b));
       line[0][3] = a[0]; line.at(-1)[3] = b[0];
     } else { guessed++; line = [at(a), at(b)]; }
-    if (current && current.length > 1 && line.length > 2) {
-      const spurAt = excursion(current, line, a, spur);
-      if (spurAt) {
-        cut++;
-        current.splice(spurAt.p + 1);
-        line = line.slice(spurAt.q);
-        if (!Number.isFinite(current.at(-1)[3])) current.at(-1)[3] = a[0];
-      }
-    }
     if (current && a[0] - currentStart < stopEvery) {
       // Usually the leg starts where the last one ended (the same trail point).
       current.push(...(metres(current.at(-1), line[0]) < 3 ? line.slice(1) : line));
@@ -203,7 +227,7 @@ export function assemble(pairs, maxKmh, { stopEvery = 600000, spur = SPUR } = {}
       joined.push(current !== null); current = line; currentStart = a[0]; segments.push(current);
     }
   }
-  return { segments, joined, guessed, rides, cut, straightened };
+  return { segments, joined, guessed, rides, straightened };
 }
 
 // --- Editing the waypoints (pure: each returns a new list) -------------------------

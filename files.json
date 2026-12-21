@@ -6,8 +6,8 @@
    "digest": "ab50069ccdf226c2"
   },
   "terra/sw.js": {
-   "version": "terra-v169",
-   "digest": "4a45741a9d246348"
+   "version": "terra-v172",
+   "digest": "3fc93dcff5cbf3f1"
   },
   "aqua/sw.js": {
    "version": "aqua-v36",
@@ -201,7 +201,7 @@
   "terra/avalanche-layer.js": "8d961289c1036509",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "de1f81e0a62e1932",
-  "terra/config.js": "143e6b1077f0b2ad",
+  "terra/config.js": "fd47728add189b44",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
   "terra/download.js": "fbaed117af69f628",
@@ -218,7 +218,7 @@
   "terra/icons.js": "77f7be33fed6ec05",
   "terra/index.html": "f6faa87e324e2ce2",
   "terra/location.js": "7480307b69ad7b64",
-  "terra/log-trace.js": "e4bfb533a16df70d",
+  "terra/log-trace.js": "eb54ed38a9e87dae",
   "terra/log-ui.js": "548f2414cc5fe09d",
   "terra/manifest.webmanifest": "ba6a3487bf0df8e8",
   "terra/map-performance.js": "78893d70b1da180c",
@@ -233,12 +233,12 @@
   "terra/places-ui.js": "4616fff980f95bd8",
   "terra/places.js": "7580b74d58a29c2e",
   "terra/position-log.js": "95356a6406030480",
-  "terra/README.md": "12c4d5844df75991",
+  "terra/README.md": "ff92602e3948feb2",
   "terra/route-graph.js": "40602ab1ecbaca20",
   "terra/route-profile.js": "c0c16f23696a0818",
   "terra/route-weather.js": "f377e94170885b1e",
   "terra/route-worker.js": "93e39d691cbf7fd6",
-  "terra/route.js": "8f8fff60fceb51a7",
+  "terra/route.js": "529534ebfaeed606",
   "terra/saved-tiles.js": "77ee30aa81922e46",
   "terra/search.js": "2a8abb4414d7b131",
   "terra/sky.js": "51f906cab0926601",

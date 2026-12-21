@@ -167,16 +167,19 @@ every pair of fixes is routed along the trails and streets like a planned leg
 (two at a time, cached, so the live track only routes its newest pair). Legs
 are joined at the trail points nearest the fixes, not at the fixes (which are
 a few metres off, e.g. inside a building), unless a fix is far from any trail;
-a leg that runs out to a noisy fix and back is cut: a spur under 80 m each
-way, or up to 300 m where the fix lies beside the track's way on (a fix
-matched to the wrong trail), whether it comes back the same way or down
-another one; fixes closer than the noise count as staying put. Out-and-backs
-a router makes in the middle of a leg (into a side lane and straight back, up
-to 100 m, over the same ground) are taken out too; hairpins stay. An
-uncertain fix (worse than ±20 m) is left out when going through it is a
-detour longer than twice its accuracy (at least 50 m) and the route that
-skips it still passes within its reach: in *Edit* it shows as a grey handle,
-and dragging it where you were makes it count. A routed leg longer
+fixes closer than the noise count as staying put. The router's lines are
+never cut across: a fix that does not fit is left out and the trip routed
+again without it. A fix is suspect when it is uncertain (worse than ±20 m),
+when its leg ends far from it, or when the legs into and out of it make an
+out-and-back (a spur up to 300 m); for each suspect the leg that skips it is
+routed, and the fix is left out when going through it is longer than
+skipping it by more than twice its accuracy (at least 20 m) and the route
+that skips it still passes near it. Up to three rounds, never two
+neighbours in the same round; points placed by hand always count. In *Edit*
+a left-out fix shows as a grey handle, and dragging it where you were makes
+it count. Out-and-backs a router makes in the middle of a leg (into a side
+lane and straight back, up to 100 m, over the same ground) are taken out;
+hairpins stay. A routed leg longer
 than you could have walked in the time, or a detour over 2.5 × the straight
 distance + 150 m, is drawn straight, and pairs faster than walking (12 km/h;
 45 km/h for Bike) count as rides and are left out. Hundreds of fixes are
@@ -192,7 +195,9 @@ likely walk, ride or drive.
 The rebuilt track is kept (trip-tracks.js, IndexedDB `terra-trips`), so a
 trip opens at once the next time. *Stop* starts building it in the background,
 and *Show* waits for that build. A kept track belongs to the exact fixes it was
-built from, and to its mode (a key of their times, places and pauses): joining, splitting or a
+built from, to its mode and to the rules it was traced by (a track from
+older rules is traced again from its kept legs, without routing, edits
+kept) (a key of their times, places and pauses): joining, splitting or a
 new fix rebuilds it. A build where some leg could not be routed at all (no
 connection, no map tiles) is not kept, so the next showing tries again. The
 tracks of removed or joined trips are dropped when Terra starts. Rebuilding

@@ -604,7 +604,7 @@ try {
   });
   for (let i = 0; i < 100 && !(await keptTracks()).length; i++) await page.waitForTimeout(100);
   const [kept] = await keptTracks();
-  assert.match(kept.key, /^3:/); assert.equal(kept.mode, 'hike'); assert.deepEqual(kept.track.segments, []);
+  assert.match(kept.key, /^3:/); assert.equal(kept.mode, 'hike'); assert.ok(Number.isInteger(kept.version), 'kept with the version of the trace rules'); assert.deepEqual(kept.track.segments, []);
   assert.equal(await page.locator('#log-list li').count(), 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   // Last trip opens the kept track (no routing again): here, nothing walked.
