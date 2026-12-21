@@ -634,7 +634,7 @@ html.short-view.pano-open { background: #16201e; }
 .route-saved .hint:empty { display: none; }
 /* Trips and saved routes on the map (my-map.js): their colours, and the list a tap there opens. */
 .mine-key { display: inline-block; width: 18px; height: 4px; border-radius: 2px; box-shadow: 0 0 0 1.5px #fff; }
-.mine-key.trip { background: #7d3fb0; }
+.mine-key.trip { background: #c81d8a; }
 .mine-key.route { background: #1b66c9; }
 .mine-menu .mine-item { display: flex; align-items: center; gap: 9px; background: none; color: var(--ink); }
 .mine-menu .mine-item:hover, .mine-menu .mine-item:focus-visible { background: var(--accent-soft); }

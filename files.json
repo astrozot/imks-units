@@ -6,12 +6,12 @@
    "digest": "ab50069ccdf226c2"
   },
   "terra/sw.js": {
-   "version": "terra-v176",
-   "digest": "f31a8e4698f7ad26"
+   "version": "terra-v177",
+   "digest": "af4098e32b5a55d5"
   },
   "aqua/sw.js": {
-   "version": "aqua-v39",
-   "digest": "d853188f9f9917f9"
+   "version": "aqua-v40",
+   "digest": "08de6a7e6e41af0d"
   }
  },
  "files": {
@@ -19,7 +19,7 @@
   "aqua/": "3309aac002d82c9e",
   "aqua/app.js": "71c243b4a3a5f561",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "08dcca5d5696f9ff",
+  "aqua/config.js": "e5f96df0c504b0b9",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -201,7 +201,7 @@
   "terra/avalanche-layer.js": "8d961289c1036509",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "b4966f57647d6e6e",
-  "terra/config.js": "e85ab81763469ca0",
+  "terra/config.js": "2c3542315c58fb67",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
   "terra/download.js": "fbaed117af69f628",
@@ -228,7 +228,7 @@
   "terra/mountain-ring-worker.js": "186b65727d2ffd72",
   "terra/mountain-worker.js": "73e91fa26591f78c",
   "terra/mountains.js": "9ad28f7f59668cd9",
-  "terra/my-map.js": "87e4c3cefc0ad099",
+  "terra/my-map.js": "23e10cb6b375de7b",
   "terra/orientation.js": "43617a8630be34e7",
   "terra/pano-phone.js": "19e1f3026be290b8",
   "terra/places-ui.js": "4616fff980f95bd8",
@@ -251,7 +251,7 @@
   "terra/storage.js": "912c70cbfefa2bdf",
   "terra/style.js": "3e89ca9d7d554712",
   "terra/sun.js": "37e8e476b6d730f0",
-  "terra/terra.css": "54dd6e6d75b8ca0d",
+  "terra/terra.css": "7fa2261d4f8a50be",
   "terra/terrain-plan.js": "574b69b1374201fe",
   "terra/terrain-region.js": "93ba967bbc30862c",
   "terra/terrain-source.js": "c3efdd65f09ec777",
