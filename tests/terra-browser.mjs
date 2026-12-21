@@ -121,13 +121,26 @@ try {
   await page.click('#center-readout');
   await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden);
   await page.locator('#point-sheet [data-close]').click();
-  // Credits: no MapLibre (i) popup; the map line opens Credits in Options.
+  // Credits: no MapLibre (i) popup; the map line opens Credits & details.
   assert.equal(await page.locator('.maplibregl-ctrl-attrib').count(), 0);
   await page.click('#map-credit');
-  await page.waitForFunction(() => !document.querySelector('#settings-dialog').hidden);
+  await page.waitForFunction(() => !document.querySelector('#credits-sheet').hidden);
   assert.ok(await page.locator('#credits').isVisible() && /OpenStreetMap contributors/.test(await page.locator('.credits').textContent()));
-  await page.locator('#settings-dialog [data-close]').click();
+  await page.locator('#credits-sheet [data-close]').click();
+  // Options ends with a way to Credits & details; the walking pace is a log slider from ½ to 2.
   await page.click('#open-settings');
+  await page.click('#open-credits');
+  await page.waitForFunction(() => !document.querySelector('#credits-sheet').hidden && document.querySelector('#settings-dialog').hidden);
+  await page.locator('#credits-sheet [data-close]').click();
+  await page.click('#open-settings');
+  assert.equal(await page.inputValue('#pace'), '10');
+  await page.$eval('#pace', (el, v) => { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); }, '0');
+  assert.equal(await page.locator('#pace-value').textContent(), '50 %');
+  await page.$eval('#pace', (el, v) => { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); }, '20');
+  assert.equal(await page.locator('#pace-value').textContent(), '200 %');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).pace), 2);
+  await page.$eval('#pace', (el, v) => { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); }, '10');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).pace), 1);
   await page.uncheck('#center');
   assert.ok(await page.locator('#crosshair').isHidden() && await page.locator('#center-readout').isHidden());
   await page.check('#center');

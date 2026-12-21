@@ -225,7 +225,7 @@ function updateSettings() {
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('official').disabled = !settings.trails;
   $('interval').value = settings.interval;
-  $('walking').value = settings.walking; $('pace').value = String(settings.pace);
+  $('walking').value = settings.walking; showPace(settings.pace);
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
   $('geology-options').hidden = !settings.geology;
   for (const b of $('geology-style').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.style === settings.geologyStyle));
@@ -274,7 +274,10 @@ $('interval').onchange = event => {
   contourSpec = contourSource(); map?.getSource('contour')?.setTiles(contourSpec.tiles);
 };
 $('walking').onchange = event => { settings.walking = event.target.value; updateSettings(); planner.refresh(); };
-$('pace').onchange = event => { settings.pace = Number(event.target.value); updateSettings(); planner.refresh(); };
+// Pace: a slider over PACES, ½ to 2 in roughly even ratios (a log scale).
+function showPace(pace) { $('pace').value = String(PACES.indexOf(pace)); $('pace-value').textContent = `${Math.round(pace * 100)} %`; }
+$('pace').oninput = event => showPace(PACES[Number(event.target.value)]);
+$('pace').onchange = event => { settings.pace = PACES[Number(event.target.value)]; updateSettings(); planner.refresh(); };
 // Back to the template's own colours.
 $('reset-colors').onclick = () => { for (const key of COLOR_KEYS) settings[key] = null; updateSettings(); };
 $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updateSettings(); };
@@ -347,7 +350,7 @@ $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
 }));
 
 // --- Sheets --------------------------------------------------------------------
-const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet'];
+const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet'];
 const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places', 'log-sheet': 'open-track' };
 function openSheet(id) {
   openSheetId = id;
@@ -398,6 +401,7 @@ for (const sheet of SHEETS) {
   head.addEventListener('pointercancel', () => { drag = null; box.classList.remove('dragging'); });
 }
 $('open-settings').onclick = () => openSheet(openSheetId === 'settings-dialog' ? null : 'settings-dialog');
+$('open-credits').onclick = () => { openSheet('credits-sheet'); $('credits-sheet').querySelector('.sheet-body').scrollTop = 0; };
 $('open-packs').onclick = () => {
   if (openSheetId === 'packs-dialog') { closeSheet(); return; }
   openSheet('packs-dialog');
@@ -1253,11 +1257,11 @@ async function offlineShell() {
   });
   shellReady = true;
 }
-// Credits: one plain line on the map; the full list is at the end of Options.
+// Credits: one plain line on the map; the full list is in Credits & details (from Options).
 function creditControl() {
   return { onAdd() {
     const link = node('button'); link.type = 'button'; link.className = 'maplibregl-ctrl map-credit'; link.id = 'map-credit';
-    link.onclick = () => { openSheet('settings-dialog'); $('credits').scrollIntoView({ block: 'start' }); };
+    link.onclick = () => { openSheet('credits-sheet'); $('credits').scrollIntoView({ block: 'start' }); };
     requestAnimationFrame(showCredit);
     return link;
   }, onRemove() {} };
@@ -1334,6 +1338,16 @@ function createMap() {
   const sheetSize = new ResizeObserver(() => showCenter());
   for (const sheet of SHEETS) sheetSize.observe($(sheet));
 }
+// After an update, say so briefly on the first start with the new version.
+function announceUpdate() {
+  const seen = remembered('shell-version', null);
+  remember('shell-version', APP_SHELL_VERSION);
+  if (!seen || seen === APP_SHELL_VERSION) return;
+  const box = node('div', undefined, 'update-toast'); box.setAttribute('role', 'status');
+  box.append(node('b', 'Terra updated'), node('span', `version ${APP_SHELL_VERSION.replace(/\D+/, '')}`));
+  const hide = () => { box.classList.add('gone'); setTimeout(() => box.remove(), 400); };
+  box.onclick = hide; document.body.append(box); setTimeout(hide, 2200);
+}
 async function start() {
   updateSettings();
   try { await offlineShell(); } catch (error) { notice(error.message); }
@@ -1346,6 +1360,7 @@ async function start() {
   coverageStatus();
   for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-track', 'open-places']) $(id).disabled = false;
   positions.start();
+  announceUpdate();
   // Offline maps live behind the status cloud: say so once, until an area is saved.
   if (!regions.length && !remembered('offline-tip', false)) { remember('offline-tip', true); notice('Tip: tap the cloud at the top left to save maps for offline use.'); }
 }

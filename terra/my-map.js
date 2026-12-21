@@ -1,10 +1,10 @@
-// Everything you keep, on the map: recorded trips (magenta) and saved routes
+// Everything you keep, on the map: recorded trips (teal) and saved routes
 // (blue) as thin lines with their names along them. Each kind is shown or
 // hidden from its own sheet (Track, Route). A tap on the lines lists what
 // passes there (the first one highlighted; the others light up as you point
 // at them), each with a button that opens it in the route sheet.
 const EMPTY = { type: 'FeatureCollection', features: [] };
-export const MINE_COLORS = { trip: '#c81d8a', route: '#1b66c9' };
+export const MINE_COLORS = { trip: '#0f8b8d', route: '#1b66c9' };
 const KIND_NAME = { trip: 'Recorded trip', route: 'Saved route' };
 const NONE = ['==', ['get', 'key'], ''];
 

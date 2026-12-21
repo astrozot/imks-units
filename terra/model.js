@@ -15,7 +15,8 @@ export const WEATHER_LAYERS = ['radar', 'snow', 'storms', 'wind', 'cloud', 'aval
 export const AVALANCHE_VIEWS = ['regions', 'slopes'];
 // Wind layer heights (m; 0 the ground), as in weather-layers.js.
 export const WIND_HEIGHTS = [0, 1500, 2000, 2500, 3000, 3500, 4000];
-export const PACES = [.7, .8, .9, 1, 1.1, 1.2, 1.3, 1.4];
+// Walking paces, ½ to 2 in steps of about 5–10 % (ten steps each side of 1).
+export const PACES = [.5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2];
 export const COLOR_KEYS = ['hiking', 'cycling', 'track', 'footway'];
 export function preferences(value = {}) {
   const result = { ...DEFAULTS };

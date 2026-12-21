@@ -634,7 +634,7 @@ html.short-view.pano-open { background: #16201e; }
 .route-saved .hint:empty { display: none; }
 /* Trips and saved routes on the map (my-map.js): their colours, and the list a tap there opens. */
 .mine-key { display: inline-block; width: 18px; height: 4px; border-radius: 2px; box-shadow: 0 0 0 1.5px #fff; }
-.mine-key.trip { background: #c81d8a; }
+.mine-key.trip { background: #0f8b8d; }
 .mine-key.route { background: #1b66c9; }
 .mine-menu .mine-item { display: flex; align-items: center; gap: 9px; background: none; color: var(--ink); }
 .mine-menu .mine-item:hover, .mine-menu .mine-item:focus-visible { background: var(--accent-soft); }
@@ -774,3 +774,12 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .cross-key.recent { color: rgb(230, 20, 40); }
 @media (max-width: 759.98px) { body.sheet-open :is(.radar-bar, .layer-tab) { display: none; } }
 @media (min-width: 760px) { .radar-bar { left: auto; right: calc(12px + var(--safe-right)); transform: none; width: 400px; } .layer-tab { right: calc(20px + var(--safe-right)); } }
+/* Walking pace: a slider with its value (app.js showPace). */
+.pace-row .pace { display: flex; align-items: center; gap: 10px; flex: 1; max-width: 230px; }
+.pace-row input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent-2); }
+.pace-row output { min-width: 3.6em; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+/* After an update: a short card in the middle of the screen that fades away (app.js announceUpdate). */
+.update-toast { position: fixed; z-index: 30; left: 50%; top: 40%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 2px; padding: 14px 22px; border-radius: 16px; background: #1d2b26f2; color: #fff; box-shadow: var(--shadow); animation: update-in .25s ease-out; transition: opacity .4s; }
+.update-toast span { font-size: .82rem; color: #cfe3da; }
+.update-toast.gone { opacity: 0; }
+@keyframes update-in { from { opacity: 0; transform: translate(-50%, -40%); } }
