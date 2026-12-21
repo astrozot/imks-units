@@ -35,7 +35,7 @@ const TRACE_VERSION = 3;
 const ROUTE_CONCURRENCY = 2;
 const PACE_MODELS = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' };
 
-export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offlineBounds, remember, remembered, walking, paces = [], setPace = () => {} }) {
+export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offlineBounds, remember, remembered, walking, paces = [], setPace = () => {}, visiblePoint = null }) {
   let map = null, worker = null, nextId = 1, generation = 0, hoverMarker = null, lastTap = 0;
   const saved = remembered('route', {});
   let mode = PROFILE[saved.mode] ? saved.mode : 'hike';
@@ -301,30 +301,36 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       use.onclick = () => { setPace(suggested); notice(`Walking pace set to ${Math.round(suggested * 100)} %.`); };
     }
   }
-  // A track shows where its parts start and end; these markers cannot be moved.
+  // The route points, numbered as in “Points along the route”: those you
+  // placed, or where the parts of a track start and end (a rebuilt log: a
+  // point every ten minutes). A track's markers cannot be moved.
   function drawMarkers() {
     // (Until the map has loaded there is nothing to put them on: attach() draws again.)
     if (!map) return;
-    // A rebuilt log has a point every ten minutes: only its start and end get markers.
-    const ends = track?.log ? [track.segments[0][0], track.segments.at(-1).at(-1)] : track ? [track.segments[0][0], ...track.segments.map(s => s.at(-1))] : null;
-    const list = ends ? ends.map(p => [p[0], p[1]]) : points;
+    let all = track ? [track.segments[0][0], ...track.segments.map(s => s.at(-1))].map(p => [p[0], p[1]]) : points;
+    // A loop's last point is its first.
+    if (track && loop && all.length > 1) all = all.slice(0, -1);
+    // While a trip is edited its waypoints are the handles: only its ends keep markers.
+    const shown = editing && all.length > 2 ? [0, all.length - 1] : all.map((_, i) => i), list = shown.map(i => all[i]);
     while (markers.length > list.length) markers.pop().remove();
     list.forEach((p, i) => {
       let m = markers[i];
       if (!m) {
         const el = document.createElement('button'); el.type = 'button'; el.className = 'route-point';
-        el.classList.toggle('fixed', !!track); if (track) el.tabIndex = -1;
-        m = new maplibregl.Marker({ element: el, draggable: !track }).setLngLat(p).addTo(map);
+        m = new maplibregl.Marker({ element: el }).setLngLat(p).addTo(map);
         el.addEventListener('pointerdown', () => { lastTap = Date.now(); });
-        el.addEventListener('click', event => { event.stopPropagation(); lastTap = Date.now(); if (!m._dragged) tapPoint(markers.indexOf(m)); m._dragged = false; });
+        el.addEventListener('click', event => { event.stopPropagation(); lastTap = Date.now(); if (!m._dragged && !track) tapPoint(markers.indexOf(m)); m._dragged = false; });
         m.on('dragstart', () => { m._dragged = true; });
         m.on('dragend', () => { const at = markers.indexOf(m), ll = m.getLngLat(); points[at] = [ll.lng, ll.lat]; lastTap = Date.now(); compute(); setTimeout(() => { m._dragged = false; }, 0); });
         markers[i] = m;
       }
-      m.setLngLat(p);
-      const el = m.getElement();
-      el.textContent = track?.log ? '' : i + 1; el.dataset.end = i === 0 ? (loop && list.length > 1 ? 'loop' : 'start') : i === list.length - 1 && !loop ? 'end' : '';
-      el.setAttribute('aria-label', track ? `Track point ${i + 1}` : `Route point ${i + 1}. Tap twice to remove.`);
+      m.setLngLat(p).setDraggable(!track);
+      const el = m.getElement(), n = shown[i] + 1, end = i === 0 ? (loop && all.length > 1 ? 'loop' : 'start') : n === all.length && !loop ? 'end' : '';
+      el.classList.toggle('fixed', !!track); el.tabIndex = track ? -1 : 0;
+      el.textContent = n; el.dataset.end = end;
+      // Start and end above the others where they meet.
+      el.style.zIndex = end ? 1 : '';
+      el.setAttribute('aria-label', track ? `Track point ${n}` : `Route point ${n}. Tap twice to remove.`);
     });
   }
   function tapPoint(i) {
@@ -347,7 +353,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       const prev = profile.stops[i - 1], li = document.createElement('li'), row = document.createElement('button');
       row.type = 'button';
       row.title = `Show point ${p.label} on the map`;
-      row.onclick = () => { map?.easeTo({ center: [p.lon, p.lat], padding: padding(), duration: 500 }); drawProfile(p.at); setTimeout(() => drawProfile(), 1500); };
+      row.onclick = () => { centerOn([p.lon, p.lat]); drawProfile(p.at); setTimeout(() => drawProfile(), 1500); };
       const badge = document.createElement('span'); badge.className = 'stop-badge'; badge.dataset.end = p.end; badge.textContent = p.label;
       const here = document.createElement('span'); here.className = 'stop-here';
       here.innerHTML = '<b></b><small></small>';
@@ -886,6 +892,23 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (!all.length || !map) return;
     const lons = all.map(c => c[0]), lats = all.map(c => c[1]);
     map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: pad || padding(), maxZoom: 15, duration: 500 });
+  }
+  // A point in the middle of the map the route sheet leaves free, under the
+  // grey cross. With 3D terrain MapLibre puts the point as if it were at the
+  // elevation of the old centre, so a point higher or lower than that lands
+  // off the middle: once there, the map is moved by what is left (unless you
+  // have taken over).
+  let centering = 0;
+  function centerOn(lonLat) {
+    if (!map) return;
+    const box = map.getContainer(), pad = padding();
+    const [x, y] = visiblePoint ? visiblePoint() : [(pad.left + box.clientWidth - pad.right) / 2, (pad.top + box.clientHeight - pad.bottom) / 2], run = ++centering;
+    map.easeTo({ center: lonLat, padding: { top: 0, bottom: 0, left: 0, right: 0 }, offset: [x - box.clientWidth / 2, y - box.clientHeight / 2], duration: 500 });
+    map.once('moveend', () => {
+      if (run !== centering || map.isMoving()) return;
+      const p = map.project(lonLat), dx = p.x - x, dy = p.y - y;
+      if (Math.hypot(dx, dy) > 3) map.panBy([dx, dy], { duration: 250 });
+    });
   }
   // The part of the map not covered by the route sheet.
   function padding() {

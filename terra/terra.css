@@ -408,7 +408,9 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .log-list .log-trip small { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .log-list .log-remove { flex: none; padding: 8px 10px; border-radius: 10px; color: var(--warn); font-size: .8rem; font-weight: 650; }
 .log-list .log-remove[data-armed] { background: var(--warn); color: #fff; }
-.route-point { width: 26px; height: 26px; padding: 0; border-radius: 50%; background: #fff; border: 2.5px solid #ff6a00; color: #1d2b26; font: 750 12px/21px system-ui, sans-serif; text-align: center; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); cursor: grab; touch-action: none; }
+.route-point { min-width: 19px; height: 19px; padding: 0 3px; border-radius: 10px; background: #fff; border: 2px solid #ff6a00; color: #1d2b26; font: 750 10px/15px system-ui, sans-serif; font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: grab; touch-action: none; }
+/* Small to see, still easy to grab with a finger (MapLibre places the marker absolutely). */
+.route-point::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; }
 .route-point[data-end="start"] { background: #2f8a4f; border-color: #fff; color: #fff; }
 .route-point[data-end="loop"] { background: conic-gradient(#2f8a4f 0 50%, #c3362d 0); border-color: #fff; color: #fff; }
 .route-point[data-end="end"] { background: #c3362d; border-color: #fff; color: #fff; }

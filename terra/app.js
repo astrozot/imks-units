@@ -361,6 +361,7 @@ function openSheet(id) {
   if (id === 'route-sheet') planner.opened();
   if (id === 'places-sheet') places.opened();
   if (id === 'log-sheet') positions.opened();
+  showCenter();
 }
 const closeSheet = () => { if (openSheetId) openSheet(null); };
 for (const sheet of SHEETS) $(sheet).querySelector('[data-close]').onclick = closeSheet;
@@ -409,15 +410,20 @@ $('open-route').onclick = () => {
   openSheet('route-sheet');
   if (planner.hasRoute()) requestAnimationFrame(() => planner.fit());
 };
-// The visible part of the map, above (or beside) the open sheet.
+// The visible part of the map, above (or beside) the open sheet: its middle,
+// in pixels on the map (the grey cross is there, and a route point shown is
+// put there).
 const topBarBottom = () => document.querySelector('.top').getBoundingClientRect().bottom;
-function visibleCenter() {
-  const box = map.getContainer().getBoundingClientRect(), sheet = openSheetId && $(openSheetId).getBoundingClientRect();
-  if (!sheet) return map.getCenter();
-  if (sheet.width < box.width * .7) return map.unproject([(sheet.right + box.width) / 2, box.height / 2]);
-  // Halfway between the top bar and the sheet.
-  return map.unproject([box.width / 2, Math.max(60, (topBarBottom() + sheet.top) / 2)]);
+function visiblePoint() {
+  const box = map.getContainer().getBoundingClientRect(), el = openSheetId && $(openSheetId);
+  if (!el || el.hidden) return [box.width / 2, box.height / 2];
+  const sheet = el.getBoundingClientRect();
+  if (sheet.width < box.width * .7) return [(sheet.right + box.width) / 2, box.height / 2];
+  // Halfway between the top bar and the sheet. (Its height, not its rectangle:
+  // just after opening, its rise animation shifts it down.)
+  return [box.width / 2, Math.max(60, (topBarBottom() + box.height - el.offsetHeight) / 2)];
 }
+const visibleCenter = () => map.unproject(visiblePoint());
 
 // --- Status --------------------------------------------------------------------
 function coverageStatus() {
@@ -438,7 +444,7 @@ for (const event of ['online', 'offline']) window.addEventListener(event, () => 
 // --- Map centre: grey cross, elevation and coordinates -----------------------------
 // The point under the cross (with 3D terrain, the ground point there).
 function centerPoint() {
-  const box = map.getContainer().getBoundingClientRect(), p = map.unproject([box.width / 2, box.height / 2]);
+  const p = visibleCenter();
   return [p.lat, ((p.lng + 540) % 360) - 180];
 }
 let centerFrame = 0, centerQuery = 0;
@@ -449,6 +455,9 @@ function showCenter() {
   if (!on || centerFrame) return;
   centerFrame = requestAnimationFrame(() => {
     centerFrame = 0;
+    // The cross moves with the open sheet (to the middle of the map left visible).
+    const [x, y] = visiblePoint(), cross = $('crosshair');
+    cross.style.left = `${x}px`; cross.style.top = `${y}px`;
     const [lat, lon] = centerPoint(), query = ++centerQuery;
     $('center-place').textContent = formatPlace([lat, lon]);
     elevationAt(lat, lon).then(value => {
@@ -629,6 +638,7 @@ const planner = routePlanner({
   tileTemplate: () => shellReady ? autoUrl('base') : null,
   offlineBounds: () => regions.map(region => region.bounds),
   paces: PACES,
+  visiblePoint: () => visiblePoint(),
   setPace: pace => { settings.pace = pace; updateSettings(); planner.refresh(); },
 });
 // --- Track recorder: fixes taken only while Terra is open --------------------------
@@ -1308,6 +1318,9 @@ function createMap() {
     addOverlays(); planner.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
   map.on('idle', () => { coverageStatus(); showCenter(); });
   addEventListener('resize', showCenter);
+  // (Sheets change size as they open, fill or are dragged.)
+  const sheetSize = new ResizeObserver(() => showCenter());
+  for (const sheet of SHEETS) sheetSize.observe($(sheet));
 }
 async function start() {
   updateSettings();
