@@ -611,6 +611,53 @@ try {
   await page.click('#rec-show');
   await page.waitForFunction(() => /too far apart to have been walked/.test(document.querySelector('#notice').textContent));
   assert.ok(await page.isVisible('#route-sheet'));
+  // Names, saved routes, and everything kept on the map: an imported track
+  // (with times) is named, saved, listed, drawn with the trips, and found
+  // again by tapping its line.
+  const here = await page.evaluate(() => { const c = window.terraTestMap.getCenter(); return [c.lng, c.lat]; });
+  const T1 = Date.UTC(2026, 6, 4, 7, 0);
+  const trkpts = Array.from({ length: 13 }, (_, i) => `<trkpt lat="${(here[1] - .004 + i * .0007).toFixed(6)}" lon="${(here[0] - .006 + i * .001).toFixed(6)}"><ele>${900 + i * 10}</ele><time>${new Date(T1 + i * 600000).toISOString()}</time></trkpt>`).join('');
+  await page.setInputFiles('#route-file', { name: 'Morning walk.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(`<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>${trkpts}</trkseg></trk></gpx>`) });
+  await page.waitForFunction(() => !document.querySelector('#route-naming').hidden && !document.querySelector('#route-save').disabled, null, { timeout: 30000 });
+  assert.equal(await page.inputValue('#route-name'), 'Morning walk', 'named after the file');
+  assert.match(await page.textContent('#route-when'), /\d:\d\d\D*–\d+:\d\d\D* · 2 h 00$/, 'its day, times and total duration');
+  await page.fill('#route-name', 'Ridge loop'); await page.press('#route-name', 'Enter');
+  await page.click('#route-save');
+  await page.waitForFunction(() => /Saved “Ridge loop”/.test(document.querySelector('#notice').textContent));
+  assert.equal(await page.textContent('#route-save'), 'Saved'); assert.ok(await page.isDisabled('#route-save'));
+  assert.match(await page.textContent('#route-when'), /Saved /);
+  await page.locator('#route-saved summary').click();
+  await page.waitForFunction(() => document.querySelectorAll('#route-saved-list li').length === 1);
+  assert.match(await page.textContent('#route-saved-list'), /Ridge loop · shown.*Hike · .*km/);
+  await page.check('#route-saved-map');
+  const mineKinds = () => page.evaluate(() => window.terraTestMap.getSource('mine').serialize().data.features.map(f => f.properties.kind).sort().join());
+  await page.waitForFunction(() => window.terraTestMap.getSource('mine').serialize().data.features.length === 1);
+  assert.equal(await mineKinds(), 'route');
+  if (process.env.TERRA_MINE_SCREENSHOT) { await page.waitForTimeout(300); await page.locator('#route-sheet .sheet-body').evaluate(el => { el.scrollTop = el.scrollHeight; }); await page.screenshot({ path: `${process.env.TERRA_MINE_SCREENSHOT}-route.png` }); await page.locator('#route-sheet .sheet-body').evaluate(el => { el.scrollTop = 0; }); await page.screenshot({ path: `${process.env.TERRA_MINE_SCREENSHOT}-route-top.png` }); }
+  // The trips join them on the map from the Track sheet; a trip's row shows its times and duration.
+  await page.locator('#route-sheet [data-close]').click();
+  await page.click('#open-track');
+  assert.match(await page.locator('#log-list .log-trip').first().textContent(), /\d:\d\d(?: [AP]M)? · \d+ min3 points/);
+  await page.check('#log-on-map');
+  await page.waitForFunction(() => window.terraTestMap.getSource('mine').serialize().data.features.length === 2);
+  assert.equal(await mineKinds(), 'route,trip');
+  if (process.env.TERRA_MINE_SCREENSHOT) await page.screenshot({ path: `${process.env.TERRA_MINE_SCREENSHOT}-track.png` });
+  // Closed sheets: a tap on the saved route's line says which it is, and opens it.
+  await page.locator('#log-sheet [data-close]').click();
+  await page.evaluate(() => new Promise(resolve => window.terraTestMap.once('idle', resolve)));
+  const at = await page.evaluate(([lon, lat]) => { const p = window.terraTestMap.project([lon, lat]), r = window.terraTestMap.getCanvas().getBoundingClientRect(); return [r.left + p.x, r.top + p.y]; }, [here[0] - .006 + 6 * .001, here[1] - .004 + 6 * .0007]);
+  await page.mouse.click(at[0], at[1]);
+  await page.waitForSelector('.mine-menu .mine-item');
+  assert.match(await page.textContent('.mine-menu'), /Ridge loop.*Hike/);
+  if (process.env.TERRA_MINE_SCREENSHOT) await page.screenshot({ path: `${process.env.TERRA_MINE_SCREENSHOT}-map.png` });
+  await page.click('.mine-menu .mine-item');
+  await page.waitForFunction(() => !document.querySelector('#route-sheet').hidden && document.querySelector('#route-name').value === 'Ridge loop' && document.querySelector('#route-save').textContent === 'Saved');
+  // Removed: no longer saved, and gone from the map.
+  await page.click('#route-saved-list .log-remove'); await page.click('#route-saved-list .log-remove');
+  await page.waitForFunction(() => !document.querySelectorAll('#route-saved-list li').length && window.terraTestMap.getSource('mine').serialize().data.features.length === 1);
+  assert.equal(await page.textContent('#route-save'), 'Save');
+  await page.uncheck('#route-saved-map');
+  await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
   await page.locator('#route-sheet [data-close]').click();
   // Phones: a sheet is dragged lower by its header (and stays open, its
   // actions in reach), a tap on the header brings it back, dragged away it closes.

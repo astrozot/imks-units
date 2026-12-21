@@ -74,13 +74,14 @@ export function settle(waiting, fix, now) {
   return { take: null, waiting: { since, best } };
 }
 
-// Trips: the fixes with the same trip id, oldest first.
+// Trips: the fixes with the same trip id, oldest first. `paused`: the time
+// (ms) between the last fix before each pause and the first one after it.
 export function trips(log) {
   const out = [], byId = new Map();
   for (const e of log) {
     let trip = byId.get(e[4]);
-    if (!trip) { trip = { id: e[4], start: e[0], end: e[0], fixes: [], pauses: 0 }; byId.set(e[4], trip); out.push(trip); }
-    if (e[5] && trip.fixes.length) trip.pauses++;
+    if (!trip) { trip = { id: e[4], start: e[0], end: e[0], fixes: [], pauses: 0, paused: 0 }; byId.set(e[4], trip); out.push(trip); }
+    if (e[5] && trip.fixes.length) { trip.pauses++; trip.paused += e[0] - trip.end; }
     trip.fixes.push(e); trip.end = e[0];
   }
   for (const trip of out) {

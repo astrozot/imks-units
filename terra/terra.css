@@ -620,6 +620,28 @@ html.short-view.pano-open { background: #16201e; }
 .rec-state small { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
 .rec-panel .actions.pair { gap: 8px; }
 .log-head { margin: 14px 0 2px; font-size: .9rem; color: var(--muted); }
+/* Name and Save at the top of the route sheet; a trip's day, times and duration under it. */
+.route-naming { display: flex; gap: 8px; margin: 0 0 6px; }
+.route-naming input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-weight: 650; }
+.route-naming input::placeholder { font-weight: 500; color: var(--muted); }
+.route-naming button { flex: none; padding: 7px 14px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 650; font-size: .86rem; }
+.route-naming button:disabled { background: var(--accent-soft); color: var(--accent); opacity: 1; }
+.route-when { margin: -2px 0 6px; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.log-list .log-trip[aria-current="true"] b { color: var(--accent); }
+.route-saved summary { padding: 6px 0 4px; font-size: .84rem; font-weight: 650; }
+.route-saved .map-switch { min-height: 44px; padding: 2px 0; }
+.route-saved .log-list { margin-bottom: 4px; }
+.route-saved .hint:empty { display: none; }
+/* Trips and saved routes on the map (my-map.js): their colours, and the list a tap there opens. */
+.mine-key { display: inline-block; width: 18px; height: 4px; border-radius: 2px; box-shadow: 0 0 0 1.5px #fff; }
+.mine-key.trip { background: #7d3fb0; }
+.mine-key.route { background: #1b66c9; }
+.mine-menu .mine-item { display: flex; align-items: center; gap: 9px; background: none; color: var(--ink); }
+.mine-menu .mine-item:hover, .mine-menu .mine-item:focus-visible { background: var(--accent-soft); }
+.mine-menu .mine-item i { flex: none; width: 5px; align-self: stretch; border-radius: 3px; background: var(--c); }
+.mine-menu .mine-item span { display: grid; min-width: 0; }
+.mine-menu .mine-item b { padding: 0; font-size: .88rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mine-menu .mine-item small { padding: 0; font-weight: 500; }
 .log-list .log-join { flex: none; padding: 8px 8px; border-radius: 10px; color: var(--accent); font-size: .8rem; font-weight: 650; }
 
 /* Avalanche terrain along the route (avalanche.js). */

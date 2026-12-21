@@ -178,6 +178,11 @@
       <div id="route-modes" class="modes" role="radiogroup" aria-label="Travel mode"><button type="button" role="radio" data-mode="hike" aria-checked="true">Hike</button><button type="button" role="radio" data-mode="bike" aria-checked="false">Bike</button><button type="button" role="radio" data-mode="car" aria-checked="false">Car</button></div>
       <button class="icon" data-close type="button" aria-label="Close route"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
+      <div id="route-naming" class="route-naming" hidden>
+        <input id="route-name" type="text" maxlength="80" autocomplete="off" enterkeyhint="done" aria-label="Name">
+        <button id="route-save" type="button">Save</button>
+      </div>
+      <p id="route-when" class="route-when" hidden></p>
       <dl class="route-stats">
         <div><dt>Distance</dt><dd id="route-distance">–</dd></div>
         <div><dt>Ascent</dt><dd id="route-up">–</dd></div>
@@ -208,6 +213,11 @@
         <p id="record-pace" hidden><span id="record-pace-text"></span> <button id="record-use" type="button">Use</button></p>
       </div>
       <details id="route-stops" class="route-stops" hidden><summary>Points along the route</summary><ol id="route-stop-list"></ol></details>
+      <details id="route-saved" class="route-saved"><summary>Saved routes <span id="route-saved-count"></span></summary>
+        <label class="row map-switch"><span><i class="mine-key route" aria-hidden="true"></i>Show saved routes on the map</span><input id="route-saved-map" class="switch" type="checkbox"></label>
+        <ul id="route-saved-list" class="log-list"></ul>
+        <p id="route-saved-empty" class="hint"></p>
+      </details>
       <p id="route-note" class="hint" role="status"></p>
       <p id="route-edit-tools" class="hint" hidden><button id="route-restore" type="button" class="text-link">Start again from the recorded points</button></p>
       <input id="route-file" type="file" multiple hidden>
@@ -258,6 +268,7 @@
       </div>
       <div class="group">
         <label class="row"><span>Show the track while recording</span><input id="rec-live" class="switch" type="checkbox"></label>
+        <label class="row"><span><i class="mine-key trip" aria-hidden="true"></i>Show all trips on the map</span><input id="log-on-map" class="switch" type="checkbox"></label>
       </div>
       <p id="log-hint" class="hint"></p>
       <h3 class="log-head">Recorded trips</h3>
@@ -266,7 +277,7 @@
       <div class="actions pair">
         <button id="log-export" type="button" title="Export the logged positions as GPX"><svg aria-hidden="true"><use href="#i-share"/></svg>Export GPX</button>
       </div>
-      <p class="hint">Tap a trip to see it on the map along the trails, with your speeds, climbing rates and pace. Stop and start again to split a trip; Join puts a trip together with the one before it. Trips stay in this browser only.</p>
+      <p class="hint">Tap a trip to see it on the map along the trails, with your speeds, climbing rates and pace, and to give it a name. Stop and start again to split a trip; Join puts a trip together with the one before it. With all trips on the map, tap one of them to see which it is. Trips stay in this browser only.</p>
     </div>
   </section>
 

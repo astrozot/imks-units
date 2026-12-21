@@ -23,6 +23,7 @@ async function run(mode, work) {
 }
 export const loadTripTrack = id => run('readonly', store => store.get(id));
 export const saveTripTrack = record => run('readwrite', store => { store.put(record); });
+export const loadTripTracks = () => run('readonly', store => store.getAll());
 // Drops the tracks of trips that are gone (removed, or joined onto another).
 export async function pruneTripTracks(ids) {
   const keep = new Set(ids);

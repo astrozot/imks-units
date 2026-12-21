@@ -25,6 +25,8 @@ import { fetchTerrainNames } from '../js/terrainnames.js';
 import { routePlanner } from './route.js';
 import { placesUI } from './places-ui.js';
 import { positionLog } from './log-ui.js';
+import { myMap } from './my-map.js';
+import { savedRoutes } from './saved-routes.js';
 import { dataSources, SOURCE_KINDS } from './sources-map.js';
 import { placeTitle, placeLabel } from './places.js';
 import { weatherPanel } from './weather-ui.js';
@@ -358,7 +360,7 @@ function openSheet(id) {
   showSavedAreas();
   showSources(id === 'sources-sheet');
   document.body.classList.toggle('routing', id === 'route-sheet');
-  if (id === 'route-sheet') planner.opened();
+  if (id === 'route-sheet') { planner.opened(); saved.opened(); }
   if (id === 'places-sheet') places.opened();
   if (id === 'log-sheet') positions.opened();
   showCenter();
@@ -501,6 +503,7 @@ function inspect(event) {
   const feature = features[0], route = !feature || feature.geometry.type !== 'Point' ? routeRows(box) : null;
   let lat = event.lngLat.lat, lon = event.lngLat.lng;
   if (feature?.geometry.type === 'Point') [lon, lat] = feature.geometry.coordinates;
+  if (feature?.geometry.type !== 'Point' && mine.identify(event.point, event.lngLat)) return;
   if (!feature) { showPoint(route ? { lat, lon, title: 'Trail', kind: 'Trail', rows: route } : { lat, lon }); return; }
   if (feature.layer.id === 'saved-places') { showPoint({ placeId: feature.properties.id }); return; }
   const { title, kind } = describe(feature), p = feature.properties;
@@ -630,8 +633,16 @@ async function elevationAt(lat, lon) {
 const places = placesUI({ notice, elevationAt, formatDistance: m => formatDistance(m), showPoint: options => showPoint(options), openSheet, closeSheet: () => closeSheet(),
   center: () => { const c = map ? map.getCenter() : { lat: 0, lng: 0 }; return [c.lat, c.lng]; } });
 
+// Recorded trips and saved routes, all on the map (each shown from its sheet).
+const mine = myMap({ onShow: (kind, id) => {
+  if (kind === 'trip') positions.show(id);
+  else { openSheet('route-sheet'); saved.open(id); }
+} });
 const planner = routePlanner({
   notice, elevationAt, demTile, remember, remembered,
+  renameTrip: (id, name) => positions.rename(id, name),
+  onSaved: () => saved.refresh(),
+  tripsChanged: () => positions.tracksChanged(),
   walking: () => ({ model: settings.walking, pace: settings.pace }),
   // The same vector tiles as the map, through the service worker (saved areas
   // first). Without the service worker only online routing is available.
@@ -642,9 +653,10 @@ const planner = routePlanner({
   setPace: pace => { settings.pace = pace; updateSettings(); planner.refresh(); },
 });
 // --- Track recorder: fixes taken only while Terra is open --------------------------
-const positions = positionLog({ notice, remember, remembered, openSheet,
+const positions = positionLog({ notice, remember, remembered, openSheet, mine,
   showTrip: trip => { openSheet('route-sheet'); planner.rebuild(trip); },
   showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip) });
+const saved = savedRoutes({ notice, remember, remembered, planner, mine });
 $('open-track').onclick = () => openSheet(openSheetId === 'log-sheet' ? null : 'log-sheet');
 
 // --- Overlays: saved areas and the download frame ---------------------------------
@@ -1315,7 +1327,7 @@ function createMap() {
   map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } inspect(event); });
   map.on('error', () => {});
   map.on('load', () => {
-    addOverlays(); planner.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
+    addOverlays(); mine.attach(map); planner.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
   map.on('idle', () => { coverageStatus(); showCenter(); });
   addEventListener('resize', showCenter);
   // (Sheets change size as they open, fill or are dragged.)

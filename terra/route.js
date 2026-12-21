@@ -12,6 +12,7 @@ import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stat
 import { assemble, believable, unbelievable, despike, fitTrace, UNCERTAIN, reach, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from './log-trace.js';
 import { fixesKey } from './position-log.js';
 import { loadTripTrack, saveTripTrack } from './trip-tracks.js';
+import { saveRoute, loadRoute, overviewLines } from './route-store.js';
 
 const BROUTER = 'https://brouter.de/brouter';
 const PROFILE = { hike: 'hiking-mountain', bike: 'trekking', car: 'car-fast' };
@@ -23,6 +24,7 @@ const $ = id => document.getElementById(id);
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
 const metres = m => `${Math.round(m).toLocaleString()} m`;
 const clockTime = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const dayName = t => new Date(t).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 // A rebuilt position log gets a new route point once ten minutes have passed;
 // fixes in between only carry their times along the line.
 const STOP_EVERY = 600000;
@@ -35,7 +37,8 @@ const TRACE_VERSION = 3;
 const ROUTE_CONCURRENCY = 2;
 const PACE_MODELS = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' };
 
-export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offlineBounds, remember, remembered, walking, paces = [], setPace = () => {}, visiblePoint = null }) {
+export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offlineBounds, remember, remembered, walking, paces = [], setPace = () => {}, visiblePoint = null,
+  renameTrip = null, onSaved = () => {}, tripsChanged = () => {} }) {
   let map = null, worker = null, nextId = 1, generation = 0, hoverMarker = null, lastTap = 0;
   const saved = remembered('route', {});
   let mode = PROFILE[saved.mode] ? saved.mode : 'hike';
@@ -51,6 +54,14 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   const validTrack = t => t && Array.isArray(t.segments) && t.segments.length && t.segments.every(s => Array.isArray(s) && s.length > 1 && s.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) ? t : null;
   let track = validTrack(saved.track), trackLegs = null;
   const routed = () => !!track || points.length > 1;
+  // A planned route's name ('' until you give one; a track's is track.name),
+  // and the saved route (route-store.js) it was opened from or saved as:
+  // its id, when it was saved, and what it was then (signature()), to tell
+  // whether it has been changed since.
+  let name = typeof saved.name === 'string' ? saved.name : '';
+  let savedId = Number.isFinite(saved.saved) ? saved.saved : null, savedAt = Number.isFinite(saved.savedAt) ? saved.savedAt : null, savedSig = typeof saved.savedSig === 'string' ? saved.savedSig : null;
+  const signature = () => track ? `${mode}|${track.segments.length}|${track.segments[0][0].slice(0, 2)}|${track.segments.at(-1).at(-1).slice(0, 2)}` : JSON.stringify([mode, loop, points]);
+  const keep = () => remember('route', { mode, points, loop, track, name, saved: savedId, savedAt, savedSig });
   const cache = new Map(), pending = new Map();
 
   // --- Legs ---------------------------------------------------------------------
@@ -162,7 +173,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // --- Computing the whole route ---------------------------------------------------
   async function compute() {
     const run = ++generation;
-    remember('route', { mode, points, loop, track });
+    keep();
     if (track) {
       // The track's line is fixed: only its profile is worked out, once.
       if (trackLegs) { legs = trackLegs; render(); return; }
@@ -289,6 +300,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     $('route-loop').disabled = !!track || points.length < 2;
     $('route-loop').setAttribute('aria-pressed', String(loop));
     $('route-gpx').disabled = !profile;
+    drawNaming(busy);
     drawStops();
     drawRecord(busy);
     drawProfile();
@@ -299,6 +311,96 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       if (demTile && planned && mode !== 'car') avalanche.update(planned); else avalanche.hide();
     }
   }
+  // --- Name, times, and saving ------------------------------------------------------
+  // The name field renames what is shown: a planned route, an imported track or
+  // a recorded trip (Track keeps trips' names). Save keeps a planned route or
+  // an imported track among the saved routes (a trip is kept already); once
+  // saved, a new name is kept at once, other changes when you Save again.
+  const nameInput = $('route-name'), saveButton = $('route-save');
+  const defaultName = () => `${MODE_NAME[mode]} route${profile ? `, ${km(profile.length)}` : ''}`;
+  const isSaved = () => savedId != null && savedSig === signature();
+  function drawNaming(busy) {
+    $('route-naming').hidden = !routed();
+    if (document.activeElement !== nameInput) nameInput.value = track ? (track.log ? track.custom || '' : track.name) : name;
+    nameInput.placeholder = track?.log ? 'Name this trip' : 'Name this route';
+    saveButton.hidden = !!track?.log;
+    saveButton.disabled = !profile || busy || isSaved();
+    saveButton.textContent = isSaved() ? 'Saved' : 'Save';
+    saveButton.title = savedId != null && !isSaved() ? 'Save the changes to this route' : 'Keep this route on this device (Saved routes)';
+    const when = whenText();
+    $('route-when').hidden = !when || !routed();
+    $('route-when').textContent = when;
+  }
+  // A trip's day, times and duration (Track works them out); an imported
+  // track's from its times; when a saved route was saved.
+  function whenText() {
+    const parts = [];
+    if (track?.log) parts.push(track.when || '');
+    else if (track) {
+      const times = track.segments.flatMap(s => s.map(p => p[3])).filter(Number.isFinite);
+      if (times.length > 1 && times.at(-1) > times[0]) {
+        const first = times[0], last = times.at(-1), total = (last - first) / 1000, moving = track.recorded;
+        parts.push(`${dayName(first)}, ${clockTime(first)}–${new Date(first).toDateString() === new Date(last).toDateString() ? '' : `${dayName(last)}, `}${clockTime(last)} · ${formatDuration(total)}${Number.isFinite(moving) && moving > 0 && total - moving >= 60 ? ` (${formatDuration(moving)} without pauses)` : ''}`);
+      }
+    }
+    if (savedId != null && savedAt) parts.push(`Saved ${dayName(savedAt)}${isSaved() ? '' : ', changed since'}`);
+    return parts.filter(Boolean).join(' · ');
+  }
+  function rename(value) {
+    value = value.trim().slice(0, 80);
+    if (track?.log && track.trip) { track.custom = value; track.name = renameTrip ? renameTrip(track.trip.id, value) : value || track.name; }
+    else if (track) { if (value) track.name = value; }
+    else name = value;
+    keep(); render();
+    // A saved route takes its new name at once.
+    if (savedId != null && !track?.log) {
+      const id = savedId, title = (track ? track.name : name) || defaultName();
+      loadRoute(id).then(r => r ? saveRoute({ ...r, name: title }) : null).then(onSaved).catch(error => notice(error.message));
+    }
+  }
+  nameInput.addEventListener('change', () => rename(nameInput.value));
+  nameInput.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); nameInput.blur(); } });
+  saveButton.onclick = () => saveShown();
+  async function saveShown() {
+    if (!profile || track?.log) return;
+    const before = savedId != null ? await loadRoute(savedId).catch(() => null) : null;
+    const title = (track ? track.name : name) || defaultName(), now = Date.now();
+    const record = {
+      id: before ? before.id : now, name: title, mode, created: before?.created ?? now, updated: now,
+      ...(track ? { track: { segments: track.segments, joined: track.joined ?? null, recorded: track.recorded ?? null } } : { points, loop }),
+      summary: { length: profile.length, up: profile.up, down: profile.down, seconds: profile.seconds },
+      lines: overviewLines(legs.filter(l => l.coords && !l.error).map(l => l.coords)),
+    };
+    try { await saveRoute(record); } catch (error) { notice(error.message); return; }
+    if (!track) name = title;
+    savedId = record.id; savedAt = now; savedSig = signature(); keep(); render(); onSaved();
+    if (!before) { notice(`Saved “${title}” on this device (Saved routes).`); return; }
+    // Changing a saved route replaces it, unless you would rather keep both.
+    notice(`Saved the changes to “${title}”.`, { label: 'Keep both', run: async () => {
+      const copy = { ...record, id: Date.now(), name: `${title} (changed)`, created: Date.now() };
+      try { await saveRoute(before); await saveRoute(copy); } catch (error) { notice(error.message); return; }
+      if (savedId === record.id) { savedId = copy.id; if (track) track.name = copy.name; else name = copy.name; keep(); render(); }
+      onSaved(); notice(`Kept “${before.name}” as it was and saved this one as “${copy.name}”.`);
+    } });
+  }
+  // A saved route (route-store.js record) in place of what is shown. Returns
+  // a function that brings back what was shown, when that was not saved.
+  function open(record) {
+    const lost = routed() && !track?.log && !isSaved();
+    const before = lost ? { mode, points, loop, track, name, savedId, savedAt, savedSig } : null;
+    dropTrack();
+    showMode(record.mode);
+    if (record.track) { track = validTrack({ name: record.name, segments: record.track.segments, joined: record.track.joined || undefined, recorded: record.track.recorded ?? undefined }); points = []; loop = false; }
+    else { points = record.points.map(p => point(p[0], p[1], p[2] === 1)); loop = record.loop; name = record.name; }
+    savedId = record.id; savedAt = record.updated ?? record.created ?? null; savedSig = signature();
+    compute(); fit();
+    return before && (() => {
+      dropTrack(); showMode(before.mode);
+      ({ points, loop, track, name, savedId, savedAt, savedSig } = before);
+      compute(); fit();
+    });
+  }
+
   // --- What a track with times says about your walking ---------------------------
   const record = $('route-record');
   function drawRecord(busy) {
@@ -519,7 +621,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     // route is simply routed again, still in Edit.)
     if (next !== mode && track) stopEditing({ redraw: false });
     // A recorded trip is traced again for the new mode (its edits kept).
-    if (next !== mode && track?.log && track.trip) { rebuild({ id: track.trip.id, name: track.name, fixes: track.trip.fixes }, { travel: next }); return; }
+    if (next !== mode && track?.log && track.trip) { rebuild({ id: track.trip.id, name: track.name, custom: track.custom, when: track.when, fixes: track.trip.fixes }, { travel: next }); return; }
     showMode(next);
     compute();
   }
@@ -556,12 +658,12 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       fileName = `${track.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'terra-track'}.gpx`;
     } else {
       const coords = legs.flatMap((l, i) => (i ? l.coords.slice(1) : l.coords).map(c => [c[0], c[1]]));
-      text = gpx({ name: `Terra ${MODE_NAME[mode].toLowerCase()} route, ${km(profile.length)}`, points, coords, elevations: elevate(coords, 0) });
-      fileName = `terra-route-${new Date().toISOString().slice(0, 10)}.gpx`;
+      text = gpx({ name: name || `Terra ${MODE_NAME[mode].toLowerCase()} route, ${km(profile.length)}`, points, coords, elevations: elevate(coords, 0) });
+      fileName = name ? `${name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'terra-route'}.gpx` : `terra-route-${new Date().toISOString().slice(0, 10)}.gpx`;
     }
-    const name = track ? track.name : `Terra ${MODE_NAME[mode].toLowerCase()} route, ${km(profile.length)}`;
+    const title = track ? track.name : name || `Terra ${MODE_NAME[mode].toLowerCase()} route, ${km(profile.length)}`;
     const file = new File([text], fileName, { type: 'application/gpx+xml' });
-    if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ files: [file], title: name }); return; } catch (error) { if (error.name === 'AbortError') return; } }
+    if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ files: [file], title }); return; } catch (error) { if (error.name === 'AbortError') return; } }
     const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
@@ -571,7 +673,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     delete clear.dataset.armed; clear.lastChild.textContent = 'Clear';
     points = []; loop = false; dropTrack(); compute();
   };
-  function dropTrack() { stopEditing({ redraw: false }); track = null; trackLegs = null; while (markers.length) markers.pop().remove(); }
+  // (What is shown next is neither named nor saved yet.)
+  function dropTrack() { stopEditing({ redraw: false }); track = null; trackLegs = null; name = ''; savedId = savedAt = savedSig = null; while (markers.length) markers.pop().remove(); }
   // Import: GPX, KML or KMZ files, several at once (parts of one tour, or
   // routes exported from Apple Health). The picker accepts any file, since
   // iOS greys out .gpx files it does not recognise.
@@ -663,7 +766,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
         const waypoints = same && kept.edited && kept.waypoints?.length > 1 ? kept.waypoints : null;
         const result = await trace(waypoints ?? fixes, { progress: tell, travel });
         const parts = trackParts(result);
-        if (id != null && !result.failed) await saveTripTrack({ id, key, mode: travel, version: TRACE_VERSION, built: Date.now(), ...(waypoints ? { edited: true, waypoints } : {}), track: parts, legs: keptLegs(result.routed) }).catch(() => {});
+        if (id != null && !result.failed) await saveTripTrack({ id, key, mode: travel, version: TRACE_VERSION, built: Date.now(), ...(waypoints ? { edited: true, waypoints } : {}), track: parts, legs: keptLegs(result.routed) }).then(tripsChanged, () => {});
         return { ...parts, waypoints, dropped: !!kept?.edited && !same };
       })();
       building.set(name, build);
@@ -705,7 +808,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (!segments.length) { notice('These positions are too far apart to have been walked.'); render(); return; }
     const list = waypoints ?? waypointsOf(fixes);
     // trip: what the track is saved under; waypoints: what Edit changes.
-    track = { name, segments, joined, recorded: (fixes.at(-1)[0] - fixes[0][0]) / 1000, log: true, guessed, rides, skipped: skipped || [], fixes: list.map(e => [e[1], e[2]]),
+    track = { name, custom: trip.custom || '', when: trip.when || '', segments, joined, recorded: (fixes.at(-1)[0] - fixes[0][0]) / 1000, log: true, guessed, rides, skipped: skipped || [], fixes: list.map(e => [e[1], e[2]]),
       trip: trip.id != null ? { id: trip.id, key: fixesKey(fixes), fixes } : null, waypoints: list };
     compute(); fit();
   }
@@ -775,7 +878,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (parts.segments.length) { Object.assign(track, parts, { fixes: list.map(lonLatOf) }); trackLegs = null; }
     compute();
     if (save) saveTripTrack({ id: track.trip.id, key: track.trip.key, mode, version: TRACE_VERSION, built: Date.now(), edited: true, waypoints: list, track: parts, legs: keptLegs(result.routed) })
-      .catch(() => notice('Could not save the edited track on this device.'));
+      .then(tripsChanged, () => notice('Could not save the edited track on this device.'));
   }
   // The map's features while editing: every stretch on its own (to be
   // grabbed or tapped) and every waypoint as a handle.
@@ -1038,6 +1141,10 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     fit,
     hasRoute: () => points.length > 0 || !!track,
     rebuild,
+    open,
+    // A saved route was removed: what is shown is no longer saved.
+    forget(id) { if (savedId === id) { savedId = savedAt = savedSig = null; keep(); render(); } },
+    savedId: () => savedId,
     // Builds and keeps a trip's track in the background (when recording stops).
     prepareTrip: trip => { if (trip?.fixes.length > 1) tripTrack(trip).catch(() => {}); },
     live,

@@ -156,6 +156,34 @@ accepts any file, because iOS greys out `.gpx` files it does not recognise.
 Apple Health has no GPX export per workout: *Export All Health Data* writes
 one GPX file per workout route under `apple_health_export/workout-routes/`.
 
+### Names, saved routes, and everything on the map
+
+The field at the top of the route sheet names what is shown: a planned route,
+an imported track (named after its file at first) or a recorded trip (unnamed
+trips are called by their day and times). Under it, a track with times shows
+its day, clock times and total duration, with the time without pauses when
+there were any. The name goes into exported GPX files and their file names.
+
+**Save** keeps a planned route or an imported track on this device
+(IndexedDB `terra-routes`, route-store.js): a planned route as its points and
+loop (routed again when opened), a track as its own line, both with their
+figures and a simplified line for the map. Unnamed routes are saved as e.g.
+“Hiking route, 12.3 km”. Once saved, a new name is kept at once; other changes
+make the button *Save* again, and saving replaces the saved route (*Keep both*
+in the notice keeps the old one too). *Saved routes* (under the profile) lists
+them, newest first: tap one to open it (*Undo* brings back an unsaved route it
+replaced), *Remove* takes two taps. Recorded trips need no saving: Track keeps
+them, and their names (`terra:trip-names`, by trip id; a joined trip keeps the
+earlier one's name, else the later one's).
+
+*Show saved routes on the map* (in Saved routes) and *Show all trips on the
+map* (in Track) draw them all as thin lines, routes blue and trips purple,
+with their names along them from zoom 11 (my-map.js). A trip is drawn along
+the trails where its track was built (shown, or when recording stopped),
+otherwise in straight lines between its points. With the sheets closed, a tap
+on these lines lists the routes and trips that pass there, the first
+highlighted (others light up as you point at them); tap one to open it.
+
 ### Track recorder
 
 **Track** (in the dock) records trips. *Start recording* begins a trip; while

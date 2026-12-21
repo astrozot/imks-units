@@ -41,6 +41,9 @@ const add = (log, f, explicit = false) => addFix(log, f, { explicit, trip: T0 })
   // Join and split again by removing.
   const joined = joinTrips(log, list[0], list[1]);
   assert.deepEqual(trips(joined).map(t => [t.fixes.length, t.pauses]), [[7, 2]]);
+  // The time paused: from the last fix before each pause to the first after it.
+  assert.equal(list[0].paused, .2 * MIN);
+  assert.equal(trips(joined)[0].paused, .4 * MIN, 'the time between joined trips counts as a pause');
   assert.equal(removeTrip(log, list[1]).length, 6);
   // A kept track is reused only for the same fixes: a join, a new or improved fix changes the key.
   const key = fixesKey(list[0].fixes);
