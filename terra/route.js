@@ -300,6 +300,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   }
   // A track shows where its parts start and end; these markers cannot be moved.
   function drawMarkers() {
+    // (Until the map has loaded there is nothing to put them on: attach() draws again.)
+    if (!map) return;
     // A rebuilt log has a point every ten minutes: only its start and end get markers.
     const ends = track?.log ? [track.segments[0][0], track.segments.at(-1).at(-1)] : track ? [track.segments[0][0], ...track.segments.map(s => s.at(-1))] : null;
     const list = ends ? ends.map(p => [p[0], p[1]]) : points;
@@ -464,7 +466,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     drawProfile(d);
     const p = sampleAt(d);
     if (!hoverMarker) { const el = document.createElement('div'); el.className = 'route-hover'; hoverMarker = new maplibregl.Marker({ element: el }); }
-    hoverMarker.setLngLat([p.lon, p.lat]); if (!hoverMarker._map) hoverMarker.addTo(map);
+    hoverMarker.setLngLat([p.lon, p.lat]); if (!hoverMarker._map && map) hoverMarker.addTo(map);
   }
   function endHover() { hoverMarker?.remove(); drawProfile(); }
   canvas.addEventListener('pointerdown', hover);
@@ -936,6 +938,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       addEventListener('mouseup', onUp);
       map.on('touchcancel', () => { drag = null; setPreview(null); });
       setMode(mode);
+      // A trip opened before the map had loaded: show it now.
+      if (track && !$('route-sheet').hidden) fit();
     },
     add(lngLat) {
       if (Date.now() - lastTap < 400 || editing) return;

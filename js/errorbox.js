@@ -29,6 +29,8 @@ function show(text) {
 const where = (file, line, column) => file ? ` (${String(file).replace(location.origin, '')}:${line ?? '?'}:${column ?? '?'})` : '';
 const firstFrame = stack => String(stack || '').split('\n').find(l => /:\d+:\d+/.test(l))?.trim() ?? '';
 addEventListener('error', event => {
+  // A browser notice, not an error: a resize took more than one frame to settle.
+  if (/ResizeObserver loop/.test(event.message || '')) return;
   if (event.error || event.message) show(`Error: ${event.message || event.error}${where(event.filename, event.lineno, event.colno)}\n${firstFrame(event.error?.stack)}`.trim());
 });
 addEventListener('unhandledrejection', event => {
