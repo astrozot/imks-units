@@ -4,7 +4,7 @@
 // on and above the route (alpha angle, ridges), wet snow and the score.
 // Run with: node tests/terra-avalanche.mjs
 import assert from 'node:assert/strict';
-import { parseBulletins, byRegion, bulletinAt, dangerAt, problemsAt, classify, limits, warming, regionAt, DemGrid, slopesAt, assess, prune, stretches, avalancheScore, describe, aspectName } from '../terra/avalanche.js';
+import { parseBulletins, byRegion, bulletinAt, dangerAt, problemsAt, classify, limits, warming, snowFree, regionAt, DemGrid, slopesAt, assess, prune, stretches, avalancheScore, describe, aspectName } from '../terra/avalanche.js';
 
 // --- Bulletins
 const day = new Date(); day.setHours(0, 0, 0, 0);
@@ -17,6 +17,14 @@ const json = caaml(+day, +day + 864e5,
 const [b] = parseBulletins(json, 'XX');
 assert.equal(b.ratings.length, 2, 'no_snow is dropped');
 assert.equal(b.problems.length, 2, 'favourable_situation is not a problem');
+assert.deepEqual(b.bare, [{ lower: null, upper: 800, period: 'all_day' }], 'no_snow is kept as a bare band');
+// Snow-free: in the bare band, or below the snow line less its width (higher on south faces).
+const noon = +day + 12 * 3600e3, line = { line: 1500, width: 200, south: 250 };
+assert.ok(snowFree({ ele: 500, aspect: 0 }, b, noon), 'in the no-snow band');
+assert.ok(!snowFree({ ele: 900, aspect: 0 }, b, noon), 'above it, no snow line: snowy');
+assert.ok(snowFree({ ele: 1250, aspect: 0 }, b, noon, line), 'north face below the line');
+assert.ok(!snowFree({ ele: 1350, aspect: 0 }, b, noon, line), 'north face within the transition');
+assert.ok(snowFree({ ele: 1500, aspect: 180 }, b, noon, line), 'south face: the line is higher');
 assert.equal(dangerAt(b, 1500, +day + 10 * 3600e3), 2);
 assert.equal(dangerAt(b, 2500, +day + 10 * 3600e3), 3);
 assert.equal(aspectName(44), 'NE'); assert.equal(aspectName(350), 'N');
@@ -89,6 +97,9 @@ here.region = 'XX-01';
 const [graded] = assess([here], regions, morning);
 assert.ok(graded.cls >= 1, `class ${graded.cls}`);
 assert.match(describe({ cls: graded.cls, why: graded.why }), /below 4\d° SW slopes/);
+// The same face with the snow line well above it: nothing to flag.
+assert.equal(assess([here], regions, morning, { snow: () => ({ line: 3500, width: 200, south: 250 }) })[0].cls, 0, 'below the snow line');
+assert.ok(assess([here], regions, morning, { snow: () => ({ line: 1200, width: 200, south: 250 }) })[0].cls >= 1, 'above the snow line');
 // Far from the face (1.5 km to the south-west): nothing reaches.
 const away = slopesAt({ at: 0, t: 0, lat: lat0 - .01, lon: lon0 - .012, ele: 2000 }, grid);
 assert.ok(!away.slopes.some(s => s.slope > 38 && s.alpha >= 24), 'out of reach');

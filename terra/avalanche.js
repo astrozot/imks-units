@@ -24,9 +24,14 @@
 //   low, only extremely steep slopes (≥ 40°) are flagged. A "+" (the Swiss
 //   3+) counts half a level. Slopes above count one class less when only
 //   large avalanches reach the route.
-// Not seen: forest (protects), cornices, snow cover, small terrain traps,
+// - Snow: slopes below the forecast snow line (the Snow layer's, from the
+//   snow depths of nearby places, higher on south faces) or in a bulletin's
+//   "no snow" band are left out: a rating for "all elevations" does not put
+//   snow on the cliffs above a lake.
+// Not seen: forest (protects), cornices, patchy snow, small terrain traps,
 // the snowpack itself. Pure parts are tested in Node; the UI is at the end.
 import { sunPosition } from './sun.js';
+import { snowForecasts, snowLineFrom } from '../js/weather.js';
 
 const DEG = Math.PI / 180;
 export const DANGER_NAMES = ['no rating', 'low', 'moderate', 'considerable', 'high', 'very high'];
@@ -62,6 +67,7 @@ export function parseBulletins(json, key = '') {
     regions: (b.regions || []).map(r => r.regionID),
     names: Object.fromEntries((b.regions || []).map(r => [r.regionID, r.name || r.regionID])),
     from: Date.parse(b.validTime?.startTime), to: Date.parse(b.validTime?.endTime), published: Date.parse(b.publicationTime),
+    bare: (b.dangerRatings || []).filter(r => r.mainValue === 'no_snow').map(r => ({ lower: bound(r.elevation?.lowerBound), upper: bound(r.elevation?.upperBound), period: r.validTimePeriod || 'all_day' })),
     ratings: (b.dangerRatings || []).map(r => ({ level: LEVELS[r.mainValue] ?? 0, lower: bound(r.elevation?.lowerBound), upper: bound(r.elevation?.upperBound), period: r.validTimePeriod || 'all_day', plus: r.customData?.CH?.subdivision === 'plus' })).filter(r => r.level > 0),
     problems: (b.avalancheProblems || []).filter(p => PROBLEMS[p.problemType]).map(p => ({ type: p.problemType, aspects: new Set(p.aspects || []), lower: bound(p.elevation?.lowerBound), upper: bound(p.elevation?.upperBound), period: p.validTimePeriod || 'all_day', size: p.avalancheSize ?? null })),
     highlights: String(b.highlights || b.avalancheActivity?.highlights || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(),
@@ -119,6 +125,15 @@ export function classify(slope, b, time, { wet = true } = {}) {
     else if (slope.alpha < FULL_REACH) cls--;
   }
   return cls ? { cls, D, L, core } : null;
+}
+// Is a slope snow-free at a time? In a bulletin's "no snow" band, or below
+// the snow line (snowLineFrom's { line, width, south }; on south faces
+// higher by up to `south`) by more than its transition width.
+export function snowFree(slope, b, time, snow = null) {
+  if (b.bare?.some(r => periodOk(r.period, time) && inBand(r, slope.ele))) return true;
+  if (!snow || !Number.isFinite(snow.line)) return false;
+  const line = snow.line + (snow.south ?? 0) * Math.max(0, -Math.cos(slope.aspect * DEG));
+  return slope.ele < line - (snow.width ?? 0);
 }
 // Is a slope warming (wet snow)? In the Sun (incidence > 0.35, not overcast),
 // above 1 °C (the forecast brought to the slope's elevation) or in rain.
@@ -279,15 +294,18 @@ export function slopesAt(sample, grid, { radius = 1200, near = 15, stride = 2 } 
 // --- Assessment ------------------------------------------------------------------------
 // Each analysed point (slopesAt, with `region`) at a start (ms): its class
 // and the slope that sets it. regions: Map id → bulletins; conditions(at,
-// time): the forecast there (for wet snow), or null.
-export function assess(points, regions, start, { conditions = null } = {}) {
+// time): the forecast there (for wet snow), or null; snow(point, time): the
+// snow line there, or null (then only the bulletin's "no snow" bands count).
+export function assess(points, regions, start, { conditions = null, snow = null } = {}) {
   let sun = null, sunAt = -Infinity;
   return points.map(p => {
     const time = start + p.t * 1000, pick = bulletinAt(regions.get(p.region), time);
     if (!pick || !p.slopes.length) return { ...p, time, cls: 0, bulletin: pick?.bulletin ?? null, assumed: pick?.assumed ?? false };
     if (Math.abs(time - sunAt) > 600e3) { sun = sunPosition(new Date(time), p.lat, p.lon); sunAt = time; }
     let w, best = null;
+    const line = snow?.(p, time) ?? null;
     for (const s of p.slopes) {
+      if (snowFree(s, pick.bulletin, time, line)) continue;
       const wet = pick.bulletin.problems.some(q => q.type === 'wet_snow') ? warming(s, sun, w === undefined ? (w = conditions?.(p.at, time) ?? null) : w) : false;
       const c = classify(s, pick.bulletin, time, { wet });
       if (c && (!best || c.cls > best.cls || (c.cls === best.cls && (s.alpha == null) && best.slope.alpha != null))) best = { ...c, slope: s };
@@ -392,7 +410,34 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
   let job = 0, geometry = '', grid = null, points = null, active = null, regions = null, start = Date.now(), assessed = null, found = [];
   const scores = new Map();
   let floor = null;
-  const hide = () => { job++; root.hidden = true; points = null; active = null; assessed = null; found = []; geometry = ''; scores.clear(); floor = null; onChange(); };
+  // Snow lines: forecast grids (snowForecasts) around places ~30 km apart
+  // along the route, each point tied to its nearest (p.snowGrid); lines by
+  // grid and hour.
+  let snowGrids = [], snowFor = '', snowAt = 0;
+  const snowLines = new Map();
+  const snow = (p, time) => {
+    const forecasts = snowGrids[p.snowGrid];
+    if (!forecasts) return null;
+    const k = `${p.snowGrid}:${Math.round(time / HOUR)}`;
+    if (!snowLines.has(k)) snowLines.set(k, snowLineFrom(forecasts, time));
+    return snowLines.get(k);
+  };
+  async function loadSnow(key) {
+    const centres = [];
+    for (const p of points) {
+      let k = centres.findIndex(c => Math.hypot(c[0] - p.lat, (c[1] - p.lon) * Math.cos(p.lat * DEG)) < .14);
+      if (k < 0) { k = centres.length; centres.push([p.lat, p.lon]); }
+      p.snowGrid = k;
+    }
+    const offline = navigator.onLine === false || (navigator.webdriver === true && !globalThis.IMKS_AVALANCHE_ONLINE);
+    const grids = await Promise.all(centres.map(c => snowForecasts(c, { offline }).catch(() => null)));
+    if (snowFor !== key || geometry !== key || !grids.some(Boolean)) return;
+    snowGrids = grids; snowLines.clear();
+    if (!active) return;
+    active = prune(points, regions);
+    scores.clear(); floor = null; render(); onScores();
+  }
+  const hide = () => { job++; root.hidden = true; points = null; active = null; assessed = null; found = []; geometry = ''; scores.clear(); floor = null; snowGrids = []; snowFor = ''; snowLines.clear(); onChange(); };
   async function update(profile) {
     const samples = profile?.samples;
     if (!samples?.length || !samples.some(s => Number.isFinite(s.ele))) { hide(); return; }
@@ -420,6 +465,11 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
       }
       active = prune(points, regions);
       scores.clear(); floor = null; render(); onScores();
+      // The snow line follows (the check stands without it meanwhile).
+      if (snowFor !== key || Date.now() - snowAt > HOUR) {
+        snowFor = key; snowAt = Date.now(); snowGrids = []; snowLines.clear();
+        loadSnow(key);
+      }
     } catch (error) {
       if (mine !== job) return;
       root.hidden = false; root.dataset.level = '0';
@@ -460,7 +510,7 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
   // (afternoon ratings, wet snow in the sun, a worse bulletin).
   const raw = ms => {
     const k = Math.round(ms / 1800e3);
-    if (!scores.has(k)) scores.set(k, avalancheScore(assess(active, regions, ms, { conditions })));
+    if (!scores.has(k)) scores.set(k, avalancheScore(assess(active, regions, ms, { conditions, snow })));
     return scores.get(k);
   };
   function score(ms) {
@@ -473,7 +523,7 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
     return Math.max(0, raw(ms) - floor);
   }
   function render() {
-    assessed = assess(active, regions, start, { conditions });
+    assessed = assess(active, regions, start, { conditions, snow });
     found = stretches(assessed);
     const used = new Map();
     for (const p of assessed) if (p.bulletin && !used.has(p.bulletin)) used.set(p.bulletin, p);
@@ -492,7 +542,7 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
     list.innerHTML = found.map((s, i) => `<li data-level="${s.cls}"><button type="button" data-i="${i}"><b>${s.cls === 2 ? 'Avoid' : 'Care'}</b> ${km(s.from)}${km(s.to) !== km(s.from) ? `–${km(s.to)}` : ''} at ${clock(s.points[0].time)}: ${escapeHTML(describe(s))}.</button></li>`).join('');
     list.hidden = !found.length;
     for (const b of list.querySelectorAll('button')) b.onclick = () => onFocus(found[Number(b.dataset.i)]);
-    source.innerHTML = `Each point of the route every 40 m is checked against the bulletin at the time you get there: the steepest slope within 15 m, and the slopes above (25–55° over ~50 m, facing the route, within 1.2 km) that avalanches from them could reach. Red: steeper than the reduction method allows at that danger level (40° moderate, 35° considerable, 30° high; one level lower outside the problems’ aspects and elevations); orange: within 5° of it. Wet snow counts only where the slope is in the sun or above freezing. Terrain from a ~13 m elevation model: forest, cornices, small terrain traps and the actual snow are not seen. <b>A planning aid only: read the full bulletin and judge on the spot.</b> ${AVALANCHE_ATTRIBUTION}.`;
+    source.innerHTML = `Each point of the route every 40 m is checked against the bulletin at the time you get there: the steepest slope within 15 m, and the slopes above (25–55° over ~50 m, facing the route, within 1.2 km) that avalanches from them could reach. Red: steeper than the reduction method allows at that danger level (40° moderate, 35° considerable, 30° high; one level lower outside the problems’ aspects and elevations); orange: within 5° of it. Wet snow counts only where the slope is in the sun or above freezing. Slopes below the forecast snow line${snowGrids.some(Boolean) ? '' : ' (not loaded)'} or in the bulletin’s “no snow” band are left out. Terrain from a ~13 m elevation model: forest, cornices, small terrain traps and the actual snow are not seen. <b>A planning aid only: read the full bulletin and judge on the spot.</b> ${AVALANCHE_ATTRIBUTION}.`;
     onChange();
   }
   // The chart band and the map overlay.

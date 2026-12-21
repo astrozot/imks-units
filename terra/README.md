@@ -345,7 +345,11 @@ the bulletin's problems (core zone: their aspects and elevations; wet snow
 only on slopes in the sun, above 1 °C or in rain). Red (avoid) above
 Munter's limits (40° moderate, 35° considerable, 30° high, one level lower
 outside the core zone; "+" half a level), orange within 5° of them; slopes
-above count one class less when only large avalanches reach. Flagged
+above count one class less when only large avalanches reach. Slopes below
+the forecast snow line at the time you pass (as the Snow layer's, from grids
+around places ~30 km apart along the route, higher on south faces, less its
+transition width) or in the bulletin's "no snow" band are left out, so a
+rating for all elevations does not flag the cliffs above a lake. Flagged
 stretches are listed (tap: show on the map), tinted on the profile and
 haloed on the map; the bulletin's ratings, problems and highlights link to
 the full bulletin. Starts the check finds worse than the week's best
