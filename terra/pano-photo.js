@@ -15,7 +15,8 @@
 // its offset from the photo's centre (x right, y down) in units of the
 // photo's long side; k the focal length in the same unit; V the camera's
 // world-to-camera rotation (rows left, up, forward).
-import { photoMetaFromFile, photoHeading, photoFocal, photoRotation, FULL_FRAME_DIAGONAL } from '../js/photometa.js';
+import { photoMetaFromFile, photoHeading, photoFocal, photoRotation, originalExif, exifBlock, withExif, FULL_FRAME_DIAGONAL } from '../js/photometa.js';
+import { EYE_HEIGHT } from '../js/terrainmesh.js';
 import { resect, minimumLandmarks, landmarkDirection, picturePoint, pictureRay } from '../js/resection.js';
 import { terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { declination } from '../js/geomag.js';
@@ -60,7 +61,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   sheet.className = 'photo-sheet'; sheet.hidden = true; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-label', 'Where the photo was taken');
   root.append(panel, sheet);
 
-  let active = false, stage = null, image = null, preview = null, url = null, meta = null, name = '';
+  let active = false, stage = null, image = null, preview = null, url = null, meta = null, name = '', source = null;
   let iw = 0, ih = 0, L = 1;
   // The photo's camera, lens and place; focalKnown: the lens from the photo.
   let V = null, k = DEFAULT_FOCAL, focalKnown = false, photoPlace = null, exact = true;
@@ -77,7 +78,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     try {
       [meta, img] = await Promise.all([photoMetaFromFile(file), decode(file)]);
     } catch (error) { status({ kind: 'note', message: error.message }); return false; }
-    image = img; iw = img.naturalWidth; ih = img.naturalHeight; L = Math.max(iw, ih);
+    source = file; image = img; iw = img.naturalWidth; ih = img.naturalHeight; L = Math.max(iw, ih);
     const s = Math.min(1, 2560 / L);
     preview = document.createElement('canvas'); preview.width = Math.round(iw * s); preview.height = Math.round(ih * s);
     preview.getContext('2d').drawImage(img, 0, 0, preview.width, preview.height);
@@ -99,7 +100,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   }
   function close({ quiet = false } = {}) {
     if (!active) return;
-    active = false; stage = null; image = null; preview = null; meta = null; pins = []; gesture = null; pointers.clear();
+    active = false; stage = null; image = null; preview = null; meta = null; source = null; pins = []; gesture = null; pointers.clear();
     if (url) URL.revokeObjectURL(url); url = null;
     panel.hidden = true; sheet.hidden = true; root.classList.remove('photo-on'); photoCanvas.hidden = true;
     const g = photoCanvas.getContext('2d'); g.clearRect(0, 0, photoCanvas.width, photoCanvas.height);
@@ -220,7 +221,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     let text;
     if (stage === 'view') text = 'Drag and pinch to look closer. Save adds the outline to the photo.';
     else if (rebuilding) text = `Building the view at the new place (${formatPlace(photoPlace)})…`;
-    else if (!pins.length) text = 'Drag the outline onto the photo; pinch to size it, twist to level it. Then drag summits’ dots onto them in the photo.';
+    else if (!pins.length) text = `Drag the outline onto the photo. ${matchMedia('(pointer: fine)').matches ? 'Scroll to size it, Shift+scroll to tilt its horizon' : 'Two fingers: pinch to size it, turn them to tilt its horizon'}. Then drag summits’ dots onto them in the photo.`;
     else {
       const parts = [`${pins.length} summit${pins.length > 1 ? 's' : ''} pinned`, `lens ${lensText()}`];
       if (fitInfo?.ok) parts.push(`off by ${fitInfo.rms < .05 ? '<0.05' : fitInfo.rms.toFixed(2)}°${fitInfo.rms > .5 && pins[fitInfo.worst] ? ` (most: ${pins[fitInfo.worst].name})` : ''}`);
@@ -382,7 +383,9 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     if (!active || !geometry || stage === 'where') return;
     event.preventDefault();
     const p = local(event), factor = Math.exp(-event.deltaY * .001);
-    if (stage === 'align') { const k0 = k; k = clamp(k * factor, .15, 8); V = rotateView(V, rayAt(p, k0), rayAt(p, k)); }
+    // Shift: turn the outline's horizon about the pointer (a mouse cannot twist).
+    if (stage === 'align' && event.shiftKey) V = mul(about(rayAt(p), (event.deltaY || event.deltaX) * .0015), V);
+    else if (stage === 'align') { const k0 = k; k = clamp(k * factor, .15, 8); V = rotateView(V, rayAt(p, k0), rayAt(p, k)); }
     else {
       const G = geometry, q = [(p[0] - G.cx) / G.s, (p[1] - G.cy) / G.s];
       zoom = clamp(zoom * factor, 1, 12);
@@ -419,13 +422,45 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     }
     const blob = await new Promise(resolve => out.toBlob(resolve, 'image/jpeg', .92));
     if (!blob) { status({ kind: 'note', message: 'The photo could not be saved.' }); return; }
-    const file = new File([blob], `${name}-outline.jpg`, { type: 'image/jpeg' });
+    let bytes = new Uint8Array(await blob.arrayBuffer());
+    try { bytes = withExif(bytes, exifBlock(savedFields(current, w, h), await originalExif(source))); } catch (error) { console.warn('Saved without photo data:', error); }
+    const file = new File([bytes], `${name}-outline.jpg`, { type: 'image/jpeg' });
     if (navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return; } catch (error) { if (error?.name === 'AbortError') return; }
     }
     const a = document.createElement('a'), href = URL.createObjectURL(file);
     a.href = href; a.download = file.name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(href), 10000);
+  }
+
+  // What the saved photo records (photometa.js's exifBlock): the original's
+  // position when it was taken as exact, else the place found here, with
+  // the terrain model's elevation; always the direction the outline gives.
+  function savedFields(current, w, h) {
+    const surface = current.surface, eye = surfaceEyeAt(surface, ...photoPlace) ?? surface.eye, look = lookOf(V);
+    const g = meta.gps, fromPhoto = exact && g && terrainFeaturePosition(photoPlace, g.lat, g.lon).distance < 1;
+    const taken = meta.taken && {
+      ms: meta.taken.ms, local: meta.taken.local,
+      offset: meta.taken.source === 'zone' && meta.taken.local ? Math.round((Date.parse(`${meta.taken.local}Z`) - Math.floor(meta.taken.ms / 1000) * 1000) / 60000) : null,
+    };
+    // Roll as photometa.js's tiltOf: > 0 when the horizon rises to the right.
+    const roll = Math.atan2(V[2], V[5]) / RAD;
+    const notes = [
+      // (ASCII: EXIF's comment has no degree sign.)
+      `view ${look.az.toFixed(1)} deg from true north, ${look.alt.toFixed(1)} deg up, roll ${roll.toFixed(1)} deg`,
+      `ground ${Math.round(eye - EYE_HEIGHT)} m (terrain model)`,
+      fromPhoto ? 'place from the photo' : `place ${exact ? 'chosen' : 'found from summits'} in Terra${!exact && fitInfo?.uncertainty ? ` (±${Math.round(fitInfo.uncertainty)} m)` : ''}`,
+      g?.heading != null && `phone compass ${g.heading.toFixed(1)} deg ${g.headingRef === 'M' ? 'magnetic' : 'true'}`,
+    ].filter(Boolean);
+    return {
+      ...(fromPhoto ? {} : { lat: photoPlace[0], lon: photoPlace[1], accuracy: !exact && fitInfo?.uncertainty ? fitInfo.uncertainty : undefined }),
+      // The phone's own altitude stays (it may be from a tower or a
+      // building); otherwise the model's eye.
+      altitude: fromPhoto && Number.isFinite(g.altitude) ? undefined : eye,
+      heading: look.az, taken, width: w, height: h,
+      focal35: k * FULL_FRAME_DIAGONAL * L / Math.hypot(iw, ih),
+      software: 'Terra', comment: `Terra outline: ${notes.join('; ')}.`,
+    };
   }
 
   return {

@@ -2,7 +2,7 @@
 // Photo metadata (js/photometa.js): EXIF in synthetic JPEG, HEIF, PNG and
 // WebP files, Apple's gravity note, and the camera built from them.
 import assert from 'node:assert/strict';
-import { readPhotoMeta, photoMetaFromFile, pictureGravity, tiltOf, photoHeading, photoFocal, photoRotation } from '../js/photometa.js';
+import { readPhotoMeta, photoMetaFromFile, pictureGravity, tiltOf, photoHeading, photoFocal, photoRotation, originalExif, exifBlock, withExif } from '../js/photometa.js';
 import { cameraRotation } from '../terra/mountains.js';
 
 const RAD = Math.PI / 180;
@@ -211,5 +211,51 @@ for (const roll of [10, -10]) {
   near(photoFocal(m, 3024, 4032), photoFocal(m, 4032, 3024), 1e-12, 'portrait');
   near(photoFocal(m, 3024, 3024), 26 / Math.hypot(36, 24) * Math.SQRT2, 1e-12, 'square');
   assert.equal(photoFocal({ focal35: null }, 4032, 3024), null);
+}
+// --- Writing: a saved picture (a plain JPEG from a canvas) gets the
+// original's metadata, with the place and direction found by Terra.
+{
+  const canvasJpeg = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 16, ...new TextEncoder().encode('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xFF, 0xDA, 0, 2, 1, 2, 3, 0xFF, 0xD9]);
+  const text = bytes => new TextDecoder('latin1').decode(bytes);
+  for (const le of [false, true]) {
+    const original = await originalExif(new Blob([jpeg(iphone(le))]));
+    assert.equal(original.le, le);
+    // A place found in Terra: everything about the position is new.
+    const out = withExif(canvasJpeg, exifBlock({ lat: 46.21, lon: 9.79, altitude: 2140.5, accuracy: 25, heading: 233.4, width: 1600, height: 1200, focal35: 25, software: 'Terra', comment: 'Terra outline: test.' }, original));
+    const m = readPhotoMeta(out);
+    assert.equal(m.exif, true); assert.equal(m.orientation, 1, 'upright');
+    near(m.gps.lat, 46.21, 1e-7); near(m.gps.lon, 9.79, 1e-7); near(m.gps.altitude, 2140.5, .01); near(m.gps.accuracy, 25, .01);
+    near(m.gps.heading, 233.4, .01); assert.equal(m.gps.headingRef, 'T');
+    assert.equal(m.width, 1600); assert.equal(m.height, 1200);
+    // Kept from the original: camera, lens, time, its lens equivalent, Apple's note.
+    assert.equal(m.model, 'iPhone 15 Pro'); assert.match(m.lens, /back triple camera/); assert.equal(m.focal35, 24);
+    assert.equal(m.taken.ms, Date.UTC(2025, 7, 14, 10, 29, 58, 250)); assert.deepEqual(m.acceleration.map(Math.round), [0, -1, 0]);
+    assert.ok(text(out).includes('ASCII\0\0\0Terra outline: test.'), 'comment');
+    assert.ok(text(out).includes('Terra'), 'software');
+    // The canvas's own segments stay, once.
+    assert.equal(text(out).split('JFIF').length, 2); assert.equal(text(out).split('Exif\0\0').length, 2);
+    // Saving again (over an EXIF already there) replaces it.
+    const twice = withExif(out, exifBlock({ lat: 1, lon: 2, heading: 10 }, null)), again = readPhotoMeta(twice);
+    near(again.gps.heading, 10, .01); near(again.gps.lat, 1, 1e-9); assert.equal(again.model, null, 'the old block is gone');
+    assert.equal(text(twice).split('Exif\0\0').length, 2);
+  }
+  // The photo's own place taken as exact: its position, altitude and
+  // accuracy stay as the phone wrote them; only the direction is Terra's.
+  {
+    const original = await originalExif(new Blob([jpeg(iphone(false))]));
+    const m = readPhotoMeta(withExif(canvasJpeg, exifBlock({ heading: 229.9, software: 'Terra' }, original)));
+    near(m.gps.lat, 46 + 12 / 60 + 30.5 / 3600, 1e-9); near(m.gps.altitude, 2132.4, 1e-6); near(m.gps.accuracy, 4.7, 1e-9);
+    near(m.gps.heading, 229.9, .01); assert.equal(m.gps.headingRef, 'T');
+  }
+  // No original metadata (a pasted image): all from Terra, time included.
+  {
+    const m = readPhotoMeta(withExif(canvasJpeg, exifBlock({ lat: -33.5, lon: -70.25, altitude: -3, heading: 5, taken: { ms: Date.UTC(2026, 0, 2, 3, 4, 5), local: '2026-01-02T00:04:05', offset: -180 }, focal35: 26 })));
+    near(m.gps.lat, -33.5, 1e-7); near(m.gps.lon, -70.25, 1e-7); near(m.gps.altitude, -3, .01);
+    assert.equal(m.taken.source, 'zone'); assert.equal(m.taken.ms, Date.UTC(2026, 0, 2, 3, 4, 5)); assert.equal(m.focal35, 26); assert.equal(m.make, null);
+  }
+  // HEIC originals too; nothing found: null.
+  assert.equal((await originalExif(new Blob([heif(iphone(true), 3000)]), { head: 200 })).le, true);
+  assert.equal(await originalExif(new Blob([new Uint8Array([1, 2, 3])])), null);
+  assert.throws(() => withExif(new Uint8Array([1, 2]), new Uint8Array(8)));
 }
 console.log('photometa: ok');

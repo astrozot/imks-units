@@ -1,5 +1,5 @@
 // Keep in step with VERSION in sw.js: the page waits for this shell version.
-export const APP_SHELL_VERSION = 'aqua-v50';
+export const APP_SHELL_VERSION = 'aqua-v51';
 // Keep in step with AquaDepth.REVISION, including offline generated tiles.
 export const DEPTH_REVISION = '4';
 // OpenFreeMap tiles for offline areas go through Terra's relay, which sends

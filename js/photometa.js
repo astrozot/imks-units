@@ -321,3 +321,137 @@ export function photoRotation(heading, down = [0, -1, 0]) {
   const C = [h, r, up], W = [[Math.sin(a), Math.cos(a), 0], [Math.cos(a), -Math.sin(a), 0], [0, 0, 1]];
   return [0, 1, 2].flatMap(i => [0, 1, 2].map(j => C[0][i] * W[0][j] + C[1][i] * W[1][j] + C[2][i] * W[2][j]));
 }
+
+// --- Writing: an EXIF block for a picture Terra saves (the photo with its
+// outline): the original's metadata where there was any (camera, lens,
+// exposure, time, Apple's notes), with where it was taken and where the
+// camera looked put in as standard tags (GPSImgDirection: true north).
+// Dropped: the thumbnail (it shows no outline), pointers that would no
+// longer hold (interoperability IFD, maker notes whose offsets are not
+// their own), and the orientation (the saved picture is upright).
+
+// The original's IFDs as raw entries ({ tag, type, count, raw bytes }), in
+// its own byte order: { le, ifd0, exif, gps } or null.
+function rawTiff(bytes, start) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const order = text(view, start, 2), le = order === 'II';
+  if ((order !== 'II' && order !== 'MM') || view.getUint16(start + 2, le) !== 42) return null;
+  const read = at => {
+    const out = [];
+    if (!(at >= 0 && at + 2 <= view.byteLength)) return out;
+    const n = view.getUint16(at, le);
+    for (let i = 0; i < Math.min(n, 512); i++) {
+      const e = at + 2 + 12 * i;
+      if (e + 12 > view.byteLength) break;
+      const tag = view.getUint16(e, le), type = view.getUint16(e + 2, le), count = view.getUint32(e + 4, le), size = SIZES[type];
+      if (!size || count > 1 << 20) continue;
+      const length = size * count, data = length <= 4 ? e + 8 : start + view.getUint32(e + 8, le);
+      if (data + length > view.byteLength) continue;
+      out.push({ tag, type, count, raw: bytes.slice(data, data + length), at: data });
+    }
+    return out;
+  };
+  const ifd0 = read(start + view.getUint32(start + 4, le)), pointer = tag => ifd0.find(e => e.tag === tag);
+  const sub = tag => { const e = pointer(tag); return e ? read(start + (le ? e.raw[0] | e.raw[1] << 8 | e.raw[2] << 16 | e.raw[3] << 24 : e.raw[0] << 24 | e.raw[1] << 16 | e.raw[2] << 8 | e.raw[3]) >>> 0) : []; };
+  return { le, ifd0, exif: sub(0x8769), gps: sub(0x8825) };
+}
+// The original EXIF of a picture file (as photoMetaFromFile finds it), raw.
+export async function originalExif(file, { head = 512 * 1024 } = {}) {
+  try {
+    let b = new Uint8Array(await file.slice(0, head).arrayBuffer()), at = locateExif(b);
+    if (at.format === 'heif' && at.tiff === undefined && !at.range && file.size > head) { b = new Uint8Array(await file.slice(0, Math.min(file.size, 1 << 24)).arrayBuffer()); at = locateExif(b); }
+    if (at.tiff !== undefined) return rawTiff(b, at.tiff);
+    if (!at.range || at.range[1] > 1 << 22) return null;
+    const item = new Uint8Array(await file.slice(at.range[0], at.range[0] + at.range[1]).arrayBuffer());
+    return item.length >= 4 ? rawTiff(item, 4 + be32(item, 0)) : null;
+  } catch { return null; }
+}
+// fields: { lat, lon, altitude (m), accuracy (m), heading (degrees, true),
+// taken: { ms, local, offset (minutes east of UTC) }, focal35 (mm), width,
+// height, software, comment }; absent fields are left out, or kept from
+// `original` (originalExif's result), which also wins for the time, the
+// lens and any comment. Returns the TIFF bytes.
+export function exifBlock(fields, original = null) {
+  const le = !!original?.le, bytes = [];
+  const u16 = v => le ? [v & 255, (v >> 8) & 255] : [(v >> 8) & 255, v & 255];
+  const u32 = v => le ? [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255] : [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+  // A new entry: value a string (2), numbers (1, 3, 4), [numerator,
+  // denominator] pairs (5) or bytes (7).
+  const entry = (tag, type, value) => {
+    const ascii = c => c.charCodeAt(0) < 128 ? c.charCodeAt(0) : 63; // '?' for what ASCII lacks
+    const raw = type === 2 ? [...value].map(ascii).concat(0) : type === 1 || type === 7 ? [...value] : type === 3 ? value.flatMap(u16) : type === 4 ? value.flatMap(u32) : value.flatMap(([n, d]) => [...u32(n), ...u32(d)]);
+    return { tag, type, count: type === 2 || type === 1 || type === 7 ? raw.length : value.length, raw };
+  };
+  // The original's entries, less `drop`, with `put` (new entries) in place.
+  const merge = (kept = [], put, drop = []) => {
+    const out = new Map(kept.filter(e => !drop.includes(e.tag)).map(e => [e.tag, e]));
+    for (const e of put) if (e) out.set(e.tag, e);
+    return [...out.values()].sort((a, b) => a.tag - b.tag);
+  };
+  const writeIfd = entries => {
+    const at = bytes.length;
+    bytes.push(...u16(entries.length), ...new Array(12 * entries.length + 4).fill(0));
+    entries.forEach(({ tag, type, count, raw, ifd }, i) => {
+      const e = at + 2 + 12 * i;
+      bytes.splice(e, 8, ...u16(tag), ...u16(ifd ? 4 : type), ...u32(ifd ? 1 : count));
+      if (ifd) bytes.splice(e + 8, 4, ...u32(writeIfd(ifd)));
+      else if (raw.length <= 4) bytes.splice(e + 8, 4, ...raw, ...new Array(4 - raw.length).fill(0));
+      else { bytes.splice(e + 8, 4, ...u32(bytes.length)); bytes.push(...raw, ...(raw.length & 1 ? [0] : [])); }
+    });
+    return at;
+  };
+  const rational = (v, d) => [Math.round(Math.abs(v) * d), d];
+  const dms = v => { const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60); return [[d, 1], [m, 1], rational((a - d) * 3600 - m * 60, 10000)]; };
+  const f = fields, has = Number.isFinite, pad = n => String(n).padStart(2, '0');
+  const position = has(f.lat) && has(f.lon), had = tag => original?.gps?.some(e => e.tag === tag);
+  // A new position replaces the old one's accuracy too.
+  const gps = position || has(f.heading) || has(f.altitude) || original?.gps?.length ? merge(original?.gps, [
+    !had(0) && entry(0, 1, [2, 3, 0, 0]),
+    position && entry(1, 2, f.lat < 0 ? 'S' : 'N'), position && entry(2, 5, dms(f.lat)), position && entry(3, 2, f.lon < 0 ? 'W' : 'E'), position && entry(4, 5, dms(f.lon)),
+    has(f.altitude) && entry(5, 1, [f.altitude < 0 ? 1 : 0]), has(f.altitude) && entry(6, 5, [rational(f.altitude, 100)]),
+    !had(7) && has(f.taken?.ms) && entry(7, 5, (d => [[d.getUTCHours(), 1], [d.getUTCMinutes(), 1], rational(d.getUTCSeconds() + d.getUTCMilliseconds() / 1000, 1000)])(new Date(f.taken.ms))),
+    has(f.heading) && entry(0x10, 2, 'T'), has(f.heading) && entry(0x11, 5, [rational((f.heading % 360 + 360) % 360, 100)]),
+    !had(0x1D) && has(f.taken?.ms) && entry(0x1D, 2, (d => `${d.getUTCFullYear()}:${pad(d.getUTCMonth() + 1)}:${pad(d.getUTCDate())}`)(new Date(f.taken.ms))),
+    has(f.accuracy) && entry(0x1F, 5, [rational(f.accuracy, 100)]),
+  ], position && !has(f.accuracy) ? [0x1F] : []) : null;
+  const local = f.taken?.local && f.taken.local.replace(/^(\d{4})-(\d\d)-(\d\d)T/, '$1:$2:$3 ');
+  const offset = has(f.taken?.offset) ? `${f.taken.offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(f.taken.offset) / 60))}:${pad(Math.abs(f.taken.offset) % 60)}` : null;
+  // Maker notes only when their offsets are their own (Apple's are).
+  const note = original?.exif?.find(e => e.tag === 0x927C), selfContained = note && String.fromCharCode(...note.raw.subarray(0, 9)) === 'Apple iOS';
+  const has0 = (list, tag) => list?.some(e => e.tag === tag);
+  const exif = merge(original?.exif, [
+    // Version 2.32: the time zones and lens tags need at least 2.31.
+    entry(0x9000, 7, [48, 50, 51, 50]),
+    !has0(original?.exif, 0x9003) && local && entry(0x9003, 2, local), !has0(original?.exif, 0x9011) && offset && entry(0x9011, 2, offset),
+    has(f.width) && entry(0xA002, 4, [f.width]), has(f.height) && entry(0xA003, 4, [f.height]),
+    !has0(original?.exif, 0xA405) && has(f.focal35) && entry(0xA405, 3, [Math.round(f.focal35)]),
+    // UserComment: ASCII, after its 8-byte character code.
+    !has0(original?.exif, 0x9286) && f.comment && entry(0x9286, 7, [...'ASCII\0\0\0', ...f.comment].map(c => c.charCodeAt(0) < 128 ? c.charCodeAt(0) : 63)),
+  ], [0xA005, ...(selfContained ? [] : [0x927C])]);
+  bytes.push(...(le ? [73, 73, 42, 0] : [77, 77, 0, 42]), ...u32(8));
+  writeIfd(merge(original?.ifd0, [
+    entry(0x0112, 3, [1]), f.software && entry(0x0131, 2, f.software),
+    { tag: 0x8769, ifd: exif }, gps && { tag: 0x8825, ifd: gps },
+  ], [0x8769, 0x8825, 0x0100, 0x0101, 0x0111, 0x0117, 0x0144, 0x0145, 0x0201, 0x0202, 0x014A]));
+  return new Uint8Array(bytes);
+}
+// A JPEG with this EXIF block (TIFF bytes) in place of any it had: an APP1
+// segment right after the start of the image.
+export function withExif(jpeg, tiff) {
+  const b = jpeg instanceof Uint8Array ? jpeg : new Uint8Array(jpeg);
+  if (b[0] !== 0xFF || b[1] !== 0xD8) throw new Error('Not a JPEG');
+  if (tiff.length + 8 > 0xFFFF) throw new Error('EXIF block too large');
+  const parts = [b.subarray(0, 2), new Uint8Array([0xFF, 0xE1, (tiff.length + 8) >> 8, (tiff.length + 8) & 255, 69, 120, 105, 102, 0, 0]), tiff];
+  // Keep every other segment; drop old Exif APP1s.
+  let i = 2, from = 2;
+  while (i + 4 <= b.length && b[i] === 0xFF && b[i + 1] !== 0xDA) {
+    const length = (b[i + 2] << 8) | b[i + 3];
+    if (b[i + 1] === 0xE1 && ascii(b, i + 4, 6) === 'Exif\0\0') { parts.push(b.subarray(from, i)); from = i + 2 + length; }
+    i += 2 + length;
+  }
+  parts.push(b.subarray(from));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}

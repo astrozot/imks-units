@@ -18,11 +18,13 @@ import crypto from 'node:crypto';
 import { fixtures } from './terra-fixtures.mjs';
 import { destination } from '../js/terrainmodel.js';
 import { terrainFeaturePosition } from '../js/terrainfeatures.js';
+import { readPhotoMeta } from '../js/photometa.js';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
 if (!chromium) throw new Error('Playwright is required.');
 
 const RAD = Math.PI / 180;
+const near = (a, b, eps, what = '') => assert.ok(Math.abs(a - b) < eps, `${what} ${a} vs ${b}`);
 // --- The landscape: a plain at 500 m, four summits (σ 1.2 km).
 const TRUE = [45.9, 10.8], ROUGH = destination(...TRUE, 300, 1500);
 const PEAKS = [['Alpha', 80, 12000, 2300], ['Bravo', 100, 20000, 2700], ['Charlie', 118, 9000, 1900], ['Delta', 95, 34000, 3000]]
@@ -223,6 +225,16 @@ try {
   await page.click('.photo-panel [data-act="save"]');
   const saved = await fs.readFile(await (await download).path());
   assert.deepEqual(jpegSize(saved), [1200, 900]);
+  // Its metadata: the photo's own place (taken as exact), the terrain
+  // model's eye elevation (the photo had none), the direction the outline
+  // gives (true north, the camera's 100° rather than the photo's 97°), the
+  // original time and lens, and a note of what Terra found.
+  const m = readPhotoMeta(saved);
+  near(m.gps.lat, TRUE[0], 1e-6); near(m.gps.lon, TRUE[1], 1e-6); assert.equal(m.orientation, 1);
+  assert.ok(Math.abs(m.gps.altitude - (heightAt(...TRUE) + 2)) < 5, `altitude ${m.gps.altitude}`);
+  assert.equal(m.gps.headingRef, 'T'); assert.ok(Math.abs(m.gps.heading - 100) < .3, `heading ${m.gps.heading}`);
+  assert.equal(m.taken.local, '2026-08-14T11:29:58'); assert.equal(m.focal35, 26);
+  assert.match(saved.toString('latin1'), /Terra outline: view 100\.\d deg from true north, 3\.\d deg up, roll -?0\.\d deg; ground \d+ m \(terrain model\); place from the photo; phone compass 97\.0 deg true\./);
   assert.deepEqual(errors, []);
   console.log(`terra photo outline: ok (place found ${Math.round(off)} m from the truth, from ${Math.round(terrainFeaturePosition(opened, ...TRUE).distance)} m away)`);
 } finally { await browser.close(); server.close(); }
