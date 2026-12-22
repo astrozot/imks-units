@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { messages } from '../js/translations.js';
-import { LANGUAGES, initialLanguage, setLanguage, getLanguage, t, languageOptions } from '../js/i18n.js';
+import { LANGUAGES, initialLanguage, setLanguage, getLanguage, t, languageOptions, addMessages } from '../js/i18n.js';
+import { messages as terraMessages, translatedParts as terraParts } from '../terra/translations.js';
 import { placeLabels, skyFrame, searchSky } from '../js/coelum.js';
 import { skyTimeParts, parseSkyInput, formatSkyTime } from '../js/coelumtime.js';
 
@@ -66,5 +67,22 @@ assert.equal(hit[0].name, 'Sun');
 assert.equal(parseSkyInput('2026-11-30 12:00', 'UTC'), time);
 assert.equal(skyTimeParts(time, 'UTC').month, 11);
 assert.match(formatSkyTime(time, 'Europe/Rome'), /Nov/);
+
+// Terra's own messages: same form, none repeating a shared one; added on top.
+for (const [key, translations] of Object.entries(terraMessages)) {
+  assert.ok(!Object.hasOwn(messages, key), `Terra repeats a shared message: ${key}`);
+  assert.equal(translations.length, 3, key);
+  const placeholders = text => [...text.matchAll(/\{\d+\}/g)].map(match => match[0]).sort();
+  for (const translation of translations) {
+    assert.ok(translation.trim(), key);
+    assert.deepEqual(placeholders(translation), placeholders(key), key);
+  }
+}
+for (const key of terraParts) assert.ok(Object.hasOwn(terraMessages, key) || Object.hasOwn(messages, key), key);
+setLanguage('it', { persist: false });
+assert.equal(t('Show my location'), 'Show my location', 'Terra messages only once added');
+addMessages(terraMessages, { translated: terraParts });
+assert.equal(t('Show my location'), terraMessages['Show my location'][0]);
+assert.equal(t('Settings', 'de'), 'Einstellungen', 'shared messages remain');
 setLanguage('en', { persist: false });
-console.log(`Language checks passed (${Object.keys(messages).length} messages in three languages)`);
+console.log(`Language checks passed (${Object.keys(messages).length} shared and ${Object.keys(terraMessages).length} Terra messages in three languages)`);

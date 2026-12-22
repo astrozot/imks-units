@@ -5,12 +5,17 @@
 import { loadPointsForecast, forecastAt, weatherKind, feelsLike, uvLevel, airLevel, pollutants, WEATHER_ATTRIBUTION, WEATHER_SOURCE_URL } from '../js/weather.js';
 import { sunPosition } from './sun.js';
 import { weatherIcon, uvCell, airCell, UV_AIR_LEGEND } from './weather-ui.js';
+import { t, getLanguage, getLocale } from '../js/i18n.js';
 
 const HOUR = 3600e3, MAX_POINTS = 25;
 const pad = n => String(n).padStart(2, '0');
 const clock = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
-const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const weekday = d => d.toLocaleDateString(getLocale(), { weekday: 'short' });
+// A weather word inside a sentence: lower case, except German nouns.
+const inSentence = word => getLanguage() === 'de' ? word : word.charAt(0).toLowerCase() + word.slice(1);
+// A sky's name translated ('Clear' alone is the Clear button's word).
+const skyName = label => getLanguage() === 'en' ? label : t(label === 'Clear' ? 'Clear sky' : label);
 
 // Points to forecast: about every 1/20 of the route (at least 1.5 km apart),
 // the ends and the highest point, at most MAX_POINTS. Each: { at, t, lat,
@@ -91,9 +96,9 @@ export function evaluateRoute(points, forecasts, start, { mode = 'hike', extra =
     if (!hit.length) continue;
     const severity = Math.max(...hit.map(r => r.hazards.find(([k]) => k === key)[1]));
     const first = hit[0], last = hit.at(-1);
-    const where = hit.length === rows.length ? 'all along the route' : first === last ? `at ${clock(first.time)} (${km(first.at)}${Number.isFinite(first.ele) ? `, ${Math.round(first.ele)} m` : ''})` : `from ${clock(first.time)} to ${clock(last.time)} (${km(first.at)}–${km(last.at)})`;
+    const where = t(hit.length === rows.length ? 'all along the route' : first === last ? `at ${clock(first.time)} (${km(first.at)}${Number.isFinite(first.ele) ? `, ${Math.round(first.ele)} m` : ''})` : `from ${clock(first.time)} to ${clock(last.time)} (${km(first.at)}–${km(last.at)})`);
     const detail = hazardDetail(key, hit, mode);
-    warnings.push({ key, severity, text: `${HAZARD_TEXT[key]} ${where}${detail}` });
+    warnings.push({ key, severity, text: `${t(HAZARD_TEXT[key])} ${where}${detail ? `, ${detail}` : ''}` });
   }
   warnings.sort((a, b) => b.severity - a.severity);
   const known = rows.filter(r => r.w);
@@ -103,16 +108,16 @@ export function evaluateRoute(points, forecasts, start, { mode = 'hike', extra =
 
 function hazardDetail(key, hit, mode) {
   const most = (f, pick = Math.max) => pick(...hit.map(r => f(r.w)));
-  if (key === 'wind') return `, up to ${Math.round(most(w => w.gusts))} km/h`;
-  if (key === 'rain' || key === 'snow') return `, up to ${most(w => w.precipitation).toFixed(1)} mm/h`;
+  if (key === 'wind') return t(`up to ${Math.round(most(w => w.gusts))} km/h`);
+  if (key === 'rain' || key === 'snow') return t(`up to ${most(w => w.precipitation).toFixed(1)} mm/h`);
   if (key === 'cold' || key === 'heat') {
-    const pick = key === 'cold' ? Math.min : Math.max, f = Math.round(most(w => feels(w, mode) ?? w.temperature, pick)), t = Math.round(most(w => w.temperature, pick));
-    return f === t ? `, ${t} °C` : `, feels like ${f} °C (air ${t} °C${mode === 'bike' && key === 'cold' ? ', with the riding wind' : ''})`;
+    const pick = key === 'cold' ? Math.min : Math.max, f = Math.round(most(w => feels(w, mode) ?? w.temperature, pick)), air = Math.round(most(w => w.temperature, pick));
+    return f === air ? `${air} °C` : t(`feels like ${f} °C (air ${air} °C${mode === 'bike' && key === 'cold' ? ', with the riding wind' : ''})`);
   }
-  if (key === 'uv') return `, index ${Math.round(most(w => w.uv))}${hit.some(r => (r.w.snowDepth ?? 0) >= .05) ? ', more on snow' : ''}`;
+  if (key === 'uv') return t(`index ${Math.round(most(w => w.uv))}${hit.some(r => (r.w.snowDepth ?? 0) >= .05) ? ', more on snow' : ''}`);
   if (key === 'air') {
     const worst = hit.reduce((a, r) => (r.w.aqi ?? 0) > (a.w.aqi ?? 0) ? r : a), main = pollutants(worst.w).main;
-    return `, ${airLevel(worst.w.aqi).label.toLowerCase()} (index ${Math.round(worst.w.aqi)}${main ? `, ${main}` : ''})`;
+    return `${inSentence(t(airLevel(worst.w.aqi).label))} (${t(`index ${Math.round(worst.w.aqi)}`)}${main ? `, ${main}` : ''})`;
   }
   return '';
 }
@@ -120,11 +125,11 @@ function hazardDetail(key, hit, mode) {
 // A one-line summary: the worst warning, else dry with the temperature range
 // and the strongest gust.
 export function routeSummary(result) {
-  if (!result.known) return 'No forecast for this time';
+  if (!result.known) return t('No forecast for this time');
   if (result.warnings.length) return result.warnings[0].text;
   const ws = result.rows.filter(r => r.w).map(r => r.w);
   const lo = Math.round(Math.min(...ws.map(w => w.temperature))), hi = Math.round(Math.max(...ws.map(w => w.temperature))), gust = Math.round(Math.max(...ws.map(w => w.gusts ?? 0)));
-  return `Dry · ${lo === hi ? `${lo}` : `${lo} to ${hi}`} °C · gusts up to ${gust} km/h`;
+  return [t('Dry'), lo === hi ? `${lo} °C` : t(`${lo} to ${hi} °C`), t(`gusts up to ${gust} km/h`)].join(' · ');
 }
 
 // The best start in the next `days` days: whole hours from 5:00 to 20:00 in
@@ -196,7 +201,7 @@ export function routeWeather(root, { onChange = () => {}, extra = null, onStart 
   const dayMinutes = k => (midnight(k + 1) - midnight(k)) / 60e3;
   const startMs = () => midnight(day) + minutes * 60e3;
   const duration = () => (points.at(-1)?.t ?? 0) * 1000;
-  const dayLabel = k => { const d = new Date(midnight(k)); return k ? `${DAY.format(d)} ${d.getDate()}` : 'Today'; };
+  const dayLabel = k => { const d = new Date(midnight(k)); return k ? `${weekday(d)} ${d.getDate()}` : t('Today'); };
   const stops = (segments, colour) => {
     const out = [];
     for (const s of segments) {
@@ -220,7 +225,7 @@ export function routeWeather(root, { onChange = () => {}, extra = null, onStart 
     const len = dayMinutes(day), end = startMs() + duration();
     timeOut.textContent = clock(startMs());
     const endDay = Math.round((new Date(end).setHours(0, 0, 0, 0) - midnight(day)) / 864e5);
-    endOut.textContent = points.length ? `→ ${clock(end)}${endDay ? ` ${endDay === 1 ? '+1 day' : `+${endDay} days`}` : ''}` : '';
+    endOut.textContent = points.length ? `→ ${clock(end)}${endDay ? ` ${t(endDay === 1 ? '+1 day' : `+${endDay} days`)}` : ''}` : '';
     timeline.setAttribute('aria-valuetext', `${dayLabel(day)} ${clock(startMs())}`);
     for (const row of timeline.querySelectorAll('.rw-row')) row.toggleAttribute('data-selected', Number(row.dataset.day) === day);
     const bar = timeline.querySelector(`.rw-row[data-day="${day}"] .rw-bar`);
@@ -290,19 +295,27 @@ export function routeWeather(root, { onChange = () => {}, extra = null, onStart 
       if (!r.w) return `<li class="rw-none"><time>${clock(r.time)}</time><span class="wx-icon"></span><b>–<small>&nbsp;</small></b><span class="wx-rain"></span><span class="wx-wind"></span><span class="wx-uv"></span><span class="wx-aq"></span><small>${(r.at / 1000).toFixed(1)}</small></li>`;
       const rain = r.w.precipitation >= .1 ? r.w.precipitation.toFixed(1) : '', chance = r.w.precipitationProbability >= 20 ? `${r.w.precipitationProbability}%` : '';
       const level = Math.max(0, ...r.hazards.map(([, v]) => v));
-      const f = feels(r.w, mode), feel = f != null && Math.abs(f - r.w.temperature) >= 3 ? `, feels like ${Math.round(f)} °C` : '';
-      return `<li data-level="${level}" title="${[`${Math.round(r.w.temperature)} °C${feel}`, ...r.hazards.map(([k]) => HAZARD_TEXT[k])].join(', ')}"><time>${clock(r.time)}</time>${weatherIcon(r.w.code, r.sunAlt > -1)}<b>${Math.round(r.w.temperature)}°<small class="wx-feels" title="Feels like${mode === 'bike' ? ', with the riding wind' : ''}">${f != null ? `${Math.round(f)}°` : '–'}</small></b><span class="wx-rain">${rain}<small>${chance}</small></span><span class="wx-wind">${Math.round(r.w.wind)}<small>${Math.round(r.w.gusts)}</small></span>${r.sunAlt > 0 ? uvCell(r.w.uv) : '<span class="wx-uv"></span>'}${airCell(r.w)}<small>${(r.at / 1000).toFixed(1)}</small></li>`;
+      const f = feels(r.w, mode), feel = f != null && Math.abs(f - r.w.temperature) >= 3 ? `, ${t(`feels like ${Math.round(f)} °C`)}` : '';
+      return `<li data-level="${level}" title="${[`${Math.round(r.w.temperature)} °C${feel}`, ...r.hazards.map(([k]) => t(HAZARD_TEXT[k]))].join(', ')}"><time>${clock(r.time)}</time>${weatherIcon(r.w.code, r.sunAlt > -1)}<b>${Math.round(r.w.temperature)}°<small class="wx-feels" title="Feels like${mode === 'bike' ? ', with the riding wind' : ''}">${f != null ? `${Math.round(f)}°` : '–'}</small></b><span class="wx-rain">${rain}<small>${chance}</small></span><span class="wx-wind">${Math.round(r.w.wind)}<small>${Math.round(r.w.gusts)}</small></span>${r.sunAlt > 0 ? uvCell(r.w.uv) : '<span class="wx-uv"></span>'}${airCell(r.w)}<small>${(r.at / 1000).toFixed(1)}</small></li>`;
     }).join('');
     list.innerHTML = result.warnings.map(w => `<li data-level="${w.severity}">${w.text}.</li>`).join('');
     list.hidden = !result.warnings.length;
     if (best === undefined) { best = bestStart(points, forecasts, { mode, extra }); placeTrek(); }
     if (best && Math.abs(best.start - startMs()) >= HOUR / 2 && best.result.score < result.score - .05) {
       const d = new Date(best.start), offset = Math.round((new Date(best.start).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
-      bestLine.innerHTML = `Better: start ${offset ? `${DAY.format(d)} ${d.getDate()}` : 'today'} at ${clock(best.start)} — ${routeSummary(best.result).replace(/^./, c => c.toLowerCase())}. <button type="button" class="rw-use">Use</button>`;
+      bestLine.innerHTML = `${t(offset ? `Better: start ${weekday(d)} ${d.getDate()} at ${clock(best.start)}` : `Better: start today at ${clock(best.start)}`)} — ${inSentence(routeSummary(best.result))}. <button type="button" class="rw-use">${t('Use')}</button>`;
       bestLine.querySelector('.rw-use').onclick = () => setStart(offset, (best.start - midnight(offset)) / 60e3, false);
     } else bestLine.textContent = best ? 'This start is as good as any in the next 7 days.' : '';
     const fetched = forecasts.find(Boolean)?.fetched, nearby = forecasts.some(f => f?.nearby);
-    source.innerHTML = `Forecast at ${result.rows.length} points along the route, each at its own elevation and time of arrival${nearby ? ' (offline: from saved areas, adjusted for elevation)' : ''}${fetched ? `, updated ${Math.max(1, Math.round((Date.now() - fetched) / 60000))} min ago` : ''}. The best start avoids storms, rain, strong gusts, heat and cold (as they feel, with wind, humidity and sun${mode === 'bike' ? ', and the riding wind' : ''}), very high UV, poor air and the dark${extra ? ', and times when the avalanche check below finds the route worse (afternoon ratings, wet snow in the sun)' : ''}, and prefers mornings. UV: index at each point's elevation; air: European air quality index (CAMS, 5 days). Timeline: daylight at the start of the route, how good it is to start at each time (bottom stripe), the weather at the highest point every 3 hours; tap a day or drag the route along it. <a href="${WEATHER_SOURCE_URL}" target="_blank" rel="noopener">${WEATHER_ATTRIBUTION}</a>.`;
+    // (Sentences and clauses translated one by one; the planner redraws on a language change.)
+    const sentences = [
+      `${t(`Forecast at ${result.rows.length} points along the route, each at its own elevation and time of arrival`)}${nearby ? ` ${t('(offline: from saved areas, adjusted for elevation)')}` : ''}${fetched ? `, ${t(`updated ${Math.max(1, Math.round((Date.now() - fetched) / 60000))} min ago`)}` : ''}.`,
+      `${[t(mode === 'bike' ? 'The best start avoids storms, rain, strong gusts, heat and cold (as they feel, with wind, humidity and sun, and the riding wind), very high UV, poor air and the dark' : 'The best start avoids storms, rain, strong gusts, heat and cold (as they feel, with wind, humidity and sun), very high UV, poor air and the dark'),
+        extra ? t('and times when the avalanche check below finds the route worse (afternoon ratings, wet snow in the sun)') : '', t('and prefers mornings')].filter(Boolean).join(', ')}.`,
+      t("UV: index at each point's elevation; air: European air quality index (CAMS, 5 days)."),
+      t('Timeline: daylight at the start of the route, how good it is to start at each time (bottom stripe), the weather at the highest point every 3 hours; tap a day or drag the route along it.'),
+    ];
+    source.innerHTML = `${sentences.join(' ')} <a href="${WEATHER_SOURCE_URL}" target="_blank" rel="noopener">${WEATHER_ATTRIBUTION}</a>.`;
     onChange();
   }
   async function update(next, nextMode) {
@@ -344,7 +357,7 @@ export function routeWeather(root, { onChange = () => {}, extra = null, onStart 
     if (!result || !profile) return '';
     // Interpolated arrival time here; the nearest point's weather.
     const r = rowAt(at); if (!r?.w) return '';
-    return ` · ${clock(r.time)} · ${Math.round(r.w.temperature)} °C, ${weatherKind(r.w.code).label.toLowerCase()}`;
+    return ` · ${clock(r.time)} · ${Math.round(r.w.temperature)} °C, ${inSentence(skyName(weatherKind(r.w.code).label))}`;
   }
   // The forecast at the route point nearest to distance `at`, at a time.
   function conditionsAt(at, time) {

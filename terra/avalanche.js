@@ -32,6 +32,7 @@
 // the snowpack itself. Pure parts are tested in Node; the UI is at the end.
 import { sunPosition } from './sun.js';
 import { snowForecasts, snowLineFrom } from '../js/weather.js';
+import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
 const DEG = Math.PI / 180;
 export const DANGER_NAMES = ['no rating', 'low', 'moderate', 'considerable', 'high', 'very high'];
@@ -42,6 +43,12 @@ export const PROBLEMS = { new_snow: 'new snow', wind_slab: 'wind slab', persiste
 export const TREELINE = 2000;
 const ASPECTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 export const aspectName = deg => ASPECTS[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+// In the interface language. Texts put together from translated parts are
+// translated as they are built (tf: a message with its {1}, {2}… filled in).
+export const tf = (key, ...values) => t(key).replace(/\{(\d+)\}/g, (_, n) => values[n - 1]);
+export const aspectWord = aspect => t(ASPECTS.join(' ')).split(' ')[ASPECTS.indexOf(aspect)] ?? aspect;
+export const dangerName = level => t(DANGER_NAMES[level]);
+export const problemName = type => t(PROBLEMS[type]);
 const bound = v => v == null ? null : v === 'treeline' ? TREELINE : Number.isFinite(+v) ? +v : null;
 const angleDiff = (a, b) => { const d = Math.abs(((a - b) % 360 + 360) % 360); return d > 180 ? 360 - d : d; };
 
@@ -344,9 +351,10 @@ export function stretches(assessed) {
 export const avalancheScore = assessed => { let m = 0; for (const p of assessed) if (p.cls > m) { m = p.cls; if (m === 2) break; } return m === 2 ? 4 : m; };
 // Words for a stretch's reason.
 export function describe(s) {
-  const { slope, D, core } = s.why, where = slope.alpha == null ? `${Math.round(slope.slope)}° ${aspectName(slope.aspect)} slope at ${Math.round(slope.ele / 10) * 10} m` : `below ${Math.round(slope.slope)}° ${aspectName(slope.aspect)} slopes at ${Math.round(slope.ele / 10) * 10} m (${slope.dist < 1000 ? `${Math.round(slope.dist / 10) * 10} m` : `${(slope.dist / 1000).toFixed(1)} km`} away, ${Math.round(slope.alpha)}° up)`;
-  const level = `${DANGER_NAMES[Math.floor(D)]}${D % 1 ? '+' : ''}`;
-  return `${where}: ${level}${core.length ? `, ${core.map(p => PROBLEMS[p.type]).join(' and ')} on this aspect and elevation` : ', outside the problems’ aspects and elevations'}`;
+  const { slope, D, core } = s.why, aspect = aspectWord(aspectName(slope.aspect)), ele = Math.round(slope.ele / 10) * 10;
+  const where = slope.alpha == null ? tf('{1}° {2} slope at {3} m', Math.round(slope.slope), aspect, ele) : tf('below {1}° {2} slopes at {3} m ({4} away, {5}° up)', Math.round(slope.slope), aspect, ele, slope.dist < 1000 ? `${Math.round(slope.dist / 10) * 10} m` : `${(slope.dist / 1000).toFixed(1)} km`, Math.round(slope.alpha));
+  const level = `${dangerName(Math.floor(D))}${D % 1 ? '+' : ''}`;
+  return core.length ? tf('{1}: {2}, {3} on this aspect and elevation', where, level, core.map(p => problemName(p.type)).join(` ${t('and')} `)) : tf('{1}: {2}, outside the problems’ aspects and elevations', where, level);
 }
 
 // --- Loading -------------------------------------------------------------------------
@@ -398,7 +406,7 @@ export function loadRegions() {
 const pad = n => String(n).padStart(2, '0');
 const clock = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
-const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric' });
+const DAY = { format: ms => new Date(ms).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric' }) };
 export const CLASS_COLOURS = ['', '#f08c00', '#d42a1e'];
 const escapeHTML = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -473,7 +481,7 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
     } catch (error) {
       if (mine !== job) return;
       root.hidden = false; root.dataset.level = '0';
-      summary.textContent = `Avalanches: ${error.message}`; body.replaceChildren(); list.replaceChildren();
+      summary.textContent = `${t('Avalanches:')} ${t(error.message)}`; body.replaceChildren(); list.replaceChildren();
     }
   }
   // Slopes at a point every 40 m (in chunks, so the page stays responsive).
@@ -531,18 +539,18 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
     root.dataset.level = String(worst ? worst + 1 : 0);
     const top = [...used.keys()].reduce((m, b) => Math.max(m, ...b.ratings.map(r => r.level + (r.plus ? .5 : 0))), 0);
     const red = found.filter(s => s.cls === 2).length, orange = found.length - red;
-    summary.innerHTML = `<span class="av-level" style="--c:${DANGER_COLOURS[Math.floor(top)]}">${Math.floor(top)}${top % 1 ? '+' : ''}</span><span>Avalanches: ${DANGER_NAMES[Math.floor(top)]}${top % 1 ? '+' : ''} · ${found.length ? `${red ? `<b>${red} stretch${red > 1 ? 'es' : ''} to avoid</b>` : ''}${red && orange ? ', ' : ''}${orange ? `${orange} for care` : ''}` : 'no steep slopes flagged'}</span>`;
+    summary.innerHTML = `<span class="av-level" style="--c:${DANGER_COLOURS[Math.floor(top)]}">${Math.floor(top)}${top % 1 ? '+' : ''}</span><span>${t('Avalanches:')} ${dangerName(Math.floor(top))}${top % 1 ? '+' : ''} · ${found.length ? `${red ? `<b>${tf(red > 1 ? '{1} stretches to avoid' : '{1} stretch to avoid', red)}</b>` : ''}${red && orange ? ', ' : ''}${orange ? tf('{1} for care', orange) : ''}` : t('no steep slopes flagged')}</span>`;
     body.innerHTML = [...used].map(([b, p]) => {
       const names = [...new Set(points.filter(q => b.regions.includes(q.region)).map(q => b.names[q.region]))].join(', ');
-      const ratings = b.ratings.map(r => `<span class="av-level" style="--c:${DANGER_COLOURS[r.level]}">${r.level}${r.plus ? '+' : ''}</span> ${r.lower != null ? `above ${r.lower} m` : r.upper != null ? `below ${r.upper} m` : 'all elevations'}${r.period !== 'all_day' ? (r.period === 'earlier' ? ' (morning)' : ' (afternoon)') : ''}`).join(' · ');
-      const problems = b.problems.map(q => `${PROBLEMS[q.type]} (${[...q.aspects].join(' ')}${q.lower != null ? `, above ${q.lower} m` : ''}${q.upper != null ? `, below ${q.upper} m` : ''}${q.period !== 'all_day' ? (q.period === 'earlier' ? ', morning' : ', afternoon') : ''})`).join('; ');
+      const ratings = b.ratings.map(r => `<span class="av-level" style="--c:${DANGER_COLOURS[r.level]}">${r.level}${r.plus ? '+' : ''}</span> ${r.lower != null ? tf('above {1} m', r.lower) : r.upper != null ? tf('below {1} m', r.upper) : t('all elevations')}${r.period !== 'all_day' ? ` ${t(r.period === 'earlier' ? '(morning)' : '(afternoon)')}` : ''}`).join(' · ');
+      const problems = b.problems.map(q => `${problemName(q.type)} (${[...q.aspects].map(aspectWord).join(' ')}${q.lower != null ? `, ${tf('above {1} m', q.lower)}` : ''}${q.upper != null ? `, ${tf('below {1} m', q.upper)}` : ''}${q.period !== 'all_day' ? `, ${t(q.period === 'earlier' ? 'morning' : 'afternoon')}` : ''})`).join('; ');
       const valid = `${DAY.format(b.from)} ${clock(b.from)} – ${DAY.format(b.to)} ${clock(b.to)}`;
-      return `<li><p><b>${escapeHTML(names || b.regions[0])}</b>: ${ratings || 'no rating'}${p.assumed ? ` <span class="av-assumed">(bulletin valid ${valid}; assumed unchanged at your start)</span>` : ''}</p>${problems ? `<p>Problems: ${escapeHTML(problems)}</p>` : ''}${b.highlights ? `<p class="av-highlights">${escapeHTML(b.highlights)}</p>` : ''}<p class="hint">${escapeHTML(b.provider)}${b.website ? ` · <a href="${escapeHTML(b.website)}" target="_blank" rel="noopener">full bulletin</a>` : ''}${b.tendency ? ` · tendency: ${escapeHTML(b.tendency)}` : ''}</p></li>`;
+      return `<li><p><b>${escapeHTML(names || b.regions[0])}</b>: ${ratings || t('no rating')}${p.assumed ? ` <span class="av-assumed">${tf('(bulletin valid {1}; assumed unchanged at your start)', valid)}</span>` : ''}</p>${problems ? `<p>${t('Problems:')} ${escapeHTML(problems)}</p>` : ''}${b.highlights ? `<p class="av-highlights">${escapeHTML(b.highlights)}</p>` : ''}<p class="hint">${escapeHTML(b.provider)}${b.website ? ` · <a href="${escapeHTML(b.website)}" target="_blank" rel="noopener">${t('full bulletin')}</a>` : ''}${b.tendency ? ` · ${t('tendency:')} ${escapeHTML(t(b.tendency))}` : ''}</p></li>`;
     }).join('');
-    list.innerHTML = found.map((s, i) => `<li data-level="${s.cls}"><button type="button" data-i="${i}"><b>${s.cls === 2 ? 'Avoid' : 'Care'}</b> ${km(s.from)}${km(s.to) !== km(s.from) ? `–${km(s.to)}` : ''} at ${clock(s.points[0].time)}: ${escapeHTML(describe(s))}.</button></li>`).join('');
+    list.innerHTML = found.map((s, i) => `<li data-level="${s.cls}"><button type="button" data-i="${i}"><b>${t(s.cls === 2 ? 'Avoid' : 'Care')}</b> ${km(s.from)}${km(s.to) !== km(s.from) ? `–${km(s.to)}` : ''} ${tf('at {1}:', clock(s.points[0].time))} ${escapeHTML(describe(s))}.</button></li>`).join('');
     list.hidden = !found.length;
     for (const b of list.querySelectorAll('button')) b.onclick = () => onFocus(found[Number(b.dataset.i)]);
-    source.innerHTML = `Each point of the route every 40 m is checked against the bulletin at the time you get there: the steepest slope within 15 m, and the slopes above (25–55° over ~50 m, facing the route, within 1.2 km) that avalanches from them could reach. Red: steeper than the reduction method allows at that danger level (40° moderate, 35° considerable, 30° high; one level lower outside the problems’ aspects and elevations); orange: within 5° of it. Wet snow counts only where the slope is in the sun or above freezing. Slopes below the forecast snow line${snowGrids.some(Boolean) ? '' : ' (not loaded)'} or in the bulletin’s “no snow” band are left out. Terrain from a ~13 m elevation model: forest, cornices, small terrain traps and the actual snow are not seen. <b>A planning aid only: read the full bulletin and judge on the spot.</b> ${AVALANCHE_ATTRIBUTION}.`;
+    source.innerHTML = `${t('Each point of the route every 40 m is checked against the bulletin at the time you get there: the steepest slope within 15 m, and the slopes above (25–55° over ~50 m, facing the route, within 1.2 km) that avalanches from them could reach. Red: steeper than the reduction method allows at that danger level (40° moderate, 35° considerable, 30° high; one level lower outside the problems’ aspects and elevations); orange: within 5° of it. Wet snow counts only where the slope is in the sun or above freezing.')} ${t(snowGrids.some(Boolean) ? 'Slopes below the forecast snow line or in the bulletin’s “no snow” band are left out.' : 'Slopes below the forecast snow line (not loaded) or in the bulletin’s “no snow” band are left out.')} ${t('Terrain from a ~13 m elevation model: forest, cornices, small terrain traps and the actual snow are not seen.')} <b>${t('A planning aid only: read the full bulletin and judge on the spot.')}</b> ${t(AVALANCHE_ATTRIBUTION)}.`;
     onChange();
   }
   // The chart band and the map overlay.
@@ -556,7 +564,9 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
   }
   function readout(at) {
     const s = found.find(f => at >= f.from - 20 && at <= f.to + 20);
-    return s ? ` · ${s.cls === 2 ? 'avalanche terrain: avoid' : 'avalanche terrain: care'}` : '';
+    return s ? ` · ${t(s.cls === 2 ? 'avalanche terrain: avoid' : 'avalanche terrain: care')}` : '';
   }
+  // The section's texts are put together in the interface language: again in the new one.
+  onLanguageChange(() => { if (active && !root.hidden) render(); });
   return { update, setStart, weatherChanged, score, band, readout, features, hide };
 }

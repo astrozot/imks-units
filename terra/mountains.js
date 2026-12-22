@@ -20,6 +20,7 @@ import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { cloudLight } from '../js/cloudlayer.js';
 import { drawSkyline, labelCandidates, placeLabels } from './pano-overlay.js';
 import { photoMode } from './pano-photo.js';
+import { t, getLocale } from '../js/i18n.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -145,7 +146,8 @@ export async function computeWalkingView(region, place, { signal, progress = () 
 
 const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut' };
 const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
-const compassName = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((az % 360) + 360) % 360 / 45) % 8];
+// In the interface's language ("SW": "SO" in Italian): drawn on the canvas too.
+const compassName = az => t('N NE E SE S SW W NW').split(' ')[Math.round(((az % 360) + 360) % 360 / 45) % 8];
 // Work in CSS pixels, as the overlay does, so density is independent of DPR.
 export function compassScale(width, radius, rotation, measure, gnomonic = false) {
   const steps = [.1, .2, .5, 1, 2, 5, 10, 15, 30, 45, 90];
@@ -258,6 +260,13 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   const lens = $('pano-lens');
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const isOpen = () => !root.hidden;
+  // The title: a place's or a photo's own (never translated) or the
+  // generic 'Panorama' / 'Photo' (translated with the page).
+  const setTitle = (text, own = false) => {
+    const element = $('mountain-title');
+    if (own) element.setAttribute('translate', 'no'); else element.removeAttribute('translate');
+    element.textContent = text;
+  };
   // The sky (ephemerides, stars, scattering) loads with the first panorama.
   let sky = null, skyLoading = null;
   const loadSky = () => { skyLoading ||= import('./sky.js').then(m => { sky = m.createSky(); requestDraw(); if (!$('time-panel').hidden) timeLabel(); }).catch(error => { skyLoading = null; console.warn('Sky unavailable', error); }); };
@@ -458,7 +467,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     if (!probe || probe.card) { lens.hidden = true; return; }
     const p = projectView(probe.ray, rotation, W, H, radius, gnomonic);
     if (!p) { lens.hidden = true; return; }
-    drawTerrainLens(lens, canvas, p, W, H, probe.hit, { elevation: 'Elevation', distance: 'Distance', actions: false });
+    drawTerrainLens(lens, canvas, p, W, H, probe.hit, { elevation: t('Elevation'), distance: t('Distance'), actions: false });
     lens.hidden = false;
   };
   // The phone's camera when following (levelled unless the camera overlay
@@ -744,8 +753,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   // --- Time panel.
   // Days: today and the next six (the forecast's range); another day keeps
   // the time of day.
-  const DAY_NAME = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
-  const dayLabel = offset => { if (!offset) return 'Today'; const d = new Date(); d.setDate(d.getDate() + offset); return `${DAY_NAME.format(d)} ${d.getDate()}`; };
+  const dayLabel = offset => { if (!offset) return 'Today'; const d = new Date(); d.setDate(d.getDate() + offset); return `${d.toLocaleDateString(getLocale(), { weekday: 'short' })} ${d.getDate()}`; };
   const dayName = offset => offset ? `, ${dayLabel(offset)}` : '';
   const renderDays = () => {
     $('time-days').replaceChildren(...Array.from({ length: 7 }, (_, k) => {
@@ -983,6 +991,8 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     const building = kind === 'building';
     if (building) shown = Number.isFinite(fraction) ? Math.max(shown, fraction) : 0;
     $('mountain-progress').textContent = building ? stage(message) : message;
+    // The English message, as the shown text may be translated.
+    $('mountain-progress').dataset.message = building ? stage(message) : message;
     bar.hidden = !building; bar.title = building ? message : '';
     bar.firstElementChild.style.width = `${Math.round(shown * 100)}%`;
     $('mountain-progress').classList.toggle('error', ['outside', 'error', 'accuracy'].includes(kind));
@@ -1025,7 +1035,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
       autoFacing = az;
     }
     loadWeather(data.surface.place, data.surface.eye);
-    $('mountain-title').textContent = title || area.name;
+    setTitle(title || area.name, true);
     viewArea = area; renderNote();
     if (!$('height-panel').hidden) heightLabel();
     if (selected && !data.labels.some(f => f.key === selected)) select(null);
@@ -1064,7 +1074,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
         (data.drapes ||= {})[style] = grids;
         if (drapeJob !== job || !renderer) return;
         renderer.setDrape(grids); requestDraw();
-        if ($('mountain-progress').textContent === GEOLOGY_NOTE) $('mountain-busy').hidden = true;
+        if ($('mountain-progress').dataset.message === GEOLOGY_NOTE) $('mountain-busy').hidden = true;
       })
       .catch(error => {
         if (drapeJob !== job || controller.signal.aborted) return;
@@ -1149,7 +1159,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
       if (!isOpen()) {
         photoOnly = true;
         place = null; title = ''; current = null;
-        $('mountain-title').textContent = 'Photo'; $('mountain-note').textContent = '';
+        setTitle('Photo'); $('mountain-note').textContent = '';
         reveal(); loadSky();
       }
       const ok = await photo.start(file, { here });
@@ -1168,7 +1178,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
       az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
       lift = 0; lifting = false; clearTimeout(liftTimer); viewArea = null; showPanel(null); $('mountain-height').classList.remove('raised'); markTime(); delete canvas.dataset.lift;
       canvas.dataset.ready = 'false';
-      $('mountain-title').textContent = name || 'Panorama';
+      setTitle(name || 'Panorama', !!name);
       $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)}`;
       reveal();
       canvas.focus({ preventScroll: true });

@@ -4,12 +4,14 @@
 // names in the map tiles already loaded. Shared by the map and the panorama.
 // On the map, a globe switch adds worldwide names from Photon (online only).
 import { parseCoordinates, formatCoordinates } from './coordinates.js';
+import { t, getLocale } from '../js/i18n.js';
 import { terrainFeaturePosition, terrainFeatureGroup } from '../js/terrainfeatures.js';
 
 export const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut', PASS: 'Pass', SPR: 'Spring', H2O: 'Drinking water', VIEW: 'Viewpoint', SHEL: 'Shelter', GLC: 'Glacier' };
 const GROUP_COLORS = { peaks: '#8a5a2b', settlements: '#7a4fb0', water: '#1f6fc4', cabins: '#c3362d' };
 export const fold = text => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const compass = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((az % 360) + 360) % 360 / 45) % 8];
+// In the interface's language ("SW": "SO" in Italian), as in the panorama.
+const compass = az => t('N NE E SE S SW W NW').split(' ')[Math.round(((az % 360) + 360) % 360 / 45) % 8];
 const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
 
 // Score a name for a query: whole-name prefix, then word prefixes, then
@@ -78,8 +80,15 @@ const PHOTON_CODES = {
 };
 const SETTLEMENTS = new Set(['city', 'town', 'village', 'hamlet', 'municipality', 'locality', 'suburb', 'quarter', 'neighbourhood', 'borough', 'isolated_dwelling']);
 const humanize = value => { const s = String(value || '').replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
-let countryNames;
-const countryName = code => { try { return (countryNames ||= new Intl.DisplayNames(['en'], { type: 'region' })).of(code.toUpperCase()); } catch { return null; } };
+// Country names in the interface's language (English by default).
+const countryNames = new Map();
+const countryName = code => {
+  const language = getLocale() || 'en';
+  try {
+    if (!countryNames.has(language)) countryNames.set(language, new Intl.DisplayNames([language], { type: 'region' }));
+    return countryNames.get(language).of(code.toUpperCase());
+  } catch { return null; }
+};
 // Photon names in English, German or French when the browser prefers one
 // of them (the only languages it accepts), otherwise English.
 export function photonLanguage(languages = globalThis.navigator?.languages || []) {

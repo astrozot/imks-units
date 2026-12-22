@@ -1,4 +1,7 @@
-import { messages } from './translations.js';
+import { messages as shared } from './translations.js';
+
+// Shared messages, plus those an app adds for its own interface (addMessages).
+const messages = { ...shared };
 
 export const LANGUAGES = Object.freeze({ en: 'English', it: 'Italiano', fr: 'Français', de: 'Deutsch' });
 const index = { it: 0, fr: 1, de: 2 };
@@ -27,7 +30,9 @@ export function t(source, lang = language) {
   if (!translated) {
     for (const [pattern, key] of patterns) {
       const match = pattern.exec(trimmed);
-      if (match) {
+      // A substitution never spans a " · " separator the message itself
+      // lacks: such a line is translated part by part (below).
+      if (match && !(match.slice(1).some(part => part.includes(' · ')) && !key.includes(' · '))) {
         translated = messages[key]?.[index[lang]]?.replace(/\{(\d+)\}/g, (_, n) => translatedParts.has(key) ? t(match[Number(n)], lang) : match[Number(n)]);
         break;
       }
@@ -44,14 +49,26 @@ export function t(source, lang = language) {
 // substitutions never rewrite words inside a source expression or identifier.
 // The more specific message (more fixed text) is tried first, so that
 // "Events of {1}'s moons" wins over "Events of {1}".
-const patterns = Object.keys(messages).filter(key => key.includes('{1}') && key !== 'Show {1}' && key !== 'Close {1}').map(key => {
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return [new RegExp('^' + escaped.replace(/\\\{\d+\\\}/g, '(.+?)') + '$'), key];
-}).sort((a, b) => b[1].replace(/\{\d+\}/g, '').length - a[1].replace(/\{\d+\}/g, '').length);
+let patterns, foldedKeys;
+function compile() {
+  patterns = Object.keys(messages).filter(key => key.includes('{1}') && key !== 'Show {1}' && key !== 'Close {1}').map(key => {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return [new RegExp('^' + escaped.replace(/\\\{\d+\\\}/g, '(.+?)') + '$'), key];
+  }).sort((a, b) => b[1].replace(/\{\d+\}/g, '').length - a[1].replace(/\{\d+\}/g, '').length);
+  foldedKeys = new Map(Object.keys(messages).map(key => [key.toLowerCase(), key]));
+}
+compile();
 // Messages whose substitutions are themselves UI words (a planet's or a
 // Moon phase's name, a settings path), translated in turn.
 const translatedParts = new Set(['Moons of {1}', 'Close-up of {1}', 'Events of {1}\'s moons', '{1} visibility details', 'Show {1} in sky', 'Align with {1}', '{1}, {2}% illuminated; lunar surface at local midday', 'estimated: choose the phone model in {1}']);
-const foldedKeys = new Map(Object.keys(messages).map(key => [key.toLowerCase(), key]));
+// An app's own messages (Terra's, for example), in the same form as the
+// shared ones; substitutions listed in translated are translated in turn.
+// Call before initLanguage.
+export function addMessages(extra, { translated = [] } = {}) {
+  Object.assign(messages, extra);
+  for (const key of translated) translatedParts.add(key);
+  compile();
+}
 export const onLanguageChange = listener => { listeners.add(listener); return () => listeners.delete(listener); };
 export function setLanguage(value, { persist = true } = {}) {
   if (!valid(value)) value = 'en';

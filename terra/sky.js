@@ -8,6 +8,7 @@ import { createCloudRenderer, cloudShade } from '../js/cloudlayer.js';
 import { lightVector } from '../js/terrainmesh.js';
 import { horizontal, magnitude, aspect, siderealTime, precessVector, centuries } from '../js/astro.js';
 import { STARS } from './stars.js';
+import { t } from '../js/i18n.js';
 import { setWeatherRefraction, refractionAt, currentTable, tableToward, rayColumns } from '../js/refraction.js';
 import { drawRefractedSun, drawRefractedRows, discFrame, addedLight } from '../js/refracteddisc.js';
 
@@ -226,7 +227,7 @@ export function createSky() {
       point(g, p, b.margin + 0.6, PLANET_RGB[body].join(','));
       if (planetNames && b.margin > 1) {
         g.font = '600 11px system-ui, -apple-system, sans-serif'; g.fillStyle = `rgba(255,228,190,${Math.min(0.9, 0.3 + b.margin * 0.15)})`;
-        g.fillText(NAMES[body], p.x + 6, p.y + 4);
+        g.fillText(t(NAMES[body]), p.x + 6, p.y + 4);
       }
     }
     drawSun(g, project, bodies.sun, radius);

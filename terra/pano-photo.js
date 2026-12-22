@@ -23,6 +23,7 @@ import { declination } from '../js/geomag.js';
 import { lookOf } from './pano-phone.js';
 import { drawSkyline, labelCandidates, placeLabels } from './pano-overlay.js';
 import { surfaceEyeAt } from './photo-place.js';
+import { t, getLocale } from '../js/i18n.js';
 
 // A main phone lens (26 mm equivalent, 4:3) when the photo does not say.
 const DEFAULT_FOCAL = 26 / (.8 * FULL_FRAME_DIAGONAL);
@@ -137,7 +138,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   const takenText = () => {
     if (!meta?.taken) return '';
     const d = new Date(meta.taken.ms);
-    return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    return d.toLocaleString(getLocale(), { dateStyle: 'medium', timeStyle: 'short' });
   };
   function askWhere(here) {
     const choices = [];
@@ -157,7 +158,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
       sheet.innerHTML = `<h3>Where was this photo taken?</h3>${takenText() ? `<p class="kicker">${esc(takenText())}${meta.model ? ` · ${esc(meta.model)}` : ''}</p>` : ''}
         <div class="photo-choices" role="radiogroup">${choices.map(c => `<button type="button" role="radio" data-choice="${c.id}" aria-checked="${c === chosen}"><b>${esc(c.title)}</b><span>${esc(c.detail)}</span></button>`).join('')}</div>
         <label class="photo-exact"><input type="checkbox" ${chosen?.exact ? 'checked' : ''}> I know this is the exact spot</label>
-        <p class="hint">${esc(chosen?.exact ? 'The outline is lined up by turning and sizing it.' : 'Approximate: pin three summits on the photo (four if the lens is unknown) and Terra finds the spot.')}${hint ? ` ${esc(hint)}` : ''}</p>
+        <p class="hint"><span>${esc(chosen?.exact ? 'The outline is lined up by turning and sizing it.' : 'Approximate: pin three summits on the photo (four if the lens is unknown) and Terra finds the spot.')}</span>${hint ? ` <span>${esc(hint)}</span>` : ''}</p>
         <div class="actions"><button type="button" class="primary" data-act="go" ${chosen?.place ? '' : 'disabled'}>Continue</button><button type="button" data-act="cancel">Cancel</button></div>`;
       sheet.querySelector('.photo-exact input').onchange = event => { if (chosen) chosen.exact = event.target.checked; render(); };
     };
@@ -191,7 +192,8 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     build();
     renderPanel(); requestDraw();
   }
-  const titleText = () => `Photo${takenText() ? ` · ${takenText()}` : ''}`;
+  // Shown as the panorama's title (not translated there): in the interface's language.
+  const titleText = () => `${t('Photo')}${takenText() ? ` · ${takenText()}` : ''}`;
   // Build the view at the photo's place, unless it is already there.
   function build() {
     const shown = view()?.surface.place;

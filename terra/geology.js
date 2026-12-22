@@ -5,6 +5,8 @@
 // (stage names in any of those languages → English names and millions of
 // years). Online only; nothing is stored.
 
+import { t, getLocale } from '../js/i18n.js';
+
 // --- Text helpers
 const plain = text => String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const value = text => { const s = String(text ?? '').trim(); return s && !/^(null|n\.?d\.?|#|-)$/i.test(s) ? s : null; };
@@ -189,12 +191,15 @@ export function parseAge(...texts) {
   const label = names.length === 1 ? names[0] : `${names[0]} – ${name(youngest) === names[0] ? names[names.length - 1] : name(youngest)}`;
   return { label, from: Math.max(...spans.map(s => s.span[0])), to: Math.min(...spans.map(s => s.span[1])) };
 }
-const years = ma => ma >= 1 ? `${ma >= 10 ? Math.round(ma) : +ma.toFixed(1)} million` : `${(Math.round(ma * 1e6 / (ma < .1 ? 100 : 1000)) * (ma < .1 ? 100 : 1000)).toLocaleString('en')}`;
+// In the interface language (English: "Upper Ladinian · 240–232 million
+// years ago"): unit names by "Lower {1}"-like messages, numbers in its digits.
+const tf = (key, ...values) => t(key).replace(/\{(\d+)\}/g, (_, n) => values[n - 1]);
+const amount = ma => ma >= 1 ? (ma >= 10 ? Math.round(ma) : +ma.toFixed(1)).toLocaleString(getLocale() ?? 'en') : (Math.round(ma * 1e6 / (ma < .1 ? 100 : 1000)) * (ma < .1 ? 100 : 1000)).toLocaleString(getLocale() ?? 'en');
 export function formatAge(age) {
   if (!age) return '';
-  const { from, to } = age;
-  const when = to <= 0 ? `last ${years(from)} years` : Math.abs(from - to) < from * .02 ? `${years(from)} years ago` : from >= 1 && to >= 1 ? `${years(from).replace(' million', '')}–${years(to)} years ago` : from < 1 ? `${years(from)}–${years(to)} years ago` : `${years(from)} – ${years(to)} years ago`;
-  return `${age.label} · ${when}`;
+  const { from, to } = age, a = amount(from), b = amount(to), m = from >= 1 ? ' million' : '';
+  const when = to <= 0 ? tf(`last {1}${m} years`, a) : Math.abs(from - to) < from * .02 ? tf(`{1}${m} years ago`, a) : from >= 1 && to >= 1 ? tf('{1}–{2} million years ago', a, b) : from < 1 ? tf('{1}–{2} years ago', a, b) : tf('{1} million – {2} years ago', a, b);
+  return `${age.label.split(' – ').map(name => t(name)).join(' – ')} · ${when}`;
 }
 
 // --- Sources, most detailed first. Each one: box [W, S, E, N], query URL,

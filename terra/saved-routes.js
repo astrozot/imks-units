@@ -4,11 +4,13 @@
 // "Show saved routes on the map" draws them all (my-map.js).
 import { loadRoutes, loadRoute, removeRoute, saveRoute, summaryText } from './route-store.js';
 import { formatDuration } from './route-profile.js';
+import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
 const $ = id => document.getElementById(id);
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
-const dayName = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
-const summary = r => summaryText(r, { km, duration: formatDuration });
+const dayName = t => new Date(t).toLocaleDateString(getLocale(), { day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+// (Each part translated: a mode, figures.)
+const summary = r => summaryText(r, { km, duration: formatDuration }).split(' · ').map(part => t(part)).join(' · ');
 
 export function savedRoutes({ notice, remember, remembered, planner, mine }) {
   let list = [], run = 0;
@@ -26,7 +28,8 @@ export function savedRoutes({ notice, remember, remembered, planner, mine }) {
     if (!all) { $('route-saved-empty').textContent = 'Saved routes cannot be read in this browser.'; return; }
     list = all.sort((a, b) => (b.updated ?? b.created ?? 0) - (a.updated ?? a.created ?? 0));
     draw();
-    mine?.set('route', list.map(r => ({ id: r.id, name: r.name || 'Unnamed route', detail: summary(r), lines: r.lines })));
+    // (Drawn on the map's canvas: translated here.)
+    mine?.set('route', list.map(r => ({ id: r.id, name: r.name || t('Unnamed route'), detail: summary(r), lines: r.lines })));
   }
   function draw() {
     const shown = planner.savedId();
@@ -36,8 +39,10 @@ export function savedRoutes({ notice, remember, remembered, planner, mine }) {
       const li = document.createElement('li'), row = document.createElement('button');
       row.type = 'button'; row.className = 'log-trip';
       row.innerHTML = '<b></b><small></small>';
-      row.firstChild.textContent = `${r.name || 'Unnamed route'}${r.id === shown ? ' · shown' : ''}`;
-      row.lastChild.textContent = `${summary(r)}${r.track ? ' · track' : ''} · ${dayName(r.updated ?? r.created)}`;
+      // (A route's name is yours, kept as it is; the rest is translated here.)
+      row.firstChild.translate = false;
+      row.firstChild.textContent = `${r.name || t('Unnamed route')}${r.id === shown ? ` · ${t('shown')}` : ''}`;
+      row.lastChild.textContent = `${summary(r)}${r.track ? ` · ${t('track')}` : ''} · ${dayName(r.updated ?? r.created)}`;
       row.title = 'Open this route';
       if (r.id === shown) row.setAttribute('aria-current', 'true');
       row.onclick = () => open(r);
@@ -61,6 +66,7 @@ export function savedRoutes({ notice, remember, remembered, planner, mine }) {
   }
 
   refresh();
+  onLanguageChange(() => refresh());
   return {
     refresh,
     // Opens a saved route by id (from the map).

@@ -3,6 +3,7 @@
 import { PLACE_TYPES, placeType, guessType, placeStore, placeTitle, placeLabel, placeDistance, placesGeoJSON, placesGPX, waypointPlaces } from './places.js';
 import { placeIconCanvas } from './icons.js';
 import { fileText } from './track-file.js';
+import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
 const $ = id => document.getElementById(id);
 const KEY = 'terra:places';
@@ -118,10 +119,12 @@ export function placesUI({ notice, elevationAt, formatDistance, showPoint, openS
     for (const { p, d } of shown) {
       const li = document.createElement('li'), b = document.createElement('button'), text = document.createElement('span');
       const name = document.createElement('b'), meta = document.createElement('small');
-      b.type = 'button'; name.textContent = placeTitle(p);
-      meta.textContent = [placeLabel(p), Number.isFinite(p.elevation) ? `${p.elevation.toLocaleString()} m` : null, d < 30 ? 'here' : `${formatDistance(d)} away`].filter(Boolean).join(' · ');
+      // (Your names and comments are kept as they are; a default title is translated.)
+      b.type = 'button'; name.textContent = placeTitle(p); name.translate = !p.name;
+      // (Each part translated: as a whole, the line would be taken for "{1} away".)
+      meta.textContent = [...placeLabel(p).split(' · '), Number.isFinite(p.elevation) ? `${p.elevation.toLocaleString(getLocale())} m` : null, d < 30 ? 'here' : `${formatDistance(d)} away`].filter(Boolean).map(part => t(part)).join(' · ');
       text.append(name, meta);
-      if (p.comment) text.append(Object.assign(document.createElement('i'), { textContent: p.comment }));
+      if (p.comment) text.append(Object.assign(document.createElement('i'), { textContent: p.comment, translate: false }));
       b.append(placeIconCanvas(p.type, p.favourite, 26), text);
       b.className = 'place-row';
       b.onclick = () => {
@@ -200,15 +203,17 @@ export function placesUI({ notice, elevationAt, formatDistance, showPoint, openS
     for (const file of files) {
       try {
         const list = waypointPlaces(await fileText(new Uint8Array(await file.arrayBuffer())));
-        if (!list.length) { problems.push(`${file.name}: no waypoints`); continue; }
+        if (!list.length) { problems.push(`${file.name}: ${t('no waypoints')}`); continue; }
         found += list.length; added += store.merge(list);
-      } catch (error) { problems.push(`${file.name}: ${error.message}`); }
+      } catch (error) { problems.push(`${file.name}: ${t(error.message)}`); }
     }
     refresh();
-    notice([found ? `Imported ${added} of ${found} places${found > added ? ' (the others were already saved)' : ''}.` : '', problems.length ? `Skipped ${problems.join('; ')}.` : ''].filter(Boolean).join(' '));
+    // (Two sentences, each translated.)
+    notice([found ? t(`Imported ${added} of ${found} places${found > added ? ' (the others were already saved)' : ''}.`) : '', problems.length ? t(`Skipped ${problems.join('; ')}.`) : ''].filter(Boolean).join(' '));
   };
 
   refresh();
+  onLanguageChange(() => { if (!$('places-sheet').hidden) renderList(); });
   return {
     attach, show,
     get: id => store.get(id),

@@ -63,7 +63,8 @@ export function myMap({ onShow }) {
     for (const hit of hits.slice(0, 6)) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'mine-item'; b.style.setProperty('--c', MINE_COLORS[hit.kind]);
       b.innerHTML = '<i aria-hidden="true"></i><span><b></b><small></small></span>';
-      b.querySelector('b').textContent = hit.item.name; b.querySelector('small').textContent = hit.item.detail || '';
+      // (Names are yours: kept as they are.)
+      b.querySelector('b').textContent = hit.item.name; b.querySelector('b').translate = false; b.querySelector('small').textContent = hit.item.detail || '';
       b.title = `Open this ${hit.kind === 'trip' ? 'trip' : 'route'}`;
       for (const type of ['pointerenter', 'focus']) b.addEventListener(type, () => select(hit.key));
       b.onclick = () => { close(); onShow(hit.kind, hit.id); };

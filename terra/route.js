@@ -13,6 +13,7 @@ import { assemble, believable, unbelievable, despike, fitTrace, UNCERTAIN, reach
 import { fixesKey } from './position-log.js';
 import { loadTripTrack, saveTripTrack } from './trip-tracks.js';
 import { saveRoute, loadRoute, overviewLines } from './route-store.js';
+import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
 const BROUTER = 'https://brouter.de/brouter';
 const PROFILE = { hike: 'hiking-mountain', bike: 'trekking', car: 'car-fast' };
@@ -22,9 +23,9 @@ const LIVE_COLOR = '#d0213f';
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const $ = id => document.getElementById(id);
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
-const metres = m => `${Math.round(m).toLocaleString()} m`;
-const clockTime = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const dayName = t => new Date(t).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+const metres = m => `${Math.round(m).toLocaleString(getLocale())} m`;
+const clockTime = t => new Date(t).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
+const dayName = t => new Date(t).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 // A rebuilt position log gets a new route point once ten minutes have passed;
 // fixes in between only carry their times along the line.
 const STOP_EVERY = 600000;
@@ -258,31 +259,39 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     // While legs are being routed again, the previous figures stay (dimmed).
     const busy = legs.some(l => l.pending), fresh = totals();
     if (fresh || !busy || !routed()) profile = fresh;
-    const failed = legs.map((l, i) => l.error ? `${i + 1}→${i + 2}: ${l.error}.` : '').filter(Boolean);
+    const failed = legs.map((l, i) => l.error ? `${i + 1}→${i + 2}: ${t(l.error)}.` : '').filter(Boolean);
     $('route-distance').textContent = profile ? km(profile.length) : '–';
     $('route-up').textContent = profile && profile.samples.some(s => Number.isFinite(s.ele)) ? metres(profile.up) : '–';
     $('route-down').textContent = profile && profile.samples.some(s => Number.isFinite(s.ele)) ? metres(profile.down) : '–';
     $('route-time').textContent = profile ? formatDuration(profile.seconds) : '–';
     $('route-sheet').classList.toggle('routing', busy);
-    const walk = walking(), pace = walk.pace === 1 ? '' : `, pace ${Math.round(walk.pace * 100)} %`;
+    // (The note is put together from separately translated sentences and
+    // clauses; render() runs again when the language changes.)
+    const walk = walking(), percent = Math.round(walk.pace * 100);
     const model = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' }[walk.model];
-    const estimate = { hike: `Walking time: ${model}${pace}, without breaks (change in Options).`, bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode];
+    const estimate = t({ hike: walk.pace === 1 ? `Walking time: ${model}, without breaks (change in Options).` : `Walking time: ${model}, pace ${percent} %, without breaks (change in Options).`, bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode]);
     let note;
     if (editing && track) note = editNote();
     else if (track) {
-      const recorded = Number.isFinite(track.recorded) && track.recorded > 0 ? ` Recorded: ${formatDuration(track.recorded)} with breaks.` : '';
+      const recorded = Number.isFinite(track.recorded) && track.recorded > 0 ? ` ${t(`Recorded: ${formatDuration(track.recorded)} with breaks.`)}` : '';
       const gaps = track.rides ?? legs.filter((l, i) => i && !track.joined?.[i]).length;
-      if (busy) note = `Reading the elevations of “${track.name}”…`;
-      else if (track.log) note = `“${track.name}”: the likely ${{ hike: 'walk', bike: 'ride', car: 'drive' }[mode]} between your logged positions${track.guessed ? `, ${track.guessed === 1 ? 'one stretch' : `${track.guessed} stretches`} drawn straight` : ''}${gaps ? `, ${gaps === 1 ? 'one ride' : `${gaps} rides`} left out` : ''}${track.skipped?.length ? `, ${track.skipped.length === 1 ? 'one position that does not fit' : `${track.skipped.length} positions that do not fit`} left out (see Edit)` : ''}. ${estimate}${recorded}`;
-      else note = `Imported “${track.name}”${legs.length > 1 ? ` (${legs.length} parts)` : ''}. ${estimate}${recorded}`;
-    } else if (points.length < 2) note = points.length ? 'Tap the map for the next point.' : 'Tap the map to add points in order. Drag a point to move it; tap it twice to remove it.';
-    else if (busy) note = `Routing ${legs.filter(l => !l.pending).length + 1} of ${legs.length}…`;
-    else if (failed.length) note = `No route for leg ${failed.join(' ')}${editing ? ' Tap a leg to join it with a straight line.' : ''}`;
+      if (busy) note = t(`Reading the elevations of “${track.name}”…`);
+      else if (track.log) {
+        const skipped = track.skipped?.length || 0;
+        const clauses = [t(`“${track.name}”: the likely ${{ hike: 'walk', bike: 'ride', car: 'drive' }[mode]} between your logged positions`),
+          track.guessed ? t(track.guessed === 1 ? 'one stretch drawn straight' : `${track.guessed} stretches drawn straight`) : '',
+          gaps ? t(gaps === 1 ? 'one ride left out' : `${gaps} rides left out`) : '',
+          skipped ? t(skipped === 1 ? 'one position that does not fit left out (see Edit)' : `${skipped} positions that do not fit left out (see Edit)`) : ''];
+        note = `${clauses.filter(Boolean).join(', ')}. ${estimate}${recorded}`;
+      } else note = `${t(legs.length > 1 ? `Imported “${track.name}” (${legs.length} parts).` : `Imported “${track.name}”.`)} ${estimate}${recorded}`;
+    } else if (points.length < 2) note = t(points.length ? 'Tap the map for the next point.' : 'Tap the map to add points in order. Drag a point to move it; tap it twice to remove it.');
+    else if (busy) note = t(`Routing ${legs.filter(l => !l.pending).length + 1} of ${legs.length}…`);
+    else if (failed.length) note = `${t('No route for leg')} ${failed.join(' ')}${editing ? ` ${t('Tap a leg to join it with a straight line.')}` : ''}`;
     else {
       const { sources } = profile, straight = legs.filter(l => l.source === 'straight').length;
-      const source = sources.has('device') ? (sources.has('brouter') ? 'Routed online by BRouter and on this device' : `Routed on this device from ${navigator.onLine ? 'map tiles' : 'saved maps'} (approximate)`) : sources.has('brouter') ? 'Routed online by BRouter' : 'Straight lines between the points';
-      const straights = straight && straight < legs.length ? `, ${straight === 1 ? 'one leg' : `${straight} legs`} straight by your choice` : '';
-      note = editing ? `${planEditNote} ${source}${straights}.` : `${source}${straights}. ${estimate}`;
+      const source = t(sources.has('device') ? (sources.has('brouter') ? 'Routed online by BRouter and on this device' : navigator.onLine ? 'Routed on this device from map tiles (approximate)' : 'Routed on this device from saved maps (approximate)') : sources.has('brouter') ? 'Routed online by BRouter' : 'Straight lines between the points');
+      const straights = straight && straight < legs.length ? `, ${t(straight === 1 ? 'one leg straight by your choice' : `${straight} legs straight by your choice`)}` : '';
+      note = editing ? `${t(planEditNote)} ${source}${straights}.` : `${source}${straights}. ${estimate}`;
     }
     $('route-note').textContent = note;
     $('route-undo').disabled = editing ? !undoStack.length : !!track || !points.length;
@@ -340,11 +349,12 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       const times = track.segments.flatMap(s => s.map(p => p[3])).filter(Number.isFinite);
       if (times.length > 1 && times.at(-1) > times[0]) {
         const first = times[0], last = times.at(-1), total = (last - first) / 1000, moving = track.recorded;
-        parts.push(`${dayName(first)}, ${clockTime(first)}–${new Date(first).toDateString() === new Date(last).toDateString() ? '' : `${dayName(last)}, `}${clockTime(last)} · ${formatDuration(total)}${Number.isFinite(moving) && moving > 0 && total - moving >= 60 ? ` (${formatDuration(moving)} without pauses)` : ''}`);
+        parts.push(`${dayName(first)}, ${clockTime(first)}–${new Date(first).toDateString() === new Date(last).toDateString() ? '' : `${dayName(last)}, `}${clockTime(last)} · ${Number.isFinite(moving) && moving > 0 && total - moving >= 60 ? t(`${formatDuration(total)} (${formatDuration(moving)} without pauses)`) : formatDuration(total)}`);
       }
     }
-    if (savedId != null && savedAt) parts.push(`Saved ${dayName(savedAt)}${isSaved() ? '' : ', changed since'}`);
-    return parts.filter(Boolean).join(' · ');
+    if (savedId != null && savedAt) parts.push(t(`Saved ${dayName(savedAt)}${isSaved() ? '' : ', changed since'}`));
+    // (Each part translated: a trip's `when` was put together when it was opened.)
+    return parts.filter(Boolean).join(' · ').split(' · ').map(part => t(part)).join(' · ');
   }
   function rename(value) {
     value = value.trim().slice(0, 80);
@@ -416,7 +426,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     $('record-pace').hidden = !suggested;
     if (suggested) {
       const outside = stats.pace < paces[0] - .05 || stats.pace > paces.at(-1) + .05;
-      $('record-pace-text').textContent = `Your pace on this track: ${Math.round(stats.pace * 100)} % of ${PACE_MODELS[walk.model]}${outside ? ' (beyond the settings)' : ''}.${track.log ? ' Breaks between logged positions count as walking.' : ''}`;
+      $('record-pace-text').textContent = `${t(`Your pace on this track: ${Math.round(stats.pace * 100)} % of ${PACE_MODELS[walk.model]}${outside ? ' (beyond the settings)' : ''}.`)}${track.log ? ` ${t('Breaks between logged positions count as walking.')}` : ''}`;
       use.hidden = suggested === walk.pace;
       use.textContent = `Use ${Math.round(suggested * 100)} %`;
       use.onclick = () => { setPace(suggested); notice(`Walking pace set to ${Math.round(suggested * 100)} %.`); };
@@ -689,15 +699,15 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     for (const file of files) {
       try {
         const result = await parseTrackFile(new Uint8Array(await file.arrayBuffer()), file.name);
-        if (result.segments.length) parsed.push(result); else problems.push(`${file.name}: no track in this file`);
-      } catch (error) { problems.push(`${file.name}: ${error.message}`); }
+        if (result.segments.length) parsed.push(result); else problems.push(`${file.name}: ${t('no track in this file')}`);
+      } catch (error) { problems.push(`${file.name}: ${t(error.message)}`); }
     }
     const next = buildTrack(parsed);
-    if (!next) { notice(`Could not import ${problems.join('; ') || 'these files'}.`); return; }
+    if (!next) { notice(t(problems.length ? `Could not import ${problems.join('; ')}.` : 'Could not import these files.')); return; }
     next.recorded = recordedSeconds(next);
     dropTrack(); track = next; points = []; loop = false;
     compute(); fit();
-    if (problems.length) notice(`Skipped ${problems.join('; ')}.`);
+    if (problems.length) notice(t(`Skipped ${problems.join('; ')}.`));
   };
   // The likely track between logged fixes ([time, lon, lat, accuracy, trip, gap]):
   // every pair is routed along the trails and streets (two at a time; legs are
@@ -920,10 +930,11 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     return features;
   }
   function editNote() {
-    if (editBusy) return `Tracing “${track.name}” again along the trails…`;
+    if (editBusy) return t(`Tracing “${track.name}” again along the trails…`);
     const failed = editPairs.filter(p => p.leg?.error).length;
     const guessed = editPairs.filter(p => !p.forced && !p.ride && !p.leg?.error && p.leg && !believable(p, p.leg, MAX_SPEED[mode])).length;
-    return `Editing “${track.name}”: drag the track to add a point there and move it, or drag a point. Tap a stretch to join it with a straight line (where the map is wrong), or a point to remove it. Solid: along the trails; orange dashes: straight by your choice${guessed ? `; grey dashes: straight because the route found was a long detour or too long for the time taken (tap one to see which)` : ''}${failed ? `; red: no route found` : ''}${track.skipped?.length ? `; grey points: positions left out because they do not fit` : ''}.`;
+    const legend = ['Solid: along the trails', 'orange dashes: straight by your choice', guessed ? 'grey dashes: straight because the route found was a long detour or too long for the time taken (tap one to see which)' : '', failed ? 'red: no route found' : '', track.skipped?.length ? 'grey points: positions left out because they do not fit' : ''];
+    return `${t(`Editing “${track.name}”: drag the track to add a point there and move it, or drag a point. Tap a stretch to join it with a straight line (where the map is wrong), or a point to remove it.`)} ${legend.filter(Boolean).map(part => t(part)).join('; ')}.`;
   }
   // The dashed lines from the dragged point to its neighbours.
   function setPreview(view) {
@@ -1052,6 +1063,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   $('route-restore').onclick = () => { if (editing && track?.trip) edit(waypointsOf(track.trip.fixes)); };
   // Closing the sheet ends editing (the handles would otherwise stay on the map).
   new MutationObserver(() => { if ($('route-sheet').hidden) stopEditing(); }).observe($('route-sheet'), { attributes: true, attributeFilter: ['hidden'] });
+  // The notes, times and weather texts are put together in the language shown.
+  onLanguageChange(() => { if (map) render(); });
   // The trip being recorded, drawn live on the map (its own layer, so a
   // planned route stays). Each new fix routes one more pair. Edited while
   // recording (a detour added): the edited waypoints, then the fixes since.

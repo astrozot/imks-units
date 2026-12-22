@@ -1,4 +1,6 @@
 import { formatCoordinates } from './coordinates.js';
+import { addMessages, initLanguage, languageOptions, getLocale, sourceText } from '../js/i18n.js';
+import { messages as terraMessages, translatedParts as terraTranslatedParts } from './translations.js';
 import { COLOR_KEYS, PACES, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows, WEATHER_LAYERS } from './model.js';
 import { mapStyle, contourFadeZoom, CONTOUR_LAYERS, MAP_CREDIT, DEM_CREDIT } from './style.js';
 import { THEMES, THEME_IDS, theme, lineColor, overlayPaint, isSolid } from './themes.js';
@@ -39,6 +41,11 @@ import { avalancheOverlay, AVALANCHE_CREDIT } from './avalanche-layer.js';
 import { snowOverlay, stormOverlay, lightningCrosses, windOverlay, WIND_CREDIT, cloudOverlay, CLOUD_CREDIT, SNOW_FORECAST_CREDIT, SNOW_SATELLITE_CREDIT, STORM_FORECAST_CREDIT, STORM_LIVE_CREDIT } from './weather-layers.js';
 
 const $ = id => document.getElementById(id);
+// Interface language (Options › Language), as in Coelum: Terra's own
+// messages added to the shared ones; the page is translated as it is drawn.
+addMessages(terraMessages, { translated: terraTranslatedParts });
+initLanguage('terra');
+$('language').innerHTML = languageOptions();
 const RAD = Math.PI / 180;
 const remembered = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`terra:${key}`)) ?? fallback; } catch { return fallback; } };
 const remember = (key, value) => { try { localStorage.setItem(`terra:${key}`, JSON.stringify(value)); } catch { /* Map remains usable when preferences cannot be saved. */ } };
@@ -432,7 +439,7 @@ $('open-credits').onclick = () => { openSheet('credits-sheet'); $('credits-sheet
 $('open-packs').onclick = () => {
   if (openSheetId === 'packs-dialog') { closeSheet(); return; }
   openSheet('packs-dialog');
-  if ($('notice').textContent.startsWith('Tip: tap the cloud')) $('notice').textContent = '';
+  if (sourceText($('notice')).startsWith('Tip: tap the cloud')) $('notice').textContent = '';
   renderRegions().catch(error => notice(error.message));
   // Show the whole download frame above the sheet.
   requestAnimationFrame(() => { try { const c = visibleCenter(); fitFrame(areaBounds([c.lng, c.lat], Number($('area-radius').value))); } catch { /* frame shows its own error */ } });
@@ -571,7 +578,7 @@ function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = nul
   if (geologyAvailable()) showRock(add('Rock', '…'), lat, lon);
   for (const [name, value] of rows) add(name, humanize(value));
   if (lastFix) add('Distance from you', formatDistance(distance(lastFix, [lat, lon])));
-  if (saved) add('Saved', new Date(saved.updated).toLocaleDateString());
+  if (saved) add('Saved', new Date(saved.updated).toLocaleDateString(getLocale()));
   $('point-note').textContent = note;
   places.show({ lat, lon, title: saved ? null : title, kind, subclass, elevation: pointElevation }, saved);
   const area = panoramaArea([lat, lon]);
@@ -838,7 +845,8 @@ async function renderRegions() {
     const card = node('div', undefined, 'pack'), badges = node('div', undefined, 'badges'), actions = node('div', undefined, 'card-actions');
     const snapshots = region.type === 'tiles' ? mapVersions(region) : [], mapDate = snapshotDate(snapshots[0]);
     const outdated = region.type === 'tiles' && !!mapSnapshot.version && areaSnapshots(region).some(v => v !== mapSnapshot.version);
-    card.append(node('strong', region.name), node('p', `${formatBytes(region.bytes)} · saved ${new Date(region.created).toLocaleDateString()}${mapDate ? ` · map of ${mapDate}${snapshots.length > 1 ? ' (some tiles older)' : ''}` : ''}${outdated ? ' · newer map available' : ''}`));
+    const title = node('strong', region.name); title.translate = false;
+    card.append(title, node('p', `${formatBytes(region.bytes)} · saved ${new Date(region.created).toLocaleDateString(getLocale())}${mapDate ? ` · map of ${mapDate}${snapshots.length > 1 ? ' (some tiles older)' : ''}` : ''}${outdated ? ' · newer map available' : ''}`));
     badges.append(node('span', 'Map & contours', 'badge'));
     if (region.aerialTiles) badges.append(node('span', 'Aerial photos', 'badge'));
     if (region.trailCells?.length) badges.append(node('span', 'Trail routes', 'badge'));
@@ -894,7 +902,7 @@ async function checkMapSnapshot() {
 // Snapshot versions begin with their date (20250604_231001_pt).
 function snapshotDate(version) {
   const m = /^(\d{4})(\d{2})(\d{2})_/.exec(version || '');
-  return m ? new Date(Date.UTC(m[1], m[2] - 1, m[3])).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+  return m ? new Date(Date.UTC(m[1], m[2] - 1, m[3])).toLocaleDateString(getLocale(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
 }
 // --- Forecasts for saved areas: a grid of full forecasts over each area (7×7
 // places at most, about 8 km apart), refreshed when older than 3 hours while
@@ -1192,7 +1200,7 @@ function northState() {
   const b = $('north'), on = !!stopMapHeading || mapHeadingStarting;
   b.setAttribute('aria-pressed', String(on));
   const label = on ? 'Stop turning the map with the phone' : northUp() && HEADING_POSSIBLE ? 'Turn the map with the phone' : 'Turn the map north up';
-  if (b.getAttribute('aria-label') !== label) { b.setAttribute('aria-label', label); b.title = on ? 'North up' : northUp() && HEADING_POSSIBLE ? 'Follow the compass' : 'North up'; }
+  if (b.dataset.shownLabel !== label) { b.dataset.shownLabel = label; b.setAttribute('aria-label', label); b.title = on ? 'North up' : northUp() && HEADING_POSSIBLE ? 'Follow the compass' : 'North up'; }
 }
 function toNorth() { map?.easeTo({ bearing: 0, pitch: settings.terrain3d ? map.getPitch() : 0, duration: 400 }, { geolocateSource: true }); }
 function endMapHeading() { stopMapHeading?.(); stopMapHeading = null; mapHeading = null; mapHeadingStarting = false; northState(); }
@@ -1334,7 +1342,7 @@ function showCredit() {
   if (settings.cloud) text += ` · ${CLOUD_CREDIT}`;
   if (settings.avalanche) text += ` · ${AVALANCHE_CREDIT}`;
   if (settings.storms) text += ` · ${settings.stormView === 'live' ? STORM_LIVE_CREDIT : STORM_FORECAST_CREDIT}`;
-  if (link.textContent !== text) link.textContent = text;
+  if (sourceText(link) !== text) link.textContent = text;
 }
 function createMap() {
   // Mapterhorn has every tile through z12 and regional high-resolution data

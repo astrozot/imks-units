@@ -8,21 +8,25 @@
 import { addFix, settle, validLog, trips, removeTrip, joinTrips, logGpx, fixesKey, MOVING_EVERY, STILL_EVERY, GOOD_ACCURACY, WORST_ACCURACY, SETTLE_SECONDS } from './position-log.js';
 import { pruneTripTracks, loadTripTracks } from './trip-tracks.js';
 import { tripLines } from './route-store.js';
+import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
 const $ = id => document.getElementById(id);
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
-const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const dayName = t => new Date(t).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+const clock = t => new Date(t).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
+const dayName = t => new Date(t).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 const span = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+// Parts shown joined by ' · ', each translated (as a whole, a message such as
+// "Paused · 3 points" would be taken for "{1} points").
+const parts = (...list) => list.filter(Boolean).map(part => t(part)).join(' · ');
 // When a trip was: its day and clock times, its total duration and, with
 // pauses, the time without them. `day: false` leaves the day out, `times:
 // false` the day and the clock times.
 export function tripWhen(trip, { day = true, times: withTimes = true } = {}) {
   const times = trip.end <= trip.start || (sameDay(trip.start, trip.end) && clock(trip.start) === clock(trip.end)) ? clock(trip.start) : sameDay(trip.start, trip.end) ? `${clock(trip.start)}–${clock(trip.end)}` : `${clock(trip.start)} – ${dayName(trip.end)}, ${clock(trip.end)}`;
   const total = trip.end - trip.start, paused = trip.paused || 0;
-  const duration = total > 0 ? ` · ${span(total)}${paused >= 60000 && total - paused > 0 ? ` (${span(total - paused)} without pauses)` : ''}` : '';
+  const duration = total > 0 ? ` · ${paused >= 60000 && total - paused > 0 ? t(`${span(total)} (${span(total - paused)} without pauses)`) : span(total)}` : '';
   if (!withTimes) return duration.slice(3) || times;
   return `${day ? `${dayName(trip.start)}, ` : ''}${times}${duration}`;
 }
@@ -176,14 +180,14 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     const chip = $('rec-chip');
     chip.hidden = state === 'off';
     chip.dataset.state = state;
-    $('rec-chip-text').textContent = state === 'on' ? `Recording · ${plural(n, 'point')} · ${span(Date.now() - (trip?.start ?? rec.trip))}` : `Paused · ${plural(n, 'point')}`;
+    $('rec-chip-text').textContent = state === 'on' ? parts('Recording', plural(n, 'point'), span(Date.now() - (trip?.start ?? rec.trip))) : parts('Paused', plural(n, 'point'));
     $('locate').classList.toggle('logging', state === 'on');
     const tab = $('open-track'); tab.classList.toggle('recording', state === 'on'); tab.classList.toggle('paused', state === 'paused');
     const panel = $('rec-panel'); panel.dataset.state = state;
     $('rec-title').textContent = { off: 'Not recording', on: 'Recording', paused: 'Paused' }[state];
     const last = trip?.fixes.at(-1);
     $('rec-detail').textContent = state === 'off' ? 'Start when you set off; Terra must stay open (the screen may lock in between).'
-      : `Since ${clock(trip?.start ?? rec.trip)} · ${plural(n, 'point')}${last ? ` · last at ${clock(last[0])}` : ''}`;
+      : parts(`Since ${clock(trip?.start ?? rec.trip)}`, plural(n, 'point'), last ? `last at ${clock(last[0])}` : '');
     for (const [id, shown] of [['rec-start', state === 'off'], ['rec-pause', state === 'on'], ['rec-resume', state === 'paused'], ['rec-stop', state !== 'off'], ['rec-now', state === 'on'], ['rec-show', state === 'off' ? trips(log).at(-1)?.fixes.length > 1 : n > 1]]) $(id).hidden = !shown;
     $('rec-show').lastChild.textContent = state === 'off' ? 'Last trip' : 'Statistics';
     $('log-hint').textContent = state === 'on'
@@ -192,7 +196,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     $('log-hint').hidden = state === 'off';
     showLive(live && state !== 'off' && trip ? trip.fixes : null);
     if (!$('log-sheet').hidden) draw();
-    clearInterval(ticker); ticker = state === 'on' ? setInterval(() => { if (!document.hidden) $('rec-chip-text').textContent = `Recording · ${plural(count(), 'point')} · ${span(Date.now() - (current()?.start ?? rec.trip))}`; }, 30000) : null;
+    clearInterval(ticker); ticker = state === 'on' ? setInterval(() => { if (!document.hidden) $('rec-chip-text').textContent = parts('Recording', plural(count(), 'point'), span(Date.now() - (current()?.start ?? rec.trip))); }, 30000) : null;
   }
 
   function draw() {
@@ -205,9 +209,12 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       row.type = 'button'; row.className = 'log-trip'; row.disabled = trip.fixes.length < 2;
       row.innerHTML = '<b></b><small></small><small></small>';
       const [title, when, detail] = row.children, named = !!names[trip.id];
-      title.textContent = `${named ? names[trip.id] : dayName(trip.start)}${recording ? (rec.state === 'on' ? ' · recording' : ' · paused') : ''}`;
+      // (Your name is kept as it is: translate="no", with the state translated here.)
+      const tripTitle = named ? names[trip.id] : dayName(trip.start);
+      title.translate = false;
+      title.textContent = `${tripTitle}${recording ? ` · ${t(rec.state === 'on' ? 'recording' : 'paused')}` : ''}`;
       when.textContent = tripWhen(trip, { day: named });
-      detail.textContent = `${plural(trip.fixes.length, 'point')}${trip.fixes.length > 1 ? ` · ${km(trip.straight)} in straight lines` : ''}${trip.pauses ? ` · ${plural(trip.pauses, 'pause')}` : ''}`;
+      detail.textContent = parts(plural(trip.fixes.length, 'point'), trip.fixes.length > 1 ? `${km(trip.straight)} in straight lines` : '', trip.pauses ? plural(trip.pauses, 'pause') : '');
       row.title = 'Show this trip on the map, along the trails (name it there)';
       row.onclick = () => showTrip(described(trip));
       li.append(row);
@@ -228,7 +235,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       }
       const remove = document.createElement('button');
       remove.type = 'button'; remove.className = 'log-remove'; remove.textContent = 'Remove';
-      remove.setAttribute('aria-label', `Remove the trip of ${row.firstChild.textContent}`);
+      remove.setAttribute('aria-label', `Remove the trip of ${tripTitle}`);
       remove.onclick = () => {
         if (!remove.dataset.armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; setTimeout(() => { if (remove.isConnected) { delete remove.dataset.armed; remove.textContent = 'Remove'; } }, 3000); return; }
         const before = log, beforeRec = { ...rec };
@@ -271,6 +278,8 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     mine.set('trip', shown.map(t => ({ id: t.id, name: titleOf(t), detail: names[t.id] ? tripWhen(t) : tripWhen(t, { times: false }), lines: tripLines(t.fixes, kept.get(t.id), fixesKey(t.fixes)) })));
   }
   mine?.show('trip', onMap);
+  // Days and clock times follow the language (the recording state in the list too).
+  onLanguageChange(() => { update(); changed(); });
 
   return {
     // Re-read: another tab may have recorded meanwhile.

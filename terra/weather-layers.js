@@ -49,6 +49,7 @@
 // still running when the map moves on is cancelled. While a layer loads
 // (forecast or tiles), `loading` is true and onBusy is called (the weather
 // button breathes).
+import { t as tr, getLocale, onLanguageChange } from '../js/i18n.js';
 import { snowForecasts, snowLineFrom, stormGrid, windGrid, fogGrid, latticeGrid, RIDGE_WIND_LEVELS, loadCloudProfile, cloudLayersAt } from '../js/weather.js';
 
 export const SNOW_FORECAST_CREDIT = 'Snow forecast: Open-Meteo';
@@ -59,9 +60,14 @@ export const WIND_CREDIT = 'Wind: Open-Meteo';
 export const CLOUD_CREDIT = 'Fog: Open-Meteo';
 const HOUR = 3600e3, DAY = 864e5, FRAME_MS = 700;
 const ICON = { play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>', pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>' };
-const when = t => new Date(t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
-const soon = t => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric' });
-const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const when = t => new Date(t).toLocaleString(getLocale() ?? [], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+const soon = t => new Date(t).toLocaleString(getLocale() ?? [], { weekday: 'short', hour: 'numeric' });
+const clock = t => new Date(t).toLocaleTimeString(getLocale() ?? [], { hour: '2-digit', minute: '2-digit' });
+// Heights in the interface language's digits (English: 2,500).
+const number = v => v.toLocaleString(getLocale() ?? 'en');
+// A translated message with its {1}, {2}… filled in, for texts put together
+// from translated parts (other texts are translated as they are shown).
+const tf = (key, ...values) => tr(key).replace(/\{(\d+)\}/g, (_, n) => values[n - 1]);
 // How far ahead a step is, from the first (now); steps closer than `step` are now.
 export function ahead(t, now, step = 3 * HOUR) {
   const h = Math.round((t - now) / HOUR);
@@ -171,6 +177,8 @@ export function layerBar({ name, cls, views, view, step, extra = '', onView = ()
     ui.view = b.dataset.mode; onView(ui.view); ui.label();
   };
   ui.label();
+  // Times and texts put together in the interface language: again in the new one.
+  onLanguageChange(() => { if (!bar.hidden) { ui.label(); onStep(); } });
   return ui;
 }
 
@@ -222,7 +230,7 @@ export function lineText(snow, samples) {
   if (!snow) return 'No snow forecast here';
   if (!snow.snowy) return 'No snow on the ground';
   if (snow.snowy === samples) return 'Snow down to the valleys';
-  return `Snow above about ${(Math.round(snow.line / 50) * 50).toLocaleString('en')} m`;
+  return `Snow above about ${number(Math.round(snow.line / 50) * 50)} m`;
 }
 
 // `under`: layers the snow goes below, the first present. `onMode(mode)`:
@@ -733,7 +741,7 @@ export function windAt(f, t, height) {
 export function windText(forecasts, t, place, height) {
   let best = null, d = Infinity;
   for (const f of forecasts) { const k = kmBetween(place, f.place); if (k < d) { d = k; best = f; } }
-  const w = best && windAt(best, t, height), at = height ? `${height.toLocaleString('en')} m` : 'Ground';
+  const w = best && windAt(best, t, height), at = height ? `${number(height)} m` : 'Ground';
   if (!w) return height && best && height < best.elevation ? `${at}: below the ground here` : `${at}: no wind forecast`;
   const speed = Math.round(w.speed);
   return `${at}: ${speed < 3 ? 'calm' : `${speed} km/h from the ${compassName(w.direction)}`}${w.gusts != null && w.gusts > w.speed + 10 ? `, gusts ${Math.round(w.gusts)}` : ''}`;
@@ -883,7 +891,7 @@ export function windOverlay(map, { height = 2500, animate = false, onHeight = ()
   const ui = layerBar({
     name: 'Wind', cls: 'wind-bar', view: 'forecast', step: HOUR, onBusy,
     views: [{ id: 'forecast', text: 'Forecast', timed: true }],
-    extra: `<div class="wind-row"><label>At <select class="wind-height" aria-label="Wind height">${WIND_HEIGHTS.map(h => `<option value="${h}">${h ? `${h.toLocaleString('en')} m` : 'Ground'}</option>`).join('')}</select></label><div class="wind-legend" aria-hidden="true">${WIND_CLASSES.map(([v, c]) => `<span><i style="background:${c}"></i>${v || '<20'}</span>`).join('')}<em>km/h</em></div></div>
+    extra: `<div class="wind-row"><label>At <select class="wind-height" aria-label="Wind height">${WIND_HEIGHTS.map(h => `<option value="${h}">${h ? `${number(h)} m` : 'Ground'}</option>`).join('')}</select></label><div class="wind-legend" aria-hidden="true">${WIND_CLASSES.map(([v, c]) => `<span><i style="background:${c}"></i>${v || '<20'}</span>`).join('')}<em>km/h</em></div></div>
       <div class="wind-row wind-motion"><button type="button" class="wind-animate" aria-pressed="false">Animate</button><span class="wind-paused"></span></div>`,
     onStep: () => showStep(),
   });
@@ -1007,14 +1015,15 @@ export function cloudBands(layers, { maxBase = MOUNTAINS, minCover = .3 } = {}) 
   }
   return out;
 }
-const metres = z => (Math.round(z / 50) * 50).toLocaleString('en');
+const metres = z => number(Math.round(z / 50) * 50);
 // The bands in words.
 export function cloudText(bands) {
   if (!bands) return 'No cloud forecast here';
   if (!bands.length) return 'No cloud on the mountains';
-  const parts = bands.map(({ base, top }) => base < 100 && top >= MOUNTAINS ? 'at every height' : base < 100 ? `up to ${metres(top)} m` : top >= MOUNTAINS ? `above ${metres(base)} m` : `${metres(base)}–${metres(top)} m`);
+  // Put together from translated parts (a list of any length).
+  const parts = bands.map(({ base, top }) => base < 100 && top >= MOUNTAINS ? tr('at every height') : base < 100 ? tf('up to {1} m', metres(top)) : top >= MOUNTAINS ? tf('above {1} m', metres(base)) : `${metres(base)}–${metres(top)} m`);
   const patchy = bands.every(b => b.cover < .7) ? 'Patchy cloud' : 'Cloud';
-  return `${patchy} ${parts.join(' and ')}${bands.at(-1).top < MOUNTAINS ? ', clear above' : ''}`;
+  return tf(`${patchy} {1}${bands.at(-1).top < MOUNTAINS ? ', clear above' : ''}`, parts.join(` ${tr('and')} `));
 }
 
 export function cloudOverlay(map, { under = [], onBusy = () => {} } = {}) {
@@ -1049,7 +1058,7 @@ export function cloudOverlay(map, { under = [], onBusy = () => {} } = {}) {
   function showStep() {
     ui.label();
     const t = ui.time, layers = profile && t ? cloudLayersAt(profile, null, t, 0) : null;
-    cloudLine.textContent = layers ? `At the centre: ${cloudText(cloudBands(layers)).replace(/^./, c => c.toLowerCase())}.` : '';
+    cloudLine.textContent = layers ? tf('At the centre: {1}.', cloudText(cloudBands(layers)).replace(/^./, c => c.toLowerCase())) : '';
     if (!grid || !t) { ui.text(''); return; }
     if (map.getZoom() < FOG_MIN_ZOOM) { ui.text('Zoom in to see the fog'); if (map.getLayer(FOG_ID)) map.setLayoutProperty(FOG_ID, 'visibility', 'none'); return; }
     ui.text(fogText(grid.forecasts, levelsAt(t), centre()));

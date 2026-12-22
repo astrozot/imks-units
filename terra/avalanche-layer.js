@@ -16,7 +16,8 @@
 //   route check does that for a route).
 // Times: now, the afternoon when a bulletin rates it apart, and tomorrow
 // once its bulletin is out.
-import { DANGER_NAMES, DANGER_COLOURS, PROBLEMS, CLASS_COLOURS, DemGrid, loadBulletins, loadRegions, byRegion, bulletinAt, dangerAt, classify, regionAt } from './avalanche.js';
+import { getLocale } from '../js/i18n.js';
+import { tf, aspectWord, dangerName, problemName, DANGER_NAMES, DANGER_COLOURS, CLASS_COLOURS, DemGrid, loadBulletins, loadRegions, byRegion, bulletinAt, dangerAt, classify, regionAt } from './avalanche.js';
 import { layerBar, beforeId } from './weather-layers.js';
 
 export const AVALANCHE_CREDIT = 'Avalanches: EAWS services';
@@ -61,7 +62,7 @@ export function dangerSplit(b, time) {
   return { high: Math.max(high, dangerAt(b, 0, time)), low: null, limit: null, upper: true };
 }
 const levelText = L => `${Math.floor(L)}${L % 1 ? '+' : ''}`;
-const metres = m => `${Math.round(m).toLocaleString('en')} m`;
+const number = m => Math.round(m).toLocaleString(getLocale() ?? 'en'), metres = m => `${number(m)} m`;
 // The regions with a bulletin at a time, as GeoJSON (level, label).
 export function regionFeatures(areas, regions, time) {
   const features = [];
@@ -70,7 +71,8 @@ export function regionFeatures(areas, regions, time) {
     if (!pick) continue;
     const d = dangerSplit(pick.bulletin, time);
     if (!d.high) continue;
-    const label = d.low == null ? levelText(d.high) : d.upper ? `${levelText(d.high)} above ${metres(d.limit)}\n${levelText(d.low)} below` : `${levelText(d.high)} below ${metres(d.limit)}\n${levelText(d.low)} above`;
+    // Drawn by the map: translated here (the map shows it again when the language changes).
+    const label = d.low == null ? levelText(d.high) : tf(d.upper ? '{1} above {2}\n{3} below' : '{1} below {2}\n{3} above', levelText(d.high), metres(d.limit), levelText(d.low));
     features.push({ type: 'Feature', id: features.length, geometry: { type: 'MultiPolygon', coordinates: ringsToPolygons(r.rings) }, properties: { id: r.id, level: Math.floor(d.high), label } });
   }
   return { type: 'FeatureCollection', features };
@@ -78,13 +80,13 @@ export function regionFeatures(areas, regions, time) {
 // The region's bulletin in words: { title, detail }.
 const ASPECT_ORDER = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 export function regionText(pick, id, time) {
-  if (!pick) return { title: 'No bulletin here', detail: '' };
+  if (!pick) return { title: tf('No bulletin here'), detail: '' };
   const b = pick.bulletin, d = dangerSplit(b, time), name = b.names?.[id] || id;
-  const title = !d.high ? 'No rating' : d.low == null ? `${levelText(d.high)} ${DANGER_NAMES[Math.floor(d.high)]}` : `${levelText(d.high)} ${DANGER_NAMES[Math.floor(d.high)]} ${d.upper ? 'above' : 'below'} ${metres(d.limit)}, ${levelText(d.low)} ${d.upper ? 'below' : 'above'}`;
-  const range = p => p.lower != null && p.upper != null ? ` ${metres(p.lower)}–${metres(p.upper)}` : p.lower != null ? ` above ${metres(p.lower)}` : p.upper != null ? ` below ${metres(p.upper)}` : '';
+  const title = !d.high ? tf('No rating') : d.low == null ? `${levelText(d.high)} ${dangerName(Math.floor(d.high))}` : tf(d.upper ? '{1} {2} above {3}, {4} below' : '{1} {2} below {3}, {4} above', levelText(d.high), dangerName(Math.floor(d.high)), metres(d.limit), levelText(d.low));
+  const range = p => p.lower != null && p.upper != null ? ` ${metres(p.lower)}–${metres(p.upper)}` : p.lower != null ? ` ${tf('above {1} m', number(p.lower))}` : p.upper != null ? ` ${tf('below {1} m', number(p.upper))}` : '';
   const problems = b.problems.filter(p => p.period === 'all_day' || (p.period === 'earlier') === (new Date(time).getHours() < 12))
-    .map(p => `${PROBLEMS[p.type]} (${p.aspects.size === 0 || p.aspects.size >= 8 ? 'all aspects' : ASPECT_ORDER.filter(a => p.aspects.has(a)).join(', ')}${range(p)})`);
-  return { title, detail: `${name}${problems.length ? `: ${problems.join('; ')}` : ''}${pick.assumed ? ' (latest bulletin, assumed unchanged)' : ''}` };
+    .map(p => `${problemName(p.type)} (${p.aspects.size === 0 || p.aspects.size >= 8 ? tf('all aspects') : ASPECT_ORDER.filter(a => p.aspects.has(a)).map(aspectWord).join(', ')}${range(p)})`);
+  return { title, detail: `${name}${problems.length ? `: ${problems.join('; ')}` : ''}${pick.assumed ? ` ${tf('(latest bulletin, assumed unchanged)')}` : ''}` };
 }
 // The times to show: now, this afternoon (when some bulletin splits the
 // day), tomorrow morning and afternoon, each only where a bulletin holds it.
