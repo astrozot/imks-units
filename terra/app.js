@@ -133,10 +133,14 @@ const viewer = mountainViewer({
 // A photo pasted or dropped anywhere: outline it (the panorama's photo
 // mode), with the map's centre as the rough place when no panorama is open.
 function outlinePhoto(file) {
-  const here = !viewer.isOpen() && map ? (c => ({ place: [c.lat, c.lng], name: 'The map’s centre' }))(visibleCenter()) : null;
+  // (Options closed first: an open sheet moves the visible centre.)
   if (!viewer.isOpen()) closeSheet();
+  const here = !viewer.isOpen() && map ? (c => ({ place: [c.lat, c.lng], name: 'The map’s centre' }))(visibleCenter()) : null;
   viewer.openPhoto(file, { here });
 }
+// Options › Outline a photo…: the same, from a photo picked.
+$('outline-photo').onclick = () => $('outline-photo-file').click();
+$('outline-photo-file').onchange = event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) outlinePhoto(file); };
 const imageIn = list => [...(list || [])].find(f => f.type?.startsWith('image/'));
 document.addEventListener('paste', event => {
   if (/INPUT|TEXTAREA/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
@@ -1258,7 +1262,7 @@ document.addEventListener('wheel', event => { if (event.ctrlKey && !event.target
 // --- Start-up -----------------------------------------------------------------------------
 async function offlineShell() {
   if (!('serviceWorker' in navigator)) return;
-  await navigator.serviceWorker.register('./sw.js');
+  watchForUpdates(await navigator.serviceWorker.register('./sw.js'));
   await navigator.serviceWorker.ready;
   await new Promise((resolve, reject) => {
     let finished = false;
@@ -1279,6 +1283,30 @@ async function offlineShell() {
     navigator.serviceWorker.addEventListener('controllerchange', changed); changed();
   });
   shellReady = true;
+}
+// A newer Terra found while this one runs (the browser checks at start and
+// now and then; Terra asks again each time it comes back to the screen): say
+// so for a moment. The new version is installed in the background and taken
+// at the next start.
+function watchForUpdates(registration) {
+  let told = false;
+  const versionOf = worker => new Promise(resolve => {
+    const channel = new MessageChannel(), timeout = setTimeout(() => { channel.port1.close(); resolve(null); }, 2000);
+    channel.port1.onmessage = event => { clearTimeout(timeout); channel.port1.close(); resolve(event.data); };
+    worker.postMessage({ type: 'shell-version' }, [channel.port2]);
+  });
+  const check = async worker => {
+    if (told || !worker) return;
+    const version = await versionOf(worker);
+    if (told || typeof version !== 'string' || version === APP_SHELL_VERSION) return;
+    told = true;
+    notice(`New version ${version.replace(/\D+/, '')} of Terra available: close and reopen Terra to update.`);
+  };
+  registration.addEventListener('updatefound', () => {
+    const worker = registration.installing;
+    worker?.addEventListener('statechange', () => { if (worker.state === 'installed' || worker.state === 'activated') check(worker); });
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !told) registration.update().catch(() => {}); });
 }
 // Credits: one plain line on the map; the full list is in Credits & details (from Options).
 function creditControl() {

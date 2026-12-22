@@ -233,6 +233,8 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   $('pano-camera').after(lensButton);
   // A photo taken earlier, with the outline lined up on it (pano-photo.js).
   // Its gestures, drawing and panels replace the view's while it is open.
+  // photoOnly: opened for a photo from the map; closing: close() under way.
+  let photoOnly = false, closing = false;
   const photo = photoMode({
     root, canvas, overlay, search, positionAt,
     view: () => current,
@@ -243,16 +245,13 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     requestDraw: () => requestDraw(),
     onActive: on => {
       if (on) { stopCamera(); if (phone) endCompass(); precipitation.update(null); select(null); showPanel(null); lens.hidden = true; }
-      // Opened for a photo alone (no panorama yet): closing it closes all.
-      else if (isOpen() && !place) close();
+      // Opened for a photo alone (from the map): closing it closes all,
+      // the panorama built for it too.
+      else if (isOpen() && !closing && (photoOnly || !place)) { photoOnly = false; close(); }
       else requestDraw();
     },
   });
   root.photoState = () => photo.state(); // for tests
-  if ($('pano-photo-file')) {
-    $('pano-photo').onclick = () => $('pano-photo-file').click();
-    $('pano-photo-file').onchange = event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) photo.start(file); };
-  }
   // A long press on the terrain: the ray (horizon frame) and its ground point.
   // While held, a magnifier follows the finger; on release, a details card.
   let probe = null, pressTimer = 0, view = null;
@@ -1119,7 +1118,8 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   let facing = null, pushed = false;
   function close() {
     if (!isOpen()) return;
-    photo.close({ quiet: true });
+    photoOnly = false; closing = true;
+    try { photo.close({ quiet: true }); } finally { closing = false; }
     root.hidden = true; precipitation.update(null); walking.close(); cancelLabels(); cancelGround(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
     showPanel(null); $('mountain-busy').hidden = true; clearTimeout(liftTimer); lifting = false;
@@ -1147,12 +1147,13 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     // offered (the map's centre).
     async openPhoto(file, { here = null } = {}) {
       if (!isOpen()) {
+        photoOnly = true;
         place = null; title = ''; current = null;
         $('mountain-title').textContent = 'Photo'; $('mountain-note').textContent = '';
         reveal(); loadSky();
       }
       const ok = await photo.start(file, { here });
-      if (!ok && !place) close();
+      if (!ok && (photoOnly || !place)) { photoOnly = false; if (isOpen()) close(); }
       return ok;
     },
     // For tests: the photo's state.

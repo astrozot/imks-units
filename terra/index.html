@@ -326,14 +326,15 @@
         <label class="row"><span>Weather from the forecast</span><input id="weather" class="switch" type="checkbox"></label>
         <label class="row"><span>Phone model</span><select id="phone-model" aria-label="Phone model, for the camera's field of view"></select></label>
         <div class="row stacked"><span>Ground colours</span><div id="pano-ground" class="modes pano-ground" role="radiogroup" aria-label="Panorama ground colours"><button type="button" role="radio" data-ground="cover" aria-checked="true">Land cover</button><button type="button" role="radio" data-ground="rocks" aria-checked="false">Rock types</button><button type="button" role="radio" data-ground="maps" aria-checked="false">Survey maps</button></div></div>
+        <div class="row stacked"><span>Labels</span><div class="chips" id="label-chips">
+          <label class="chip peaks"><input type="checkbox" data-label="peaks">Peaks</label>
+          <label class="chip settlements"><input type="checkbox" data-label="settlements">Towns</label>
+          <label class="chip water"><input type="checkbox" data-label="water">Lakes &amp; rivers</label>
+          <label class="chip cabins"><input type="checkbox" data-label="cabins">Huts</label>
+        </div></div>
       </div>
-      <h3>Panorama labels</h3>
-      <div class="chips" id="label-chips">
-        <label class="chip peaks"><input type="checkbox" data-label="peaks">Peaks</label>
-        <label class="chip settlements"><input type="checkbox" data-label="settlements">Towns</label>
-        <label class="chip water"><input type="checkbox" data-label="water">Lakes &amp; rivers</label>
-        <label class="chip cabins"><input type="checkbox" data-label="cabins">Huts</label>
-      </div>
+      <div class="actions"><button id="outline-photo" class="photo-outline" type="button"><svg aria-hidden="true"><use href="#i-photo"/></svg>Outline a photo…</button><input id="outline-photo-file" type="file" accept="image/*" hidden></div>
+      <p class="hint">Draws the skyline and its names onto a photo you took, lined up from the photo’s place, direction and lens.</p>
       <div class="actions"><button id="reset-colors" type="button">Restore path colours</button><button id="open-credits" type="button">Credits &amp; details</button></div>
     </div>
   </section>
@@ -423,8 +424,6 @@
       <div class="pano-title"><h2 id="mountain-title">Panorama</h2><p id="mountain-note"></p></div>
       <button id="pano-camera" class="icon glass" type="button" aria-pressed="false" aria-label="Camera overlay: the panorama over the live camera" title="Camera overlay"><svg><use href="#i-camera"/></svg></button>
       <button id="pano-search" class="icon glass" type="button" aria-label="Find a summit, hut or place in the panorama"><svg><use href="#i-search"/></svg></button>
-      <button id="pano-photo" class="icon glass" type="button" aria-label="Outline a photo: line the panorama up on a photo you took" title="Outline a photo"><svg><use href="#i-photo"/></svg></button>
-      <input id="pano-photo-file" type="file" accept="image/*" hidden>
     </header>
     <div id="mountain-busy" class="busy" hidden><span class="spinner" aria-hidden="true"></span><p id="mountain-progress" role="status" aria-live="polite"></p><span class="bar" aria-hidden="true" hidden><span></span></span></div>
     <div id="pano-card" class="pano-card" hidden></div>

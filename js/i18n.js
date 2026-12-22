@@ -28,7 +28,7 @@ export function t(source, lang = language) {
     for (const [pattern, key] of patterns) {
       const match = pattern.exec(trimmed);
       if (match) {
-        translated = messages[key]?.[index[lang]]?.replace(/\{(\d+)\}/g, (_, n) => /^(Moons of|Close-up of) /.test(key) ? t(match[Number(n)], lang) : match[Number(n)]);
+        translated = messages[key]?.[index[lang]]?.replace(/\{(\d+)\}/g, (_, n) => translatedParts.has(key) ? t(match[Number(n)], lang) : match[Number(n)]);
         break;
       }
     }
@@ -42,10 +42,15 @@ export function t(source, lang = language) {
 }
 // Compile parameterized messages once. Only whole messages are matched;
 // substitutions never rewrite words inside a source expression or identifier.
-const patterns = Object.keys(messages).filter(key => key.includes('{1}') && !/^(Show|Close) /.test(key)).map(key => {
+// The more specific message (more fixed text) is tried first, so that
+// "Events of {1}'s moons" wins over "Events of {1}".
+const patterns = Object.keys(messages).filter(key => key.includes('{1}') && key !== 'Show {1}' && key !== 'Close {1}').map(key => {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return [new RegExp('^' + escaped.replace(/\\\{\d+\\\}/g, '(.+?)') + '$'), key];
-});
+}).sort((a, b) => b[1].replace(/\{\d+\}/g, '').length - a[1].replace(/\{\d+\}/g, '').length);
+// Messages whose substitutions are themselves UI words (a planet's or a
+// Moon phase's name, a settings path), translated in turn.
+const translatedParts = new Set(['Moons of {1}', 'Close-up of {1}', 'Events of {1}\'s moons', '{1} visibility details', 'Show {1} in sky', 'Align with {1}', '{1}, {2}% illuminated; lunar surface at local midday', 'estimated: choose the phone model in {1}']);
 const foldedKeys = new Map(Object.keys(messages).map(key => [key.toLowerCase(), key]));
 export const onLanguageChange = listener => { listeners.add(listener); return () => listeners.delete(listener); };
 export function setLanguage(value, { persist = true } = {}) {

@@ -39,6 +39,13 @@ assert.equal(t('Zoom in · Hold to brighten stars continuously'), 'Ingrandisci �
 assert.equal(t('Ground: Local terrain. Next: flat · Hold to configure'), 'Terreno: terreno locale. Successivo: piatto · Tieni premuto per configurare');
 assert.equal(t('Tap to switch AZ / EQ; tap again within 1 second for the third mount', 'fr'), 'Toucher pour basculer entre AZ / EQ ; toucher à nouveau dans la seconde pour la troisième monture');
 assert.equal(t('Unlock Sun', 'de'), 'Fixierung von Sun lösen', 'object identity remains literal');
+// The more specific message wins; some substitutions are UI words themselves.
+assert.equal(t("Events of Jupiter's moons"), 'Eventi delle lune di Giove');
+assert.equal(t('Events of the day'), 'Eventi del giorno');
+assert.equal(t('Show Jupiter in sky', 'fr'), 'Afficher Jupiter dans le ciel');
+assert.equal(t('Align with Moon'), 'Allinea con Luna');
+assert.equal(t('Field of view 63.2° × 48.1° · 1920×1080 · measured by panning'), 'Campo visivo 63.2° × 48.1° · 1920×1080 · misurato ruotando');
+assert.equal(t('June solstice sunrise', 'de'), 'Sonnenaufgang zur Junisonnenwende');
 
 setLanguage('xx', { persist: false });
 assert.equal(getLanguage(), 'en');

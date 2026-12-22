@@ -671,7 +671,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   let airControlsKey = '';
   const airControls = () => {
     const shown = forecastAir || airPreferences, snow = skySnow(), clouds = skyClouds();
-    const cloudText = clouds ? (clouds.layers.length ? ` Clouds: ${clouds.layers.map(l => `${CLOUD_NAMES[l.kind]} ${cloudCoverPercent(l.cover)} % at ${(Math.round(l.base / 100) / 10).toLocaleString()}–${(Math.round(l.top / 100) / 10).toLocaleString()} km`).join(', ')}.` : ' No clouds.') : '';
+    // Each sentence (and each cloud layer) is its own element, so that the
+    // page's translation (i18n.js) finds whole messages.
+    const sentence = (text) => `<span>${esc(text)}</span>`;
+    const cloudText = clouds ? (clouds.layers.length ? ` ${sentence('Clouds:')} ${clouds.layers.map(l => sentence(`${CLOUD_NAMES[l.kind]} ${cloudCoverPercent(l.cover)} % at ${(Math.round(l.base / 100) / 10).toLocaleString()}–${(Math.round(l.top / 100) / 10).toLocaleString()} km`)).join(', ')}.` : ` ${sentence('No clouds.')}`) : '';
     const k = JSON.stringify([shown, !!forecastAir, airForecast, clearSky(), skyForecast?.fetched, skyForecast?.error, snow?.line, snow?.snowy, cloudText]);
     if (k === airControlsKey) return;
     airControlsKey = k;
@@ -685,10 +688,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }
     for (const el of root.querySelectorAll('[data-atmosphere-forecast]')) el.checked = airForecast;
     const age = skyForecast?.fetched ? Math.round((Date.now() - skyForecast.fetched) / 60000) : null;
-    const snowText = snow ? (snow.snowy ? ` Snow on the terrain above about ${Math.round(snow.line / 50) * 50} m.` : ' No snow on the terrain.') : '';
-    const note = !airForecast ? '' : clearSky() && forecastAir ? 'Clear sky: standard clear air, with pressure from the elevation; no clouds, fog, rain or snow.' : forecastAir ? `Forecast for this place and hour, updated ${age < 90 ? `${age} min` : `${Math.round(age / 60)} h`} ago${skyForecast.stale ? ' (saved; may be outdated)' : ''}${skyForecast.nearby ? `, from a saved forecast ${skyForecast.nearby.km.toFixed(0)} km away` : ''}.${cloudText}${snowText} ${WEATHER_ATTRIBUTION}.`
-      : skyForecast?.error ? `No forecast: ${skyForecast.error}. The values below apply.` : skyForecast?.time ? 'The chart’s time is outside the forecast (yesterday to 7 days ahead): the values below apply.' : observerOrigin(place) === 'topocentric' ? 'Loading the forecast…' : '';
-    for (const el of root.querySelectorAll('[data-atmosphere-forecast-note]')) el.textContent = note;
+    const snowText = snow ? ` ${sentence(snow.snowy ? `Snow on the terrain above about ${Math.round(snow.line / 50) * 50} m.` : 'No snow on the terrain.')}` : '';
+    const note = !airForecast ? '' : clearSky() && forecastAir ? sentence('Clear sky: standard clear air, with pressure from the elevation; no clouds, fog, rain or snow.') : forecastAir ? `${sentence(`Forecast for this place and hour, updated ${age < 90 ? `${age} min` : `${Math.round(age / 60)} h`} ago${skyForecast.stale ? ' (saved; may be outdated)' : ''}${skyForecast.nearby ? `, from a saved forecast ${skyForecast.nearby.km.toFixed(0)} km away` : ''}.`)}${cloudText}${snowText} ${sentence(`${WEATHER_ATTRIBUTION}.`)}`
+      : skyForecast?.error ? `${sentence('No forecast:')} ${sentence(skyForecast.error)}. ${sentence('The values below apply.')}` : skyForecast?.time ? sentence('The chart’s time is outside the forecast (yesterday to 7 days ahead): the values below apply.') : observerOrigin(place) === 'topocentric' ? sentence('Loading the forecast…') : '';
+    for (const el of root.querySelectorAll('[data-atmosphere-forecast-note]')) el.innerHTML = note;
   };
   const saveAir = () => {
     layers.sky.atmosphereSettings = effectiveAir();
@@ -1293,7 +1296,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (choice) {
       const r = alignmentSearch(choice.az, choice.alt, [place[0], place[1], place[2] || 0], { from, to });
       alignment = { ...r, from, to };
-      const rows = r.matches.map((m, i) => `<button type="button" class="coelum-align-row" data-align="${i}"><b>${esc(m.what)}</b><span>${m.from === from && m.to === to ? translate('all the years') : `${yearText(m.from)} to ${yearText(m.to)}`}${m.body === 'Sun' && !m.what.includes('solstice') ? '' : ` · ${translate('best')} ${yearText(Math.round(m.best))}`}</span></button>`).join('');
+      const rows = r.matches.map((m, i) => `<button type="button" class="coelum-align-row" data-align="${i}"><b>${esc(m.what)}</b><span>${m.from === from && m.to === to ? translate('all the years') : `${yearText(m.from)} ${translate('to')} ${yearText(m.to)}`}${m.body === 'Sun' && !m.what.includes('solstice') ? '' : ` · ${translate('best')} ${yearText(Math.round(m.best))}`}</span></button>`).join('');
       html += `<p class="coelum-panel-note">${translate('Azimuth')} ${choice.az.toFixed(2)}°, ${translate('horizon')} ${signed(choice.alt, 2)}°: ${translate('declination')} ${signed(r.dec, 2)}° ± ${(2 * r.sigma).toFixed(2)}°, ${translate(r.rising ? 'where bodies rise' : 'where bodies set')}. ${translate('Years')} ${yearText(from)} ${translate('to')} ${yearText(to)}.</p>`
         + `<div class="coelum-align-list">${rows || `<p class="coelum-panel-note">${translate('Nothing within the window.')}</p>`}</div>`
         + `<p class="coelum-panel-note">${translate('The Sun, the Moon (its standstills) and the named stars to magnitude 2 whose declination was within two sigmas of the direction’s (the azimuth and the horizon to 0.1°, the refraction to 0.15°). Stars count where first seen rising or last seen setting, a few degrees up on a clear, dark night. A match is a coincidence of directions, not evidence of intent: over centuries some bright star rises or sets almost anywhere.')}</p>`;
@@ -1779,13 +1782,21 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   const showTerrain = (text) => {
     terrainNote.hidden = false;
     const buttons = `<span class="coelum-chips"><button type="button" class="coelum-chip" data-terrain="refresh">Download terrain</button><button type="button" class="coelum-chip" data-terrain="forget">Forget</button>${terrain && observerOrigin(place) === 'topocentric' ? '<button type="button" class="coelum-chip" data-terrain="declinations">Skyline declinations</button>' : ''}</span>`;
-    const note = terrainSurface ? `The terrain around this place, from Mapterhorn elevation models out to 150 km. ${terrainSurface.persisted ? 'Saved for offline use.' : terrainSurface.persisted === undefined ? 'Saving for offline use…' : 'Available this session; offline storage did not respond (closing and reopening Coelum usually fixes this).'}${terrainSurface.eye < terrainSurface.pointGround ? ` This place’s elevation (${Math.round(terrainSurface.eye - EYE_HEIGHT)} m) is below the terrain model’s ground here (${Math.round(terrainSurface.pointGround)} m); set it in the Place panel.` : ''}${terrainSurface.metrics.samplingCoverage?.fallbackSamples ? ' Some areas use coarser source coverage.' : ''}${terrainSurface.metrics.geometryRevision !== TERRAIN_GEOMETRY_REVISION ? ' Download terrain again for finer mountain detail.' : ''}` : terrain ? 'A saved skyline is available. Download the mountain surfaces for shading and shadows.' : 'Download local mountains and their horizon (typically 30–50 MB), then use them offline. Source detail varies; buildings and trees are excluded.';
+    // One element per sentence, for the page's translation (i18n.js).
+    const sentence = (text) => `<span>${esc(text)}</span>`;
+    const note = terrainSurface ? [
+      'The terrain around this place, from Mapterhorn elevation models out to 150 km.',
+      terrainSurface.persisted ? 'Saved for offline use.' : terrainSurface.persisted === undefined ? 'Saving for offline use…' : 'Available this session; offline storage did not respond (closing and reopening Coelum usually fixes this).',
+      terrainSurface.eye < terrainSurface.pointGround && `This place’s elevation (${Math.round(terrainSurface.eye - EYE_HEIGHT)} m) is below the terrain model’s ground here (${Math.round(terrainSurface.pointGround)} m); set it in the Place panel.`,
+      terrainSurface.metrics.samplingCoverage?.fallbackSamples && 'Some areas use coarser source coverage.',
+      terrainSurface.metrics.geometryRevision !== TERRAIN_GEOMETRY_REVISION && 'Download terrain again for finer mountain detail.',
+    ].filter(Boolean).map(sentence).join(' ') : sentence(terrain ? 'A saved skyline is available. Download the mountain surfaces for shading and shadows.' : 'Download local mountains and their horizon (typically 30–50 MB), then use them offline. Source detail varies; buildings and trees are excluded.');
     const names = terrainNames?.surface === terrainSurface ? terrainNames : null;
     const nameNote = !terrainSurface || !terrainNameGroups(appearance).length ? '' : names?.status === 'ready'
-      ? ` Ground labels: ${names.features.filter(f => terrainFeatureEnabled(f, appearance)).length} visible. ${names.persisted ? 'Names saved for offline use.' : 'Names available this session.'}`
-      : names?.status === 'error' ? ` Ground labels unavailable: ${esc(names.error)}.` : names?.status === 'loading' ? ` ${names.phase || 'Loading ground labels…'}` : '';
+      ? `${sentence(`Ground labels: ${names.features.filter(f => terrainFeatureEnabled(f, appearance)).length} visible.`)} ${sentence(names.persisted ? 'Names saved for offline use.' : 'Names available this session.')}`
+      : names?.status === 'error' ? `${sentence('Ground labels unavailable:')} ${sentence(names.error)}.` : names?.status === 'loading' ? sentence(names.phase || 'Loading ground labels…') : '';
     terrainNote.innerHTML = text || note + buttons;
-    $('[data-ground-label-note]').textContent = !terrainSurface ? 'Load local terrain in Horizon before downloading ground labels.' : nameNote.trim() || 'Download selected ground labels from OpenStreetMap and GeoNames for offline use.';
+    $('[data-ground-label-note]').innerHTML = !terrainSurface ? sentence('Load local terrain in Horizon before downloading ground labels.') : nameNote || sentence('Download selected ground labels from OpenStreetMap and GeoNames for offline use.');
     $('[data-terrain="names"]').disabled = !terrainSurface || !terrainNameGroups(appearance).length || Boolean(terrainNamesJob);
   };
   const loadCurrentTerrainNames = async (refresh = false) => {

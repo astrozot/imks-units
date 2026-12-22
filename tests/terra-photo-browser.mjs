@@ -1,10 +1,11 @@
 // Photo outline in Terra's panorama (terra/pano-photo.js), end to end on a
 // synthetic landscape: four Gaussian summits east of a plain, served as
 // terrain tiles and names. A photo "taken" at TRUE with a known camera:
-//  1. without location (as iOS's picker gives it): opened from a panorama
-//     1.5 km away, turned by dragging, then three summits pinned onto where
-//     the camera saw them: the place is found by resection and the view is
-//     built again there;
+//  1. without location (as iOS's picker gives it): opened from Options
+//     on the map, no panorama computed until the place is chosen, the map
+//     1.5 km away taken as the rough place; turned by dragging, then three
+//     summits pinned onto where the camera saw them: the place is found by
+//     resection and the view is built again there; closing returns to the map;
 //  2. with location and heading (exact): two pins fix the camera, and the
 //     third summit then falls on its place in the photo;
 //  3. saved: a JPEG of the photo's own size.
@@ -157,8 +158,15 @@ try {
     const u = picturePoint(camera.rotation, camera.focal, landmarkDirection(place, eye, [peak.lat, peak.lon, peak.elevation]));
     return [screen.cx + u[0] * screen.scale, screen.cy + u[1] * screen.scale];
   }, { peak, camera: trueCamera, place: TRUE, eye: heightAt(...TRUE) + 2, screen: state.screen });
-  const canvasBox = await (async () => { await page.click('#open-mountains'); return page.locator('#mountain-canvas').boundingBox(); })();
-  await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.ready === 'true', null, { timeout: 180000 });
+  // A photo picked from Options › Outline a photo… (on the map).
+  const pickPhoto = async gps => {
+    await page.click('#open-settings');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#outline-photo')]);
+    await chooser.setFiles(photoFile(gps));
+    await page.waitForSelector('.photo-sheet:not([hidden])');
+    assert.equal(await page.locator('#settings-dialog').isHidden(), true, 'Options closed');
+  };
+  let canvasBox;
   // The photo's state (the viewer keeps a test hook on its dialog).
   await page.evaluate(() => { window.terraPhotoState = () => document.querySelector('#mountain-dialog').photoState?.(); });
   const state = () => page.evaluate(() => window.terraPhotoState() ?? undefined);
@@ -175,9 +183,9 @@ try {
   };
 
   // --- 1. No location: from the panorama 1.5 km away, found by three pins.
-  await page.click('#pano-photo');
-  await page.setInputFiles('#pano-photo-file', photoFile(null));
-  await page.waitForSelector('.photo-sheet:not([hidden])');
+  await pickPhoto(null);
+  assert.equal(await page.locator('#mountain-canvas').getAttribute('data-place'), null, 'no panorama before the place is chosen');
+  canvasBox = await page.locator('#mountain-canvas').boundingBox();
   const sheet = await page.locator('.photo-sheet').textContent();
   assert.match(sheet, /No location/); assert.doesNotMatch(sheet, /Where the photo says/);
   assert.equal(await page.locator('.photo-exact input').isChecked(), false, 'a rough place is approximate');
@@ -185,8 +193,8 @@ try {
   await page.waitForFunction(() => window.terraPhotoState()?.stage === 'align');
   let s = await state();
   assert.ok(s.focalKnown, 'lens from the photo');
-  const opened = JSON.parse(await page.locator('#mountain-canvas').getAttribute('data-place'));
-  assert.ok(terrainFeaturePosition(s.place, ...opened).distance < 1, 'starts from the panorama open');
+  const opened = s.place;
+  assert.ok(terrainFeaturePosition(opened, ...ROUGH).distance < 30, `starts from the map's centre (${Math.round(terrainFeaturePosition(opened, ...ROUGH).distance)} m off)`);
   assert.ok(terrainFeaturePosition(s.place, ...TRUE).distance > 1000, `starts ${Math.round(terrainFeaturePosition(s.place, ...TRUE).distance)} m away`);
   // No heading: the outline faces north. Turn it east by dragging left.
   for (let i = 0; i < 3; i++) await drag([800, 300], [400, 300], 8);
@@ -207,11 +215,10 @@ try {
   assert.match(await page.locator('.photo-status').textContent(), /place/);
   await page.click('.photo-panel [data-act="close"]');
   assert.equal(await state(), undefined);
+  assert.equal(await page.locator('#mountain-dialog').isHidden(), true, 'back on the map');
 
   // --- 2. With location and heading: exact; two pins fix the camera.
-  await page.click('#pano-photo');
-  await page.setInputFiles('#pano-photo-file', photoFile([...TRUE, 97]));
-  await page.waitForSelector('.photo-sheet:not([hidden])');
+  await pickPhoto([...TRUE, 97]);
   assert.match(await page.locator('.photo-sheet').textContent(), /Where the photo says/);
   assert.equal(await page.locator('.photo-exact input').isChecked(), true);
   await page.click('.photo-sheet [data-act="go"]');

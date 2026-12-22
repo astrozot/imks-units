@@ -120,12 +120,17 @@ body.sheet-open #notice { bottom: auto; top: calc(var(--safe-top) + 60px); }
 .actions button svg { width: 19px; height: 19px; }
 .actions button.primary { background: var(--accent); color: #fff; }
 .actions button.danger, .card-actions button.danger { color: var(--warn); }
+.actions button.photo-outline { flex: 1; justify-content: center; background: #c3362d; color: #fff; }
 
 .group { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; margin: 6px 0 12px; overflow: hidden; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 16px; }
 .group .row + .row { border-top: 1px solid var(--line); }
 .row > span { display: flex; align-items: center; gap: 10px; }
 .row select { border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; background: var(--field); }
+/* A long choice (the phone models) is cut short with dots in the page; the
+   list itself still shows it whole. */
+.row:has(> select) > span { flex: none; }
+.row select { min-width: 0; max-width: 100%; flex: 0 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 input[type="color"] { width: 44px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; }
 .swatch { display: inline-block; width: 26px; border-top: 4px solid var(--cycling); border-radius: 2px; }
 .swatch.dash { border-top: 3px dashed var(--hiking); }
@@ -291,7 +296,6 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
    panel replaces the bar, and the view's own tools step aside. */
 .pano.photo-on #mountain-canvas { opacity: 0; }
 .pano.photo-on .pano-bar, .pano.photo-on #pano-camera, .pano.photo-on #pano-lens-button, .pano.photo-on #pano-search, .pano.photo-on .camera-zoom, .pano.photo-on #mountain-precipitation { display: none; }
-.pano.photo-on #pano-photo { margin-left: auto; }
 .photo-panel { position: absolute; z-index: 2; left: 8px; right: 8px; bottom: calc(var(--safe-bottom) + 10px); max-width: 560px; margin: 0 auto; padding: 10px 12px; border-radius: 18px; background: rgba(22, 32, 30, .72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .photo-status { margin: 0 0 8px; font-size: .82rem; line-height: 1.35; }
 .photo-actions { display: flex; flex-wrap: wrap; gap: 6px; }
