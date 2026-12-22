@@ -341,7 +341,17 @@ try {
     assert.match(await page.locator('#time-label').textContent(), / · Sun/);
     await page.locator('#time-slider').evaluate(el => { el.value = '720'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
   }
-  // Sky › Clear: no forecast clouds or air (the same setting as in Layers).
+  await page.click('#mountain-time');
+  // Layers: the skyline outline (Options' switch too), the sky and the
+  // ground colours, one panel at a time.
+  await page.click('#mountain-layers');
+  assert.ok(await page.locator('#layers-panel').isVisible() && await page.locator('#time-panel').isHidden());
+  await page.click('#skyline-modes [data-skyline="on"]');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).skyline), true);
+  assert.equal(await page.locator('#skyline').isChecked(), true);
+  await page.click('#skyline-modes [data-skyline="off"]');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).skyline), false);
+  // Sky › Clear: no forecast clouds or air (Options' Weather switch too).
   await page.click('#sky-clear');
   assert.equal(await page.locator('#sky-clear').getAttribute('aria-pressed'), 'true');
   assert.match(await page.locator('#time-label').textContent(), /^12:00 · clear sky · Sun/);
@@ -350,7 +360,7 @@ try {
   await page.click('#sky-forecast');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).weather), true);
   await page.waitForFunction(() => !document.querySelector('#mountain-precipitation').hidden);
-  await page.click('#mountain-time');
+  await page.click('#mountain-layers'); assert.ok(await page.locator('#layers-panel').isHidden());
   // Hold on a slope: a magnifier with elevation and distance while held,
   // then a card for the ground point.
   await page.locator('#mountain-north').evaluate(button => button.click());

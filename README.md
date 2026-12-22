@@ -617,10 +617,13 @@ the model: the screen narrows it, and **Phone model** (Terra's Options,
 Coelum's Configuration › Phone orientation) lets the user choose it; Android
 Chrome reports it. Otherwise a 78° diagonal main camera is assumed. In
 Terra's camera overlay, zoom buttons (.5, 1×, 3, from the phone's lenses) pick
-the lens; the active one shows the zoom reached by pinching and resets it
-when tapped, and a pinch past a lens's range takes the next lens when the
-fingers lift, as phone camera apps do. A video frame that arrives shaped
-against the screen (iOS) is asked for again whenever its size changes.
+the lens; the active one (yellow on grey) shows the zoom reached by pinching
+and resets it when tapped, and a pinch that crosses a lens's step switches to
+that lens at once, keeping the zoom shown, as phone camera apps do (back to
+the wider lens 2% below the step; the last frame stays until the new lens's
+first). A video frame still shaped against the screen (iOS) once the camera
+and screen have been quiet for a second is asked for again; at start, the
+camera is opened afresh once if it stays so.
 Video formats may use less of the sensor than the photo, so in Terra's
 panorama the Lens panel's **Align two peaks** measures the video itself: drag
 one peak of the drawing onto the camera image, then a second far from it; the

@@ -851,7 +851,11 @@ lighter mesh budget for phones). The sky and the lighting are those of the
 current time (night is night: moonlit, or a silhouette under the stars).
 **Light** opens a slider for any time of day, and a row of days: today and the next six, the forecast's range, so a panorama shows the forecast weather (air, snow, clouds) and the Sun of the day chosen; **Now** returns to the present. The thumb and the time follow the finger at once; the view (sky, shadows, air and snow) follows a moment later, a few times a second while dragging, and settles on release.
 
-**Ground colours** (Panorama in Options, or **Ground** under **Time** in the
+**Layers** in the panorama's bar sets the **Outline** (the skyline line; always
+on over the camera), the **Sky** (Forecast or Clear) and the **Ground**, the
+same settings as Options › Panorama.
+
+**Ground colours** (Panorama in Options, or **Ground** under **Layers** in the
 panorama: Cover, Rocks, Survey) colour the mountains by their land
 cover (default) or by a geological map, in the two styles of the map's
 **Geological map**: **Rock types** (one palette, legend in Options) or

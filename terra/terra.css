@@ -280,10 +280,10 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 /* A raised eye shows on Height while its panel is closed. */
 .pano-bar #mountain-height.raised:not([aria-pressed="true"]),
 .pano-bar #mountain-time.shifted:not([aria-pressed="true"]) { box-shadow: inset 0 0 0 2px #f0b44c; }
-/* Phones: five buttons fit with the icon above a small label, as tabs. */
+/* Phones: six buttons fit with the icon above a small label, as tabs. */
 @media (max-width: 560px) {
   .pano-bar { gap: 4px; }
-  .pano-bar button:not(.zoom-btn) { flex-direction: column; justify-content: center; gap: 1px; height: 48px; min-width: 58px; padding: 0 6px; border-radius: 14px; font-size: .68rem; }
+  .pano-bar button:not(.zoom-btn) { flex-direction: column; justify-content: center; gap: 1px; height: 48px; min-width: 52px; padding: 0 5px; border-radius: 14px; font-size: .68rem; }
   .pano-bar button:not(.zoom-btn) svg { width: 19px; height: 19px; }
 }
 .bearing { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -343,6 +343,11 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .time-sky span { margin-right: 4px; opacity: .8; }
 .time-sky button { padding: 5px 12px; border-radius: 12px; background: #ffffff1f; color: #fff; font-size: .82rem; font-weight: 600; }
 .time-sky button[aria-pressed="true"] { background: #f0b44c; color: #1d2b26; }
+.time-sky button:disabled { opacity: .5; }
+/* Layers: outline, sky and ground, their names in a column. */
+.layers-panel .time-sky { margin: 0; }
+.layers-panel .time-sky + .time-sky { margin-top: 8px; }
+.layers-panel .time-sky > span { min-width: 58px; }
 
 /* Wide screens: sheets become a side panel on the left. */
 @media (min-width: 760px) {

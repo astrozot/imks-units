@@ -106,10 +106,9 @@ function renderer(canvas) {
 // landscape frame in portrait (iPhone 12, 2026-12-15). 1920×1440 is a
 // native 4:3 format of iPhones (and many Android phones): a size the camera
 // does not have could be scaled to, distorting the image.
-const portrait = () => {
-  const type = screen.orientation?.type;
-  return type ? type.startsWith('portrait') : innerHeight > innerWidth;
-};
+// The screen's shape, as the orientation media query that announces turns
+// sees it (screen.orientation can change before or after it).
+const portrait = () => matchMedia('(orientation: portrait)').matches;
 export const frameSize = (upright = portrait()) => upright
   ? { width: { ideal: 1440 }, height: { ideal: 1920 } }
   : { width: { ideal: 1920 }, height: { ideal: 1440 } };
@@ -202,23 +201,37 @@ export class PhoneCamera {
       this.container.prepend(canvas); this.renderer=renderer(canvas);
       // The frame's size or shape changed (turning the phone, a new
       // request): views fit it again, and the lens panel shows it.
-      // A frame that arrives (or turns) shaped against the screen is asked
-      // for again: iOS can deliver the squashed landscape frame only after
-      // playback started, when the check at start saw no size yet.
+      // A frame still shaped against the screen once things are quiet is
+      // asked for again: iOS can deliver the squashed landscape frame only
+      // after playback started, when the check at start saw no size yet.
+      // Not at once: while the phone turns, the frame and the screen change
+      // shape at different moments, and asking then fixed the old shape.
       video.addEventListener('resize',()=>{
         if (generation!==this.generation) return;
-        if (misshapen(video) && !this.reshaping && !this.pending) this.reshape(generation);
+        this.checkShape(generation);
         if (!this.pending) { this.changed(); this.notify(); }
       });
       await video.play();
       if (generation!==this.generation) return false;
       await this.reshape(generation);
       if (generation!==this.generation) return false;
-      this.watch(stream,generation);
-      // Turning the phone flips the frame's shape: ask again so it is never
-      // scaled into the old orientation's aspect.
-      this.rotated=()=>{ if (generation===this.generation) this.reshapes=null; if (generation===this.generation) for (const track of this.stream?.getVideoTracks() || []) track.applyConstraints({...track.getConstraints(),...frameSize()}).then(()=>this.reshape(generation)).catch(()=>{}); };
-      this.orientation=matchMedia('(orientation: portrait)'); this.orientation.addEventListener('change',this.rotated);
+      // Still shaped against the screen (iOS in portrait, before the phone
+      // is ever turned): open the camera afresh, once.
+      if (misshapen(video)) await this.reopen(generation);
+      if (generation!==this.generation) return false;
+      this.watch(this.stream,generation);
+      // Turning the phone flips the frame's shape: ask again (for the shape
+      // the media query just announced) so it is never scaled into the old
+      // orientation's aspect.
+      this.orientation=matchMedia('(orientation: portrait)');
+      this.rotated=()=>{
+        if (generation!==this.generation) return;
+        this.reshapes=null; this.turned=performance.now();
+        const upright=this.orientation.matches;
+        for (const track of this.stream?.getVideoTracks() || []) track.applyConstraints({...track.getConstraints(),...frameSize(upright)}).catch(()=>{});
+        this.checkShape(generation);
+      };
+      this.orientation.addEventListener('change',this.rotated);
       this.pending=false; this.changed(); this.notify();
       const frame=(now,meta)=>{
         if (generation!==this.generation) return;
@@ -276,6 +289,33 @@ export class PhoneCamera {
     }
     if (generation===this.generation && video && misshapen(video)) console.warn('Camera frame shaped against the screen', video.videoWidth, video.videoHeight);
   }
+  // Check the frame's shape once the camera and the screen are quiet (a
+  // second without resizing or turning).
+  checkShape(generation) {
+    clearTimeout(this.shapeTimer);
+    this.shapeTimer=setTimeout(()=>{
+      if (generation!==this.generation || !this.video) return;
+      if (this.reshaping || this.pending || this.switching) { this.checkShape(generation); return; }
+      if (misshapen(this.video)) this.reshape(generation);
+    },1000);
+  }
+  // The camera opened anew (the same lens), for a frame that kept the
+  // wrong shape.
+  async reopen(generation) {
+    const track=this.stream?.getVideoTracks()[0], deviceId=track?.getSettings().deviceId;
+    this.stream?.getTracks().forEach(t=>t.stop());
+    await new Promise(resolve=>setTimeout(resolve,300));
+    if (generation!==this.generation) return;
+    const stream=await this.open(deviceId ? {deviceId:{exact:deviceId},...frameSize()} : {facingMode:{exact:'environment'},...frameSize()},generation);
+    if (!stream) return;
+    this.stream=stream; this.reopened=true;
+    const resized=new Promise(resolve=>{ this.video.addEventListener('resize',resolve,{once:true}); setTimeout(resolve,1000); });
+    this.video.srcObject=stream;
+    await this.video.play().catch(()=>{});
+    await resized;
+    if (generation!==this.generation) return;
+    this.reshapes=null; await this.reshape(generation);
+  }
   watch(stream,generation) {
     for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{ if (generation===this.generation && this.stream===stream) this.stop(); },{once:true});
   }
@@ -290,7 +330,10 @@ export class PhoneCamera {
       old.getTracks().forEach(t=>t.stop());
       const stream=await this.open({deviceId:{exact:deviceId},...frameSize()},generation);
       if (!stream) return;
-      this.stream=stream; this.lens=lens; this.video.srcObject=stream; this.watch(stream,generation);
+      // The views rescale for the new lens at once (the zoom selector
+      // keeps the zoom shown), before its first frame.
+      this.stream=stream; this.lens=lens; this.notify();
+      this.video.srcObject=stream; this.watch(stream,generation);
       const store=loadStore(); store.lens=lens.label; saveStore(store);
       await this.video.play().catch(()=>{});
       await this.reshape(generation);
@@ -437,7 +480,7 @@ export class PhoneCamera {
   cancelCalibration() { this.calibration?.cancel(); }
   stop() {
     this.cancelCalibration(); this.cancelAlignment();
-    this.generation++; this.pending=false;
+    this.generation++; this.pending=false; clearTimeout(this.shapeTimer);
     this.orientation?.removeEventListener('change',this.rotated); this.orientation=this.rotated=null;
     this.stream?.getTracks().forEach(t=>t.stop()); this.stream=null;
     if (this.videoFrame) this.video?.cancelVideoFrameCallback(this.videoFrame);
@@ -508,18 +551,19 @@ function fieldSource(camera) {
 }
 // --- The zoom selector over the camera view, as in phone camera apps: a
 // button for each back lens, by its magnification relative to the main
-// camera (.5, 1×, 3). The active lens's button shows the zoom shown (lens
-// × the view's digital zoom, e.g. 0.6×) and resets the digital zoom when
-// tapped; another lens's switches to it. settle() (at the end of a pinch)
-// takes the lens a phone camera app would for the zoom reached: the
-// longest lens not beyond it, keeping the zoom shown. getZoom/setZoom: the
-// view's digital zoom (1: the frame's own field). minZoom(): how far a
-// pinch may go below 1 (towards a wider lens).
-const ZOOM_CSS = `.camera-zoom{position:absolute;z-index:5;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(14,22,30,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+// camera (.5, 1×, 3). The active lens's button (yellow on grey) shows the
+// zoom shown (lens × the view's digital zoom, e.g. 0.6×) and resets the
+// digital zoom when tapped; another lens's switches to it. While pinching,
+// track() takes the lens a phone camera app would for the zoom reached
+// (the longest lens not beyond it) as soon as the zoom crosses it, keeping
+// the zoom shown; settle() ends the pinch. getZoom/setZoom: the view's
+// digital zoom (1: the frame's own field). minZoom(): how far a pinch may
+// go below 1 (towards a wider lens).
+const ZOOM_CSS = `.camera-zoom{position:absolute;z-index:5;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:rgba(0,0,0,.22)}
 .camera-zoom[hidden]{display:none}
-.camera-zoom button{min-width:38px;height:38px;padding:0 6px;border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font:600 13px/1 system-ui,-apple-system,sans-serif;cursor:pointer}
-.camera-zoom button[aria-pressed="true"]{min-width:46px;background:rgba(0,0,0,.55);color:#f0c04c;font-size:14px}
-.camera-zoom button:disabled{opacity:.5}`;
+.camera-zoom button{width:38px;height:38px;padding:0;border:0;border-radius:50%;background:transparent;color:#fff;font:600 12px/1 system-ui,-apple-system,sans-serif;text-shadow:0 1px 3px #000a;cursor:pointer}
+.camera-zoom button[aria-pressed="true"]{background:rgba(58,58,60,.82);color:#ffd60a;font-size:13px;text-shadow:none}
+.camera-zoom button:disabled{cursor:default}`;
 const zoomLabel = z => { const r = Math.round(z * 10) / 10; return r < 1 ? `.${Math.round(r * 10)}` : `${Number.isInteger(r) ? r : r.toFixed(1)}`; };
 export function zoomSelector(camera, { getZoom, setZoom }) {
   if (!document.getElementById('camera-zoom-css')) {
@@ -530,6 +574,7 @@ export function zoomSelector(camera, { getZoom, setZoom }) {
   const lenses = () => (camera.lenses.length ? camera.lenses : camera.lens ? [camera.lens] : [{ deviceId: '', kind: 'main', name: '1×' }])
     .map(lens => ({ lens, ratio: camera.lensRatio(lens) })).sort((a, b) => a.ratio - b.ratio);
   const current = () => camera.lens || camera.lenses.find(l => l.kind === 'main') || null;
+  const minZoom = (lens = current()) => Math.min(1, lenses()[0].ratio / camera.lensRatio(lens));
   const update = () => {
     element.hidden = !camera.active || camera.pending;
     if (element.hidden) return;
@@ -540,28 +585,56 @@ export function zoomSelector(camera, { getZoom, setZoom }) {
       return `<button type="button" data-device="${esc(lens.deviceId)}" aria-pressed="${on}" ${camera.switching ? 'disabled' : ''} aria-label="${esc(lens.name || '')} ${zoomLabel(on ? shown : ratio)}×${changed ? ', tap for ' + zoomLabel(ratio) + '×' : ''}">${text}</button>`;
     }).join('');
   };
-  // Switch to a lens, keeping the zoom shown (at least its own).
-  const use = async (lens, shown) => {
-    const ratio = camera.lensRatio(lens);
-    if (lens !== current()) { try { await camera.useLens(lens.deviceId); } catch { /* the camera says */ } }
-    setZoom(Math.max(1, shown / ratio)); update();
+  // The lens changed: while pinching, the zoom shown is kept (the digital
+  // zoom rescaled); after a tap, the zoom asked for; else the lens's own.
+  let shownLens = current(), wanted = null, pinching = false;
+  const changed = () => {
+    const lens = current();
+    if (lens !== shownLens) {
+      const before = shownLens; shownLens = lens;
+      if (lens && before) {
+        const keep = getZoom() * camera.lensRatio(before) / camera.lensRatio(lens);
+        setZoom(Math.min(8, Math.max(minZoom(lens), wanted ?? (pinching ? keep : 1))));
+      }
+      wanted = null;
+      if (pinching) track();
+    }
+    update();
+  };
+  const use = (lens, zoom) => {
+    if (lens === current()) { setZoom(zoom); update(); return; }
+    wanted = zoom;
+    camera.useLens(lens.deviceId).catch(() => { /* the camera says */ }).finally(() => { wanted = null; update(); });
   };
   element.addEventListener('click', event => {
     const button = event.target.closest('button[data-device]'); if (!button || camera.switching) return;
     const lens = camera.lenses.find(l => l.deviceId === button.dataset.device);
-    if (!lens || lens === current()) { setZoom(1); update(); return; }
-    use(lens, camera.lensRatio(lens));
+    use(lens || current(), 1);
   });
-  const settle = () => {
-    if (!camera.active || camera.pending || camera.switching) return;
+  // The lens for the zoom shown: the longest not beyond it. Going back to
+  // a shorter lens waits until the zoom is 2% below the current one's, so a
+  // zoom held at a lens's step does not switch to and fro.
+  const target = () => {
     const shown = camera.lensRatio(current()) * getZoom(), list = lenses();
-    const target = [...list].reverse().find(l => l.ratio <= shown * 1.001) || list[0];
-    if (target.lens !== current() && target.lens.deviceId) use(target.lens, shown);
+    const at = [...list].reverse().find(l => l.ratio <= shown * 1.001) || list[0];
+    const own = camera.lensRatio(current());
+    return at.ratio < own && shown > own * .98 ? null : at;
+  };
+  const track = () => {
+    pinching = true; update();
+    if (!camera.active || camera.pending || camera.switching) return;
+    const t = target();
+    if (t && t.lens !== current() && t.lens.deviceId) camera.useLens(t.lens.deviceId).catch(() => {});
+  };
+  const settle = () => {
+    pinching = false;
+    if (!camera.active || camera.pending || camera.switching) return;
+    const t = target();
+    if (t && t.lens !== current() && t.lens.deviceId) { pinching = true; camera.useLens(t.lens.deviceId).catch(() => {}).finally(() => { pinching = false; settle(); }); }
     else if (getZoom() < 1) { setZoom(1); update(); }
   };
-  const minZoom = () => Math.min(1, lenses()[0].ratio / camera.lensRatio(current()));
-  const off = camera.listen(update);
-  return { element, update, settle, minZoom, destroy() { off(); element.remove(); } };
+  const off = camera.listen(changed);
+  return { element, update, track, settle, minZoom: () => minZoom(), destroy() { off(); element.remove(); } };
 }
 
 // rotationAt(time): the phone camera's rotation then (null when not

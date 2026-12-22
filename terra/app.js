@@ -115,6 +115,7 @@ const viewer = mountainViewer({
   ground: () => settings.panoGround,
   onGround: ground => { settings.panoGround = ground; updateSettings(); },
   onWeather: on => { settings.weather = on; $('weather').checked = on; updateSettings(); },
+  onSkyline: on => { settings.skyline = on; $('skyline').checked = on; updateSettings(); },
   onPosition: place => { if (map && !viewer.isOpen()) map.jumpTo({ center: [place[1], place[0]] }); else pendingCenter = place; },
   onShowOnMap: feature => { viewer.close(); map.jumpTo({ center: [feature.lon, feature.lat], zoom: Math.max(map.getZoom(), 13) }); showPoint({ lat: feature.lat, lon: feature.lon, title: feature.name, kind: feature.kind, elevation: feature.elevation }); },
   onVisibility: visible => {

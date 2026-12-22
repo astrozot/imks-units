@@ -31,6 +31,13 @@ const compassReadout = tracker => {
   if (!c) return ` · compass: ${tracker ? tracker.source || 'no data' : 'off'}`;
   return ` · mag ${f(c.heading)}±${f(c.accuracy)} (${c.axis}) α${f(c.alpha)} β${f(c.beta)} γ${f(c.gamma)} · decl ${f(tracker.declination)} · north ${f(c.candidate)}→${f(tracker.yaw)} · fix ${f(tracker.headingOffset())}${tracker.aligned ? ' aligned' : ''}`;
 };
+// The camera frame against the screen (?compass): its size, the screen's
+// shape (P/L), and whether the camera had to be opened afresh.
+const frameReadout = camera => {
+  const v = camera?.video;
+  if (!camera?.active || !v?.videoWidth) return '';
+  return ` · video ${v.videoWidth}×${v.videoHeight} on ${matchMedia('(orientation: portrait)').matches ? 'P' : 'L'}${camera.reopened ? ' (reopened)' : ''}`;
+};
 export const cameraRotation = (azimuth, altitude) => {
   const a = azimuth * RAD, b = altitude * RAD;
   // Same zenith-up ENU camera as Coelum's lookAt(), without the sky catalogue.
@@ -179,7 +186,7 @@ export function compassScale(width, radius, rotation, measure, gnomonic = false)
 }
 const pad = n => String(n).padStart(2, '0');
 
-export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {} } = {}) {
+export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, onSkyline = () => {}, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {} } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   const precipitation = createPrecipitation($('mountain-precipitation'), { visible: () => !root.hidden });
   if (SHOW_COMPASS) $('mountain-bearing').classList.add('readout');
@@ -529,7 +536,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       precipitation.update({ forecast: localWeather, W, H, radius, rotation, gnomonic, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)) });
       drawLens(W, H, radius, rotation, gnomonic);
       drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2), gnomonic);
-      $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(shownFov)}° wide${SHOW_COMPASS ? compassReadout(phone?.tracker) : ''}${SHOW_PERF && result?.detail?.state === 'done' ? ` · ${result.width}×${result.height} in ${Math.round(result.detail.ms)} ms (${result.detail.strips} strips)` : ''}`;
+      $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(shownFov)}° wide${SHOW_COMPASS ? compassReadout(phone?.tracker) + frameReadout(camera) : ''}${SHOW_PERF && result?.detail?.state === 'done' ? ` · ${result.width}×${result.height} in ${Math.round(result.detail.ms)} ms (${result.detail.strips} strips)` : ''}`;
       canvas.dataset.ready = 'true';
       if (result?.shadowsPending || result?.detailPending || lastDetail === 'rendering') requestDraw();
     } catch (error) { status({ kind: 'error', message: error.message }); }
@@ -542,7 +549,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // Zooming the camera overlay magnifies its frame (never below fitting it).
   const zoom = factor => {
     if (view?.gnomonic) {
-      cameraZoom = clamp(cameraZoom / factor, zoomUI.minZoom(), 8); zoomUI.update();
+      cameraZoom = clamp(cameraZoom / factor, zoomUI.minZoom(), 8); zoomUI.track();
       clearTimeout(wheelSettle); wheelSettle = setTimeout(() => zoomUI.settle(), 350);
     } else fov = clamp(fov * factor, 8, 120);
     requestDraw();
@@ -655,7 +662,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     } else {
       cancelPress(); grab = null;
       const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (pinch && d) { if (view?.gnomonic) { cameraZoom = clamp(cameraZoom * d / pinch, zoomUI.minZoom(), 8); zoomUI.update(); } else fov = clamp(fov * pinch / d, 8, 120); }
+      if (pinch && d) { if (view?.gnomonic) { cameraZoom = clamp(cameraZoom * d / pinch, zoomUI.minZoom(), 8); zoomUI.track(); } else fov = clamp(fov * pinch / d, 8, 120); }
       pinch = d;
     }
     requestDraw();
@@ -785,10 +792,11 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     if (lightDay && lightMinutes === null) { const now = new Date(); lightMinutes = now.getHours() * 60 + now.getMinutes(); }
     renderDays(); timeLabel(); requestDraw();
   };
-  // The Time and Height panels, one at a time (null: neither).
-  const PANELS = { time: ['time-panel', 'mountain-time'], height: ['height-panel', 'mountain-height'] };
+  // The Time, Height and Layers panels, one at a time (null: none). Aqua
+  // has no Layers panel (its sky is in the Time panel).
+  const PANELS = { time: ['time-panel', 'mountain-time'], height: ['height-panel', 'mountain-height'], layers: ['layers-panel', 'mountain-layers'] };
   function showPanel(name) {
-    for (const [key, [panel, button]] of Object.entries(PANELS)) { $(panel).hidden = key !== name; $(button).setAttribute('aria-pressed', String(key === name)); }
+    for (const [key, [panel, button]] of Object.entries(PANELS)) { if (!$(panel)) continue; $(panel).hidden = key !== name; $(button).setAttribute('aria-pressed', String(key === name)); }
   }
   $('mountain-time').onclick = () => {
     const show = $('time-panel').hidden;
@@ -893,6 +901,20 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const groundButtons = () => $('ground-modes')?.querySelectorAll('button') ?? [];
   const renderGround = () => { for (const b of groundButtons()) b.setAttribute('aria-pressed', String(b.dataset.ground === ground())); };
   for (const b of groundButtons()) b.onclick = () => { if (ground() === b.dataset.ground) return; onGround(b.dataset.ground); renderGround(); updateGround(); };
+  // Skyline outline (as Options › Panorama › Skyline outline); always
+  // drawn over the camera, where it is the guide for lining up.
+  const skylineButtons = () => $('skyline-modes')?.querySelectorAll('button') ?? [];
+  const renderSkyline = () => {
+    for (const b of skylineButtons()) {
+      b.setAttribute('aria-pressed', String((b.dataset.skyline === 'on') === (!!skyline() || cameraOn())));
+      b.disabled = cameraOn(); b.title = cameraOn() ? 'Always shown over the camera' : b.dataset.skyline === 'on' ? 'The skyline drawn as a thin line' : '';
+    }
+  };
+  for (const b of skylineButtons()) b.onclick = () => { const on = b.dataset.skyline === 'on'; if (!!skyline() === on) return; onSkyline(on); renderSkyline(); requestDraw(); };
+  if ($('mountain-layers')) $('mountain-layers').onclick = () => {
+    const show = $('layers-panel').hidden;
+    if (show) { select(null); showPanel('layers'); renderSkyline(); renderSky(); renderGround(); } else showPanel(null);
+  };
   $('sky-forecast').onclick = () => setSky(true);
   $('sky-clear').onclick = () => setSky(false);
   $('time-now').onclick = () => { lightMinutes = null; lightDay = 0; renderDays(); timeLabel(); requestDraw(); };
@@ -932,7 +954,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     root.classList.toggle('camera-on', on);
     root.dataset.camera = camera.pending ? 'starting' : on ? 'on' : 'off';
     $('pano-camera').setAttribute('aria-pressed', String(busy));
-    lensButton.hidden = !on; zoomUI.update();
+    lensButton.hidden = !on; zoomUI.update(); renderSkyline();
     if (!on && lensUI.open) lensUI.show(false);
     // The view's scale follows the camera's frame at each draw.
     if (!busy) cameraZoom = 1;
@@ -1134,7 +1156,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const api = {
     isOpen,
     close,
-    redraw: () => { if (!$('time-panel').hidden) timeLabel(); requestDraw(); },
+    redraw: () => { if (!$('time-panel').hidden) timeLabel(); renderSkyline(); renderSky(); requestDraw(); },
     // The ground's colours changed (land cover or a geological map).
     setGround: () => { renderGround(); updateGround(); },
     open(at, { title: name = '', facing: direction = null } = {}) {

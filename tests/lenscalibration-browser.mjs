@@ -83,7 +83,9 @@ try {
   await page.mouse.down();await page.waitForTimeout(900);await page.mouse.up();
   await page.waitForFunction(()=>document.querySelector('.coelum-explorer').dataset.camera==='on');
   // The browser's default was a virtual camera: the plain back camera instead.
-  assert.deepEqual(await page.evaluate(()=>cameraRequests.map(r=>r.video.deviceId?.exact||r.video.facingMode.exact)),['environment','main']);
+  // The fake camera's frame stays landscape on the portrait screen: the
+  // main camera is opened afresh once, as for iOS's first frame.
+  assert.deepEqual(await page.evaluate(()=>cameraRequests.map(r=>r.video.deviceId?.exact||r.video.facingMode.exact)),['environment','main','main']);
   const lensChip=page.locator('[data-action="camera-lens"]');
   assert.equal(await lensChip.isVisible(),true,'Lens button with the camera');
   await lensChip.click();

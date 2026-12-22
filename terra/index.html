@@ -430,6 +430,9 @@
       <div class="time-head"><span id="time-label"></span><button id="time-now" type="button">Now</button></div>
       <div id="time-days" class="time-days" role="group" aria-label="Day"></div>
       <div id="time-scrub" class="time-scrub"><input id="time-slider" type="range" min="0" max="1439" step="1" aria-label="Time of day"></div>
+    </div>
+    <div id="layers-panel" class="time-panel layers-panel" hidden>
+      <div id="skyline-modes" class="time-sky" role="group" aria-label="Skyline outline"><span>Outline</span><button type="button" data-skyline="on" aria-pressed="false" title="The skyline drawn as a thin line">On</button><button type="button" data-skyline="off" aria-pressed="true">Off</button></div>
       <div class="time-sky" role="group" aria-label="Sky"><span>Sky</span><button id="sky-forecast" type="button" aria-pressed="true">Forecast</button><button id="sky-clear" type="button" aria-pressed="false">Clear</button></div>
       <div id="ground-modes" class="time-sky" role="group" aria-label="Ground colours"><span>Ground</span><button type="button" data-ground="cover" aria-pressed="true" title="Land cover: forest, meadow, rock, ice">Cover</button><button type="button" data-ground="rocks" aria-pressed="false" title="Geological map: rock types">Rocks</button><button type="button" data-ground="maps" aria-pressed="false" title="Geological map: each survey's own colours">Survey</button></div>
     </div>
@@ -445,6 +448,7 @@
       <button id="mountain-time" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-clock"/></svg><span>Time</span></button>
       <button id="mountain-height" class="glass" type="button" aria-pressed="false" title="Raise the eye above the ground"><svg aria-hidden="true"><use href="#i-height"/></svg><span>Height</span></button>
       <button id="mountain-labels-toggle" class="glass" type="button" aria-pressed="true"><svg aria-hidden="true"><use href="#i-tag"/></svg><span>Labels</span></button>
+      <button id="mountain-layers" class="glass" type="button" aria-pressed="false" title="Skyline outline, sky and ground colours"><svg aria-hidden="true"><use href="#i-layers"/></svg><span>Layers</span></button>
       <button id="mountain-refresh" class="glass" type="button" hidden>Update here</button>
       <button id="mountain-north" class="glass" type="button" hidden>North</button>
       <button id="mountain-zoom-in" class="glass zoom-btn" type="button" aria-label="Zoom in on mountains">+</button>
