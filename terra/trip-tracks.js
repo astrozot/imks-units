@@ -3,7 +3,10 @@
 // later be kept as edited. One record per trip id:
 // { id, key, mode, built, track: { segments, joined, guessed, rides } }.
 // `key` (fixesKey in position-log.js) says which fixes it was built from: a
-// trip that was joined, split or grew since is rebuilt.
+// trip that was joined, split or grew since is rebuilt. An edited one also
+// has { edited: true, waypoints, prior } (`prior`: fixesKey of all fixes but
+// the last): an edit made while recording goes on as the trip grows
+// (extendWaypoints in log-trace.js).
 let connection;
 function database() {
   return connection ||= new Promise((resolve, reject) => {

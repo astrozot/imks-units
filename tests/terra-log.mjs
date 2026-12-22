@@ -2,7 +2,7 @@
 // statistics of tracks with times (speeds, climbing rates, pace).
 import assert from 'node:assert/strict';
 import { addFix, settle, validLog, trips, removeTrip, joinTrips, logGpx, distance, fixesKey, LOG_LIMIT } from '../terra/position-log.js';
-import { planPairs, assemble, believable, despike, skippable, fitTrace, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from '../terra/log-trace.js';
+import { planPairs, assemble, believable, despike, skippable, fitTrace, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch, extendWaypoints } from '../terra/log-trace.js';
 import { timedStretches, trackStats, nearestPace } from '../terra/track-stats.js';
 import { resample, walkingSeconds, lineLength } from '../terra/route-profile.js';
 
@@ -272,5 +272,30 @@ function near(a, b, tolerance) { assert.ok(Math.abs(a - b) <= tolerance, `${a} â
   assert.ok(!skippable(fixAt(85, 35), inLeg, outLeg, across), 'far from the way on: you were there');
   assert.ok(!skippable(fixAt(30, 70), inLeg, outLeg, across), 'detour within twice its accuracy');
   assert.ok(!skippable(fixAt(30, 35), inLeg, outLeg, { error: 'x' }));
+}
+// An edit made while recording goes on as the trip grows.
+{
+  const T = T0, at = (m, lon, lat, accuracy = 10, gap = 0) => [T + m * MIN, lon, lat, accuracy, T, gap];
+  const early = [at(0, 10.8, 45.9), at(10, 10.81, 45.9), at(20, 10.82, 45.9)];
+  const edited = insertWaypoint(waypointsOf(early), 2, 10.815, 45.91, .5);
+  const kept = { key: fixesKey(early), prior: fixesKey(early.slice(0, -1)), waypoints: edited };
+  assert.deepEqual(extendWaypoints(kept, early), edited, 'not grown: the edit as it is');
+  const grown = [...early, at(30, 10.83, 45.9), at(45, 10.84, 45.9, 10, 1)];
+  const out = extendWaypoints(kept, grown);
+  assert.equal(out.length, edited.length + 2);
+  assert.deepEqual(out.slice(0, edited.length), edited, 'the detour stays');
+  assert.deepEqual(out.at(-1), [...grown.at(-1), 0], 'then the fixes taken since, with their pauses');
+  // The last fix replaced by a more accurate one moments later.
+  const better = [...early.slice(0, -1), [T + 20.5 * MIN, 10.8201, 45.9, 4, T, 0], at(30, 10.83, 45.9)];
+  const followed = extendWaypoints(kept, better);
+  assert.deepEqual(followed.at(-2).slice(0, 4), better[2].slice(0, 4), 'the last waypoint follows it');
+  assert.equal(followed.length, edited.length + 1);
+  const moved = { ...kept, waypoints: moveWaypoint(edited, edited.length - 1, 10.825, 45.9) };
+  assert.equal(extendWaypoints(moved, better).at(-2)[1], 10.825, 'unless it was moved by hand');
+  // Changed otherwise (split, other fixes): not carried on.
+  assert.equal(extendWaypoints(kept, early.slice(0, 2)), null);
+  assert.equal(extendWaypoints(kept, [at(0, 10.7, 45.9), ...grown.slice(1)]), null);
+  assert.equal(extendWaypoints({ ...kept, prior: undefined }, better), null, 'older records: only exact prefixes');
+  assert.equal(extendWaypoints({ key: kept.key }, grown), null, 'not edited');
 }
 console.log('terra-log: ok');

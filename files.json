@@ -6,8 +6,8 @@
    "digest": "ab50069ccdf226c2"
   },
   "terra/sw.js": {
-   "version": "terra-v178",
-   "digest": "3d7f938bf00c676b"
+   "version": "terra-v180",
+   "digest": "160c8b7cb311d818"
   },
   "aqua/sw.js": {
    "version": "aqua-v41",
@@ -201,7 +201,7 @@
   "terra/avalanche-layer.js": "8d961289c1036509",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "b4966f57647d6e6e",
-  "terra/config.js": "159fd09f65c4c511",
+  "terra/config.js": "ba4c68f176cb32ef",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
   "terra/download.js": "fbaed117af69f628",
@@ -218,7 +218,7 @@
   "terra/icons.js": "77f7be33fed6ec05",
   "terra/index.html": "52b49054b45e3709",
   "terra/location.js": "7480307b69ad7b64",
-  "terra/log-trace.js": "eb54ed38a9e87dae",
+  "terra/log-trace.js": "b469218e9f63a81e",
   "terra/log-ui.js": "e0769a4e3699d7f8",
   "terra/manifest.webmanifest": "ba6a3487bf0df8e8",
   "terra/map-performance.js": "78893d70b1da180c",
@@ -234,13 +234,13 @@
   "terra/places-ui.js": "4616fff980f95bd8",
   "terra/places.js": "7580b74d58a29c2e",
   "terra/position-log.js": "e21f9733cfb494c9",
-  "terra/README.md": "ca22fd03a0490998",
+  "terra/README.md": "9303d7239c0fbf8d",
   "terra/route-graph.js": "40602ab1ecbaca20",
   "terra/route-profile.js": "c0c16f23696a0818",
   "terra/route-store.js": "73afddf4dc393164",
   "terra/route-weather.js": "f377e94170885b1e",
   "terra/route-worker.js": "93e39d691cbf7fd6",
-  "terra/route.js": "62f9bd863eab800f",
+  "terra/route.js": "6a75b8aed7a94edb",
   "terra/saved-routes.js": "07ad4cfcf9ca94d3",
   "terra/saved-tiles.js": "77ee30aa81922e46",
   "terra/search.js": "2a8abb4414d7b131",
@@ -261,7 +261,7 @@
   "terra/track-stats.js": "ca4e525704551a11",
   "terra/trail-coverage.js": "5dab84d6999832fb",
   "terra/trails.js": "70ef543f1047e2cb",
-  "terra/trip-tracks.js": "9e877ec99e86fc71",
+  "terra/trip-tracks.js": "ddcee0cbbc85ce72",
   "terra/vendor/contour-LICENSE.txt": "b4a3261f4af65db2",
   "terra/vendor/maplibre-contour.js": "e558b23125a14d85",
   "terra/vendor/maplibre-gl.css": "1dae8925ee5906e4",

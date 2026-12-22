@@ -243,7 +243,11 @@ and *Show* waits for that build. A kept track belongs to the exact fixes it was
 built from, to its mode and to the rules it was traced by (a track from
 older rules is traced again from its kept legs, without routing, edits
 kept) (a key of their times, places and pauses): joining, splitting or a
-new fix rebuilds it. A build where some leg could not be routed at all (no
+new fix rebuilds it. An edit made while the trip is still recorded (a detour
+the fixes missed, added from *Statistics* → *Edit*) goes on as the trip
+grows: the edited points, then the fixes taken since (also when the last
+fix was since replaced by a more accurate one), on the live line too and
+into the track *Stop* builds. A build where some leg could not be routed at all (no
 connection, no map tiles) is not kept, so the next showing tries again. The
 tracks of removed or joined trips are dropped when Terra starts. Rebuilding
 routes the legs only; the elevation profile is worked out once, for the joined

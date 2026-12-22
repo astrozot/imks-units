@@ -16,7 +16,7 @@
 // within 20 m of them (dropping one beside the trail means "along here"),
 // and goes out to one farther off; next to a straight stretch, exactly there.
 // Stretch i runs from waypoint i - 1 to waypoint i.
-import { distance } from './position-log.js';
+import { distance, fixesKey } from './position-log.js';
 
 const point = (lon, lat) => [0, lon, lat];
 const metres = (a, b) => distance(point(a[0], a[1]), point(b[0], b[1]));
@@ -265,3 +265,21 @@ export function setStraight(list, i, straight) {
 }
 // Can stretch i be edited? Not across a pause.
 export const editableStretch = (list, i) => i > 0 && i < list.length && !list[i][5];
+// An edit made while the trip was still recorded, carried on as it grew:
+// `waypoints` were edited from the trip's first n fixes (`key`: fixesKey of
+// them, `prior`: of the first n − 1), `fixes` are the trip now. Returns the
+// edited waypoints followed by the fixes taken since, or null when the trip
+// changed otherwise (split, or points removed). The last fix may since have
+// been replaced by a more accurate one (addFix, 'improved'): the last
+// waypoint then follows it, unless it was moved by hand.
+export function extendWaypoints({ key, prior, waypoints }, fixes) {
+  if (!Array.isArray(waypoints) || waypoints.length < 2 || typeof key !== 'string') return null;
+  const n = parseInt(key, 10);
+  if (!(n >= 2) || fixes.length < n) return null;
+  const out = waypoints.map(copy), since = fixes.slice(n).map(copy);
+  if (fixesKey(fixes.slice(0, n)) === key) return [...out, ...since];
+  if (!prior || fixesKey(fixes.slice(0, n - 1)) !== prior) return null;
+  const last = out.at(-1), now = fixes[n - 1];
+  if (last[3] !== 0) out[out.length - 1] = [...copy(now).slice(0, 6), last[6]];
+  return [...out, ...since];
+}

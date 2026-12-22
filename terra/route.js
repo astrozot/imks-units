@@ -9,7 +9,7 @@ import { routeAvalanche, CLASS_COLOURS } from './avalanche.js';
 import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine, timeShape } from './route-profile.js';
 import { parseTrackFile, buildTrack, recordedSeconds } from './track-file.js';
 import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stats.js';
-import { assemble, believable, unbelievable, despike, fitTrace, UNCERTAIN, reach, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch } from './log-trace.js';
+import { assemble, believable, unbelievable, despike, fitTrace, UNCERTAIN, reach, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch, extendWaypoints } from './log-trace.js';
 import { fixesKey } from './position-log.js';
 import { loadTripTrack, saveTripTrack } from './trip-tracks.js';
 import { saveRoute, loadRoute, overviewLines } from './route-store.js';
@@ -743,7 +743,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   }
   // A recorded trip's track ({ id, fixes } → { segments, joined, guessed, rides, waypoints }):
   // the one kept for exactly these fixes (trip-tracks.js; with `waypoints`
-  // when it was edited), the one being built (Stop starts building at once;
+  // when it was edited; an edit made while recording goes on with the fixes
+  // taken since, extendWaypoints), the one being built (Stop starts building at once;
   // Show then waits for it), or a new build. A build is kept only when every
   // leg was routed: one that failed (no connection, no map tiles) is tried
   // again next time. `dropped`: an edited track was set aside because the
@@ -758,16 +759,18 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       const tell = (done, all) => { build.last = [done, all]; for (const listener of listeners) listener(done, all); };
       build.job = (async () => {
         const kept = id != null ? await loadTripTrack(id).catch(() => null) : null, same = kept?.key === key;
-        if (same && keptMode(kept) === travel) {
+        // Edited while recording, and the trip has grown since: the edit goes on.
+        const grown = !same && kept?.edited ? extendWaypoints(kept, fixes) : null;
+        if ((same || grown) && keptMode(kept) === travel) {
           seedLegs(kept.legs, travel);
-          if (kept.track && kept.version === TRACE_VERSION && !approximate(kept.legs)) return { ...kept.track, waypoints: kept.edited ? kept.waypoints : null };
+          if (same && kept.track && kept.version === TRACE_VERSION && !approximate(kept.legs)) return { ...kept.track, waypoints: kept.edited ? kept.waypoints : null };
         }
-        // Edited, but for another mode, by older rules or partly routed on the device: the same waypoints, traced again.
-        const waypoints = same && kept.edited && kept.waypoints?.length > 1 ? kept.waypoints : null;
+        // Edited, but for another mode, by older rules, partly routed on the device or grown: the waypoints, traced again.
+        const waypoints = same && kept.edited && kept.waypoints?.length > 1 ? kept.waypoints : grown;
         const result = await trace(waypoints ?? fixes, { progress: tell, travel });
         const parts = trackParts(result);
-        if (id != null && !result.failed) await saveTripTrack({ id, key, mode: travel, version: TRACE_VERSION, built: Date.now(), ...(waypoints ? { edited: true, waypoints } : {}), track: parts, legs: keptLegs(result.routed) }).then(tripsChanged, () => {});
-        return { ...parts, waypoints, dropped: !!kept?.edited && !same };
+        if (id != null && !result.failed) await saveTripTrack({ id, key, mode: travel, version: TRACE_VERSION, built: Date.now(), ...(waypoints ? { edited: true, waypoints, prior: fixesKey(fixes.slice(0, -1)) } : {}), track: parts, legs: keptLegs(result.routed) }).then(tripsChanged, () => {});
+        return { ...parts, waypoints, dropped: !!kept?.edited && !same && !grown };
       })();
       building.set(name, build);
       const done = () => building.delete(name);
@@ -877,8 +880,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     const parts = trackParts(result);
     if (parts.segments.length) { Object.assign(track, parts, { fixes: list.map(lonLatOf) }); trackLegs = null; }
     compute();
-    if (save) saveTripTrack({ id: track.trip.id, key: track.trip.key, mode, version: TRACE_VERSION, built: Date.now(), edited: true, waypoints: list, track: parts, legs: keptLegs(result.routed) })
-      .then(tripsChanged, () => notice('Could not save the edited track on this device.'));
+    if (save) saveTripTrack({ id: track.trip.id, key: track.trip.key, prior: fixesKey(track.trip.fixes.slice(0, -1)), mode, version: TRACE_VERSION, built: Date.now(), edited: true, waypoints: list, track: parts, legs: keptLegs(result.routed) })
+      .then(() => { tripsChanged(); if (liveFixes?.[0]?.[4] === track?.trip?.id) live(liveFixes); }, () => notice('Could not save the edited track on this device.'));
   }
   // The map's features while editing: every stretch on its own (to be
   // grabbed or tapped) and every waypoint as a handle.
@@ -1039,10 +1042,17 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // Closing the sheet ends editing (the handles would otherwise stay on the map).
   new MutationObserver(() => { if ($('route-sheet').hidden) stopEditing(); }).observe($('route-sheet'), { attributes: true, attributeFilter: ['hidden'] });
   // The trip being recorded, drawn live on the map (its own layer, so a
-  // planned route stays). Each new fix routes one more pair.
+  // planned route stays). Each new fix routes one more pair. Edited while
+  // recording (a detour added): the edited waypoints, then the fixes since.
   let liveFixes = null, liveBusy = false;
+  async function liveWaypoints(fixes) {
+    const kept = await loadTripTrack(fixes[0][4]).catch(() => null);
+    if (!kept?.edited) return fixes;
+    return (kept.key === fixesKey(fixes) ? kept.waypoints : extendWaypoints(kept, fixes)) ?? fixes;
+  }
   async function live(fixes) {
-    liveFixes = fixes && fixes.length ? fixes : null;
+    // (A new list each time, so the same fixes are drawn again after an edit.)
+    liveFixes = fixes && fixes.length ? fixes.slice() : null;
     if (liveBusy) return;
     liveBusy = true;
     try {
@@ -1050,7 +1060,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
         const list = liveFixes;
         let data = EMPTY;
         if (list) {
-          const result = list.length > 1 ? await trace(list, { travel: TRIP_MODE }) : { segments: [] };
+          const result = list.length > 1 ? await trace(await liveWaypoints(list), { travel: TRIP_MODE }) : { segments: [] };
           if (liveFixes !== list) continue;
           const lines = result?.segments.map(s => s.map(c => [c[0], c[1]])) ?? [];
           data = { type: 'FeatureCollection', features: [
