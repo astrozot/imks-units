@@ -149,7 +149,12 @@ try{
  // The Place panel shows the ground elevation and accepts a new one.
  await page.unroute('https://tiles.mapterhorn.com/**');await page.route('https://tiles.mapterhorn.com/**',respond);
  await page.goto(origin+'/coelum/');await page.waitForSelector('.coelum-full');
- await page.mouse.move(120,250); // Wake controls after terrain restoration.
+ // Wake controls after terrain restoration (the busy page can outlast the
+ // controls' idle delay): focus wakes them (with touch emulation a hover is
+ // ignored, as on phones), then the click opens the panel.
+ await page.waitForFunction(()=>document.querySelector('.coelum-canvas')?.dataset.terrainSurface==='true',null,{timeout:30000});
+ await page.waitForFunction(()=>/Ground labels: \d+ visible/.test(document.querySelector('[data-ground-label-note]').textContent),null,{timeout:30000});
+ await page.focus('[data-action="place"]');
  await page.click('[data-action="place"]');
  assert.equal(await page.locator('[data-place-elevation]').inputValue(),'90');
  await page.fill('[data-place-elevation]','123.5');await page.press('[data-place-elevation]','Enter');

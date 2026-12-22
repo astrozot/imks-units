@@ -40,6 +40,17 @@ try {
   await page.locator('.coelum-preview').click();
   await page.waitForSelector('.coelum-full');
   const status = () => page.locator('.coelum-status').textContent();
+  // A search selects with the details hidden (ad49f5f), and their buttons
+  // with them: those are pressed through the hidden card, and a mouse move
+  // keeps the controls awake as the tap on a visible one would.
+  const press = async (selector) => {
+    const button = page.locator(selector);
+    if (await button.isVisible()) { await button.click(); return; }
+    await button.dispatchEvent('click');
+    const box = await page.locator('.coelum-viewport').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  const deselect = () => press('[data-action="deselect"]');
   const original = await status();
   assert.match(original, /Rome.*Night/);
   // Full-window mode uses the entire portrait viewport and keeps view state
@@ -100,7 +111,7 @@ try {
   const detailText = await page.locator('.coelum-detail').textContent();
   for (const label of ['Saturn', 'planet', 'Altitude', 'Azimuth', 'Right ascension', 'Declination', 'Galactic longitude', 'Galactic latitude', 'Visual magnitude', 'Distance']) assert.ok(detailText.includes(label), label);
   assert.equal(await page.locator('.coelum-detail h3').textContent(), 'Saturn');
-  await page.locator('[data-action="deselect"]').click();
+  await deselect();
   await page.locator('.coelum-explorer').evaluate((el) => el.classList.add('coelum-idle'));
   await page.touchscreen.tap(saturn.x, saturn.y);
   assert.equal(await page.locator('.coelum-explorer.coelum-idle').count(), 0, 'A touch wakes the controls');
@@ -463,7 +474,7 @@ try {
     return { daz: Math.abs(((Number(svg.dataset.az) - s.az + 540) % 360) - 180), dalt: Math.abs(Number(svg.dataset.alt) - s.alt - refraction(s.alt, 20)), refraction: refraction(s.alt, 20) };
   });
   assert.ok(centred.daz < 0.01 && centred.dalt < 0.001 && centred.refraction > 0.005, `Search flies to the object: ${JSON.stringify(centred)}`);
-  await page.locator('[data-action="deselect"]').click();
+  await deselect();
   assert.equal(await page.locator('.coelum-explorer.coelum-has-selection').count(), 0);
   const middle = await page.locator('.coelum-full').boundingBox();
   await page.touchscreen.tap(middle.x + middle.width / 2, middle.y + middle.height / 2);
@@ -609,13 +620,15 @@ try {
   await input.fill(overhead); await page.keyboard.press('Enter'); await page.waitForTimeout(900);
   assert.equal(await page.locator('.coelum-detail h3').textContent(), overhead);
   assert.match(await page.locator('.coelum-detail').textContent(), /Parallax/);
-  await page.locator('[data-action="deselect"]').click();
+  await deselect();
   const mid = await page.locator('.coelum-full').boundingBox();
   await page.mouse.click(mid.x + mid.width / 2, mid.y + mid.height / 2);
   assert.equal(await page.locator('.coelum-detail h3').textContent(), overhead, 'Drawn and selectable when zoomed in');
-  // Local horizon from (mocked) terrain tiles: flat ground with 2000 m
-  // from 64 km; seen from Madrid (about 650 m), about 1° all around, with
-  // the Earth's curvature and terrestrial refraction.
+  // Local horizon from (mocked) terrain tiles: flat ground, 2000 m from the
+  // outer ring (zoom 9, terrainmesh.js PANORAMA_RINGS), a square 64 km from
+  // Madrid (about 650 m) to the north, east, south and west, 90 km to the
+  // corners: about 0.95° and 0.5° there, with the Earth's curvature and
+  // terrestrial refraction.
   const tile = async (h) => Buffer.from((await page.evaluate((h) => {
     const c = document.createElement('canvas'), v = h + 32768; c.width = c.height = 512;
     const g = c.getContext('2d'); g.fillStyle = `rgb(${Math.floor(v / 256)},${v % 256},0)`; g.fillRect(0, 0, 512, 512);
@@ -625,14 +638,23 @@ try {
   let tiles = 0;
   await page.route('https://tiles.mapterhorn.com/**', (route) => {
     tiles++;
-    route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: /mapterhorn\.com\/10\//.test(route.request().url()) ? high : low });
+    route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: /mapterhorn\.com\/9\//.test(route.request().url()) ? high : low });
   });
+  // No land cover or OpenStreetMap water: the surface keeps its slope
+  // colours and is saved once they fail, without the network.
+  await page.route(/planetarycomputer\.microsoft\.com|tiles\.openfreemap\.org/, (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' }));
   await toggleLayerSettings(page);
   await page.locator('[data-horizon]').selectOption('terrain');
-  await page.waitForFunction(() => /terrain around this place, from/.test(document.querySelector('.coelum-terrain-note').textContent), null, { timeout: 120000 });
-  const stored = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('imks-coelum-terrain-profiles-v1'))));
+  // The profile is stored with the surface, after "Saving for offline use…"
+  await page.waitForFunction(() => /terrain around this place, from.*(Saved for offline use|Available this session)/.test(document.querySelector('.coelum-terrain-note').textContent), null, { timeout: 120000 });
+  const stored = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('imks-coelum-terrain-profiles-v3'))));
   assert.equal(stored.length, 1);
-  assert.ok(stored[0].alt.length === 3600 && stored[0].alt.every((x) => Math.abs(x - stored[0].alt[0]) < 0.02 && x > 0.5 && x < 1.5), `Terrain profile ${Math.min(...stored[0].alt)}…${Math.max(...stored[0].alt)}`);
+  {
+    const alt = stored[0].alt, at = (az) => alt[Math.round(az * 10) % 3600], text = `Terrain profile ${Math.min(...alt)}…${Math.max(...alt)}`;
+    assert.ok(alt.length === 3600 && alt.every((x) => x > 0.4 && x < 1.05), text);
+    for (const az of [0, 90, 180, 270]) assert.ok(Math.abs(at(az) - 0.95) < 0.06, `${text}: ${at(az)} at ${az}°`);
+    for (const az of [45, 135, 225, 315]) assert.ok(Math.abs(at(az) - 0.5) < 0.06, `${text}: ${at(az)} at ${az}°`);
+  }
   assert.ok(tiles > 100 && tiles < 700, `${tiles} tiles`);
   assert.ok((await page.locator('.coelum-full').innerHTML()).includes('#9fd58c'), 'The local horizon on the chart');
   await page.locator('[data-terrain="forget"]').click();
@@ -662,7 +684,7 @@ try {
     return { found: names.includes('HIP 439'), drawn, all };
   });
   assert.ok(inView.found && inView.drawn > 100 && inView.drawn >= inView.all, `Stored stars in view: ${JSON.stringify(inView)}`);
-  await page.locator('[data-action="deselect"]').click();
+  await deselect();
   await toggleLayerSettings(page);
   await page.locator('[data-download="remove"]').click();
   await page.waitForFunction(() => /Only stars to magnitude 6/.test(document.querySelector('.coelum-faint-note').textContent));
@@ -730,7 +752,7 @@ try {
   // follow the chart's time; Escape closes them as the view was; a moon
   // tapped is found in the sky.
   const wasFull = await page.locator('.coelum-explorer').evaluate((e) => e.classList.contains('coelum-immersive'));
-  await page.locator('.coelum-moons-button').click();
+  await press('.coelum-moons-button');
   assert.equal(await page.locator('.coelum-moons-title').textContent(), 'Moons of Jupiter');
   assert.equal(await page.locator('.coelum-moons-stage .sky-moon').count(), 4);
   // its data; its scale in the ruler (arcseconds), not over the drawing;
@@ -750,7 +772,7 @@ try {
   assert.equal(await page.locator('.coelum-explorer').evaluate((e) => e.classList.contains('coelum-immersive')), wasFull);
   // Wake the controls before requesting another close-up.
   await page.locator('.coelum-explorer').dispatchEvent('pointermove', { pointerType: 'mouse' });
-  await page.locator('.coelum-moons-button').click();
+  await press('.coelum-moons-button');
   await page.waitForFunction(() => !document.querySelector('.coelum-moonsview').hidden);
   // Once textures load, the GPU draws the moons and removes their SVG
   // circles. The adjacent label remains a stable point within tap range.
@@ -777,7 +799,7 @@ try {
   assert.ok(degrees(await rulerText()) < degrees(ruler0), `Ruler ${ruler0} → ${await rulerText()}`);
   // The mount: equatorial, a star keeps its place as an hour passes;
   // alt-az, it moves.
-  await page.locator('[data-action="deselect"]').click();
+  await deselect();
   await page.locator('[data-view="chart"]').click();
   await page.locator('.coelum-full').press('Home');
   const starPlace = () => page.evaluate(() => {
@@ -794,6 +816,9 @@ try {
   await page.locator('[data-action="mount"]').click();
   assert.equal(await page.locator('[data-action="mount"]').textContent(), 'EQ');
   assert.ok(await hourMoves() < 1.5, 'Equatorial: the stars stay');
+  // A switch within a second of the last one continues a fast sequence
+  // (mountswitch.js, EQ → GA): hold on its own.
+  await page.waitForTimeout(1000);
   await hold('mount');
   assert.equal(await page.locator('[data-action="mount"]').textContent(), 'AZ', 'Holding EQ switches to AZ');
   assert.match(await page.locator('.coelum-toast').textContent(), /Observer mode: AZ/);
@@ -844,17 +869,17 @@ try {
   assert.ok(j3 && Math.hypot(j3[0] - j2[0] - 40 / scaleX, j3[1] - j2[1] + 24 / scaleX) < 2, `Locked Vega dragged by (40, −24) ${j2} → ${j3}`);
   await page.locator('[data-action="lock"]').click();
   assert.equal(await page.locator('[data-action="lock"]').getAttribute('aria-pressed'), 'false');
-  await page.locator('[data-action="deselect"]').click();
+  await deselect();
   // The close-up of Venus (no moons): its phase, its data.
   await page.locator('.coelum-search input').fill('Venus'); await page.keyboard.press('Enter'); await page.waitForTimeout(900);
   assert.equal(await page.locator('.coelum-moons-button').textContent(), 'Close-up of Venus');
   assert.match(await page.locator('.coelum-detail').textContent(), /Apparent diameter\d+\.\d″/);
-  await page.locator('.coelum-moons-button').click();
+  await press('.coelum-moons-button');
   assert.equal(await page.locator('.coelum-moons-title').textContent(), 'Venus');
   assert.match(await page.locator('.coelum-moons-data').textContent(), /% lit/);
   assert.ok(await page.locator('.coelum-moons-stage .sky-canvas').evaluate((c) => { const d = document.createElement('canvas'); d.width = c.width; d.height = c.height; const g = d.getContext('2d'); g.drawImage(c, 0, 0); return g.getImageData(0, 0, c.width, c.height).data.some((x, i) => i % 4 === 3 && x > 0); }), 'Venus drawn');
   await page.keyboard.press('Escape');
-  await page.locator('[data-action="deselect"]').click();
+  await deselect();
   // Without the ground, no horizon line and no cardinal points.
   const groundless = await page.evaluate(async () => {
     const { skyFrame, skyChart } = await import('./js/coelum.js');

@@ -151,7 +151,7 @@ try {
   assert.equal(await page.locator('.coelum-results [role="option"]').count(), 0, 'Permanently hidden lunar feature is not searchable');
   await page.evaluate(() => window.lunarTest.explorer.setTime(Date.parse('2026-11-09T21:00:00Z') / 1000));
   await search.fill('Copernicus');
-  assert.match(await page.locator('.coelum-results [aria-label*="Moon feature"]').first().getAttribute('aria-label'), /not sunlit/);
+  assert.match(await page.locator('.coelum-results [aria-label*="Moon feature"]').first().getAttribute('aria-label'), /^Copernicus · Moon feature · Not sunlit\b/);
   const darkMoonScale = await chooseSearch('Moon');
   const darkFeatureScale = await chooseSearch('moon Copernicus', true);
   await page.waitForFunction(() => document.querySelector('.coelum-lunar-head h3')?.textContent === 'Copernicus');
@@ -176,7 +176,7 @@ try {
   await page.evaluate(() => window.lunarTest.explorer.setTime(Date.parse('2026-11-09T00:00:00Z') / 1000));
   await search.fill('moon Montes Apenninus');
   const row = page.locator('.coelum-results [role="option"]').first();
-  assert.match(await row.getAttribute('aria-label'), /Moon feature.*not sunlit.*below horizon/);
+  assert.match(await row.getAttribute('aria-label'), /Moon feature · Not sunlit · Below horizon/);
   const layout = await row.evaluate((el) => {
     const name = el.querySelector('.coelum-result-name'), meta = el.querySelector('.coelum-result-meta');
     const n = name.getBoundingClientRect(), m = meta.getBoundingClientRect();

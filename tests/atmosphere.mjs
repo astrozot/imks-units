@@ -7,7 +7,8 @@ assert.ok(wet.aerosol > dry.aerosol * 3);
 assert.ok(atmosphericExtinction(2, wet) > atmosphericExtinction(2, dry));
 assert.ok(atmosphericTransmission(0, wet)[2] < atmosphericTransmission(0, dry)[2]);
 assert.ok(atmosphericState({}, 3000).rayleigh < dry.rayleigh);
-assert.equal(refraction(5, 0, { pressure: 0 }), 0);
+// No air, no refraction (to the tracer's rounding, a few milliarcseconds).
+assert.ok(Math.abs(refraction(5, 0, { pressure: 0 })) < 1e-5);
 assert.ok(refraction(5, 0, { pressure: 1000 }) > refraction(5, 0, { pressure: 500 }));
 assert.ok(refraction(5, 0, { temperature: -20 }) > refraction(5, 0, { temperature: 30 }));
 assert.equal(atmosphericState({ aerosol: 0, humidity: 100 }).aerosol, 0);

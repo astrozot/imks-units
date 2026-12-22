@@ -622,6 +622,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (next !== mode && track) stopEditing({ redraw: false });
     // A recorded trip is traced again for the new mode (its edits kept).
     if (next !== mode && track?.log && track.trip) { rebuild({ id: track.trip.id, name: track.name, custom: track.custom, when: track.when, fixes: track.trip.fixes }, { travel: next }); return; }
+    // A trip still being rebuilt: traced for the new mode instead.
+    if (next !== mode && pendingTrip?.run === generation) { rebuild(pendingTrip.trip, { travel: next }); return; }
     showMode(next);
     compute();
   }
@@ -788,11 +790,20 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // A trip from the position log ({ id, name, fixes }), shown as a track.
   // It is traced on foot, or in the mode it was last shown in (picking
   // another mode while it is shown traces it again for that one).
+  // (The trip being rebuilt, until it is shown, with its run.)
+  let pendingTrip = null;
   async function rebuild(trip, { travel } = {}) {
     const { name, fixes } = trip;
     if (fixes.length < 2) { notice('A trip needs at least two logged positions.'); return; }
     const run = ++generation;
+    pendingTrip = { trip, run };
+    try { await rebuildRun(trip, run, travel); } finally { if (pendingTrip?.run === run) pendingTrip = null; }
+  }
+  async function rebuildRun(trip, run, travel) {
+    const { name, fixes } = trip;
     dropTrack(); points = []; loop = false; legs = []; profile = null;
+    // Busy at once: the note still shows what was there before.
+    $('route-sheet').classList.add('routing');
     travel ||= trip.id != null ? keptMode(await loadTripTrack(trip.id).catch(() => null)) : TRIP_MODE;
     if (run !== generation) return;
     showMode(travel); render();

@@ -84,7 +84,7 @@ try {
     assert.ok(await bar.isVisible(), 'Toggling leaves the bar open');
     await button.click();
   }
-  const peaks = page.locator('[data-toggle-layer="peakNames"]'), peakChoice = page.locator('select[data-peak-display]');
+  const peaks = page.locator('[data-toggle-layer="peakNames"]');
   assert.equal(await peaks.getAttribute('data-peak-display'), 'labels');
   assert.ok(await peaks.locator('svg text').count(), 'Label icon uses tiny text without a box');
   const peakIcons = new Set();
@@ -93,7 +93,6 @@ try {
     assert.equal(await peaks.getAttribute('data-peak-display'), state);
     assert.equal(await peaks.locator('svg circle').count(), state === 'off' ? 0 : 1, 'Both enabled states show the summit dot');
     assert.equal(await peaks.locator('svg text').count(), state === 'labels' ? 1 : 0, 'Only the labels state shows summit text');
-    assert.equal(await peakChoice.inputValue(), state);
     assert.equal(await peaks.getAttribute('aria-pressed'), String(state !== 'off'));
     peakIcons.add(await peaks.innerHTML());
     assert.ok(await peaks.evaluate(el => el.classList.contains('coelum-peaks-muted')), 'Peaks are grey without local terrain');
@@ -124,9 +123,11 @@ try {
   assert.equal(await bar.isVisible(), false);
   assert.ok(await page.locator('.coelum-toolbar').isVisible());
   await page.locator('[data-settings-section="peakNames"] > summary').click();
-  await peakChoice.selectOption('positions');
-  assert.equal(await peaks.getAttribute('data-peak-display'), 'positions', 'Settings synchronize the shortcut');
-  await peakChoice.selectOption('labels');
+  const peakSwitch = page.locator('[data-terrain-setting="peakNames"]');
+  await peakSwitch.uncheck();
+  assert.equal(await peaks.getAttribute('data-peak-display'), 'off', 'Settings synchronize the shortcut');
+  await peakSwitch.check();
+  assert.equal(await peaks.getAttribute('data-peak-display'), 'labels', 'Turning peaks on in settings restores labels');
   assert.equal(await page.locator('[data-layer="ground"]').isChecked(), false);
   await page.locator('[data-settings-section="ground"] > summary').click();
   await page.locator('[data-settings-section="constellations"] > summary').click();

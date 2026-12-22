@@ -11,7 +11,8 @@ for(const phase of [rayleighPhase,mu=>aerosolPhase(mu,.76),mu=>aerosolPhase(mu,.
 const m=scatteringMedium({aerosol:1});
 const vertical=sourceTransmission(m,0,1,false);
 for(let k=0;k<3;k++){
-  const analytic=Math.exp(-RAYLEIGH[k]*8000-3e-5*1500-OZONE[k]*15000);
+  // Aerosol extinction per channel (Angstrom law), 1.5 km scale height.
+  const analytic=Math.exp(-RAYLEIGH[k]*m.molecular*8000-m.haze[k]*1500-OZONE[k]*15000);
   assert.ok(Math.abs(vertical[k]-analytic)<.002,[vertical,analytic]);
 }
 assert.deepEqual(sourceTransmission(m,0,-.1,false),[0,0,0]);

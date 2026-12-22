@@ -45,6 +45,16 @@ try {
     return { context, page, errors };
   };
   const rows = (page) => page.$$eval('.coelum-event', (b) => b.map((x) => [x.dataset.event, x.innerText.replace(/\n/g, ' | ')]));
+  // Events opens with its categories collapsed (7367f28): open them all, as
+  // these checks look across categories. On a portrait phone the time panel
+  // sits over the side controls since then: close it first.
+  const openEvents = async (page) => {
+    const time = page.locator('.coelum-timepanel');
+    if (await time.isVisible()) await time.locator('[data-action="close-panel"]').click();
+    await page.click('[data-action="events"]');
+    const all = page.locator('[data-panel="events"] [data-open-all]');
+    if (await all.textContent() === 'Open all') await all.click();
+  };
 
   // Without a place: Greenwich, and the place panel open to choose one
   {
@@ -80,7 +90,7 @@ try {
   assert.equal(await page.locator('.coelum-explorer.coelum-immersive').count(), 1, 'Escape keeps the app in full screen');
 
   // The eclipses seen from Milan, with More
-  await page.click('[data-action="events"]');
+  await openEvents(page);
   await page.waitForSelector('.coelum-event');
   let list = await rows(page);
   assert.equal(list.filter(([k]) => k === 'solar').length, 4);
@@ -122,7 +132,7 @@ try {
       await openTime();
       await page.click('[data-set-time="now"]');
       await page.click(`[data-view="${mode}"]`);
-      await page.click('[data-action="events"]');
+      await openEvents(page);
       await page.waitForSelector(`[data-event="${kind}"]`);
       const candidates = page.locator(`[data-event="${kind}"]`);
       const row = (event === 'planet-pair' ? candidates.filter({ hasText: 'Mars–Jupiter' }) : candidates).first();
@@ -163,7 +173,7 @@ try {
   }
   await openTime();
   await page.click('[data-set-time="now"]');
-  await page.click('[data-action="events"]');
+  await openEvents(page);
 
   // A solar eclipse: its map from the place, then the sky then, at the Sun
   await page.click('.coelum-event[data-event="solar"]');
@@ -177,7 +187,7 @@ try {
   assert.equal(await page.locator('[data-panel="events"]').isVisible(), false, 'The panel closes for the sky');
 
   // A lunar eclipse, after the new time; anywhere on the Earth
-  await page.click('[data-action="events"]');
+  await openEvents(page);
   await page.click('[data-scope="anywhere"]');
   await page.waitForSelector('.coelum-event[data-event="lunar"]');
   list = await rows(page);
@@ -187,14 +197,14 @@ try {
   assert.equal(await page.locator('[data-lunar-sky]').count(), 0, 'Anywhere: no place to see it from');
   assert.match(await page.locator('.lunar-when').textContent(), /UTC \(\d\d:\d\d Europe\/Rome \(UTC\+02:00\)\): /);
   await page.click('.sheet-head [data-close]');
-  await page.click('[data-action="events"]');
+  await openEvents(page);
   await page.click('[data-scope="here"]');
 
   // Satellites: the groups of the fixture, fetched once; visible passes
   // tonight from Milan, the first in the sky at its start
   await openTime();
   await page.click('[data-set-time="now"]');
-  await page.click('[data-action="events"]');
+  await openEvents(page);
   await page.waitForSelector('[data-more="passes"]', { timeout: 60000 });
   const passes = (await rows(page)).filter(([k]) => k === 'passes').map(([, text]) => text);
   assert.ok(passes.length >= 3 && passes.length <= 10, `Ten passes at a time (${passes.length})`);
@@ -217,7 +227,7 @@ try {
 
   // Occultations by the Moon from Milan in the month: the first on its map,
   // then in the sky
-  await page.click('[data-action="events"]');
+  await openEvents(page);
   await page.waitForSelector('[data-more="occultations"]', { timeout: 60000 });
   const occultations = (await rows(page)).filter(([k]) => k === 'occultations').map(([, text]) => text);
   assert.match(occultations[0], /^52 Sgr behind the Moon \| Nov 14, 2026, 07:19 PM Europe\/Rome \(UTC\+01:00\) – 20:26 Europe\/Rome \(UTC\+01:00\) \| magnitude 4\.6 · in at the dark limb, out at the bright · 9° high · Moon 25% lit$/);
@@ -307,7 +317,7 @@ try {
   await page.reload();
   await page.waitForSelector('.coelum-full');
   assert.match(await status(), /Rome/);
-  await page.click('[data-action="events"]');
+  await openEvents(page);
   await page.waitForSelector('.coelum-event');
   await context.setOffline(false);
   assert.deepEqual(errors, []);

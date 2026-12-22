@@ -76,7 +76,10 @@ try {
       // These controls rewrite their labels after startup. Check every peak
       // display state and both flat-ground visibility states.
       for (const state of ['positions', 'off', 'labels']) {
-        await page.locator('select[data-peak-display]').evaluate((element, value) => { element.value = value; element.dispatchEvent(new Event('change', { bubbles: true })); }, state);
+        // The peak toggle cycles labels -> positions -> off.
+        const peaks = page.locator('[data-toggle-layer="peakNames"]');
+        for (let i = 0; i < 3 && await peaks.getAttribute('data-peak-display') !== state; i++) await peaks.dispatchEvent('click');
+        assert.equal(await peaks.getAttribute('data-peak-display'), state);
         await checkComplete(lang);
       }
       for (const checked of [false, true]) {

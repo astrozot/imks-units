@@ -5,7 +5,9 @@ import vm from 'node:vm';
 const source = fs.readFileSync(new URL('../js/coelumui.js', import.meta.url), 'utf8');
 const code = source.slice(source.indexOf('const workerVersion ='), source.indexOf('// Kept separate')).replace('export async function', 'async function');
 for (const scope of ['/', '/coelum/']) {
-  for (const scenario of ['same', 'new', 'offline', 'failed', 'unknown']) {
+  // The worker as stamped now (VERSION), and as before 35247a6 (in CACHE).
+  for (const variant of ['same', 'new', 'offline', 'failed', 'unknown', 'same-legacy', 'new-legacy']) {
+    const scenario = variant.replace('-legacy', ''), legacy = variant.endsWith('-legacy');
     const prefix = scope === '/' ? 'imks-v' : 'coelum-v';
     const worker = (version) => ({ state: 'activated', scriptURL: 'http://localhost/sw.js', postMessage: (_, ports) => ports[0].postMessage(version) });
     let updates = 0, reloads = 0;
@@ -15,7 +17,7 @@ for (const scope of ['/', '/coelum/']) {
       MessageChannel, URL, setTimeout: (fn, ms) => setTimeout(fn, ms === 1500 ? 10 : ms), clearTimeout,
       navigator: { serviceWorker: { controller: reg.active, getRegistration: async () => reg } },
       sessionStorage: { setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) },
-      fetch: async () => { if (scenario === 'offline') throw new Error('offline'); return { ok: true, text: async () => scenario === 'unknown' ? 'invalid' : 'const CACHE = `${APP}-v' + (scenario === 'same' ? '103' : '104') + '`;' }; },
+      fetch: async () => { if (scenario === 'offline') throw new Error('offline'); const build = scenario === 'same' ? '103' : '104'; return { ok: true, text: async () => scenario === 'unknown' ? 'invalid' : legacy ? 'const CACHE = `${APP}-v' + build + '`;' : "const APP = 'imks';\nconst VERSION = 'v" + build + "', CACHE = `${APP}-${VERSION}`;" }; },
     });
     vm.runInContext(code + '\nthis.update = forceAppUpdate;', context);
     const run = () => context.update(() => reloads++, (message) => reports.push(message));
@@ -33,4 +35,4 @@ for (const scope of ['/', '/coelum/']) {
     }
   }
 }
-console.log('App update: current/new builds, offline, failed install and unknown version passed for both apps');
+console.log('App update: current/new builds (current and legacy workers), offline, failed install and unknown version passed for both apps');

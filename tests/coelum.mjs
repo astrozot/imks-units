@@ -243,7 +243,9 @@ for (const phase of [0, 45, 90, 135, 180]) {
   assert.ok(Math.abs(refraction(0) - 0.483) < 0.01 && refraction(0, 3000) < 0.36 && refraction(0, 3000) > 0.33);
   assert.ok(Math.abs(refraction(45) * 60 - 0.99) < 0.05 && refraction(90) < 1e-6);
   assert.ok(Math.abs(refraction(-3.001) - refraction(-2.999)) < 1e-3 && refraction(-10) === 0 && refraction(-80) === 0);
-  for (let a = -2; a < 90; a += 0.5) assert.ok(refraction(a) > refraction(a + 0.5), 'Decreasing with altitude');
+  // Decreasing above the horizon; below the lowest direct image (about
+  // −0.57° from sea level) refraction.js keeps the refraction there.
+  for (let a = -2; a < 90; a += 0.5) assert.ok(a < -0.5 ? refraction(a) >= refraction(a + 0.5) : refraction(a) > refraction(a + 0.5), 'Decreasing with altitude');
   const v = refractVector([0, Math.cos(10 * Math.PI / 180), Math.sin(10 * Math.PI / 180)]);
   assert.ok(Math.abs(Math.hypot(...v) - 1) < 1e-12 && Math.abs(Math.asin(v[2]) * 180 / Math.PI - 10 - refraction(10)) < 1e-9 && v[0] === 0, 'Raised in altitude only');
   const at = horizonAt(Float32Array.from({ length: 720 }, (_, i) => i / 100));
@@ -532,9 +534,9 @@ assert.match(formatSkyTime(Date.now() / 1000), /UTC[+−]\d\d:\d\d/);
 }
 console.log('Coelum geometry, catalogs, brightness and calculator checks passed');
 
-// Wider exploration must not extrapolate the Meeus season polynomials.
-for (const year of [-2000, -1001, 3001, 6000]) for (let k = 0; k < 4; k++) assert.equal(season(year, k), null);
-for (const year of [-1000, 3000]) for (let k = 0; k < 4; k++) assert.ok(Number.isFinite(season(year, k)));
+// Seasons cover DE441's span (-13000 to 16999, see seasons.mjs) and no more.
+for (const year of [-13001, 17000]) for (let k = 0; k < 4; k++) assert.equal(season(year, k), null);
+for (const year of [-13000, -2000, -1001, 3001, 6000, 16999]) for (let k = 0; k < 4; k++) assert.ok(Number.isFinite(season(year, k)));
 // Sample each century and both seasonal extremes for finite compact geometry.
 for (let year = -2000; year <= 6000; year += 100) for (const month of [0, 6]) {
   const date = new Date(0); date.setUTCFullYear(year, month, 1);

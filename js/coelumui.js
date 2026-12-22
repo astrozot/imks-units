@@ -262,8 +262,10 @@ export async function forceAppUpdate(reload = () => location.reload(), report = 
   const response = await fetch(registration.active?.scriptURL || registration.installing?.scriptURL, { cache: 'no-store' });
   if (!response.ok) throw new Error('Cannot check for updates. Try again when online.');
   const source = await response.text();
-  // The shared worker derives its cache name from its registration scope.
-  const build = /const CACHE = `\$\{APP\}-v(\d+)`/.exec(source)?.[1];
+  // The shared worker derives its cache name from its registration scope
+  // and its VERSION (stamped by tools/stamp-apps.mjs; older workers wrote
+  // the number into CACHE itself).
+  const build = (/^const VERSION = 'v(\d+)'/m.exec(source) || /const CACHE = `\$\{APP\}-v(\d+)`/.exec(source))?.[1];
   if (!build || !current) throw new Error('Cannot determine the app version. Try again when online.');
   const prefix = new URL(registration.scope).pathname.endsWith('/coelum/') ? 'coelum-v' : 'imks-v';
   const latest = prefix + build;
@@ -880,6 +882,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     $('[data-action="reverse"]').setAttribute('aria-pressed', String(speed < 0));
     setPlay(playing);
   };
+  // No selection: the hint, and no heading (it lives outside the body).
+  const clearDetail = () => { detail.innerHTML = '<p>Tap an object or its label to see its characteristics.</p>'; detailHTML = ''; $('[data-object-heading]').replaceChildren(); };
   const updateUI = (force = false) => {
     const now = performance.now();
     syncOrientationUI();
@@ -888,7 +892,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     // Keep a guided summit selected while the phone points away from it.
     // Other surface selections retire when they leave the projected layer.
     const feature = [...(drawn?.lunarFeatures || []), ...(drawn?.marsFeatures || []), ...(drawn?.terrainFeatures || [])].find((f) => f.key === selected) || (selected === followTarget && findTerrainFeature(selected));
-    if ((selected?.startsWith('lunar:') || selected?.startsWith('mars:') || selected?.startsWith('terrain:')) && !feature) { selected = null; unlitLunar = null; detailHTML = ''; detail.innerHTML = '<p>Tap an object or its label to see its characteristics.</p>'; }
+    if ((selected?.startsWith('lunar:') || selected?.startsWith('mars:') || selected?.startsWith('terrain:')) && !feature) { selected = null; unlitLunar = null; clearDetail(); }
     root.classList.toggle('coelum-has-selection', Boolean(selected));
     root.classList.toggle('coelum-show-detail', Boolean(selected) && detailShown);
     const sun = frame.bodies[0].alt, condition = sun >= 0 ? 'Daylight' : sun >= -6 ? 'Civil twilight' : sun >= -12 ? 'Nautical twilight' : sun >= -18 ? 'Astr. twilight' : 'Night';
@@ -1238,7 +1242,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (chosen && ['minor', 'comet', 'satellite'].includes(chosen.body)) revealed.add(chosen.name);
     detailShown = Boolean(name) && details;
     if (detailShown && !panels.layerbar.hidden) showPanel(null);
-    if (!selected) { detail.innerHTML = '<p>Tap an object or its label to see its characteristics.</p>'; detailHTML = ''; }
+    if (!selected) clearDetail();
     // the moons' view, open, turns to the system of the object chosen
     const o = moons && findObject(frame, name), system = o && (hasMoons(o) ? o.body : o.planet && planetOf(o.name));
     if (system && system !== moons.planet) showMoons(system);
@@ -2458,7 +2462,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     input.setAttribute('aria-expanded', String(!results.hidden));
     results.innerHTML = matches.map((m, i) => {
       const type = TYPE_ORDER[m.type] || m.type, statuses = resultStatus(m);
-      const label = [m.name, m.alias, type, ...statuses.map(([, text]) => text)].filter(Boolean).join(' · ');
+      // (a feature's badge repeats its type: said once)
+      const label = [m.name, m.alias, type, ...statuses.map(([, text]) => text).filter((text) => text !== type)].filter(Boolean).join(' · ');
       const symbols = statuses.map(([key, text]) => `<span class="coelum-search-symbol" title="${esc(text)}" data-search-hint="${esc(text)}">${SEARCH_ICONS[key]}</span>`).join('');
       return `<li role="option" id="${id}-r${i}" data-index="${i}" aria-label="${esc(label)}" aria-selected="${i === active}"><span class="coelum-result-dot coelum-type-${m.key?.startsWith('mars:') ? 'mars-feature' : m.key?.startsWith('terrain:') ? 'terrain-feature' : esc(m.type.split(' ').at(-1))}" aria-hidden="true"></span><span class="coelum-result-name">${esc(m.name)}${m.alias ? ` <small>${esc(m.alias)}</small>` : ''}</span><span class="coelum-result-meta" aria-hidden="true">${m.key && !m.key.startsWith('terrain:') ? '' : `<span class="coelum-result-type" title="${esc(type)}">${esc(type)}</span>`}${symbols}</span></li>`;
     }).join('');

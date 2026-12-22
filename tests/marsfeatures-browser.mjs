@@ -31,8 +31,10 @@ try {
     const { skyScene } = await import('/js/coelumsky.js');
     const { planetMap } = await import('/js/skyview.js');
     const { mountCoelum } = await import('/js/coelumui.js');
+    const { loadMarsFeatures } = await import('/js/marsfeatures.js');
     const t = Date.parse('2026-11-25T07:00:00Z') / 1000, place = [41.892, 12.511, 20];
     await planetMap('mars').ready;
+    await loadMarsFeatures();
     const frame = skyFrame(t, place), mars = frame.bodies.find((o) => o.body === 'mars');
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 900;
     const scene = skyScene(frame, 900, 900, { ground: false, atmosphere: false, labels: true },
@@ -49,6 +51,8 @@ try {
       const toggle = host.querySelector(`[data-layer="${layer}"]`); if (toggle.checked) toggle.click();
     }
     explorer.focus('Mars');
+    // focus selects without the details; a tap shows them
+    explorer.select('Mars', { details: true });
   });
   await page.waitForTimeout(900);
   await page.locator('.coelum-detail [data-action="moons"]').click();
@@ -144,6 +148,8 @@ try {
   await search.fill('Jupiter');
   await page.locator('.coelum-results [role="option"]').first().click();
   await page.waitForTimeout(900);
+  // A search selects; the details open as after a tap.
+  await page.evaluate(() => window.marsTest.explorer.select('Jupiter', { details: true }));
   await page.locator('.coelum-detail [data-action="moons"]').click();
   assert.equal(await page.locator('.coelum-moons-title').innerText(), 'Moons of Jupiter');
   assert.equal(await page.locator('.coelum-mars-label').count(), 0);

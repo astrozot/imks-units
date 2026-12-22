@@ -415,7 +415,7 @@ function skyBuiltins(env, b) {
       return [date(events[0], 1), date(events[0], 2)];
     }
     if (!events.length) throw new UnitError(`moonevents: no events of ${moon} within 30 days`);
-    const text = (k) => (k === "shadow" ? `shadow on ${Name(planet)}` : KIND_TEXT[k]);
+    const text = (k) => (k === "shadow" ? `shadow on ${Name(planetOf(moon))}` : KIND_TEXT[k]);
     const v = [events.flatMap((e) => [date(e, 1), date(e, 2)])];
     v.heads = [moon];
     v.rows = events.flatMap((e) => [`${text(e[0])} begins`, `${text(e[0])} ends`]);

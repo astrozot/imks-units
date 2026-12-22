@@ -81,6 +81,8 @@ try {
   assert.ok(r.far.std < r.near.std * 0.6, `Far away the waves are smeared, not resolved: ${JSON.stringify(r)}`);
   assert.ok(r.swell > 1.4 * r.light, `Swell shows under a light wind: ${JSON.stringify(r)}`);
   assert.ok(r.foam14 > 8 && r.foam14 > 3 * r.foam6, `Strong wind raises whitecaps: ${JSON.stringify(r)}`);
-  assert.ok(r.edgeWindy.jump > 3 * r.edgeCalm.jump + 0.15, `Waves sloping sideways break a reflected vertical edge: ${JSON.stringify(r)}`);
+  // (Calm water's edge jumps ≈0.03 px per row on a GPU, ≈0.05 in SwiftShader
+  // headless shells; wind makes it ≈0.29: a margin, not a sum, keeps both.)
+  assert.ok(r.edgeWindy.jump > r.edgeCalm.jump + 0.2 && r.edgeWindy.jump > 3 * r.edgeCalm.jump, `Waves sloping sideways break a reflected vertical edge: ${JSON.stringify(r)}`);
   console.log('Waves browser: resolved wind waves near, smeared far; swell; whitecaps in strong wind; reflected edges zigzag', JSON.stringify(r));
 } finally { await browser.close(); server.close(); }

@@ -52,26 +52,33 @@ try{
   const before=await sample(),root=document.createElement('div');root.id='native-result';root.style.cssText='position:fixed;inset:10px 10px auto;max-height:80vh;overflow:auto;background:white;color:black;padding:10px;z-index:9999';document.body.append(root);
   const {mountPrecision}=await import('/js/precisionui.js');
   window.nativeJob={kind:'solar',t:Date.parse('2024-04-08T18:42:00Z')/1000,place:[32.7767,-96.797,130]};
-  window.nativeView=mountPrecision(root,nativeJob);window.nativeFrames=sample();return {before};
+  // The selected object's panel has its own JPL Ephemeris button: use this one.
+  window.nativeView=mountPrecision(root,nativeJob,v=>{window.nativeResult=v;});window.nativeFrames=sample();return {before};
  });
- await page.locator('[data-precision-run]').click();
- await page.waitForFunction(()=>document.querySelector('[data-precision-status]').textContent.includes('Calculation complete'));
+ await page.locator('#native-result [data-precision-run]').click();
+ // Done when the switch is on; the status names the kernel, the result goes to apply().
+ const switchedOn=()=>page.waitForFunction(()=>document.querySelector('#native-result [data-precision-run]').getAttribute('aria-pressed')==='true');
+ await switchedOn();
  report.during=await page.evaluate(()=>nativeFrames);
- assert.match(await page.locator('[data-precision-status]').textContent(),/Downloaded event data/);
- assert.match(await page.locator('[data-precision-result]').textContent(),/18:40:41/);
+ assert.match(await page.locator('#native-result [data-precision-status]').textContent(),/^DE440/);
+ const downloaded=await page.evaluate(()=>({native:nativeResult.native,fromCache:nativeResult.fromCache,c2:new Date(Math.round(nativeResult.event.C2)*1000).toISOString()}));
+ assert.deepEqual(downloaded,{native:true,fromCache:false,c2:'2024-04-08T18:40:41.000Z'});
  assert.equal(await page.evaluate(()=>workers),0);assert.equal(serviceRequests,1);assert.deepEqual(annual,[],'No yearly ephemeris files are used');
  assert.ok(report.during.p95GapMs<=Math.max(100,report.before.p95GapMs*1.5));
- await context.setOffline(true);await page.evaluate(()=>document.querySelector('[data-precision-run]').click());
- await page.waitForFunction(()=>document.querySelector('[data-precision-status]').textContent.startsWith('Used downloaded event'));
+ // A fresh view of the same event, offline, uses the downloaded data.
+ await context.setOffline(true);
+ await page.evaluate(async()=>{nativeView.destroy();nativeResult=null;const {mountPrecision}=await import('/js/precisionui.js');nativeView=mountPrecision(document.querySelector('#native-result'),nativeJob,v=>{window.nativeResult=v;});document.querySelector('#native-result [data-precision-run]').click();});
+ await switchedOn();
+ assert.deepEqual(await page.evaluate(()=>({native:nativeResult.native,fromCache:nativeResult.fromCache})),{native:true,fromCache:true});
  assert.equal(await page.evaluate(()=>workers),0);assert.equal(serviceRequests,1);
  await context.setOffline(false);
  // Changing dates cancels the old view and requests another native window.
  await context.route('**/v1/pack?**',r=>new Promise(resolve=>setTimeout(()=>r.abort().then(resolve).catch(resolve),500)));
  await page.evaluate(async()=>{
   nativeView.destroy();const {mountPrecision}=await import('/js/precisionui.js');
-  nativeView=mountPrecision(document.querySelector('#native-result'),{...nativeJob,t:nativeJob.t+86400});document.querySelector('[data-precision-run]').click();
+  nativeView=mountPrecision(document.querySelector('#native-result'),{...nativeJob,t:nativeJob.t+86400});document.querySelector('#native-result [data-precision-run]').click();
  });
- await page.waitForFunction(()=>workers===1);await page.evaluate(()=>document.querySelector('[data-precision-run]').click());
+ await page.waitForFunction(()=>workers===1);await page.evaluate(()=>document.querySelector('#native-result [data-precision-run]').click());
  assert.equal(await page.evaluate(()=>workers),0);
  report.cpuThrottleRate=6;report.serviceRequests=serviceRequests;report.annualRequests=annual.length;report.errors=errors;
  assert.deepEqual(errors,[]);console.log(JSON.stringify(report,null,2));

@@ -36,7 +36,14 @@ try {
   const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(url);
-  await page.click('[data-action="events"]');
+  // Events opens with its categories collapsed (7367f28), and searches only
+  // the open ones: open them all.
+  const openEvents = async () => {
+    await page.click('[data-action="events"]');
+    const all = page.locator('[data-panel="events"] [data-open-all]');
+    if (await all.textContent() === 'Open all') await all.click();
+  };
+  await openEvents();
   await page.click('[data-scope="anywhere"]');
   // Closing Events must cancel its remaining main-thread searches. On a
   // phone these otherwise compete with every globe gesture, even with GL.
@@ -104,7 +111,7 @@ try {
   await fitted();
   if (process.env.ECLIPSE_SCREENSHOT) await page.screenshot({path:process.env.ECLIPSE_SCREENSHOT});
   await page.click('#sheet button[data-close]');
-  await page.click('[data-action="events"]');
+  await openEvents();
   for (const kind of ['conjunctions', 'occultations']) {
     await page.locator(`[data-list="${kind}"] [data-more]`).waitFor();
     const rows = await page.locator(`[data-list="${kind}"] [data-event]`).allTextContents();

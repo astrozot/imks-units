@@ -659,8 +659,10 @@ try {
   // a place tapped on the globe (its center, the greatest eclipse): the
   // eclipse there, and its whole calculation
   const gb = await (await page.$(".map-full")).boundingBox();
+  const before = await page.$eval(".map-local p", (x) => x.textContent);
   await page.mouse.click(gb.x + gb.width / 2, gb.y + gb.height / 2);
-  await page.waitForTimeout(500);
+  // picked 350 ms after the tap (not a double tap), later on a busy software renderer
+  await page.waitForFunction((t) => document.querySelector(".map-local p")?.textContent !== t, before, { timeout: 5000 }).catch(() => {});
   expect(await page.$eval(".map-local p", (x) => x.textContent), /^2[45]\.\d° N, 10[34]\.\d° W: total eclipse, magnitude 1\.0\d\d, 100% of the Sun covered/, "solar eclipse: a place tapped");
   check(await page.$$eval(".map-contacts tr", (r) => r.length) === 6, "solar eclipse: the contacts at the place tapped");
   await page.click('[data-map="calc"]');

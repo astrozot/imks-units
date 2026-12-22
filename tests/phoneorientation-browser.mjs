@@ -25,6 +25,9 @@ try {
  for(const app of ['coelum/','']) {
   const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   await context.route('https://**',route=>route.fulfill({contentType:'application/json',body:'[]'}));
+  // Coelum opens at "now": start it at the calculator's night (2026-11-06
+  // 21:00 UTC), so Vega is drawn whatever time the test runs.
+  if(app) await context.addInitScript(()=>{const real=Date.now,offset=Date.parse('2026-11-06T21:00:00Z')-real();Date.now=()=>real()+offset;});
   await context.addInitScript(()=>{
    localStorage.setItem('imks.settings',JSON.stringify({location:{lat:45,lon:9,h:0,name:'Milan'}}));
    localStorage.setItem('imks-coelum-mode','sky');

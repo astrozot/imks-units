@@ -95,7 +95,7 @@ function traceRay(L, c, K, down, F, out) {
 
 // Apparent elevations traced: dense (0.005°, 18") from 0.5° below the
 // geometric horizon to 1.2° above it, where mirages and the squashed discs
-// are; 0.02° to 3°, then coarser to 89.5°.
+// are; 0.02° to 3°, then coarser to the zenith.
 function elevations(dip) {
   const e = [], lo = Math.floor((-dip - 0.5) / 0.005) * 0.005, mid = lo + 340 * 0.005;
   for (let i = 0; i < 340; i++) e.push(lo + i * 0.005);
@@ -161,7 +161,8 @@ const search = (x, v, N) => { let lo = 0, hi = N - 1; while (hi - lo > 1) { cons
 // table, refraction falls as the cotangent.
 export function trueElevation(table, x, c = 1) {
   const { e } = table, a = table.a[c], N = e.length;
-  if (x >= e[N - 1]) return x - (e[N - 1] - a[N - 1]) * Math.tan(Math.PI / 2 - x) / Math.tan(Math.PI / 2 - e[N - 1]);
+  // (the table reaches the zenith, where the refraction is none)
+  if (x >= e[N - 1]) { const top = Math.tan(Math.PI / 2 - e[N - 1]); return top < 1e-12 ? x : x - (e[N - 1] - a[N - 1]) * Math.tan(Math.PI / 2 - x) / top; }
   if (x <= e[0]) return NaN;
   const lo = search(x, e, N), t = (x - e[lo]) / (e[lo + 1] - e[lo]);
   return a[lo] + (a[lo + 1] - a[lo]) * t;
@@ -172,7 +173,7 @@ export function trueElevation(table, x, c = 1) {
 export function apparentElevation(table, y, c = 1) {
   const { e, a } = table.direct[c], N = e.length;
   if (!N) return y;
-  if (y >= a[0]) { const top = Math.min(y, Math.PI / 2 - 1e-6); return y + (e[0] - a[0]) * Math.tan(Math.PI / 2 - top) / Math.tan(Math.PI / 2 - a[0]); }
+  if (y >= a[0]) { const base = Math.tan(Math.PI / 2 - a[0]); if (base < 1e-12) return y; const top = Math.min(y, Math.PI / 2 - 1e-6); return y + (e[0] - a[0]) * Math.tan(Math.PI / 2 - top) / base; }
   if (y <= a[N - 1]) return y + e[N - 1] - a[N - 1];
   let lo = 0, hi = N - 1; // a descending
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (a[mid] >= y) lo = mid; else hi = mid; }
