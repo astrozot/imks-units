@@ -99,7 +99,7 @@ function renderer(canvas) {
 }
 
 // Ask for a 4:3 frame (the sensor's whole field; 16:9 crops it) shaped like
-// the screen. Phones rotate the sensor's landscape frames in portrait; a
+// the screen (or the other way, where the browser takes it so: see learn). Phones rotate the sensor's landscape frames in portrait; a
 // landscape request then makes iOS Safari scale the upright portrait image
 // into a landscape frame, squashing it vertically. Width and height only:
 // with aspectRatio (or resizeMode) iOS Safari delivered such a squashed
@@ -114,6 +114,20 @@ export const frameSize = (upright = portrait()) => upright
   : { width: { ideal: 1920 }, height: { ideal: 1440 } };
 // A frame shaped against the screen (landscape on a portrait phone) is
 // a squashed one, or one the browser has not yet turned.
+// Which shape to ask for, learnt per screen shape and saved: browsers
+// differ on whether the size asked for is the upright frame's or the
+// sensor's (iOS Safari in portrait answered a portrait request with a
+// landscape frame, iPhone 12, 2026-12-22). A request that brought a frame
+// shaped against the screen is swapped for the other, and the one that
+// works is kept.
+const screenShape = () => portrait() ? 'portrait' : 'landscape';
+const askUpright = () => portrait() !== Boolean(loadStore().swapped?.[screenShape()]);
+const request = () => frameSize(askUpright());
+const learn = (upright) => {
+  const store = loadStore(), shape = screenShape(), swap = upright !== portrait();
+  if (Boolean(store.swapped?.[shape]) === swap) return;
+  store.swapped = { ...store.swapped, [shape]: swap }; saveStore(store);
+};
 const misshapen = video => video.videoWidth && video.videoHeight && video.videoWidth !== video.videoHeight && portrait() !== video.videoHeight > video.videoWidth;
 
 // The back cameras a browser lists, by label (iOS names each lens; Android
@@ -162,6 +176,7 @@ export class PhoneCamera {
   listen(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   notify() { for (const fn of this.listeners) fn(this); }
   async open(video, generation) {
+    if (video.width?.ideal && video.height?.ideal) this.asked=video.height.ideal>video.width.ideal;
     const stream=await navigator.mediaDevices.getUserMedia({ audio:false, video });
     if (generation!==this.generation) { stream.getTracks().forEach(t=>t.stop()); return null; }
     return stream;
@@ -173,7 +188,7 @@ export class PhoneCamera {
     let stream;
     try {
       // Require an outward-facing camera; never silently show a mirrored selfie.
-      stream=await this.open({ facingMode:{exact:'environment'}, ...frameSize() },generation);
+      stream=await this.open({ facingMode:{exact:'environment'}, ...request() },generation);
       if (!stream) return false;
       this.stream=stream;
       // Labels are listed after permission. Use the saved lens, else stay
@@ -190,7 +205,7 @@ export class PhoneCamera {
       const choice=this.lenses.find(l=>l.label===saved) || (mains.length===1 && currentLens===mains[0] ? currentLens : mains[0]);
       if (choice && choice.deviceId!==current) {
         stream.getTracks().forEach(t=>t.stop());
-        stream=this.stream=await this.open({deviceId:{exact:choice.deviceId},...frameSize()},generation);
+        stream=this.stream=await this.open({deviceId:{exact:choice.deviceId},...request()},generation);
         if (!stream) return false;
       }
       this.lens=choice || currentLens || null;
@@ -227,8 +242,8 @@ export class PhoneCamera {
       this.rotated=()=>{
         if (generation!==this.generation) return;
         this.reshapes=null; this.turned=performance.now();
-        const upright=this.orientation.matches;
-        for (const track of this.stream?.getVideoTracks() || []) track.applyConstraints({...track.getConstraints(),...frameSize(upright)}).catch(()=>{});
+        this.asked=askUpright();
+        for (const track of this.stream?.getVideoTracks() || []) track.applyConstraints({...track.getConstraints(),...request()}).catch(()=>{});
         this.checkShape(generation);
       };
       this.orientation.addEventListener('change',this.rotated);
@@ -257,12 +272,8 @@ export class PhoneCamera {
       throw error;
     }
   }
-  // A frame shaped against the screen: ask again for the screen's shape and
-  // wait (at most a second) for the video to follow. iOS Safari can open
-  // the camera in portrait with a landscape (squashed) frame, and ignores a
-  // request equal to the one it has; a request for the other shape and back
-  // again makes it set the frame up anew, as turning the phone does
-  // (iPhone 12, 2026-12-15).
+  // A frame shaped against the screen: ask again and wait (at most a
+  // second each) for the video to follow.
   async reshape(generation) {
     // At most three tries per start or turn of the phone (a camera that
     // keeps the wrong shape must not make the video flicker for ever).
@@ -272,6 +283,10 @@ export class PhoneCamera {
     try { await this.reshapeOnce(generation); } finally { this.reshaping=false; }
     if (generation===this.generation && !this.pending) { this.changed(); this.notify(); }
   }
+  // One try: the learnt request again (it may simply not have been
+  // applied yet), then the other shape's; the one that brings a frame
+  // shaped as the screen is kept (learn), and the video is left as it is
+  // otherwise, never asked back into the wrong shape.
   async reshapeOnce(generation) {
     const video=this.video;
     const ask=async upright=>{
@@ -280,12 +295,14 @@ export class PhoneCamera {
         const { deviceId, facingMode }=track.getConstraints();
         await track.applyConstraints({ ...(deviceId ? { deviceId } : {}), ...(facingMode ? { facingMode } : {}), ...frameSize(upright) }).catch(()=>{});
       }
+      this.asked=upright;
       await resized;
     };
-    for (let attempt=0; attempt<2 && video && misshapen(video) && generation===this.generation; attempt++) {
-      if (attempt) await ask(!portrait());
+    for (const upright of [askUpright(),!askUpright()]) {
+      if (!video || !misshapen(video) || generation!==this.generation) break;
+      await ask(upright);
       if (generation!==this.generation) return;
-      await ask(portrait());
+      if (!misshapen(video)) { learn(upright); return; }
     }
     if (generation===this.generation && video && misshapen(video)) console.warn('Camera frame shaped against the screen', video.videoWidth, video.videoHeight);
   }
@@ -306,7 +323,7 @@ export class PhoneCamera {
     this.stream?.getTracks().forEach(t=>t.stop());
     await new Promise(resolve=>setTimeout(resolve,300));
     if (generation!==this.generation) return;
-    const stream=await this.open(deviceId ? {deviceId:{exact:deviceId},...frameSize()} : {facingMode:{exact:'environment'},...frameSize()},generation);
+    const stream=await this.open(deviceId ? {deviceId:{exact:deviceId},...request()} : {facingMode:{exact:'environment'},...request()},generation);
     if (!stream) return;
     this.stream=stream; this.reopened=true;
     const resized=new Promise(resolve=>{ this.video.addEventListener('resize',resolve,{once:true}); setTimeout(resolve,1000); });
@@ -328,7 +345,7 @@ export class PhoneCamera {
     this.switching=true; this.notify();
     try {
       old.getTracks().forEach(t=>t.stop());
-      const stream=await this.open({deviceId:{exact:deviceId},...frameSize()},generation);
+      const stream=await this.open({deviceId:{exact:deviceId},...request()},generation);
       if (!stream) return;
       // The views rescale for the new lens at once (the zoom selector
       // keeps the zoom shown), before its first frame.

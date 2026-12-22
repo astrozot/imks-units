@@ -32,11 +32,11 @@ const compassReadout = tracker => {
   return ` · mag ${f(c.heading)}±${f(c.accuracy)} (${c.axis}) α${f(c.alpha)} β${f(c.beta)} γ${f(c.gamma)} · decl ${f(tracker.declination)} · north ${f(c.candidate)}→${f(tracker.yaw)} · fix ${f(tracker.headingOffset())}${tracker.aligned ? ' aligned' : ''}`;
 };
 // The camera frame against the screen (?compass): its size, the screen's
-// shape (P/L), and whether the camera had to be opened afresh.
+// shape (P/L), the shape last asked for, and whether the camera had to be opened afresh.
 const frameReadout = camera => {
   const v = camera?.video;
   if (!camera?.active || !v?.videoWidth) return '';
-  return ` · video ${v.videoWidth}×${v.videoHeight} on ${matchMedia('(orientation: portrait)').matches ? 'P' : 'L'}${camera.reopened ? ' (reopened)' : ''}`;
+  return ` · video ${v.videoWidth}×${v.videoHeight} on ${matchMedia('(orientation: portrait)').matches ? 'P' : 'L'}, asked ${camera.asked ? 'P' : 'L'}${camera.reopened ? ' (reopened)' : ''}`;
 };
 export const cameraRotation = (azimuth, altitude) => {
   const a = azimuth * RAD, b = altitude * RAD;

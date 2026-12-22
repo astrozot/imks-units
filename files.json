@@ -2,16 +2,16 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v396",
-   "digest": "bf88fd249599ca9c"
+   "version": "v398",
+   "digest": "32e384ceb127ec21"
   },
   "terra/sw.js": {
-   "version": "terra-v185",
-   "digest": "d106630020acc233"
+   "version": "terra-v187",
+   "digest": "370e7ad6a0f00867"
   },
   "aqua/sw.js": {
-   "version": "aqua-v46",
-   "digest": "690a5ab6dadcc05e"
+   "version": "aqua-v48",
+   "digest": "994fb6d797cb558a"
   }
  },
  "files": {
@@ -19,7 +19,7 @@
   "aqua/": "9dc51071ffdaade1",
   "aqua/app.js": "f183340eda418c59",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "6ac820f5a13098eb",
+  "aqua/config.js": "6399a2327a6f67ba",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -120,7 +120,7 @@
   "js/occultations.js": "c51ac49f1ab85150",
   "js/osmmap.js": "8766bbcdaab910f0",
   "js/pagezoom.js": "7ba542392c835160",
-  "js/phonecamera.js": "1b4302ee7ddd564a",
+  "js/phonecamera.js": "30321adc48402bf1",
   "js/phoneorientation.js": "c8d089d2eb133cb6",
   "js/precipitation.js": "b710881b80221a60",
   "js/precision-cio-longterm.js": "68e287def3e19ed5",
@@ -204,7 +204,7 @@
   "terra/avalanche-layer.js": "8d961289c1036509",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "b4966f57647d6e6e",
-  "terra/config.js": "c80e1354ea7713dc",
+  "terra/config.js": "dd7332081883b2b5",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
   "terra/download.js": "fbaed117af69f628",
@@ -230,7 +230,7 @@
   "terra/mountain-names-worker.js": "06ac33a47117cfe9",
   "terra/mountain-ring-worker.js": "186b65727d2ffd72",
   "terra/mountain-worker.js": "73e91fa26591f78c",
-  "terra/mountains.js": "6e22ca27b359e11a",
+  "terra/mountains.js": "f93732a89c0fd7d2",
   "terra/my-map.js": "d05aea264232ffb4",
   "terra/orientation.js": "43617a8630be34e7",
   "terra/pano-phone.js": "d796b7f8258aa049",

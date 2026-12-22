@@ -622,8 +622,11 @@ and resets it when tapped, and a pinch that crosses a lens's step switches to
 that lens at once, keeping the zoom shown, as phone camera apps do (back to
 the wider lens 2% below the step; the last frame stays until the new lens's
 first). A video frame still shaped against the screen (iOS) once the camera
-and screen have been quiet for a second is asked for again; at start, the
-camera is opened afresh once if it stays so.
+and screen have been quiet for a second is asked for again, then with the
+other shape: iOS Safari in portrait seems to take the size asked for the
+other way round, so the request that brings the screen's shape is learnt per
+screen orientation and saved; at start, the camera is opened afresh once if
+neither works.
 Video formats may use less of the sensor than the photo, so in Terra's
 panorama the Lens panel's **Align two peaks** measures the video itself: drag
 one peak of the drawing onto the camera image, then a second far from it; the
