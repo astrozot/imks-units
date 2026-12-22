@@ -25,6 +25,8 @@ import { fetchTerrainNames } from '../js/terrainnames.js';
 import { routePlanner } from './route.js';
 import { placesUI } from './places-ui.js';
 import { positionLog } from './log-ui.js';
+import { validLog } from './position-log.js';
+import { logPositionAt } from './photo-place.js';
 import { myMap } from './my-map.js';
 import { savedRoutes } from './saved-routes.js';
 import { dataSources, SOURCE_KINDS } from './sources-map.js';
@@ -109,6 +111,8 @@ document.addEventListener('keydown', event => {
 const viewer = mountainViewer({
   resolveArea: panoramaArea,
   search,
+  // Where a photo was taken, from the trip log at its time (a guess: fixes are minutes apart).
+  positionAt: time => logPositionAt(validLog(remembered('log', [])), time),
   labels: () => settings.labels,
   skyline: () => settings.skyline,
   weather: () => settings.weather,
@@ -125,6 +129,24 @@ const viewer = mountainViewer({
     if (visible) map.stop();
     else if (pendingCenter) { map.jumpTo({ center: [pendingCenter[1], pendingCenter[0]] }); pendingCenter = null; }
   },
+});
+// A photo pasted or dropped anywhere: outline it (the panorama's photo
+// mode), with the map's centre as the rough place when no panorama is open.
+function outlinePhoto(file) {
+  const here = !viewer.isOpen() && map ? (c => ({ place: [c.lat, c.lng], name: 'The map’s centre' }))(visibleCenter()) : null;
+  if (!viewer.isOpen()) closeSheet();
+  viewer.openPhoto(file, { here });
+}
+const imageIn = list => [...(list || [])].find(f => f.type?.startsWith('image/'));
+document.addEventListener('paste', event => {
+  if (/INPUT|TEXTAREA/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+  const file = imageIn(event.clipboardData?.files);
+  if (file) { event.preventDefault(); outlinePhoto(file); }
+});
+document.addEventListener('dragover', event => { if ([...(event.dataTransfer?.items || [])].some(i => i.kind === 'file' && i.type.startsWith('image/'))) event.preventDefault(); });
+document.addEventListener('drop', event => {
+  const file = imageIn(event.dataTransfer?.files);
+  if (file) { event.preventDefault(); outlinePhoto(file); }
 });
 function openPanorama(place, title) {
   const area = panoramaArea(place);

@@ -18,6 +18,8 @@ import { lakeIceTable, seasonStart } from '../js/lakeice.js';
 import { loadGeologyDrape } from './geology-drape.js';
 import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { cloudLight } from '../js/cloudlayer.js';
+import { drawSkyline, labelCandidates, placeLabels } from './pano-overlay.js';
+import { photoMode } from './pano-photo.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -141,9 +143,6 @@ export async function computeWalkingView(region, place, { signal, progress = () 
   return buildView(place, { offlineRegion: region.terrain.id, signal, progress });
 }
 
-// Label colours over sky and terrain (white halo-less text on a dark shadow).
-const LABEL_COLORS = { peaks: '#ffffff', settlements: '#f1e3ff', water: '#cfe6ff', cabins: '#ffd9d4' };
-const DOT_COLORS = { peaks: '#f6d58e', settlements: '#c9a6f2', water: '#7fbcff', cabins: '#ff8b7e' };
 const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut' };
 const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
 const compassName = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((az % 360) + 360) % 360 / 45) % 8];
@@ -186,7 +185,7 @@ export function compassScale(width, radius, rotation, measure, gnomonic = false)
 }
 const pad = n => String(n).padStart(2, '0');
 
-export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, onSkyline = () => {}, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {} } = {}) {
+export function mountainViewer({ search = null, positionAt = () => null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, onSkyline = () => {}, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {} } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   const precipitation = createPrecipitation($('mountain-precipitation'), { visible: () => !root.hidden });
   if (SHOW_COMPASS) $('mountain-bearing').classList.add('readout');
@@ -232,6 +231,28 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   lensButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 3v4.5M19.8 16.5l-3.9-2.2M4.2 16.5l3.9-2.2"/></svg>';
   lensButton.onclick = () => lensUI.show();
   $('pano-camera').after(lensButton);
+  // A photo taken earlier, with the outline lined up on it (pano-photo.js).
+  // Its gestures, drawing and panels replace the view's while it is open.
+  const photo = photoMode({
+    root, canvas, overlay, search, positionAt,
+    view: () => current,
+    at: () => place ? { place, name: title || 'This panorama' } : null,
+    openAt: (at, options) => api.open(at, options),
+    labelSettings: () => labelSettings(),
+    status: s => status(s),
+    requestDraw: () => requestDraw(),
+    onActive: on => {
+      if (on) { stopCamera(); if (phone) endCompass(); precipitation.update(null); select(null); showPanel(null); lens.hidden = true; }
+      // Opened for a photo alone (no panorama yet): closing it closes all.
+      else if (isOpen() && !place) close();
+      else requestDraw();
+    },
+  });
+  root.photoState = () => photo.state(); // for tests
+  if ($('pano-photo-file')) {
+    $('pano-photo').onclick = () => $('pano-photo-file').click();
+    $('pano-photo-file').onchange = event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) photo.start(file); };
+  }
   // A long press on the terrain: the ray (horizon frame) and its ground point.
   // While held, a magnifier follows the finger; on release, a details card.
   let probe = null, pressTimer = 0, view = null;
@@ -391,67 +412,11 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     drawCompass(g, W, bottom, radius, rotation, gnomonic);
     drawProbe(g, project);
     if (!current || !labelsOn) return;
-    const enabled = labelSettings();
-    const candidates = [], dz = lift - (current.labelLift ?? 0);
-    for (const f of current.labels) {
-      const group = terrainFeatureGroup(f);
-      if (enabled[group] === false && f.key !== selected) continue;
-      if (f.distance < 150) continue; // the summit or village you stand on
-      const p = project(raisedVector(f.vector, f.distance, dz)); if (!p || p.x < 4 || p.x > W - 4 || p.y < top || p.y > bottom) continue;
-      const score = f.key === selected ? -1e9 : group === 'peaks' ? -(f.skyline ? 1e6 : 0) - (f.elevation || 0) + f.distance / 400 : group === 'settlements' ? 2e5 + f.distance : group === 'cabins' ? 3e5 + f.distance : 4e5 + f.distance;
-      candidates.push({ f, group, ...p, score });
-    }
-    candidates.sort((a, b) => a.score - b.score);
-    const boxes = [], leaders = [], limit = Math.max(8, Math.round(W / 26)), next = new Map();
-    const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
-    g.textBaseline = 'alphabetic';
-    let placed = 0;
-    for (const c of candidates) {
-      if (placed >= limit) break;
-      const name = c.f.name.split(/ - | \/ /)[0] || c.f.name, chosen = c.f.key === selected;
-      const sub = c.group === 'peaks' && Number.isFinite(c.f.elevation) ? ` ${Math.round(c.f.elevation)}` : '';
-      g.font = `${chosen ? 700 : 600} 13px system-ui, -apple-system, sans-serif`; const w1 = g.measureText(name).width;
-      g.font = '500 11px system-ui, -apple-system, sans-serif'; const w2 = sub ? g.measureText(sub).width : 0;
-      const width = w1 + w2 + 4, prior = placements.get(c.f.key);
-      let spot = null;
-      const levels = [...Array(14).keys()];
-      if (prior !== undefined) { levels.splice(levels.indexOf(prior), 1); levels.unshift(prior); }
-      for (const level of levels) {
-        const baseline = c.y - 16 - level * 17; if (baseline - 13 < top) continue;
-        const x = clamp(c.x - 3, 4, W - width - 4), box = [x - 3, baseline - 14, x + width + 3, baseline + 4];
-        const leader = [c.x - 1, baseline + 4, c.x + 1, c.y - 3];
-        if (boxes.some(b => overlaps(box, b)) || leaders.some(l => overlaps(box, l)) || boxes.some(b => overlaps(leader, b))) continue;
-        spot = { x, baseline, box, leader, level }; break;
-      }
-      if (!spot) continue;
-      placed++; boxes.push(spot.box); leaders.push(spot.leader); next.set(c.f.key, spot.level);
-      // Leader and point.
-      g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 3; g.beginPath(); g.moveTo(c.x, spot.baseline + 4); g.lineTo(c.x, c.y - 2); g.stroke();
-      g.strokeStyle = chosen ? '#ffd76a' : 'rgba(255,255,255,.85)'; g.lineWidth = 1; g.beginPath(); g.moveTo(c.x, spot.baseline + 4); g.lineTo(c.x, c.y - 2); g.stroke();
-      g.fillStyle = DOT_COLORS[c.group]; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 1.5;
-      g.beginPath(); g.arc(c.x, c.y, chosen ? 4.5 : 3, 0, Math.PI * 2); g.stroke(); g.fill();
-      // Text with a soft shadow, readable on bright sky and dark slopes.
-      g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 4;
-      g.font = `${chosen ? 700 : 600} 13px system-ui, -apple-system, sans-serif`; g.fillStyle = chosen ? '#ffd76a' : LABEL_COLORS[c.group];
-      g.fillText(name, spot.x, spot.baseline);
-      if (sub) { g.font = '500 11px system-ui, -apple-system, sans-serif'; g.fillStyle = 'rgba(255,255,255,.8)'; g.fillText(sub, spot.x + w1 + 2, spot.baseline); }
-      g.shadowBlur = 0;
-      hits.push({ f: c.f, group: c.group, box: spot.box, x: c.x, y: c.y });
-    }
-    placements = next;
-    canvas.dataset.labels = String(placed);
-  };
-  // The skyline (the terrain's profile, every 0.1°) as a thin line.
-  const drawSkyline = (g, project, profile) => {
-    g.save(); g.lineWidth = 1.4; g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.85)'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 2;
-    g.beginPath(); let pen = false;
-    for (let i = 0; i <= profile.length; i++) {
-      const e = profile[i % profile.length], a = i * 360 / profile.length * RAD;
-      const p = e > -89 ? project([Math.sin(a) * Math.cos(e * RAD), Math.cos(a) * Math.cos(e * RAD), Math.sin(e * RAD)]) : null;
-      if (!p) { pen = false; continue; }
-      if (pen) g.lineTo(p.x, p.y); else { g.moveTo(p.x, p.y); pen = true; }
-    }
-    g.stroke(); g.restore();
+    const box = [0, top, W, bottom], dz = lift - (current.labelLift ?? 0);
+    const candidates = labelCandidates(current.labels, project, { enabled: labelSettings(), selected, vectorOf: f => raisedVector(f.vector, f.distance, dz), box });
+    const result = placeLabels(g, candidates, { box, selected, placements, limit: Math.max(8, Math.round(W / 26)) });
+    hits = result.hits; placements = result.placements;
+    canvas.dataset.labels = String(result.placed);
   };
   // A compass scale along the bottom, refined as the view grows or zooms in.
   const drawCompass = (g, W, bottom, radius, rotation, gnomonic) => {
@@ -508,7 +473,9 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     return cameraOn() ? r : cameraRotation(az, alt);
   };
   const draw = () => {
-    frame = 0; if (!current || !isOpen() || !renderer) return;
+    frame = 0;
+    if (photo.active() && isOpen()) { photo.draw(); return; }
+    if (!current || !isOpen() || !renderer) return;
     const { width: W, height: H } = canvas.getBoundingClientRect(), rotation = viewRotation();
     // The camera overlay: the camera's projection (gnomonic), at the scale
     // that fits its whole frame (measured or estimated lens), recomputed as
@@ -614,6 +581,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   camera.listen(() => { if (!camera.alignment) { anchor = null; fitted = null; } });
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   canvas.addEventListener('pointerdown', event => {
+    if (photo.active()) return;
     canvas.setPointerCapture(event.pointerId); pointers.set(event.pointerId, [event.clientX, event.clientY]);
     tap = pointers.size === 1 ? { x: event.clientX, y: event.clientY, t: performance.now() } : null;
     grab = pointers.size === 1 && aligning() ? grabAt(event.clientX, event.clientY) : null;
@@ -684,8 +652,9 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     tap = null; requestDraw();
   };
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, release);
-  canvas.addEventListener('wheel', event => { event.preventDefault(); zoom(Math.exp(event.deltaY * .001)); }, { passive: false });
+  canvas.addEventListener('wheel', event => { if (photo.active()) return; event.preventDefault(); zoom(Math.exp(event.deltaY * .001)); }, { passive: false });
   canvas.addEventListener('keydown', event => {
+    if (photo.active()) return;
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '-', '='].includes(event.key)) return;
     event.preventDefault();
     if (event.key === 'ArrowLeft') az -= 5; else if (event.key === 'ArrowRight') az += 5;
@@ -1070,6 +1039,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       renderer.setCover(result.cover); requestDraw();
     });
     updateGround(true);
+    photo.viewChanged();
     requestDraw();
   }
 
@@ -1137,6 +1107,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     if (autoFacing !== null && az === autoFacing && !following()) { const peak = highestPeak(labels); if (peak) az = peak.az; }
     autoFacing = null;
     if (canvas.dataset.state === 'labelling' && readyStatus) status(readyStatus);
+    photo.viewChanged();
     requestDraw();
   }
   $('mountain-follow').onclick = () => walking.follow();
@@ -1148,6 +1119,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   let facing = null, pushed = false;
   function close() {
     if (!isOpen()) return;
+    photo.close({ quiet: true });
     root.hidden = true; precipitation.update(null); walking.close(); cancelLabels(); cancelGround(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
     showPanel(null); $('mountain-busy').hidden = true; clearTimeout(liftTimer); lifting = false;
@@ -1160,9 +1132,31 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // The phone's back gesture closes the panorama instead of leaving Terra.
   window.addEventListener('popstate', () => { if (isOpen()) { pushed = false; close(); } });
 
+  // Show the dialog (the phone's back gesture then closes it).
+  function reveal() {
+    if (isOpen()) return;
+    root.hidden = false; onVisibility(true);
+    if (!history.state?.terraPanorama) { history.pushState({ terraPanorama: true }, ''); pushed = true; }
+  }
+
   const api = {
     isOpen,
     close,
+    // A photo taken earlier, to line the outline up on (pano-photo.js).
+    // With no panorama open, `here` ({ place, name }) is the rough place
+    // offered (the map's centre).
+    async openPhoto(file, { here = null } = {}) {
+      if (!isOpen()) {
+        place = null; title = ''; current = null;
+        $('mountain-title').textContent = 'Photo'; $('mountain-note').textContent = '';
+        reveal(); loadSky();
+      }
+      const ok = await photo.start(file, { here });
+      if (!ok && !place) close();
+      return ok;
+    },
+    // For tests: the photo's state.
+    photoState: () => photo.state(),
     redraw: () => { if (!$('time-panel').hidden) timeLabel(); renderSkyline(); renderSky(); requestDraw(); },
     // The ground's colours changed (land cover or a geological map).
     setGround: () => { renderGround(); updateGround(); },
@@ -1175,10 +1169,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       canvas.dataset.ready = 'false';
       $('mountain-title').textContent = name || 'Panorama';
       $('mountain-note').textContent = `${at[0].toFixed(5)}, ${at[1].toFixed(5)}`;
-      if (!isOpen()) {
-        root.hidden = false; onVisibility(true);
-        if (!history.state?.terraPanorama) { history.pushState({ terraPanorama: true }, ''); pushed = true; }
-      }
+      reveal();
       canvas.focus({ preventScroll: true });
       loadSky();
       if (!area) { status({ kind: 'error', message: 'No connection, and this place is outside your offline panorama areas.' }); return; }

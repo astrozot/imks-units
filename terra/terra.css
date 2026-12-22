@@ -287,6 +287,31 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
   .pano-bar button:not(.zoom-btn) { flex-direction: column; justify-content: center; gap: 1px; height: 48px; min-width: 52px; padding: 0 5px; border-radius: 14px; font-size: .68rem; }
   .pano-bar button:not(.zoom-btn) svg { width: 19px; height: 19px; }
 }
+/* Photo outline (pano-photo.js): the photo under the outline; its own
+   panel replaces the bar, and the view's own tools step aside. */
+.pano.photo-on #mountain-canvas { opacity: 0; }
+.pano.photo-on .pano-bar, .pano.photo-on #pano-camera, .pano.photo-on #pano-lens-button, .pano.photo-on #pano-search, .pano.photo-on .camera-zoom, .pano.photo-on #mountain-precipitation { display: none; }
+.pano.photo-on #pano-photo { margin-left: auto; }
+.photo-panel { position: absolute; z-index: 2; left: 8px; right: 8px; bottom: calc(var(--safe-bottom) + 10px); max-width: 560px; margin: 0 auto; padding: 10px 12px; border-radius: 18px; background: rgba(22, 32, 30, .72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.photo-status { margin: 0 0 8px; font-size: .82rem; line-height: 1.35; }
+.photo-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.photo-actions button { height: 34px; padding: 0 12px; border-radius: 17px; border: 0; background: #ffffff26; color: #fff; font: 600 .8rem system-ui, -apple-system, sans-serif; }
+.photo-actions button[aria-pressed="true"] { background: #fff; color: var(--ink); }
+.photo-actions button.primary { background: #f0b44c; color: #1d2b26; }
+.photo-actions button:disabled { opacity: .45; }
+.photo-sheet { position: absolute; z-index: 3; left: 12px; right: 12px; top: 50%; transform: translateY(-50%); max-width: 420px; max-height: 80vh; overflow: auto; margin: 0 auto; padding: 16px; border-radius: 18px; background: rgba(252, 251, 246, .97); color: var(--ink); box-shadow: var(--shadow); }
+.photo-sheet h3 { margin: 0 0 2px; font-size: 1.1rem; }
+.photo-sheet .kicker { margin: 0 0 10px; color: var(--muted); font-size: .85rem; }
+.photo-choices { display: grid; gap: 6px; margin: 8px 0; }
+.photo-choices button { display: grid; gap: 1px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); text-align: left; font: inherit; }
+.photo-choices button span { color: var(--muted); font-size: .8rem; }
+.photo-choices button[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.photo-exact { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: .9rem; }
+.photo-sheet .hint { margin: 6px 0 10px; color: var(--muted); font-size: .8rem; }
+.photo-sheet .actions { display: flex; gap: 8px; }
+.photo-sheet .actions button { height: 38px; padding: 0 16px; border-radius: 19px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 600; }
+.photo-sheet .actions button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.photo-sheet .actions button:disabled { opacity: .5; }
 .bearing { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 /* ?compass: the bearing line, with the compass readout, shown above the scale. */
 .bearing.readout { left: 8px; right: 8px; bottom: calc(100% + 70px); width: auto; height: auto; clip: auto; padding: 4px 8px; border-radius: 8px; background: rgba(0,0,0,.6); color: #fff; font: 11px/1.35 ui-monospace, Menlo, monospace; pointer-events: none; }

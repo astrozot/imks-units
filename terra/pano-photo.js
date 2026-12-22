@@ -1,0 +1,446 @@
+// A photo taken earlier, with the panorama's outline (and names) drawn on
+// it. Steps: where it was taken (from the photo's GPS, the trip log at its
+// time, or a rough place; exact or approximate), then lining the outline up
+// with the photo, then saving the photo with the outline.
+//
+// While lining up, the photo stays still and gestures move the outline
+// only: drag to turn it, pinch to size it (the lens), twist to level it.
+// Dragging a summit's dot onto the summit in the photo pins it: with pins,
+// the camera (and lens) are solved from them; with an approximate place
+// and enough pins (resection, js/resection.js), the place too, and the view
+// is built again there until it settles. After lining up, gestures pan and
+// zoom photo and outline together.
+//
+// Photo geometry (js/photometa.js, js/resection.js): a picture point u is
+// its offset from the photo's centre (x right, y down) in units of the
+// photo's long side; k the focal length in the same unit; V the camera's
+// world-to-camera rotation (rows left, up, forward).
+import { photoMetaFromFile, photoHeading, photoFocal, photoRotation, FULL_FRAME_DIAGONAL } from '../js/photometa.js';
+import { resect, minimumLandmarks, landmarkDirection, picturePoint, pictureRay } from '../js/resection.js';
+import { terrainFeaturePosition } from '../js/terrainfeatures.js';
+import { declination } from '../js/geomag.js';
+import { rotateView, lookOf } from './pano-phone.js';
+import { drawSkyline, labelCandidates, placeLabels } from './pano-overlay.js';
+import { surfaceEyeAt } from './photo-place.js';
+
+// A main phone lens (26 mm equivalent, 4:3) when the photo does not say.
+const DEFAULT_FOCAL = 26 / (.8 * FULL_FRAME_DIAGONAL);
+// The place counts as reached when the solved one is this close to where
+// the view was built (m); at most this many rebuilds after a fit.
+const SETTLED = 15, MAX_ROUNDS = 4;
+// The largest canvas iOS allows (pixels), for the saved photo.
+const MAX_PIXELS = 16.7e6;
+const RAD = Math.PI / 180;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const apply = (M, v) => [0, 1, 2].map(r => M[3 * r] * v[0] + M[3 * r + 1] * v[1] + M[3 * r + 2] * v[2]);
+const mul = (a, b) => [0, 1, 2].flatMap(r => [0, 1, 2].map(c => a[3 * r] * b[c] + a[3 * r + 1] * b[3 + c] + a[3 * r + 2] * b[6 + c]));
+// The rotation by `angle` about the unit `axis` (camera frame).
+const about = (axis, angle) => {
+  const [a, b, c] = axis, s = Math.sin(angle), q = Math.cos(angle), C = 1 - q;
+  return [q + a * a * C, a * b * C - c * s, a * c * C + b * s, a * b * C + c * s, q + b * b * C, b * c * C - a * s, a * c * C - b * s, b * c * C + a * s, q + c * c * C];
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const formatPlace = p => `${p[0].toFixed(5)}, ${p[1].toFixed(5)}`;
+const formatMetres = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
+
+// view(): the panorama shown ({ surface, labels, skyline }) or null while
+// building; at(): where it is (or is being built) and its title;
+// openAt(place, options): build the panorama there; positionAt(ms): the
+// trip log's place then ({ place, gap }) or null; labelSettings(): the
+// name groups on; onActive(on): photo mode started or ended.
+export function photoMode({ root, canvas, overlay, view, at, openAt, search = null, positionAt = () => null, labelSettings = () => ({}), status = () => {}, requestDraw, onActive = () => {} }) {
+  const scene = root.querySelector('.mountain-scene');
+  const photoCanvas = document.createElement('canvas');
+  // Hidden and never a pointer target (Aqua shares the viewer, not the CSS).
+  photoCanvas.className = 'pano-photo'; photoCanvas.setAttribute('aria-hidden', 'true'); photoCanvas.hidden = true; photoCanvas.style.pointerEvents = 'none';
+  scene.insertBefore(photoCanvas, overlay);
+  const panel = document.createElement('div');
+  panel.className = 'photo-panel'; panel.hidden = true;
+  const sheet = document.createElement('div');
+  sheet.className = 'photo-sheet'; sheet.hidden = true; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-label', 'Where the photo was taken');
+  root.append(panel, sheet);
+
+  let active = false, stage = null, image = null, preview = null, url = null, meta = null, name = '';
+  let iw = 0, ih = 0, L = 1;
+  // The photo's camera, lens and place; focalKnown: the lens from the photo.
+  let V = null, k = DEFAULT_FOCAL, focalKnown = false, photoPlace = null, exact = true;
+  let pins = [], fitInfo = null, rounds = 0, rebuilding = false, namesOn = true;
+  // How the photo lies on screen: zoom over fitting it, and the centre's shift.
+  let zoom = 1, pan = [0, 0], geometry = null, hits = [], placements = new Map();
+  const pointers = new Map();
+  let gesture = null;
+
+  // --- Opening a photo.
+  async function start(file, { here = null } = {}) {
+    close({ quiet: true });
+    let img;
+    try {
+      [meta, img] = await Promise.all([photoMetaFromFile(file), decode(file)]);
+    } catch (error) { status({ kind: 'note', message: error.message }); return false; }
+    image = img; iw = img.naturalWidth; ih = img.naturalHeight; L = Math.max(iw, ih);
+    const s = Math.min(1, 2560 / L);
+    preview = document.createElement('canvas'); preview.width = Math.round(iw * s); preview.height = Math.round(ih * s);
+    preview.getContext('2d').drawImage(img, 0, 0, preview.width, preview.height);
+    name = (file.name || 'photo').replace(/\.[^.]+$/, '');
+    active = true; stage = 'where'; zoom = 1; pan = [0, 0]; pins = []; fitInfo = null; rounds = 0;
+    root.classList.add('photo-on'); photoCanvas.hidden = false; onActive(true);
+    askWhere(here);
+    requestDraw();
+    return true;
+  }
+  function decode(file) {
+    return new Promise((resolve, reject) => {
+      url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(/heic|heif/i.test(file.type || file.name) ? 'This browser cannot open HEIC photos: choose the photo again from the Photos picker, or as a JPEG.' : 'This image could not be opened.'));
+      img.src = url;
+    });
+  }
+  function close({ quiet = false } = {}) {
+    if (!active) return;
+    active = false; stage = null; image = null; preview = null; meta = null; pins = []; gesture = null; pointers.clear();
+    if (url) URL.revokeObjectURL(url); url = null;
+    panel.hidden = true; sheet.hidden = true; root.classList.remove('photo-on'); photoCanvas.hidden = true;
+    const g = photoCanvas.getContext('2d'); g.clearRect(0, 0, photoCanvas.width, photoCanvas.height);
+    onActive(false);
+    if (!quiet) requestDraw();
+  }
+
+  // --- Step 1: where it was taken.
+  const takenText = () => {
+    if (!meta?.taken) return '';
+    const d = new Date(meta.taken.ms);
+    return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  };
+  function askWhere(here) {
+    const choices = [];
+    const g = meta.gps;
+    if (g) choices.push({ id: 'gps', place: [g.lat, g.lon], exact: true, title: 'Where the photo says', detail: `${formatPlace([g.lat, g.lon])}${Number.isFinite(g.accuracy) ? ` · ±${Math.round(g.accuracy)} m` : ''}` });
+    const logged = meta.taken ? positionAt(meta.taken.ms) : null;
+    if (logged) choices.push({ id: 'trip', place: logged.place, exact: false, title: 'On your recorded trip', detail: `${formatPlace(logged.place)} · nearest point ${Math.max(1, Math.round(logged.gap / 60000))} min from the photo` });
+    const there = here || at();
+    if (there?.place) choices.push({ id: 'here', place: there.place.slice(0, 2), exact: false, title: there.name || 'Here', detail: formatPlace(there.place) });
+    choices.push({ id: 'search', place: null, exact: false, title: 'Find a place…', detail: 'A summit, hut, village or lake near where you stood' });
+    // What the photo lacks, and how to keep it next time.
+    const missing = [!g && 'location', !meta.taken && 'time', !meta.focal35 && 'lens'].filter(Boolean);
+    const hint = !meta.exif ? 'This copy carries no photo data (time, place, lens). On an iPhone, choose the photo in Terra’s picker, or share it with Options › All Photos Data.'
+      : missing.length ? `No ${missing.join(', ')} in this copy.${!g ? ' On an iPhone, tap Options › Location when choosing the photo.' : ''}` : '';
+    let chosen = choices[0];
+    const render = () => {
+      sheet.innerHTML = `<h3>Where was this photo taken?</h3>${takenText() ? `<p class="kicker">${esc(takenText())}${meta.model ? ` · ${esc(meta.model)}` : ''}</p>` : ''}
+        <div class="photo-choices" role="radiogroup">${choices.map(c => `<button type="button" role="radio" data-choice="${c.id}" aria-checked="${c === chosen}"><b>${esc(c.title)}</b><span>${esc(c.detail)}</span></button>`).join('')}</div>
+        <label class="photo-exact"><input type="checkbox" ${chosen?.exact ? 'checked' : ''}> I know this is the exact spot</label>
+        <p class="hint">${esc(chosen?.exact ? 'The outline is lined up by turning and sizing it.' : 'Approximate: pin three summits on the photo (four if the lens is unknown) and Terra finds the spot.')}${hint ? ` ${esc(hint)}` : ''}</p>
+        <div class="actions"><button type="button" class="primary" data-act="go" ${chosen?.place ? '' : 'disabled'}>Continue</button><button type="button" data-act="cancel">Cancel</button></div>`;
+      sheet.querySelector('.photo-exact input').onchange = event => { if (chosen) chosen.exact = event.target.checked; render(); };
+    };
+    sheet.onclick = event => {
+      const choice = event.target.closest('[data-choice]'), act = event.target.closest('[data-act]')?.dataset.act;
+      if (choice) {
+        const c = choices.find(x => x.id === choice.dataset.choice);
+        if (c.id === 'search' && search) {
+          const center = (chosen?.place || there?.place || [0, 0]).slice(0, 2);
+          search.open({ center, world: true, note: 'Where you stood, roughly: a summit, hut, village or lake nearby.', onPick: f => { c.place = [f.lat, f.lon]; c.detail = `${f.name} · ${formatPlace(c.place)}`; c.exact = false; chosen = c; render(); } });
+          return;
+        }
+        chosen = c; render(); return;
+      }
+      if (act === 'cancel') close();
+      else if (act === 'go' && chosen?.place) begin(chosen.place, chosen.exact);
+    };
+    render(); sheet.hidden = false; panel.hidden = true;
+  }
+
+  // --- Step 2: lining up.
+  function begin(place, isExact) {
+    sheet.hidden = true;
+    photoPlace = place; exact = isExact;
+    const heading = photoHeading(meta, (lat, lon) => declination(lat, lon, { height: meta.gps?.altitude || 0 }));
+    const fromPhoto = photoFocal(meta, iw, ih);
+    focalKnown = !!fromPhoto; k = fromPhoto || DEFAULT_FOCAL;
+    V = photoRotation(heading ?? 0, meta.gravity?.down);
+    stage = 'align'; pins = []; fitInfo = null; rounds = 0;
+    if (heading === null) status({ kind: 'note', message: 'No compass heading in the photo: drag the outline round until it matches.' });
+    build();
+    renderPanel(); requestDraw();
+  }
+  const titleText = () => `Photo${takenText() ? ` · ${takenText()}` : ''}`;
+  // Build the view at the photo's place, unless it is already there.
+  function build() {
+    const shown = view()?.surface.place;
+    if (shown && terrainFeaturePosition(shown, ...photoPlace).distance < SETTLED) return;
+    rebuilding = true;
+    openAt([...photoPlace], { title: titleText(), facing: lookOf(V).az });
+  }
+  // The panorama changed (built, or its names arrived).
+  function viewChanged() {
+    if (!active || stage === 'where') return;
+    const shown = view()?.surface.place;
+    if (rebuilding && shown && terrainFeaturePosition(shown, ...photoPlace).distance < SETTLED * 2) {
+      rebuilding = false;
+      // Fit again from here (the eye now known exactly), and go on if the
+      // place still moves.
+      if (!exact && pins.length) fit({ final: true });
+    }
+    renderPanel(); requestDraw();
+  }
+
+  // The pins as landmarks for resection.
+  const marks = () => pins.map(p => ({ u: p.u, target: p.target }));
+  const eyeAt = () => { const s = view()?.surface; return s ? (lat, lon) => surfaceEyeAt(s, lat, lon) : null; };
+  // Solve the camera (and lens) from the pins; `final` (a pin was let go):
+  // with an approximate place and enough pins, the place too.
+  function fit({ final = false } = {}) {
+    const surface = view()?.surface;
+    if (!pins.length || !surface) return;
+    const eyeFn = eyeAt(), eye = eyeFn(...photoPlace) ?? surface.eye;
+    if (pins.length === 1) {
+      const p = pins[0], w = landmarkDirection(photoPlace, eye, p.target);
+      V = rotateView(V, apply(V, w), pictureRay(p.u, k));
+      fitInfo = null; return;
+    }
+    const position = final && !exact && pins.length >= minimumLandmarks({ position: true, focal: !focalKnown });
+    // The lens: solved when the photo does not give it; a given one is only
+    // refined at an exact place (elsewhere it would absorb the place's error).
+    const focal = !focalKnown || (exact && pins.length >= 3);
+    const result = resect(marks(), { place: photoPlace, rotation: V, focal: k, eye }, { position, focal, eyeAt: eyeFn });
+    if (!result.ok) { fitInfo = { failed: result.reason }; return; }
+    V = result.rotation; k = result.focal; fitInfo = result;
+    if (!position) return;
+    photoPlace = result.place;
+    const shown = surface.place, off = terrainFeaturePosition(shown, ...photoPlace).distance;
+    if (off > SETTLED && rounds < MAX_ROUNDS) { rounds++; build(); }
+  }
+
+  const needed = () => minimumLandmarks({ position: true, focal: !focalKnown });
+  const lensText = () => `${Math.round(k * FULL_FRAME_DIAGONAL * L / Math.hypot(iw, ih))} mm`;
+  function renderPanel() {
+    if (!active || stage === 'where') { panel.hidden = true; return; }
+    let text;
+    if (stage === 'view') text = 'Drag and pinch to look closer. Save adds the outline to the photo.';
+    else if (rebuilding) text = `Building the view at the new place (${formatPlace(photoPlace)})…`;
+    else if (!pins.length) text = 'Drag the outline onto the photo; pinch to size it, twist to level it. Then drag summits’ dots onto them in the photo.';
+    else {
+      const parts = [`${pins.length} summit${pins.length > 1 ? 's' : ''} pinned`, `lens ${lensText()}`];
+      if (fitInfo?.ok) parts.push(`off by ${fitInfo.rms < .05 ? '<0.05' : fitInfo.rms.toFixed(2)}°${fitInfo.rms > .5 && pins[fitInfo.worst] ? ` (most: ${pins[fitInfo.worst].name})` : ''}`);
+      if (fitInfo?.failed) parts.push(fitInfo.failed === 'far' ? 'no position nearby fits: check the pins' : 'no fit: check the pins');
+      if (!exact) parts.push(pins.length < needed() ? `${needed() - pins.length} more to find the place` : fitInfo?.uncertainty ? `place ±${formatMetres(fitInfo.uncertainty)}${fitInfo.moved > SETTLED ? `, moved ${formatMetres(fitInfo.moved)}` : ''}` : 'place found');
+      text = parts.join(' · ');
+    }
+    panel.innerHTML = `<p class="photo-status" role="status">${esc(text)}</p>
+      <div class="photo-actions">
+        ${stage === 'align' ? `<button type="button" data-act="exact" aria-pressed="${exact}" title="The photo’s place is exact (else it is found from the pins)">Exact place</button>
+        <button type="button" data-act="undo" ${pins.length ? '' : 'disabled'}>Undo pin</button>` : ''}
+        <button type="button" data-act="names" aria-pressed="${namesOn}">Names</button>
+        <button type="button" data-act="mode">${stage === 'align' ? 'Done' : 'Adjust'}</button>
+        <button type="button" class="primary" data-act="save" ${view() ? '' : 'disabled'}>Save</button>
+        <button type="button" data-act="close" aria-label="Close the photo">Close</button>
+      </div>`;
+    panel.hidden = false;
+  }
+  panel.onclick = event => {
+    const act = event.target.closest('[data-act]')?.dataset.act;
+    if (act === 'exact') { exact = !exact; rounds = 0; fit({ final: true }); }
+    else if (act === 'undo') { pins.pop(); rounds = 0; fit({ final: true }); }
+    else if (act === 'names') namesOn = !namesOn;
+    else if (act === 'mode') stage = stage === 'align' ? 'view' : 'align';
+    else if (act === 'save') { save(); return; }
+    else if (act === 'close') { close(); return; }
+    renderPanel(); requestDraw();
+  };
+
+  // --- Drawing. The photo fits the screen (contain), zoomed and shifted.
+  function layout(W, H) {
+    const s = Math.min(W / iw, H / ih) * zoom, cx = W / 2 + pan[0], cy = H / 2 + pan[1];
+    return { W, H, s, cx, cy, rect: [cx - iw * s / 2, cy - ih * s / 2, cx + iw * s / 2, cy + ih * s / 2] };
+  }
+  const toScreen = (u, G = geometry) => ({ x: G.cx + u[0] * L * G.s, y: G.cy + u[1] * L * G.s });
+  const fromScreen = (x, y, G = geometry) => [(x - G.cx) / (L * G.s), (y - G.cy) / (L * G.s)];
+  // A direction on screen, or null (behind, or nearly side-on).
+  const projector = G => w => {
+    const v = apply(V, w);
+    if (v[2] < .05) return null;
+    return toScreen([-k * v[0] / v[2], -k * v[1] / v[2]], G);
+  };
+  function draw() {
+    if (!active || !image) return;
+    const { width: W, height: H } = canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+    const G = geometry = layout(W, H);
+    root.style.background = '#0d1414';
+    photoCanvas.width = Math.round(W * dpr); photoCanvas.height = Math.round(H * dpr);
+    const p = photoCanvas.getContext('2d');
+    p.setTransform(dpr, 0, 0, dpr, 0, 0); p.imageSmoothingQuality = 'high';
+    const [x0, y0, x1, y1] = G.rect;
+    p.drawImage(G.s * dpr > preview.width / iw * 1.2 ? image : preview, x0, y0, x1 - x0, y1 - y0);
+    overlay.width = Math.round(W * dpr); overlay.height = Math.round(H * dpr);
+    const g = overlay.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    hits = [];
+    const current = view();
+    if (stage === 'where' || !current || !V) return;
+    g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
+    const project = projector(G);
+    drawSkyline(g, project, current.skyline?.lift === 0 ? current.skyline.profile : current.surface.profile);
+    // Names: always while lining up (their dots are the pins' handles).
+    if (namesOn || stage === 'align') {
+      const top = Math.max(y0, root.querySelector('.pano-top').getBoundingClientRect().bottom - 18);
+      const bottom = Math.min(y1, (panel.hidden ? H : panel.getBoundingClientRect().top) - 8);
+      const box = [Math.max(0, x0), top, Math.min(W, x1), bottom];
+      const candidates = labelCandidates(current.labels, project, { enabled: labelSettings(), box, vectorOf: f => f.vector });
+      const result = placeLabels(g, candidates, { box, placements, limit: Math.max(8, Math.round((box[2] - box[0]) / 26)) });
+      hits = result.hits; placements = result.placements;
+    }
+    if (stage === 'align') drawPins(g, project, current);
+    g.restore();
+  }
+  // A pin: a ring where it was put, and a line from where the outline puts
+  // its summit now (the fit's error).
+  function drawPins(g, project, current) {
+    const eye = surfaceEyeAt(current.surface, ...photoPlace) ?? current.surface.eye;
+    for (const pin of pins) {
+      const put = toScreen(pin.u), now = project(landmarkDirection(photoPlace, eye, pin.target));
+      g.save(); g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 3;
+      if (now && Math.hypot(now.x - put.x, now.y - put.y) > 2) { g.strokeStyle = '#ff8b7e'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(now.x, now.y); g.lineTo(put.x, put.y); g.stroke(); }
+      g.strokeStyle = '#ffd76a'; g.lineWidth = 2; g.beginPath(); g.arc(put.x, put.y, 9, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.moveTo(put.x - 4, put.y); g.lineTo(put.x + 4, put.y); g.moveTo(put.x, put.y - 4); g.lineTo(put.x, put.y + 4); g.stroke();
+      g.restore();
+    }
+  }
+
+  // --- Gestures (on the panorama's canvas, which takes the pointers).
+  const local = event => { const r = canvas.getBoundingClientRect(); return [event.clientX - r.left, event.clientY - r.top]; };
+  const rayAt = ([x, y], focal = k) => pictureRay(fromScreen(x, y), focal);
+  function pointerdown(event) {
+    if (!active || stage === 'where' || !geometry) return;
+    canvas.setPointerCapture(event.pointerId);
+    const p = local(event);
+    pointers.set(event.pointerId, p);
+    if (pointers.size === 2) { gesture = { kind: 'two', ...twoState() }; return; }
+    if (pointers.size > 2) return;
+    if (stage === 'align' && view()) {
+      const pin = pins.find(q => { const s = toScreen(q.u); return Math.hypot(s.x - p[0], s.y - p[1]) < 24; });
+      if (pin) { const s = toScreen(pin.u); gesture = { kind: 'pin', pin, offset: [s.x - p[0], s.y - p[1]], moved: false }; return; }
+      const dot = hits.filter(h => h.group === 'peaks').map(h => ({ h, d: Math.hypot(h.x - p[0], h.y - p[1]) })).filter(e => e.d < 28).sort((a, b) => a.d - b.d)[0]?.h;
+      if (dot) { gesture = { kind: 'summit', f: dot.f, offset: [dot.x - p[0], dot.y - p[1]], start: p }; return; }
+    }
+    gesture = { kind: stage === 'align' ? 'turn' : 'pan', last: p };
+  }
+  const twoState = () => {
+    const [a, b] = [...pointers.values()];
+    return { mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Math.hypot(a[0] - b[0], a[1] - b[1]), angle: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+  };
+  function pointermove(event) {
+    if (!pointers.has(event.pointerId) || !gesture) return;
+    const p = local(event);
+    pointers.set(event.pointerId, p);
+    if (gesture.kind === 'two' && pointers.size === 2) {
+      const now = twoState(), was = gesture;
+      if (stage === 'align') {
+        // The outline: sized by the lens, kept under the fingers, turned
+        // with them about their midpoint.
+        const k0 = k;
+        if (was.d > 0 && now.d > 0) k = clamp(k * now.d / was.d, .15, 8);
+        V = rotateView(V, rayAt(was.mid, k0), rayAt(now.mid, k));
+        let turn = now.angle - was.angle;
+        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+        V = mul(about(rayAt(now.mid), turn), V);
+      } else {
+        // Photo and outline together: zoom about the fingers.
+        const G = geometry, q = [(was.mid[0] - G.cx) / G.s, (was.mid[1] - G.cy) / G.s];
+        zoom = clamp(zoom * (was.d > 0 ? now.d / was.d : 1), 1, 12);
+        const s = Math.min(G.W / iw, G.H / ih) * zoom;
+        pan = [now.mid[0] - q[0] * s - G.W / 2, now.mid[1] - q[1] * s - G.H / 2];
+        geometry = layout(G.W, G.H);
+      }
+      Object.assign(gesture, now);
+    } else if (pointers.size === 1) {
+      if (gesture.kind === 'turn') { V = rotateView(V, rayAt(gesture.last), rayAt(p)); gesture.last = p; }
+      else if (gesture.kind === 'pan') { pan = [pan[0] + p[0] - gesture.last[0], pan[1] + p[1] - gesture.last[1]]; gesture.last = p; geometry = layout(geometry.W, geometry.H); }
+      else if (gesture.kind === 'summit' && Math.hypot(p[0] - gesture.start[0], p[1] - gesture.start[1]) > 6) {
+        // A summit's dot taken: it becomes a pin (once only per summit).
+        const f = gesture.f, old = pins.find(q => q.key === f.key);
+        const pin = old || { key: f.key, name: f.name, target: [f.lat, f.lon, Number.isFinite(f.modelElevation) ? f.modelElevation : f.elevation ?? 0], u: [0, 0] };
+        if (!old) pins.push(pin);
+        gesture = { kind: 'pin', pin, offset: gesture.offset, moved: true };
+      }
+      if (gesture.kind === 'pin') {
+        gesture.pin.u = fromScreen(p[0] + gesture.offset[0], p[1] + gesture.offset[1]); gesture.moved = true;
+        fit();
+      }
+    }
+    renderPanelSoon(); requestDraw();
+  }
+  function release(event) {
+    if (!pointers.has(event.pointerId)) return;
+    pointers.delete(event.pointerId);
+    if (gesture?.kind === 'pin' && gesture.moved && pointers.size === 0) { rounds = 0; fit({ final: true }); }
+    if (pointers.size === 0) gesture = null;
+    else if (pointers.size === 1) { const [q] = pointers.values(); gesture = { kind: stage === 'align' ? 'turn' : 'pan', last: q }; }
+    renderPanel(); requestDraw();
+  }
+  function wheel(event) {
+    if (!active || !geometry || stage === 'where') return;
+    event.preventDefault();
+    const p = local(event), factor = Math.exp(-event.deltaY * .001);
+    if (stage === 'align') { const k0 = k; k = clamp(k * factor, .15, 8); V = rotateView(V, rayAt(p, k0), rayAt(p, k)); }
+    else {
+      const G = geometry, q = [(p[0] - G.cx) / G.s, (p[1] - G.cy) / G.s];
+      zoom = clamp(zoom * factor, 1, 12);
+      const s = Math.min(G.W / iw, G.H / ih) * zoom;
+      pan = [p[0] - q[0] * s - G.W / 2, p[1] - q[1] * s - G.H / 2];
+    }
+    requestDraw();
+  }
+  let panelTimer = 0;
+  const renderPanelSoon = () => { if (!panelTimer) panelTimer = setTimeout(() => { panelTimer = 0; renderPanel(); }, 120); };
+  canvas.addEventListener('pointerdown', pointerdown);
+  canvas.addEventListener('pointermove', pointermove);
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, release);
+  canvas.addEventListener('wheel', wheel, { passive: false });
+
+  // --- Step 3: the photo, at its own resolution (within iOS's canvas
+  // limit), with the outline and (optionally) the names, shared or saved.
+  async function save() {
+    const current = view();
+    if (!current || !image) return;
+    const scale = Math.min(1, Math.sqrt(MAX_PIXELS * .98 / (iw * ih))), w = Math.round(iw * scale), h = Math.round(ih * scale);
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    const g = out.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(image, 0, 0, w, h);
+    // Sizes as on a phone screen showing the whole photo (≈ 1000 px across its long side).
+    const unit = Math.max(w, h) / 1000, G = { cx: w / 2, cy: h / 2, s: Math.max(w, h) / L };
+    const project = projector(G);
+    drawSkyline(g, project, current.skyline?.lift === 0 ? current.skyline.profile : current.surface.profile, { unit });
+    if (namesOn) {
+      const box = [0, 0, w, h];
+      const candidates = labelCandidates(current.labels, project, { enabled: labelSettings(), box, vectorOf: f => f.vector });
+      placeLabels(g, candidates, { box, unit, limit: Math.max(8, Math.round(w / (26 * unit))) });
+    }
+    const blob = await new Promise(resolve => out.toBlob(resolve, 'image/jpeg', .92));
+    if (!blob) { status({ kind: 'note', message: 'The photo could not be saved.' }); return; }
+    const file = new File([blob], `${name}-outline.jpg`, { type: 'image/jpeg' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (error) { if (error?.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'), href = URL.createObjectURL(file);
+    a.href = href; a.download = file.name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 10000);
+  }
+
+  return {
+    active: () => active,
+    start,
+    close,
+    draw,
+    viewChanged,
+    // For tests: the photo's camera state, the summit dots drawn (canvas
+    // pixels) and where a picture point lies on the canvas.
+    state: () => active ? {
+      stage, place: photoPlace, exact, focal: k, focalKnown, rotation: V, pins: pins.map(p => ({ ...p })), fit: fitInfo, rebuilding, rounds, size: [iw, ih], meta,
+      built: view()?.surface.place ?? null, labels: view()?.labels.length ?? 0,
+      dots: hits.map(h => ({ key: h.f.key, name: h.f.name, group: h.group, x: h.x, y: h.y })),
+      screen: geometry ? { cx: geometry.cx, cy: geometry.cy, scale: L * geometry.s } : null,
+    } : null,
+  };
+}

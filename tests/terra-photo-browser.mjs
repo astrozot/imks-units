@@ -1,0 +1,228 @@
+// Photo outline in Terra's panorama (terra/pano-photo.js), end to end on a
+// synthetic landscape: four Gaussian summits east of a plain, served as
+// terrain tiles and names. A photo "taken" at TRUE with a known camera:
+//  1. without location (as iOS's picker gives it): opened from a panorama
+//     1.5 km away, turned by dragging, then three summits pinned onto where
+//     the camera saw them: the place is found by resection and the view is
+//     built again there;
+//  2. with location and heading (exact): two pins fix the camera, and the
+//     third summit then falls on its place in the photo;
+//  3. saved: a JPEG of the photo's own size.
+// CHROME=… PLAYWRIGHT=… node tests/terra-photo-browser.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import http from 'node:http';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { fixtures } from './terra-fixtures.mjs';
+import { destination } from '../js/terrainmodel.js';
+import { terrainFeaturePosition } from '../js/terrainfeatures.js';
+let chromium;
+for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
+if (!chromium) throw new Error('Playwright is required.');
+
+const RAD = Math.PI / 180;
+// --- The landscape: a plain at 500 m, four summits (σ 1.2 km).
+const TRUE = [45.9, 10.8], ROUGH = destination(...TRUE, 300, 1500);
+const PEAKS = [['Alpha', 80, 12000, 2300], ['Bravo', 100, 20000, 2700], ['Charlie', 118, 9000, 1900], ['Delta', 95, 34000, 3000]]
+  .map(([name, az, d, rise], i) => { const [lat, lon] = destination(...TRUE, az, d); return { id: i + 1, name, lat, lon, elevation: 500 + rise }; });
+const heightAt = (lat, lon) => {
+  let h = 500;
+  for (const p of PEAKS) {
+    const dx = (lon - p.lon) * 111320 * Math.cos(lat * RAD), dy = (lat - p.lat) * 110574;
+    h += (p.elevation - 500) * Math.exp(-(dx * dx + dy * dy) / (2 * 1200 ** 2));
+  }
+  return h;
+};
+// Terrarium PNG tiles (512 px), encoded here.
+const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc = buf => { let c = 0xFFFFFFFF; for (const b of buf) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+const chunk = (type, data) => { const head = Buffer.alloc(8); head.writeUInt32BE(data.length); head.write(type, 4); const tail = Buffer.alloc(4); tail.writeUInt32BE(crc(Buffer.concat([Buffer.from(type), data]))); return Buffer.concat([head, data, tail]); };
+const tileCache = new Map();
+function tile(z, x, y) {
+  const key = `${z}/${x}/${y}`;
+  if (tileCache.has(key)) return tileCache.get(key);
+  const n = 512, raw = Buffer.alloc(n * (1 + n * 3));
+  for (let j = 0; j < n; j++) {
+    raw[j * (1 + n * 3)] = 0;
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (j + .5) / n) / 2 ** z))) / RAD;
+    for (let i = 0; i < n; i++) {
+      const lon = (x + (i + .5) / n) / 2 ** z * 360 - 180, v = heightAt(lat, lon) + 32768, o = j * (1 + n * 3) + 1 + i * 3;
+      raw[o] = Math.floor(v / 256); raw[o + 1] = Math.floor(v) % 256; raw[o + 2] = Math.floor((v % 1) * 256);
+    }
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(n, 0); ihdr.writeUInt32BE(n, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const png = Buffer.concat([Buffer.from([0x89, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 1 })), chunk('IEND', Buffer.alloc(0))]);
+  tileCache.set(key, png);
+  return png;
+}
+
+// --- The photo: a JPEG (from the page's canvas) with an EXIF block.
+function exif({ gps }) {
+  const w16 = v => [v >> 8, v & 255], w32 = v => [v >>> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255];
+  // A tiny big-endian TIFF writer: IFDs laid out in order, data after each.
+  const bytes = [77, 77, 0, 42, 0, 0, 0, 8];
+  const ifd = entries => {
+    const at = bytes.length; bytes.push(...w16(entries.length), ...new Array(12 * entries.length + 4).fill(0));
+    entries.forEach(([tag, type, value], i) => {
+      const e = at + 2 + 12 * i;
+      let payload, count;
+      if (typeof value === 'function') { payload = w32(value()); count = 1; }
+      else if (type === 2) { payload = [...Buffer.from(value + '\0')]; count = payload.length; }
+      else if (type === 3) { payload = value.flatMap(w16); count = value.length; }
+      else if (type === 5) { payload = value.flatMap(v => [...w32(Math.round(v * 10000)), ...w32(10000)]); count = value.length; }
+      bytes.splice(e, 8, ...w16(tag), ...w16(typeof value === 'function' ? 4 : type), ...w32(count));
+      if (payload.length <= 4) bytes.splice(e + 8, 4, ...payload, ...new Array(4 - payload.length).fill(0));
+      else { bytes.splice(e + 8, 4, ...w32(bytes.length)); bytes.push(...payload); }
+    });
+    return at;
+  };
+  const dms = v => { const d = Math.floor(v), m = Math.floor((v - d) * 60); return [d, m, ((v - d) * 60 - m) * 60]; };
+  ifd([[0x0112, 3, [1]], [0x8769, 4, () => ifd([[0x9003, 2, '2026:08:14 11:29:58'], [0x9011, 2, '+02:00'], [0xA405, 3, [26]]])],
+    ...(gps ? [[0x8825, 4, () => ifd([[1, 2, 'N'], [2, 5, dms(gps[0])], [3, 2, 'E'], [4, 5, dms(gps[1])], [0x10, 2, 'T'], [0x11, 5, [gps[2]]]])]] : [])]);
+  const app1 = Buffer.concat([Buffer.from([0xFF, 0xE1]), Buffer.from(w16(bytes.length + 8)), Buffer.from('Exif\0\0', 'binary'), Buffer.from(bytes)]);
+  return app1;
+}
+const withExif = (jpeg, app1) => Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(2)]);
+const jpegSize = buf => { for (let i = 2; i < buf.length;) { const m = buf[i + 1], len = buf.readUInt16BE(i + 2); if (m >= 0xC0 && m <= 0xC2) return [buf.readUInt16BE(i + 7), buf.readUInt16BE(i + 5)]; i += 2 + len; } return null; };
+
+// --- Server and network.
+const root = path.resolve(new URL('..', import.meta.url).pathname), fixture = fixtures();
+const server = http.createServer(async (req, res) => {
+  try {
+    let file = path.join(root, decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
+    if (!file.startsWith(root + '/')) throw new Error('Outside repository');
+    if ((await fs.stat(file)).isDirectory()) file = path.join(file, 'index.html');
+    res.setHeader('Content-Type', ({ '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' })[path.extname(file)] || 'application/octet-stream');
+    res.end(await fs.readFile(file));
+  } catch { res.writeHead(404); res.end(); }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+try {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 800 }, geolocation: { latitude: ROUGH[0], longitude: ROUGH[1], accuracy: 10 } });
+  await context.grantPermissions(['geolocation'], { origin });
+  // The map starts at the rough place (the Panorama button opens at its centre).
+  await context.addInitScript(([lat, lon]) => { if (!localStorage.getItem('terra:camera')) localStorage.setItem('terra:camera', JSON.stringify({ center: [lon, lat], zoom: 12 })); }, ROUGH);
+  const rows = Buffer.from(JSON.stringify(PEAKS.map(p => [p.id, p.name, p.lat, p.lon, p.elevation, 'PK', 'O']))), checksum = crypto.createHash('sha256').update(rows).digest('hex');
+  let grass;
+  await context.route('**/*', async route => {
+    const url = new URL(route.request().url()), pathname = url.pathname;
+    if (url.origin === origin) {
+      if (pathname.includes('/terrain-names/')) {
+        if (pathname.endsWith('/index.json')) return route.fulfill({ json: { version: 2, tileDegrees: 10, tiles: pathname.endsWith('/terrain-names/index.json') ? { '13-19': { count: PEAKS.length, sha256: checksum } } : {} } });
+        return route.fulfill({ contentType: 'application/json', body: rows });
+      }
+      return route.continue();
+    }
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    if (url.hostname === 'terra-tiles.marco-lombardi.workers.dev') {
+      if (pathname === '/tilejson') return route.fulfill({ json: { tiles: ['https://tiles.openfreemap.org/planet/photo_test/{z}/{x}/{y}.pbf'] }, headers: cors });
+      return route.fulfill({ contentType: 'application/x-protobuf', body: fixture.vectorTile, headers: cors });
+    }
+    if (url.hostname === 'tiles.mapterhorn.com') {
+      const [z, x, y] = pathname.slice(1).replace(/\.\w+$/, '').split('/').map(Number);
+      return route.fulfill({ contentType: 'image/png', body: tile(z, x, y), headers: cors });
+    }
+    if (url.hostname === 'planetarycomputer.microsoft.com' && grass) return route.fulfill({ contentType: 'image/png', body: grass, headers: cors });
+    return route.abort();
+  });
+  const page = await context.newPage(), errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  if (process.env.TERRA_DEBUG) page.on('console', message => console.log(message.type(), message.text()));
+  await page.goto(origin + '/terra/');
+  await page.waitForFunction(() => !document.querySelector("#open-mountains").disabled).catch(error => { throw new Error(`Terra did not start: ${errors.join("; ") || error.message}`); });
+  grass = Buffer.from((await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'); g.fillStyle = 'rgb(30,30,30)'; g.fillRect(0, 0, 512, 512); return c.toDataURL(); })).split(',')[1], 'base64');
+  const jpeg = Buffer.from((await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 1200; c.height = 900;
+    const g = c.getContext('2d'), sky = g.createLinearGradient(0, 0, 0, 900); sky.addColorStop(0, '#5d8bc7'); sky.addColorStop(1, '#c9d6e0');
+    g.fillStyle = sky; g.fillRect(0, 0, 1200, 900); g.fillStyle = '#56624f'; g.fillRect(0, 560, 1200, 340);
+    return c.toDataURL('image/jpeg', .9);
+  })).split(',')[1], 'base64');
+  const photoFile = gps => ({ name: 'IMG_0001.JPG', mimeType: 'image/jpeg', buffer: withExif(jpeg, exif({ gps })) });
+
+  // The camera that took the photo: heading 100°, 3° up, level, 26 mm.
+  const trueCamera = await page.evaluate(async () => {
+    const { photoRotation } = await import('/js/photometa.js');
+    const down = [0, -Math.cos(3 * Math.PI / 180), -Math.sin(3 * Math.PI / 180)];
+    return { rotation: photoRotation(100, down), focal: 26 / Math.hypot(36, 24) * Math.hypot(1200, 900) / 1200 };
+  });
+  // Where a summit lies in the photo (canvas pixels, for the current layout).
+  const truePixel = (peak, state) => page.evaluate(async ({ peak, camera, place, eye, screen }) => {
+    const { landmarkDirection, picturePoint } = await import('/js/resection.js');
+    const u = picturePoint(camera.rotation, camera.focal, landmarkDirection(place, eye, [peak.lat, peak.lon, peak.elevation]));
+    return [screen.cx + u[0] * screen.scale, screen.cy + u[1] * screen.scale];
+  }, { peak, camera: trueCamera, place: TRUE, eye: heightAt(...TRUE) + 2, screen: state.screen });
+  const canvasBox = await (async () => { await page.click('#open-mountains'); return page.locator('#mountain-canvas').boundingBox(); })();
+  await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.ready === 'true', null, { timeout: 180000 });
+  // The photo's state (the viewer keeps a test hook on its dialog).
+  await page.evaluate(() => { window.terraPhotoState = () => document.querySelector('#mountain-dialog').photoState?.(); });
+  const state = () => page.evaluate(() => window.terraPhotoState() ?? undefined);
+  const drag = async (from, to, steps = 12) => {
+    await page.mouse.move(canvasBox.x + from[0], canvasBox.y + from[1]); await page.mouse.down();
+    await page.mouse.move(canvasBox.x + to[0], canvasBox.y + to[1], { steps }); await page.mouse.up();
+  };
+  const settled = () => page.waitForFunction(() => { const s = window.terraPhotoState(); return s && !s.rebuilding && s.labels > 0 && s.dots.length > 0; }, null, { timeout: 180000 });
+  const pin = async name => {
+    const s = await state(), dot = s.dots.find(d => d.name === name);
+    if (!dot && process.env.TERRA_DEBUG) console.log(JSON.stringify({ name, pins: s.pins.map(p => [p.name, p.u]), place: s.place, focal: s.focal, fit: s.fit, labels: s.labels, screen: s.screen, want: await truePixel(PEAKS.find(p => p.name === name), s) }));
+    assert.ok(dot, `${name}'s dot is drawn (${s.dots.map(d => d.name)})`);
+    await drag([dot.x, dot.y], await truePixel(PEAKS.find(p => p.name === name), s));
+  };
+
+  // --- 1. No location: from the panorama 1.5 km away, found by three pins.
+  await page.click('#pano-photo');
+  await page.setInputFiles('#pano-photo-file', photoFile(null));
+  await page.waitForSelector('.photo-sheet:not([hidden])');
+  const sheet = await page.locator('.photo-sheet').textContent();
+  assert.match(sheet, /No location/); assert.doesNotMatch(sheet, /Where the photo says/);
+  assert.equal(await page.locator('.photo-exact input').isChecked(), false, 'a rough place is approximate');
+  await page.click('.photo-sheet [data-act="go"]');
+  await page.waitForFunction(() => window.terraPhotoState()?.stage === 'align');
+  let s = await state();
+  assert.ok(s.focalKnown, 'lens from the photo');
+  const opened = JSON.parse(await page.locator('#mountain-canvas').getAttribute('data-place'));
+  assert.ok(terrainFeaturePosition(s.place, ...opened).distance < 1, 'starts from the panorama open');
+  assert.ok(terrainFeaturePosition(s.place, ...TRUE).distance > 1000, `starts ${Math.round(terrainFeaturePosition(s.place, ...TRUE).distance)} m away`);
+  // No heading: the outline faces north. Turn it east by dragging left.
+  for (let i = 0; i < 3; i++) await drag([800, 300], [400, 300], 8);
+  await settled();
+  for (const name of ['Alpha', 'Bravo', 'Charlie']) await pin(name);
+  s = await state();
+  assert.equal(s.pins.length, 3);
+  await page.waitForFunction(() => { const s = window.terraPhotoState(); return s.rounds > 0 && !s.rebuilding; }, null, { timeout: 240000 });
+  await settled();
+  s = await state();
+  const off = terrainFeaturePosition(s.place, ...TRUE).distance;
+  assert.ok(off < 150, `found ${Math.round(off)} m from where the photo was taken (fit ${JSON.stringify({ rms: s.fit?.rms, uncertainty: s.fit?.uncertainty })})`);
+  assert.ok(terrainFeaturePosition(s.built, ...s.place).distance < 40, 'the view was built at the place found');
+  assert.match(await page.locator('.photo-status').textContent(), /place/);
+  await page.click('.photo-panel [data-act="close"]');
+  assert.equal(await state(), undefined);
+
+  // --- 2. With location and heading: exact; two pins fix the camera.
+  await page.click('#pano-photo');
+  await page.setInputFiles('#pano-photo-file', photoFile([...TRUE, 97]));
+  await page.waitForSelector('.photo-sheet:not([hidden])');
+  assert.match(await page.locator('.photo-sheet').textContent(), /Where the photo says/);
+  assert.equal(await page.locator('.photo-exact input').isChecked(), true);
+  await page.click('.photo-sheet [data-act="go"]');
+  await settled();
+  s = await state();
+  assert.ok(terrainFeaturePosition(s.built, ...TRUE).distance < 5, 'built where the photo says');
+  await pin('Alpha'); await pin('Bravo');
+  s = await state();
+  const charlie = PEAKS.find(p => p.name === 'Charlie'), seen = s.dots.find(d => d.name === 'Charlie'), want = await truePixel(charlie, s);
+  assert.ok(seen && Math.hypot(seen.x - want[0], seen.y - want[1]) < 6, `Charlie ${seen && Math.hypot(seen.x - want[0], seen.y - want[1]).toFixed(1)} px from its place`);
+  assert.ok(terrainFeaturePosition(s.place, ...TRUE).distance < 1, 'an exact place stays');
+
+  // --- 3. Saved: the photo's own size, as a JPEG.
+  const download = page.waitForEvent('download');
+  await page.click('.photo-panel [data-act="save"]');
+  const saved = await fs.readFile(await (await download).path());
+  assert.deepEqual(jpegSize(saved), [1200, 900]);
+  assert.deepEqual(errors, []);
+  console.log(`terra photo outline: ok (place found ${Math.round(off)} m from the truth, from ${Math.round(terrainFeaturePosition(opened, ...TRUE).distance)} m away)`);
+} finally { await browser.close(); server.close(); }
