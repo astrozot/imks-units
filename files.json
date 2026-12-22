@@ -2,16 +2,16 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v392",
-   "digest": "ab50069ccdf226c2"
+   "version": "v393",
+   "digest": "b2e5c00197139f07"
   },
   "terra/sw.js": {
-   "version": "terra-v180",
-   "digest": "160c8b7cb311d818"
+   "version": "terra-v181",
+   "digest": "d0bb496ae171844c"
   },
   "aqua/sw.js": {
-   "version": "aqua-v41",
-   "digest": "469061c5165c3b7b"
+   "version": "aqua-v42",
+   "digest": "6eb59a8f4cf35179"
   }
  },
  "files": {
@@ -19,7 +19,7 @@
   "aqua/": "3309aac002d82c9e",
   "aqua/app.js": "71c243b4a3a5f561",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "b8d34316b4dbc1a8",
+  "aqua/config.js": "62cef045e362bb1c",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -70,6 +70,7 @@
   "js/atmosphere.js": "4e81e9b341c3087b",
   "js/binarydata.js": "83e9a83b00fda411",
   "js/calendars.js": "acf993e8a2cc49a6",
+  "js/cameradevices.js": "2aafcf0f94c9c30c",
   "js/catalog.js": "9fc49b2a086da788",
   "js/cloudlayer.js": "6187b191fcbac8b2",
   "js/coast.js": "55a61be267c24e8e",
@@ -118,7 +119,7 @@
   "js/occultations.js": "c51ac49f1ab85150",
   "js/osmmap.js": "8766bbcdaab910f0",
   "js/pagezoom.js": "7ba542392c835160",
-  "js/phonecamera.js": "2659b59020367d26",
+  "js/phonecamera.js": "43e82512e8aebfa0",
   "js/phoneorientation.js": "7bb3af750b3b977b",
   "js/precipitation.js": "b710881b80221a60",
   "js/precision-cio-longterm.js": "68e287def3e19ed5",
@@ -188,6 +189,7 @@
   "js/timezoneboundaries.js": "d4c4a10d32bf2c7a",
   "js/timezonemap.js": "35626bb5b04f0c83",
   "js/translations.js": "3c15b2b636be720f",
+  "js/twopoint.js": "80fd2df71be86f98",
   "js/tzlookup.js": "a32a4d9db3dc71a9",
   "js/units.js": "e6dbe87ee323692d",
   "js/unum.js": "9a49931b0be4b060",
@@ -201,7 +203,7 @@
   "terra/avalanche-layer.js": "8d961289c1036509",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "b4966f57647d6e6e",
-  "terra/config.js": "ba4c68f176cb32ef",
+  "terra/config.js": "5698e9ded167881d",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
   "terra/download.js": "fbaed117af69f628",
@@ -227,7 +229,7 @@
   "terra/mountain-names-worker.js": "06ac33a47117cfe9",
   "terra/mountain-ring-worker.js": "186b65727d2ffd72",
   "terra/mountain-worker.js": "73e91fa26591f78c",
-  "terra/mountains.js": "9ad28f7f59668cd9",
+  "terra/mountains.js": "9f2db70f0ecc162a",
   "terra/my-map.js": "d05aea264232ffb4",
   "terra/orientation.js": "43617a8630be34e7",
   "terra/pano-phone.js": "19e1f3026be290b8",

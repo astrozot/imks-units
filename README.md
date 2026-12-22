@@ -610,10 +610,16 @@ Camera mode uses the phone's full roll even if Keep the horizon level is enabled
 The camera needs HTTPS and browser permission. Only video is requested; the
 feed is processed locally, with no recording or upload. Camera access stops
 on close, switching to Chart, hiding/leaving the app or closing the explorer.
-The initial zoom estimates a 78° diagonal main-camera video field, adjusted
-for the actual video dimensions and viewport crop. Browser APIs do not expose
-calibrated lens intrinsics, and lens selection, stabilization, digital crop and
-distortion can vary by device; manual alignment remains necessary. Both views zoom to the same largest
+The field of view comes from the phone model's published 35 mm-equivalent
+focal lengths (`js/cameradevices.js`: iPhones, iPads, common Android phones),
+adjusted for the actual video dimensions and viewport crop. iOS does not name
+the model: the screen narrows it, and the Lens panel lets the user choose it;
+Android Chrome reports it. Otherwise a 78° diagonal main camera is assumed.
+Video formats may use less of the sensor than the photo, so in Terra's
+panorama the Lens panel's **Align two peaks** measures the video itself: drag
+one peak of the drawing onto the camera image, then a second far from it; the
+first stays put while the field of view and heading follow (`js/twopoint.js`).
+Distortion is not modelled, and manual alignment remains necessary. Both views zoom to the same largest
 magnification. The AZ/EQ/GA button chooses the mount: alt-az keeps the
 horizon level with the zenith up; equatorial keeps RA and Dec of date fixed
 with the celestial pole up; galactic keeps longitude and latitude fixed
@@ -1151,6 +1157,8 @@ assuming a fixed declination for every observing place. Alignment lasts until
 following is turned off. The horizon-level option is remembered across sessions.
 
 `node tests/phonecamera.mjs` checks camera field-of-view and projection geometry.
+`node tests/twopoint.mjs` checks the two-peak alignment (focal length and
+heading from synthetic sensors with errors) and the camera model database.
 `node tests/phonecamera-browser.mjs` uses synthetic video and sensors to check
 long press/tap behavior, initial field, pan/pinch, upright GPU video pixels,
 permission denial, sensor-driven motion, delayed camera permission,

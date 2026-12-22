@@ -1,8 +1,11 @@
 // A local, video-only camera feed. Nothing is recorded or sent to a service.
 // Browsers expose resolution/zoom, but no calibrated lens field of view: the
-// field is estimated from the kind of lens, and measured by panning
+// field comes from the phone model's specifications (cameradevices.js),
+// else is estimated from the kind of lens; it is measured by aligning two
+// peaks (twopoint.js, driven by the view) or by panning
 // (lenscalibration.js), saved per lens and frame shape on this device.
 import { grayBytes, predictShift, calibrateFrames } from './lenscalibration.js';
+import { DEVICES, deviceById, deviceHints, deviceModel, candidates, lensFocal } from './cameradevices.js';
 
 // A main camera's full 4:3 frame is about 78° across the diagonal (a 26 mm
 // full-frame equivalent). Focal lengths below are in units of the frame's
@@ -151,6 +154,9 @@ export class PhoneCamera {
   constructor(container, changed, { onFrame = () => {} } = {}) {
     this.container=container; this.changed=changed; this.onFrame=onFrame; this.generation=0; this.stream=null; this.pending=false;
     this.lenses=[]; this.lens=null; this.listeners=new Set(); this.frameTime=null; this.clock='display'; this.calibration=null;
+    // The phone model: chosen (saved), else the models this screen (or
+    // Android's model name) may be. alignment: two-peak alignment state.
+    this.hints=null; this.possible=[]; this.alignment=null; this.trial=null;
   }
   get active() { return Boolean(this.stream); }
   // Panels listen for lens, calibration and progress changes.
@@ -176,6 +182,7 @@ export class PhoneCamera {
       const devices=await navigator.mediaDevices.enumerateDevices().catch(()=>[]);
       if (generation!==this.generation) { stream.getTracks().forEach(t=>t.stop()); return false; }
       this.lenses=backLenses(devices);
+      this.identify();
       const current=stream.getVideoTracks()[0]?.getSettings().deviceId, saved=loadStore().lens;
       const currentLens=this.lenses.find(l=>l.deviceId===current);
       // Among several "main" cameras (a virtual one with an unknown name),
@@ -260,7 +267,7 @@ export class PhoneCamera {
   async useLens(deviceId) {
     const lens=this.lenses.find(l=>l.deviceId===deviceId);
     if (!lens || !this.active || this.pending || lens===this.lens) return;
-    this.cancelCalibration();
+    this.cancelCalibration(); this.cancelAlignment();
     const generation=this.generation, old=this.stream;
     this.switching=true; this.notify();
     try {
@@ -288,9 +295,44 @@ export class PhoneCamera {
     if (record) store.lenses[key]={...record,at:new Date().toISOString().slice(0,10)}; else delete store.lenses[key];
     saveStore(store); this.redraw(); this.notify();
   }
-  // Focal length in units of the frame's long side: measured, else by lens.
-  focalRatio() { return this.record()?.focal || LENS_FOCAL[this.lens?.kind || 'main']; }
+  // The models this device may be; Android's model name comes later.
+  identify() {
+    if (this.hints) return;
+    this.hints=deviceHints(); this.possible=candidates(this.hints);
+    deviceModel().then(model=>{ if (!model) return; this.hints={...this.hints,model}; this.possible=candidates(this.hints); this.redraw(); this.notify(); });
+  }
+  device() { return deviceById(loadStore().device); }
+  chooseDevice(id) {
+    const store=loadStore();
+    if (id && deviceById(id)) store.device=id; else delete store.device;
+    saveStore(store); this.redraw(); this.notify();
+  }
+  // The lens's focal length from the specifications: { focal, device } for
+  // the chosen model, { focal, shared } when all candidates agree, or null.
+  specified() { return lensFocal(this.lens?.kind || 'main',this.device(),this.possible); }
+  // Focal length in units of the frame's long side: while aligning, the
+  // trial; then measured or adjusted; else the model's; else by lens.
+  focalRatio() { return this.trial || this.record()?.focal || this.specified()?.focal || LENS_FOCAL[this.lens?.kind || 'main']; }
   calibrated() { const r=this.record(); return r ? r.source : null; }
+  // Two-peak alignment, driven by the view (its drags): step 1 and 2 are
+  // the two peaks. setTrial shows a focal length while dragging.
+  beginAlignment() {
+    if (!this.active || this.pending) return false;
+    this.cancelCalibration(); this.alignment={step:1,key:this.key()}; this.trial=null; this.notify(); return true;
+  }
+  setTrial(focal) { if (this.alignment) { this.trial=focal; this.redraw(); } }
+  alignmentStep(step) { if (this.alignment) { this.alignment.step=step; this.notify(); } }
+  finishAlignment(focal) {
+    const a=this.alignment; if (!a) return null;
+    this.alignment=null; this.trial=null;
+    if (this.key()!==a.key) { this.notify(); return null; }
+    const r=this.record(), spec=this.specified()?.focal;
+    const record={...(r||{}),focal,source:'peaks',...(spec ? {specified:spec} : {})};
+    delete record.error;
+    this.saveRecord(record);
+    return {...record,...this.geometry(1,1)};
+  }
+  cancelAlignment() { if (!this.alignment) return; this.alignment=null; this.trial=null; this.redraw(); this.notify(); }
   // How long a frame lags behind the sensors (ms), on the current frame clock.
   delay() { const r=this.record(); return Number.isFinite(r?.delay) && r.clock===this.clock ? r.delay : DEFAULT_DELAY[this.clock]; }
   // When the latest frame shows the scene: draw the overlay for the phone's
@@ -299,9 +341,10 @@ export class PhoneCamera {
   // Fine-tune the field of view by hand (factor > 1 narrows it).
   adjust(factor) {
     const r=this.record();
-    this.saveRecord({...(r||{}),focal:this.focalRatio()*factor,source:r?.source==='pan' || r?.source==='pan, adjusted' ? 'pan, adjusted' : 'adjusted'});
+    const measured=r?.source?.match(/^(pan|peaks)/)?.[1];
+    this.saveRecord({...(r||{}),focal:this.focalRatio()*factor,source:measured ? `${measured}, adjusted` : 'adjusted'});
   }
-  resetLens() { this.cancelCalibration(); this.saveRecord(null); }
+  resetLens() { this.cancelCalibration(); this.cancelAlignment(); this.saveRecord(null); }
   // gnomonic: the view uses the camera's projection (cameraGeometry).
   draw(width,height,radius,gnomonic=false) {
     this.view=[width,height,radius,gnomonic];
@@ -318,7 +361,7 @@ export class PhoneCamera {
   calibrate({ rotationAt, hold = () => () => {} }) {
     if (!this.active || this.pending) return Promise.reject(new Error('Start the camera first.'));
     if (!this.video.requestVideoFrameCallback) return Promise.reject(new Error('This browser cannot time camera frames; set the field of view by hand.'));
-    this.cancelCalibration();
+    this.cancelCalibration(); this.cancelAlignment();
     const video=this.video, long=200, release=hold();
     return new Promise((resolve, reject) => {
       const scale=long/Math.max(video.videoWidth,video.videoHeight), w=Math.round(video.videoWidth*scale), h=Math.round(video.videoHeight*scale);
@@ -371,7 +414,7 @@ export class PhoneCamera {
   }
   cancelCalibration() { this.calibration?.cancel(); }
   stop() {
-    this.cancelCalibration();
+    this.cancelCalibration(); this.cancelAlignment();
     this.generation++; this.pending=false;
     this.orientation?.removeEventListener('change',this.rotated); this.orientation=this.rotated=null;
     this.stream?.getTracks().forEach(t=>t.stop()); this.stream=null;
@@ -396,13 +439,40 @@ const CSS = `.camera-lens{position:absolute;z-index:6;left:12px;right:12px;max-w
 .camera-lens button.camera-lens-wide{flex:1}
 .camera-lens-close{min-width:34px;padding:0!important}
 .camera-lens p{margin:6px 0 0;opacity:.86;font-size:13px}
+.camera-lens select{flex:1;min-width:0;min-height:34px;padding:4px 8px;border:0;border-radius:12px;background:#ffffff24;color:#fff;font:inherit}
+.camera-lens select option,.camera-lens select optgroup{color:#000}
+.camera-lens p.camera-lens-step{opacity:1;font-size:14px}
 .camera-lens-bar{height:5px;border-radius:3px;background:#ffffff2a;overflow:hidden;margin-top:8px}
 .camera-lens-bar span{display:block;height:100%;width:0;background:#f0b44c}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// The phone model picker: the models this device may be first.
+function deviceOptions(camera) {
+  const chosen = camera.device()?.id || '', possible = camera.possible;
+  const option = d => `<option value="${esc(d.id)}" ${d.id === chosen ? 'selected' : ''}>${esc(d.name)}</option>`;
+  const groups = possible.length ? [`<optgroup label="Matching this device">${possible.map(option).join('')}</optgroup>`] : [];
+  for (const family of ['iPhone', 'iPad', 'Android']) {
+    const rest = DEVICES.filter(d => d.family === family && !possible.includes(d));
+    if (rest.length) groups.push(`<optgroup label="${family}">${rest.map(option).join('')}</optgroup>`);
+  }
+  return `<option value="" ${chosen ? '' : 'selected'}>${possible.length ? 'Phone model: not chosen' : 'Phone model: other / not listed'}</option>${groups.join('')}`;
+}
+// Where the field of view comes from, in words.
+function fieldSource(camera) {
+  const source = camera.calibrated(), spec = camera.specified();
+  if (source === 'peaks') return 'measured on two peaks';
+  if (source === 'peaks, adjusted') return 'measured on two peaks, adjusted by hand';
+  if (source === 'pan') return 'measured by panning';
+  if (source === 'pan, adjusted') return 'measured, adjusted by hand';
+  if (source === 'adjusted') return 'adjusted by hand';
+  if (spec?.device) return `from the ${spec.device.name} specifications${spec.device.approx ? ' (approximate)' : ''}`;
+  if (spec?.shared) return `from the specifications of ${spec.shared.length > 1 ? 'the models with this screen' : spec.shared[0].name}`;
+  return 'estimated: choose your phone model';
+}
 // rotationAt(time): the phone camera's rotation then (null when not
 // following); hold(): keeps the tracker's history for a calibration and
 // returns its release; onToggle(open) when the panel opens or closes.
-export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle = () => {} }) {
+// twoPeaks: the view supports alignment on two peaks (its drags drive it).
+export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle = () => {}, twoPeaks = false }) {
   if (!document.getElementById('camera-lens-css')) {
     const style = document.createElement('style'); style.id = 'camera-lens-css'; style.textContent = CSS; document.head.append(style);
   }
@@ -412,20 +482,31 @@ export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle =
   const render = () => {
     if (panel.hidden) return;
     if (!camera.active || camera.pending || !camera.video?.videoWidth) { panel.innerHTML = '<div class="camera-lens-head"><span>Lens</span><button type="button" class="camera-lens-close" data-lens="close" aria-label="Close">✕</button></div><p>Starting the camera…</p>'; return; }
-    const g = camera.geometry(1, 1), source = camera.calibrated(), calibrating = camera.calibration;
-    const status = source === 'pan' ? 'measured by panning' : source === 'pan, adjusted' ? 'measured, adjusted by hand' : source === 'adjusted' ? 'adjusted by hand' : 'estimated';
+    const g = camera.geometry(1, 1), source = camera.calibrated(), calibrating = camera.calibration, aligning = camera.alignment;
+    const status = fieldSource(camera);
+    if (aligning) {
+      panel.innerHTML = `<div class="camera-lens-head"><span>Align two peaks · ${aligning.step} of 2</span><button type="button" class="camera-lens-close" data-lens="close" aria-label="Close">✕</button></div>
+        <p class="camera-lens-step" role="status">${aligning.step === 1
+          ? 'Drag a peak of the drawing (its dot, or a point of the skyline) onto the same peak in the camera image.'
+          : 'Now drag a second peak, far from the first (best near the other side of the screen), onto its place in the image. The first stays put; the field of view follows.'}</p>
+        <p>Field of view ${g.across.toFixed(1)}° × ${g.down.toFixed(1)}°</p>
+        ${message ? `<p role="status">${esc(message)}</p>` : ''}
+        <div class="camera-lens-row"><button type="button" class="camera-lens-wide" data-lens="align-cancel">Cancel</button></div>`;
+      return;
+    }
     const lenses = camera.lenses.length > 1 ? `<div class="camera-lens-row" role="group" aria-label="Camera">${camera.lenses.map(l => `<button type="button" data-lens="use" data-device="${esc(l.deviceId)}" aria-pressed="${l === camera.lens}" title="${esc(l.label)}" ${camera.switching || calibrating ? 'disabled' : ''}>${esc(l.name)}</button>`).join('')}</div>` : '';
     panel.innerHTML = `<div class="camera-lens-head"><span>Lens${camera.lens ? ` · ${esc(camera.lens.name)}` : ''}</span><button type="button" class="camera-lens-close" data-lens="close" aria-label="Close">✕</button></div>
       ${lenses}
+      <div class="camera-lens-row"><select data-lens="device" aria-label="Phone model" ${calibrating ? 'disabled' : ''}>${deviceOptions(camera)}</select></div>
       <p>Field of view ${g.across.toFixed(1)}° × ${g.down.toFixed(1)}° · ${camera.video.videoWidth}×${camera.video.videoHeight} · ${status}${source?.startsWith('pan') ? ` · video delay ${camera.delay()} ms` : ''}</p>
       ${calibrating ? `<p>${calibrating.phase === 'computing' ? 'Measuring the lens…' : 'Pan slowly left and right across the landscape, a few times…'}</p><div class="camera-lens-bar"><span style="width:${Math.round(calibrating.progress * 100)}%"></span></div><div class="camera-lens-row"><button type="button" class="camera-lens-wide" data-lens="cancel">Cancel</button></div>`
-        : `<div class="camera-lens-row"><button type="button" class="camera-lens-wide" data-lens="calibrate">Calibrate by panning</button></div>
+        : `<div class="camera-lens-row">${twoPeaks ? '<button type="button" class="camera-lens-wide" data-lens="align">Align two peaks</button>' : ''}<button type="button" class="camera-lens-wide" data-lens="calibrate">Calibrate by panning</button></div>
       <div class="camera-lens-row" role="group" aria-label="Adjust the field of view"><button type="button" data-lens="wider" aria-label="Wider field of view">Wider</button><button type="button" data-lens="narrower" aria-label="Narrower field of view">Narrower</button><button type="button" data-lens="reset" ${source ? '' : 'disabled'}>Reset</button></div>`}
       ${message ? `<p role="status">${esc(message)}</p>` : ''}`;
   };
   let shown = null;
   const off = camera.listen(() => {
-    const bar = panel.querySelector('.camera-lens-bar span'), phase = camera.calibration?.phase || null;
+    const bar = panel.querySelector('.camera-lens-bar span'), phase = camera.calibration?.phase || (camera.alignment ? `align${camera.alignment.step}` : null);
     // Progress alone: update the bar without rebuilding the buttons.
     if (bar && phase && phase === shown) bar.style.width = `${Math.round(camera.calibration.progress * 100)}%`;
     else { shown = phase; render(); }
@@ -433,12 +514,15 @@ export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle =
   panel.addEventListener('click', async event => {
     const button = event.target.closest('button[data-lens]'); if (!button) return;
     const action = button.dataset.lens;
-    if (action === 'close') { show(false); return; }
+    if (action === 'close') { camera.cancelAlignment(); show(false); return; }
+    if (action === 'device') return;
     message = '';
     if (action === 'use') { try { await camera.useLens(button.dataset.device); } catch (error) { say(error.message); } }
     else if (action === 'wider' || action === 'narrower') camera.adjust(action === 'wider' ? 1 / 1.005 : 1.005);
-    else if (action === 'reset') { camera.resetLens(); message = 'Back to the estimated field of view.'; }
+    else if (action === 'reset') { camera.resetLens(); message = camera.specified() ? 'Back to the model’s field of view.' : 'Back to the estimated field of view.'; }
     else if (action === 'cancel') camera.cancelCalibration();
+    else if (action === 'align') { if (!rotationAt(performance.now())) message = 'Alignment needs the phone’s orientation: turn on following first.'; else camera.beginAlignment(); }
+    else if (action === 'align-cancel') { camera.cancelAlignment(); message = 'Alignment cancelled.'; }
     else if (action === 'calibrate') {
       if (!rotationAt(performance.now())) { message = 'Calibration needs the phone’s orientation: turn on following first.'; render(); return; }
       const run = camera.calibrate({ rotationAt, hold });
@@ -448,6 +532,15 @@ export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle =
     }
     render();
   });
+  panel.addEventListener('change', event => {
+    if (event.target.dataset.lens !== 'device') return;
+    camera.chooseDevice(event.target.value);
+    const spec = camera.specified();
+    message = camera.calibrated() ? 'Saved. The measured field of view is kept; Reset uses the model’s.' : spec ? `Field of view from the specifications${spec.device?.approx ? ' (approximate)' : ''}; align two peaks to measure the video’s.` : '';
+    render();
+  });
   const show = (on = panel.hidden) => { panel.hidden = !on; message = ''; render(); onToggle(on); return on; };
-  return { element: panel, show, get open() { return !panel.hidden; }, destroy() { off(); camera.cancelCalibration(); panel.remove(); } };
+  // A message from the view (the alignment's result).
+  const report = text => { message = text; render(); };
+  return { element: panel, show, report, get open() { return !panel.hidden; }, destroy() { off(); camera.cancelCalibration(); camera.cancelAlignment(); panel.remove(); } };
 }

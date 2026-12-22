@@ -399,6 +399,26 @@ try {
   // across the screen: the estimated main lens, 2·atan(1/(2·0.772)) ≈ 66°.
   await page.waitForFunction(() => /· 66° wide/.test(document.querySelector('#mountain-bearing').textContent));
   if (process.env.TERRA_CAMERA_SCREENSHOT) { await page.waitForTimeout(1500); await page.screenshot({ path: process.env.TERRA_CAMERA_SCREENSHOT }); }
+  // Two-peak alignment from the lens panel: the first drag lines up one
+  // point (20 px); the second drags a point half a screen (450 px) from it
+  // 60 px farther out, so the two are 1.13× as far apart: the focal length
+  // grows about as much, and the field across narrows from 66° to ~59.5°.
+  await page.click('#pano-lens-button');
+  await page.locator('.camera-lens [data-lens="align"]').click();
+  await page.waitForFunction(() => /Align two peaks · 1 of 2/.test(document.querySelector('.camera-lens').textContent));
+  const ya = scene.y + scene.height * .62, xa = scene.x + scene.width * .25, xb = scene.x + scene.width * .75;
+  await page.mouse.move(xa, ya); await page.mouse.down(); await page.mouse.move(xa + 20, ya, { steps: 4 }); await page.mouse.up();
+  await page.waitForFunction(() => /Align two peaks · 2 of 2/.test(document.querySelector('.camera-lens').textContent));
+  await page.mouse.move(xb + 20, ya); await page.mouse.down(); await page.mouse.move(xb + 80, ya, { steps: 6 }); await page.mouse.up();
+  await page.waitForFunction(() => /Measured: /.test(document.querySelector('.camera-lens').textContent));
+  const aligned = Number((await page.locator('#mountain-bearing').textContent()).match(/· (\d+)° wide/)[1]);
+  assert.ok(aligned >= 58 && aligned <= 61, `Two-peak alignment narrows the field to ~59.5° (got ${aligned}°)`);
+  const lensStore = await page.evaluate(() => JSON.parse(localStorage.getItem('imks-camera-lens-v2')));
+  assert.equal(Object.values(lensStore.lenses)[0].source, 'peaks');
+  assert.match(await page.locator('.camera-lens').textContent(), /measured on two peaks/);
+  await page.locator('.camera-lens [data-lens="reset"]').click();
+  await page.waitForFunction(() => /· 66° wide/.test(document.querySelector('#mountain-bearing').textContent));
+  await page.locator('.camera-lens [data-lens="close"]').click();
   await page.click('#pano-camera');
   await page.waitForFunction(() => document.querySelector('#mountain-dialog').dataset.camera === 'off' && !document.querySelector('canvas.coelum-camera'));
   await page.click('#mountain-compass');

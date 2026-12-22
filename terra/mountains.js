@@ -8,6 +8,7 @@ import { prefetchTerrainNames } from '../js/terrainnames.js';
 import { PhoneCamera, lensPanel } from '../js/phonecamera.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from '../js/terrainlens.js';
 import { followPhone, screenAngle, unproject, projectView, rotateView, lookOf, IDENTITY } from './pano-phone.js';
+import { landmark, fitTwoPoints, quaternionMatrix, turnedCamera, mul as mulMatrix, transpose as transposeMatrix } from '../js/twopoint.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION } from './terrain-source.js';
 import { WalkingView, walkingDistance } from './walking.js';
 import { sunPosition } from './sun.js';
@@ -190,9 +191,11 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const following = () => !!phone?.tracker.filtered;
   const camera = new PhoneCamera(root.querySelector('.mountain-scene'), () => syncCamera());
   const cameraOn = () => camera.active && !camera.pending;
-  // The lens panel (back cameras, field of view, calibration by panning),
-  // opened from a button beside the camera's while the overlay is on.
+  // The lens panel (back cameras, phone model, field of view, alignment on
+  // two peaks, calibration by panning), opened from a button beside the
+  // camera's while the overlay is on.
   const lensUI = lensPanel(camera, {
+    twoPeaks: true,
     rotationAt: time => following() ? phone.tracker.rotationAt(time, screenAngle()) : null,
     hold: () => phone?.tracker.holdHistory() ?? (() => {}),
     say: message => status({ kind: 'note', message }),
@@ -490,7 +493,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     const gnomonic = cameraOn() && !!camera.video?.videoWidth;
     const radius = gnomonic ? camera.geometry(W, H, { gnomonic: true }).radius * cameraZoom : W / (2 * Math.tan(fov * Math.PI / 720));
     shownFov = gnomonic ? 2 * Math.atan(W / radius) / RAD : fov;
-    view = { W, H, radius, rotation, gnomonic };
+    view = { W, H, radius, rotation, gnomonic, focal: gnomonic ? camera.focalRatio() : null };
     const s = current.surface, { sun, moon, physical, air, date } = sunNow(), moving = pointers.size > 0 || sliding || lifting, snow = snowAt(date), clouds = cameraOn() ? null : cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
     const localWeather = weatherOn() && !cameraOn() && forecast?.time ? forecastAt(forecast, date) : null;
     try {
@@ -538,12 +541,60 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     return hit ? { ray, hit } : null;
   };
   const cancelPress = () => { clearTimeout(pressTimer); pressTimer = 0; };
+  // --- Two-peak alignment (the lens panel's): the first drag lines up one
+  // peak as any drag does; during the second, the field of view and the
+  // heading are solved so that the first stays on its place in the image
+  // while the second follows the finger (twopoint.js).
+  let grab = null, anchor = null, fitted = null;
+  const aligning = () => !!camera.alignment && following() && !!view?.gnomonic;
+  // What the finger took: a label's dot near it (the peak's exact
+  // direction, kept at its offset from the finger), else the drawn view.
+  const grabAt = (x, y) => {
+    const rect = canvas.getBoundingClientRect(), px = x - rect.left, py = y - rect.top;
+    const near = hits.map(h => ({ h, d: Math.hypot(h.x - px, h.y - py) })).filter(e => e.d < 28).sort((a, b) => a.d - b.d)[0]?.h;
+    if (near && current) return { w: raisedVector(near.f.vector, near.f.distance, lift - (current.labelLift ?? 0)), offset: [near.x - px, near.y - py], name: near.f.name };
+    const w = screenRay(x, y);
+    return w && { w, offset: [0, 0], name: null };
+  };
+  // The grabbed landmark placed where the finger is: its image point in
+  // units independent of the focal length (twopoint.js), with the camera
+  // and the tracker's correction now.
+  const placed = (x, y) => {
+    const rect = canvas.getBoundingClientRect(), k = 2 * view.focal / view.radius;
+    const u = [(x - rect.left + grab.offset[0] - view.W / 2) * k, (y - rect.top + grab.offset[1] - view.H / 2) * k];
+    return landmark(u, view.rotation, phone.tracker.correction, grab.w);
+  };
+  // Turn the tracker so that its raw frame maps by C (C · raw = world).
+  const applyCorrection = C => {
+    const D = mulMatrix(C, transposeMatrix(quaternionMatrix(phone.tracker.correction)));
+    phone.tracker.calibrate(view.rotation, turnedCamera(view.rotation, D));
+    view.rotation = viewRotation();
+  };
+  const endAlignmentDrag = () => {
+    const step = camera.alignment?.step;
+    if (step === 1) {
+      anchor = { mark: placed(...grab.last), focal: camera.focalRatio() };
+      camera.alignmentStep(2);
+      lensUI.report(grab.name ? `First: ${grab.name}.` : '');
+    } else if (step === 2 && fitted) {
+      // Finishing notifies listeners, which clear `fitted`: keep it.
+      const fit = fitted, r = camera.finishAlignment(fit.k);
+      const ratio = r?.specified ? r.focal / r.specified : null;
+      lensUI.report(r ? `Measured: ${r.across.toFixed(1)}° × ${r.down.toFixed(1)}° (peaks ${fit.separation.toFixed(0)}° apart)${ratio ? `; the video’s focal length is ${ratio.toFixed(3)}× the specifications’` : ''}.` : 'The camera changed during the alignment; try again.');
+      anchor = null;
+    } else if (step === 2) lensUI.report('No field of view fits: take a second peak farther from the first, and check that both are the right ones.');
+    fitted = null;
+  };
+  camera.listen(() => { if (!camera.alignment) { anchor = null; fitted = null; } });
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   canvas.addEventListener('pointerdown', event => {
     canvas.setPointerCapture(event.pointerId); pointers.set(event.pointerId, [event.clientX, event.clientY]);
     tap = pointers.size === 1 ? { x: event.clientX, y: event.clientY, t: performance.now() } : null;
+    grab = pointers.size === 1 && aligning() ? grabAt(event.clientX, event.clientY) : null;
+    if (grab) grab.last = [event.clientX, event.clientY];
     cancelPress();
-    if (pointers.size === 1 && current) pressTimer = setTimeout(() => {
+    // While aligning peaks, holding is part of placing one: no magnifier.
+    if (pointers.size === 1 && current && !grab) pressTimer = setTimeout(() => {
       pressTimer = 0;
       if (!tap || pointers.size !== 1) return;
       const found = aim(tap.x, tap.y);
@@ -561,7 +612,18 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       requestDraw(); return;
     }
     if (tap && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 8) { tap = null; cancelPress(); }
-    if (pointers.size === 1 && following() && view) {
+    if (grab && pointers.size === 1) grab.last = [event.clientX, event.clientY];
+    if (pointers.size === 1 && grab && anchor && camera.alignment?.step === 2 && aligning()) {
+      // The second peak: solve the field of view and heading from both.
+      const fit = fitTwoPoints(anchor.mark, placed(event.clientX, event.clientY), anchor.focal);
+      fitted = fit;
+      if (fit) { applyCorrection(fit.C); camera.setTrial(fit.k); }
+      else {
+        const rect = canvas.getBoundingClientRect(), at = ([x, y]) => unproject((x - rect.left - view.W / 2) / view.radius, (y - rect.top - view.H / 2) / view.radius, IDENTITY, view.gnomonic);
+        phone.tracker.calibrate(view.rotation, rotateView(view.rotation, at(previous), at([event.clientX, event.clientY])));
+        view.rotation = viewRotation();
+      }
+    } else if (pointers.size === 1 && following() && view) {
       // Following the phone: the grabbed point follows the finger by
       // recalibrating the tracker (heading, tilt and roll), as in Coelum.
       const rect = canvas.getBoundingClientRect(), at = ([x, y]) => unproject((x - rect.left - view.W / 2) / view.radius, (y - rect.top - view.H / 2) / view.radius, IDENTITY, view.gnomonic);
@@ -572,7 +634,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       az -= (event.clientX - previous[0]) * k;
       alt = clamp(alt + (event.clientY - previous[1]) * k, -45, 70);
     } else {
-      cancelPress();
+      cancelPress(); grab = null;
       const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
       if (pinch && d) { if (view?.gnomonic) cameraZoom = clamp(cameraZoom * d / pinch, 1, 8); else fov = clamp(fov * pinch / d, 8, 120); }
       pinch = d;
@@ -582,7 +644,10 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   const release = event => {
     if (!pointers.has(event.pointerId)) return;
     pointers.delete(event.pointerId); pinch = null; cancelPress();
-    if (probe?.holding) { probe.holding = false; showProbe(); tap = null; requestDraw(); return; }
+    if (probe?.holding) { probe.holding = false; showProbe(); tap = null; grab = null; requestDraw(); return; }
+    // An alignment drag (not a tap) places its peak.
+    if (grab && !tap && event.type === 'pointerup' && aligning()) { endAlignmentDrag(); grab = null; requestDraw(); return; }
+    grab = null;
     if (tap && event.type === 'pointerup' && performance.now() - tap.t < 500) {
       const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
       const hit = hits.find(h => x >= h.box[0] - 4 && x <= h.box[2] + 4 && y >= h.box[1] - 4 && y <= h.box[3] + 4) || hits.map(h => ({ h, d: Math.hypot(h.x - x, h.y - y) })).filter(e => e.d < 22).sort((a, b) => a.d - b.d)[0]?.h;
@@ -863,7 +928,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       if (!ready) return;
       if (!ok || !phone || !isOpen()) { stopCamera(); return; }
       select(null); syncCamera();
-      status({ kind: 'note', message: camera.calibrated() ? 'Camera overlay: drag to line up the skyline, pinch to zoom.' : 'Camera overlay: drag to line up the skyline. The field of view is estimated: calibrate it with the lens button.' });
+      status({ kind: 'note', message: camera.calibrated() ? 'Camera overlay: drag to line up the skyline, pinch to zoom.' : `Camera overlay: drag to line up the skyline. The field of view is ${camera.specified() ? 'from the phone’s specifications' : 'estimated'}: for an exact one, align two peaks from the lens button.` });
     } catch (error) { stopCamera(); status({ kind: 'note', message: error.message || 'The camera is unavailable.' }); }
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); });
