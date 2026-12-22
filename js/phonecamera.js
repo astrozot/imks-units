@@ -202,7 +202,14 @@ export class PhoneCamera {
       this.container.prepend(canvas); this.renderer=renderer(canvas);
       // The frame's size or shape changed (turning the phone, a new
       // request): views fit it again, and the lens panel shows it.
-      video.addEventListener('resize',()=>{ if (generation===this.generation && !this.pending) { this.changed(); this.notify(); } });
+      // A frame that arrives (or turns) shaped against the screen is asked
+      // for again: iOS can deliver the squashed landscape frame only after
+      // playback started, when the check at start saw no size yet.
+      video.addEventListener('resize',()=>{
+        if (generation!==this.generation) return;
+        if (misshapen(video) && !this.reshaping && !this.pending) this.reshape(generation);
+        if (!this.pending) { this.changed(); this.notify(); }
+      });
       await video.play();
       if (generation!==this.generation) return false;
       await this.reshape(generation);
@@ -210,7 +217,7 @@ export class PhoneCamera {
       this.watch(stream,generation);
       // Turning the phone flips the frame's shape: ask again so it is never
       // scaled into the old orientation's aspect.
-      this.rotated=()=>{ if (generation===this.generation) for (const track of this.stream?.getVideoTracks() || []) track.applyConstraints({...track.getConstraints(),...frameSize()}).then(()=>this.reshape(generation)).catch(()=>{}); };
+      this.rotated=()=>{ if (generation===this.generation) this.reshapes=null; if (generation===this.generation) for (const track of this.stream?.getVideoTracks() || []) track.applyConstraints({...track.getConstraints(),...frameSize()}).then(()=>this.reshape(generation)).catch(()=>{}); };
       this.orientation=matchMedia('(orientation: portrait)'); this.orientation.addEventListener('change',this.rotated);
       this.pending=false; this.changed(); this.notify();
       const frame=(now,meta)=>{
@@ -244,6 +251,15 @@ export class PhoneCamera {
   // again makes it set the frame up anew, as turning the phone does
   // (iPhone 12, 2026-12-15).
   async reshape(generation) {
+    // At most three tries per start or turn of the phone (a camera that
+    // keeps the wrong shape must not make the video flicker for ever).
+    if (this.reshaping || this.reshapes?.generation===generation && this.reshapes.count>=3) return;
+    if (this.reshapes?.generation!==generation) this.reshapes={generation,count:0};
+    this.reshapes.count++; this.reshaping=true;
+    try { await this.reshapeOnce(generation); } finally { this.reshaping=false; }
+    if (generation===this.generation && !this.pending) { this.changed(); this.notify(); }
+  }
+  async reshapeOnce(generation) {
     const video=this.video;
     const ask=async upright=>{
       const resized=new Promise(resolve=>{ video.addEventListener('resize',resolve,{once:true}); setTimeout(resolve,1000); });
@@ -267,7 +283,7 @@ export class PhoneCamera {
   async useLens(deviceId) {
     const lens=this.lenses.find(l=>l.deviceId===deviceId);
     if (!lens || !this.active || this.pending || lens===this.lens) return;
-    this.cancelCalibration(); this.cancelAlignment();
+    this.cancelCalibration(); this.cancelAlignment(); this.reshapes=null;
     const generation=this.generation, old=this.stream;
     this.switching=true; this.notify();
     try {
@@ -282,6 +298,12 @@ export class PhoneCamera {
     } catch {
       if (generation===this.generation) { this.stop(); throw new Error('That camera could not be opened.'); }
     } finally { this.switching=false; this.notify(); }
+  }
+  // A lens's magnification relative to the main camera (its focal length
+  // over the main's): from the model's specifications, else by kind.
+  lensRatio(lens=this.lens) {
+    const focal=kind=>lensFocal(kind,this.device(),this.possible)?.focal || LENS_FOCAL[kind];
+    return focal(lens?.kind || 'main')/focal('main');
   }
   // Calibration records of the current lens and frame size.
   key() {
@@ -445,16 +467,32 @@ const CSS = `.camera-lens{position:absolute;z-index:6;left:12px;right:12px;max-w
 .camera-lens-bar{height:5px;border-radius:3px;background:#ffffff2a;overflow:hidden;margin-top:8px}
 .camera-lens-bar span{display:block;height:100%;width:0;background:#f0b44c}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-// The phone model picker: the models this device may be first.
-function deviceOptions(camera) {
-  const chosen = camera.device()?.id || '', possible = camera.possible;
+// --- The phone model setting (the apps' Options / Configuration): which
+// model the camera's lenses are taken from. Saved with the lens records;
+// the cameras read it at each draw.
+const deviceOptions = (chosen, possible) => {
   const option = d => `<option value="${esc(d.id)}" ${d.id === chosen ? 'selected' : ''}>${esc(d.name)}</option>`;
   const groups = possible.length ? [`<optgroup label="Matching this device">${possible.map(option).join('')}</optgroup>`] : [];
   for (const family of ['iPhone', 'iPad', 'Android']) {
     const rest = DEVICES.filter(d => d.family === family && !possible.includes(d));
     if (rest.length) groups.push(`<optgroup label="${family}">${rest.map(option).join('')}</optgroup>`);
   }
-  return `<option value="" ${chosen ? '' : 'selected'}>${possible.length ? 'Phone model: not chosen' : 'Phone model: other / not listed'}</option>${groups.join('')}`;
+  return `<option value="" ${chosen ? '' : 'selected'}>${possible.length > 1 ? 'Not chosen' : possible.length ? `Not chosen (${esc(possible[0].name)})` : 'Other / not listed'}</option>${groups.join('')}`;
+};
+// Fill a <select> with the models (those this device may be first) and
+// save the choice; onChange() after a change. Android's model name, when
+// the browser gives it, comes later and refines the list.
+export function bindPhoneModel(select, { onChange = () => {} } = {}) {
+  let hints = deviceHints(), possible = candidates(hints);
+  const fill = () => { select.innerHTML = deviceOptions(loadStore().device || '', possible); };
+  fill();
+  deviceModel().then(model => { if (model) { hints = { ...hints, model }; possible = candidates(hints); fill(); } });
+  select.addEventListener('change', () => {
+    const store = loadStore();
+    if (select.value && deviceById(select.value)) store.device = select.value; else delete store.device;
+    saveStore(store); onChange(select.value || null);
+  });
+  return { refresh: fill };
 }
 // Where the field of view comes from, in words.
 function fieldSource(camera) {
@@ -466,13 +504,72 @@ function fieldSource(camera) {
   if (source === 'adjusted') return 'adjusted by hand';
   if (spec?.device) return `from the ${spec.device.name} specifications${spec.device.approx ? ' (approximate)' : ''}`;
   if (spec?.shared) return `from the specifications of ${spec.shared.length > 1 ? 'the models with this screen' : spec.shared[0].name}`;
-  return 'estimated: choose your phone model';
+  return 'estimated';
 }
+// --- The zoom selector over the camera view, as in phone camera apps: a
+// button for each back lens, by its magnification relative to the main
+// camera (.5, 1×, 3). The active lens's button shows the zoom shown (lens
+// × the view's digital zoom, e.g. 0.6×) and resets the digital zoom when
+// tapped; another lens's switches to it. settle() (at the end of a pinch)
+// takes the lens a phone camera app would for the zoom reached: the
+// longest lens not beyond it, keeping the zoom shown. getZoom/setZoom: the
+// view's digital zoom (1: the frame's own field). minZoom(): how far a
+// pinch may go below 1 (towards a wider lens).
+const ZOOM_CSS = `.camera-zoom{position:absolute;z-index:5;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(14,22,30,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.camera-zoom[hidden]{display:none}
+.camera-zoom button{min-width:38px;height:38px;padding:0 6px;border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font:600 13px/1 system-ui,-apple-system,sans-serif;cursor:pointer}
+.camera-zoom button[aria-pressed="true"]{min-width:46px;background:rgba(0,0,0,.55);color:#f0c04c;font-size:14px}
+.camera-zoom button:disabled{opacity:.5}`;
+const zoomLabel = z => { const r = Math.round(z * 10) / 10; return r < 1 ? `.${Math.round(r * 10)}` : `${Number.isInteger(r) ? r : r.toFixed(1)}`; };
+export function zoomSelector(camera, { getZoom, setZoom }) {
+  if (!document.getElementById('camera-zoom-css')) {
+    const style = document.createElement('style'); style.id = 'camera-zoom-css'; style.textContent = ZOOM_CSS; document.head.append(style);
+  }
+  const element = document.createElement('div');
+  element.className = 'camera-zoom'; element.hidden = true; element.setAttribute('role', 'group'); element.setAttribute('aria-label', 'Camera zoom');
+  const lenses = () => (camera.lenses.length ? camera.lenses : camera.lens ? [camera.lens] : [{ deviceId: '', kind: 'main', name: '1×' }])
+    .map(lens => ({ lens, ratio: camera.lensRatio(lens) })).sort((a, b) => a.ratio - b.ratio);
+  const current = () => camera.lens || camera.lenses.find(l => l.kind === 'main') || null;
+  const update = () => {
+    element.hidden = !camera.active || camera.pending;
+    if (element.hidden) return;
+    const zoom = getZoom(), active = current(), shown = camera.lensRatio(active) * zoom;
+    element.innerHTML = lenses().map(({ lens, ratio }) => {
+      const on = lens === active || (!active && lens.kind === 'main'), changed = on && Math.abs(zoom - 1) > .01;
+      const text = on ? `${changed ? zoomLabel(shown) : zoomLabel(ratio)}×` : zoomLabel(ratio);
+      return `<button type="button" data-device="${esc(lens.deviceId)}" aria-pressed="${on}" ${camera.switching ? 'disabled' : ''} aria-label="${esc(lens.name || '')} ${zoomLabel(on ? shown : ratio)}×${changed ? ', tap for ' + zoomLabel(ratio) + '×' : ''}">${text}</button>`;
+    }).join('');
+  };
+  // Switch to a lens, keeping the zoom shown (at least its own).
+  const use = async (lens, shown) => {
+    const ratio = camera.lensRatio(lens);
+    if (lens !== current()) { try { await camera.useLens(lens.deviceId); } catch { /* the camera says */ } }
+    setZoom(Math.max(1, shown / ratio)); update();
+  };
+  element.addEventListener('click', event => {
+    const button = event.target.closest('button[data-device]'); if (!button || camera.switching) return;
+    const lens = camera.lenses.find(l => l.deviceId === button.dataset.device);
+    if (!lens || lens === current()) { setZoom(1); update(); return; }
+    use(lens, camera.lensRatio(lens));
+  });
+  const settle = () => {
+    if (!camera.active || camera.pending || camera.switching) return;
+    const shown = camera.lensRatio(current()) * getZoom(), list = lenses();
+    const target = [...list].reverse().find(l => l.ratio <= shown * 1.001) || list[0];
+    if (target.lens !== current() && target.lens.deviceId) use(target.lens, shown);
+    else if (getZoom() < 1) { setZoom(1); update(); }
+  };
+  const minZoom = () => Math.min(1, lenses()[0].ratio / camera.lensRatio(current()));
+  const off = camera.listen(update);
+  return { element, update, settle, minZoom, destroy() { off(); element.remove(); } };
+}
+
 // rotationAt(time): the phone camera's rotation then (null when not
 // following); hold(): keeps the tracker's history for a calibration and
 // returns its release; onToggle(open) when the panel opens or closes.
 // twoPeaks: the view supports alignment on two peaks (its drags drive it).
-export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle = () => {}, twoPeaks = false }) {
+// settings: where the app's phone model setting is (for the hint).
+export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle = () => {}, twoPeaks = false, settings = 'the settings' }) {
   if (!document.getElementById('camera-lens-css')) {
     const style = document.createElement('style'); style.id = 'camera-lens-css'; style.textContent = CSS; document.head.append(style);
   }
@@ -483,7 +580,7 @@ export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle =
     if (panel.hidden) return;
     if (!camera.active || camera.pending || !camera.video?.videoWidth) { panel.innerHTML = '<div class="camera-lens-head"><span>Lens</span><button type="button" class="camera-lens-close" data-lens="close" aria-label="Close">✕</button></div><p>Starting the camera…</p>'; return; }
     const g = camera.geometry(1, 1), source = camera.calibrated(), calibrating = camera.calibration, aligning = camera.alignment;
-    const status = fieldSource(camera);
+    const status = fieldSource(camera) + (fieldSource(camera) === 'estimated' ? `: choose the phone model in ${settings}` : '');
     if (aligning) {
       panel.innerHTML = `<div class="camera-lens-head"><span>Align two peaks · ${aligning.step} of 2</span><button type="button" class="camera-lens-close" data-lens="close" aria-label="Close">✕</button></div>
         <p class="camera-lens-step" role="status">${aligning.step === 1
@@ -497,7 +594,6 @@ export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle =
     const lenses = camera.lenses.length > 1 ? `<div class="camera-lens-row" role="group" aria-label="Camera">${camera.lenses.map(l => `<button type="button" data-lens="use" data-device="${esc(l.deviceId)}" aria-pressed="${l === camera.lens}" title="${esc(l.label)}" ${camera.switching || calibrating ? 'disabled' : ''}>${esc(l.name)}</button>`).join('')}</div>` : '';
     panel.innerHTML = `<div class="camera-lens-head"><span>Lens${camera.lens ? ` · ${esc(camera.lens.name)}` : ''}</span><button type="button" class="camera-lens-close" data-lens="close" aria-label="Close">✕</button></div>
       ${lenses}
-      <div class="camera-lens-row"><select data-lens="device" aria-label="Phone model" ${calibrating ? 'disabled' : ''}>${deviceOptions(camera)}</select></div>
       <p>Field of view ${g.across.toFixed(1)}° × ${g.down.toFixed(1)}° · ${camera.video.videoWidth}×${camera.video.videoHeight} · ${status}${source?.startsWith('pan') ? ` · video delay ${camera.delay()} ms` : ''}</p>
       ${calibrating ? `<p>${calibrating.phase === 'computing' ? 'Measuring the lens…' : 'Pan slowly left and right across the landscape, a few times…'}</p><div class="camera-lens-bar"><span style="width:${Math.round(calibrating.progress * 100)}%"></span></div><div class="camera-lens-row"><button type="button" class="camera-lens-wide" data-lens="cancel">Cancel</button></div>`
         : `<div class="camera-lens-row">${twoPeaks ? '<button type="button" class="camera-lens-wide" data-lens="align">Align two peaks</button>' : ''}<button type="button" class="camera-lens-wide" data-lens="calibrate">Calibrate by panning</button></div>
@@ -515,7 +611,6 @@ export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle =
     const button = event.target.closest('button[data-lens]'); if (!button) return;
     const action = button.dataset.lens;
     if (action === 'close') { camera.cancelAlignment(); show(false); return; }
-    if (action === 'device') return;
     message = '';
     if (action === 'use') { try { await camera.useLens(button.dataset.device); } catch (error) { say(error.message); } }
     else if (action === 'wider' || action === 'narrower') camera.adjust(action === 'wider' ? 1 / 1.005 : 1.005);
@@ -530,13 +625,6 @@ export function lensPanel(camera, { rotationAt, hold, say = () => {}, onToggle =
       try { const r = await run; message = `Measured: ${r.across.toFixed(1)}° × ${r.down.toFixed(1)}°, ±${(100 * r.error).toFixed(1)}%; video delay ${r.delay} ms.`; }
       catch (error) { message = error.message; }
     }
-    render();
-  });
-  panel.addEventListener('change', event => {
-    if (event.target.dataset.lens !== 'device') return;
-    camera.chooseDevice(event.target.value);
-    const spec = camera.specified();
-    message = camera.calibrated() ? 'Saved. The measured field of view is kept; Reset uses the model’s.' : spec ? `Field of view from the specifications${spec.device?.approx ? ' (approximate)' : ''}; align two peaks to measure the video’s.` : '';
     render();
   });
   const show = (on = panel.hidden) => { panel.hidden = !on; message = ''; render(); onToggle(on); return on; };

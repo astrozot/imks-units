@@ -2,6 +2,7 @@
 // follows where the phone's back camera points (heading, tilt and, with the
 // camera overlay, roll). Drags calibrate the tracker, as in Coelum.
 import { PhoneOrientation } from '../js/phoneorientation.js';
+import { declination } from '../js/geomag.js';
 
 const RAD = Math.PI / 180;
 export const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -45,7 +46,8 @@ export const lookOf = rotation => ({ az: (Math.atan2(rotation[6], rotation[7]) /
 
 // Ask for motion/orientation access (iOS: call inside the tap, before any
 // await) and start tracking. Resolves to { tracker, stop } or throws.
-export async function followPhone({ onUpdate = () => {}, onLost = () => {} } = {}) {
+// place: [lat, lon, elevation] for the magnetic declination.
+export async function followPhone({ onUpdate = () => {}, onLost = () => {}, place = null } = {}) {
   const E = window.DeviceOrientationEvent, M = window.DeviceMotionEvent;
   if (!E) throw new Error('Orientation sensors are unavailable.');
   // Both permission requests must start in the same user gesture on iOS.
@@ -54,7 +56,9 @@ export async function followPhone({ onUpdate = () => {}, onLost = () => {} } = {
   let allowed;
   try { [allowed] = await Promise.all([orientation, motion]); } catch { throw new Error('Motion and orientation access is not available.'); }
   if (allowed !== 'granted') throw new Error('Motion and orientation access was not allowed.');
-  const tracker = new PhoneOrientation(), listeners = [], started = performance.now();
+  const tracker = new PhoneOrientation({ remember: true }), listeners = [], started = performance.now();
+  // The compass gives magnetic north: turned to true north at the place.
+  if (place) tracker.setDeclination(declination(place[0], place[1], { height: place[2] || 0 }));
   let stopped = false, paused = 0;
   const on = (target, type, fn) => { listeners.push([target, type, fn]); target.addEventListener(type, fn); };
   for (const type of ['deviceorientation', 'deviceorientationabsolute']) on(window, type, event => {

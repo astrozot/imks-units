@@ -264,9 +264,14 @@ try {
   await page.waitForFunction(() => document.querySelector('.coelum-detail h3')?.textContent === 'Near summit');
   // Synthetic sensors start pointing away from the summit. Searching must
   // guide toward its fixed terrain vector without moving or recalibrating us.
-  await page.evaluate(() => {
+  // The compass is magnetic: following adds the place's declination (as
+  // coelumui.js does), so the sensor reads true bearings minus it.
+  await page.evaluate(async () => {
     DeviceOrientationEvent.requestPermission = () => Promise.resolve('granted');
-    window.peakSensor = { heading: 180, alt: 0 };
+    const { declination } = await import('/js/geomag.js'), place = peakTest.explorer.place;
+    window.peakDeclination = declination(place[0], place[1], { height: place[2] || 0 });
+    window.magneticHeading = bearing => ((bearing - peakDeclination) % 360 + 360) % 360;
+    window.peakSensor = { heading: magneticHeading(180), alt: 0 };
     window.emitPeakSensor = () => {
       const event = new Event('deviceorientation');
       Object.defineProperties(event, { alpha: { value: 0 }, beta: { value: 90 + peakSensor.alt }, gamma: { value: 0 }, webkitCompassHeading: { value: peakSensor.heading }, webkitCompassAccuracy: { value: 2 } });
@@ -292,7 +297,7 @@ try {
   // Restart aimed at the peak, so the guide should acquire it at its actual
   // terrain altitude, with no extra astronomical refraction.
   await orient.click();
-  await page.evaluate(alt => { peakSensor.heading = 0; peakSensor.alt = alt; }, result.targetAlt);
+  await page.evaluate(alt => { peakSensor.heading = magneticHeading(0); peakSensor.alt = alt; }, result.targetAlt);
   await orient.click();
   await search.fill('Near summit'); await search.press('Enter');
   await page.waitForFunction(() => document.querySelector('.coelum-follow-guide').dataset.acquired === 'true');

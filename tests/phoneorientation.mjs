@@ -41,6 +41,40 @@ for(const hz of [20,30,60,120]) {
  for(let n=1;n<=120;n++)t.update(e(350),n*1000/60);
  near(heading(t),10,.12);
 }
+// A wrong first heading (an unsettled compass) is followed to the steady
+// later readings, at most 2°/s, while the phone is still.
+{
+ const t=new PhoneOrientation(), e=h=>event(0,90,0,{webkitCompassHeading:h,webkitCompassAccuracy:5});
+ t.update(e(30),0); near(heading(t),30,.01);
+ for(let n=1;n<=60;n++)t.update(e(10),n*1000/60);
+ assert.ok(heading(t)>27,`No jump to the new reading: ${heading(t)}`);
+ for(let n=61;n<=60*15;n++)t.update(e(10),n*1000/60);
+ near(heading(t),10,1.2); // within the 1° dead band
+}
+// Upright, the heading names the camera's direction whatever the roll
+// (the old flat-phone formula was off by gamma); flat, the top's.
+{
+ const t=new PhoneOrientation(); t.update(event(0,90,20,{webkitCompassHeading:50,webkitCompassAccuracy:5}),0);
+ near(heading(t),50,.01);
+ const f=new PhoneOrientation(); f.update(event(30,2,0,{webkitCompassHeading:300,webkitCompassAccuracy:5}),0);
+ const top=rotate(f.filtered,[0,1,0]); near((Math.atan2(top[0],top[1])*180/Math.PI+360)%360,300,.01);
+ assert.equal(t.compass.axis,'back'); assert.equal(f.compass.axis,'top');
+}
+// Declination: a magnetic heading of 100° is 104° true where it is 4° E.
+{
+ const t=new PhoneOrientation(); t.setDeclination(4); t.update(event(0,90,0,{webkitCompassHeading:100,webkitCompassAccuracy:5}),0);
+ near(heading(t),104,.01);
+}
+// The user's heading correction is remembered for the next session.
+{
+ const store=new Map(); globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v))};
+ const e=event(0,90,0,{webkitCompassHeading:100,webkitCompassAccuracy:5}), dir=b=>[Math.sin(b*Math.PI/180),Math.cos(b*Math.PI/180),0];
+ const t=new PhoneOrientation({remember:true}); t.update(e,0); t.align(dir(106)); near(heading(t),106,.01);
+ const next=new PhoneOrientation({remember:true}); next.update(e,0); near(heading(next),106,.01);
+ assert.ok(next.remembered && /last correction/.test(next.quality));
+ assert.equal(new PhoneOrientation().remembered,false,'Only when asked');
+ delete globalThis.localStorage;
+}
 // Resting noise is held below the angular hysteresis threshold.
 {
  const t=new PhoneOrientation();t.update(event(),0);
@@ -151,4 +185,4 @@ for(const hz of [20,30,60,120]) {
  assert.ok(t.history[0].t<=1000,'Held history keeps the start');
  release();t.update(event(0),4010);assert.ok(4010-t.history[1].t<=1000,'Released history is trimmed again');
 }
-console.log('Phone orientation: response, compass rejection, stale heading, rest, roll, zenith, screen rotation, calibration and history passed.');
+console.log('Phone orientation: response, compass rejection, stale heading, settling compass, upright heading, declination, remembered correction, rest, roll, zenith, screen rotation, calibration and history passed.');

@@ -48,7 +48,13 @@ try {
   // Events opens with its categories collapsed (7367f28): open them all, as
   // these checks look across categories. On a portrait phone the time panel
   // sits over the side controls since then: close it first.
+  // Faded controls (coelum-idle, after a few quiet seconds in full screen)
+  // come back with a movement, as a finger's first touch would bring them.
+  const wake = async (page) => {
+    if (await page.locator('.coelum-explorer.coelum-idle').count()) { await page.mouse.move(195, 300); await page.mouse.move(200, 310); }
+  };
   const openEvents = async (page) => {
+    await wake(page);
     const time = page.locator('.coelum-timepanel');
     if (await time.isVisible()) await time.locator('[data-action="close-panel"]').click();
     await page.click('[data-action="events"]');
@@ -75,6 +81,7 @@ try {
     // An outside click only dismisses Events; close it before opening Time.
     const events = page.locator('[data-panel="events"]');
     if (await events.isVisible()) await events.locator('[data-action="close-panel"]').click();
+    await wake(page);
     await timeButton.click();
   };
   assert.equal(await timeButton.textContent(), '2026-11-08 13:00:00');

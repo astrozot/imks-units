@@ -39,6 +39,8 @@ try {
   // Events opens with its categories collapsed (7367f28), and searches only
   // the open ones: open them all.
   const openEvents = async () => {
+    // Faded controls (coelum-idle) come back with a movement first.
+    if (await page.locator('.coelum-explorer.coelum-idle').count()) { await page.mouse.move(195, 300); await page.mouse.move(200, 310); }
     await page.click('[data-action="events"]');
     const all = page.locator('[data-panel="events"] [data-open-all]');
     if (await all.textContent() === 'Open all') await all.click();

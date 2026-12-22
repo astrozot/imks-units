@@ -3,6 +3,7 @@ import { mapStyle, MAP_CREDIT, DEPTH_CREDIT, palette, depthColors, contourFilter
 import { toGeoJSON, cellsFor, cellKey, details, rhythm, lightOn, flareColour, basinAt, BASE as SEAMARK_BASE } from './seamarks.js';
 import { installSymbols } from './symbols.js';
 import { marinePanel } from './marine.js';
+import { declination, formatVariation } from '../js/geomag.js';
 import { distance, bearing, destination, formatNm, formatCourse, formatKn, formatPosition, formatDuration, motion, depthAt, legs, shoalCheck } from './nav.js';
 import { areaBounds, plan, estimate, saveArea, removeArea, listAreas, areaAt } from './offline.js';
 import { APP_SHELL_VERSION } from './config.js';
@@ -19,8 +20,18 @@ const $ = id => document.getElementById(id);
 const NM = 1852;
 const remembered = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`aqua:${key}`)) ?? fallback; } catch { return fallback; } };
 const remember = (key, value) => { try { localStorage.setItem(`aqua:${key}`, JSON.stringify(value)); } catch { /* the chart works without saved preferences */ } };
-const DEFAULTS = { draft: 1.8, margin: 1, eye: 2.5, speed: 5, depthShading: true, contours: true, seabed: true, seamarks: true, night: false, radar: false, skyline: false, weather: true, center: true, labels: { peaks: true, settlements: true, water: true, cabins: false }, anchorRadius: 40 };
+const DEFAULTS = { draft: 1.8, margin: 1, eye: 2.5, speed: 5, depthShading: true, contours: true, seabed: true, seamarks: true, night: false, radar: false, skyline: false, weather: true, center: true, labels: { peaks: true, settlements: true, water: true, cabins: false }, anchorRadius: 40, courses: 'true' };
 let settings = { ...DEFAULTS, ...remembered('settings', {}) };
+// Magnetic variation (WMM2025) at a place, by 0.1° cells: courses and
+// bearings are true (°T), or magnetic (°M) for steering by the compass.
+const variations = new Map();
+const variation = at => {
+  if (!at) return 0;
+  const key = `${Math.round(at[0] * 10)},${Math.round(at[1] * 10)}`;
+  if (!variations.has(key)) variations.set(key, declination(Math.round(at[0] * 10) / 10, Math.round(at[1] * 10) / 10));
+  return variations.get(key);
+};
+const course = (deg, at) => settings.courses === 'magnetic' ? `${formatCourse((deg - variation(at) + 360) % 360)}M` : `${formatCourse(deg)}T`;
 const safety = () => settings.draft + settings.margin;
 const styleSettings = () => ({ ...settings, safety: safety() });
 let map, radar = null, shellReady = false, openSheetId = null, noticeTimer, pin = null, pointPlace = null;
@@ -77,6 +88,7 @@ options('margin', [0.3, 0.5, 1, 1.5, 2, 3, 5], v => `${v} m`);
 options('eye', [1, 1.5, 2, 2.5, 3, 4, 5, 8, 12, 20], v => `${v} m`);
 options('speed', [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25], v => `${v} kn`);
 for (const id of ['draft', 'margin', 'eye', 'speed']) $(id).onchange = () => { settings[id] = Number($(id).value); updateSettings(); };
+$('courses').onchange = () => { settings.courses = $('courses').value; updateSettings(); updateHud(); route.draw(); route.render(); renderNav(); };
 for (const id of ['depthShading', 'contours', 'seabed', 'seamarks', 'night', 'radar', 'skyline', 'weather', 'center']) $(id).onchange = () => { settings[id] = $(id).checked; updateSettings(); };
 $('toggle-night').onclick = () => { settings.night = !settings.night; updateSettings(); };
 $('anchor-radius').onchange = () => { settings.anchorRadius = Number($('anchor-radius').value); updateSettings(); anchor.redraw(); };
@@ -87,6 +99,9 @@ function updateSettings() {
   root.dataset.theme = P.ui; root.classList.toggle('night', !!settings.night);
   document.querySelector('meta[name="theme-color"]').content = settings.night ? '#14110d' : '#123a5c';
   for (const id of ['draft', 'margin', 'eye', 'speed']) $(id).value = String(settings[id]);
+  $('courses').value = settings.courses;
+  const here = lastFix || (map && [map.getCenter().lat, map.getCenter().lng]);
+  $('courses-hint').textContent = `${settings.courses === 'magnetic' ? 'Courses and bearings are magnetic (°M), for steering by the compass: true minus the variation.' : 'Courses and bearings are true (°T), as on the chart; set Magnetic to steer by the compass.'}${here ? ` Magnetic variation here: ${formatVariation(variation(here))} (${new Date().getFullYear()}, World Magnetic Model).` : ''} Deviation of your own compass is not included.`;
   for (const id of ['depthShading', 'contours', 'seabed', 'seamarks', 'night', 'radar', 'skyline', 'weather', 'center']) $(id).checked = !!settings[id];
   showCenter();
   radar?.setEnabled(!!settings.radar);
@@ -283,7 +298,8 @@ function showPoint({ lat, lon, title = '', kind = '', rows = [], tags = null }) 
   const depth = add('Depth', '…');
   depthHere(lat, lon).then(({ d, onLand, basin }) => { if (pointPlace?.[0] !== lat) return; depth.textContent = onLand ? 'Land' : basin ? 'Unknown in harbour basins: see the harbour plan or ask the harbour office' : d === null ? (shellReady ? 'Land, or no depth data here' : 'Unavailable') : `≈ ${formatDepth(d)}${d < safety() ? ' · under your safety depth' : ''}`; depth.classList.toggle('warn', d !== null && d < safety()); });
   add('Position', formatPosition([lat, lon]));
-  if (lastFix) add('From you', `${formatCourse(bearing(lastFix, [lat, lon]))} · ${formatNm(distance(lastFix, [lat, lon]))}`);
+  add('Magnetic variation', formatVariation(variation([lat, lon])));
+  if (lastFix) add('From you', `${course(bearing(lastFix, [lat, lon]), lastFix)} · ${formatNm(distance(lastFix, [lat, lon]))}`);
   $('point-note').textContent = tags ? 'Mapped by OpenStreetMap volunteers: check against official charts and the List of Lights.' : '';
   weather.show(lat, lon);
   $('point-panorama').disabled = !navigator.onLine;
@@ -409,7 +425,7 @@ function updateHud() {
   document.body.classList.toggle('hud', on);
   if (!on) return;
   $('hud-sog').textContent = formatKn(sog);
-  $('hud-cog').textContent = cog === null || sog === null || sog < 0.3 ? '–' : formatCourse(cog);
+  $('hud-cog').textContent = cog === null || sog === null || sog < 0.3 ? '–' : course(cog, lastFix);
   $('hud-pos').textContent = lastFix ? formatPosition(lastFix) : 'Waiting for GPS…';
   route.hud();
 }
@@ -481,7 +497,7 @@ const anchor = (() => {
     const show = !!spot || !!mob;
     $('alarm-chip').hidden = !show;
     $('alarm-chip').classList.toggle('alarm', alarm || !!mob);
-    if (mob) $('alarm-chip-text').textContent = lastFix ? `MOB ${formatCourse(bearing(lastFix, mob))} · ${formatNm(distance(lastFix, mob))}` : 'Man overboard';
+    if (mob) $('alarm-chip-text').textContent = lastFix ? `MOB ${course(bearing(lastFix, mob), lastFix)} · ${formatNm(distance(lastFix, mob))}` : 'Man overboard';
     else if (spot) $('alarm-chip-text').textContent = alarm ? `Anchor dragging: ${Math.round(distance(lastFix, spot))} m` : `At anchor${lastFix ? ` · ${Math.round(distance(lastFix, spot))} m` : ''}`;
   };
   return {
@@ -529,7 +545,7 @@ function renderNav() {
   $('mob').querySelector('svg').nextSibling.textContent = mob ? 'Clear MOB' : 'Man overboard';
   $('anchor-set').querySelector('span').textContent = anchor.active() ? 'Lift anchor (alarm off)' : 'Drop anchor here';
   const lines = [];
-  if (mob && lastFix) lines.push(`Man overboard: ${formatCourse(bearing(lastFix, mob))}, ${formatNm(distance(lastFix, mob))}.`);
+  if (mob && lastFix) lines.push(`Man overboard: ${course(bearing(lastFix, mob), lastFix)}, ${formatNm(distance(lastFix, mob))}.`);
   else if (mob) lines.push('Man overboard position kept.');
   if (anchor.active()) lines.push(anchor.alarming() ? 'ANCHOR DRAGGING. Tap the red chip to silence the sound.' : `Watching the anchor (${settings.anchorRadius} m).`);
   $('nav-status').textContent = lines.join(' ');
@@ -544,8 +560,8 @@ const route = (() => {
     const source = map?.getSource('route'); if (!source) return;
     const features = [];
     for (let i = 1; i < points.length; i++) {
-      const { course, distance: d } = leg(points[i - 1], points[i]);
-      features.push({ type: 'Feature', properties: { kind: 'leg', label: `${formatCourse(course)} ${formatNm(d)}` }, geometry: { type: 'LineString', coordinates: [[points[i - 1][1], points[i - 1][0]], [points[i][1], points[i][0]]] } });
+      const { course: c, distance: d } = leg(points[i - 1], points[i]);
+      features.push({ type: 'Feature', properties: { kind: 'leg', label: `${course(c, points[i - 1])} ${formatNm(d)}` }, geometry: { type: 'LineString', coordinates: [[points[i - 1][1], points[i - 1][0]], [points[i][1], points[i][0]]] } });
     }
     for (const r of checked || []) if (r.shallow !== null && r.shallow < safety() && r.at) features.push({ type: 'Feature', properties: { kind: 'shoal' }, geometry: { type: 'Point', coordinates: [r.at[1], r.at[0]] } });
     if (target && lastFix) features.push({ type: 'Feature', properties: { kind: 'goto' }, geometry: { type: 'LineString', coordinates: [[lastFix[1], lastFix[0]], [target[1], target[0]]] } });
@@ -583,7 +599,7 @@ const route = (() => {
       elapsed += l.distance;
       const li = node('li'), r = results?.[i], warn = r && ((r.shallow !== null && r.shallow < safety()) || r.land > 0.02);
       li.classList.toggle('warn', !!warn);
-      li.append(node('b', `${i + 1}→${i + 2}`), node('span', formatCourse(l.course)), node('span', formatNm(l.distance)), node('span', formatDuration(elapsed / NM / settings.speed)), node('small', r ? [r.shallow === null ? (r.unknown > 0 ? '' : 'land / no data') : `min ${r.shallow < 10 ? r.shallow.toFixed(1) : Math.round(r.shallow)} m`, r.unknown > 0 ? 'harbour: depth unknown' : ''].filter(Boolean).join(' · ') : ''));
+      li.append(node('b', `${i + 1}→${i + 2}`), node('span', course(l.course, l.from)), node('span', formatNm(l.distance)), node('span', formatDuration(elapsed / NM / settings.speed)), node('small', r ? [r.shallow === null ? (r.unknown > 0 ? '' : 'land / no data') : `min ${r.shallow < 10 ? r.shallow.toFixed(1) : Math.round(r.shallow)} m`, r.unknown > 0 ? 'harbour: depth unknown' : ''].filter(Boolean).join(' · ') : ''));
       li.onclick = () => map.fitBounds([[Math.min(l.from[1], l.to[1]), Math.min(l.from[0], l.to[0])], [Math.max(l.from[1], l.to[1]), Math.max(l.from[0], l.to[0])]], { padding: 60, maxZoom: 14 });
       return li;
     }));
@@ -609,7 +625,7 @@ const route = (() => {
       if (target && lastFix) {
         if (!cell) { cell = node('div', undefined, 'goto'); cell.id = 'hud-goto'; cell.innerHTML = '<small>To</small><b></b>'; cell.onclick = () => { target = null; cell.remove(); draw(); }; $('nav-hud').append(cell); }
         const d = distance(lastFix, target);
-        cell.querySelector('b').textContent = `${formatCourse(bearing(lastFix, target))} ${formatNm(d)}${sog > 0.5 ? ` · ${formatDuration(d / sog / 3600)}` : ''}`;
+        cell.querySelector('b').textContent = `${course(bearing(lastFix, target), lastFix)} ${formatNm(d)}${sog > 0.5 ? ` · ${formatDuration(d / sog / 3600)}` : ''}`;
         cell.title = 'Tap to stop';
         draw();
       } else cell?.remove();

@@ -15,8 +15,9 @@ import { precisePositionControls } from './precisionpositions.js';
 import { preventPageZoom } from './pagezoom.js';
 import { mountMap } from './eventview.js';
 import { skyTimeInput, parseSkyInput, formatSkyTime, skyTimeZone, validSkyZone, skyDayBounds, skyClock, skyStatusTime, SKY_CALENDARS, skyCalendar, setSkyCalendar, skyDateIsJulian, SKY_YEARS, MIN_SKY_YEAR, MAX_SKY_YEAR } from './coelumtime.js';
-import { PhoneCamera, lensPanel } from './phonecamera.js';
+import { PhoneCamera, lensPanel, bindPhoneModel } from './phonecamera.js';
 import { PhoneOrientation } from './phoneorientation.js';
+import { declination } from './geomag.js';
 import { followGuide } from './followguide.js';
 import { moonEventsPanel } from './mooneventspanel.js';
 import { ALMANAC_ICON, renderAlmanac } from './almanac.js';
@@ -364,6 +365,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     ['orientation', 'Phone orientation', 'chart sky', `        <div class="coelum-downloads" data-phone-options${orientationSupported() ? '' : ' hidden'}><h3>Phone orientation</h3>
           <p class="coelum-panel-note" data-orient-quality>Turn on following with the phone button. Pan to align the sky; pinch to zoom.</p>
           <div class="coelum-switches"><label><input type="checkbox" role="switch" data-orient-level><span>Keep the horizon level</span></label></div>
+          <div class="coelum-selects"><label>Phone model <select data-phone-model aria-label="Phone model, for the camera's field of view"></select></label></div>
           <p class="coelum-panel-note">For accurate pointing, select a known star or planet, point the back of the phone at it, then align. This also corrects magnetic north to the sky’s geographic north. Avoid objects near the zenith.</p>
           <button type="button" class="coelum-chip" data-action="orient-align" disabled>Align with selected object</button>
         </div>
@@ -2221,7 +2223,11 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   };
   const camera = new PhoneCamera(viewport, syncCameraUI);
   // The lens panel: back cameras, field of view, calibration by panning.
+  // The phone model (Configuration › Phone orientation): the camera's
+  // lenses from its specifications; the overlay fits the new field.
+  if ($('[data-phone-model]')) bindPhoneModel($('[data-phone-model]'), { onChange: () => { camera.notify(); syncCameraUI(); } });
   const lensUI = lensPanel(camera, {
+    settings: 'Configuration › Phone orientation',
     rotationAt: time => orient?.tracker.filtered ? orient.tracker.rotationAt(time, screenAngle()) : null,
     hold: () => orient?.tracker.holdHistory() ?? (() => {}),
     say,
@@ -2310,7 +2316,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       if (allowed !== 'granted') { say('Motion and orientation access was not allowed.'); return false; }
     } catch { say('Motion and orientation access is not available.'); return false; }
     stopFlight(); setLock(null);
-    const state = { tracker: new PhoneOrientation(), listeners: [], started: performance.now() };
+    const state = { tracker: new PhoneOrientation({ remember: true }), listeners: [], started: performance.now() };
+    // The compass gives magnetic north: turned to true north here.
+    state.tracker.setDeclination(declination(place[0], place[1], { height: place[2] || 0 }));
     const on = (event, fn, target = window) => { state.listeners.push([target,event,fn]); target.addEventListener(event,fn); };
     for (const event of ['deviceorientation', 'deviceorientationabsolute']) on(event, (ev) => {
       if (document.hidden || orient !== state) return;

@@ -212,7 +212,8 @@ try {
   await page.click('[data-time-date-mode]');
   assert.equal(await dateInput.evaluate(el => el.readOnly), false);
   assert.deepEqual(await dateInput.boundingBox(), dateBox, 'Switching input mode preserves the field dimensions');
-  for (const year of ['-1000', '-0001', '0000', '0001', '0099', '3000']) {
+  // The span of DE441 (coelumtime.js MIN_SKY_YEAR, MAX_SKY_YEAR).
+  for (const year of ['-13000', '-1000', '-0001', '0000', '0001', '0099', '3000', '16999']) {
     if (await dateInput.evaluate(el => el.readOnly)) await page.click('[data-time-date-mode]');
     await dateInput.fill(`${year}-06-01 12:34`);
     await dateInput.dispatchEvent('change');
@@ -227,7 +228,7 @@ try {
     assert.equal(await dateInput.inputValue(), `${year}-06-01 12:34:00`);
   }
   const unchanged = await page.locator('.coelum-full').getAttribute('data-time');
-  for (const invalid of ['-1001-06-01 12:34', '3001-01-01 12:34', '2026-02-30 12:34']) {
+  for (const invalid of ['-13001-06-01 12:34', '17000-01-01 12:34', '2026-02-30 12:34']) {
     if (await dateInput.evaluate(el => el.readOnly)) await page.click('[data-time-date-mode]');
     await dateInput.fill(invalid); await dateInput.dispatchEvent('change');
     assert.equal(await dateInput.evaluate((el) => el.checkValidity()), false);

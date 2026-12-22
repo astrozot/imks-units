@@ -43,6 +43,10 @@ try {
     }
     explorer.focus('Moon',{fit:true,field:0.05});await wait(750);
     const svg=host.querySelector('.coelum-full');
+    // The 650 ms flight can end late on slow (software) rendering: wait for
+    // the view to stop moving, or the keys below cut it short at a
+    // different point in each run.
+    for(let i=0,last='';i<50;i++){const s=['az','alt','rotation','scale'].map(k=>svg.dataset[k]).join();if(s===last)break;last=s;await wait(100);}
     // Move the Moon's center well outside this close-up before locking.
     for(let i=0;i<40;i++)svg.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
     if(locked)host.querySelector('[data-action="lock"]').click();

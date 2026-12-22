@@ -120,7 +120,14 @@ try {
    return {alt:value('Apparent altitude'),az:value('Azimuth (Az)')};
   });
   await page.locator('[data-action="orient"]').click();
-  await page.evaluate(({alt,az})=>{sensor.alpha=0;sensor.beta=90+alt;sensor.gamma=0;sensor.heading=az;sensor.accuracy=2;},aim);
+  // A real compass reads magnetic north: the true azimuth less the place's
+  // declination. The alignment above is remembered for the next session;
+  // these sensors need none, so it is forgotten first.
+  await page.evaluate(async ({alt,az})=>{
+   const {declination}=await import('/js/geomag.js'), p=JSON.parse(localStorage.getItem('imks.settings')||'{}').location||{lat:45,lon:9};
+   localStorage.removeItem('imks-phone-heading-v1');
+   sensor.alpha=0;sensor.beta=90+alt;sensor.gamma=0;sensor.heading=(az-declination(p.lat,p.lon)+360)%360;sensor.accuracy=2;
+  },aim);
   await page.locator('[data-action="orient"]').click();
   await page.waitForTimeout(150);
   await page.locator('.coelum-search input').fill('Vega');await page.keyboard.press('Enter');

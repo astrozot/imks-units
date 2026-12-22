@@ -41,12 +41,35 @@ function cameraAttitude(m) {
   return norm(q);
 }
 
+// The user's last heading correction (degrees added to the compass's
+// bearings), kept between sessions: a phone's compass error is mostly its
+// own and the place's. Forgotten after a week.
+const HEADING_STORE = 'imks-phone-heading-v1', HEADING_DAYS = 7;
+function loadHeading() {
+  try {
+    const saved = JSON.parse(globalThis.localStorage?.getItem(HEADING_STORE));
+    return saved && Number.isFinite(saved.offset) && Date.now() - saved.at < HEADING_DAYS * 864e5 ? saved.offset : null;
+  } catch { return null; }
+}
+function saveHeading(offset) {
+  try { globalThis.localStorage?.setItem(HEADING_STORE, JSON.stringify({ offset, at: Date.now() })); } catch { /* private mode */ }
+}
+
 export class PhoneOrientation {
-  constructor() {
+  // remember: keep the user's heading correction between sessions.
+  constructor({ remember = false } = {}) {
     this.raw = this.filtered = null;
     this.last = this.relativeAt = this.motionAt = -Infinity;
     this.correction = [0,0,0,1];
     this.yaw = 0; this.anchored = false; this.aligned = false;
+    // Magnetic declination (degrees east) at the place: compasses give
+    // magnetic north, views true north.
+    this.declination = 0;
+    // The last compass reading and what was made of it (diagnostics).
+    this.compass = null;
+    this.keep = remember; this.remembered = false;
+    const offset = remember ? loadHeading() : null;
+    if (offset !== null) { this.correction = axis(2,-offset); this.remembered = true; }
     this.quality = 'Waiting for orientation'; this.source = null;
     this.intervals = []; this.drawTimes = [];
     this.gyro = null; this.absolute = null;
@@ -59,6 +82,30 @@ export class PhoneOrientation {
     this.holds++; this.historyMs = 60000;
     let held = true;
     return () => { if (held && --this.holds === 0) this.historyMs = 1000; held = false; };
+  }
+  setDeclination(degrees) { if (Number.isFinite(degrees)) this.declination = degrees; }
+  // The compass's heading names the direction of the phone's top when it
+  // lies flat and of its back (the camera) when it is upright: the bearing
+  // of the more horizontal of the two, in the attitude's own frame.
+  static facing(q) {
+    const top = rotate(q,[0,1,0]), back = rotate(q,[0,0,-1]), ht = Math.hypot(top[0],top[1]), hb = Math.hypot(back[0],back[1]);
+    return hb >= ht ? { axis: 'back', bearing: bearing(back) } : { axis: 'top', bearing: bearing(top) };
+  }
+  // Follow the compass's north: at once when there is none yet; later only
+  // from fresh readings (`fresh`: the phone has not turned since the heading
+  // last changed; Safari's heading lags behind turns and repeats while
+  // unchanged)
+  // that stayed within 2° for half a second while the phone was not
+  // turning, at most `speed` degrees a second, and not across a jump of
+  // `limit` degrees or more.
+  steer(yaw, now, dt, { limit = 60, speed = 2, fresh = true } = {}) {
+    if (!this.anchored) { this.yaw = yaw; this.anchored = true; this.northCandidate = { yaw, since: now }; return; }
+    if (!fresh) return;
+    if (!this.northCandidate || Math.abs(wrap(yaw-this.northCandidate.yaw)) > 2) { this.northCandidate = { yaw, since: now }; return; }
+    const turning = now-this.motionAt < 250 && this.gyro > 5;
+    if (now-this.northCandidate.since < 500 || turning) return;
+    const error = wrap(yaw-this.yaw);
+    if (Math.abs(error) > 1 && Math.abs(error) < limit) this.yaw += clamp(error,-speed*dt,speed*dt);
   }
   motion(ev, now) {
     const r = ev.rotationRate;
@@ -93,14 +140,20 @@ export class PhoneOrientation {
     }
     if (ios) {
       const good = ev.webkitCompassHeading >= 0 && Number.isFinite(ev.webkitCompassAccuracy) && ev.webkitCompassAccuracy >= 0 && ev.webkitCompassAccuracy <= 20;
-      // Safari combines relative attitude with a separate CLHeading reading,
-      // without exposing the heading timestamp. Recomputing this offset on
-      // every event cancels real motion whenever that heading is stale. Anchor
-      // once; thereafter retain relative movement, even if the compass changes.
-      if (!this.anchored && !this.aligned && good) {
-        this.yaw = wrap(360-ev.webkitCompassHeading-ev.alpha); this.anchored = true;
-      }
-      this.quality = this.aligned ? 'Aligned with the sky' : this.anchored ? (good ? 'Compass north held · align with an object for accuracy' : 'Compass unreliable · keeping the heading') : 'Compass unavailable or unreliable · align with an object';
+      // Safari combines a relative attitude (alpha from an arbitrary start)
+      // with a separate CLHeading reading (magnetic), without exposing the
+      // heading's timestamp. North is the offset between the two, along
+      // the direction the heading names; steer() follows it only from
+      // steady readings, so a stale heading does not cancel real motion.
+      const facing = PhoneOrientation.facing(q), yaw = wrap(facing.bearing-ev.webkitCompassHeading);
+      // Where the phone pointed (its own bearing) when the heading last
+      // changed: once it has turned more than 1° from there, the heading is
+      // stale until it changes again.
+      if (ev.webkitCompassHeading !== this.lastHeading) { this.lastHeading = ev.webkitCompassHeading; this.headingBearing = facing.bearing; }
+      const fresh = Math.abs(wrap(facing.bearing-this.headingBearing)) < 1;
+      this.compass = { heading: ev.webkitCompassHeading, accuracy: ev.webkitCompassAccuracy, alpha: ev.alpha, beta: ev.beta, gamma: ev.gamma, axis: facing.axis, candidate: yaw, yaw: this.yaw, good };
+      if (good && !this.aligned) this.steer(yaw, now, dt, { fresh });
+      this.quality = this.aligned ? 'Aligned with the sky' : this.anchored ? (good ? `Compass north${this.remembered ? ', with your last correction' : ''} · align with an object for accuracy` : 'Compass unreliable · keeping the heading') : 'Compass unavailable or unreliable · align with an object';
     } else if (!absolute && this.absolute && now-this.absolute.time < 100 && !this.aligned) {
       const a = rotate(this.absolute.q,[0,0,-1]), b = rotate(q,[0,0,-1]);
       if (Math.hypot(a[0],a[1]) > .1 && Math.hypot(b[0],b[1]) > .1) {
@@ -121,11 +174,12 @@ export class PhoneOrientation {
     // a fresh quiet gyro is a compass reset, not physical phone movement.
     if (absolute && this.raw && !gap && !changed && now-this.motionAt < 250 &&
         distance(this.raw,q) > Math.max(.5,this.gyro*dt*3+.3)) {
-      this.correction = norm(multiply(this.filtered,inverse(multiply(axis(2,this.yaw),q))));
+      this.correction = norm(multiply(this.filtered,inverse(multiply(axis(2,this.yaw-this.declination),q))));
       this.raw = q; this.last = now; this.quality = 'Compass disturbed · keeping the heading';
       return true;
     }
-    const target = multiply(this.correction,multiply(axis(2,this.yaw),q));
+    // Compass north is magnetic: turned by the declination to true north.
+    const target = multiply(this.correction,multiply(axis(2,this.yaw-this.declination),q));
     const rate = this.raw && !gap && !changed ? distance(this.raw,q)/dt : 0;
     const still = now-this.motionAt < 250 ? this.gyro < .3 : true;
     const error = this.filtered ? distance(this.filtered,target) : 0;
@@ -173,8 +227,13 @@ export class PhoneOrientation {
     this.filtered = multiply(axis(2,correction),this.filtered);
     this.correct(axis(2,correction));
     this.aligned = this.anchored = true; this.quality = 'Aligned with the sky';
+    this.keepHeading();
     return true;
   }
+  // How far the correction turns bearings (degrees east): saved for the
+  // next session when remembering.
+  headingOffset() { return bearing(rotate(this.correction,[0,1,0])); }
+  keepHeading() { if (this.keep) saveHeading(this.headingOffset()); }
   calibrate(from, to) {
     if (!this.filtered) return;
     const delta = multiply(cameraAttitude(to),inverse(cameraAttitude(from)));
@@ -182,6 +241,7 @@ export class PhoneOrientation {
     this.filtered = norm(multiply(delta,this.filtered));
     this.correct(delta);
     this.aligned = this.anchored = true; this.quality = 'Aligned by panning';
+    this.keepHeading();
   }
   drawn(ms) { this.drawTimes.push(ms); if (this.drawTimes.length > 120) this.drawTimes.shift(); }
   diagnostics(now) {

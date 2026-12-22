@@ -266,6 +266,7 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .pano.camera-on #mountain-canvas { opacity: .45; }
 /* The camera's lens panel (js/phonecamera.js), below the top bar. */
 .pano > .camera-lens { top: calc(var(--safe-top) + 66px); }
+.pano > .camera-zoom { bottom: calc(var(--safe-bottom) + 150px); }
 .pano-title { min-width: 0; text-shadow: 0 1px 4px #0008; }
 .pano-title h2 { margin: 0; font-size: 1.08rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pano-title p { margin: 0; font-size: .8rem; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -286,6 +287,8 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
   .pano-bar button:not(.zoom-btn) svg { width: 19px; height: 19px; }
 }
 .bearing { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* ?compass: the bearing line, with the compass readout, shown above the scale. */
+.bearing.readout { left: 8px; right: 8px; bottom: calc(100% + 70px); width: auto; height: auto; clip: auto; padding: 4px 8px; border-radius: 8px; background: rgba(0,0,0,.6); color: #fff; font: 11px/1.35 ui-monospace, Menlo, monospace; pointer-events: none; }
 .busy { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: min(86vw, 340px); display: grid; justify-items: center; gap: 10px; padding: 20px; border-radius: 18px; text-align: center; background: rgba(22, 32, 30, .7); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .busy p { margin: 0; font-size: .9rem; }
 .busy.error { background: rgba(110, 30, 20, .82); }

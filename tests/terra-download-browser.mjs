@@ -377,7 +377,9 @@ try {
     }, 16);
   });
   await page.click('#mountain-compass');
-  await page.waitForFunction(() => /^S 180°/.test(document.querySelector('#mountain-bearing').textContent));
+  // The compass's 180° is magnetic: true south plus the declination, a few
+  // degrees east in the Alps (World Magnetic Model).
+  await page.waitForFunction(() => /^S 18[1-6]°/.test(document.querySelector('#mountain-bearing').textContent));
   assert.equal(await page.locator('#mountain-compass').getAttribute('aria-pressed'), 'true');
   await page.mouse.move(scene.x + scene.width / 2, scene.y + scene.height / 2); await page.mouse.down();
   await page.mouse.move(scene.x + scene.width / 2 + 120, scene.y + scene.height / 2, { steps: 6 }); await page.mouse.up();

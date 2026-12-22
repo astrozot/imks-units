@@ -613,8 +613,14 @@ on close, switching to Chart, hiding/leaving the app or closing the explorer.
 The field of view comes from the phone model's published 35 mm-equivalent
 focal lengths (`js/cameradevices.js`: iPhones, iPads, common Android phones),
 adjusted for the actual video dimensions and viewport crop. iOS does not name
-the model: the screen narrows it, and the Lens panel lets the user choose it;
-Android Chrome reports it. Otherwise a 78° diagonal main camera is assumed.
+the model: the screen narrows it, and **Phone model** (Terra's Options,
+Coelum's Configuration › Phone orientation) lets the user choose it; Android
+Chrome reports it. Otherwise a 78° diagonal main camera is assumed. In
+Terra's camera overlay, zoom buttons (.5, 1×, 3, from the phone's lenses) pick
+the lens; the active one shows the zoom reached by pinching and resets it
+when tapped, and a pinch past a lens's range takes the next lens when the
+fingers lift, as phone camera apps do. A video frame that arrives shaped
+against the screen (iOS) is asked for again whenever its size changes.
 Video formats may use less of the sensor than the photo, so in Terra's
 panorama the Lens panel's **Align two peaks** measures the video itself: drag
 one peak of the drawing onto the camera image, then a second far from it; the
@@ -1148,13 +1154,19 @@ while following. Physical-device tests are still needed to measure sensor-to-scr
 latency and compass accuracy.
 
 Phone following uses relative attitude when available, with time-based adaptive
-quaternion filtering. The compass establishes magnetic north; on iOS its initial
-reliable heading is held because Safari does not expose a compass timestamp.
-Panning calibrates alignment without stopping following. For accurate north,
-select a known object, point the phone at it and use **Configuration → Phone orientation
-→ Align**. This heading correction also accounts for magnetic declination without
-assuming a fixed declination for every observing place. Alignment lasts until
-following is turned off. The horizon-level option is remembered across sessions.
+quaternion filtering. The compass gives magnetic north, turned to true north
+by the declination of the World Magnetic Model 2025 (`js/geomag.js`, checked
+against NOAA's test values). On iOS the heading names the direction of the
+phone's back when it is upright and of its top when flat; north follows it
+slowly (at most 2°/s) and only from fresh, steady readings while the phone is
+still, because Safari does not expose a compass timestamp and its heading lags
+behind turns. Panning calibrates alignment without stopping following. For
+accurate north, select a known object, point the phone at it and use
+**Configuration → Phone orientation → Align**. The heading part of an alignment
+or drag is remembered for a week, in both apps, and applied to the next
+session's compass. In Terra, `?compass` in the address shows the compass's raw
+reading and what the tracker made of it above the compass scale. The
+horizon-level option is remembered across sessions.
 
 `node tests/phonecamera.mjs` checks camera field-of-view and projection geometry.
 `node tests/twopoint.mjs` checks the two-peak alignment (focal length and

@@ -2,6 +2,14 @@
 
 Sea charts for small boats (draft in progress).
 
+**Courses and bearings** (Boat › Your boat) are true (°T), as on the
+chart, or magnetic (°M), for steering by the compass: true minus the
+magnetic variation of the World Magnetic Model 2025 (`js/geomag.js`, valid
+to 2030) at the place: the boat for course over ground, man overboard and
+the course to a target, each leg's start for route legs. Tapping the chart
+shows the variation there. Deviation of the boat's own compass is not
+included. Checks: `node tests/geomag.mjs`.
+
 **Rain radar** (Chart settings, online) is Terra's radar overlay: the last two
 hours every 10 minutes and a 90-minute extrapolated forecast, from Radar-DPC
 in Italy and EUMETNET OPERA elsewhere in Europe, drawn over sea and land and

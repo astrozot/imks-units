@@ -5,7 +5,7 @@ import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatur
 import { EARTH } from '../js/terrainmodel.js';
 import { openTerrainCaches } from '../js/terrainheights.js';
 import { prefetchTerrainNames } from '../js/terrainnames.js';
-import { PhoneCamera, lensPanel } from '../js/phonecamera.js';
+import { PhoneCamera, lensPanel, bindPhoneModel, zoomSelector } from '../js/phonecamera.js';
 import { pickTerrainPoint, drawTerrainLens, terrainPointCoordinates } from '../js/terrainlens.js';
 import { followPhone, screenAngle, unproject, projectView, rotateView, lookOf, IDENTITY } from './pano-phone.js';
 import { landmark, fitTwoPoints, quaternionMatrix, turnedCamera, mul as mulMatrix, transpose as transposeMatrix } from '../js/twopoint.js';
@@ -23,6 +23,14 @@ const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
 // ?perf: the sharp frame's size and time after the bearing.
 const SHOW_PERF = typeof location !== 'undefined' && new URLSearchParams(location.search).has('perf');
+// ?compass: the compass's raw reading and what the tracker made of it (for
+// checking the heading on a phone in the field).
+const SHOW_COMPASS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('compass');
+const compassReadout = tracker => {
+  const c = tracker?.compass, f = x => Number.isFinite(x) ? x.toFixed(1) : '–';
+  if (!c) return ` · compass: ${tracker ? tracker.source || 'no data' : 'off'}`;
+  return ` · mag ${f(c.heading)}±${f(c.accuracy)} (${c.axis}) α${f(c.alpha)} β${f(c.beta)} γ${f(c.gamma)} · decl ${f(tracker.declination)} · north ${f(c.candidate)}→${f(tracker.yaw)} · fix ${f(tracker.headingOffset())}${tracker.aligned ? ' aligned' : ''}`;
+};
 export const cameraRotation = (azimuth, altitude) => {
   const a = azimuth * RAD, b = altitude * RAD;
   // Same zenith-up ENU camera as Coelum's lookAt(), without the sky catalogue.
@@ -174,6 +182,7 @@ const pad = n => String(n).padStart(2, '0');
 export function mountainViewer({ search = null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {} } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   const precipitation = createPrecipitation($('mountain-precipitation'), { visible: () => !root.hidden });
+  if (SHOW_COMPASS) $('mountain-bearing').classList.add('readout');
   let renderer, current = null, frame = 0, az = 0, alt = 4, fov = 70, place = null, title = '';
   // With the camera overlay the view takes the camera's projection and
   // scale: cameraZoom magnifies its whole frame (1: fits the screen), and
@@ -194,14 +203,21 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // The lens panel (back cameras, phone model, field of view, alignment on
   // two peaks, calibration by panning), opened from a button beside the
   // camera's while the overlay is on.
+  // The phone model (Options): the camera's lenses from its specifications.
+  if ($('phone-model')) bindPhoneModel($('phone-model'), { onChange: () => { camera.redraw(); camera.notify(); requestDraw(); } });
   const lensUI = lensPanel(camera, {
-    twoPeaks: true,
+    twoPeaks: true, settings: 'Options',
     rotationAt: time => following() ? phone.tracker.rotationAt(time, screenAngle()) : null,
     hold: () => phone?.tracker.holdHistory() ?? (() => {}),
     say: message => status({ kind: 'note', message }),
     onToggle: open => lensButton.setAttribute('aria-pressed', String(open)),
   });
   root.append(lensUI.element);
+  // The lenses as zoom buttons over the camera view (.5, 1×, 3): pinching
+  // past a lens's range takes the next one when the fingers lift.
+  const zoomUI = zoomSelector(camera, { getZoom: () => cameraZoom, setZoom: z => { cameraZoom = z; requestDraw(); } });
+  root.append(zoomUI.element);
+  let wheelSettle = 0;
   const lensButton = document.createElement('button');
   Object.assign(lensButton, { id: 'pano-lens-button', type: 'button', className: 'icon glass', hidden: true, title: 'Lens: camera, field of view, calibration' });
   lensButton.setAttribute('aria-label', 'Camera lens and field of view');
@@ -513,7 +529,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
       precipitation.update({ forecast: localWeather, W, H, radius, rotation, gnomonic, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)) });
       drawLens(W, H, radius, rotation, gnomonic);
       drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2), gnomonic);
-      $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(shownFov)}° wide${SHOW_PERF && result?.detail?.state === 'done' ? ` · ${result.width}×${result.height} in ${Math.round(result.detail.ms)} ms (${result.detail.strips} strips)` : ''}`;
+      $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(shownFov)}° wide${SHOW_COMPASS ? compassReadout(phone?.tracker) : ''}${SHOW_PERF && result?.detail?.state === 'done' ? ` · ${result.width}×${result.height} in ${Math.round(result.detail.ms)} ms (${result.detail.strips} strips)` : ''}`;
       canvas.dataset.ready = 'true';
       if (result?.shadowsPending || result?.detailPending || lastDetail === 'rendering') requestDraw();
     } catch (error) { status({ kind: 'error', message: error.message }); }
@@ -525,7 +541,10 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   setInterval(() => { if (isOpen() && current && lightMinutes === null && !document.hidden) requestDraw(); }, 60000);
   // Zooming the camera overlay magnifies its frame (never below fitting it).
   const zoom = factor => {
-    if (view?.gnomonic) cameraZoom = clamp(cameraZoom / factor, 1, 8); else fov = clamp(fov * factor, 8, 120);
+    if (view?.gnomonic) {
+      cameraZoom = clamp(cameraZoom / factor, zoomUI.minZoom(), 8); zoomUI.update();
+      clearTimeout(wheelSettle); wheelSettle = setTimeout(() => zoomUI.settle(), 350);
+    } else fov = clamp(fov * factor, 8, 120);
     requestDraw();
   };
 
@@ -636,13 +655,15 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     } else {
       cancelPress(); grab = null;
       const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (pinch && d) { if (view?.gnomonic) cameraZoom = clamp(cameraZoom * d / pinch, 1, 8); else fov = clamp(fov * pinch / d, 8, 120); }
+      if (pinch && d) { if (view?.gnomonic) { cameraZoom = clamp(cameraZoom * d / pinch, zoomUI.minZoom(), 8); zoomUI.update(); } else fov = clamp(fov * pinch / d, 8, 120); }
       pinch = d;
     }
     requestDraw();
   });
   const release = event => {
     if (!pointers.has(event.pointerId)) return;
+    // The end of a pinch on the camera: the lens for the zoom reached.
+    if (pinch !== null && view?.gnomonic) zoomUI.settle();
     pointers.delete(event.pointerId); pinch = null; cancelPress();
     if (probe?.holding) { probe.holding = false; showProbe(); tap = null; grab = null; requestDraw(); return; }
     // An alignment drag (not a tap) places its peak.
@@ -892,7 +913,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   // Starts in the tap (iOS asks for permission only from a user gesture).
   const startCompass = () => {
     const request = ++phoneRequest;
-    return followPhone({ onUpdate: requestDraw, onLost: message => { if (phone && request === phoneRequest) { phone = null; endCompass(); status({ kind: 'note', message }); } } })
+    return followPhone({ place: current?.surface.place || place, onUpdate: requestDraw, onLost: message => { if (phone && request === phoneRequest) { phone = null; endCompass(); status({ kind: 'note', message }); } } })
       .then(state => {
         if (request !== phoneRequest || !isOpen()) { state.stop(); return false; }
         state.paused = () => camera.pending;
@@ -911,7 +932,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     root.classList.toggle('camera-on', on);
     root.dataset.camera = camera.pending ? 'starting' : on ? 'on' : 'off';
     $('pano-camera').setAttribute('aria-pressed', String(busy));
-    lensButton.hidden = !on;
+    lensButton.hidden = !on; zoomUI.update();
     if (!on && lensUI.open) lensUI.show(false);
     // The view's scale follows the camera's frame at each draw.
     if (!busy) cameraZoom = 1;

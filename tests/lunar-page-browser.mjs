@@ -79,6 +79,8 @@ try {
   });
   await page.click('[data-action="events"]');
   await page.click('[data-scope="anywhere"]');
+  // Events opens with its categories collapsed (7367f28): open the lunar one.
+  await page.click('[data-category="lunar"] summary');
   await page.click('.coelum-event[data-event="lunar"]');
   await page.locator('.lunar-close').waitFor();
   assert.match(await page.locator('#sheet-title').textContent(), /Total lunar eclipse/i);
