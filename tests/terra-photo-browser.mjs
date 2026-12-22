@@ -190,6 +190,10 @@ try {
   assert.ok(terrainFeaturePosition(s.place, ...TRUE).distance > 1000, `starts ${Math.round(terrainFeaturePosition(s.place, ...TRUE).distance)} m away`);
   // No heading: the outline faces north. Turn it east by dragging left.
   for (let i = 0; i < 3; i++) await drag([800, 300], [400, 300], 8);
+  // Dragging keeps the outline's horizon level, even on long and slanted drags.
+  await drag([300, 450], [900, 150], 10); await drag([900, 150], [300, 450], 10);
+  const roll = V => Math.atan2(V[2], V[5]) * 180 / Math.PI;
+  assert.ok(Math.abs(roll((await state()).rotation)) < .05, `roll ${roll((await state()).rotation)} after dragging`);
   await settled();
   for (const name of ['Alpha', 'Bravo', 'Charlie']) await pin(name);
   s = await state();

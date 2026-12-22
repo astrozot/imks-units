@@ -15,12 +15,12 @@
 // its offset from the photo's centre (x right, y down) in units of the
 // photo's long side; k the focal length in the same unit; V the camera's
 // world-to-camera rotation (rows left, up, forward).
-import { photoMetaFromFile, photoHeading, photoFocal, photoRotation, originalExif, exifBlock, withExif, FULL_FRAME_DIAGONAL } from '../js/photometa.js';
+import { photoMetaFromFile, readPhotoMeta, photoHeading, photoFocal, photoRotation, originalExif, exifBlock, withExif, FULL_FRAME_DIAGONAL } from '../js/photometa.js';
 import { EYE_HEIGHT } from '../js/terrainmesh.js';
 import { resect, minimumLandmarks, landmarkDirection, picturePoint, pictureRay } from '../js/resection.js';
 import { terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { declination } from '../js/geomag.js';
-import { rotateView, lookOf } from './pano-phone.js';
+import { lookOf } from './pano-phone.js';
 import { drawSkyline, labelCandidates, placeLabels } from './pano-overlay.js';
 import { surfaceEyeAt } from './photo-place.js';
 
@@ -40,6 +40,31 @@ const about = (axis, angle) => {
   const [a, b, c] = axis, s = Math.sin(angle), q = Math.cos(angle), C = 1 - q;
   return [q + a * a * C, a * b * C - c * s, a * c * C + b * s, a * b * C + c * s, q + b * b * C, b * c * C - a * s, a * c * C - b * s, b * c * C + a * s, q + c * c * C];
 };
+const transpose = M => [M[0], M[3], M[6], M[1], M[4], M[7], M[2], M[5], M[8]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dotOf = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+// The camera V turned about the world axis n (unit) so that the world
+// direction seen along the camera ray `to` swings, about n, onto w.
+const swing = (V, n, to, w) => {
+  const t = apply(transpose(V), to), along = v => v.map((x, i) => x - dotOf(v, n) * n[i]);
+  const a = along(t), b = along(w);
+  if (Math.hypot(...a) < 1e-9 || Math.hypot(...b) < 1e-9) return V;
+  return mul(V, transpose(about(n, Math.atan2(dotOf(n, cross(a, b)), dotOf(a, b)))));
+};
+// Drag the outline: what was under the camera ray `from` comes under `to`,
+// turning only about the vertical and the level axis across the view, so
+// its horizon keeps its roll (a single rotation from one ray to the other
+// tilts it on long drags).
+function turnLevel(V, from, to) {
+  const w = apply(transpose(V), from);
+  for (let i = 0; i < 6; i++) {
+    V = swing(V, [0, 0, 1], to, w);
+    const h = cross([0, 0, 1], [V[6], V[7], V[8]]), s = Math.hypot(...h);
+    if (s < 1e-6) break;
+    V = swing(V, h.map(x => x / s), to, w);
+  }
+  return V;
+}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const formatPlace = p => `${p[0].toFixed(5)}, ${p[1].toFixed(5)}`;
 const formatMetres = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
@@ -198,7 +223,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     const eyeFn = eyeAt(), eye = eyeFn(...photoPlace) ?? surface.eye;
     if (pins.length === 1) {
       const p = pins[0], w = landmarkDirection(photoPlace, eye, p.target);
-      V = rotateView(V, apply(V, w), pictureRay(p.u, k));
+      V = turnLevel(V, apply(V, w), pictureRay(p.u, k));
       fitInfo = null; return;
     }
     const position = final && !exact && pins.length >= minimumLandmarks({ position: true, focal: !focalKnown });
@@ -341,7 +366,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
         // with them about their midpoint.
         const k0 = k;
         if (was.d > 0 && now.d > 0) k = clamp(k * now.d / was.d, .15, 8);
-        V = rotateView(V, rayAt(was.mid, k0), rayAt(now.mid, k));
+        V = turnLevel(V, rayAt(was.mid, k0), rayAt(now.mid, k));
         let turn = now.angle - was.angle;
         turn = Math.atan2(Math.sin(turn), Math.cos(turn));
         V = mul(about(rayAt(now.mid), turn), V);
@@ -355,7 +380,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
       }
       Object.assign(gesture, now);
     } else if (pointers.size === 1) {
-      if (gesture.kind === 'turn') { V = rotateView(V, rayAt(gesture.last), rayAt(p)); gesture.last = p; }
+      if (gesture.kind === 'turn') { V = turnLevel(V, rayAt(gesture.last), rayAt(p)); gesture.last = p; }
       else if (gesture.kind === 'pan') { pan = [pan[0] + p[0] - gesture.last[0], pan[1] + p[1] - gesture.last[1]]; gesture.last = p; geometry = layout(geometry.W, geometry.H); }
       else if (gesture.kind === 'summit' && Math.hypot(p[0] - gesture.start[0], p[1] - gesture.start[1]) > 6) {
         // A summit's dot taken: it becomes a pin (once only per summit).
@@ -385,7 +410,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     const p = local(event), factor = Math.exp(-event.deltaY * .001);
     // Shift: turn the outline's horizon about the pointer (a mouse cannot twist).
     if (stage === 'align' && event.shiftKey) V = mul(about(rayAt(p), (event.deltaY || event.deltaX) * .0015), V);
-    else if (stage === 'align') { const k0 = k; k = clamp(k * factor, .15, 8); V = rotateView(V, rayAt(p, k0), rayAt(p, k)); }
+    else if (stage === 'align') { const k0 = k; k = clamp(k * factor, .15, 8); V = turnLevel(V, rayAt(p, k0), rayAt(p, k)); }
     else {
       const G = geometry, q = [(p[0] - G.cx) / G.s, (p[1] - G.cy) / G.s];
       zoom = clamp(zoom * factor, 1, 12);
@@ -423,7 +448,18 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     const blob = await new Promise(resolve => out.toBlob(resolve, 'image/jpeg', .92));
     if (!blob) { status({ kind: 'note', message: 'The photo could not be saved.' }); return; }
     let bytes = new Uint8Array(await blob.arrayBuffer());
-    try { bytes = withExif(bytes, exifBlock(savedFields(current, w, h), await originalExif(source))); } catch (error) { console.warn('Saved without photo data:', error); }
+    // The photo data, checked on the bytes that leave: a failure is said,
+    // not swallowed (the picture is still worth saving without it).
+    let problem = null;
+    try {
+      bytes = withExif(bytes, exifBlock(savedFields(current, w, h), await originalExif(source)));
+      const back = readPhotoMeta(bytes);
+      if (!back.exif || !Number.isFinite(back.gps?.lat) || !Number.isFinite(back.gps?.heading)) problem = 'the written data did not read back';
+    } catch (error) { problem = error?.message || String(error); }
+    if (problem) {
+      console.warn('Saved without photo data:', problem);
+      status({ kind: 'note', message: `Saved without the place and direction (${problem}).` });
+    }
     const file = new File([bytes], `${name}-outline.jpg`, { type: 'image/jpeg' });
     if (navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return; } catch (error) { if (error?.name === 'AbortError') return; }
