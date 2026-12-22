@@ -943,7 +943,10 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
         return true;
       });
   };
+  // Whether the camera overlay started the Compass (it ends with it).
+  let compassByCamera = false;
   $('mountain-compass').onclick = async () => {
+    compassByCamera = false;
     if (phone) { endCompass(); return; }
     try {
       if (await startCompass()) status({ kind: 'note', message: 'Point the phone to look around. Drag to correct the heading; keep away from metal.' });
@@ -958,6 +961,9 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
     if (!on && lensUI.open) lensUI.show(false);
     // The view's scale follows the camera's frame at each draw.
     if (!busy) cameraZoom = 1;
+    // Closing the camera turns the Compass off again if the camera turned
+    // it on.
+    if (!busy && compassByCamera) { compassByCamera = false; if (phone) endCompass(); }
     requestDraw();
   }
   function stopCamera() { if (camera.active || camera.pending) camera.stop(); }
@@ -965,6 +971,7 @@ export function mountainViewer({ search = null, resolveArea = () => null, onPosi
   $('pano-camera').onclick = async () => {
     if (camera.active || camera.pending) { stopCamera(); return; }
     // Both requests start in the tap, before awaiting either.
+    compassByCamera = !phone;
     const follows = phone ? Promise.resolve(true) : startCompass().catch(error => { status({ kind: 'note', message: error.message }); return false; });
     try {
       const [ready, ok] = await Promise.all([camera.start(), follows]);

@@ -266,7 +266,8 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .pano.camera-on #mountain-canvas { opacity: .45; }
 /* The camera's lens panel (js/phonecamera.js), below the top bar. */
 .pano > .camera-lens { top: calc(var(--safe-top) + 66px); }
-.pano > .camera-zoom { bottom: calc(var(--safe-bottom) + 150px); }
+/* The zoom buttons stay under the panels and the card opened over them. */
+.pano > .camera-zoom { z-index: 1; bottom: calc(var(--safe-bottom) + 150px); }
 .pano-title { min-width: 0; text-shadow: 0 1px 4px #0008; }
 .pano-title h2 { margin: 0; font-size: 1.08rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pano-title p { margin: 0; font-size: .8rem; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -303,7 +304,7 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .busy.quiet.progressing { top: calc(var(--safe-top) + 76px); bottom: auto; }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3.5px solid #ffffff40; border-top-color: #fff; animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.pano-card { position: absolute; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 96px); max-width: 420px; margin: 0 auto; padding: 14px 16px; border-radius: 18px; background: rgba(252, 251, 246, .97); color: var(--ink); box-shadow: var(--shadow); }
+.pano-card { position: absolute; z-index: 2; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 96px); max-width: 420px; margin: 0 auto; padding: 14px 16px; border-radius: 18px; background: rgba(252, 251, 246, .97); color: var(--ink); box-shadow: var(--shadow); }
 .pano-card h3 { margin: 0 34px 2px 0; font-size: 1.1rem; }
 .pano-card .kicker { margin: 0 0 8px; }
 .pano-card .rows { margin: 0; grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 18px; }
@@ -313,7 +314,7 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .pano-card .rock-line { display: grid; gap: 1px; margin-top: 8px; }
 .pano-card .rock-line span { font-size: .76rem; color: var(--muted); }
 .pano-card .rock-line small { color: var(--muted); }
-.time-panel { position: absolute; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 96px); max-width: 420px; margin: 0 auto; padding: 12px 16px 14px; border-radius: 18px; background: rgba(22, 32, 30, .62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.time-panel { position: absolute; z-index: 2; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 96px); max-width: 420px; margin: 0 auto; padding: 12px 16px 14px; border-radius: 18px; background: rgba(22, 32, 30, .62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .time-head { display: flex; justify-content: space-between; align-items: center; font-size: .9rem; font-weight: 600; margin-bottom: 6px; }
 .time-head button { padding: 4px 12px; border-radius: 12px; background: #ffffff2a; color: #fff; font-weight: 650; }
 /* Offline maps on phones: a low sheet, so the frame above it stays large; Download stays in reach while the options scroll. */

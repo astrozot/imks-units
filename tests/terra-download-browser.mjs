@@ -433,7 +433,20 @@ try {
   await page.locator('.camera-lens [data-lens="close"]').click();
   await page.click('#pano-camera');
   await page.waitForFunction(() => document.querySelector('#mountain-dialog').dataset.camera === 'off' && !document.querySelector('canvas.coelum-camera'));
+  // The Compass was on before the camera: it stays on; turned off here.
+  assert.equal(await page.locator('#mountain-compass').getAttribute('aria-pressed'), 'true');
   await page.click('#mountain-compass');
+  assert.equal(await page.locator('#mountain-compass').getAttribute('aria-pressed'), 'false');
+  // The camera turns the Compass on, and off again when it closes.
+  await page.click('#pano-camera');
+  await page.waitForFunction(() => document.querySelector('#mountain-dialog').dataset.camera === 'on');
+  assert.equal(await page.locator('#mountain-compass').getAttribute('aria-pressed'), 'true');
+  // The zoom buttons stay under an open panel.
+  await page.click('#mountain-layers');
+  assert.ok(await page.evaluate(() => { const z = document.querySelector('.camera-zoom'), p = document.querySelector('#layers-panel'); return Number(getComputedStyle(z).zIndex) < Number(getComputedStyle(p).zIndex); }));
+  await page.click('#mountain-layers');
+  await page.click('#pano-camera');
+  await page.waitForFunction(() => document.querySelector('#mountain-dialog').dataset.camera === 'off');
   assert.equal(await page.locator('#mountain-compass').getAttribute('aria-pressed'), 'false');
   await page.evaluate(() => clearInterval(window.panoSensor));
   console.log('Panorama ground probe, phone following and camera overlay passed.');
