@@ -404,7 +404,7 @@ function confirm(kept, dets, sky, { W, H, cx, cy }, { mirror = false, above = 0.
     const near = typeof sky === 'function' ? sky(h, cone) : sky.length > 20000 ? sky.filter(s => s.e[0] * h.R[6] + s.e[1] * h.R[7] + s.e[2] * h.R[8] >= cone) : sky;
     const ref = refine(dets, near, { W, H, cx, cy, R: h.R, f: h.f, k1: 0, k2: 0 }, above);
     const logOdds = -ref.logP - Math.log10(Math.max(1, tried));
-    const ok = ref.n >= 4 && logOdds >= minOdds + 2 * Math.max(0, 6 - ref.n) && ref.rms <= maxRms;
+    const ok = ref.core.n >= 4 && logOdds >= minOdds + 2 * Math.max(0, 6 - ref.core.n) && ref.core.rms <= maxRms;
     if (result && !ok && logOdds <= result.logOdds) continue;
     const stars = ref.matches.map(([d, st]) => ({ x: mirror ? 2 * cx - d.x : d.x, y: d.y, i: st.s.i }));
     result = { ok, why: ok ? null : 'not confirmed', cam: { ...ref.cam, mirror }, rms: ref.rms, n: ref.n, stars, logOdds, tried };
@@ -713,15 +713,16 @@ export function solveZoom(dets, image, { chart, file = null, zoom = 5, progress 
 // 40 brightest detections (binomial tail at the catalog's density).
 function refine(dets, sky, cam0, above) {
   const { W, H } = cam0, D = dets.slice(0, 150);
-  const inImage = c => {
+  const inImage = (c, most = 2.5 * D.length + 20) => {
     const out = [];
     for (const s of sky) {
       if (s.e[2] < above) continue;
       const p = project(c, s.e);
-      if (p && p[0] >= 0 && p[1] >= 0 && p[0] < W && p[1] < H) { out.push({ s, p }); if (out.length >= 2.5 * D.length + 20) break; }
+      if (p && p[0] >= 0 && p[1] >= 0 && p[0] < W && p[1] < H) { out.push({ s, p }); if (out.length >= most) break; }
     }
     return out;
   };
+  const rmsOf = (c, matches) => Math.sqrt(matches.reduce((a, [d, st]) => { const p = project(c, st.s.e); return a + (p ? (p[0] - d.x) ** 2 + (p[1] - d.y) ** 2 : 1e6); }, 0) / matches.length);
   const pass = start => {
     let cam = start, radius = Math.max(6, 0.006 * Math.max(W, H)), matches = [], rms = 0;
     for (let round = 0; round < 6; round++) {
@@ -742,7 +743,51 @@ function refine(dets, sky, cam0, above) {
   }
   const { cam, matches, rms } = best, Nv = Math.min(D.length, 40), stars = inImage(cam), rv = Math.max(2, 3 * rms);
   const m = mutual(D.slice(0, Nv), stars, rv).length, p = Math.min(.5, stars.length * Math.PI * rv * rv / (W * H));
-  return { cam, matches, rms, n: matches.length, logP: log10BinomialTail(Nv, m, p) };
+  // Verified on the fit above; then grown out to the corners.
+  return { ...grow(best), core: { n: matches.length, rms }, logP: log10BinomialTail(Nv, m, p) };
+
+  // Wide lenses bend most at the borders, where the first fit has few
+  // matches (its radius shrinks to 3 rms; vignetting dims the stars there,
+  // below the 150 brightest), so its distortion is extrapolated and the
+  // corners are off by several pixels. Out ring by ring (in units of the
+  // half diagonal): match the next one with a wider radius, then fit with
+  // the distortion and the optical centre, and match again at 3 rms. The
+  // centre matters: a cropped photo's is off the middle of the frame (by
+  // 40–60 px in two web photos), and the radial distortion, bent to make
+  // up for it, puts the corners off. A ring that worsens the fit clearly,
+  // or moves the centre more than a quarter of the frame, is left out, and
+  // growth stops there.
+  function grow(core) {
+    const wide = Math.atan(Math.hypot(W, H) / 2 / core.cam.f) > 15 * RAD;
+    if (!wide || core.matches.length < 10) return { ...core, n: core.matches.length };
+    const half = Math.hypot(W, H) / 2, all = dets.slice(0, 400), limit = Math.max(2.5, 1.5 * core.rms);
+    const ring = (c, zone) => (x, y) => Math.hypot(x - c.cx, y - c.cy) < zone * half;
+    let { cam, matches, rms } = core;
+    for (const zone of [0.6, 0.75, 0.9, 1.05, 1.3]) {
+      let c = cam, m = [], r = rms;
+      for (const wider of [1.5, 1, 1]) {
+        // As many catalog stars as detections, the brightest: more would
+        // let a wide radius find wrong neighbours in a dense field.
+        const within = ring(c, zone), D = all.filter(d => within(d.x, d.y));
+        const stars = inImage(c, 4 * all.length).filter(st => within(...st.p)).slice(0, Math.round(1.2 * D.length));
+        m = mutual(D, stars, wider * Math.max(2, 3 * r + 1));
+        if (m.length < 10) break;
+        c = fit(c, m.map(([d, st]) => [d, st.s.e]), true, true);
+        // Outliers (beyond 2.5 robust sigmas) out, and fit again.
+        const res = m.map(([d, st]) => { const p = project(c, st.s.e); return p ? Math.hypot(p[0] - d.x, p[1] - d.y) : Infinity; });
+        const cut = Math.max(1.5, 2.5 * 1.48 * [...res].sort((a, b) => a - b)[res.length >> 1]);
+        m = m.filter((_, k) => res[k] <= cut);
+        if (m.length < 10) break;
+        c = fit(c, m.map(([d, st]) => [d, st.s.e]), true, true);
+        r = rmsOf(c, m);
+      }
+      // Fewer matches than the fit so far had in this ring: no gain.
+      const before = matches.filter(([d]) => ring(cam, zone)(d.x, d.y)).length;
+      if (m.length < before || r > limit || Math.abs(c.cx - W / 2) > W / 4 || Math.abs(c.cy - H / 2) > H / 4) continue;
+      cam = c; matches = m; rms = r;
+    }
+    return { cam, matches, rms, n: matches.length };
+  }
 }
 function mutual(D, stars, r) {
   const out = [], r2 = r * r;
@@ -755,14 +800,20 @@ function mutual(D, stars, r) {
   return out;
 }
 // Gauss–Newton on [rotation (3), ln f, k1, k2], numeric Jacobian.
-function fit(cam, pairs, fitK) {
-  const np = fitK ? 6 : 4;
-  const at = q => ({ ...cam, R: mul(expRot([q[0], q[1], q[2]]), cam.R), f: cam.f * Math.exp(q[3]), k1: fitK ? q[4] : cam.k1, k2: fitK ? q[5] : cam.k2 });
+// `centre`: the optical centre (cx, cy) too, for the fit out to the
+// corners of a wide field.
+function fit(cam, pairs, fitK, centre = false) {
+  const extra = fitK && centre ? ['cx', 'cy'] : [], np = (fitK ? 6 : 4) + extra.length;
+  const at = q => {
+    const c = { ...cam, R: mul(expRot([q[0], q[1], q[2]]), cam.R), f: cam.f * Math.exp(q[3]), k1: fitK ? q[4] : cam.k1, k2: fitK ? q[5] : cam.k2 };
+    extra.forEach((key, k) => { c[key] = q[6 + k]; });
+    return c;
+  };
   const resid = q => { const c = at(q), r = []; for (const [d, e] of pairs) { const p = project(c, e); r.push(p ? p[0] - d.x : 1e3, p ? p[1] - d.y : 1e3); } return r; };
-  let q = [0, 0, 0, 0, cam.k1 || 0, cam.k2 || 0].slice(0, np);
+  let q = [0, 0, 0, 0, cam.k1 || 0, cam.k2 || 0, ...extra.map(key => cam[key] || 0)].slice(0, np);
   for (let it = 0; it < 8; it++) {
     const r0 = resid(q), J = [];
-    for (let k = 0; k < np; k++) { const h = k < 4 ? 1e-6 : 1e-5, q2 = q.slice(); q2[k] += h; const r1 = resid(q2); J.push(r1.map((v, i) => (v - r0[i]) / h)); }
+    for (let k = 0; k < np; k++) { const h = k < 4 ? 1e-6 : k < 6 ? 1e-5 : 1e-3, q2 = q.slice(); q2[k] += h; const r1 = resid(q2); J.push(r1.map((v, i) => (v - r0[i]) / h)); }
     const A = J.map((a, i) => J.map((b, j) => a.reduce((s, v, n) => s + v * b[n], 0) + (i === j ? 1e-9 : 0)));
     const dq = solveLinear(A, J.map(c => -c.reduce((s, v, i) => s + v * r0[i], 0)));
     if (!dq) break;

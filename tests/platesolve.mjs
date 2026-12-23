@@ -168,6 +168,18 @@ assert.equal(hintFor({ R: truth.R, f: 5000, W, H }).headTol, 60);
   const flipped = detectStars(render(truth, { flip: true }), W, H);
   const m = solveQuads(flipped, index, j2000Sky(stars), { W, H }, { mirror: 'both' });
   assert.ok(m.ok && m.cam.mirror && rotationAngle(m.cam.R, mul(truth.R, toHorizon)) < 0.1, m.why);
+  // A cropped photo: its optical centre 60 px right of and 40 px above the
+  // frame's middle. The fit grown out to the corners finds the centre, so
+  // the corners match too (with the centre held at the middle, the radial
+  // distortion bends to make up for it and the corners go off).
+  {
+    const crop = { ...truth, cx: W / 2 + 60, cy: H / 2 - 40 }, c = solveQuads(detectStars(render(crop), W, H), index, j2000Sky(stars), { W, H });
+    assert.ok(c.ok, c.why);
+    assert.ok(Math.hypot(c.cam.cx - crop.cx, c.cam.cy - crop.cy) < 6, `centre ${c.cam.cx.toFixed(1)}, ${c.cam.cy.toFixed(1)}`);
+    const R = mul(truth.R, toHorizon), far = j2000Sky(stars).map(st => [project({ ...crop, R }, st.e), project(c.cam, st.e)]).filter(([a]) => a && Math.hypot(a[0] - crop.cx, a[1] - crop.cy) > 0.7 * Math.hypot(W, H) / 2 && a[0] > 0 && a[1] > 0 && a[0] < W && a[1] < H);
+    const worst = Math.max(...far.map(([a, b]) => b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : Infinity));
+    assert.ok(far.length >= 5 && worst < 1.5, `${far.length} stars near the corners, worst ${worst.toFixed(2)} px off`);
+  }
   // Random dots are no sky: nothing is accepted.
   for (let k = 0; k < 10; k++) {
     const fake = Array.from({ length: 150 }, (_, i) => ({ x: 10 + rand() * (W - 20), y: 10 + rand() * (H - 20), flux: 1000 - i }));

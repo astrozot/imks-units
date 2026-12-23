@@ -2,8 +2,8 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v403",
-   "digest": "136c9363d17504dc"
+   "version": "v404",
+   "digest": "7ab6509d41fc53a0"
   },
   "terra/sw.js": {
    "version": "terra-v195",
@@ -124,7 +124,7 @@
   "js/phonecamera.js": "30321adc48402bf1",
   "js/phoneorientation.js": "c8d089d2eb133cb6",
   "js/photometa.js": "d4726d21dd96e5b8",
-  "js/platesolve.js": "cdcb3e7c917fb74f",
+  "js/platesolve.js": "df79d716801c993a",
   "js/platesolveworker.js": "1e19027d58c65076",
   "js/precipitation.js": "b710881b80221a60",
   "js/precision-cio-longterm.js": "68e287def3e19ed5",
