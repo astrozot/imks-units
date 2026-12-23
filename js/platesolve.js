@@ -24,7 +24,9 @@
 // world is the horizon [east, north, up] (horizonSky) or J2000 (j2000Sky).
 // A camera is { W, H, cx, cy, f (px), k1, k2, R, mirror }: R (world →
 // camera) has rows the camera's left, up and forward axes, as twopoint.js
-// and photometa.js's photoRotation. Pixels: x right, y down. Distortion is
+// and photometa.js's photoRotation. Pixels: x right, y down, continuous:
+// pixel i spans [i, i + 1), so its centre is at i + 0.5 (as detectStars
+// gives positions) and the picture's centre at (W / 2, H / 2). Distortion is
 // radial in the normalised plane: r_d = r (1 + k1 r² + k2 r⁴). `mirror`
 // flips the picture left to right (a star diagonal on a telescope).
 //
@@ -151,7 +153,7 @@ export function pointing(cam, frame = 'horizon') {
 
 // Grey (0…255) from RGBA, binned 2×2 until the long side is at most maxSide:
 // a 12 MP photo becomes 3 MP, faster and with more signal per pixel.
-// `scale` converts back: original pixel = (binned + .5) · scale − .5.
+// `scale` converts back: original position = binned position · scale.
 export function grayImage(rgba, W, H, { maxSide = 2600 } = {}) {
   let g = new Uint8Array(W * H), scale = 1;
   for (let i = 0; i < W * H; i++) g[i] = (rgba[4 * i] * 77 + rgba[4 * i + 1] * 150 + rgba[4 * i + 2] * 29 + 128) >> 8;

@@ -66,7 +66,7 @@ try {
     return canvas.toDataURL('image/png').split(',')[1];
   }, { ra, dec, mm, faintest, file });
   const openPanel = async () => {
-    if (!(await page.locator('[data-photo-open]').count())) await page.evaluate(() => document.querySelector('[data-action="photo"]').click());
+    if (!(await page.locator('[data-photo-open]').isVisible())) await page.evaluate(() => document.querySelector('[data-action="photo"]').click());
     await page.waitForSelector('[data-photo-open]');
   };
   const solve = async (png, name) => {
@@ -95,12 +95,11 @@ try {
     const data = await (await fetch('/data/stars-8.bin')).arrayBuffer();
     await (await caches.open('imks-data-stars')).put(new URL('/coelum-faint-stars.bin', location.href).href, new Response(data, { headers: { 'x-variant': '8' } }));
   });
-  await page.reload();
-  await page.waitForSelector('[data-action="photo"]');
-  await page.waitForTimeout(500);
+  // Not loaded by the explorer yet (as while a large catalog is still being
+  // read): the panel finds it stored, and the worker reads it from there.
   const cygnus = await field(305, 38, 260, 7.5, true);
   await openPanel();
-  assert.ok(await page.locator('[data-photo-zoom="10"]').isEnabled(), '10× with the catalog to magnitude 8');
+  await page.waitForFunction(() => !document.querySelector('[data-photo-zoom="10"]').disabled, null, { timeout: 5000 });
   assert.ok(await page.locator('[data-photo-zoom="20"]').isDisabled(), 'no 20× without magnitude 10');
   // Up to 5×: no match, and the hint to solve up to 10×.
   assert.equal(await solve(cygnus, 'cygnus.png'), null);

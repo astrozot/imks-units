@@ -21,6 +21,17 @@ const ZOOM_KEY = 'imks-coelum-photo-zoom';
 const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M8 5l1.5-2h5L16 5"/><path d="m8.5 15.5 3-4.5 3 2.5 1.5-1.5"/><path d="M8 10h.01M16.5 9h.01M12.5 8.5h.01"/></svg>';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const apply = (M, v) => [0, 1, 2].map(r => M[3 * r] * v[0] + M[3 * r + 1] * v[1] + M[3 * r + 2] * v[2]);
+// The depth of the fainter stars Coelum keeps (coelumui.js: the same cache
+// and key; the variant, 8 to 12, is their magnitude limit). The worker reads
+// them from there too. faintDepth() alone can lag: a large file is still
+// being read for the explorer when the panel opens.
+const STAR_CACHE = 'imks-data-stars', STAR_KEY = new URL('../coelum-faint-stars.bin', import.meta.url).href;
+async function storedDepth() {
+  try {
+    const res = await (await caches.open(STAR_CACHE)).match(STAR_KEY);
+    return Number(res?.headers.get('x-variant')) || 0;
+  } catch { return 0; }
+}
 const savedZoom = () => { try { return Number(localStorage.getItem(ZOOM_KEY)) || 5; } catch { return 5; } };
 
 function decode(file) {
@@ -64,8 +75,8 @@ function solveInWorker(message, progress) {
 export function photoPanel({ root, toast = () => {} }) {
   let busy = false, viewer = null;
   const render = (body, explorer) => {
-    const depth = faintDepth(), zoom = savedZoom();
-    const usable = ZOOMS.filter(([, need]) => depth >= need).map(([z]) => z), chosen = usable.includes(zoom) ? zoom : 5;
+    let depth = faintDepth(), usable = ZOOMS.filter(([, need]) => depth >= need).map(([z]) => z);
+    const zoom = savedZoom(), chosen = usable.includes(zoom) ? zoom : 5;
     body.innerHTML = `<p class="coelum-panel-note">Choose a photo of the night sky: Coelum finds its stars and draws the constellations, names and planets on it. Phone photos need no photo data; with the photo’s time and place, Coelum also says where it was pointing.</p>
       <div class="coelum-photo-zoom"><span>Solve up to</span><div class="coelum-seg" role="group" aria-label="Solve up to">${ZOOMS.map(([z]) => `<button type="button" data-photo-zoom="${z}" aria-pressed="${z === chosen}" ${usable.includes(z) ? '' : 'disabled'}>${z}×</button>`).join('')}</div></div>
       <p class="coelum-panel-note"><span data-photo-zoom-note></span> <span data-photo-catalog-note></span></p>
@@ -80,6 +91,17 @@ export function photoPanel({ root, toast = () => {} }) {
         : depth < 8 ? 'For 10× and 20×, download the star catalog to magnitude 8 or 10 under Configuration › Milky Way.' : 'For 20×, download the star catalog to magnitude 10 under Configuration › Milky Way.';
     };
     showZoom(chosen);
+    // The stored catalog, once known: more zooms, and the one saved.
+    storedDepth().then(stored => {
+      if (stored <= depth || !body.isConnected) return;
+      depth = stored; usable = ZOOMS.filter(([, need]) => depth >= need).map(([z]) => z);
+      const pick = usable.includes(zoom) ? zoom : Number(body.querySelector('[data-photo-zoom][aria-pressed="true"]')?.dataset.photoZoom) || 5;
+      for (const b of body.querySelectorAll('[data-photo-zoom]')) {
+        b.disabled = !usable.includes(Number(b.dataset.photoZoom));
+        b.setAttribute('aria-pressed', String(Number(b.dataset.photoZoom) === pick));
+      }
+      showZoom(pick);
+    });
     body.querySelector('.coelum-seg').onclick = event => {
       const b = event.target.closest('[data-photo-zoom]');
       if (!b || b.disabled) return;
@@ -113,9 +135,10 @@ export function photoPanel({ root, toast = () => {} }) {
           URL.revokeObjectURL(photo.url);
           return;
         }
-        // From the solver's pixels to the photo's.
-        const k = iw / W, cam = { ...result.cam, W: iw, H: ih, cx: (result.cam.cx + 0.5) * k - 0.5, cy: (result.cam.cy + 0.5) * k - 0.5, f: result.cam.f * k };
-        const matched = result.matched.map(m => ({ ...m, x: (m.x + 0.5) * k - 0.5, y: (m.y + 0.5) * k - 0.5 }));
+        // From the solver's pixels to the photo's (continuous positions:
+        // pixel i spans [i, i + 1), platesolve.js).
+        const k = iw / W, cam = { ...result.cam, W: iw, H: ih, cx: result.cam.cx * k, cy: result.cam.cy * k, f: result.cam.f * k };
+        const matched = result.matched.map(m => ({ ...m, x: m.x * k, y: m.y * k }));
         say('');
         explorer.closePanel();
         viewer?.close();
@@ -144,7 +167,7 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
   const taken = meta?.taken ? meta.taken.ms / 1000 : null, gps = meta?.gps ? [meta.gps.lat, meta.gps.lon, meta.gps.altitude || 0] : null;
   const t = taken ?? explorer.time, place = gps ?? (taken ? [0, 0, 0, 'geocentric'] : explorer.place);
   const frame = skyFrame(t, place), toJ2000 = horizonToJ2000(frame);
-  const shown = { lines: true, names: true, deep: true, grid: false, matches: false };
+  const shown = { lines: true, names: true, deep: false, grid: false, matches: false };
   const el = document.createElement('div');
   el.className = 'coelum-photo'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Stars in a photo');
   el.innerHTML = `<canvas aria-hidden="true"></canvas>
@@ -156,7 +179,7 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
   // --- What the photo shows.
   const diagonalField = 2 * Math.atan(Math.hypot(iw, ih) / 2 / cam.f) / RAD;
   const across = 2 * Math.atan(iw / 2 / cam.f) / RAD, down = 2 * Math.atan(ih / 2 / cam.f) / RAD;
-  const centre = unproject(cam, (iw - 1) / 2, (ih - 1) / 2), ra = (Math.atan2(centre[1], centre[0]) / RAD + 360) % 360, dec = Math.asin(centre[2]) / RAD;
+  const centre = unproject(cam, iw / 2, ih / 2), ra = (Math.atan2(centre[1], centre[0]) / RAD + 360) % 360, dec = Math.asin(centre[2]) / RAD;
   const hms = h => { const m = Math.round(h * 60) % 1440; return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
   const dms = d => { const m = Math.round(Math.abs(d) * 60); return `${d < 0 ? '−' : '+'}${Math.floor(m / 60)}° ${String(m % 60).padStart(2, '0')}′`; };
   const deg = x => x.toFixed(x < 10 ? 1 : 0), when = s => new Date(s * 1000).toLocaleString(getLocale(), { dateStyle: 'medium', timeStyle: 'short' });
@@ -196,15 +219,19 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, width, height);
     g.imageSmoothingQuality = 'high';
     g.drawImage(img, L.x0, L.y0, iw * L.s, ih * L.s);
-    const P = p => [L.x0 + (p[0] + 0.5) * L.s, L.y0 + (p[1] + 0.5) * L.s];
+    const P = p => [L.x0 + p[0] * L.s, L.y0 + p[1] * L.s];
     g.save(); g.beginPath(); g.rect(L.x0, L.y0, iw * L.s, ih * L.s); g.clip();
     g.lineCap = 'round'; g.lineJoin = 'round';
-    // A great-circle arc a–b as a polyline (the lens bends it a little).
+    // A great-circle arc a–b as a polyline (the lens bends it a little),
+    // broken where it leaves the photo by far: points near 90° from the
+    // axis project to enormous coordinates, and WebKit then drops the
+    // whole path (every line, or the whole grid).
+    const far = 10 * Math.max(iw, ih);
     const arc = (a, b, steps) => {
       let open = false;
       for (let i = 0; i <= steps; i++) {
         const u = i / steps, e = unit([0, 1, 2].map(k => a[k] * (1 - u) + b[k] * u)), p = project(cam, e);
-        if (!p) { open = false; continue; }
+        if (!p || !(Math.abs(p[0] - iw / 2) < far && Math.abs(p[1] - ih / 2) < far)) { open = false; continue; }
         const [x, y] = P(p);
         if (open) g.lineTo(x, y); else { g.moveTo(x, y); open = true; }
       }
@@ -213,8 +240,12 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
       g.strokeStyle = 'rgba(140, 184, 255, 0.35)'; g.lineWidth = 1; g.beginPath();
       const step = diagonalField > 60 ? 15 : diagonalField > 25 ? 10 : diagonalField > 10 ? 5 : diagonalField > 4 ? 2 : 1;
       const v = (a, d) => [Math.cos(d * RAD) * Math.cos(a * RAD), Math.cos(d * RAD) * Math.sin(a * RAD), Math.sin(d * RAD)];
-      for (let d = -90 + step; d < 90; d += step) for (let a = 0; a < 360; a += step) arc(v(a, d), v(a + step, d), 8);
-      for (let a = 0; a < 360; a += step) for (let d = -90; d < 90; d += step) arc(v(a, d), v(a, d + step), 8);
+      // Only about the field: the whole sphere at 1° steps would be 65 000 arcs.
+      const reach = diagonalField / 2 + 2 * step, d0 = Math.max(-90, Math.floor((dec - reach) / step) * step), d1 = Math.min(90, Math.ceil((dec + reach) / step) * step);
+      const wide = Math.max(Math.abs(d0), Math.abs(d1)) >= 89 ? 180 : reach / Math.cos(Math.max(Math.abs(d0), Math.abs(d1)) * RAD);
+      const a0 = wide >= 180 ? 0 : Math.floor((ra - wide) / step) * step, a1 = wide >= 180 ? 360 : Math.ceil((ra + wide) / step) * step;
+      for (let d = Math.max(d0, -90 + step); d <= Math.min(d1, 90 - step); d += step) for (let a = a0; a < a1; a += step) arc(v(a, d), v(a + step, d), 8);
+      for (let a = a0; a < a1; a += step) for (let d = d0; d < d1; d += step) arc(v(a, d), v(a, d + step), 8);
       g.stroke();
     }
     if (shown.lines) {

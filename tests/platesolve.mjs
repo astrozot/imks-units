@@ -98,6 +98,12 @@ assert.ok(dets.length > 40, `${dets.length} detections`);
   const bright = sky.filter(s => s.m < 3).map(s => project(truth, s.e)).filter(p => p && p[0] > 5 && p[1] > 5 && p[0] < W - 5 && p[1] < H - 5);
   const found = bright.filter(p => dets.some(d => Math.hypot(d.x - p[0], d.y - p[1]) < 1));
   assert.ok(found.length >= bright.length - 1, `${found.length} of ${bright.length} bright stars within 1 px`);
+  // Positions are continuous (pixel i spans [i, i + 1)), as project()
+  // gives them: no half-pixel bias, which a viewer would show as rings
+  // off their stars.
+  const offsets = bright.map(p => dets.find(d => Math.hypot(d.x - p[0], d.y - p[1]) < 1)).map((d, k) => d && [d.x - bright[k][0], d.y - bright[k][1]]).filter(Boolean);
+  const mean = j => offsets.reduce((a, o) => a + o[j], 0) / offsets.length;
+  assert.ok(Math.abs(mean(0)) < 0.1 && Math.abs(mean(1)) < 0.1, `detections biased by ${mean(0).toFixed(2)}, ${mean(1).toFixed(2)} px`);
 }
 
 // With the metadata a phone writes: time and place exact, the tilt 1.5° off,

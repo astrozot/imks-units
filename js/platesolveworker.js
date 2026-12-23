@@ -45,8 +45,9 @@ onmessage = async ({ data: { rgba, W, H, zoom = 5, hint = null } }) => {
         method = 'hint'; catalog = stars;
       }
     }
-    // Back to the given image's pixels (grayImage may have binned it).
-    const s = image.scale, at = v => (v + 0.5) * s - 0.5;
+    // Back to the given image's pixels (grayImage may have binned it;
+    // positions are continuous, pixel i spanning [i, i + 1)).
+    const s = image.scale, at = v => v * s;
     const cam = r.ok ? { ...r.cam, W, H, cx: at(r.cam.cx), cy: at(r.cam.cy), f: r.cam.f * s } : null;
     const matched = r.ok ? r.stars.map(m => ({ x: at(m.x), y: at(m.y), name: catalog.name[m.i] || '', mag: catalog.v[m.i] })) : [];
     postMessage({ type: 'done', ok: !!r.ok, why: r.why || null, cam, n: r.n || 0, rms: r.ok ? r.rms * s : null, focal35: r.focal35 ?? null, zoom: r.zoom ?? 5, method, detections: dets.length, matched });
