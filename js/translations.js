@@ -1238,6 +1238,11 @@ export const messages = {
   "No place in the photo: planets as seen from the Earth’s centre.": ["Nessun luogo nella foto: pianeti visti dal centro della Terra.", "Pas de lieu dans la photo : planètes vues du centre de la Terre.", "Kein Ort im Foto: Planeten vom Erdmittelpunkt aus gesehen."],
   "No time in the photo: planets are not shown.": ["Nessuna ora nella foto: i pianeti non sono mostrati.", "Pas d’heure dans la photo : les planètes ne sont pas affichées.", "Keine Zeit im Foto: Planeten werden nicht gezeigt."],
   "Matched stars": ["Stelle riconosciute", "Étoiles identifiées", "Zugeordnete Sterne"],
+  "The photo could not be saved.": ["Impossibile salvare la foto.", "Impossible d’enregistrer la photo.", "Das Foto konnte nicht gespeichert werden."],
+  "Save as shown": ["Salva come mostrata", "Enregistrer telle qu’affichée", "Wie angezeigt speichern"],
+  "Save photo with AVM": ["Salva la foto con AVM", "Enregistrer la photo avec AVM", "Foto mit AVM speichern"],
+  "The photo with the drawings shown, at full size, and its sky coordinates (AVM)": ["La foto con i disegni mostrati, a piena risoluzione, e le sue coordinate celesti (AVM)", "La photo avec les tracés affichés, en pleine taille, et ses coordonnées célestes (AVM)", "Das Foto mit den angezeigten Zeichnungen in voller Größe und seinen Himmelskoordinaten (AVM)"],
+  "The photo itself, unchanged, with its sky coordinates (AVM) for astronomy software": ["La foto stessa, invariata, con le sue coordinate celesti (AVM) per i programmi di astronomia", "La photo elle-même, inchangée, avec ses coordonnées célestes (AVM) pour les logiciels d’astronomie", "Das Foto selbst, unverändert, mit seinen Himmelskoordinaten (AVM) für Astronomie-Software"],
   "The photo’s centre is below the horizon at this time and place.": ["Il centro della foto è sotto l’orizzonte a quest’ora e in questo luogo.", "Le centre de la photo est sous l’horizon à cette heure et en ce lieu.", "Die Bildmitte liegt zu dieser Zeit an diesem Ort unter dem Horizont."],
   "Found with the photo’s time, place and tilt.": ["Trovata con ora, luogo e inclinazione della foto.", "Trouvée avec l’heure, le lieu et l’inclinaison de la photo.", "Mit Zeit, Ort und Neigung des Fotos gefunden."],
 };

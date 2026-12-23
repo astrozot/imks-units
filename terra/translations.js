@@ -632,7 +632,6 @@ export const messages = {
   "Undo pin": ["Annulla punto", "Annuler l’épingle", "Markierung rückgängig"],
   "Adjust": ["Regola", "Ajuster", "Anpassen"],
   "Close the photo": ["Chiudi la foto", "Fermer la photo", "Foto schließen"],
-  "The photo could not be saved.": ["Impossibile salvare la foto.", "Impossible d’enregistrer la photo.", "Das Foto konnte nicht gespeichert werden."],
   "Saved without the place and direction ({1}).": ["Salvata senza luogo e direzione ({1}).", "Enregistrée sans le lieu ni la direction ({1}).", "Ohne Ort und Richtung gespeichert ({1})."],
   "the written data did not read back": ["i dati scritti non sono stati riletti", "les données écrites n’ont pas pu être relues", "die geschriebenen Daten ließen sich nicht zurücklesen"],
   "Not a JPEG": ["Non è un JPEG", "Pas un JPEG", "Kein JPEG"],

@@ -80,12 +80,41 @@ try {
   await openPanel();
   assert.equal(await page.locator('[data-photo-zoom="5"]').getAttribute('aria-pressed'), 'true');
   assert.ok(await page.locator('[data-photo-zoom="10"]').isDisabled(), 'no 10× without the catalog');
-  const orion = await solve(await field(84, 0, 26, 5.5), 'orion.png');
+  const orionPng = await field(84, 0, 26, 5.5), orion = await solve(orionPng, 'orion.png');
   assert.ok(orion, await page.locator('[data-photo-status]').textContent());
   assert.match(orion, /Centre RA 5h 3\dm, Dec [−+]0° \d\d′/);
   assert.match(orion, /lens 26 mm/);
   assert.match(orion, /No time in the photo/);
   assert.ok(await page.locator('[data-photo-panel], .coelum-panel[data-panel="photo"]').first().isHidden(), 'the panel closes');
+  // Saving: the photo itself (a PNG: its own bytes, an XMP chunk added),
+  // then the picture as shown (a JPEG with EXIF), both with AVM for the
+  // field: the lens axis is the frame's middle, at RA 84°, Dec 0°.
+  const saved = async (act) => {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator(`[data-photo-act="${act}"]`).click()]);
+    return { name: download.suggestedFilename(), bytes: fs.readFileSync(await download.path()) };
+  };
+  const value = (xmp, key) => xmp.match(new RegExp(`<avm:${key.replace('.', '\\.')}>([\\s\\S]*?)</avm:`))[1].match(/<rdf:li>[^<]*/g).map((li) => Number(li.slice(8)));
+  const xmpOf = (bytes) => { const s = bytes.toString('latin1'); return s.slice(s.indexOf('<x:xmpmeta'), s.indexOf('</x:xmpmeta>')); };
+  {
+    const { name, bytes } = await saved('save-avm');
+    assert.equal(name, 'orion-avm.png');
+    const at = bytes.indexOf('iTXt') - 4, length = bytes.readUInt32BE(at);
+    assert.ok(Buffer.concat([bytes.subarray(0, at), bytes.subarray(at + 12 + length)]).equals(Buffer.from(orionPng, 'base64')), 'the photo’s own bytes');
+    const xmp = xmpOf(bytes), [ra, dec] = value(xmp, 'Spatial.ReferenceValue');
+    assert.ok(Math.abs(ra - 84) < 0.1 && Math.abs(dec) < 0.1, `${ra} ${dec}`);
+    assert.deepEqual(value(xmp, 'Spatial.ReferenceDimension'), [1200, 900]);
+    const [x, y] = value(xmp, 'Spatial.ReferencePixel');
+    assert.ok(Math.abs(x - 600.5) < 3 && Math.abs(y - 450.5) < 3, `${x} ${y}`);
+    // Degrees per pixel at the lens axis: 1 / f.
+    const scale = value(xmp, 'Spatial.Scale');
+    assert.ok(scale[0] < 0 && Math.abs(-scale[0] / scale[1] - 1) < 0.01 && Math.abs(scale[1] - 180 / Math.PI / (26 / Math.hypot(36, 24) * Math.hypot(1200, 900))) < 0.01 * scale[1]);
+  }
+  {
+    const { name, bytes } = await saved('save-shown');
+    assert.equal(name, 'orion-coelum.jpg');
+    assert.ok(bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes.includes(Buffer.from('Exif\0\0')));
+    assert.deepEqual(value(xmpOf(bytes), 'Spatial.ReferenceDimension'), [1200, 900]);
+  }
   // Show in the sky: the view turns to the photo, the viewer closes.
   await page.locator('[data-photo-act="sky"]').click();
   await page.waitForFunction(() => !document.querySelector('.coelum-photo'));

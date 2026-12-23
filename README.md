@@ -1063,6 +1063,17 @@ on the device, in a worker (`js/coelumphoto.js`, `js/platesolveworker.js`,
 `js/platesolve.js`). For the method, its tests and its limits, see
 `work/plate-solving/README.md`.
 
+There are two ways to save. *Save as shown* saves the photo at full size
+with the drawings that are on, as a JPEG. *Save photo with AVM* saves the
+photo itself, with its sky coordinates added as AVM (Astronomy
+Visualization Metadata, XMP), which WorldWide Telescope, Aladin, PyAVM and
+other astronomy tools read. A JPEG or PNG keeps its own bytes; other
+formats are re-encoded as JPEG. Both carry the photo's EXIF and the AVM
+(`js/avm.js`). The AVM gives the lens axis, the scale and the rotation
+(TAN). Its embedded FITS header also models the lens distortion as SIP
+polynomials, fitted to the solved lens within a few hundredths of a pixel
+on typical phone photos.
+
 ### Archaeoastronomy
 
 `js/archaeo.js` serves the study of alignments over the whole range of

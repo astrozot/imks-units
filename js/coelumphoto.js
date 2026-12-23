@@ -6,7 +6,8 @@
 // Phone lenses to 5× zoom with the built-in stars; 10× and 20× (digital
 // zoom, binoculars, a small telescope) need the star catalog downloaded
 // to magnitude 8 or 10 (Configuration › Milky Way).
-import { photoMetaFromFile, photoRotation } from './photometa.js';
+import { photoMetaFromFile, photoRotation, originalExif, exifBlock, withExif } from './photometa.js';
+import { skyWcs, avmPacket, withXmp, orientationMap, storedSize } from './avm.js';
 import { project, unproject } from './platesolve.js';
 import { skyFrame, horizonToJ2000, horizontalVector, faintDepth } from './coelum.js';
 import { t as translate, getLocale } from './i18n.js';
@@ -16,6 +17,8 @@ const RAD = Math.PI / 180, F35 = Math.hypot(36, 24);
 // worker bins it no further), and the zoom levels with the catalog depth
 // each needs (platesolve.js's QUAD_LEVELS).
 const SOLVE_SIDE = 2600;
+// The largest saved picture: iOS's canvas limit.
+const MAX_PIXELS = 16.7e6;
 const ZOOMS = [[5, 0], [10, 8], [20, 9.5]];
 const ZOOM_KEY = 'imks-coelum-photo-zoom';
 const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M8 5l1.5-2h5L16 5"/><path d="m8.5 15.5 3-4.5 3 2.5 1.5-1.5"/><path d="M8 10h.01M16.5 9h.01M12.5 8.5h.01"/></svg>';
@@ -142,7 +145,7 @@ export function photoPanel({ root, toast = () => {} }) {
         say('');
         explorer.closePanel();
         viewer?.close();
-        viewer = openViewer(root, explorer, toast, { ...photo, name: file.name, meta, result: { ...result, cam, matched } }, () => { viewer = null; });
+        viewer = openViewer(root, explorer, toast, { ...photo, file, name: file.name, meta, result: { ...result, cam, matched, rms: result.rms * k } }, () => { viewer = null; });
         photo = null;
       } catch (error) {
         say(error.message);
@@ -160,7 +163,7 @@ export function photoPanel({ root, toast = () => {} }) {
 // ------------------------------------------------------------- the viewer
 // The photo over the whole explorer, fitted, with pan and zoom, and the sky
 // drawn over it through the solved camera.
-function openViewer(root, explorer, toast, { img, url, name, meta, result }, onClose) {
+function openViewer(root, explorer, toast, { img, url, file, name, meta, result }, onClose) {
   const { cam, matched } = result, iw = cam.W, ih = cam.H;
   // The sky of the photo's time (else now: then no planets), from its
   // place, else from the Earth's centre, else from the chosen place.
@@ -172,7 +175,7 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
   el.className = 'coelum-photo'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Stars in a photo');
   el.innerHTML = `<canvas aria-hidden="true"></canvas>
     <div class="coelum-photo-head"><h3 translate="no">${esc(name.replace(/\.[^.]+$/, ''))}</h3><button type="button" class="coelum-chip" data-photo-act="close">Close</button></div>
-    <div class="coelum-photo-info"><p data-photo-summary></p><div class="coelum-chips">${[['lines', 'Lines'], ['names', 'Names'], ['deep', 'Deep sky'], ['grid', 'Grid'], ['matches', 'Matched stars']].map(([key, label]) => `<button type="button" class="coelum-chip" data-photo-layer="${key}" aria-pressed="${shown[key]}">${label}</button>`).join('')}<button type="button" class="coelum-chip" data-photo-act="sky">Show in the sky</button></div></div>`;
+    <div class="coelum-photo-info"><p data-photo-summary></p><div class="coelum-chips">${[['lines', 'Lines'], ['names', 'Names'], ['deep', 'Deep sky'], ['grid', 'Grid'], ['matches', 'Matched stars']].map(([key, label]) => `<button type="button" class="coelum-chip" data-photo-layer="${key}" aria-pressed="${shown[key]}">${label}</button>`).join('')}<button type="button" class="coelum-chip" data-photo-act="sky">Show in the sky</button><button type="button" class="coelum-chip" data-photo-act="save-shown" title="The photo with the drawings shown, at full size, and its sky coordinates (AVM)">Save as shown</button><button type="button" class="coelum-chip" data-photo-act="save-avm" title="The photo itself, unchanged, with its sky coordinates (AVM) for astronomy software">Save photo with AVM</button></div></div>`;
   root.append(el);
   const canvas = el.querySelector('canvas');
 
@@ -215,8 +218,15 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
     const box = canvas.getBoundingClientRect();
     width = box.width; height = box.height; dpr = Math.min(devicePixelRatio || 1, 2);
     if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) { canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr); }
-    const g = canvas.getContext('2d'), L = layout();
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, width, height);
+    const g = canvas.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paint(g, layout(), width, height);
+  }
+  // The photo and what is shown over it, the photo at L (scale s, corner
+  // x0, y0) on a w × h canvas; u: the size of lines and letters (1 on the
+  // screen; a saved picture's long side / 1000, as a phone showing it whole).
+  function paint(g, L, w, h, u = 1) {
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
     g.imageSmoothingQuality = 'high';
     g.drawImage(img, L.x0, L.y0, iw * L.s, ih * L.s);
     const P = p => [L.x0 + p[0] * L.s, L.y0 + p[1] * L.s];
@@ -237,7 +247,7 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
       }
     };
     if (shown.grid) {
-      g.strokeStyle = 'rgba(140, 184, 255, 0.35)'; g.lineWidth = 1; g.beginPath();
+      g.strokeStyle = 'rgba(140, 184, 255, 0.35)'; g.lineWidth = u; g.beginPath();
       const step = diagonalField > 60 ? 15 : diagonalField > 25 ? 10 : diagonalField > 10 ? 5 : diagonalField > 4 ? 2 : 1;
       const v = (a, d) => [Math.cos(d * RAD) * Math.cos(a * RAD), Math.cos(d * RAD) * Math.sin(a * RAD), Math.sin(d * RAD)];
       // Only about the field: the whole sphere at 1° steps would be 65 000 arcs.
@@ -249,7 +259,7 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
       g.stroke();
     }
     if (shown.lines) {
-      g.strokeStyle = 'rgba(120, 200, 255, 0.75)'; g.lineWidth = 1.4; g.beginPath();
+      g.strokeStyle = 'rgba(120, 200, 255, 0.75)'; g.lineWidth = 1.4 * u; g.beginPath();
       for (const c of frame.constellations) for (const line of c.lines || []) for (let i = 1; i < line.length; i++) {
         const a = line[i - 1].catalogVector, b = line[i].catalogVector;
         if (a && b && (inside(a) || inside(b) || diagonalField > 30)) arc(a, b, 12);
@@ -258,18 +268,18 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
     }
     // The matched stars: small rings, how the photo was solved.
     if (shown.matches) {
-      g.strokeStyle = 'rgba(255, 214, 120, 0.8)'; g.lineWidth = 1.2;
-      for (const m of matched) { const [x, y] = P([m.x, m.y]); g.beginPath(); g.arc(x, y, 5, 0, 2 * Math.PI); g.stroke(); }
+      g.strokeStyle = 'rgba(255, 214, 120, 0.8)'; g.lineWidth = 1.2 * u;
+      for (const m of matched) { const [x, y] = P([m.x, m.y]); g.beginPath(); g.arc(x, y, 5 * u, 0, 2 * Math.PI); g.stroke(); }
     }
     // Labels, the most important first, none over another.
-    const placed = [], font = 13;
+    const placed = [], font = 13 * u;
     g.font = `600 ${font}px system-ui, -apple-system, sans-serif`; g.textBaseline = 'middle';
-    const label = (text, x, y, color, dx = 8) => {
-      const w = g.measureText(text).width, box = [x + dx - 2, y - font / 2 - 2, x + dx + w + 2, y + font / 2 + 2];
-      if (box[2] < 0 || box[0] > width || box[3] < 0 || box[1] > height) return false;
+    const label = (text, x, y, color, dx = 8 * u) => {
+      const tw = g.measureText(text).width, box = [x + dx - 2 * u, y - font / 2 - 2 * u, x + dx + tw + 2 * u, y + font / 2 + 2 * u];
+      if (box[2] < 0 || box[0] > w || box[3] < 0 || box[1] > h) return false;
       if (placed.some(b => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) return false;
       placed.push(box);
-      g.lineWidth = 3; g.strokeStyle = 'rgba(0, 0, 0, 0.75)'; g.strokeText(text, x + dx, y);
+      g.lineWidth = 3 * u; g.strokeStyle = 'rgba(0, 0, 0, 0.75)'; g.strokeText(text, x + dx, y);
       g.fillStyle = color; g.fillText(text, x + dx, y);
       return true;
     };
@@ -277,7 +287,7 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
       const p = inside(b.e);
       if (!p) continue;
       const [x, y] = P(p);
-      g.fillStyle = b.color || '#ffd36c'; g.beginPath(); g.arc(x, y, 4, 0, 2 * Math.PI); g.fill();
+      g.fillStyle = b.color || '#ffd36c'; g.beginPath(); g.arc(x, y, 4 * u, 0, 2 * Math.PI); g.fill();
       label(b.name, x, y, '#ffe6a8');
     }
     if (shown.names) for (const s of named) {
@@ -285,13 +295,13 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
       if (p) { const [x, y] = P(p); label(s.name, x, y, '#ffffff'); }
     }
     if (shown.deep) {
-      g.strokeStyle = 'rgba(255, 140, 200, 0.85)'; g.lineWidth = 1.2;
+      g.strokeStyle = 'rgba(255, 140, 200, 0.85)'; g.lineWidth = 1.2 * u;
       for (const o of deep) {
         const p = inside(o.catalogVector);
         if (!p) continue;
-        const [x, y] = P(p), r = Math.max(5, (o.size?.[0] || 5) / 60 / 2 * RAD * cam.f * L.s);
+        const [x, y] = P(p), r = Math.max(5 * u, (o.size?.[0] || 5) / 60 / 2 * RAD * cam.f * L.s);
         g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.stroke();
-        label(o.name, x, y, '#ffb3dc', r + 3);
+        label(o.name, x, y, '#ffb3dc', r + 3 * u);
       }
     }
     if (shown.names) {
@@ -339,6 +349,70 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
   canvas.addEventListener('dblclick', event => zoomAt(zoom > 1 ? 1 / zoom : 3, ...at(event)));
   canvas.addEventListener('wheel', event => { event.preventDefault(); zoomAt(Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.002)), ...at(event)); }, { passive: false });
 
+  // --- Saving: the picture as shown, or the photo itself, both with their
+  // sky coordinates (avm.js) and the photo's own EXIF.
+  const base = name.replace(/\.[^.]+$/, '');
+  const avm = (width, height, toPhoto, fromPhoto) => {
+    const wcs = skyWcs(cam, { width, height, toPhoto, fromPhoto });
+    const fit = wcs.sip ? `TAN-SIP order ${wcs.sip.order}, within ${wcs.error.toFixed(2)} px of the solved lens` : 'TAN';
+    return avmPacket(wcs, { taken: taken != null ? taken * 1000 : null, notes: `Plate solved by Coelum from ${result.n} stars, rms ${result.rms.toFixed(2)} px; lens ${Math.round(result.focal35)} mm (35 mm equivalent); ${fit}.` });
+  };
+  const comment = `Coelum: centre RA ${(ra / 15).toFixed(4)} h, Dec ${dec.toFixed(4)} deg, field ${across.toFixed(2)} x ${down.toFixed(2)} deg.`;
+  // The photo, at most MAX_PIXELS, with or without the drawings, as a JPEG.
+  async function rendered(drawings) {
+    const k = Math.min(1, Math.sqrt(MAX_PIXELS * 0.98 / (iw * ih))), w = Math.round(iw * k), h = Math.round(ih * k);
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    const g = out.getContext('2d');
+    if (drawings) paint(g, { s: w / iw, x0: 0, y0: 0 }, w, h, Math.max(w, h) / 1000);
+    else { g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, w, h); }
+    const blob = await new Promise(resolve => out.toBlob(resolve, 'image/jpeg', 0.92));
+    out.width = out.height = 0;
+    if (!blob) throw new Error('no picture');
+    let bytes = new Uint8Array(await blob.arrayBuffer());
+    try { bytes = withExif(bytes, exifBlock({ width: w, height: h, software: 'Coelum', comment }, await originalExif(file))); } catch { /* saved without the photo's EXIF */ }
+    return withXmp(bytes, avm(w, h, (x, y) => [x * iw / w, y * ih / h], (x, y) => [x * w / iw, y * h / ih]));
+  }
+  // The photo's own bytes when JPEG or PNG (the stored pixels: those the
+  // browser showed, turned by the EXIF orientation), else re-encoded.
+  async function original() {
+    const bytes = new Uint8Array(await file.arrayBuffer()), size = storedSize(bytes);
+    if (size) {
+      let o = bytes[0] === 0xFF ? meta?.orientation || 1 : 1;
+      // A square photo shows no turn: its orientation is trusted.
+      const turned = size[0] === ih && size[1] === iw && iw !== ih;
+      if (iw !== ih && turned !== (o >= 5 && o <= 8)) o = turned ? null : 1;
+      if (o && (o >= 5 ? size[0] === ih && size[1] === iw : size[0] === iw && size[1] === ih)) {
+        const map = orientationMap(o, size[0], size[1]);
+        return { bytes: withXmp(bytes, avm(size[0], size[1], map.toPhoto, map.fromPhoto)), type: bytes[0] === 0xFF ? 'jpeg' : 'png' };
+      }
+    }
+    return { bytes: await rendered(false), type: 'jpeg' };
+  }
+  let saving = false;
+  async function save(kind) {
+    if (saving) return;
+    saving = true;
+    for (const b of el.querySelectorAll('[data-photo-act^="save"]')) b.disabled = true;
+    let picture;
+    try {
+      picture = kind === 'shown' ? { bytes: await rendered(true), type: 'jpeg' } : await original();
+    } catch (error) {
+      console.warn('Stars in a photo: not saved', error);
+      toast(translate('The photo could not be saved.'));
+    } finally {
+      saving = false;
+      for (const b of el.querySelectorAll('[data-photo-act^="save"]')) b.disabled = false;
+    }
+    if (!picture) return;
+    const ext = picture.type === 'png' ? 'png' : 'jpg', out = new File([picture.bytes], `${base}-${kind === 'shown' ? 'coelum' : 'avm'}.${ext}`, { type: `image/${picture.type}` });
+    if (navigator.canShare?.({ files: [out] })) {
+      try { await navigator.share({ files: [out] }); return; } catch (error) { if (error?.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'), href = URL.createObjectURL(out);
+    a.href = href; a.download = out.name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 10000);
+  }
+
   // --- Actions.
   const close = () => {
     if (!el.isConnected) return;
@@ -353,6 +427,8 @@ function openViewer(root, explorer, toast, { img, url, name, meta, result }, onC
     const layer = event.target.closest('[data-photo-layer]'), act = event.target.closest('[data-photo-act]')?.dataset.photoAct;
     if (layer) { shown[layer.dataset.photoLayer] = !shown[layer.dataset.photoLayer]; layer.setAttribute('aria-pressed', String(shown[layer.dataset.photoLayer])); requestDraw(); }
     else if (act === 'close') close();
+    else if (act === 'save-shown') save('shown');
+    else if (act === 'save-avm') save('avm');
     else if (act === 'sky') {
       close();
       if (gps) await explorer.setPlace({ lat: gps[0], lon: gps[1], h: gps[2], name: `${gps[0].toFixed(3)}°, ${gps[1].toFixed(3)}°` });
