@@ -115,9 +115,25 @@ try {
     assert.ok(bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes.includes(Buffer.from('Exif\0\0')));
     assert.deepEqual(value(xmpOf(bytes), 'Spatial.ReferenceDimension'), [1200, 900]);
   }
-  // Show in the sky: the view turns to the photo, the viewer closes.
+  // The layers, with the sky view's symbols: no Alt/Az grid nor horizon
+  // without the photo's time and place; the grids of the sky view.
+  assert.deepEqual(await page.locator('[data-photo-layer]').evaluateAll((b) => b.map((x) => x.dataset.photoLayer)), ['constellations', 'labels', 'deep', 'equatorial', 'galactic', 'matches']);
+  assert.equal(await page.locator('[data-photo-layer] svg').count(), 6);
+  for (const key of ['equatorial', 'galactic']) await page.locator(`[data-photo-layer="${key}"]`).click();
+  assert.equal(await page.locator('[data-photo-layer="galactic"]').getAttribute('aria-pressed'), 'true');
+  // Show in the sky: the view turns to the photo, the viewer closes; with
+  // WebGL the photo stays pinned on the sky view, its opacity adjustable,
+  // until taken away.
+  const webgl = await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl')));
   await page.locator('[data-photo-act="sky"]').click();
   await page.waitForFunction(() => !document.querySelector('.coelum-photo'));
+  if (webgl) {
+    await page.waitForSelector('.coelum-photo-pin');
+    assert.equal(await page.locator('#coelum').getAttribute('data-mode'), 'sky');
+    await page.locator('.coelum-photo-pin input').fill('30');
+    await page.locator('.coelum-photo-pin button').click();
+    await page.waitForFunction(() => !document.querySelector('.coelum-photo-pin'));
+  }
 
   // Cygnus at 260 mm: the catalog to magnitude 8, stored as Coelum keeps it.
   await page.evaluate(async () => {

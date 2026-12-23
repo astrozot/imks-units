@@ -163,7 +163,7 @@ function levelChart(r, side, axis = null, t0 = null) {
 
 const orientationSupported = () => typeof window !== 'undefined' && 'DeviceOrientationEvent' in window && matchMedia('(any-pointer: coarse)').matches;
 
-const icon = (d, extra = '') => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}${extra}</svg>`;
+export const icon = (d, extra = '') => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}${extra}</svg>`;
 const ICONS = {
   search: icon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/>'),
   chart: icon('<circle cx="12" cy="12" r="9"/><path d="M7 15l4-6 3 4 3-5"/><circle cx="7" cy="15" r=".6" fill="currentColor"/><circle cx="11" cy="9" r=".6" fill="currentColor"/><circle cx="14" cy="13" r=".6" fill="currentColor"/><circle cx="17" cy="8" r=".6" fill="currentColor"/>'),
@@ -195,7 +195,7 @@ const LAYERS = [
 ];
 // Layer controls use the approved 24-unit drawings at the rail’s 22 px size.
 const gridIcon = (label, tilt) => icon(`<g transform="translate(-0.5 4.5) scale(0.76)" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><g transform="rotate(${tilt} 12 12)"><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6.5q7 4 14 0M5 17.5q7-4 14 0"/></g></g><text x="25" y="5.5" text-anchor="end" fill="currentColor" stroke="none" font-family="system-ui, sans-serif" font-size="8.5" font-weight="700">${label}</text>`);
-const LAYER_ICONS = {
+export const LAYER_ICONS = {
   ground: icon('<path d="M3 14h18M5 18h14"/>'),
   terrain: icon('<path d="m2 18 6-10 4 6 3-4 7 8H2Z"/>'),
   atmosphere: icon('<path d="M3 19h18M4 15a8 8 0 0 1 16 0M7 15a5 5 0 0 1 10 0"/>'),
@@ -555,6 +555,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     terrainLens.hidden = false;
   };
   const layers = { chart: { ...DEFAULT_LAYERS }, sky: { ...SKY_LAYERS } };
+  // A solved photo pinned on the sky view (coelumphoto.js): { overlay, opacity }.
+  let photoOnSky = null;
   let airPreferences = atmosphereSettings();
   try { airPreferences = atmosphereSettings(JSON.parse(localStorage.getItem('imks-coelum-atmosphere') || '{}')); } catch { /* private mode */ }
   layers.sky.atmosphereSettings = airPreferences;
@@ -1070,7 +1072,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (onCanvas) {
-      drawn = mode === 'sky' ? skyScene(frame, size, height, { ...layers.sky, ground: observerOrigin(place) === 'topocentric' && layers.sky.ground, horizontal: observerOrigin(place) === 'topocentric' && layers.sky.horizontal, atmosphere: atmosphereOn(), moonSize }, { ...shown, moving: interacting, animating: playing }, ctx) : skyChart(frame, size, height, { ...layers.chart, ground: observerOrigin(place) === 'topocentric' && layers.chart.ground, horizontal: observerOrigin(place) === 'topocentric' && layers.chart.horizontal }, shown, ctx);
+      drawn = mode === 'sky' ? skyScene(frame, size, height, { ...layers.sky, ground: observerOrigin(place) === 'topocentric' && layers.sky.ground, horizontal: observerOrigin(place) === 'topocentric' && layers.sky.horizontal, atmosphere: atmosphereOn(), moonSize, photo: photoOnSky }, { ...shown, moving: interacting, animating: playing }, ctx) : skyChart(frame, size, height, { ...layers.chart, ground: observerOrigin(place) === 'topocentric' && layers.chart.ground, horizontal: observerOrigin(place) === 'topocentric' && layers.chart.horizontal }, shown, ctx);
       canvas.dataset.frame = String(++frameNumber);
       if (svg.childElementCount) svg.innerHTML = '';
     } else {
@@ -3177,6 +3179,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       select(null);
       goTo({ vector: [0, 1, 2].map((k) => M[k] * vector[0] + M[3 + k] * vector[1] + M[6 + k] * vector[2]) }, { fit: true, field });
     },
+    // Pin a solved photo on the sky view ({ overlay, opacity }; null takes
+    // it away): the view turns to the sky mode.
+    setPhoto(photo) { photoOnSky = photo; if (photo && mode !== 'sky') setMode('sky'); requestDraw(); },
+    get mode() { return mode; },
     setSpeed: (v) => setSpeed(v),
     select: (name, options) => { select(name, options); draw(); },
     closePanel: () => showPanel(null),

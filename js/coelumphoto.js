@@ -9,7 +9,12 @@
 import { photoMetaFromFile, photoRotation, originalExif, exifBlock, withExif } from './photometa.js';
 import { skyWcs, avmPacket, withXmp, orientationMap, storedSize } from './avm.js';
 import { project, unproject } from './platesolve.js';
-import { skyFrame, horizonToJ2000, horizontalVector, faintDepth } from './coelum.js';
+import { skyFrame, horizonToJ2000, horizontalVector, faintDepth, SOLAR_BODIES, skyGrid, gridLabelAt, pointVector, refraction } from './coelum.js';
+import { LAYER_ICONS, icon } from './coelumui.js';
+import { prepareTerrain } from './skyterrain.js';
+import { prepareTerrainNames } from './terrainnames.js';
+import { terrainFeatureGroup } from './terrainfeatures.js';
+import { createPhotoOverlay } from './photooverlay.js';
 import { t as translate, getLocale } from './i18n.js';
 
 const RAD = Math.PI / 180, F35 = Math.hypot(36, 24);
@@ -22,6 +27,17 @@ const MAX_PIXELS = 16.7e6;
 const ZOOMS = [[5, 0], [10, 8], [20, 9.5]];
 const ZOOM_KEY = 'imks-coelum-photo-zoom';
 const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M8 5l1.5-2h5L16 5"/><path d="m8.5 15.5 3-4.5 3 2.5 1.5-1.5"/><path d="M8 10h.01M16.5 9h.01M12.5 8.5h.01"/></svg>';
+// The viewer's layers, with the symbols of Coelum's own (coelumui.js); the
+// Alt/Az grid, the horizon and the peaks need the photo's time and place.
+const MATCH_ICON = icon('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/>');
+const UNPIN_ICON = icon('<path d="M6 6l12 12M18 6 6 18"/>');
+const VIEW_LAYERS = [
+  ['constellations', 'Constellations', LAYER_ICONS.constellations], ['labels', 'Names', LAYER_ICONS.labels], ['deep', 'Deep sky', LAYER_ICONS.deep],
+  ['equatorial', 'RA / Dec grid', LAYER_ICONS.equatorial], ['galactic', 'Galactic l / b grid', LAYER_ICONS.galactic], ['horizontal', 'Alt / Az grid', LAYER_ICONS.horizontal, 'here'],
+  ['peaks', 'Horizon and peaks', LAYER_ICONS.peakNames, 'here'], ['matches', 'Matched stars', MATCH_ICON],
+];
+// The grids' colours, as in the sky view (coelumsky.js).
+const GRIDS = [['horizontal', '#7fbf8f'], ['equatorial', '#6f95e6'], ['galactic', '#c2a0d7']];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const apply = (M, v) => [0, 1, 2].map(r => M[3 * r] * v[0] + M[3 * r + 1] * v[1] + M[3 * r + 2] * v[2]);
 // The depth of the fainter stars Coelum keeps (coelumui.js: the same cache
@@ -167,15 +183,16 @@ function openViewer(root, explorer, toast, { img, url, file, name, meta, result 
   const { cam, matched } = result, iw = cam.W, ih = cam.H;
   // The sky of the photo's time (else now: then no planets), from its
   // place, else from the Earth's centre, else from the chosen place.
-  const taken = meta?.taken ? meta.taken.ms / 1000 : null, gps = meta?.gps ? [meta.gps.lat, meta.gps.lon, meta.gps.altitude || 0] : null;
+  const taken = meta?.taken ? meta.taken.ms / 1000 : null, gps = meta?.gps ? [meta.gps.lat, meta.gps.lon, Number.isFinite(meta.gps.altitude) ? meta.gps.altitude : null] : null;
   const t = taken ?? explorer.time, place = gps ?? (taken ? [0, 0, 0, 'geocentric'] : explorer.place);
   const frame = skyFrame(t, place), toJ2000 = horizonToJ2000(frame);
-  const shown = { lines: true, names: true, deep: false, grid: false, matches: false };
+  const here = Boolean(taken && gps), layers = VIEW_LAYERS.filter(([, , , need]) => !need || here);
+  const shown = { constellations: true, labels: true, deep: false, equatorial: false, galactic: false, horizontal: false, peaks: false, matches: false };
   const el = document.createElement('div');
   el.className = 'coelum-photo'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Stars in a photo');
   el.innerHTML = `<canvas aria-hidden="true"></canvas>
     <div class="coelum-photo-head"><h3 translate="no">${esc(name.replace(/\.[^.]+$/, ''))}</h3><button type="button" class="coelum-chip" data-photo-act="close">Close</button></div>
-    <div class="coelum-photo-info"><p data-photo-summary></p><div class="coelum-chips">${[['lines', 'Lines'], ['names', 'Names'], ['deep', 'Deep sky'], ['grid', 'Grid'], ['matches', 'Matched stars']].map(([key, label]) => `<button type="button" class="coelum-chip" data-photo-layer="${key}" aria-pressed="${shown[key]}">${label}</button>`).join('')}<button type="button" class="coelum-chip" data-photo-act="sky">Show in the sky</button><button type="button" class="coelum-chip" data-photo-act="save-shown" title="The photo with the drawings shown, at full size, and its sky coordinates (AVM)">Save as shown</button><button type="button" class="coelum-chip" data-photo-act="save-avm" title="The photo itself, unchanged, with its sky coordinates (AVM) for astronomy software">Save photo with AVM</button></div></div>`;
+    <div class="coelum-photo-info"><p data-photo-summary></p><p data-photo-note role="status" aria-live="polite"></p><div class="coelum-photo-layers" role="group" aria-label="Layers">${layers.map(([key, label, symbol]) => `<button type="button" data-photo-layer="${key}" aria-pressed="${shown[key]}" title="${label}" aria-label="${label}">${symbol}</button>`).join('')}</div><div class="coelum-chips"><button type="button" class="coelum-chip" data-photo-act="sky">Show in the sky</button><button type="button" class="coelum-chip" data-photo-act="save-shown" title="The photo with the drawings shown, at full size, and its sky coordinates (AVM)">Save as shown</button><button type="button" class="coelum-chip" data-photo-act="save-avm" title="The photo itself, unchanged, with its sky coordinates (AVM) for astronomy software">Save photo with AVM</button></div></div>`;
   root.append(el);
   const canvas = el.querySelector('canvas');
 
@@ -198,13 +215,51 @@ function openViewer(root, explorer, toast, { img, url, file, name, meta, result 
 
   // Objects as J2000 directions. Bodies only with the photo's time.
   const unit = v => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; };
-  const bodies = taken ? frame.bodies.filter(b => b.body && !b.hidden).map(b => ({ name: translate(b.name), e: unit(apply(toJ2000, horizontalVector(b.alt, b.az))), mag: b.mag, color: b.color })) : [];
+  const bodies = taken ? frame.bodies.filter(b => b.body && !b.hidden && (SOLAR_BODIES.includes(b.body) || b.mag <= 5)).map(b => ({ name: translate(b.name), e: unit(apply(toJ2000, horizontalVector(b.alt, b.az))), mag: b.mag, color: b.color })) : [];
   const starLimit = Math.min(5, 2.5 + Math.log10(Math.max(1, 3000 / (across * down))) * 1.2);
   const named = frame.stars.filter(s => s.named && s.mag <= starLimit && s.catalogVector);
   // Deep-sky objects: the brighter ones in wide fields.
   const deepLimit = across * down > 1500 ? 6.5 : across * down > 300 ? 8 : 99;
   const deep = frame.deep.filter(o => o.catalogVector && (Number.isFinite(o.mag) ? o.mag <= deepLimit : deepLimit > 8));
   const inside = e => { const p = project(cam, e); return p && p[0] >= -iw * 0.02 && p[1] >= -ih * 0.02 && p[0] <= iw * 1.02 && p[1] <= ih * 1.02 ? p : null; };
+  // Horizon (east, north, up) → J2000; the photo's centre in the horizon.
+  const toSky = v => apply(toJ2000, v), centreHorizon = [0, 1, 2].map(k => toJ2000[k] * centre[0] + toJ2000[3 + k] * centre[1] + toJ2000[6 + k] * centre[2]);
+  // Apparent → true (the solved camera maps the catalog's true directions):
+  // the Alt/Az grid, the skyline and the peaks are seen raised by the
+  // refraction (standard air at the place's height).
+  const unrefract = v => {
+    const alt = Math.asin(Math.max(-1, Math.min(1, v[2]))) / RAD, c = Math.hypot(v[0], v[1]);
+    let a = alt;
+    for (let i = 0; i < 4; i++) a = alt - refraction(a, place[2] || 0);
+    return c > 1e-9 ? [v[0] / c * Math.cos(a * RAD), v[1] / c * Math.cos(a * RAD), Math.sin(a * RAD)] : v;
+  };
+  // The local terrain at the photo's place (skyterrain.js, as Coelum's
+  // Horizon: downloaded once, then kept offline) and its peaks: only the
+  // skyline and the peaks are kept here.
+  let terrain = null, terrainJob = null;
+  const status = el.querySelector('[data-photo-note]');
+  async function loadTerrain() {
+    if (terrain || terrainJob) return;
+    const job = terrainJob = new AbortController(), at = Number.isFinite(gps[2]) ? [gps[0], gps[1], gps[2]] : [gps[0], gps[1]];
+    try {
+      status.textContent = 'Loading the terrain…';
+      const surface = await prepareTerrain(at, { signal: job.signal, progress: text => { if (terrainJob === job) status.textContent = text; } });
+      status.textContent = 'Finding the peaks…';
+      let peaks = [];
+      try { peaks = (await prepareTerrainNames(surface, { signal: job.signal, groups: ['peaks'] })).features; } catch (error) { if (error?.name === 'AbortError') throw error; }
+      // Skyline summits first, then the highest.
+      peaks = peaks.filter(f => f.vector && terrainFeatureGroup(f) === 'peaks').sort((a, b) => Number(b.skyline) - Number(a.skyline) || (b.modelElevation ?? 0) - (a.modelElevation ?? 0)).slice(0, 80);
+      terrain = { profile: Float32Array.from(surface.profile), peaks };
+      status.textContent = '';
+    } catch (error) {
+      if (error?.name !== 'AbortError') status.textContent = error?.message || String(error);
+      shown.peaks = false;
+      el.querySelector('[data-photo-layer="peaks"]')?.setAttribute('aria-pressed', 'false');
+    } finally {
+      if (terrainJob === job) terrainJob = null;
+      requestDraw();
+    }
+  }
 
   // --- Layout: the photo fitted to the screen, zoomed and panned.
   let zoom = 1, pan = [0, 0], width = 0, height = 0, dpr = 1;
@@ -246,19 +301,39 @@ function openViewer(root, explorer, toast, { img, url, file, name, meta, result 
         if (open) g.lineTo(x, y); else { g.moveTo(x, y); open = true; }
       }
     };
-    if (shown.grid) {
-      g.strokeStyle = 'rgba(140, 184, 255, 0.35)'; g.lineWidth = u; g.beginPath();
-      const step = diagonalField > 60 ? 15 : diagonalField > 25 ? 10 : diagonalField > 10 ? 5 : diagonalField > 4 ? 2 : 1;
-      const v = (a, d) => [Math.cos(d * RAD) * Math.cos(a * RAD), Math.cos(d * RAD) * Math.sin(a * RAD), Math.sin(d * RAD)];
-      // Only about the field: the whole sphere at 1° steps would be 65 000 arcs.
-      const reach = diagonalField / 2 + 2 * step, d0 = Math.max(-90, Math.floor((dec - reach) / step) * step), d1 = Math.min(90, Math.ceil((dec + reach) / step) * step);
-      const wide = Math.max(Math.abs(d0), Math.abs(d1)) >= 89 ? 180 : reach / Math.cos(Math.max(Math.abs(d0), Math.abs(d1)) * RAD);
-      const a0 = wide >= 180 ? 0 : Math.floor((ra - wide) / step) * step, a1 = wide >= 180 ? 360 : Math.ceil((ra + wide) / step) * step;
-      for (let d = Math.max(d0, -90 + step); d <= Math.min(d1, 90 - step); d += step) for (let a = a0; a < a1; a += step) arc(v(a, d), v(a + step, d), 8);
-      for (let a = a0; a < a1; a += step) for (let d = d0; d < d1; d += step) arc(v(a, d), v(a, d + step), 8);
+    // A polyline of J2000 directions, broken where it leaves the photo by far.
+    const polyline = dirs => {
+      let open = false;
+      const out = [];
+      for (const e of dirs) {
+        const p = e && project(cam, e);
+        if (!p || !(Math.abs(p[0] - iw / 2) < far && Math.abs(p[1] - ih / 2) < far)) { open = false; out.push(null); continue; }
+        const [x, y] = P(p);
+        if (open) g.lineTo(x, y); else { g.moveTo(x, y); open = true; }
+        out.push({ x, y });
+      }
+      return out;
+    };
+    // The grids of the sky view (coelum.js: lines about 70 px apart, denser
+    // as the photo is zoomed), their labels placed with the others below.
+    const gridLabels = [], inPhoto = q => q.x >= L.x0 && q.y >= L.y0 && q.x <= L.x0 + iw * L.s && q.y <= L.y0 + ih * L.s;
+    for (const [kind, color] of GRIDS) {
+      if (!shown[kind] || (kind === 'horizontal' && !here)) continue;
+      g.strokeStyle = color; g.globalAlpha = 0.6; g.lineWidth = u; g.beginPath();
+      for (const line of skyGrid(kind, frame, centreHorizon, Math.min(180, diagonalField / 2 + 5), cam.f * RAD * L.s / u)) {
+        const points = polyline(line.points.map(o => toSky(kind === 'horizontal' ? unrefract(pointVector(o)) : pointVector(o)))).filter(Boolean);
+        const q = gridLabelAt({ parallel: line.parallel, points }, w, h, inPhoto);
+        if (q) gridLabels.push([line.label, q, color]);
+      }
+      g.stroke(); g.globalAlpha = 1;
+    }
+    // The horizon (the terrain's skyline) and the cardinal points.
+    if (shown.peaks && terrain) {
+      g.strokeStyle = 'rgba(255, 180, 158, 0.9)'; g.lineWidth = 1.6 * u; g.beginPath();
+      polyline(Array.from({ length: 3601 }, (_, i) => toSky(unrefract(horizontalVector(terrain.profile[i % 3600], i / 10)))));
       g.stroke();
     }
-    if (shown.lines) {
+    if (shown.constellations) {
       g.strokeStyle = 'rgba(120, 200, 255, 0.75)'; g.lineWidth = 1.4 * u; g.beginPath();
       for (const c of frame.constellations) for (const line of c.lines || []) for (let i = 1; i < line.length; i++) {
         const a = line[i - 1].catalogVector, b = line[i].catalogVector;
@@ -290,7 +365,7 @@ function openViewer(root, explorer, toast, { img, url, file, name, meta, result 
       g.fillStyle = b.color || '#ffd36c'; g.beginPath(); g.arc(x, y, 4 * u, 0, 2 * Math.PI); g.fill();
       label(b.name, x, y, '#ffe6a8');
     }
-    if (shown.names) for (const s of named) {
+    if (shown.labels) for (const s of named) {
       const p = inside(s.catalogVector);
       if (p) { const [x, y] = P(p); label(s.name, x, y, '#ffffff'); }
     }
@@ -304,7 +379,7 @@ function openViewer(root, explorer, toast, { img, url, file, name, meta, result 
         label(o.name, x, y, '#ffb3dc', r + 3 * u);
       }
     }
-    if (shown.names) {
+    if (shown.labels) {
       g.font = `500 ${font}px system-ui, -apple-system, sans-serif`;
       for (const c of frame.constellations) {
         const p = c.catalogVector && inside(c.catalogVector);
@@ -313,6 +388,24 @@ function openViewer(root, explorer, toast, { img, url, file, name, meta, result 
         label(text, x - g.measureText(text).width / 2, y, 'rgba(150, 210, 255, 0.9)', 0);
       }
     }
+    if (shown.peaks && terrain) {
+      g.font = `700 ${font}px system-ui, -apple-system, sans-serif`;
+      for (const [text, az] of [['N', 0], ['NE', 45], ['E', 90], ['SE', 135], ['S', 180], ['SW', 225], ['W', 270], ['NW', 315]]) {
+        const p = inside(toSky(unrefract(horizontalVector(terrain.profile[Math.round(az * 10) % 3600] - 1.5, az))));
+        if (p) { const [x, y] = P(p); label(translate(text), x - g.measureText(translate(text)).width / 2, y, '#ff8a6b', 0); }
+      }
+      g.font = `600 ${font}px system-ui, -apple-system, sans-serif`;
+      for (const f of terrain.peaks) {
+        const p = inside(toSky(unrefract(f.vector)));
+        if (!p) continue;
+        const [x, y] = P(p);
+        if (label(f.name.split(' - ')[0], x, y - 4 * u, '#9fe0ae', 6 * u)) {
+          g.fillStyle = '#9fe0ae'; g.beginPath(); g.moveTo(x, y - 5 * u); g.lineTo(x + 4 * u, y + 2 * u); g.lineTo(x - 4 * u, y + 2 * u); g.closePath(); g.fill();
+        }
+      }
+    }
+    g.font = `500 ${11 * u}px system-ui, -apple-system, sans-serif`;
+    for (const [text, q, color] of gridLabels) label(text, q.x, q.y - 6 * u, color, 3 * u);
     g.restore();
   }
 
@@ -416,7 +509,7 @@ function openViewer(root, explorer, toast, { img, url, file, name, meta, result 
   // --- Actions.
   const close = () => {
     if (!el.isConnected) return;
-    el.remove(); URL.revokeObjectURL(url);
+    el.remove(); URL.revokeObjectURL(url); terrainJob?.abort();
     removeEventListener('resize', requestDraw); document.removeEventListener('keydown', key, true);
     onClose();
   };
@@ -425,12 +518,22 @@ function openViewer(root, explorer, toast, { img, url, file, name, meta, result 
   addEventListener('resize', requestDraw);
   el.addEventListener('click', async event => {
     const layer = event.target.closest('[data-photo-layer]'), act = event.target.closest('[data-photo-act]')?.dataset.photoAct;
-    if (layer) { shown[layer.dataset.photoLayer] = !shown[layer.dataset.photoLayer]; layer.setAttribute('aria-pressed', String(shown[layer.dataset.photoLayer])); requestDraw(); }
+    if (layer) {
+      const key = layer.dataset.photoLayer;
+      shown[key] = !shown[key]; layer.setAttribute('aria-pressed', String(shown[key]));
+      if (key === 'peaks' && shown.peaks) loadTerrain();
+      requestDraw();
+    }
     else if (act === 'close') close();
     else if (act === 'save-shown') save('shown');
     else if (act === 'save-avm') save('avm');
     else if (act === 'sky') {
+      // The photo, pinned on the sky view (photooverlay.js), before the
+      // viewer lets it go.
+      let overlay = null;
+      try { overlay = createPhotoOverlay(img, cam); } catch (error) { console.warn('Stars in a photo: not on the sky', error); }
       close();
+      if (overlay) pinPhoto(root, explorer, overlay, name.replace(/\.[^.]+$/, ''));
       if (gps) await explorer.setPlace({ lat: gps[0], lon: gps[1], h: gps[2], name: `${gps[0].toFixed(3)}°, ${gps[1].toFixed(3)}°` });
       if (taken) explorer.setTime(Math.round(taken));
       explorer.look(centre, diagonalField);
@@ -441,4 +544,20 @@ function openViewer(root, explorer, toast, { img, url, file, name, meta, result 
   el.querySelector('[data-photo-act="close"]').focus({ preventScroll: true });
   requestDraw();
   return { close };
+}
+
+// The photo on the sky view, with its opacity: one at a time, until taken
+// away (or another photo replaces it).
+let unpin = null;
+function pinPhoto(root, explorer, overlay, title) {
+  unpin?.();
+  const bar = document.createElement('div'), state = { overlay, opacity: 0.6 };
+  bar.className = 'coelum-photo-pin';
+  bar.innerHTML = `${ICON}<span translate="no">${esc(title)}</span><input type="range" min="0" max="100" value="60" aria-label="Photo opacity" title="Photo opacity"><button type="button" aria-label="Remove the photo from the sky" title="Remove the photo from the sky">${UNPIN_ICON}</button>`;
+  (root.querySelector('.coelum-camera-actions') || root).append(bar);
+  const range = bar.querySelector('input');
+  range.addEventListener('input', () => { state.opacity = Number(range.value) / 100; explorer.setPhoto(state); });
+  bar.querySelector('button').addEventListener('click', () => unpin());
+  explorer.setPhoto(state);
+  unpin = () => { explorer.setPhoto(null); overlay.destroy(); bar.remove(); unpin = null; };
 }

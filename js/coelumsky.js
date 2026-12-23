@@ -503,6 +503,12 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   }
   if (bg.ground) ctx.drawImage(bg.ground, 0, bg.groundY, bg.w, bg.h, 0, 0, bg.width, bg.height);
   if (surface) ctx.drawImage(surface.canvas, 0, 0, W, H);
+  // A photo pinned on the sky (opts.photo: { overlay (photooverlay.js),
+  // opacity }): over the sky, its objects and the ground, under the labels.
+  if (opts.photo?.opacity > 0) {
+    const layer = opts.photo.overlay.render({ W, H, dpr: ctx.getTransform().a, radius, rotation, toJ2000: horizonToJ2000(frame), refract: opts.atmosphere ? { height, settings: opts.atmosphereSettings ?? null } : null });
+    if (layer) { ctx.save(); ctx.globalAlpha = opts.photo.opacity; ctx.drawImage(layer, 0, 0, W, H); ctx.restore(); }
+  }
   // Cardinal points on the horizon (with the ground), then labels over
   // everything.
   if (opts.ground) for (const [name, az, size, color] of [['N', 0, 17, '#ff8a6b'], ['NE', 45, 12, '#ffb49e'], ['E', 90, 17, '#ff8a6b'], ['SE', 135, 12, '#ffb49e'], ['S', 180, 17, '#ff8a6b'], ['SW', 225, 12, '#ffb49e'], ['W', 270, 17, '#ff8a6b'], ['NW', 315, 12, '#ffb49e']]) {

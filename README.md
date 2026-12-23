@@ -1042,9 +1042,13 @@ a cache of its own.
 choose a photo of the night sky. Coelum finds its stars, works out where it
 points, its field of view and its lens, and draws on it the constellation
 lines and names, the named stars and the deep-sky objects. Switch each of
-them on or off, along with an RA/Dec grid and the stars it matched. With the
-photo's time it also draws the planets, Sun and Moon. With its time and place
-it gives the altitude and azimuth it was pointing at. No photo data is
+them on or off with the sky view's own layer symbols, along with the stars
+it matched and the sky view's RA/Dec and galactic grids (curved through the
+lens, denser as you zoom in). With the photo's time it also draws the
+planets, Sun and Moon. With its time and place it gives the altitude and
+azimuth it was pointing at, and adds the Alt/Az grid and *Horizon and
+peaks*: the local terrain's skyline, the cardinal points and the peak names,
+downloaded as for Coelum's Horizon and kept offline. No photo data is
 needed: the stars alone are enough, about eight or more. *Solve up to*
 picks the longest zoom to try:
 
@@ -1058,7 +1062,10 @@ A wide photo is solved in a fraction of a second. Each longer zoom is tried
 only when the shorter ones fail, and adds about one to a few seconds. When
 the stars alone don't match and the photo has its time, place, tilt (iPhone)
 and lens, Coelum searches around that. Show in the sky turns Coelum's view
-to the photo, at its time and place when the photo has them. Everything runs
+to the photo, at its time and place when the photo has them, and pins the
+photo on the sky view, its lens distortion included (`js/photooverlay.js`,
+WebGL). A slider at the top blends it with the drawn sky; the labels stay
+on top and objects are picked as usual. The × takes the photo away. Everything runs
 on the device, in a worker (`js/coelumphoto.js`, `js/platesolveworker.js`,
 `js/platesolve.js`). For the method, its tests and its limits, see
 `work/plate-solving/README.md`.

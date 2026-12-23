@@ -1907,6 +1907,17 @@ body.coelum-app { background: #000; }
 .coelum-photo-info p { flex: 1 1 100%; margin: 0; color: var(--c-muted); font-size: 12.5px; line-height: 1.5; }
 .coelum-photo-info .coelum-chips { margin-top: 0; }
 .coelum-photo .coelum-chip[aria-pressed="true"] { border-color: rgba(140, 184, 255, 0.55); background: rgba(140, 184, 255, 0.22); color: #fff; }
+.coelum-photo-info [data-photo-note]:empty { display: none; }
+.coelum-photo-info [data-photo-note] { color: #ffd27a; }
+.coelum-photo-layers { display: flex; flex-wrap: wrap; gap: 6px; }
+.coelum-photo-layers button { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--c-line); border-radius: 10px; background: rgba(255, 255, 255, 0.06); color: var(--c-muted); cursor: pointer; }
+.coelum-photo-layers button[aria-pressed="true"] { border-color: rgba(140, 184, 255, 0.55); background: rgba(140, 184, 255, 0.22); color: #fff; }
+@media (hover: hover) and (pointer: fine) { .coelum-photo-layers button:hover { background: var(--c-hover); } }
+.coelum-photo-pin { display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); padding: 4px 4px 4px 10px; border: 1px solid #ffd27a80; border-radius: 999px; background: rgba(12, 20, 38, 0.85); color: #ffd27a; font: 600 12.5px system-ui, -apple-system, sans-serif; pointer-events: auto; }
+.coelum-photo-pin span { overflow: hidden; max-width: 30vw; white-space: nowrap; text-overflow: ellipsis; }
+.coelum-photo-pin input { width: min(160px, 32vw); accent-color: #ffd27a; }
+.coelum-photo-pin button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: #ffd27a; cursor: pointer; }
+.coelum-photo-pin svg { flex: none; }
 .coelum-event-actions { display: flex; align-items: center; gap: 10px; }
 .coelum-event-actions > .coelum-chip { flex: none; margin: 0; }
 .coelum-event-category { margin-top: 10px; border-top: 1px solid var(--c-line); }
