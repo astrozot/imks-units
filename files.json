@@ -2,12 +2,12 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v406",
-   "digest": "c093a1f4c21f2755"
+   "version": "v407",
+   "digest": "c22208f7cb6b210a"
   },
   "terra/sw.js": {
-   "version": "terra-v197",
-   "digest": "35ea00ca905e7561"
+   "version": "terra-v198",
+   "digest": "719035226b5377a1"
   },
   "aqua/sw.js": {
    "version": "aqua-v54",
@@ -75,7 +75,7 @@
   "js/catalog.js": "9fc49b2a086da788",
   "js/cloudlayer.js": "6187b191fcbac8b2",
   "js/coast.js": "55a61be267c24e8e",
-  "js/coelum.js": "770becc31758a47e",
+  "js/coelum.js": "ca581ce970f5234f",
   "js/coelumapp.js": "1308beb9d6b965aa",
   "js/coelumphoto.js": "031c9c5d3be6826f",
   "js/coelumsky.js": "6b0e981fe2add08d",
@@ -99,7 +99,7 @@
   "js/geomag.js": "6fdf9d1d6a41f550",
   "js/globegl.js": "a1453097559985a4",
   "js/heliacal.js": "c09d4da6557e5a2a",
-  "js/i18n.js": "4196ee3fcfea3b73",
+  "js/i18n.js": "2410bafd24dfc9ea",
   "js/interp.js": "ddfc097bcde3c79e",
   "js/lakeice.js": "c0edc8879152a1e4",
   "js/lenscalibration.js": "6abe2c4698874476",
@@ -196,7 +196,7 @@
   "js/terrainworker.js": "fdcee183b4897ed0",
   "js/timezoneboundaries.js": "d4c4a10d32bf2c7a",
   "js/timezonemap.js": "35626bb5b04f0c83",
-  "js/translations.js": "538afc5d1859efb3",
+  "js/translations.js": "7f4816927a8f5540",
   "js/twopoint.js": "80fd2df71be86f98",
   "js/tzlookup.js": "a32a4d9db3dc71a9",
   "js/units.js": "e6dbe87ee323692d",
@@ -211,7 +211,7 @@
   "terra/avalanche-layer.js": "28105238f6be951d",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "031bb28398b1e627",
-  "terra/config.js": "77897d7718588621",
+  "terra/config.js": "a25efcce34d7e3d0",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
   "terra/download.js": "fbaed117af69f628",
@@ -274,7 +274,7 @@
   "terra/track-stats.js": "ca4e525704551a11",
   "terra/trail-coverage.js": "5dab84d6999832fb",
   "terra/trails.js": "70ef543f1047e2cb",
-  "terra/translations.js": "e1bf1ca7ba61bb46",
+  "terra/translations.js": "57b76efa3053dabc",
   "terra/trip-tracks.js": "ddcee0cbbc85ce72",
   "terra/vendor/contour-LICENSE.txt": "b4a3261f4af65db2",
   "terra/vendor/maplibre-contour.js": "e558b23125a14d85",

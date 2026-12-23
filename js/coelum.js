@@ -1249,7 +1249,7 @@ const keysOf = (o) => {
     keys = [o.name, ...o.designations || [], ...o.searchAliases || []];
     for (const k of [...keys]) if (/^[α-ω]/.test(k)) { const bare = k.replace(/[⁰-⁹¹²³]+/g, ''); keys.push(bare, bare.replace(/^[α-ω]/, (c) => GREEK[c][1])); }
     if (o.body && ['sun', 'moon', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'].includes(o.body)) {
-      for (const lang of ['it', 'fr', 'de']) keys.push(t(o.name, lang));
+      for (const lang of ['it', 'fr', 'de', 'es']) keys.push(t(o.name, lang));
     }
     starKeys.set(o, keys);
   }

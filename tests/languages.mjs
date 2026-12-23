@@ -5,11 +5,11 @@ import { messages as terraMessages, translatedParts as terraParts } from '../ter
 import { placeLabels, skyFrame, searchSky } from '../js/coelum.js';
 import { skyTimeParts, parseSkyInput, formatSkyTime } from '../js/coelumtime.js';
 
-for (const [device, expected] of [['it-IT', 'it'], ['fr-CA', 'fr'], ['de-DE', 'de'], ['DE-at', 'de'], ['en-GB', 'en'], ['es-ES', 'en'], ['', 'en'], [null, 'en']]) {
+for (const [device, expected] of [['it-IT', 'it'], ['fr-CA', 'fr'], ['de-DE', 'de'], ['DE-at', 'de'], ['es-ES', 'es'], ['es-MX', 'es'], ['en-GB', 'en'], ['pt-PT', 'en'], ['', 'en'], [null, 'en']]) {
   assert.equal(initialLanguage(device), expected, String(device));
 }
 for (const [key, translations] of Object.entries(messages)) {
-  assert.equal(translations.length, 3, key);
+  assert.equal(translations.length, 4, key);
   const placeholders = text => [...text.matchAll(/\{\d+\}/g)].map(match => match[0]).sort();
   for (const translation of translations) {
     assert.ok(translation.trim(), key);
@@ -36,6 +36,7 @@ assert.equal(t('History · Settings'), 'Cronologia · Settings');
 assert.equal(t('Choose the place · Sun'), 'Scegli il luogo · Sun');
 assert.equal(t('Layers · Hold to configure'), 'Livelli · Tieni premuto per configurare');
 assert.equal(t('Settings', 'de'), 'Einstellungen');
+assert.equal(t('Moons of Jupiter', 'es'), 'Lunas de Júpiter');
 assert.equal(t('Zoom in · Hold to brighten stars continuously'), 'Ingrandisci · Tieni premuto per aumentare continuamente la luminosità delle stelle');
 assert.equal(t('Ground: Local terrain. Next: flat · Hold to configure'), 'Terreno: terreno locale. Successivo: piatto · Tieni premuto per configurare');
 assert.equal(t('Tap to switch AZ / EQ; tap again within 1 second for the third mount', 'fr'), 'Toucher pour basculer entre AZ / EQ ; toucher à nouveau dans la seconde pour la troisième monture');
@@ -53,7 +54,7 @@ assert.equal(getLanguage(), 'en');
 
 const time = Date.UTC(2026, 10, 30, 12) / 1000;
 const frame = skyFrame(time, [45.46, 9.19, 120]);
-for (const [query, name] of [['Sole', 'Sun'], ['Soleil', 'Sun'], ['Sonne', 'Sun'], ['Luna', 'Moon'], ['Lune', 'Moon'], ['Mond', 'Moon'], ['Giove', 'Jupiter']]) {
+for (const [query, name] of [['Sole', 'Sun'], ['Soleil', 'Sun'], ['Sonne', 'Sun'], ['Luna', 'Moon'], ['Lune', 'Moon'], ['Mond', 'Moon'], ['Giove', 'Jupiter'], ['Júpiter', 'Jupiter']]) {
   assert.equal(searchSky(frame, query)[0]?.name, name, query);
 }
 setLanguage('de', { persist: false });
@@ -71,7 +72,7 @@ assert.match(formatSkyTime(time, 'Europe/Rome'), /Nov/);
 // Terra's own messages: same form, none repeating a shared one; added on top.
 for (const [key, translations] of Object.entries(terraMessages)) {
   assert.ok(!Object.hasOwn(messages, key), `Terra repeats a shared message: ${key}`);
-  assert.equal(translations.length, 3, key);
+  assert.equal(translations.length, 4, key);
   const placeholders = text => [...text.matchAll(/\{\d+\}/g)].map(match => match[0]).sort();
   for (const translation of translations) {
     assert.ok(translation.trim(), key);
@@ -85,4 +86,4 @@ addMessages(terraMessages, { translated: terraParts });
 assert.equal(t('Show my location'), terraMessages['Show my location'][0]);
 assert.equal(t('Settings', 'de'), 'Einstellungen', 'shared messages remain');
 setLanguage('en', { persist: false });
-console.log(`Language checks passed (${Object.keys(messages).length} shared and ${Object.keys(terraMessages).length} Terra messages in three languages)`);
+console.log(`Language checks passed (${Object.keys(messages).length} shared and ${Object.keys(terraMessages).length} Terra messages in four languages)`);

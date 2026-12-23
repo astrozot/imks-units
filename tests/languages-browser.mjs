@@ -34,7 +34,7 @@ try {
   await page.goto(url);
   await page.locator('#btn-settings').click();
   assert.equal(await page.locator('#set-language').inputValue(), 'en');
-  for (const [lang, heading, digits, done] of [['it', 'Impostazioni', 'Cifre significative', 'Fine'], ['fr', 'Paramètres', 'Chiffres significatifs', 'Terminé'], ['de', 'Einstellungen', 'Signifikante Stellen', 'Fertig'], ['en', 'Settings', 'Significant digits', 'Done']]) {
+  for (const [lang, heading, digits, done] of [['it', 'Impostazioni', 'Cifre significative', 'Fine'], ['fr', 'Paramètres', 'Chiffres significatifs', 'Terminé'], ['de', 'Einstellungen', 'Signifikante Stellen', 'Fertig'], ['es', 'Ajustes', 'Cifras significativas', 'Hecho'], ['en', 'Settings', 'Significant digits', 'Done']]) {
     await page.locator('#set-language').selectOption(lang);
     await page.waitForFunction(value => document.querySelector('#sheet-title').textContent === value, heading);
     assert.equal(await page.locator('html').getAttribute('lang'), lang);
@@ -155,7 +155,7 @@ try {
     await offlinePage.close();
   }
   await installed.close();
-  for (const [locale, expected] of [['it-IT', 'it'], ['fr-CA', 'fr'], ['de-AT', 'de'], ['es-ES', 'en']]) {
+  for (const [locale, expected] of [['it-IT', 'it'], ['fr-CA', 'fr'], ['de-AT', 'de'], ['es-ES', 'es'], ['pt-BR', 'en']]) {
     const device = await browser.newContext({ locale, serviceWorkers: 'block' });
     await device.route(/https:\/\//, route => route.abort());
     await device.addInitScript(() => localStorage.setItem('imks.settings', JSON.stringify({ autoCurrency: false, location: { lat: 45.46, lon: 9.19, h: 120, name: 'Milan' } })));
@@ -175,7 +175,7 @@ try {
     await device.close();
   }
   assert.deepEqual(errors, []);
-  console.log('Language browser checks passed (both apps, all four languages, offline shells)');
+  console.log('Language browser checks passed (both apps, all five languages, offline shells)');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

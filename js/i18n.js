@@ -3,8 +3,8 @@ import { messages as shared } from './translations.js';
 // Shared messages, plus those an app adds for its own interface (addMessages).
 const messages = { ...shared };
 
-export const LANGUAGES = Object.freeze({ en: 'English', it: 'Italiano', fr: 'Français', de: 'Deutsch' });
-const index = { it: 0, fr: 1, de: 2 };
+export const LANGUAGES = Object.freeze({ en: 'English', it: 'Italiano', fr: 'Français', de: 'Deutsch', es: 'Español' });
+const index = { it: 0, fr: 1, de: 2, es: 3 };
 let language = 'en', app = 'imks';
 const preferenceKey = () => app === 'imks' ? 'imks.language' : `imks.${app}.language`;
 const listeners = new Set();
