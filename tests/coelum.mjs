@@ -319,14 +319,15 @@ for (const phase of [0, 45, 90, 135, 180]) {
   assert.ok(!objectDetails({ ...galilean[0], ra: 0, dec: 0 }).includes('coelum-spectrum'));
 }
 // The stars (AT-HYG, tools/stars.mjs): J2000 positions as the calculator's
-// catalog (but for Barnard's Star, of 1991 there), proper motions over the
+// catalog (Barnard's Star, of 1991.25 there until tools/stellar-uncertainty.py
+// gave it the chart's place of 2000; Guniibuu, a double, 5″ apart), proper motions over the
 // centuries, designations in search and on the cards.
 {
   const { STARS } = await import('../js/catalog.js');
   const R = Math.PI / 180, sep = (a, b) => Math.acos(Math.min(1, Math.sin(a.dec * R) * Math.sin(b.dec * R) + Math.cos(a.dec * R) * Math.cos(b.dec * R) * Math.cos((a.ra - b.ra) * R))) / R;
   const named = new Map(CHART_STARS.filter((s) => s[9]).map((s) => [s[9], s]));
   const off = STARS.filter((s) => named.has(s[0]) && !named.get(s[0])[13] && sep({ ra: s[1], dec: s[2] }, { ra: named.get(s[0])[1], dec: named.get(s[0])[2] }) * 3600 > 0.5).map((s) => s[0]);
-  assert.ok(named.size > 500 && off.length <= 2 && off.includes("Barnard's Star"), `Positions differ: ${off}`);
+  assert.ok(named.size > 500 && off.length <= 1 && !off.includes("Barnard's Star"), `Positions differ: ${off}`);
   // against the J2000 place without motion, both precessed to 1000
   const barnard = named.get("Barnard's Star"), then = skyFrame(Date.UTC(1000, 0, 1) / 1000, [45, 9, 0]);
   const moved = sep(findObject(then, "Barnard's Star"), then.catalog(barnard[1], barnard[2]));

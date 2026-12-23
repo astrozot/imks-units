@@ -11,7 +11,7 @@ import { CONSTELLATIONS, BOUNDARIES } from './skydata.js';
 import { CHART_STARS } from './stardata.js';
 import { spaceVector, binaryState, binaryBarycentreState, binaryComponent, isBinaryCatalogStar, KM_S_TO_PC_YR } from './starmotion.js';
 import { DEEP, showDeepObject } from './deepcatalog.js';
-import { observerOrigin, barycentricObserver, heliocentric, surfaceObserver, solarDeflectionState, apparentFrame, centuries, nutation, siderealTime, topocentric, aspect, magnitude, moons, planetOf, MOON_RADIUS, equatorial, horizontal, satellitePosition, earthShadow, moonDisk } from './astro.js';
+import { observerOrigin, barycentricObserver, heliocentric, surfaceObserver, solarDeflectionState, apparentFrame, centuries, nutation, siderealTime, topocentric, aspect, magnitude, moons, moonsInRange, moonSpan, planetOf, MOON_RADIUS, equatorial, horizontal, satellitePosition, earthShadow, moonDisk, orbitDrift, orbitRange, orbitYears } from './astro.js';
 import { satelliteLight } from './satellites.js';
 import { EPOCHS, MINOR_PLANETS } from './minorplanets.js';
 import { skyRaster } from './skyraster.js';
@@ -193,7 +193,12 @@ function solarBodies(t, place, hor, rate = 0) {
     try { p = topocentric(m, t, place); mag = magnitude(m, t, place); } catch { continue; }
     if (!Number.isFinite(p.ra) || !Number.isFinite(p.dec)) continue;
     const comet = isComet(m);
-    bodies.push({ ...p, ...hor(p), name: m.name, number: m.number, body: comet ? 'comet' : 'minor', mag, type: comet ? 'comet' : 'minor planet', color: BODY_COLORS[comet ? 'comet' : 'minor'] });
+    // Over a year from the epochs of its elements (orbitRange): approximate,
+    // with its estimated error (orbitOff, degrees); beyond orbitLimits, kept
+    // for the search and the card but not drawn.
+    const range = orbitRange(m, t);
+    bodies.push({ ...p, ...hor(p), name: m.name, number: m.number, body: comet ? 'comet' : 'minor', mag, type: comet ? 'comet' : 'minor planet', color: BODY_COLORS[comet ? 'comet' : 'minor'],
+      ...(range && { orbitYears: orbitYears(m), orbitOff: orbitDrift(m, t) / p.dist / R }), ...(range === 2 && { hidden: true, outOfRange: true }) });
   }
   const moon = bodies.find((o) => o.body === 'moon'), sun = bodies[0];
   for (const o of bodies.filter((o) => ORBIT_DAYS[o.body])) {
@@ -1193,7 +1198,7 @@ export function skyChart(frame, W = 360, H = 360, layers = DEFAULT_LAYERS, view 
   }
   for (const [name,color] of [[view.selected,view.selectionColor || '#ffcf5a'],...trackedNames(view).map(name=>[name,'#ff5555'])]) {
     const chosen = findObject(frame,name);
-    if (!chosen || chosen.body === 'sun' && chosen.hidden) continue;
+    if (!chosen || (chosen.body === 'sun' || chosen.outOfRange) && chosen.hidden) continue;
     const o = objects.find(x=>x.name===chosen.name), q = o || xy(chosen);
     if (Number.isFinite(q.x)) reticle(p,q.x,q.y,o ? o.radius : 3,color);
   }
@@ -1360,6 +1365,8 @@ const sexagesimal = (value, hours = false, signed = false) => {
     : `${sign}${a}° ${String(b).padStart(2, '0')}′ ${String(c).padStart(2, '0')}″`;
 };
 
+// A rough angle (degrees): in arcseconds, arcminutes or degrees
+const offText = (deg) => deg < 59.5 / 3600 ? `${Math.max(1, Math.round(deg * 3600))}″` : deg < 59.5 / 60 ? `${Math.round(deg * 60)}′` : `${deg < 10 ? deg.toFixed(1) : Math.round(deg)}°`;
 // An angle (degrees) as arcminutes and arcseconds, or arcseconds alone
 const angleText = (deg) => {
   const s = deg * 3600;
@@ -1383,8 +1390,9 @@ const motionText = (pmra, pmdec) => {
 // A satellite's card: where it is, how far and how high, how bright, and
 // the age of its elements
 const GROUP_NAMES = { stations: 'Space station or crewed craft', visual: 'Bright satellite', science: 'Science satellite', amateur: 'Amateur radio satellite', weather: 'Weather satellite' };
-function satelliteDetails(o, row, galacticRows, origin) {
-  const s = o.satellite, age = (Date.now() / 1000 - s.epoch) / 3600, km = (x) => `${Math.round(x).toLocaleString('en')} km`;
+function satelliteDetails(o, row, galacticRows, origin, time = Date.now() / 1000) {
+  // the elements' age at the chart's time: SGP4 extrapolates from their epoch
+  const s = o.satellite, age = (time - s.epoch) / 3600, km = (x) => `${Math.round(x).toLocaleString('en')} km`;
   return `<div class="coelum-object-head"><h3>${esc(o.name)}</h3><span>${esc(GROUP_NAMES[s.group] || 'Satellite')}</span></div><dl>
     ${Number.isFinite(o.alt) ? row('Altitude (Alt)', sexagesimal(o.alt, false, true)) : ''}
     ${Number.isFinite(o.apparentAlt) ? row('Apparent altitude', sexagesimal(o.apparentAlt, false, true)) : ''}
@@ -1396,7 +1404,7 @@ function satelliteDetails(o, row, galacticRows, origin) {
     ${row('Height above the Earth', km(o.height))}
     ${row('Visual magnitude', o.lit ? `${o.mag.toFixed(1)} (${s.stdKnown ? 'estimated' : 'rough guess'})` : 'In the Earth’s shadow')}
     ${row('NORAD number', String(s.norad))}
-    ${row('Elements', `${age < 48 ? `${Math.max(0, Math.round(age))} hours` : `${Math.round(age / 24)} days`} old (CelesTrak)`)}
+    ${row('Elements', `${Math.abs(age) < 48 ? `${Math.round(Math.abs(age))} hours` : `${Math.round(Math.abs(age) / 24)} days`} ${age < 0 ? 'before their epoch' : 'old at the chart’s time'} (CelesTrak)`)}
     </dl><p class="coelum-coordinate-note">${origin === 'barycentric' ? 'Solar system barycentre' : origin === 'geocentric' ? 'Earth’s centre' : 'Seen from the place (topocentric), without refraction in the chart'} · SGP4 positions, good to a few km while the elements are fresh · brightness from the standard magnitude for the distance and the phase; tumbling and flares are not modeled${o.alt < 0 ? ' · below the horizon' : ''}.</p>`;
 }
 const preciseAngle=(value,hours=false,signed=false)=>{
@@ -1451,7 +1459,7 @@ export function objectDetails(o, frame = null) {
     ? `<button type="button" class="coelum-coordinate-copy" data-copy-coordinates="${esc(copies[name])}" title="Copy coordinates" aria-label="${esc(`Copy coordinates: ${copies[name]}`)}">${esc(value)}</button>`
     : esc(value)}</dd></div>`;
   const galacticRows = g ? row('Galactic longitude (l)', angle(g.lon)) + row('Galactic latitude (b)', angle(g.lat, false, true)) : '';
-  if (o.satellite) return satelliteDetails(o, row, galacticRows, observerOrigin(frame?.place));
+  if (o.satellite) return satelliteDetails(o, row, galacticRows, observerOrigin(frame?.place), frame?.t);
   const notes = [o.double && 'double or multiple', o.variable && 'variable'].filter(Boolean);
   // a planet, or a planet's moon: a button for the close-up of the planet
   // (with its moons)
@@ -1481,6 +1489,8 @@ export function objectDetails(o, frame = null) {
     ${(o.body || o.planet) && Number.isFinite(o.dist) ? row('Distance', o.preciseSource ? (o.dist>1e7?`${(o.dist/149597870.7).toFixed(10)} au`:`${o.dist.toLocaleString('en',{maximumFractionDigits:3})} km`) : o.dist > 1e7 ? `${(o.dist / 149597870.7).toFixed(3)} au` : `${Math.round(o.dist).toLocaleString('en')} km`) : ''}
     ${(o.body === 'moon' || o.type === 'planet') && Number.isFinite(o.phase) ? row('Illuminated', `${((1 + Math.cos(o.phase * R)) * 50).toFixed(1)} %`) : ''}
     ${o.type === 'planet' && Number.isFinite(o.phase) ? row('Phase angle', `${o.phase.toFixed(1)}°`) : ''}
+    ${hasMoons(o) && Number.isFinite(frame?.t) && !moonsInRange(o.body, frame.t) ? row('Moons', `Fitted for ${moonSpan(o.body).join('–')}: not shown at this date`) : ''}
+    ${o.orbitYears ? row('Orbit', `Orbital elements for ${o.orbitYears}: ${o.outOfRange ? 'not shown at this date' : `about ${offText(o.orbitOff)} off at this date`}`) : ''}
     ${o.type === 'planet' && Number.isFinite(o.elong) ? row('Solar elongation', `${Math.abs(o.elong).toFixed(1)}° ${o.elong < 0 ? 'west' : 'east'} (${observerOrigin(frame?.place) === 'barycentric' ? 'barycentric' : 'geocentric'})`) : ''}
     </dl>${Number.isFinite(o.bv) && catalogStar ? spectrum(o.bv, !o.spect) : ''}${system ? `<button type="button" class="coelum-chip coelum-moons-button" data-action="moons" data-planet="${system}">${hasMoons(o) || o.planet ? `Moons of ${esc(o.planet || o.name)}` : `Close-up of ${esc(o.name)}`}</button>` : ''}<p class="coelum-coordinate-note">${esc(o.precisionNote || 'Equatorial coordinates of date')} · ${origin==='heliocentric' ? 'Sun’s centre · astrometric (without aberration or solar light deflection)' : origin==='barycentric' ? 'Solar system barycentre' : origin==='geocentric' ? 'Earth’s centre' : `${Number.isFinite(o.apparentAlt) ? 'apparent altitude with refraction (configured atmosphere)' : 'altitude without refraction'} · azimuth from north through east${o.alt < 0 ? ' · below the horizon' : ''}`}.</p>`;
 }

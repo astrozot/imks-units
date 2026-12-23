@@ -80,6 +80,18 @@ function check(name, cam, { orientation = 1, scale = 1, tol = 0.05 } = {}) {
   check('scaled', cam, { scale: 0.37, orientation: 6, tol: 0.02 });
 }
 
+// A camera seeing through the air (platesolve.js, cam.atm; here the horizon
+// frame is J2000's own): SIP takes the refraction's change across the field
+// with the lens's distortion. 40° up, its lower edge at 15°, within 0.05 px;
+// 25° up, its lower edge on the horizon, where the refraction bends
+// fastest, about a pixel off at the bottom edge even at order 7.
+for (const [alt, tol] of [[40, 0.05], [25, 1.5]]) {
+  const cam = { ...camera({ ra: 30, dec: alt, k1: -0.02 }), atm: { M: [1, 0, 0, 0, 1, 0, 0, 0, 1], scale: 1 } };
+  const w = skyWcs(cam, { width: 4000, height: 3000 });
+  assert.ok(w.plain > 2 && w.sip, `through the air at ${alt}°: TAN alone off by ${w.plain} px`);
+  check(`through the air at ${alt}°`, cam, { tol });
+}
+
 // The header: 80-character cards, END last, SIP keywords.
 {
   const w = skyWcs(camera({ ra: 280, dec: 40, f: 2000, k1: -0.05 }), { width: 4000, height: 3000 });

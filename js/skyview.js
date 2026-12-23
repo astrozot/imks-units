@@ -483,27 +483,42 @@ function lunarLimb(sky, scale = Infinity, canvas = null) {
   limbCanvas ||= document.createElement('canvas');
   let profile = gpuLunarLimb(sky, entry, canvas || limbCanvas);
   if (!profile) {
-    if (limbField?.image !== image) {
-      limbProfiles.clear();
-      const width = image.width, height = image.height, data = new Uint16Array(width * height);
-      const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = Math.min(64, height);
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      for (let y = 0; y < height; y += canvas.height) {
-        const rows = Math.min(canvas.height, height - y);
-        ctx.clearRect(0, 0, width, canvas.height);
-        ctx.drawImage(image, 0, y, width, rows, 0, 0, width, rows);
-        const pixels = ctx.getImageData(0, 0, width, rows).data;
-        for (let i = 0; i < width * rows; i++) data[y * width + i] = entry.highResolution
-          ? pixels[4 * i] * 256 + pixels[4 * i + 1] : Math.round(2000 + 40000 * pixels[4 * i] / 255);
-      }
-      canvas.width = canvas.height = 1;
-      limbField = { image, width, height, data };
-    }
-    profile = buildLunarLimb(sky, limbField);
+    if (limbField?.image !== image) limbProfiles.clear();
+    profile = buildLunarLimb(sky, decodeLimbField(entry));
   }
   if (limbProfiles.size >= 2) limbProfiles.delete(limbProfiles.keys().next().value);
   limbProfiles.set(key, profile);
   return profile;
+}
+
+function decodeLimbField(entry) {
+  const image = entry.heights;
+  if (limbField?.image === image) return limbField;
+  const width = image.width, height = image.height, data = new Uint16Array(width * height);
+  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = Math.min(64, height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  for (let y = 0; y < height; y += canvas.height) {
+    const rows = Math.min(canvas.height, height - y);
+    ctx.clearRect(0, 0, width, canvas.height);
+    ctx.drawImage(image, 0, y, width, rows, 0, 0, width, rows);
+    const pixels = ctx.getImageData(0, 0, width, rows).data;
+    for (let i = 0; i < width * rows; i++) data[y * width + i] = entry.highResolution
+      ? pixels[4 * i] * 256 + pixels[4 * i + 1] : Math.round(2000 + 40000 * pixels[4 * i] / 255);
+  }
+  canvas.width = canvas.height = 1;
+  limbField = { image, width, height, data };
+  return limbField;
+}
+// The detailed elevation map for lunar-limb contacts (lunarcontacts.js),
+// decoded as the silhouette's and released with it; null without the
+// optional lunar detail (the default map is too coarse for timing).
+async function lunarElevation() {
+  const entry = typeof document === 'undefined' ? null : planetMap('moon');
+  if (!entry || !(await entry.ready) || !entry.highResolution || !entry.heights) return null;
+  if (limbSource !== entry.heights) { limbProfiles.clear(); limbField = null; limbSource = entry.heights; }
+  clearTimeout(limbIdle);
+  limbIdle = setTimeout(() => { limbField = null; limbSource = null; limbProfiles.clear(); }, 30000);
+  return decodeLimbField(entry);
 }
 
 // Build all position angles in parallel, sharing the Moon renderer's height
@@ -1721,4 +1736,4 @@ function moonsView(stage, sky, { onTap = null, bar = true, onScale = null, top =
   };
 }
 
-export { lunarLimb, moonDetailProfile, planetPixelRatio, moonDetailStored, downloadMoonDetail, removeMoonDetail, lunarShadowLight, lunarShadowMean, lunarEclipseColor, surfaceVector, earthshineBrightness, skySVG, overlaySVG, drawPlanet, tracePlanet, fitView, moonsView, covered, planetMap, solarSegment, globeCoverage, ringCoverage };
+export { lunarLimb, lunarElevation, moonDetailProfile, planetPixelRatio, moonDetailStored, downloadMoonDetail, removeMoonDetail, lunarShadowLight, lunarShadowMean, lunarEclipseColor, surfaceVector, earthshineBrightness, skySVG, overlaySVG, drawPlanet, tracePlanet, fitView, moonsView, covered, planetMap, solarSegment, globeCoverage, ringCoverage };

@@ -15,14 +15,14 @@
   "nativeMaxVelocityKmDay": 0.0000021115411072969437,
   "apparentPositions": 108,
   "maxApparentErrorArcsec": {
-    "sun": 0.0015897245828572358,
-    "moon": 0.0016347697351955968,
-    "mercury": 0.0015924685789975102,
-    "venus": 0.0016327601032050498
+    "sun": 0.0003282063786341051,
+    "moon": 0.0005086694330124327,
+    "mercury": 0.0004835942871288994,
+    "venus": 0.000498367720834995
   },
   "eventCases": 13,
   "maxContactDifferenceSeconds": 0.0793616771697998,
-  "maxMaximumDifferenceSeconds": 0.13314366340637207,
+  "maxMaximumDifferenceSeconds": 0.12379956245422363,
   "events": [
     {
       "name": "Dallas",
@@ -87,65 +87,65 @@
     {
       "name": "Luxor",
       "errorsSeconds": {
-        "max": 0.10187816619873047,
-        "C1": 0.0449376106262207,
-        "C2": 0.010332584381103516,
-        "C3": 0.0008456707000732422,
-        "C4": 0.009127616882324219
+        "max": 0.11680889129638672,
+        "C1": 0.07611417770385742,
+        "C2": 0.03765368461608887,
+        "C3": 0.03263258934020996,
+        "C4": 0.013975858688354492
       }
     },
     {
       "name": "Sydney",
       "errorsSeconds": {
-        "max": 0.010878324508666992,
-        "C1": 0.013651847839355469,
-        "C2": 0.027577638626098633,
-        "C3": 0.05257892608642578,
-        "C4": 0.038515329360961914
+        "max": 0.010981559753417969,
+        "C1": 0.010091066360473633,
+        "C2": 0.005535125732421875,
+        "C3": 0.05989503860473633,
+        "C4": 0.01896214485168457
       }
     },
     {
       "name": "Regulus Milan",
       "errorsSeconds": {
-        "max": 0.10260248184204102,
-        "C1": 0.003721475601196289,
-        "C4": 0.0492243766784668
+        "max": 0.07098746299743652,
+        "C1": 0.033092498779296875,
+        "C4": 0.019985437393188477
       }
     },
     {
       "name": "Lunar 2000-01-21",
       "errorsSeconds": {
-        "max": 0.04916870594024658,
-        "P1": 0.04437720775604248,
-        "U1": 0.01546621322631836,
-        "U2": 0.0341799259185791,
-        "U3": 0.012139678001403809,
-        "U4": 0.008436083793640137,
-        "P4": 0.01629924774169922
+        "max": 0.0005947351455688477,
+        "P1": 0.005386233329772949,
+        "U1": 0.06522965431213379,
+        "U2": 0.015583515167236328,
+        "U3": 0.03762376308441162,
+        "U4": 0.058199524879455566,
+        "P4": 0.03346419334411621
       }
     },
     {
       "name": "Lunar 2022-11-08",
       "errorsSeconds": {
-        "max": 0.05934262275695801,
-        "P1": 0.05134272575378418,
-        "U1": 0.02926158905029297,
-        "U2": 0.022879362106323242,
-        "U3": 0.028052330017089844,
-        "U4": 0.05913043022155762,
-        "P4": 0.04781365394592285
+        "max": 0.09096217155456543,
+        "P1": 0.019723176956176758,
+        "U1": 0.06088113784790039,
+        "U2": 0.00874018669128418,
+        "U3": 0.059671878814697266,
+        "U4": 0.027510881423950195,
+        "P4": 0.05240273475646973
       }
     },
     {
       "name": "Lunar 2025-03-14",
       "errorsSeconds": {
-        "max": 0.13314366340637207,
-        "P1": 0.053752899169921875,
-        "U1": 0.006000995635986328,
-        "U2": 0.029369115829467773,
-        "U3": 0.027540206909179688,
-        "U4": 0.04894590377807617,
-        "P4": 0.04818320274353027
+        "max": 0.12379956245422363,
+        "P1": 0.04702425003051758,
+        "U1": 0.012729644775390625,
+        "U2": 0.03609776496887207,
+        "U3": 0.034268856048583984,
+        "U4": 0.05567455291748047,
+        "P4": 0.05491185188293457
       }
     }
   ],
@@ -155,5 +155,474 @@
     "headerBytes": 65536,
     "residentBytes": 1048576,
     "diskBytes": 8388608
+  },
+  "outerPlanetsAndMoons": {
+    "reference": {
+      "evaluator": "Skyfield 1.55 with ERFA 2.0.1.5 pnm06a/gst06a; excerpts by jplephem 2.24",
+      "kernels": "JPL DE440 with MAR099, JUP365, SAT441, URA184 (part 3) and NEP097; planet centres from the satellite kernels",
+      "meaning": "App ΔT clock (UT1 = UTC, no polar motion); apparent RA/Dec of date with Skyfield light time, deflection (Sun, Jupiter, Saturn; the Earth above -18° altitude) and aberration; astrometric distance; WGS84 observer without refraction",
+      "spansJD": {
+        "mars": [
+          2305447.5,
+          2670691.5
+        ],
+        "jupiter": [
+          2305456.5,
+          2524602.5
+        ],
+        "saturn": [
+          2360232.5,
+          2542860.5
+        ],
+        "uranus": [
+          2305450.5,
+          2597626.5
+        ],
+        "neptune": [
+          2305456.5,
+          2597640.5
+        ]
+      }
+    },
+    "apparentPositions": 798,
+    "compactPositions": 783,
+    "limits": {
+      "nativeArcsec": 0.005,
+      "nativeRangeKm": 0.002,
+      "sameDeflectionArcsec": 0.0001
+    },
+    "maxNativeArcsec": 0.000496209262801182,
+    "maxNativeRangeKm": 0.0012674331665039062,
+    "maxSameDeflectionArcsec": 0.000015081199186417174,
+    "maxSkyfieldPlanetaryDeflectionArcsec": 0.0004212,
+    "maxSkyfieldOmittedEarthDeflectionArcsec": 0.0013302,
+    "largestPackBytes": 5840,
+    "bodies": {
+      "mars": {
+        "native": {
+          "count": 39,
+          "maxArcsec": 0.0004897214954296627,
+          "rmsArcsec": 0.00020141759819924634
+        },
+        "nativeMaxRangeKm": 0.0006045699119567871,
+        "compact": {
+          "count": 39,
+          "maxArcsec": 0.8926551870497867,
+          "rmsArcsec": 0.44422339212326917
+        }
+      },
+      "phobos": {
+        "native": {
+          "count": 39,
+          "maxArcsec": 0.0004896312516207837,
+          "rmsArcsec": 0.00020139031782301153
+        },
+        "nativeMaxRangeKm": 0.0006118118762969971,
+        "compact": {
+          "count": 39,
+          "maxArcsec": 0.8930722239603421,
+          "rmsArcsec": 0.44418450607123117
+        },
+        "compactOffsetFromPlanet": {
+          "count": 39,
+          "maxArcsec": 0.0015530671501456385,
+          "rmsArcsec": 0.0005440838779552505
+        }
+      },
+      "deimos": {
+        "native": {
+          "count": 39,
+          "maxArcsec": 0.0004893024804862416,
+          "rmsArcsec": 0.00020137768032986168
+        },
+        "nativeMaxRangeKm": 0.0006309747695922852,
+        "compact": {
+          "count": 39,
+          "maxArcsec": 0.8913609317665726,
+          "rmsArcsec": 0.44421591490135026
+        },
+        "compactOffsetFromPlanet": {
+          "count": 39,
+          "maxArcsec": 0.001789832869364178,
+          "rmsArcsec": 0.0007079935797269761
+        }
+      },
+      "jupiter": {
+        "native": {
+          "count": 30,
+          "maxArcsec": 0.00048859884978706,
+          "rmsArcsec": 0.00020973336565171372
+        },
+        "nativeMaxRangeKm": 0.0008362531661987305,
+        "compact": {
+          "count": 30,
+          "maxArcsec": 0.400922029394623,
+          "rmsArcsec": 0.27959144768617084
+        }
+      },
+      "io": {
+        "native": {
+          "count": 30,
+          "maxArcsec": 0.0004888074171580594,
+          "rmsArcsec": 0.00020979631706113274
+        },
+        "nativeMaxRangeKm": 0.0009998083114624023,
+        "compact": {
+          "count": 30,
+          "maxArcsec": 0.401118153133523,
+          "rmsArcsec": 0.27865876547267077
+        },
+        "compactOffsetFromPlanet": {
+          "count": 30,
+          "maxArcsec": 0.003832086089295685,
+          "rmsArcsec": 0.0024727842036590454
+        }
+      },
+      "europa": {
+        "native": {
+          "count": 30,
+          "maxArcsec": 0.0004889954943233041,
+          "rmsArcsec": 0.00020970215826984225
+        },
+        "nativeMaxRangeKm": 0.0012614727020263672,
+        "compact": {
+          "count": 30,
+          "maxArcsec": 0.40157454242006324,
+          "rmsArcsec": 0.2801756269371749
+        },
+        "compactOffsetFromPlanet": {
+          "count": 30,
+          "maxArcsec": 0.002850323214839989,
+          "rmsArcsec": 0.001633712722667649
+        }
+      },
+      "ganymede": {
+        "native": {
+          "count": 30,
+          "maxArcsec": 0.0004885629051354382,
+          "rmsArcsec": 0.000209739959591607
+        },
+        "nativeMaxRangeKm": 0.0011172294616699219,
+        "compact": {
+          "count": 30,
+          "maxArcsec": 0.3997402945304662,
+          "rmsArcsec": 0.2791501400295103
+        },
+        "compactOffsetFromPlanet": {
+          "count": 30,
+          "maxArcsec": 0.006648272073199857,
+          "rmsArcsec": 0.0044279759558995685
+        }
+      },
+      "callisto": {
+        "native": {
+          "count": 30,
+          "maxArcsec": 0.0004889876367172761,
+          "rmsArcsec": 0.00020963346615052178
+        },
+        "nativeMaxRangeKm": 0.0006120204925537109,
+        "compact": {
+          "count": 30,
+          "maxArcsec": 0.4022469486179304,
+          "rmsArcsec": 0.28012831899426327
+        },
+        "compactOffsetFromPlanet": {
+          "count": 30,
+          "maxArcsec": 0.00994720578680786,
+          "rmsArcsec": 0.00487010698907872
+        }
+      },
+      "uranus": {
+        "native": {
+          "count": 36,
+          "maxArcsec": 0.0004960027534974525,
+          "rmsArcsec": 0.00020841723558368195
+        },
+        "nativeMaxRangeKm": 0.0007262229919433594,
+        "compact": {
+          "count": 36,
+          "maxArcsec": 0.3272362039202334,
+          "rmsArcsec": 0.19066813951033426
+        }
+      },
+      "miranda": {
+        "native": {
+          "count": 36,
+          "maxArcsec": 0.000496209262801182,
+          "rmsArcsec": 0.00020844832710118148
+        },
+        "nativeMaxRangeKm": 0.00095367431640625,
+        "compact": {
+          "count": 36,
+          "maxArcsec": 0.32730039995329036,
+          "rmsArcsec": 0.19072033908628014
+        },
+        "compactOffsetFromPlanet": {
+          "count": 36,
+          "maxArcsec": 0.000296540984341428,
+          "rmsArcsec": 0.00016474206194773576
+        }
+      },
+      "ariel": {
+        "native": {
+          "count": 36,
+          "maxArcsec": 0.000496032362605027,
+          "rmsArcsec": 0.00020841446992258758
+        },
+        "nativeMaxRangeKm": 0.0007348060607910156,
+        "compact": {
+          "count": 36,
+          "maxArcsec": 0.32712536012225263,
+          "rmsArcsec": 0.19060343339318805
+        },
+        "compactOffsetFromPlanet": {
+          "count": 36,
+          "maxArcsec": 0.00022233698567420413,
+          "rmsArcsec": 0.00015899518967469762
+        }
+      },
+      "umbriel": {
+        "native": {
+          "count": 36,
+          "maxArcsec": 0.000496196697003477,
+          "rmsArcsec": 0.00020844052668093457
+        },
+        "nativeMaxRangeKm": 0.0008616447448730469,
+        "compact": {
+          "count": 36,
+          "maxArcsec": 0.3272858001743593,
+          "rmsArcsec": 0.19063745085015843
+        },
+        "compactOffsetFromPlanet": {
+          "count": 36,
+          "maxArcsec": 0.00030364531088844456,
+          "rmsArcsec": 0.000159718922687585
+        }
+      },
+      "titania": {
+        "native": {
+          "count": 36,
+          "maxArcsec": 0.0004958981887908075,
+          "rmsArcsec": 0.0002084194401098253
+        },
+        "nativeMaxRangeKm": 0.0007987022399902344,
+        "compact": {
+          "count": 36,
+          "maxArcsec": 0.3271786725135463,
+          "rmsArcsec": 0.19065108228097635
+        },
+        "compactOffsetFromPlanet": {
+          "count": 36,
+          "maxArcsec": 0.00023917708972553769,
+          "rmsArcsec": 0.0001386121759832924
+        }
+      },
+      "oberon": {
+        "native": {
+          "count": 36,
+          "maxArcsec": 0.0004959505818892704,
+          "rmsArcsec": 0.00020842778862135592
+        },
+        "nativeMaxRangeKm": 0.0006856918334960938,
+        "compact": {
+          "count": 36,
+          "maxArcsec": 0.32731687793105074,
+          "rmsArcsec": 0.19068126572330446
+        },
+        "compactOffsetFromPlanet": {
+          "count": 36,
+          "maxArcsec": 0.00036632454499828203,
+          "rmsArcsec": 0.00020057156306418187
+        }
+      },
+      "neptune": {
+        "native": {
+          "count": 36,
+          "maxArcsec": 0.0004902088696809422,
+          "rmsArcsec": 0.00022171873229335197
+        },
+        "nativeMaxRangeKm": 0.0012674331665039062,
+        "compact": {
+          "count": 36,
+          "maxArcsec": 0.24444093694866562,
+          "rmsArcsec": 0.10481149556680809
+        }
+      },
+      "triton": {
+        "native": {
+          "count": 36,
+          "maxArcsec": 0.000490122715143405,
+          "rmsArcsec": 0.00022172759850773443
+        },
+        "nativeMaxRangeKm": 0.0012044906616210938,
+        "compact": {
+          "count": 21,
+          "maxArcsec": 0.14107473176499452,
+          "rmsArcsec": 0.09781371194139693
+        },
+        "compactOffsetFromPlanet": {
+          "count": 21,
+          "maxArcsec": 0.040223441199234995,
+          "rmsArcsec": 0.021028094542256195
+        }
+      },
+      "saturn": {
+        "native": {
+          "count": 27,
+          "maxArcsec": 0.0004890810912573379,
+          "rmsArcsec": 0.00021090146251188745
+        },
+        "nativeMaxRangeKm": 0.0006239414215087891,
+        "compact": {
+          "count": 27,
+          "maxArcsec": 0.6355576386254927,
+          "rmsArcsec": 0.3449659938940961
+        }
+      },
+      "mimas": {
+        "native": {
+          "count": 27,
+          "maxArcsec": 0.0004888725336136987,
+          "rmsArcsec": 0.00021092088122065758
+        },
+        "nativeMaxRangeKm": 0.0010662078857421875,
+        "compact": {
+          "count": 27,
+          "maxArcsec": 0.634938401486985,
+          "rmsArcsec": 0.3447598091657513
+        },
+        "compactOffsetFromPlanet": {
+          "count": 27,
+          "maxArcsec": 0.0014621634755302678,
+          "rmsArcsec": 0.0007539036424498765
+        }
+      },
+      "enceladus": {
+        "native": {
+          "count": 27,
+          "maxArcsec": 0.0004889011041923421,
+          "rmsArcsec": 0.00021093516595931604
+        },
+        "nativeMaxRangeKm": 0.0010123252868652344,
+        "compact": {
+          "count": 27,
+          "maxArcsec": 0.6359950566566892,
+          "rmsArcsec": 0.3450469374463463
+        },
+        "compactOffsetFromPlanet": {
+          "count": 27,
+          "maxArcsec": 0.0009489303772716688,
+          "rmsArcsec": 0.0005507925781632552
+        }
+      },
+      "tethys": {
+        "native": {
+          "count": 27,
+          "maxArcsec": 0.0004889025290654979,
+          "rmsArcsec": 0.00021093955222798198
+        },
+        "nativeMaxRangeKm": 0.0008640289306640625,
+        "compact": {
+          "count": 27,
+          "maxArcsec": 0.6360462090423552,
+          "rmsArcsec": 0.3450846390814545
+        },
+        "compactOffsetFromPlanet": {
+          "count": 27,
+          "maxArcsec": 0.0011152469369728434,
+          "rmsArcsec": 0.0005061324746592328
+        }
+      },
+      "dione": {
+        "native": {
+          "count": 27,
+          "maxArcsec": 0.0004889521968162137,
+          "rmsArcsec": 0.00021090369671688045
+        },
+        "nativeMaxRangeKm": 0.0007185935974121094,
+        "compact": {
+          "count": 27,
+          "maxArcsec": 0.6369148449890779,
+          "rmsArcsec": 0.3450599918650217
+        },
+        "compactOffsetFromPlanet": {
+          "count": 27,
+          "maxArcsec": 0.0014319981226575541,
+          "rmsArcsec": 0.0008753677594466552
+        }
+      },
+      "rhea": {
+        "native": {
+          "count": 27,
+          "maxArcsec": 0.0004891585543690646,
+          "rmsArcsec": 0.00021093235273144504
+        },
+        "nativeMaxRangeKm": 0.0006916522979736328,
+        "compact": {
+          "count": 27,
+          "maxArcsec": 0.6360206305996198,
+          "rmsArcsec": 0.34491671211537517
+        },
+        "compactOffsetFromPlanet": {
+          "count": 27,
+          "maxArcsec": 0.001161593647566041,
+          "rmsArcsec": 0.000637018967144464
+        }
+      },
+      "titan": {
+        "native": {
+          "count": 27,
+          "maxArcsec": 0.0004891000743814129,
+          "rmsArcsec": 0.00021093494789330096
+        },
+        "nativeMaxRangeKm": 0.0006787776947021484,
+        "compact": {
+          "count": 27,
+          "maxArcsec": 0.6362769399328736,
+          "rmsArcsec": 0.3449338568468395
+        },
+        "compactOffsetFromPlanet": {
+          "count": 27,
+          "maxArcsec": 0.0025405643455951397,
+          "rmsArcsec": 0.0012455109440563015
+        }
+      },
+      "hyperion": {
+        "native": {
+          "count": 27,
+          "maxArcsec": 0.0004889757171875628,
+          "rmsArcsec": 0.00021098188086530586
+        },
+        "nativeMaxRangeKm": 0.0006799697875976562,
+        "compact": {
+          "count": 27,
+          "maxArcsec": 0.6727477438801207,
+          "rmsArcsec": 0.3777656761416577
+        },
+        "compactOffsetFromPlanet": {
+          "count": 27,
+          "maxArcsec": 0.14421330195026832,
+          "rmsArcsec": 0.08453638191762028
+        }
+      },
+      "iapetus": {
+        "native": {
+          "count": 27,
+          "maxArcsec": 0.0004894757186896698,
+          "rmsArcsec": 0.00021096064781852617
+        },
+        "nativeMaxRangeKm": 0.0005931854248046875,
+        "compact": {
+          "count": 27,
+          "maxArcsec": 0.6669827240795049,
+          "rmsArcsec": 0.35297061392285484
+        },
+        "compactOffsetFromPlanet": {
+          "count": 27,
+          "maxArcsec": 0.06420288562999175,
+          "rmsArcsec": 0.040974153215712246
+        }
+      }
+    }
   }
 }

@@ -72,10 +72,7 @@ for stamp in ['1900-01-01T00:00:00','1900-12-31T23:59:00','1975-04-01T12:00:00',
     t = seconds(stamp)
     clock = context(t)
     clocks.append(dict(t=t, tt=float(clock.tt), ut1=float(clock.ut1)))
-    dp, de = erfa.nut00b(2451545., clock.tt-2451545.)
-    T = (clock.tt-2451545)/36525
-    dp *= 1+.4697e-6-2.7774e-6*T
-    de *= 1-2.7774e-6*T
+    dp, de = erfa.nut06a(2451545., clock.tt-2451545.)
     gamb, phib, psib, epsa = erfa.pfw06(2451545., clock.tt-2451545.)
     matrix = erfa.fw2m(gamb, phib, psib+dp, epsa+de)
     frames.append(dict(tt=float(clock.tt), matrix=matrix.tolist(), dpsi=float(dp), deps=float(de)))

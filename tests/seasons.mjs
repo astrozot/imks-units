@@ -6,12 +6,13 @@
 // most, 7 minutes).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { season, deltaT } from '../js/astro.js';
+import { season, centuries } from '../js/astro.js';
 
 const { rows } = JSON.parse(fs.readFileSync(new URL('fixtures/seasons-de441.json', import.meta.url)));
 const worst = [0, 0];
 for (const [year, k, jd] of rows) {
-  const t = season(year, k), tt = t / 86400 + 2440587.5 + deltaT(2000 + (jd - 2451545) / 365.2425) / 86400;
+  // back to TT through the app's own clock, so the UT returned is checked
+  const t = season(year, k), tt = centuries(t) * 36525 + 2451545;
   const error = Math.abs(tt - jd) * 86400, near = Math.abs(year - 2000) <= 4000;
   worst[near ? 0 : 1] = Math.max(worst[near ? 0 : 1], error);
   assert.ok(error <= (near ? 30 : 420), `season ${k} of ${year}: ${error.toFixed(1)} s from DE441`);

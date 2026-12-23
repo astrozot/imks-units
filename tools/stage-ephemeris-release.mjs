@@ -12,7 +12,8 @@ if(legacy.version!==2||extended.version!==3)throw new Error('Unexpected catalogu
 let assets=0,bytes=0;
 await fs.mkdir(output,{recursive:true});
 for(const [prefix,m] of [['',legacy],['v3',extended]]){
- for(const d of [...Object.values(m.kernels),m.earthOrientation]){
+ // Earlier IERS snapshots stay published for clients with an older manifest.
+ for(const d of [...Object.values(m.kernels),m.earthOrientation,...(m.retainedEarthOrientation??[])]){
   if(!d||! /^(kernels|iers)\/[a-zA-Z0-9._-]+$/.test(d.path))throw new Error('Unsafe data path');
   const input=path.join(source,prefix,d.path),dest=path.join(output,prefix,d.path),index=await fs.readFile(path.join(input,'index.bin')),chunkBytes=d.chunkBytes||m.chunkBytes;
   if(sha(index)!==d.indexSha256||index.length!==Math.ceil(d.bytes/chunkBytes)*32)throw new Error('Invalid source index');

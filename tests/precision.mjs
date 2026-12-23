@@ -8,6 +8,8 @@ import { precisionFrame } from '../js/precisionframes.js';
 import { makePrecisionEphemeris, precisionClock } from '../js/precisionephem.js';
 import { calculatePrecisionEvent } from '../js/precisionworker.js';
 import { boundedBytes, loadPrecisionYear } from '../js/precisionload.js';
+// Mars to Neptune and their moons (tools/outer-native-reference.py)
+import { outerNativeCheck } from './precision-outer-check.js';
 
 const read = (name) => JSON.parse(fs.readFileSync(new URL(name, import.meta.url)));
 const bytes = (year) => { const b = fs.readFileSync(new URL(`../data/precision/${year}.bin`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
@@ -38,7 +40,9 @@ assert.ok(maxVelocityKmDay < .000003);
 const refs = read('fixtures/precision-events.json');
 for (const q of refs.frames) {
   const f = precisionFrame(q.tt);
-  assert.ok(Math.abs(f.dpsi-q.dpsi)<1e-15 && Math.abs(f.deps-q.deps)<1e-15);
+  // ERFA nut06a, within 0.01 µas (the series every half day, with its
+  // derivatives, between)
+  assert.ok(Math.abs(f.dpsi-q.dpsi)<5e-14 && Math.abs(f.deps-q.deps)<5e-14);
   for (let i=0;i<3;i++) {
     const v=[0,0,0]; v[i]=1;
     const out=f.apply(v);
@@ -91,6 +95,6 @@ await assert.rejects(()=>loadPrecisionYear(1899),RangeError);
 await assert.rejects(()=>calculatePrecisionEvent({kind:'solar',t:Date.UTC(2101,0,1)/1000,place:[0,0]},pack(2100)),RangeError);
 await assert.rejects(()=>calculatePrecisionEvent({kind:'solar',t:Date.UTC(2024,0,1)/1000,place:[91,0]},pack(2024)),/valid observing/);
 
-const report={reference:refs.source,nativeStates:spk.states.length,nativeMaxPositionKm:maxPositionKm,nativeMaxVelocityKmDay:maxVelocityKmDay,apparentPositions:refs.positions.length,maxApparentErrorArcsec:positions,eventCases:refs.events.length,maxContactDifferenceSeconds:maxContactSeconds,maxMaximumDifferenceSeconds:maxMaximumSeconds,events:eventErrors,largestYearBytes:maxFile,limits:PRECISION_LIMITS};
+const report={reference:refs.source,nativeStates:spk.states.length,nativeMaxPositionKm:maxPositionKm,nativeMaxVelocityKmDay:maxVelocityKmDay,apparentPositions:refs.positions.length,maxApparentErrorArcsec:positions,eventCases:refs.events.length,maxContactDifferenceSeconds:maxContactSeconds,maxMaximumDifferenceSeconds:maxMaximumSeconds,events:eventErrors,largestYearBytes:maxFile,limits:PRECISION_LIMITS,outerPlanetsAndMoons:await outerNativeCheck()};
 if(process.argv.includes('--report')) fs.writeFileSync(new URL('../data/precision-accuracy.json',import.meta.url),JSON.stringify(report,null,2)+'\n');
 console.log(JSON.stringify(report,null,2));

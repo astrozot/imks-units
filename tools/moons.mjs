@@ -1,5 +1,8 @@
 // Writes js/moons.js, series for the major moons of Mars, Jupiter, Saturn,
-// Uranus and Neptune, fitted to JPL Horizons over 1900 to 2100:
+// Uranus and Neptune, fitted to JPL Horizons over each system's span, to
+// the ends of the Horizons satellite ephemerides: Mars 1600–2600 (MAR099),
+// Jupiter 1600–2600 (JUP365), Saturn 1750–2250 (SAT441), Uranus 1600–2400
+// (URA184), Neptune 1800–2200 (Triton, NEP097):
 //
 //   node tools/moons.mjs <directory>
 //   node tools/moons.mjs <directory> --fetch     training + baseline cache
@@ -27,35 +30,59 @@ const dir = process.argv[2];
 // planet: Horizons id, equatorial radius (km), north pole (J2000, degrees);
 // moons: Horizons id and period (days)
 const SYSTEMS = {
-  mars: { id: 499, radius: 3396.19, pole: [317.68143, 52.8865], moons: { Phobos: [401, 0.31891], Deimos: [402, 1.26244] } },
-  jupiter: { id: 599, radius: 71492, pole: [268.056595, 64.495303], moons: { Io: [501, 1.769138], Europa: [502, 3.551181], Ganymede: [503, 7.154553], Callisto: [504, 16.689018] } },
+  mars: { id: 499, radius: 3396.19, pole: [317.68143, 52.8865], to: 2670689.5, moons: { Phobos: [401, 0.31891], Deimos: [402, 1.26244] } },
+  jupiter: { id: 599, radius: 71492, pole: [268.056595, 64.495303], to: 2670690.5, moons: { Io: [501, 1.769138], Europa: [502, 3.551181], Ganymede: [503, 7.154553], Callisto: [504, 16.689018] } },
   saturn: {
-    id: 699, radius: 60268, pole: [40.589, 83.537],
+    id: 699, radius: 60268, pole: [40.589, 83.537], from: 2360233.5, to: 2542855.5,
     moons: { Mimas: [601, 0.942422], Enceladus: [602, 1.370218], Tethys: [603, 1.887802], Dione: [604, 2.736915], Rhea: [605, 4.5175], Titan: [606, 15.945421], Hyperion: [607, 21.276609], Iapetus: [608, 79.330183] },
   },
-  uranus: { id: 799, radius: 25559, pole: [257.311, -15.175], moons: { Miranda: [705, 1.413479], Ariel: [701, 2.520379], Umbriel: [702, 4.144177], Titania: [703, 8.705869], Oberon: [704, 13.463237] } },
-  neptune: { id: 899, radius: 24764, pole: [299.36, 43.46], moons: { Triton: [801, -5.876854] } },
+  uranus: { id: 799, radius: 25559, pole: [257.311, -15.175], to: 2597624.5, moons: { Miranda: [705, 1.413479], Ariel: [701, 2.520379], Umbriel: [702, 4.144177], Titania: [703, 8.705869], Oberon: [704, 13.463237] } },
+  neptune: { id: 899, radius: 24764, pole: [299.36, 43.46], from: 2378497.5, to: 2524590.5, moons: { Triton: [801, -5.876854] } },
 };
-const J0 = 2415020.5, J1 = 2488069.5, SAMPLES = 2400;
+// The interval: from 11 January 1600 (JUP365 and NEP097 begin on the
+// 10th), Saturn's from 30 December 1749 (SAT441), Neptune's from 2 January
+// 1800 (Horizons has no Triton before), to the end of each ephemeris (to):
+// Mars to 31 December 2599 (MAR099 ends on 1 January 2600), Jupiter to
+// 1 January 2600 (JUP365: the 4th), Saturn to 1 January 2250 (SAT441: the
+// 5th), Uranus to 15 December 2399 (URA184: the 16th), Neptune to 29
+// December 2199 (Triton: the 30th). Samples in proportion, 2400 for each
+// 200 years for training. The dates are drawn in two strata, to J1 (1
+// January 2100, the earlier fits' end, whose v3 files are reused) and
+// after it, so that a longer span keeps the earlier dates.
+const J0 = 2305457.5, J1 = 2488069.5, SAMPLES = 2400;
+const startOf = (sys) => sys.from ?? J0, endOf = (sys) => sys.to ?? J1;
+const samplesOf = (n, from, to) => Math.round(n * (to - from) / 73049);
 
 // ---------------------------------------------------------------------
 // Fetching
 
 // the same random dates for every run
-function dates(seed, count = SAMPLES) {
+function dates(seed, count = SAMPLES, from = J0, to = J1) {
   let s = seed;
   const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648);
   // Stratification covers the whole interval even with a small test set.
   // Never take the first N of an already sorted, larger random set.
-  return Array.from({ length: count }, (_, i) => J0 + (J1 - J0) * (i + rnd()) / count);
+  return Array.from({ length: count }, (_, i) => from + (to - from) * (i + rnd()) / count);
+}
+
+// v4: the v3 dates (to J1, both endpoints for the test and audit sets)
+// and, after J1, new ones to the system's end (and the end itself).
+async function fetchMoon(id, center, test = false) {
+  const audit = test === "audit", sys = Object.values(SYSTEMS).find((s) => s.id === center), from = startOf(sys), to = endOf(sys);
+  const kind = audit ? "audit" : test ? "test" : "train", file = `${dir}/${id}-${kind}-v4.json`;
+  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8"));
+  const [n, seed] = { audit: [1000, 104729], test: [400, 7919], train: [SAMPLES, 0] }[kind], ends = kind !== "train";
+  const early = fs.existsSync(`${dir}/${id}-${kind}-v3.json`) ? JSON.parse(fs.readFileSync(`${dir}/${id}-${kind}-v3.json`, "utf8"))
+    : await horizons(id, center, [...(ends ? [from] : []), ...dates(id + seed, samplesOf(n, from, J1), from), ...(ends ? [J1] : [])]);
+  const late = to > J1 ? await horizons(id, center, [...dates(id + seed + 15485863, samplesOf(n, J1, to), J1, to), ...(ends ? [to] : [])]) : [];
+  const rows = [...early, ...late].sort((a, b) => a[0] - b[0]);
+  fs.writeFileSync(file, JSON.stringify(rows));
+  return rows;
 }
 
 // by the batch interface of Horizons, which takes long lists of dates
-async function fetchMoon(id, center, test = false) {
-  const audit = test === "audit";
-  const file = `${dir}/${id}${audit ? "-audit-v1" : test ? "-test-v2" : "-train-v2"}.json`;
-  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8"));
-  const jds = audit ? [J0, ...dates(id + 104729, 1000), J1] : test ? [J0, ...dates(id + 7919, 400), J1] : dates(id), rows = [];
+async function horizons(id, center, jds) {
+  const rows = [];
   for (let k = 0; k < jds.length; k += 1200) {
     const input = ["!$$SOF", `COMMAND='${id}'`, `CENTER='500@${center}'`, "OBJ_DATA=NO", "MAKE_EPHEM=YES", "EPHEM_TYPE=VECTORS",
       "REF_PLANE=FRAME", "REF_SYSTEM=ICRF", "VEC_TABLE=1", "VEC_CORR=NONE", "OUT_UNITS=KM-S", "CSV_FORMAT=YES", "TLIST_TYPE=JD",
@@ -68,6 +95,7 @@ async function fetchMoon(id, center, test = false) {
         const text = await (await fetch("https://ssd.jpl.nasa.gov/api/horizons_file.api", { method: "POST", body: form })).text();
         const body = text.split("$$SOE")[1]?.split("$$EOE")[0];
         if (!body) throw new Error(text.slice(0, 300));
+        if (body.trim().split("\n").length !== jds.slice(k, k + 1200).length) throw new Error(`${id}: missing rows`);
         for (const line of body.trim().split("\n")) {
           const c = line.split(",").map((x) => x.trim());
           rows.push([Number(c[0]), Number(c[2]), Number(c[3]), Number(c[4])]);
@@ -79,7 +107,6 @@ async function fetchMoon(id, center, test = false) {
       }
     }
   }
-  fs.writeFileSync(file, JSON.stringify(rows));
   return rows;
 }
 
@@ -231,7 +258,7 @@ if (process.argv.includes("--fetch")) {
   }
   if (!fs.existsSync(`${dir}/moons-baseline-series.json`)) fs.writeFileSync(`${dir}/moons-baseline-series.json`, JSON.stringify(MOONS));
   fs.writeFileSync(`${dir}/series.json`, JSON.stringify(MOONS));
-  fs.writeFileSync(`${dir}/systems.json`, JSON.stringify(SYSTEMS));
+  fs.writeFileSync(`${dir}/systems.json`, JSON.stringify(Object.fromEntries(Object.entries(SYSTEMS).map(([planet, sys]) => [planet, { ...sys, from: startOf(sys), to: endOf(sys) }]))));
   return;
 }
 if (process.argv.includes("--validate") || process.argv.includes("--audit")) {
@@ -247,7 +274,7 @@ if (process.argv.includes("--validate") || process.argv.includes("--audit")) {
         const [x, y, zv] = moonSeriesPosition(model, jd - 2451545);
         const err = Math.hypot(...r.map((v, k) => x * axes[0][k] + y * axes[1][k] + zv * axes[2][k] - v));
         max = Math.max(max, err); sum += err * err;
-        const bin = Math.min(7, Math.floor(8 * (jd - J0) / (J1 - J0)));
+        const bin = Math.min(7, Math.floor(8 * (jd - startOf(sys)) / (endOf(sys) - startOf(sys))));
         bins[bin] = Math.max(bins[bin], err);
       }
       report[name] = { planet, samples: rows.length, firstJD: rows[0][0], lastJD: rows.at(-1)[0], oldKm: old, maxKm: max, rmsKm: Math.sqrt(sum / rows.length), binsKm: bins };
@@ -291,7 +318,7 @@ const report = [], body = Object.entries(out).map(([planet, { sys, moons }]) => 
   return `  ${planet}: {\n    radius: ${sys.radius},\n    pole: [${sys.pole.join(", ")}],\n    moons: {\n${list}\n    },\n  },`;
 }).join("\n");
 fs.writeFileSync(new URL("../js/moons.js", import.meta.url), `// The major moons of Mars, Jupiter, Saturn, Uranus and Neptune: series
-// fitted by tools/moons.mjs to JPL Horizons over 1900 to 2100. In the frame
+// fitted by tools/moons.mjs to JPL Horizons over each system's span. In the frame
 // of the planet's equator (its pole of J2000; x toward the ascending node
 // of the equator on the ICRF equator, z to the north pole), in km, with t
 // in days of TT from J2000:
@@ -306,5 +333,5 @@ ${body}
 `);
 }
 
-export { SYSTEMS, J0, J1, dates, frame, evaluate, amplitudes, bestIn, fetchMoon };
+export { SYSTEMS, J0, J1, startOf, endOf, dates, frame, evaluate, amplitudes, bestIn, fetchMoon };
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

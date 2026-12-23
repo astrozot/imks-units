@@ -4,15 +4,16 @@
 import {skyObjectAt, refraction} from './coelum.js';
 import {horizonRefraction} from './astro.js';
 
-export async function detailRiseSet(object, start, end, place, terrain = null, {signal, position = skyObjectAt, yieldTask = () => new Promise(resolve => setTimeout(resolve, 0))} = {}) {
+// settings: the air (temperature, pressure) the sky is drawn with.
+export async function detailRiseSet(object, start, end, place, terrain = null, {signal, position = skyObjectAt, yieldTask = () => new Promise(resolve => setTimeout(resolve, 0)), settings = null} = {}) {
   const events = () => ({rise: [], set: [], riseAz: [], setAz: [], above: null});
   const theoretical = events(), local = terrain ? events() : null;
-  const r = horizonRefraction(place[2]);
+  const r = horizonRefraction(place[2], settings);
   const clearance = time => {
     const h = position(object, time, place);
     if (!h || !Number.isFinite(h.alt) || !Number.isFinite(h.az)) throw new Error('Position unavailable for this object');
     const limb = object.body === 'sun' ? 0.2666 : object.body === 'moon' ? Math.asin(1737.4 / h.dist) * 180 / Math.PI : 0;
-    return [h.alt + r + limb, terrain ? h.alt + refraction(h.alt, place[2]) + limb - terrain(h.az) : null];
+    return [h.alt + r + limb, terrain ? h.alt + refraction(h.alt, place[2], settings, h.az) + limb - terrain(h.az) : null];
   };
   const check = () => signal?.throwIfAborted();
   check();

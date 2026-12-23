@@ -19,7 +19,7 @@
 // as { sgp4, epoch } (sgp4.js, the epoch in Unix seconds).
 
 import { SPAN, PLANETS, MOON as MOON_LONGTERM } from "./longterm.js";
-import { MOONS } from "./moons.js";
+import { MOONS, MOON_SPANS } from "./moons.js";
 import { MOON } from "./moonseries.js";
 import { moonContactGeometry, contactIntervals } from "./moongeometry.js";
 import { stellarState } from './starmotion.js';
@@ -27,6 +27,7 @@ import { moonSeriesPosition } from "./moonposition.js";
 import { sgp4 } from "./sgp4.js";
 import { precisionFrame, meanFrame, eclipticPole } from "./precisionframes.js";
 import { deltaTShift } from "./deltatshift.js";
+import { standardTable, tableAt, horizonElevation } from "./refraction.js";
 
 const RAD = Math.PI / 180;
 const sin = (x) => Math.sin(x * RAD), cos = (x) => Math.cos(x * RAD);
@@ -42,12 +43,16 @@ const jdOf = (t) => t / 86400 + 2440587.5;
 // Table S15.2020: [first year, last year, a0, a1, a2, a3] for
 // a0 + a1 t + a2 t² + a3 t³, t the fraction of the interval), fitted to
 // ancient and medieval eclipses, occultations and, since 1962, to
-// measurements; measured values to 2026. Before −720, where no records
-// constrain it, the long-term parabola of Stephenson, Morrison and
-// Hohenkerk (2016), the mean slowing of the Earth by the tides, reached
-// over 800 years by a cubic matching value and rate (as Skyfield). After
-// the last value, the same parabola, its rate going from the present one
-// to that of the parabola in some fifty years.
+// measurements. From 2010 the IERS values (TT − UT1 = 32.184 s + TAI − UTC
+// − (UT1 − UTC)), linear between yearly values, to the last observed day
+// and on through the IERS predictions, about a year more. Before −720,
+// where no records constrain it, the long-term parabola of Stephenson,
+// Morrison and Hohenkerk (2016), the mean slowing of the Earth by the
+// tides, reached over 800 years by a cubic matching value and rate (as
+// Skyfield). After the last prediction, the same parabola, its rate going
+// from that of the last year to that of the parabola in some fifty years
+// (over 1975–2026 the last year's rate predicts ΔT three to ten years
+// ahead better than that of the last three, five or ten years).
 const parabola = (y) => -320 + 32.5 * ((y - 1825) / 100) ** 2;
 const parabolaRate = (y) => 65 * (y - 1825) / 1e4;
 const DELTA_T_S15 = [
@@ -67,8 +72,19 @@ const DELTA_T_S15 = [
   [2001,2004,64.083,0.674,-0.402,0.199], [2004,2007,64.553,0.466,0.194,-0.017], [2007,2010,65.197,0.804,0.144,-0.084], [2010,2013,66.061,0.839,-0.109,0.128],
   [2013,2016,66.92,1.007,0.277,-0.095], [2016,2019,68.109,1.277,-0.007,-0.139],
 ];
-const DELTA_T = [[2010, 66.07], [2015, 67.64], [2020, 69.36], [2026, 69.2]];
-const S15_END = DELTA_T[0][0], PATCH = 800;
+// ΔT from IERS Bulletin A (finals2000A.all of 2026-12-23, written by
+// tools/refresh-iers.mjs): on 1 January (Julian epochs) from 2011, the last
+// observed day (2026-12-17), then the predictions to their end.
+const DELTA_T_IERS = [
+  [2011, 66.325], [2012, 66.604], [2013, 66.907], [2014, 67.281], [2015, 67.644], [2016, 68.103],
+  [2017, 68.592], [2018, 68.968], [2019, 69.22], [2020, 69.361], [2021, 69.36], [2022, 69.294],
+  [2023, 69.204], [2024, 69.175], [2025, 69.138], [2026, 69.11], [2026.9582, 69.29], [2027, 69.309],
+  [2027.9767, 69.502],
+];
+const DELTA_T_OBSERVED = 2026.9582;
+// from the end of the splines (IERS gives 66.070 s there, 9 ms more)
+const S15_END = 2010, PATCH = 800;
+const DELTA_T = [[S15_END, s15(S15_END)[0]], ...DELTA_T_IERS];
 
 // the spline and its rate (s a year)
 function s15(y) {
@@ -94,9 +110,9 @@ function modelDeltaT(y) {
   }
   if (y < S15_END) return s15(y)[0];
   if (y >= last[0]) {
-    // the rate of the last ten years, against that of the parabola
+    // the rate of the last year, against that of the parabola
     const [y0, d0] = last, tau = 50;
-    const dr = (d0 - modelDeltaT(y0 - 10)) / 10 - parabolaRate(y0);
+    const dr = d0 - modelDeltaT(y0 - 1) - parabolaRate(y0);
     return d0 + parabola(y) - parabola(y0) + dr * tau * (1 - Math.exp(-(y - y0) / tau));
   }
   const i = DELTA_T.findIndex(([x]) => x > y);
@@ -110,10 +126,13 @@ function modelDeltaT(y) {
 // in 1800;
 // after the last measurement the rate of the Earth's rotation wanders,
 // some tenths of a second a year from decade to decade: about 10 s in 25
-// years, growing as the years^1.5
+// years, growing as the years^1.5 (the extrapolation above, tried over
+// 1975–2026, missed by 0.43 s RMS after 3 years, 0.99 s after 5 and 2.7 s
+// after 10; this gives 0.42, 0.90 and 2.5 s). The year of IERS
+// predictions counts as extrapolated.
 const DELTA_T_ERR = [[1600, 20], [1700, 5], [1800, 1], [1900, 0.1]];
 function deltaTError(y) {
-  const n = y - DELTA_T.at(-1)[0];
+  const n = y - DELTA_T_OBSERVED;
   if (n > 0) return Math.hypot(0.1, 0.08 * n ** 1.5);
   if (y < DELTA_T_ERR[0][0]) return Math.max(20, 0.8 * ((y - 1820) / 100) ** 2);
   const i = DELTA_T_ERR.findIndex(([x]) => x > y);
@@ -126,6 +145,14 @@ function deltaTError(y) {
 function centuries(t) {
   const jd = jdOf(t);
   return (jd + deltaT(2000 + (jd - 2451545) / 365.25) / 86400 - 2451545) / 36525;
+}
+
+// The Unix time (UT) of a TT Julian day: the inverse of centuries(), ΔT
+// read at the UT date as there (iterated: ΔT moves days far from now)
+function unixOfTT(jd) {
+  let ut = jd;
+  for (let i = 0; i < 4; i++) ut = jd - deltaT(2000 + (ut - 2451545) / 365.25) / 86400;
+  return (ut - 2440587.5) * 86400;
 }
 
 // The mean frame of the date (GCRS to the mean equator and equinox, rows,
@@ -154,12 +181,12 @@ function nutation(T) {
 }
 
 // Compact analytic ephemerides retain their original mean/ecliptic frame.
-// Convert their final vectors to the shared IAU 2006/2000B apparent frame.
+// Convert their final vectors to the shared IAU 2006/2000A apparent frame.
 // Cache by TT century: all objects at a timestamp share the series/matrices.
 let frameCentury, frameCache;
 export function apparentFrame(T) {
   if (T !== frameCentury) {
-    const modern = precisionFrame(2451545 + T * 36525, true);
+    const modern = precisionFrame(2451545 + T * 36525);
     const mean = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => precessVector(v, T));
     const legacy = mean.map((v) => nutateVector(v, T));
     const columns = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(modern.apply);
@@ -456,6 +483,16 @@ function moonSeries3(s, args, days) {
 // the J2000 equinox, turned back to the J2000 ecliptic about their node,
 // then to the mean ecliptic of the date; with nutation and the light time,
 // as moonSeries
+// moonLongTerm's frame (the plane of the mean ecliptic of date, from the
+// J2000 equinox) to the mean ecliptic and equinox of date: turned back to
+// the J2000 ecliptic about the node of the two, then precessed
+function moonFrameToDate(v, T) {
+  // the pole of the ecliptic of date in the J2000 ecliptic (VSOP87 axes)
+  const e = eclipticPole(T), k = [0, 1, 2].map((i) => VSOP_GCRS[0][i] * e[0] + VSOP_GCRS[1][i] * e[1] + VSOP_GCRS[2][i] * e[2]);
+  const s = Math.hypot(k[0], k[1]), c = k[2], n = s > 0 ? [-k[1] / s, k[0] / s, 0] : [1, 0, 0];
+  const nv = n[0] * v[0] + n[1] * v[1], cross = [n[1] * v[2], -n[0] * v[2], n[0] * v[1] - n[1] * v[0]];
+  return vsopOfDate(v.map((x, i) => x * c + cross[i] * s + n[i] * nv * (1 - c)), T);
+}
 function moonLongTerm(T) {
   chebyshev(T);
   const deg = (c) => c.reduce((s, a, k) => s + a * T ** k, 0) * RAD;
@@ -465,12 +502,7 @@ function moonLongTerm(T) {
   const days = T * 36525;
   const lon = L + moonSeries3(MOON_LONGTERM.lon, args, days) * 1e-10, lat = moonSeries3(MOON_LONGTERM.lat, args, days) * 1e-10;
   const dist = moonSeries3(MOON_LONGTERM.dist, args, days) * 1e-4;
-  // the pole of the ecliptic of date in the J2000 ecliptic (VSOP87 axes)
-  const e = eclipticPole(T), k = [0, 1, 2].map((i) => VSOP_GCRS[0][i] * e[0] + VSOP_GCRS[1][i] * e[1] + VSOP_GCRS[2][i] * e[2]);
-  const s = Math.hypot(k[0], k[1]), c = k[2], n = s > 0 ? [-k[1] / s, k[0] / s, 0] : [1, 0, 0];
-  const v = [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
-  const nv = n[0] * v[0] + n[1] * v[1], cross = [n[1] * v[2], -n[0] * v[2], n[0] * v[1] - n[1] * v[0]];
-  const q = vsopOfDate(v.map((x, i) => x * c + cross[i] * s + n[i] * nv * (1 - c)), T);
+  const q = moonFrameToDate([Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)], T);
   const longitude = Math.atan2(q[1], q[0]) / RAD - 13.176358 / 86400 * dist / 299792.458;
   return { lon: mod360(longitude + nutation(T).dpsi), lat: Math.atan2(q[2], Math.hypot(q[0], q[1])) / RAD, dist };
 }
@@ -626,6 +658,33 @@ function orbitOf(body, T) {
 }
 // the years from the date to the nearest epoch of the orbits
 const orbitAge = (body, t) => Math.min(...body.orbits.map((o) => Math.abs(o[0] - jdOf(t)))) / 365.25;
+// How far a fixed orbit holds. Heliocentric osculating elements leave the
+// true path as the planets pull the body and the Sun (Jupiter's pull on the
+// Sun alone moves it 145″ a², at 1 au, in a years). Against JPL Horizons
+// (21 minor planets of the main belt, near the Earth and beyond Neptune,
+// and 11 comets, from 3 months to 400 years from the epoch of their
+// elements), the error of the position is, at two dates in three, within
+// 5″ + 200″ a² at 1 au up to ten years and 2000″ a beyond (comets beyond
+// 30 years: two to five times that): orbitDrift (km), a from the nearest
+// epoch. orbitRange: 0 within a year of the epochs (arcminutes at most);
+// 1 beyond, approximate; 2 not shown, beyond the dates of orbitLimits
+// (Julian days), where that error passes 2° seen from where the body comes
+// nearest the Earth (its perihelion distance less 1 au, at least 1 au):
+// 6 to 8 years from the epochs within the main belt, a century or more
+// beyond Neptune.
+// orbitYears: the years of the epochs, as "2016–2040".
+const orbitDrift = (body, t) => { const a = orbitAge(body, t); return (5 + Math.min(200 * a * a, 2000 * a)) / 206265 * AU; };
+function orbitLimits(body) {
+  const q = Math.min(...body.orbits.map((o) => o[1])), e = 2 * 3600 * Math.max(q - 1, 1) - 5;
+  const years = e <= 20000 ? Math.sqrt(e / 200) : e / 2000, jds = body.orbits.map((o) => o[0]);
+  return [Math.min(...jds) - years * 365.25, Math.max(...jds) + years * 365.25];
+}
+function orbitRange(body, t) {
+  if (!body.orbits) return 0;
+  const [a, b] = orbitLimits(body), jd = jdOf(t);
+  return !(jd >= a && jd <= b) ? 2 : orbitAge(body, t) > 1 ? 1 : 0;
+}
+const orbitYears = (body) => [...new Set([Math.min, Math.max].map((f) => f(...body.orbits.map((o) => o[0]))).map((jd) => new Date((jd - 2440587.5) * 86400000).getUTCFullYear()))].join("–");
 
 // An artificial satellite: its geocentric position (TEME, km) at the time
 // t, or null when SGP4 no longer holds
@@ -729,21 +788,96 @@ function crossing(f, t, rising, span = 2 * 86400, step = 600) {
   return null;
 }
 
-// The refraction at the horizon (degrees): the standard 34′ at sea level,
-// less with the pressure of the standard atmosphere at the height h (m)
-const horizonRefraction = (h = 0) => 0.5667 * Math.max(0, 1 - 2.25577e-5 * h) ** 5.25588;
+// The refraction at a level horizon (degrees), as the sky is drawn: traced
+// through a standard atmosphere (refraction.js) from the air settings, by
+// default 10 °C and the pressure of the height h (m): 34.3′ at sea level,
+// 23.1′ at 3000 m
+const horizonRefraction = (h = 0, settings = null) => -horizonElevation(standardTable(h || 0, settings)) / RAD;
 
-// Rising or setting of the upper limb, with the refraction at the horizon
-// (34′ at sea level): the Sun at −0.833° (or at h0, for twilights), the
-// Moon at −34′ minus its semidiameter, the planets and stars at −34′ (or
-// at h0)
-function riseSet(body, t, place, rising, h0 = null) {
-  const r = horizonRefraction(place[2]);
-  const f = body === "moon"
-    ? (x) => { const h = horizontal("moon", x, place); return h.alt + r + Math.asin(RADIUS.moon / h.dist) / RAD; }
-    : (x) => horizontal(body, x, place).alt - (h0 ?? (body === "sun" ? -0.2666 - r : -r));
+// The true altitude (degrees) of a point seen on the horizon, for an eye
+// at height (m above sea level), through the air of a refraction table:
+// horizon is the horizon's apparent altitude (degrees; 0, level, as the
+// ground of the drawn sky), or a function of the azimuth (a skyline), or
+// "sea", the sea's edge under the eye, or { below } a level plain that
+// many metres under it (both lower than level by their dip)
+function horizonAltitude(table, horizon, az, height) {
+  const below = horizon === "sea" ? height : horizon?.below;
+  if (below != null) return horizonElevation(table, 0, below) / RAD;
+  return horizonElevation(table, (typeof horizon === "function" ? horizon(az) : horizon ?? 0) * RAD) / RAD;
+}
+
+// The first time after t (within span) when f crosses zero upwards
+// (rising) or downwards, or null: crossing's steps, and where f turns
+// between steps within 1° of zero without changing sign (a Sun or Moon
+// grazing the horizon near the poles), its turning point, by golden
+// sections, so that a rising and a setting minutes apart are not missed
+function grazingCrossing(f, t, rising, span, step) {
+  const root = (lo, hi) => {
+    for (let i = 0; i < 60 && hi - lo > 0.05; i++) {
+      const m = (lo + hi) / 2;
+      if ((f(m) < 0) === rising) lo = m; else hi = m;
+    }
+    return (lo + hi) / 2;
+  };
+  let x0 = t - step, f0 = f(x0), x1 = t, f1 = f(t);
+  for (let k = 1; k <= span / step; k++) {
+    const x2 = t + k * step, f2 = f(x2);
+    if (rising ? f1 < 0 && f2 >= 0 : f1 > 0 && f2 <= 0) return root(x1, x2);
+    const top = f1 > f0 && f1 > f2, bottom = f1 < f0 && f1 < f2;
+    if ((top && f1 < 0 || bottom && f1 > 0) && Math.abs(f1) < 1) {
+      let a = x0, b = x2;
+      for (let i = 0; i < 40; i++) {
+        const m1 = b - 0.618 * (b - a), m2 = a + 0.618 * (b - a);
+        if ((f(m1) < f(m2)) === top) a = m1; else b = m2;
+      }
+      const m = (a + b) / 2, fm = f(m);
+      if (top ? fm >= 0 : fm <= 0) {
+        // up then down above zero (rising, then setting), or the reverse
+        const e = top === rising ? root(x0, m) : root(m, x2);
+        if (e > t) return e;
+      }
+    }
+    x0 = x1; f0 = f1; x1 = x2; f1 = f2;
+  }
+  return null;
+}
+
+// Rising or setting: the top of the Sun and the Moon, the center of the
+// planets, stars and satellites, on the horizon, seen through the air as
+// the sky is drawn (refraction.js). The place's height (m) is above sea
+// level: it sets the eye in the atmosphere; the horizon is level unless
+// air.horizon says otherwise (horizonAltitude: "sea" adds the dip of the
+// sea's edge). air.settings: the temperature (°C) and pressure (hPa) at
+// the eye; with air.forecast, the forecast's air while the sky uses one
+// (refraction.js tableAt), at the event's time and azimuth. With h0, when
+// the center is at that true altitude (degrees: twilights), without
+// refraction.
+function riseSet(body, t, place, rising, h0 = null, air = null) {
+  const limb = (h) => body === "sun" ? 0.2666 : body === "moon" ? Math.asin(RADIUS.moon / h.dist) / RAD : 0;
   // satellites pass in minutes: steps of 20 s
-  const e = body.sgp4 ? crossing(f, t, rising, 2 * 86400, 20) : crossing(f, t, rising);
+  const span = 2 * 86400, step = body.sgp4 ? 20 : 600;
+  let f;
+  const solve = (from, span, step, target) => grazingCrossing(f = (x) => { const h = horizontal(body, x, place); return h.alt - target(h); }, from, rising, span, step);
+  let e;
+  if (h0 !== null) e = solve(t, span, step, () => h0);
+  else {
+    const H = place[2] || 0, settings = air?.settings ?? null, horizon = air?.horizon ?? 0;
+    const target = (table) => {
+      const fixed = typeof horizon === "function" ? null : horizonAltitude(table, horizon, 0, H);
+      return (h) => (fixed ?? horizonAltitude(table, horizon, h.az, H)) - limb(h);
+    };
+    let table = standardTable(H, settings);
+    e = solve(t, span, step, target(table));
+    // the forecast's air at the event, then again at the new time
+    for (let k = 0; air?.forecast && e !== null && k < 2; k++) {
+      const next = tableAt(H, settings, horizontal(body, e, place).az, e * 1000);
+      if (next === table) break;
+      table = next;
+      const from = Math.max(t, e - 1800), again = solve(from, e + 1800 - from, Math.min(step, 60), target(table));
+      if (again === null) break;
+      e = again;
+    }
+  }
   if (e === null) return null;
   // how fast the altitude changes, for the uncertainty
   return { t: e, rate: Math.abs(f(e + 30) - f(e - 30)) / 60 };
@@ -873,11 +1007,13 @@ const RADIUS = { sun: 695700, moon: 1737.4, mercury: 2440.53, venus: 6051.8, mar
 const POLE = { saturn: [40.589, 83.537], uranus: [257.311, -15.175] };
 
 // The latitudes (degrees) of the points of a planet below the Earth and
-// below the Sun: for Saturn, the tilts of its rings
+// below the Sun: for Saturn, the tilts of its rings. The pole is carried
+// to the true equator of date, the frame of equatorial(); left at J2000 it
+// tilted the rings by 15° in −568.
 function subLatitudes(body, t) {
   const [a0, d0] = POLE[body];
   const vec = ({ ra, dec, dist }) => [dist * cos(dec) * cos(ra), dist * cos(dec) * sin(ra), dist * sin(dec)];
-  const p = vec(equatorial(body, t)), s = vec(equatorial("sun", t)), n = [cos(d0) * cos(a0), cos(d0) * sin(a0), sin(d0)];
+  const p = vec(equatorial(body, t)), s = vec(equatorial("sun", t)), n = apparentFrame(centuries(t)).apply([cos(d0) * cos(a0), cos(d0) * sin(a0), sin(d0)]);
   const lat = (v) => -Math.asin(v.reduce((x, y, i) => x + y * n[i], 0) / Math.hypot(...v)) / RAD;
   return [lat(p), lat(p.map((x, i) => x - s[i]))];
 }
@@ -1089,17 +1225,30 @@ function lonBelow(pole, W, P, T) {
   return Math.atan2(dot(observer, e), dot(observer, m)) / RAD;
 }
 
+// The moons' series (moons.js) were fitted over each system's span,
+// MOON_SPANS (TT JD), to the ends of the Horizons satellite ephemerides:
+// Mars and Jupiter 1600–2600, Saturn 1750–2250 (SAT441), Uranus
+// 1600–2400, Neptune 1800–2200 (Triton). Outside it their polynomial amplitudes
+// diverge within decades, so they give no moons there. moonSpan: the span
+// in whole years, for messages.
+const moonsInRange = (planet, t) => {
+  const s = MOON_SPANS[planet], jd = 2451545 + 36525 * centuries(t);
+  return !!s && jd >= s[0] && jd <= s[1];
+};
+const moonSpan = (planet) => MOON_SPANS[planet]?.map((jd) => Math.round(2000 + (jd - 2451545) / 365.25));
+
 // The moons of a planet seen from the center of the Earth: for each, its
 // offsets from the planet to the east and to the north (degrees), its
 // distance behind the planet's center (km, negative in front), what it is
 // doing (moonState), and the error of its position (degrees); and the
 // planet's equatorial radius (degrees). For drawing (view): in planet
 // radii, on axes to the west, to the north and toward the Earth, the moons
-// (x, y, z, radius), the north pole and the direction of the Sun
+// (x, y, z, radius), the north pole and the direction of the Sun. Outside
+// its span (moonsInRange) the planet alone, with outOfRange set.
 function moons(planet, t, place = null) {
-  const g = system(planet, t, place), { sys, P, u, east, north } = g;
+  const g = system(planet, t, place), { sys, P, u, east, north } = g, inRange = moonsInRange(planet, t);
   const toView = (v) => [-dot(v, east), dot(v, north), -dot(v, u)];
-  const out = Object.keys(sys.moons).map((name) => {
+  const out = (inRange ? Object.keys(sys.moons) : []).map((name) => {
     const v = apparentMoonVector(g, name);
     const delay = dot(v, g.l) / 299792.458;
     const shadow = moonVector(g, name, g.days + delay / 86400).map((x, k) => x + delay * g.velocity[k]);
@@ -1118,7 +1267,7 @@ function moons(planet, t, place = null) {
       view: { x: vx / sys.radius, y: vy / sys.radius, z: vz / sys.radius, r: (MOON_RADIUS[name] || 0) / sys.radius, shadow: { x: sx, y: sy, z: sz } },
     };
   });
-  return { moons: out, radius: Math.asin(sys.radius / P.dist) / RAD, pole: toView(g.pole), sun: toView(g.l.map((x) => -x)), sunAngle: Math.asin(695700 / g.sunDistance), facing: facing(planet, g.axes[2], P, t) };
+  return { moons: out, ...(!inRange && { outOfRange: true }), radius: Math.asin(sys.radius / P.dist) / RAD, pole: toView(g.pole), sun: toView(g.l.map((x) => -x)), sunAngle: Math.asin(695700 / g.sunDistance), facing: facing(planet, g.axes[2], P, t) };
 }
 
 // A planet without moons (Mercury, Venus) for drawing, as moons() gives
@@ -1139,23 +1288,14 @@ function planetDisk(planet, t, place = null) {
 // from P (its place, from a point of the Earth: ra, dec, dist): its radius
 // (degrees), on axes to the west, to the north and toward the observer its
 // north pole and the direction of the Sun, and the longitude below the
-// observer (facing). Its rotation is the IAU's (2009, the mean Earth
-// frame), with the librations: up to 8° in longitude and 7° in latitude
-// (the pole's tilt), and the diurnal one of the place's 1°.
+// observer (facing). Its rotation follows Cassini's laws
+// (moonOrientation), with the librations: up to 8° in longitude and 7° in
+// latitude (the pole's tilt), and the diurnal one of the place's 1°.
 function moonDisk(t, P, place = null) {
-  const T = centuries(t), d = T * 36525;
-  const E = [125.045 - 0.0529921 * d, 250.089 - 0.1059842 * d, 260.008 + 13.0120009 * d, 176.625 + 13.3407154 * d, 357.529 + 0.9856003 * d,
-    311.589 + 26.4057084 * d, 134.963 + 13.064993 * d, 276.617 + 0.3287146 * d, 34.226 + 1.7484877 * d, 15.134 - 0.1589763 * d,
-    119.743 + 0.0036096 * d, 239.961 + 0.1643573 * d, 25.053 + 12.9590088 * d];
-  const sE = E.map(sin), cE = E.map(cos);
-  const a0 = 269.9949 + 0.0031 * T - 3.8787 * sE[0] - 0.1204 * sE[1] + 0.07 * sE[2] - 0.0172 * sE[3] + 0.0072 * sE[5] - 0.0052 * sE[9] + 0.0043 * sE[12];
-  const d0 = 66.5392 + 0.013 * T + 1.5419 * cE[0] + 0.0239 * cE[1] - 0.0278 * cE[2] + 0.0068 * cE[3] - 0.0029 * cE[5] + 0.0009 * cE[6] + 0.0008 * cE[9] - 0.0009 * cE[12];
-  const W = 38.3213 + 13.17635815 * d - 1.4e-12 * d * d + 3.561 * sE[0] + 0.1208 * sE[1] - 0.0642 * sE[2] + 0.0158 * sE[3] + 0.0252 * sE[4] - 0.0066 * sE[5]
-    - 0.0047 * sE[6] - 0.0046 * sE[7] + 0.0028 * sE[8] + 0.0052 * sE[9] + 0.004 * sE[10] + 0.0019 * sE[11] - 0.0044 * sE[12];
+  const T = centuries(t), orientation = moonOrientation(T, P);
   const S = place ? topocentric("sun",t,place) : equatorial("sun",t), u = unit(P.ra, P.dec), east = [-sin(P.ra), cos(P.ra), 0], north = [-sin(P.dec) * cos(P.ra), -sin(P.dec) * sin(P.ra), cos(P.dec)];
   const toView = (v) => [-dot(v, east), dot(v, north), -dot(v, u)];
   const sv = unit(S.ra, S.dec).map((x) => x * S.dist), toSun = u.map((x, k) => sv[k] - x * P.dist), n = Math.hypot(...toSun);
-  const pole = unit(a0, d0);
   // Earthlight: Earth's phase is seen from the Moon, independent of the
   // observer's location. A Lambert phase curve includes foreshortening of
   // both illuminated and visible terrain; illuminated fraction alone does not.
@@ -1169,8 +1309,58 @@ function moonDisk(t, P, place = null) {
   // https://nssdc.gsfc.nasa.gov/planetary/factsheet/earthfact.html
   // Lambert phase: https://doi.org/10.1088/0004-637X/747/1/25
   const earthshine = 0.434 * phase * (6371 / M.dist) ** 2 * (moonSun / GS.dist) ** 2;
-  return { planet: "moon", t, moons: [], radius: Math.asin(1737.4 / P.dist) / RAD, pole: toView(precessVector(pole, T)), sun: toView(toSun.map((x) => x / n)),
-    earth: toView(em.map((x) => -x)), earthshine, facing: { lon: lonBelow(pole, W, P, T) } };
+  return { planet: "moon", t, moons: [], radius: Math.asin(1737.4 / P.dist) / RAD, pole: toView(orientation.pole), sun: toView(toSun.map((x) => x / n)),
+    earth: toView(em.map((x) => -x)), earthshine, facing: { lon: orientation.lon } };
+}
+
+// The Moon's orientation by Cassini's laws (Meeus ch. 53), valid over the
+// whole span: the lunar equator inclined I to the ecliptic of date, its
+// descending node on the orbit's mean ascending node Ω, the rotation locked
+// to the mean argument of latitude F; with the physical librations (ρ, σ,
+// τ, some 0.03°). The arguments are those of the long-term Moon
+// (moonLongTerm), Ω = L − F. The IAU model's secular terms (W quadratic in
+// time, the pole linear) hold for centuries only: at −13000 its mean
+// sub-Earth longitude was 14° off. For the Moon seen at P (true equator of
+// date: ra, dec): the north pole (true equator of date, unit) and the
+// longitude and latitude below the observer (degrees).
+function moonOrientation(T, P) {
+  // all in degrees (sin and cos here take degrees)
+  const poly = (c) => c.reduce((s, a, k) => s + a * T ** k, 0);
+  const L = poly([218.3164477, 481267.88123421, -0.0015786, 1 / 538841, -1 / 65194000]);
+  const D = poly([297.8501921, 445267.1114034, -0.0018819, 1 / 545868, -1 / 113065000]), M = poly([357.5291092, 35999.0502909, -0.0001536, 1 / 24490000]);
+  // the rotation follows the Moon's true mean longitude: Meeus's, plus the
+  // secular part the DE441 fit added to it (the Chebyshev polynomial that
+  // opens the long-term series; 5° by 16999)
+  chebyshev(T);
+  let drift = 0;
+  for (let k = 0, s = MOON_LONGTERM.lon; k < s[0]; k++) drift += s[1 + k] * chebValues[k];
+  const Mp = poly([134.9633964, 477198.8675055, 0.0087414, 1 / 69699, -1 / 14712000]), F = poly([93.272095, 483202.0175233, -0.0036539, -1 / 3526000, 1 / 863310000]) + drift * 1e-10 / RAD;
+  // the node, as the long-term Moon has it: from the J2000 equinox in the
+  // plane of date (Meeus's L less the polynomial precession, as there), to
+  // the equinox of date through the long-term frame (3° apart at −13000)
+  const Om0 = L - (5028.796195 * T + 1.1054348 * T * T) / 3600 - (F - drift * 1e-10 / RAD), q = moonFrameToDate([cos(Om0), sin(Om0), 0], T);
+  const Om = Math.atan2(q[1], q[0]) / RAD, I = 1.54242, K1 = 119.75 + 131.849 * T, K2 = 72.56 + 20.186 * T;
+  // physical librations; Meeus's eccentricity factor E on M's term is left
+  // at 1 (0.01° at most within ±4000 years; its polynomial runs away beyond)
+  const rho = -0.02752 * cos(Mp) - 0.02245 * sin(F) + 0.00684 * cos(Mp - 2 * F) - 0.00293 * cos(2 * F) - 0.00085 * cos(2 * F - 2 * D) - 0.00054 * cos(Mp - 2 * D)
+    - 0.0002 * sin(Mp + F) - 0.0002 * cos(Mp + 2 * F) - 0.0002 * cos(Mp - F) + 0.00014 * cos(Mp + 2 * F - 2 * D);
+  const sigma = -0.02816 * sin(Mp) + 0.02244 * cos(F) - 0.00682 * sin(Mp - 2 * F) - 0.00279 * sin(2 * F) - 0.00083 * sin(2 * F - 2 * D) + 0.00069 * sin(Mp - 2 * D)
+    + 0.0004 * cos(Mp + F) - 0.00025 * sin(2 * Mp) - 0.00023 * sin(Mp + 2 * F) + 0.0002 * cos(Mp - F) + 0.00019 * sin(Mp - F) + 0.00013 * sin(Mp + 2 * F - 2 * D) - 0.0001 * cos(Mp - 3 * F);
+  const tau = 0.0252 * sin(M) + 0.00473 * sin(2 * Mp - 2 * F) - 0.00467 * sin(Mp) + 0.00396 * sin(K1) + 0.00276 * sin(2 * Mp - 2 * D) + 0.00196 * sin(Om) - 0.00183 * cos(Mp - F)
+    + 0.00115 * sin(Mp - 2 * D) - 0.00096 * sin(Mp - D) + 0.00046 * sin(2 * F - 2 * D) - 0.00039 * sin(Mp - F) - 0.00032 * sin(Mp - M - D) + 0.00027 * sin(2 * Mp - M - 2 * D)
+    + 0.00023 * sin(K2) - 0.00014 * sin(2 * D) + 0.00014 * cos(2 * Mp - 2 * F) - 0.00012 * sin(Mp - 2 * F) - 0.00012 * sin(2 * Mp) + 0.00011 * sin(2 * Mp - 2 * M - 2 * D);
+  // the Moon's direction in the ecliptic of date, from the mean equinox
+  const f = apparentFrame(T), eps = (f.eps + f.deps) / RAD, dpsi = nutation(T).dpsi;
+  const x = cos(P.dec) * cos(P.ra), y = cos(P.dec) * sin(P.ra) * cos(eps) + sin(P.dec) * sin(eps), z = -cos(P.dec) * sin(P.ra) * sin(eps) + sin(P.dec) * cos(eps);
+  const lam = Math.atan2(y, x) / RAD - dpsi, beta = Math.atan2(z, Math.hypot(x, y)) / RAD;
+  const W = lam - Om, A = Math.atan2(sin(W) * cos(beta) * cos(I) - sin(beta) * sin(I), cos(W) * cos(beta)) / RAD;
+  const b1 = Math.asin(-sin(W) * cos(beta) * sin(I) - sin(beta) * cos(I)) / RAD;
+  const l2 = -tau + (rho * cos(A) + sigma * sin(A)) * Math.tan(b1 * RAD), b2 = sigma * cos(A) - rho * sin(A);
+  // the pole: inclination I + ρ, at ecliptic longitude Ω + σ + 90° (Cassini:
+  // across the ecliptic pole from the orbit's), then to the true equator
+  const inc = I + rho, node = Om + sigma + 90 + dpsi, pe = [sin(inc) * cos(node), sin(inc) * sin(node), cos(inc)];
+  const pole = [pe[0], pe[1] * cos(eps) - pe[2] * sin(eps), pe[1] * sin(eps) + pe[2] * cos(eps)];
+  return { pole, lon: mod360(A - F + l2 + 180) - 180, lat: b1 + b2 };
 }
 
 // The planet of a moon, or undefined
@@ -1185,7 +1375,7 @@ const planetOf = (name) => Object.keys(MOONS).find((p) => MOONS[p].moons[name]);
 function moonEvents(name, t, days = 30, ephemeris = null) {
   const planet = planetOf(name);
   if (!planet || !Number.isFinite(t) || !Number.isFinite(days) || days <= 0) return [];
-  if (!ephemeris && Math.abs(centuries(t)) > 1) throw new RangeError("Moon event predictions cover 1900–2100. Choose a date within that interval.");
+  if (!ephemeris && !(moonsInRange(planet, t) && moonsInRange(planet, t + days * 86400))) throw new RangeError(`Moon event predictions cover ${moonSpan(planet).join("–")}. Choose a date within that interval.`);
   const cache = new Map();
   const at = (x) => {
     if (!cache.has(x)) {
@@ -1207,7 +1397,8 @@ function moonEvents(name, t, days = 30, ephemeris = null) {
     }
     return cache.get(x);
   };
-  const out = [], end = ephemeris?t+days*86400:Math.min(t + days * 86400, Date.UTC(2100, 0, 1) / 1000 - deltaT(2100));
+  // Without an ephemeris, the whole interval is within the span (above).
+  const out = [], end = t + days * 86400;
   for (const kind of ["transit", "occulted", "eclipsed", "shadow"]) {
     for (const [begin, finish] of contactIntervals((x) => at(x)[kind], t - 86400, end + 86400)) {
       if (finish <= t || begin > end) continue;
@@ -2213,7 +2404,7 @@ function season(year, k) {
     jd -= step;
     if (Math.abs(step) < 1e-7) break;
   }
-  return (jd - 2440587.5) * 86400 - deltaT(2000 + (jd - 2451545) / 365.2425);
+  return unixOfTT(jd);
 }
 
 // The apparent longitude of the Sun (degrees) at the Unix time t
@@ -2231,4 +2422,4 @@ export function solarLongitudeJ2000(t) {
   return mod360(Math.atan2(v[1] * Math.cos(e0) + v[2] * Math.sin(e0), v[0]) / RAD);
 }
 
-export { MOON_RADIUS, planetDisk, greatestElongation, conjunction, opposition, occultationCandidate, occultation, occultationLocal, occultationTrack, orbitPosition, orbitAge, satellitePosition, satellitePasses, horizonRefraction, aspect, magnitude, diameter, transit, moons, moonEvents, planetOf, lunarEclipse, lunarDiagram, earthShadow, moonDisk, solarEclipse, shadowAt, solarLocal, eclipseTrack, shadowMap, solarContacts, solarPhase, elongation, solarLongitude, equatorial, topocentric, ecliptic, centuries, nutation, horizontal, riseSet, crossing, nextPhase, moonPhase, siderealTime, season, hourAngle, deltaT, deltaTError };
+export { MOON_RADIUS, planetDisk, greatestElongation, conjunction, opposition, occultationCandidate, occultation, occultationLocal, occultationTrack, orbitPosition, orbitAge, orbitDrift, orbitLimits, orbitRange, orbitYears, satellitePosition, satellitePasses, horizonRefraction, aspect, magnitude, diameter, transit, moons, moonsInRange, moonSpan, moonOrientation, moonEvents, planetOf, lunarEclipse, lunarDiagram, earthShadow, moonDisk, solarEclipse, shadowAt, solarLocal, eclipseTrack, shadowMap, solarContacts, solarPhase, elongation, solarLongitude, equatorial, topocentric, ecliptic, centuries, unixOfTT, nutation, horizontal, riseSet, crossing, nextPhase, moonPhase, siderealTime, season, hourAngle, deltaT, deltaTError };

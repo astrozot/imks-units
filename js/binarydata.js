@@ -19,7 +19,13 @@ export const BINARY_SYSTEMS = [
       "dec": -60.831631949999995,
       "rv": -22.39,
       "pmra": -3639.95,
-      "pmdec": 700.4
+      "pmdec": 700.4,
+      "errors": [
+        3.9,
+        4.1,
+        2.3
+      ],
+      "sources": "AA"
     },
     "masses": [
       1.0788,
@@ -94,7 +100,13 @@ export const BINARY_SYSTEMS = [
       "dec": -16.71611586,
       "rv": -8.47,
       "pmra": -506.3282841530055,
-      "pmdec": -1078.0683606557377
+      "pmdec": -1078.0683606557377,
+      "errors": [
+        1.3,
+        1.6,
+        3.0
+      ],
+      "sources": "AA"
     },
     "masses": [
       2.063,
@@ -163,7 +175,13 @@ export const BINARY_SYSTEMS = [
       "dec": 38.7599676093,
       "rv": -65.034,
       "pmra": 4135.09,
-      "pmdec": 3202.778
+      "pmdec": 3202.778,
+      "errors": [
+        0.067,
+        0.072,
+        0.7
+      ],
+      "sources": "AA"
     },
     "masses": [
       0.7,
@@ -239,7 +257,13 @@ export const BINARY_SYSTEMS = [
       "dec": -1.4494030396953002,
       "rv": -19.8,
       "pmra": -569.747,
-      "pmdec": 10.7155
+      "pmdec": 10.7155,
+      "errors": [
+        0.88,
+        0.6,
+        0.5
+      ],
+      "sources": "AA"
     },
     "masses": [
       1.4,
@@ -311,7 +335,13 @@ export const BINARY_SYSTEMS = [
       "dec": 31.52853473639239,
       "rv": -17.5,
       "pmra": -393.113693989071,
-      "pmdec": -599.1503387978142
+      "pmdec": -599.1503387978142,
+      "errors": [
+        2.0,
+        11.4,
+        5.0
+      ],
+      "sources": "AA"
     },
     "masses": [
       0.97,
@@ -387,7 +417,13 @@ export const BINARY_SYSTEMS = [
       "dec": 57.813857274201595,
       "rv": 8.5089,
       "pmra": 1103.3904999999997,
-      "pmdec": -520.583625
+      "pmdec": -520.583625,
+      "errors": [
+        0.4,
+        0.48,
+        0.5
+      ],
+      "sources": "AP"
     },
     "masses": [
       0.95,
@@ -460,7 +496,13 @@ export const BINARY_SYSTEMS = [
       "dec": 39.67067855496124,
       "rv": 32.25961538461539,
       "pmra": 19.984807692307694,
-      "pmdec": 23.025403846153846
+      "pmdec": 23.025403846153846,
+      "errors": [
+        2.0,
+        2.0,
+        63.5
+      ],
+      "sources": "AA"
     },
     "masses": [
       2.03,
@@ -536,7 +578,13 @@ export const BINARY_SYSTEMS = [
       "dec": 39.613010644075835,
       "rv": -26.117840375586855,
       "pmra": 5.7759940089347666,
-      "pmdec": 57.50554153914594
+      "pmdec": 57.50554153914594,
+      "errors": [
+        0.16,
+        0.11,
+        3.4
+      ],
+      "sources": "AA"
     },
     "masses": [
       2.11,
@@ -611,7 +659,13 @@ export const BINARY_SYSTEMS = [
       "dec": -68.10806846587313,
       "rv": 42.0,
       "pmra": -37.47949516527006,
-      "pmdec": -16.40962870405608
+      "pmdec": -16.40962870405608,
+      "errors": [
+        0.43,
+        0.41,
+        5.0
+      ],
+      "sources": "AR"
     },
     "masses": [
       7.35,
@@ -681,7 +735,13 @@ export const BINARY_SYSTEMS = [
       "dec": -28.9845932229874,
       "rv": -19.023605511848338,
       "pmra": 353.699852158919,
-      "pmdec": 625.3625094672343
+      "pmdec": 625.3625094672343,
+      "errors": [
+        0.42,
+        0.45,
+        0.6
+      ],
+      "sources": "AA"
     },
     "masses": [
       1.33,
@@ -751,7 +811,13 @@ export const BINARY_SYSTEMS = [
       "dec": -40.46651215769516,
       "rv": 8.8,
       "pmra": -190.96888235294116,
-      "pmdec": 69.36568627450981
+      "pmdec": 69.36568627450981,
+      "errors": [
+        0.37,
+        0.37,
+        5.0
+      ],
+      "sources": "AR"
     },
     "masses": [
       1.56,
@@ -820,7 +886,13 @@ export const BINARY_SYSTEMS = [
       "dec": -23.446757795,
       "rv": -10.0,
       "pmra": -7.105,
-      "pmdec": -29.29
+      "pmdec": -29.29,
+      "errors": [
+        0.65,
+        0.45,
+        3.0
+      ],
+      "sources": "AA"
     },
     "masses": [
       1,
@@ -892,7 +964,13 @@ export const BINARY_SYSTEMS = [
       "dec": 31.60458387836,
       "rv": -67.8,
       "pmra": -461.52,
-      "pmdec": 342.28
+      "pmdec": 342.28,
+      "errors": [
+        0.48,
+        0.47,
+        0.5
+      ],
+      "sources": "HP"
     },
     "masses": [
       1.45,
@@ -962,7 +1040,13 @@ export const BINARY_SYSTEMS = [
       "dec": -15.724906639999999,
       "rv": -2.4,
       "pmra": 40.13,
-      "pmdec": 99.17
+      "pmdec": 99.17,
+      "errors": [
+        1.1,
+        0.8,
+        0.5
+      ],
+      "sources": "HR"
     },
     "masses": [
       2.966,
@@ -1031,7 +1115,13 @@ export const BINARY_SYSTEMS = [
       "dec": 31.888731182889707,
       "rv": 2.057,
       "pmra": -175.88,
-      "pmdec": -99.28
+      "pmdec": -99.28,
+      "errors": [
+        4.0,
+        3.8,
+        3.3
+      ],
+      "sources": "AA"
     },
     "masses": [
       2.7569,
@@ -1111,7 +1201,13 @@ export const BINARY_SYSTEMS = [
       "dec": 5.22750767,
       "rv": -4.115,
       "pmra": -716.57,
-      "pmdec": -1034.58
+      "pmdec": -1034.58,
+      "errors": [
+        2.1,
+        1.3,
+        0.82
+      ],
+      "sources": "AA"
     },
     "masses": [
       1.478,
@@ -1188,7 +1284,13 @@ export const BINARY_SYSTEMS = [
       "distance": 5.1100243955512585,
       "pmra": 261.9856072570008,
       "pmdec": -1090.3690455852434,
-      "rv": -7.365133062499999
+      "rv": -7.365133062499999,
+      "errors": [
+        0.81,
+        0.83,
+        0.5
+      ],
+      "sources": "AA"
     },
     "masses": [
       0.9,
@@ -1267,7 +1369,13 @@ export const BINARY_SYSTEMS = [
       "pmra": 3421.44,
       "pmdec": -1599.27,
       "distance": 7.538067239559777,
-      "rv": -97.4
+      "rv": -97.4,
+      "errors": [
+        0.89,
+        0.82,
+        1.5
+      ],
+      "sources": "AA"
     },
     "masses": [
       0.744,
@@ -1349,7 +1457,14 @@ export const BINARY_SYSTEMS = [
       "pmra": -181.39,
       "pmdec": 86.84,
       "distance": 34.118048447628794,
-      "rv": null
+      "rv": -18.0,
+      "rvSource": "SB9 846, Neubauer 1944 (grade 4); error adopted",
+      "errors": [
+        0.64,
+        0.76,
+        2.0
+      ],
+      "sources": "As"
     },
     "masses": [
       1.71,
@@ -1431,7 +1546,14 @@ export const BINARY_SYSTEMS = [
       "distance": 47.65535646206633,
       "pmra": 106.41,
       "pmdec": -25.72,
-      "rv": null
+      "rv": 29.3,
+      "rvSource": "the primary's velocity (P), with its orbital velocity in 2000, 0.7 km/s, as error",
+      "errors": [
+        0.06,
+        0.056,
+        2.4
+      ],
+      "sources": "Ap"
     },
     "masses": [
       1.63,

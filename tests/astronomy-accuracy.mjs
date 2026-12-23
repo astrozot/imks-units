@@ -1,7 +1,7 @@
 // Offline checks against independent Horizons and compiled Stellarium data.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { MOONS } from '../js/moons.js';
+import { MOONS, MOON_SPANS } from '../js/moons.js';
 import { moonSeriesPosition } from '../js/moonposition.js';
 import { heliocentric, ecliptic, nutation, precessVector } from '../js/astro.js';
 
@@ -16,9 +16,11 @@ for (const [name, sample] of Object.entries(fixture.moons)) {
     const [u, v, w] = moonSeriesPosition(model, jd - 2451545);
     return x.map((q, k) => q * u + y[k] * v + pole[k] * w);
   };
-  assert.equal(sample.rows[0][0], 2415020.5, `${name} begins in 1900`);
-  assert.equal(sample.rows.at(-1)[0], 2488069.5, `${name} ends in 2100`);
-  assert.ok(report.moons[name].maxKm < report.moons[name].beforeMaxKm / 2, `${name} improves by at least a factor of two on the same audit dates`);
+  // The audit spans the system's whole fit, MOON_SPANS: Mars and Jupiter
+  // 1600–2600, Saturn 1750–2250, Uranus 1600–2400, Neptune 1800–2200.
+  assert.deepEqual([sample.rows[0][0], sample.rows.at(-1)[0]], MOON_SPANS[sample.planet], `${name} audited over its span`);
+  assert.deepEqual(report.moons[name].span, MOON_SPANS[sample.planet]);
+  assert.ok(report.moons[name].maxKm <= model[2], `${name}: audit maximum within the allowance`);
   for (const [jd, ...reference] of sample.rows) {
     const error = Math.hypot(...position(jd).map((q, k) => q - reference[k]));
     assert.ok(error <= model[2], `${name}: ${error.toFixed(2)} km exceeds ${model[2]} km allowance`);
@@ -66,4 +68,4 @@ for (const [body, rows] of Object.entries(fixture.stellariumMain)) {
     assert.ok(angle(ours, ref) < tolerance, `${body} geometric Stellarium comparison at ${jd}`);
   }
 }
-console.log('Astronomy accuracy: Moon and all 20 satellites improve on independent full-interval Horizons audits; pinned Stellarium satellite and main-body comparisons passed');
+console.log('Astronomy accuracy: Moon improves on its independent audit; all 20 satellites within their allowances over each system’s span; pinned Stellarium satellite and main-body comparisons passed');

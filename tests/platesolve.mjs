@@ -2,7 +2,7 @@
 // node tests/platesolve.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { catalogStars, horizonSky, j2000Sky, project, unproject, pointing, grayImage, detectStars, hintFor, solveHinted, solveBlind, quadIndex, solveQuads, solveZoom, rotationAngle } from '../js/platesolve.js';
+import { refitCamera, atmosphereScale, catalogStars, horizonSky, j2000Sky, project, unproject, pointing, grayImage, detectStars, hintFor, solveHinted, solveBlind, quadIndex, solveQuads, solveZoom, rotationAngle } from '../js/platesolve.js';
 import { skyFrame, horizonToJ2000, readStars } from '../js/coelum.js';
 import { CHART_STARS } from '../js/stardata.js';
 
@@ -123,6 +123,52 @@ const tilted = (R, tiltDeg, headDeg) => mul(turn([0.6, 0.8, 0], tiltDeg), mul(R,
   assert.ok(Math.abs(p.az - 70) < 0.05 && Math.abs(p.alt - 22) < 0.05 && Math.abs(p.roll + 6) < 0.05, JSON.stringify(p));
   // The matched stars are named ones where the chart names them.
   assert.ok(r.stars.some(s => stars.name[s.i]), 'named stars among the matches');
+  // The camera is used in J2000 (the overlay, the WCS): refitted there, it
+  // puts the catalog stars where the truth sees them, refraction included,
+  // as the quads do. Carried over unchanged, the hint's camera, solved on
+  // the refracted sky, put them all a refraction low (1.4 px here).
+  const offset = (cam) => {
+    let dy = 0, n = 0;
+    for (const h of sky) {
+      if (stars.v[h.i] > 5.5) continue;
+      const q = project(truth, h.e), p = project(cam, [stars.xyz[3 * h.i], stars.xyz[3 * h.i + 1], stars.xyz[3 * h.i + 2]]);
+      if (q && p && q[0] >= 0 && q[1] >= 0 && q[0] < W && q[1] < H) { dy += p[1] - q[1]; n++; }
+    }
+    return dy / n;
+  };
+  const carried = { ...r.cam, R: mul(r.cam.R, toHorizon) }, seen = sky.map(({ m, i }) => ({ e: [stars.xyz[3 * i], stars.xyz[3 * i + 1], stars.xyz[3 * i + 2]], m, i }));
+  const j = refitCamera(dets, seen, { ...r, cam: carried }, { W, H });
+  assert.ok(j.refit && j.n >= 0.8 * r.n && j.rms < 0.6, `refit: ${j.n} matches, rms ${j.rms}`);
+  assert.ok(offset(carried) > 1.2, `the carried camera ${offset(carried).toFixed(2)} px low`);
+  assert.ok(Math.abs(offset(j.cam)) < 0.8, `refitted camera off by ${offset(j.cam).toFixed(2)} px`);
+  // With the photo's time and place, the camera sees through the air
+  // (cam.atm): the refraction across the frame, 22° at the centre and near
+  // the horizon below it, is then followed, where a plain J2000 camera can
+  // only take its mean.
+  const worst = (cam) => {
+    let m = 0;
+    for (const h of sky) {
+      if (stars.v[h.i] > 5.5) continue;
+      const q = project(truth, h.e), p = project(cam, [stars.xyz[3 * h.i], stars.xyz[3 * h.i + 1], stars.xyz[3 * h.i + 2]]);
+      if (q && p && q[0] >= 0 && q[1] >= 0 && q[0] < W && q[1] < H) m = Math.max(m, Math.hypot(p[0] - q[0], p[1] - q[1]));
+    }
+    return m;
+  };
+  // As the worker does: refitted on the apparent sky, then `atm` added.
+  const a = refitCamera(dets, sky, { ...r, cam: { ...j.cam, R: mul(j.cam.R, T(toHorizon)) } }, { W, H });
+  assert.ok(a.refit && a.rms < 0.6, `atmospheric refit: rms ${a.rms} (J2000 ${j.rms})`);
+  a.cam.atm = { M: toHorizon, scale: 1 };
+  assert.ok(worst(j.cam) > 1.5 && worst(a.cam) < 0.6, `worst star: J2000 ${worst(j.cam).toFixed(2)} px, through the air ${worst(a.cam).toFixed(2)} px`);
+  // project and unproject still invert each other through the air, below
+  // the horizon too; the J2000 pointing is the true line of sight.
+  for (const [x, y] of [[10, 20], [600, 450], [1190, 880]]) {
+    const back = project(a.cam, unproject(a.cam, x, y));
+    assert.ok(Math.hypot(back[0] - x, back[1] - y) < 1e-6, `atmospheric round trip at ${x}, ${y}`);
+  }
+  const pj = pointing(a.cam, 'j2000'), pt = pointing({ ...truth, R: mul(truth.R, toHorizon) }, 'j2000');
+  assert.ok(Math.hypot((pj.ra - pt.ra) * Math.cos(pt.dec * RAD), pj.dec - pt.dec) < 0.05, 'the true line of sight');
+  // Standard air is a little thinner at height.
+  assert.ok(Math.abs(atmosphereScale(0) - 0.986) < 0.002 && atmosphereScale(2000) < 0.84 * atmosphereScale(0));
 }
 // Gravity 15° off: no solution rather than a wrong one.
 {

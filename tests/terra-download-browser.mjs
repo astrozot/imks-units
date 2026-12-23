@@ -130,13 +130,16 @@ try {
   await packCard('Direct area').getByRole('button', { name: 'Check', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('verified'));
   // Show frames the area beside the open sheet and blinks it three times.
-  await packCard('Direct area').getByRole('button', { name: 'Show', exact: true }).click();
-  const blinks = await page.evaluate(async () => {
+  // Sampling starts before the click: on a slow machine the click returns after the first blink.
+  await page.evaluate(() => import('/terra/app.js'));
+  const sampling = page.evaluate(async () => {
     const { map } = await import('/terra/app.js'), seen = [];
     const start = performance.now();
-    while (performance.now() - start < 3000) { seen.push(map.getPaintProperty('area-flash', 'line-opacity')); await new Promise(r => setTimeout(r, 40)); }
+    while (performance.now() - start < 6000) { seen.push(map.getPaintProperty('area-flash', 'line-opacity')); await new Promise(r => setTimeout(r, 40)); }
     return { changes: seen.filter((v, i) => i && v !== seen[i - 1]).length, ons: seen.filter((v, i) => v === 1 && seen[i - 1] !== 1).length, cleared: !map.querySourceFeatures('area-flash').length };
   });
+  await packCard('Direct area').getByRole('button', { name: 'Show', exact: true }).click();
+  const blinks = await sampling;
   assert.ok(await page.locator('#packs-dialog').isVisible(), 'The sheet stays open');
   assert.equal(blinks.ons, 3, JSON.stringify(blinks));
   // Areas saved with one cache each (before the shared cache) are moved into it at start.

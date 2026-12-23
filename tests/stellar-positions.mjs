@@ -60,7 +60,10 @@ for (const r of reference.deflection) {
   assert.ok(separation(vector(p), vector(r)) < 0.015, 'The former 0.924 arcsec case improves');
 }
 // Independently validate the shared frame over the entire sky explorer date
-// range. The bounded 77-term model differs slightly from ERFA's full 2000A.
+// range. Within 2000 years of J2000 the frame is ERFA's (IAU 2006/2000A,
+// nut06a), and from 1500 to 2500 the Earth rotation is gst06a's, to µas;
+// beyond, the app holds the IAU 2006 adjustment of the nutation and, after
+// 4000 years, its arguments' higher terms, which ERFA extrapolates.
 // At least 1000 years from J2000 the references use ERFA's long-term
 // precession, and a CIO locator integrated numerically along the full CIP:
 // the app's tabulated s with its first-order nutation cross term stays
@@ -72,11 +75,11 @@ for (const r of reference.frames) {
   for (let i = 0; i < 3; i++) {
     const column = r.matrix.map((row) => row[i]), error = separation(f.columns[i], column);
     frameMaximum = Math.max(frameMaximum, error);
-    assert.ok(error < 0.002, `Frame vs full ERFA at ${r.tt}: ${error} arcsec`);
+    assert.ok(error < (Math.abs(T) <= 20 ? 0.00001 : 0.002), `Frame vs full ERFA at ${r.tt}: ${error} arcsec`);
   }
   const delta = ((siderealTime(r.t, 0) - r.gast * 180 / Math.PI + 540) % 360 - 180) * 3600;
   rotationMaximum = Math.max(rotationMaximum, Math.abs(delta));
-  const allowance = Math.abs(r.tt - 2451545) > 2000 * 365.25 ? 0.006 : 0.002;
+  const allowance = Math.abs(r.tt - 2451545) > 2000 * 365.25 ? 0.006 : Math.abs(T) > 5 ? 0.002 : 0.00001;
   assert.ok(Math.abs(delta) < allowance, `Earth rotation uses the same modern equinox as the matrix: ${delta} arcsec`);
 }
 // Retain the distance component of catalog space motion (not only its

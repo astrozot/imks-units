@@ -367,14 +367,15 @@ for (const [body, az, alt] of [["sun", 194.720898976, 28.819999943], ["moon", 29
 // stars, against astropy (space motion, then its true equator and equinox
 // of the date): apparent right ascension and declination of the catalog
 // stars (catalog.js), to 0.4″; Barnard's Star and Proxima for the proper
-// motion and parallax: [star, Unix time, ra, dec]
+// motion and parallax (Barnard's Star from its place of 2000, since
+// December 2026): [star, Unix time, ra, dec]
 const { STARS } = await import(new URL("js/catalog.js", root));
 for (const [name, t, ra, dec] of [
-  ["Sirius", -2208988800, 100.195566, -16.57974], ["Polaris", -2208988800, 20.753661, 88.78109], ["Barnard's Star", -2208988800, 268.236809, 4.393341],
+  ["Sirius", -2208988800, 100.195566, -16.57974], ["Polaris", -2208988800, 20.753661, 88.78109], ["Barnard's Star", -2208988800, 268.235107, 4.418461],
   ["Proxima Centauri", -2208988800, 215.740382, -62.250909], ["Vega", -2208988800, 278.383774, 38.690976], ["Sirius", 1793620800, 101.587533, -16.74998],
-  ["Polaris", 1793620800, 47.241025, 89.376512], ["Barnard's Star", 1793620800, 269.777615, 4.744514], ["Proxima Centauri", 1793620800, 217.876449, -62.792692],
+  ["Polaris", 1793620800, 47.241025, 89.376512], ["Barnard's Star", 1793620800, 269.7756, 4.769614], ["Proxima Centauri", 1793620800, 217.876449, -62.792692],
   ["Vega", 1793620800, 279.459154, 38.812306], ["Sirius", 4115491200, 102.388616, -16.864161], ["Polaris", 4115491200, 88.070463, 89.543416],
-  ["Barnard's Star", 4115491200, 270.676173, 4.956451], ["Proxima Centauri", 4115491200, 219.168957, -63.102133], ["Vega", 4115491200, 280.091876, 38.881059]]) {
+  ["Barnard's Star", 4115491200, 270.673978, 4.981533], ["Proxima Centauri", 4115491200, 219.168957, -63.102133], ["Vega", 4115491200, 280.091876, 38.881059]]) {
   const s = STARS.find((x) => x[0] === name), r = Math.PI / 180;
   const p = A.equatorial({ ra: s[1], dec: s[2], pmra: s[3], pmdec: s[4], plx: s[5], rv: s[6] }, t);
   const c = Math.sin(dec * r) * Math.sin(p.dec * r) + Math.cos(dec * r) * Math.cos(p.dec * r) * Math.cos((ra - p.ra) * r);
@@ -518,6 +519,27 @@ for (const [jd, i, k] of [[2461345.61, 1, "occulted"], [2461345.75694, 0, "trans
   const o = A.moons("jupiter", (jd - 2440587.5) * 86400).moons[i];
   if (!o[k]) fail(`${o.name} at JD ${jd} is not ${k}`);
 }
+// The moons' series cover each system's span, to the end of its Horizons
+// ephemeris: Mars and Jupiter 1600–2600, Saturn 1750–2250, Uranus
+// 1600–2400, Neptune 1800–2200. Outside it the planet alone (the series
+// diverge within decades), its disk intact.
+const SPANS = { mars: [1600, 2600], jupiter: [1600, 2600], saturn: [1750, 2250], uranus: [1600, 2400], neptune: [1800, 2200] };
+for (const year of [-3000, 1599, 1601, 1749, 1751, 1799, 1801, 1901, 2099, 2101, 2199, 2201, 2249, 2251, 2399, 2401, 2599, 2601, 5000]) {
+  const d = new Date(0); d.setUTCFullYear(year, 6, 1);
+  for (const planet of Object.keys(SPANS)) {
+    const inside = year > SPANS[planet][0] && year < SPANS[planet][1], m = A.moons(planet, d.getTime() / 1000);
+    if (inside ? m.outOfRange || !m.moons.length : !m.outOfRange || m.moons.length) fail(`moons of ${planet} in ${year}: ${m.moons.length}, outOfRange ${m.outOfRange}`);
+    if (!(m.radius > 0) || !m.pole.every(Number.isFinite) || !m.facing) fail(`disk of ${planet} in ${year}`);
+    if (inside && m.moons.some((o) => !(Math.hypot(o.east, o.north) < 1.5))) fail(`a moon of ${planet} in ${year} is more than 1.5° from it`);
+  }
+}
+for (const [src, span] of [['moonpos("Io", 1550.01.01)', "1600–2600"], ['moonpos("Io", 2650.01.01)', "1600–2600"], ['moons("Saturn", 1700.01.01)', "1750–2250"], ['moonevents("Triton", 1790.01.01)', "1800–2200"], ['moonevents("Triton", 2210.01.01)', "1800–2200"], ['moons("Saturn", 2300.01.01)', "1750–2250"], ['moonpos("Miranda", 2450.01.01)', "1600–2400"]]) {
+  const r = calc.run(src);
+  if (r.kind !== "error" || !r.message.includes(`cover ${span}`)) fail(`${src}: ${r.kind} ${r.message || ""}`);
+}
+for (const src of ['moonpos("Io", 2026.01.01)', 'moonpos("Io", 1650.01.01)', 'moonpos("Titan", 1760.01.01)', 'moonpos("Triton", 1810.01.01)', 'moonpos("Phobos", 2550.01.01)', 'moonpos("Io", 2550.01.01)', 'moonpos("Titan", 2200.01.01)', 'moonpos("Miranda", 2350.01.01)', 'moonpos("Triton", 2150.01.01)']) {
+  if (calc.run(src).kind !== "value") fail(`${src} within its span`);
+}
 
 // eclipses: the kinds of the solar eclipses of 2023 to 2028 (NASA), the
 // greatest eclipse of 2024.04.08 from the vectors of Horizons (18:17:13 UT,
@@ -532,7 +554,9 @@ for (const [jd, i, k] of [[2461345.61, 1, "occulted"], [2461345.75694, 0, "trans
   const e = A.solarEclipse(Date.UTC(2024, 3, 1) / 1000);
   if (!(Math.abs(e.max - Date.UTC(2024, 3, 8, 18, 17, 13) / 1000) <= 10 && Math.abs(e.gamma - 0.34403) <= 0.0005)) fail(`eclipse of 2024.04.08: ${e.max}, ${e.gamma}`);
   const l = A.solarLocal(e.max, [32.7767, -96.797]);
-  if (!(Math.abs(l.C2 - Date.UTC(2024, 3, 8, 18, 40, 40.9) / 1000) <= 3 && Math.abs(l.C3 - Date.UTC(2024, 3, 8, 18, 44, 37) / 1000) <= 3)) {
+  // within 3.5 s: the compact Moon makes this eclipse about 3 s late (the
+  // greatest eclipse too); with IERS ΔT, as Horizons, C2 comes 3.1 s late
+  if (!(Math.abs(l.C2 - Date.UTC(2024, 3, 8, 18, 40, 40.9) / 1000) <= 3.5 && Math.abs(l.C3 - Date.UTC(2024, 3, 8, 18, 44, 37) / 1000) <= 3.5)) {
     fail(`totality at Dallas: ${new Date(l.C2 * 1000).toISOString()} to ${new Date(l.C3 * 1000).toISOString()}`);
   }
   const m = A.lunarEclipse(Date.UTC(2026, 0, 1) / 1000);
@@ -617,13 +641,28 @@ for (const [jd, i, k] of [[2461345.61, 1, "occulted"], [2461345.75694, 0, "trans
   for (const [what, got, want] of [["Saturn", m360(-A.moons("saturn", t).facing.lon), 122.372], ["Uranus", m360(A.moons("uranus", t).facing.lon), 354.131],
     ["Neptune", m360(-A.moons("neptune", t).facing.lon), 107.581], ["Venus", m360(A.planetDisk("venus", t).facing.lon), 349.006]]) if (Math.abs(((got - want + 540) % 360) - 180) > 0.2) fail(`${what}'s central meridian ${got}, not ${want}`);
 }
-// The Moon's librations (moonDisk, the IAU's rotation): the point below
+// The Moon's librations (moonDisk): the point below
 // the Earth's center as JPL Horizons gives it (east longitude, latitude),
 // 2026-11-08, 15 and 22 at 0h UT
 for (const [day, lon, lat] of [[8, 4.8346, 5.9327], [15, -2.6171, 3.3071], [22, -6.3828, -5.6032]]) {
   const t = Date.UTC(2026, 10, day) / 1000, m = A.moonDisk(t, A.equatorial("moon", t));
   const gotLat = Math.asin(m.pole[2]) * 180 / Math.PI;
   if (Math.abs(m.facing.lon - lon) > 0.03 || Math.abs(gotLat - lat) > 0.03) fail(`Moon's libration on Nov ${day}: ${m.facing.lon}, ${gotLat}, not ${lon}, ${lat}`);
+}
+// Far from the present the rotation stays locked to the Moon's mean motion
+// (Cassini's laws, moonOrientation): over a year the point below the Earth
+// averages the mean Earth's meridian and swings within the librations'
+// ±8° in longitude, ±7° in latitude. (The IAU's model, extrapolated, put
+// the mean at −15° in −13000.)
+for (const year of [-13000, -8000, -4000, 12000, 16999]) {
+  const d = new Date(0); d.setUTCFullYear(year, 0, 1);
+  const lons = [], lats = [];
+  for (let k = 0; k < 500; k++) {
+    const t = d.getTime() / 1000 + k * 0.73 * 86400, m = A.moonDisk(t, A.equatorial("moon", t));
+    lons.push(m.facing.lon); lats.push(Math.asin(m.pole[2]) * 180 / Math.PI);
+  }
+  const mean = lons.reduce((s, x) => s + x, 0) / lons.length;
+  if (Math.abs(mean) > 0.5 || Math.max(...lons.map(Math.abs)) > 8.5 || Math.max(...lats.map(Math.abs)) > 7.2) fail(`Moon's libration in ${year}: mean ${mean.toFixed(2)}°, longitudes ${Math.min(...lons).toFixed(1)}…${Math.max(...lons).toFixed(1)}, latitudes ${Math.min(...lats).toFixed(1)}…${Math.max(...lats).toFixed(1)}`);
 }
 // The coming occultations (occultations.js): from Milan in November 2026,
 // 52 Sgr going in and ε Ari coming out, as occultation() gives them;

@@ -39,14 +39,15 @@ const SATELLITES = { iss: 25544, zarya: 25544, hubble: 20580, hst: 20580, tiango
 // Greek letters spelled out and as the IAU abbreviates them
 const GREEK = { α: ["alpha", "alf"], β: ["beta", "bet"], γ: ["gamma", "gam"], δ: ["delta", "del"], ε: ["epsilon", "eps"], ζ: ["zeta", "zet"], η: ["eta"], θ: ["theta", "tet"], ι: ["iota", "iot"], κ: ["kappa", "kap"], λ: ["lambda", "lam"], μ: ["mu"], ν: ["nu"], ξ: ["xi", "ksi"], ο: ["omicron", "omi"], π: ["pi"], ρ: ["rho"], σ: ["sigma", "sig"], τ: ["tau"], υ: ["upsilon", "ups"], φ: ["phi"], χ: ["chi"], ψ: ["psi"], ω: ["omega", "ome"] };
 
-// objects: stars { name, ra, dec, pmra, pmdec, plx, rv, mag, kind },
+// objects: stars { name, ra, dec, pmra, pmdec, plx, rv, mag, kind }, with
+// the errors and sources of their catalog (err, src: stardata.js),
 // minor planets { name, kind, H, G, orbits }
 let objects = null, objectRevision = -1;
 function objectTable() {
   if (objects && objectRevision === deepRevision) return objects;
   objectRevision = deepRevision;
   objects = new Map();
-  for (const [name, ra, dec, pmra, pmdec, plx, rv, mag] of STARS) objects.set(key(name), { name, ra, dec, pmra, pmdec, plx, rv, mag, kind: "star" });
+  for (const [name, ra, dec, pmra, pmdec, plx, rv, mag, err = null, src = ""] of STARS) objects.set(key(name), { name, ra, dec, pmra, pmdec, plx, rv, mag, err, src, kind: "star" });
   for (const [names, ra, dec, mag, kind] of DEEP) {
     const o = { name: names.length > 2 ? `${names[0]} (${names[2]})` : names[0], ra, dec, pmra: 0, pmdec: 0, plx: 0, rv: 0, mag, kind };
     for (const n of names) if (!objects.has(key(n))) objects.set(key(n), o);
@@ -55,9 +56,9 @@ function objectTable() {
   // their designations (Bayer, Flamsteed, HIP, HD, HR), a Bayer letter
   // also spelled out or abbreviated (φ Sgr, phi Sgr; α Sco, alf Sco) and without
   // its superscript; named by the first, as in the chart
-  for (const [hip, ra, dec, mag, , , pmra, pmdec, plx, proper, names, , rv = null, binary = null] of CHART_STARS) {
+  for (const [hip, ra, dec, mag, , , pmra, pmdec, plx, proper, names, , rv = null, binary = null, err = null, src = ""] of CHART_STARS) {
     const designations = [...names ? names.split("|") : [], ...hip ? [`HIP ${hip}`] : []];
-    const o = { name: proper || designations[0], ra, dec, pmra, pmdec, plx, rv, binary, mag, kind: "star" };
+    const o = { name: proper || designations[0], ra, dec, pmra, pmdec, plx, rv, binary, mag, err, src, kind: "star" };
     for (const d of [proper, ...designations]) {
       if (!d) continue;
       const bare = d.replace(/[⁰-⁹¹²³]+/g, "");

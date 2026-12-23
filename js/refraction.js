@@ -139,7 +139,8 @@ export function traceRefraction(profile, eye = 0) {
   if (H >= 2) k = 1 - horizon * horizon * EARTH_RADIUS / (2 * H);
   else { const i = z.findIndex(x => x >= 100); k = -EARTH_RADIUS * ((m[1][i] / r[i] - 1) - (m[1][0] / r[0] - 1)) / (z[i] - z[0]); }
   k = Math.max(-2, Math.min(0.95, k));
-  return { key: `${profile.key}@${Math.round(H)}`, eye: H, e, a, kind, columns, horizon, k, direct: a.map(ac => directBranch(e, ac)) };
+  // (ray: the levels, to trace single rays later: horizonElevation)
+  return { key: `${profile.key}@${Math.round(H)}`, eye: H, e, a, kind, columns, horizon, k, direct: a.map(ac => directBranch(e, ac)), ray: { r, m, s, ie, n, status: 0 } };
 }
 
 // The direct (upper) image: from the zenith down, the elevations whose true
@@ -254,6 +255,41 @@ export function currentTable(height = 0, settings = null, sector = null) {
 const sectorOf = az => { const x = ((az % 360) + 360) % 360 / (360 / REFRACTION_SECTORS); const i = Math.floor(x); return [i % REFRACTION_SECTORS, (i + 1) % REFRACTION_SECTORS, x - i]; };
 // The nearest sector's table for an azimuth (degrees), e.g. for a disc.
 export const tableToward = (height, settings, az) => weather ? currentTable(height, settings, Math.round(((az % 360) + 360) % 360 / (360 / REFRACTION_SECTORS)) % REFRACTION_SECTORS) : currentTable(height, settings);
+// The table of the standard profile from the air settings, without the
+// forecast.
+export function standardTable(height = 0, settings = null) {
+  const H = Math.round(Math.max(0, height));
+  return refractionTable(standardProfile({ temperature: settings?.temperature ?? 10, pressure: settings?.pressure ?? null }, H), H);
+}
+// The table for the air at a time (ms) toward an azimuth (degrees): the
+// forecast's, while the sky uses one and it covers that hour, else the
+// standard one from the settings.
+export function tableAt(height = 0, settings = null, az = null, date = null) {
+  const sector = az == null ? null : Math.round(((az % 360) + 360) % 360 / (360 / REFRACTION_SECTORS)) % REFRACTION_SECTORS;
+  const profile = weather && date != null ? weather.profile(date, sector) : null;
+  return profile ? refractionTable(profile, Math.round(Math.max(0, height))) : standardTable(height, settings);
+}
+// The true elevation (rad) of a point seen on a horizon, along one traced
+// ray (green): at apparent elevation x (rad), or with `below` (m), on the
+// edge of a level surface that far under the eye (the sea when it is the
+// eye's height), the ray that grazes it. Where that ray meets the ground
+// or is trapped, or a mirage ends the direct image above the sea's edge,
+// the lowest point with a direct image.
+export function horizonElevation(table, x = 0, below = null) {
+  const L = table.ray, m = L.m[1], eye = m[L.ie], d = table.direct[1], lowest = d.a.length ? d.a[d.a.length - 1] : NaN;
+  let K = eye * Math.cos(x), down = x < 0;
+  if (below > 0.01) {
+    const r0 = EARTH_RADIUS + Math.max(0, table.eye - below);
+    if (r0 === EARTH_RADIUS && d.e.length && d.e[d.e.length - 1] - table.horizon > 2e-4) return lowest;
+    let i = 0;
+    while (i < L.n - 2 && L.r[i + 1] < r0) i++;
+    // just above m there, so the ray turns at r0
+    K = Math.min(eye, (m[i] + (m[i + 1] - m[i]) * (r0 - L.r[i]) / (L.r[i + 1] - L.r[i])) * (1 + 1e-12));
+    down = K < eye;
+  }
+  const y = traceRay(L, 1, K, down, new Array(L.n), null);
+  return Number.isFinite(y) ? y : lowest;
+}
 // The refraction (degrees) of a point at true altitude alt (degrees) and
 // azimuth az: its direct image's lift.
 export function refractionAt(alt, height = 0, settings = null, az = null) {

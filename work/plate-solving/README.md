@@ -1,10 +1,12 @@
 # Plate solving phone photos: design and feasibility
 
 Status: feasibility study, December 2026. The solver is ported to
-`js/platesolve.js` (tests: `tests/platesolve.mjs`). No app uses it yet; when
-Coelum or Terra imports it, add it to the worker's FILES and run
-`tools/stamp-apps.mjs`. The scripts in this folder are the prototype the study
-ran on.
+`js/platesolve.js` (tests: `tests/platesolve.mjs`) and Coelum's Stars in a
+photo uses it (`js/coelumphoto.js`, `js/platesolveworker.js`; the saved
+AVM/WCS in `js/avm.js`). Terra does not yet; when it imports it, add it to
+the worker's FILES and run `tools/stamp-apps.mjs`. The scripts in this folder
+are the prototype the study ran on, and the checks against independent tools
+(§5.6, §5.7).
 
 The port fixes five weaknesses the prototype still has:
 
@@ -378,6 +380,7 @@ Sagittarius–Scorpius field, 36 mm-equivalent, 110 stars, 0.43 px rms.
   refraction, which a solve without time and place cannot correct. The limit is
   the smallest band of quads (5–10°): from 8× on, too few of the index's quads
   fit in the field.
+
 ### 5.4 Zoom levels: 10× and 20×
 
 Beyond 6× the index needs smaller quads from fainter stars. `QUAD_LEVELS` in
@@ -440,6 +443,154 @@ The worst case is a photo that fails at every level: about 3 s on the Mac with
 10 runs in parallel (`zsout/`). On the same photos it solves exactly the ones
 the single index solves.
 
+### 5.5 Refraction, when the photo has its time and place
+
+A camera solved on J2000 directions takes the refraction as a mean: a bit
+of rotation, scale and k1. That is fine high up, but the refraction grows
+fast towards the horizon, and on a phone field its change across the frame
+is several pixels. When the photo carries its time and place (EXIF time and
+GPS), the worker now refits the solved camera on the apparent sky
+(`refitCamera` on `horizonSky` with `atmosphereRefraction`) and keeps the
+air in the camera: `cam.atm` { M (J2000 → the horizon of that time and
+place), scale (`atmosphereScale`: standard air at the place's height) }.
+`project` and `unproject` then go through the refraction, so the overlay
+and the saved WCS follow it.
+
+- **Synthetic test** (`tests/platesolve.mjs`: Milan, a 26 mm-equivalent
+  1200×900 frame 22° up, its bottom edge below the horizon): the worst star
+  went from 9.2 px off with the J2000 camera to 0.4 px through the air; the
+  fit's rms from 0.44 to 0.32 px.
+- **SIP absorbs the refraction** in the saved WCS (`js/avm.js`, which
+  samples the camera): a 64° field whose lower edge is 15° up fits within
+  0.004 px (SIP order 7); a field reaching the horizon, where the refraction
+  bends fastest, about 1 px at its lower edge (`tests/avm.mjs`). With
+  standard air at the place's height; the real temperature changes the
+  refraction by about 1% for 3 °C.
+- The refit is kept only when it matches about as many stars as closely;
+  otherwise the J2000 camera stays. Photos without time and place are
+  solved as before (`refracted: false`).
+
+### 5.6 Against astrometry.net (real photos)
+
+`astrometry.mjs` solves real photos twice, with nothing uploaded: as
+Coelum's worker does (`grayImage`, `detectStars`, `solveZoom` to 5×, no
+metadata), and with a local astrometry.net (`astrometry_net.py`: the
+`astrometry` Python package, which bundles the astrometry.net solver; the
+4100 index series, Tycho-2, scales 11–19, 12 MB; its own star detection
+with SEP on the full-size pixels; blind, with only a phone's scale range).
+astrometry.net is given its 400 brightest detections and tried with
+positional noise 1 px (its default) and 3 px, and SIP order 3 (its default)
+and 5, each solve at most 400 s; the solution kept is the one that fits most
+of its own index stars to the detections, then most closely (not chosen by
+agreement with Coelum).
+
+Both solutions are then evaluated at the same pixels (a 33-point grid along
+the long side, edge to edge, and the stars Coelum matched): the difference
+in arcseconds, and in pixels (astrometry.net's direction projected by
+Coelum's camera). Each is also scored on the same stars: Coelum's chart
+stars as each solution places them, against SEP's detections (mutual
+nearest within 3 px, 4.8 px on the 12 MP photos). The photos are the five
+the earlier checks used (§5.1 and the AVM check), supplied by the user and
+not in the repo (licences unknown; identified by SHA-256 in
+`astrometry-results.json`): A the soft-focus iPhone photo, B the iPhone
+night-mode photo, C the edited Milky Way PNG, D the "fisheye-like" pole
+JPEG, E a 674×450 web JPEG of the Milky Way over trees.
+
+| Photo | Coelum (focal, matches, rms) | astrometry.net kept (noise/SIP, log-odds, time) | Scored on the same stars: Coelum / astrometry.net (n, rms px) | Centre apart | Scale | Roll | At Coelum's stars, median / max px | Centre quarter | Edge bands (outer tenth), median / max px | Corners |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A, 3024×4032 | 26.4 mm, 69, 3.0 px | 3/5, 356, 10 s | 189, 2.41 / 189, 2.20 | 117″ (1.7 px) | −0.02% | 0.08° | 1.6 / 14 | 0.9 / 2.6 | top 4.0 / 13, bottom 2.2 / 9, left 3.6 / 12, right 4.0 / 30 | 11 / 35 |
+| B, 3024×4032 | 24.1 mm, 259, 1.6 px | 3/5, 538, 21 s | 281, 1.53 / 282, 1.64 | 32″ (0.4 px) | −0.06% | 0.05° | 1.0 / 5.7 | 0.7 / 3.2 | top 2.2 / 22, bottom 8.8 / 53, left 2.4 / 13, right 9.6 / 27 | 16 / 59 |
+| C, 608×1080 | 35.8 mm, 145, 0.31 px | 1/3, 187, 79 s | 155, 0.35 / 151, 0.71 | 112″ (0.6 px) | +0.06% | 0.00° | 0.6 / 8.5 | 0.6 / 1.4 | top 4.6 / 10, bottom 3.4 / 9, left 1.0 / 5, right 1.2 / 5 | 6.1 / 12 |
+| D, 1200×675 | 26.8 mm, 196, 0.21 px | 1/5, 426, 6 s | 229, 0.18 / 229, 0.22 | 9″ (0.04 px) | +0.03% | 0.02° | 0.10 / 0.7 | 0.08 / 0.2 | top 0.3 / 0.5, bottom 0.8 / 2.0, left 0.2 / 1.1, right 0.2 / 2.2 | 0.7 / 3.9 |
+| E, 674×450 | 22.3 mm, 125, 0.37 px | 1/5, 167, 224 s | 250, 0.26 / 250, 0.23 | 77″ (0.16 px) | −0.09% | 0.02° | 0.15 / 1.7 | 0.14 / 0.3 | top 0.2 / 0.3, bottom 2.6 / 5.4, left 0.3 / 2.4, right 0.2 / 2.1 | 1.5 / 6.4 |
+
+(Pixel scales: A 67″, B 74″, C 201″, D 241″, E 491″ per pixel at the centre.)
+
+- **Same stars, same answer.** All five are solved by both, the same field,
+  the centre within 2 px, the scale within 0.1% and the roll within 0.1°.
+  On the same detections and the same catalog stars, Coelum fits as many
+  stars as astrometry.net (within 1%), about as closely: better on B, C and
+  D (C: 0.35 against 0.71 px), a little worse on A (2.41 against 2.20 px)
+  and E (0.26 against 0.23 px).
+- **Where the stars are, they agree to about their scatter:** median
+  0.1–0.15 px on the sharp small images (D, E), 0.6 px on C, 1–1.6 px on the
+  12 MP iPhone photos whose stars fit at 1.5–2.4 px.
+- **The large differences are where there are no stars**: the trees and
+  ground at the bottom and the corners (B: 53 px at the bottom edge, 59 px
+  in a corner). There both solutions extrapolate, Coelum's radial lens
+  model against astrometry.net's SIP polynomial; which is right there,
+  nothing in the photo can tell. On the few
+  stars inside the edge bands the two score alike (A: 2.4 against 2.2 px,
+  B: 1.9 against 1.8 px).
+- astrometry.net's own choice of settings matters on phone photos: with its
+  defaults (noise 1 px, SIP 3) it fitted B at 2.2 px and 233 stars, against
+  1.6 px and 282 with noise 3 px and SIP 5. It took 5–230 s per solve
+  (some settings ran out of the 400 s on E), Coelum 0.4–0.8 s including
+  detection, for the same photos and no hint.
+- The pixel conventions agree: astrometry.net's stars sit on SEP's
+  detections with no shift (0.0–0.6 px, within their scatter), and avm.js's
+  TAN-SIP reads astrometry.net's own header exactly as astropy does
+  (< 10⁻⁶″).
+- `tests/platesolve-astrometry.mjs` recomputes the comparison and Coelum's
+  score from the committed solutions (avm.js evaluating astrometry.net's
+  header), with no Python, photos or network, and checks the findings above.
+
+The prototype's 3.1 px on photo D (§5.1, "the polynomial can't follow a
+fisheye") is gone: the ported solver fits it at 0.21 px, and astrometry.net
+agrees to a median 0.1 px over its stars. It is not a fisheye after all.
+
+### 5.7 The saved WCS through wcslib
+
+`wcslib.mjs` writes the WCS of synthetic cameras with `js/avm.js` (the FITS
+header from `fitsHeader`, and a JPEG with the AVM packet from `avmPacket`
+and `withXmp`), reads them with astropy.wcs (wcslib, SIP) and PyAVM
+(`wcslib_check.py`), and compares both ways (stored pixel → sky, sky →
+stored pixel) with Coelum's own camera (`project`, `unproject`), at a
+41 × 41 grid from edge to edge and 1000 random pixels per case. Largest
+differences, in pixels (`wcslib-results.json`):
+
+| Camera | SIP order | astropy, header | PyAVM, full header | PyAVM, basic fields (no SIP) |
+|---|---|---|---|---|
+| Plain, rolled 30°, mirrored (TAN alone) | – | 0.000 | 0.000 | 0.000 |
+| Wide lens (k1 −0.08, k2 0.02), off-centre axis, near the pole: EXIF orientations 1–8, and mirrored | 7 | 0.030 | 0.030 | 151 |
+| The same, orientation 6, saved at 0.37× | 7 | 0.011 | 0.011 | 56 |
+| Ultrawide 13 mm, k1 −0.03 | 7 | 0.26 | 0.26 | 210 |
+| Ultrawide 13 mm, strong barrel (k1 −0.12, k2 0.03) | 7 | 20–27 | 20–27 | 310 |
+| Through the air, 26 mm, lower edge 15° up | 7 | 0.010 | 0.010 | 39 |
+| Through the air, 26 mm, lower edge on the horizon | 5 | 6.8–7.0 | 6.8–7.0 | 75 |
+| Coelum's solutions of the real photos (§5.6): A–E | 5–7 | 0.71, 2.3, 0.023, 0.005, 0.002 | the same | 20, 38, 18, 3.9, 1.7 |
+
+- **wcslib reads the header as Coelum means it.** avm.js's own TAN-SIP
+  evaluation (`wcsSky`, `wcsPixel`) and wcslib agree to better than 10⁻⁶″
+  on every case; every orientation, the mirror (a positive CDELT1, and the
+  CD matrix) and a scaled save come out right, and the cards verify
+  cleanly. The differences above are the polynomials' own misfit to the
+  lens, the same in astropy and PyAVM. The inverse polynomials (AP, BP,
+  through astropy's `sip_foc2pix`) put the directions back within 0.006 px
+  except on the two TAN-SIP limits below.
+- **Basic AVM fields** (Spatial.Scale, Rotation, ReferencePixel, without the
+  FITS header) are TAN alone: right for undistorted pictures, tens to
+  hundreds of pixels off at the edges of a phone lens. Readers that ignore
+  Spatial.FITSheader see that.
+- **A bug the check caught.** `skyWcs` measured its misfit only between its
+  grid's points, inside the frame, so the reported error (and the order
+  chosen) missed the corners, where the polynomials stray most: it said
+  0.013 px for the wide lens, which is 0.030 px at a corner, and 0.043 px
+  for the 15° air camera, which was 0.10 px at a corner with order 5. It
+  now measures on a half-step grid edge to edge, corners included, so the
+  reported misfit is the largest, and the air camera gets order 7
+  (0.010 px). Saving takes up to about 75 ms on the worst lens.
+- **The limits are TAN-SIP's**: a field reaching the horizon (refraction
+  bending fast at the bottom), ultrawides with strong barrel, and to a
+  lesser degree the 57°×71° iPhone frame of photo B (2.3 px at a corner of
+  a 12 MP frame whose stars fit at 1.5 px), cannot be followed to a pixel
+  even at order 7. Above 1 px the saved Spatial.Quality is 'Position', and
+  the notes give the fit.
+- `tests/avm-wcslib.mjs` keeps five of the cases (their headers, cameras,
+  and wcslib's sky at 60 pixels each, `tests/fixtures/avm-wcslib.json`):
+  avm.js must read the header as wcslib did, and the camera must put
+  wcslib's directions back on their pixels within the reported misfit.
+
 ## 6. Risks and unknowns
 
 - Night-mode photos and their EXIF. Does the iPhone keep the AccelerationVector
@@ -492,3 +643,25 @@ the single index solves.
 - `ZOOM=10|20 [STAGED=1] node quadstudy.mjs <lens> <sky>`: the zoom levels (§5.4).
   `zsummary.mjs` builds `zoom-results.txt` from the raw results in `zout/` and
   `zsout/`.
+- `astrometry.mjs`, `astrometry_net.py`, `astrometry-compare.mjs`,
+  `astrometry-results.json`: real photos against astrometry.net (§5.6);
+  checked by `tests/platesolve-astrometry.mjs`.
+  `node astrometry.mjs <python> <index folder> <photo>...` (results merged by
+  photo).
+- `wcslib.mjs`, `wcslib_check.py`, `wcslib-results.json`: the saved WCS
+  through astropy (wcslib) and PyAVM (§5.7). `node wcslib.mjs <python>
+  [--fixture]`; the fixture is `tests/fixtures/avm-wcslib.json`, checked by
+  `tests/avm-wcslib.mjs`.
+
+The Python for §5.6 and §5.7 lives outside the repo, in a venv (Python 3.13
+here), and runs with `-I`:
+
+    python3 -m venv <scratch>/venv
+    <scratch>/venv/bin/pip install astrometry sep astropy pyavm
+    <scratch>/venv/bin/python -I -c "import astrometry, pathlib; astrometry.series_4100.index_files(cache_directory=pathlib.Path('<scratch>/idx'), scales=set(range(11, 20)))"
+
+    node astrometry.mjs <scratch>/venv/bin/python <scratch>/idx/4100 <photos>
+    node wcslib.mjs <scratch>/venv/bin/python --fixture
+
+The index files come from data.astrometry.net (about 12 MB for scales
+11–19); nothing else is downloaded, and no photo leaves the machine.

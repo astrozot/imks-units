@@ -1,4 +1,5 @@
 // Lunar eclipse sheet: shared rendering, exports and event navigation.
+import { showControls } from './layer-settings.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -77,6 +78,7 @@ try {
     root.remove();
     return { levels, exports: exported.size, links: calls.length };
   });
+  await showControls(page, '[data-action="events"]');
   await page.click('[data-action="events"]');
   await page.click('[data-scope="anywhere"]');
   // Events opens with its categories collapsed (7367f28): open the lunar one.

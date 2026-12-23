@@ -9,11 +9,12 @@ import { Q, UnitError, dimEq } from "./units.js";
 import { UNum, ufuncs, atan2 } from "./unum.js";
 import { isDate, dateQ, yearArg } from "./dates.js";
 import { findObject, findPlace } from "./lookup.js";
+import { catalogError } from "./starmotion.js";
 import { OCC_MAG, lunarOccultationsNow } from "./occultations.js";
 import { heliacalEvent, HELIACAL_KINDS } from "./heliacal.js";
 import { alignmentSearch } from "./alignment.js";
 import { horizonEvent, horizonDeclination, declinationEvent, lunarStandstill, standstillAzimuths, refraction, unrefract } from "./archaeo.js";
-import { conjunction, opposition, occultation, occultationTrack, orbitAge, satellitePasses, horizontal, equatorial, topocentric, apparentEcliptic, apparentFrame, centuries, aspect, magnitude, diameter, transit, moons, planetDisk, moonEvents, planetOf, lunarEclipse, lunarDiagram, solarEclipse, solarLocal, eclipseTrack, riseSet, nextPhase, moonPhase, siderealTime, season, deltaTError } from "./astro.js";
+import { conjunction, opposition, occultation, occultationTrack, orbitDrift, orbitLimits, orbitRange, orbitYears, satellitePasses, horizontal, equatorial, topocentric, apparentEcliptic, apparentFrame, centuries, aspect, magnitude, diameter, transit, moons, moonsInRange, moonSpan, planetDisk, moonEvents, planetOf, lunarEclipse, lunarDiagram, solarEclipse, solarLocal, eclipseTrack, riseSet, nextPhase, moonPhase, siderealTime, season, deltaTError } from "./astro.js";
 
 const RAD = Math.PI / 180;
 // the functions that take a place, (latitude, longitude): their lists
@@ -43,22 +44,32 @@ const MAG_ERR = { sun: 0.01, moon: 0.1, mercury: 0.05, venus: 0.02, mars: 0.15, 
 // (the planets less than 0.04″).
 const utError = (t) => Math.hypot(0.9, deltaTError(1970 + t / 31557600));
 // Stars and other objects: their catalog positions, to about 0.2″, and the
-// reduction to the date, 0.2″. Minor planets and comets on a fixed orbit:
-// 5″, and 60″ (years from its epoch)², at 1 au (roughly, from Ceres, Vesta
-// and Eros against JPL Horizons), as a distance, seen from the Earth; near
-// the Earth (within 0.05 au) also its pull, not in the orbit, over the
-// months of the approach, about 10 GM/v² (Apophis in April 2029).
+// reduction to the date, 0.2″; the built-in stars, instead of the 0.2″,
+// the errors of their catalog carried to the date (starmotion.js,
+// catalogError: their proper motions, parallaxes and radial velocities;
+// 10,000 years from J2000, 1.2″ for half of them, 14″ for nine in ten,
+// up to 0.8° for Kruger 60, a double). Minor planets and comets on a fixed orbit:
+// its drift from the epoch of its elements (astro.js, orbitDrift: 5″ +
+// 200″ (years)² at 1 au, 2000″ a year beyond ten years), as a distance,
+// seen from the Earth; near the Earth (within 0.05 au) also its pull, not
+// in the orbit, over the months of the approach, about 10 GM/v² (Apophis
+// in April 2029). Beyond orbitLimits, an error (orbitHeld).
 // Satellites, seen at a distance dist (km): 1 km at the epoch of their
 // elements, and 2 km a day and 0.3 km a day² from it
 const SAT_KM = (days) => 1 + 2 * days + 0.3 * days * days;
 const AU_KM = 149597870.7;
+const isoDate = (jd) => new Date((jd - 2440587.5) * 86400000).toISOString().slice(0, 10);
+function orbitHeld(body, t) {
+  if (orbitRange(body, t) === 2) throw new UnitError(`${body.name}: its elements (${orbitYears(body)}) hold from ${orbitLimits(body).map(isoDate).join(" to ")}; choose a date within that interval`);
+}
 function orbitError(body, t) {
+  orbitHeld(body, t);
   const v = (x) => {
     const e = equatorial(body, x), a = e.ra * RAD, d = e.dec * RAD;
     return [Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)].map((c) => c * e.dist);
   };
   const d = equatorial(body, t).dist;
-  let km = (5 + 60 * orbitAge(body, t) ** 2) / 206265 * AU_KM;
+  let km = orbitDrift(body, t);
   if (d < 0.05 * AU_KM) {
     const a = v(t - 1800), b = v(t + 1800), speed = Math.hypot(...a.map((x, k) => x - b[k])) / 3600;
     km = Math.hypot(km, 10 * 398600.4 / (speed * speed));
@@ -73,7 +84,7 @@ function posError(body, t, dist) {
   }
   if (typeof body === "object") {
     if (body.sgp4) return Math.min(SAT_KM(Math.abs(t - body.epoch) / 86400) / dist / RAD, 180);
-    e = body.orbits ? orbitError(body, t) : 0.3;
+    e = body.orbits ? orbitError(body, t) : body.err ? Math.hypot(0.2, catalogError(body, t / 86400 + 2440587.5)) : 0.3;
   }
   return Math.min(Math.hypot(e, (body === "moon" ? 0.55 : 0.04) * utError(t)) / 3600, 180);
 }
@@ -273,13 +284,13 @@ function skyBuiltins(env, b) {
     const e = apparentEcliptic(body, u), err = posError(body, u);
     return [deg(e.lon, Math.min(err / Math.cos(e.lat * RAD), 180)), deg(e.lat, err)];
   };
-  // of a star, from its parallax (in parsecs; the parallax to 0.5 mas); of
-  // a satellite in km
+  // of a star, from its parallax (in parsecs; the parallax to its catalog's
+  // error, else to 0.5 mas); of a satellite in km
   b.dist = (x, t, p) => {
     const body = bodyOf("dist", x);
     if (typeof body === "object" && kindOf(body) === "star") {
       if (!(body.plx > 0)) throw new UnitError(`dist: no parallax known for ${body.name}`);
-      return env.convert(env.mul(new Q(UNum.uncertain(1000 / body.plx, 1000 / body.plx * 0.5 / body.plx)), env.unitValue("pc")), ["pc"]);
+      return env.convert(env.mul(new Q(UNum.uncertain(1000 / body.plx, 1000 / body.plx * (body.err?.[1] || 0.5) / body.plx)), env.unitValue("pc")), ["pc"]);
     }
     const u = when("dist", t, pre);
     const d = seen("dist", body, u, p).dist;
@@ -298,7 +309,11 @@ function skyBuiltins(env, b) {
   // off by a magnitude or more)
   b.mag = (x, t) => {
     const body = bodyOf("mag", x, ["star", "orbit"]);
-    if (body.orbits) return new Q(UNum.uncertain(magnitude(body, when("mag", t, pre)), body.M1 !== undefined ? 1 : 0.1));
+    if (body.orbits) {
+      const u = when("mag", t, pre);
+      orbitHeld(body, u);
+      return new Q(UNum.uncertain(magnitude(body, u), body.M1 !== undefined ? 1 : 0.1));
+    }
     if (typeof body === "object") {
       if (typeof body.mag !== "number") throw new UnitError(`mag: no magnitude known for ${body.name}`);
       return new Q(UNum.uncertain(body.mag, 0.01));
@@ -307,7 +322,9 @@ function skyBuiltins(env, b) {
   };
   // the illuminated fraction of the disk and the phase angle (Sun–body–Earth)
   b.illum = (x, t) => {
-    const body = bodyOf("illum", x, ["orbit"]), i = aspect(body, when("illum", t, pre)).phase;
+    const body = bodyOf("illum", x, ["orbit"]), u = when("illum", t, pre);
+    if (body.orbits) orbitHeld(body, u);
+    const i = aspect(body, u).phase;
     const err = body === "moon" ? 0.003 : 0.001;
     return [new Q(UNum.uncertain((1 + Math.cos(i * RAD)) / 2, Math.sin(i * RAD) / 2 * err * RAD)), deg(i, err)];
   };
@@ -323,23 +340,35 @@ function skyBuiltins(env, b) {
   };
   const Name = (body) => (typeof body === "object" ? body.name : body[0].toUpperCase() + body.slice(1));
   // rising and setting: refraction near the horizon varies by about 0.15°
-  // (satellites: also their position error over their speed)
+  // (satellites, minor planets and comets: also their position error over
+  // their speed)
+  // The horizon argument: the true altitude of the center (an angle), or
+  // "sea" (the sea's edge, below the place's height), or a length (a level
+  // plain that far below the eye); left out, a level horizon
   const riseOrSet = (name, body, t, p, h0, rising) => {
     if (body.sgp4) held(body, horizontal(body, t, p).alt);
-    const e = riseSet(body, t, p, rising, h0 === undefined ? null : env.checkPure(h0, name).n / RAD);
+    let e;
+    if (typeof h0 === "string") {
+      if (h0.trim().toLowerCase() !== "sea") throw new UnitError(`${name}: the horizon is an altitude, "sea" or a height below the eye, as in ${name}(${name === "rising" || name === "setting" ? "\"Sirius\", " : ""}t, place, "sea")`);
+      e = riseSet(body, t, p, rising, null, { horizon: "sea" });
+    } else if (h0 instanceof Q && dimEq(h0.d, env.unitValue("m").d)) {
+      if (!(h0.x.n >= 0)) throw new UnitError(`${name}: the plain below the eye is at a height of 0 or more below it, as in 500[m]`);
+      e = riseSet(body, t, p, rising, null, { horizon: { below: h0.x.n } });
+    } else e = riseSet(body, t, p, rising, h0 === undefined ? null : env.checkPure(h0, name).n / RAD);
     if (!e) throw new UnitError(`${name}: ${body === "sun" || body === "moon" ? "the " : ""}${Name(body)} does not ${rising ? "rise" : "set"} here within two days`);
-    const err = body.sgp4 ? Math.hypot(0.15, posError(body, e.t, horizontal(body, e.t, p).dist)) : 0.15;
+    const err = body.sgp4 || body.orbits ? Math.hypot(0.15, posError(body, e.t, horizontal(body, e.t, p).dist)) : 0.15;
     return dateQ(env, UNum.uncertain(e.t, Math.min(err / e.rate, 3600)));
   };
   for (const [name, rising] of [["rising", true], ["setting", false]]) {
     b[name] = (x, t, p, h0) => riseOrSet(name, bodyOf(name, x), when(name, t, pre), where(name, p, pre), h0, rising);
   }
-  // on the meridian, to a few seconds
+  // on the meridian, to a few seconds (minor planets and comets: also
+  // their error in right ascension, 240 s a degree)
   b.transit = (x, t, p) => {
     const body = bodyOf("transit", x, ["star", "orbit"]);
     const e = transit(body, when("transit", t, pre), where("transit", p, pre)[1]);
     if (e === null) throw new UnitError(`transit: no transit of ${Name(body)} within two days`);
-    return dateQ(env, UNum.uncertain(e, 2));
+    return dateQ(env, UNum.uncertain(e, body.orbits ? Math.min(Math.hypot(2, 240 * posError(body, e) / Math.cos(equatorial(body, e).dec * RAD)), 43200) : 2));
   };
 
   // The passes of a satellite over a place, for a day or the days given
@@ -374,6 +403,7 @@ function skyBuiltins(env, b) {
     const body = bodyOf("moons", x, []);
     if (!MOON_PLANETS.includes(body)) throw new UnitError("moons: the planets with moons are Mars, Jupiter, Saturn, Uranus and Neptune");
     const u = when("moons", t, pre), m = moons(body, u);
+    if (m.outOfRange) throw new UnitError(`moons: the positions of ${Name(body)}'s moons cover ${moonSpan(body).join("–")}; choose a date within that interval`);
     const sec = (d, e) => env.convert(new Q(UNum.uncertain(d * RAD, e * RAD)), ["arcsec"]);
     const v = [m.moons.map((o) => sec(o.east, o.err)), m.moons.map((o) => sec(o.north, o.err))];
     v.heads = ["east", "north"];
@@ -393,6 +423,7 @@ function skyBuiltins(env, b) {
   b.moonpos = (x, t) => {
     const moon = moonOf("moonpos", x), u = when("moonpos", t, '"Io", ');
     const o = moons(planetOf(moon), u).moons.find((m) => m.name === moon);
+    if (!o) throw new UnitError(`moonpos: the positions of ${Name(planetOf(moon))}'s moons cover ${moonSpan(planetOf(moon)).join("–")}; choose a date within that interval`);
     return [o.east, o.north].map((d) => env.convert(new Q(UNum.uncertain(d * RAD, o.err * RAD)), ["arcsec"]));
   };
   // The next events of a moon from t on, one of each kind (within 30
@@ -404,7 +435,7 @@ function skyBuiltins(env, b) {
   const KIND_TEXT = { transit: "transit", shadow: "shadow", eclipsed: "eclipse", occulted: "occultation" };
   b.moonevents = (x, t, kind) => {
     const moon = moonOf("moonevents", x), u = when("moonevents", t, '"Io", ');
-    if (Math.abs(centuries(u)) > 1) throw new UnitError("moonevents: predictions cover 1900–2100; choose a date within that interval");
+    if (!moonsInRange(planetOf(moon), u)) throw new UnitError(`moonevents: predictions for ${Name(planetOf(moon))}'s moons cover ${moonSpan(planetOf(moon)).join("–")}; choose a date within that interval`);
     const want = kind === undefined ? null : KINDS[typeof kind === "string" ? kind.trim().toLowerCase() : ""];
     if (kind !== undefined && !want) throw new UnitError('moonevents: the kinds are "eclipse", "occultation", "transit" and "shadow"');
     // the next of each kind

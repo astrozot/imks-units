@@ -27,7 +27,7 @@ import tzlookup from './tzlookup.js';
 import { timezoneAt } from './timezoneboundaries.js';
 import { SAT_GROUPS, chosenGroups, chooseGroups, loadSatellites, onSatellites, satelliteList, satelliteStatus } from './satellites.js';
 import { stepPlaybackSpeed, formatPlaybackSpeed, setSatellites, skyObjectAt, skyFrame, createSkyAnimator, skyChart, unprojectSky, rotateSky, chartRadius, objectDetails, catalogDetailCoordinates, chartLegend, placeLabels, searchSky, searchAngularField, findObject, limitTime, pointVector, unit3, dot3, esc, R, SKY_IDENTITY, DEFAULT_LAYERS, lookAt, projectVector, refractVector, refraction, horizonToJ2000, setFaintStars, faintCount, faintDepth, faintHasRadialVelocities, setMinorBodies, hasMoons, horizontalVector, diskRadius, horizonToGalactic } from './coelum.js';
-import { observerOrigin, riseSet, planetOf, siderealTime, deltaT, deltaTError, season } from './astro.js';
+import { observerOrigin, riseSet, planetOf, siderealTime, deltaT, deltaTError, season, moonsInRange, moonSpan } from './astro.js';
 import { DELTA_T_SHIFTS, deltaTShift, setDeltaTShift } from './deltatshift.js';
 import { searchPlaces, fetchPlace, fetchElevation, PLACE_LOOKUP_VERSION } from './lookup.js';
 import { skyScene, skyPointScale, nearbySkyObjects, SKY_LAYERS, defaultSkyView, skyRadius, moonTexture } from './coelumsky.js';
@@ -482,13 +482,13 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (!object || !detailShown || observerOrigin(place) !== 'topocentric' || (object.coordinateOrigin && object.coordinateOrigin !== 'topocentric')) { hideDetailEvents(); return; }
     eventRoot.hidden = false;
     const zone = timeZone(), [start, end] = skyDayBounds(t, zone);
-    const key = JSON.stringify([object.name, object.satellite?.epoch, start, end, place, zone]);
+    const key = JSON.stringify([object.name, object.satellite?.epoch, start, end, place, zone, airPreferences.temperature, airPreferences.pressure]);
     if (detailEvents?.key === key && detailEvents.terrain === terrain) return;
     detailEvents?.controller?.abort();
     const state = {key, terrain, controller: new AbortController()};
     detailEvents = state;
     eventRoot.innerHTML = '<p class="coelum-panel-note" role="status">Calculating rise and set times…</p>';
-    detailRiseSet({...object}, start, end, [...place], terrain, {signal: state.controller.signal}).then(result => {
+    detailRiseSet({...object}, start, end, [...place], terrain, {signal: state.controller.signal, settings: airPreferences}).then(result => {
       if (detailEvents !== state || !root.isConnected) return;
       state.controller = null;
       const times = (events, event) => events[event].length ? events[event].map((time, i) => esc(`${skyClock(time, zone)} ${skyTimeZone(time, zone)} · ${events[event + 'Az'][i].toFixed(1)}°`)).join('<br>')
@@ -1526,7 +1526,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     const o = frame.bodies.find((b) => b.body === moons.planet);
     if (!o) return;
     const lit = (1 + Math.cos(o.phase * R)) * 50, diameter = 2 * diskRadius(o) * 3600;
-    $('.coelum-moons-data').textContent = `${lit.toFixed(0)} % lit · ${diameter.toFixed(1)}″ · mag ${o.mag.toFixed(1).replace('-', '−')} · ${(o.dist / 149597870.7).toFixed(2)} au`;
+    const note = moons.planet !== 'mercury' && moons.planet !== 'venus' && !moonsInRange(moons.planet, frame.t) ? ` · moons only for ${moonSpan(moons.planet).join('–')}` : '';
+    $('.coelum-moons-data').textContent = `${lit.toFixed(0)} % lit · ${diameter.toFixed(1)}″ · mag ${o.mag.toFixed(1).replace('-', '−')} · ${(o.dist / 149597870.7).toFixed(2)} au${note}`;
   };
   // The telescope view also offers Mars surface interaction.
   const marsSurface = () => {
@@ -1918,12 +1919,13 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     localButton.title = `Local: ${zoneLabel}`;
     for (const button of root.querySelectorAll('[data-time-zone]')) button.setAttribute('aria-pressed', String(button.dataset.timeZone === mode));
     $('.coelum-events-head').textContent = datedEvents ? `Events of ${skyTimeInput(t, timeZone()).split(' ')[0]}` : 'Events of the day';
-    const [start, end] = skyDayBounds(t, timeZone()), key = `${start},${end},${place.join(',')}`;
+    const [start, end] = skyDayBounds(t, timeZone()), key = `${start},${end},${place.join(',')},${airPreferences.temperature},${airPreferences.pressure},${Boolean(airForecast)}`;
     if (key === eventsDay) return;
     eventsDay = key;
     if (observerOrigin(place) !== 'topocentric') { events.innerHTML = '<p class="coelum-panel-note">Rise, set and twilight times require a location on Earth’s surface.</p>'; return; }
     const found = EVENTS.map(([label, body, rising, h0]) => {
-      const e = riseSet(body, start, place, rising, h0);
+      // through the air the sky is drawn with, over a level horizon
+      const e = riseSet(body, start, place, rising, h0, { settings: airPreferences, forecast: true });
       return e && e.t < end ? { label, t: e.t } : { label, t: null };
     });
     events.innerHTML = found.filter((e) => e.t !== null).sort((a, b) => a.t - b.t).map((e) => {
@@ -2471,6 +2473,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       else if (o.type === 'constellation' && !L.constellations) hidden = 'Not displayed: Constellations layer is off';
       else if ((o.body === 'minor' || o.body === 'comet') && !L.minor && o.name !== selected && !revealed.has(o.name)) hidden = 'Not displayed: Minor planets layer is off';
       else if (o.body === 'satellite' && !L.satellites && o.name !== selected && !revealed.has(o.name)) hidden = 'Not displayed: Satellites layer is off';
+      else if (o.outOfRange) hidden = `Not displayed: orbital elements for ${o.orbitYears}`;
       else if (o.hidden) hidden = 'Not displayed in the current view';
       else if (mode === 'chart' && o.type === 'star' && !o.body && o.mag - (L.starBoost || 0) > L.magnitude) hidden = 'Not displayed: fainter than the magnitude limit';
     }

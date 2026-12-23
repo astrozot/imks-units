@@ -2,7 +2,7 @@
 // Photo metadata (js/photometa.js): EXIF in synthetic JPEG, HEIF, PNG and
 // WebP files, Apple's gravity note, and the camera built from them.
 import assert from 'node:assert/strict';
-import { readPhotoMeta, photoMetaFromFile, pictureGravity, tiltOf, photoHeading, photoFocal, photoRotation, originalExif, exifBlock, withExif } from '../js/photometa.js';
+import { readPhotoMeta, photoMetaFromFile, pictureGravity, tiltOf, photoHeading, photoFocal, photoRotation, originalExif, exifBlock, withExif, takenAtPlace } from '../js/photometa.js';
 import { cameraRotation } from '../terra/mountains.js';
 
 const RAD = Math.PI / 180;
@@ -257,5 +257,23 @@ for (const roll of [10, -10]) {
   assert.equal((await originalExif(new Blob([heif(iphone(true), 3000)]), { head: 200 })).le, true);
   assert.equal(await originalExif(new Blob([new Uint8Array([1, 2, 3])])), null);
   assert.throws(() => withExif(new Uint8Array([1, 2]), new Uint8Array(8)));
+}
+// A clock without its zone, read in the zone of the photo's place: Tokyo
+// in summer (+9), New York just after the clocks went forward (−4), with
+// the sub-second kept; left alone with a zone, without a place, or when
+// the place has no known zone.
+{
+  const at = (local, sub = 0) => ({ taken: { ms: Date.parse(local) + sub, source: 'device', local }, gps: { lat: 0, lon: 0 } });
+  const tokyo = takenAtPlace(at('2026-07-01T22:00:00', 250), () => 'Asia/Tokyo');
+  assert.deepEqual([tokyo.taken.ms, tokyo.taken.source, tokyo.taken.zone], [Date.UTC(2026, 6, 1, 13, 0, 0, 250), 'place', 'Asia/Tokyo']);
+  assert.equal(takenAtPlace(at('2026-03-08T03:30:00'), () => 'America/New_York').taken.ms, Date.UTC(2026, 2, 8, 7, 30));
+  assert.equal(takenAtPlace(at('2026-11-01T12:00:00'), () => 'America/New_York').taken.ms, Date.UTC(2026, 10, 1, 17));
+  const zoned = { taken: { ms: 1, source: 'zone', local: '2026-07-01T22:00:00' }, gps: { lat: 0, lon: 0 } };
+  assert.equal(takenAtPlace(zoned, () => 'Asia/Tokyo'), zoned);
+  const nowhere = { ...at('2026-07-01T22:00:00'), gps: null };
+  assert.equal(takenAtPlace(nowhere, () => 'Asia/Tokyo'), nowhere);
+  const unknown = at('2026-07-01T22:00:00');
+  assert.equal(takenAtPlace(unknown, () => null), unknown);
+  assert.equal(takenAtPlace(unknown, () => 'Not/AZone'), unknown);
 }
 console.log('photometa: ok');

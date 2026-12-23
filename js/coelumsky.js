@@ -586,7 +586,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   }
   for (const [name,color] of [[view.selected,view.selectionColor || '#ffe9a8'],...trackedNames(view).map(name=>[name,'#ff5555'])]) {
     const chosen = findObject(frame,name);
-    if (!chosen || chosen.body === 'sun' && chosen.hidden) continue;
+    if (!chosen || (chosen.body === 'sun' || chosen.outOfRange) && chosen.hidden) continue;
     const o = objects.find(x=>x.name===chosen.name), q = o || xy(chosen);
     if (o || q.z > -0.2 && !behind(q,chosen.dist ?? Infinity)) reticle(p,q.x,q.y,o ? o.radius : 3,color);
   }

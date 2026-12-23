@@ -11,6 +11,26 @@ export function spaceVector(ra, dec, pmra = 0, pmdec = 0, plx = 0, rv = null, ye
   return [radius * cd * ca - east * sa - north * sd * ca, radius * cd * sa + east * ca - north * sd * sa, radius * sd + north * cd];
 }
 
+// The error of a star's direction (arcseconds) at jd from the errors of its
+// catalog (star.err: proper motion, the larger component, in mas/yr;
+// parallax, mas; radial velocity, km/s, 30 if unknown, about the spread of
+// the stars near the Sun; star.src: G Gaia DR3, H Hipparcos, of epochs
+// 2016.0 and 1991.25). In rectilinear motion the star is at an angle
+// atan2(μΔ, 1 + kΔ) from its catalog place, Δ years from J2000, k its
+// radial velocity times its parallax: the error of the proper motion grows
+// linearly from the catalog's epoch, those of the parallax and the radial
+// velocity, through k, as μΔ², the perspective; the larger of the errors
+// along and across the motion.
+const CATALOG_EPOCH = { G: 2016, H: 1991.25 };
+export function catalogError(star, jd) {
+  const [pmError, plxError, rvError] = star.err || [2, 0, null], plx = star.plx > 0 ? star.plx : 0, rv = Number.isFinite(star.rv) ? star.rv : 0;
+  const years = (jd - 2451545) / 365.25, since = Math.abs(2000 + years - (CATALOG_EPOCH[star.src?.[0]] ?? 2000));
+  const mu = Math.hypot(star.pmra || 0, star.pmdec || 0) * MAS, c = 1 + rv * KM_S_TO_PC_YR * plx / 1000 * years, d = c * c + (mu * years) ** 2;
+  const kError = KM_S_TO_PC_YR / 1000 * Math.hypot(plx * (Number.isFinite(rvError) ? rvError : 30), rv * plxError);
+  const along = Math.hypot(pmError * MAS * since * Math.abs(c) / d, mu * years * years / d * kError), across = pmError * MAS * since / Math.sqrt(d);
+  return Math.max(along, across) / MAS / 1000;
+}
+
 const components = new Map(BINARY_SYSTEMS.flatMap((s) => s.components.map((c, i) => [c.id, { system: s, component: c, index: i }])));
 export const binaryComponent = (id) => components.get(id) || null;
 
@@ -90,7 +110,7 @@ export function withBinaryStars(rows) {
   const result = rows.filter((s) => !s[13] && !replaced.has(s[0] ? `HIP ${s[0]}` : s[9] || s[10]));
   for (const s of BINARY_SYSTEMS) for (const c of s.components) {
     const { vector: v, plx } = binaryState(c.id, 2451545), ra = (Math.atan2(v[1], v[0]) / R + 360) % 360, dec = Math.atan2(v[2], Math.hypot(v[0], v[1])) / R;
-    result.push([c.hip || 0, ra, dec, c.mag, c.bv, 1, s.barycentre.pmra, s.barycentre.pmdec, plx, c.name, c.aliases.join('|'), c.spect || '', s.barycentre.rv, c.id]);
+    result.push([c.hip || 0, ra, dec, c.mag, c.bv, 1, s.barycentre.pmra, s.barycentre.pmdec, plx, c.name, c.aliases.join('|'), c.spect || '', s.barycentre.rv, c.id, s.barycentre.errors || null, s.barycentre.sources || '']);
   }
   return result.sort((a, b) => a[3] - b[3]);
 }

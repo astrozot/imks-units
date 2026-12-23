@@ -280,6 +280,9 @@ try {
       const angle = Math.atan2(north.y, north.x) + Math.PI / 2;
       g.translate(W / 2, H / 2); g.rotate(angle); g.drawImage(reference, -W / 2, -H / 2);
       const expected = g.getImageData(0, 0, W, H).data;
+      // Release each reference context: past 16 live ones the browser drops
+      // the oldest, the sky's own, unless garbage collection came first.
+      reference.getContext('webgl').getExtension('WEBGL_lose_context')?.loseContext();
       let difference = 0, count = 0;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const i = 4 * (y * W + x);
@@ -333,6 +336,7 @@ try {
           const angle = Math.atan2(north.y, north.x) + Math.PI / 2;
           g.translate(W / 2, H / 2); g.rotate(angle); g.drawImage(reference, -W / 2, -H / 2);
           const expected = g.getImageData(0, 0, W, H).data;
+          reference.getContext('webgl').getExtension('WEBGL_lose_context')?.loseContext();
           let difference = 0, count = 0;
           const sample = Math.min(28, Math.floor(visible.radius * 0.65));
           for (let y = H / 2 - sample; y <= H / 2 + sample; y++) for (let x = W / 2 - sample; x <= W / 2 + sample; x++) {

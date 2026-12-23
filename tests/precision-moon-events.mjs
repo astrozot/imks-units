@@ -1,5 +1,7 @@
 // Native finite-contact event searches and sampled map playback. Set
-// EXTENDED_STAGED to exercise the exact hosted dataset instead of fixtures.
+// EXTENDED_STAGED to exercise the exact hosted dataset instead of fixtures:
+// a release's v3 directory, or its URL with STAGED_CACHE a directory that
+// keeps the chunks fetched (each is checked against its hash on use).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -12,9 +14,15 @@ import {nativeMoonGeometry} from '../js/precisionmoons.js';
 import {interpolatedPrecisionEphemeris} from '../js/precisioninterpolate.js';
 import {shadowMap} from '../js/astro.js';
 const blocks=new Map();
+async function staged(pathname){
+ const base=process.env.EXTENDED_STAGED;if(!/^https?:/.test(base))return fs.readFile(path.join(base,pathname));
+ const file=path.join(process.env.STAGED_CACHE,pathname);try{return await fs.readFile(file);}catch{/* not fetched yet */}
+ const response=await fetch(new URL(pathname.slice(1),base.endsWith('/')?base:base+'/'),{headers:{'User-Agent':'coelum-test'}});if(!response.ok)throw new Error(`${pathname}: HTTP ${response.status}`);
+ const bytes=Buffer.from(await response.arrayBuffer());await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,bytes);return bytes;
+}
 const files=Object.fromEntries(await Promise.all(['de440','jup365','sat441','iers'].map(async id=>[id,await fs.readFile(new URL(`fixtures/${id==='iers'?'iers-native.txt':id+'-native.bsp'}`,import.meta.url))])));
 async function pack(job){
- if(process.env.EXTENDED_STAGED){const session=await createStaticSession('https://native.test/',()=>{},undefined,async url=>{const pathname=new URL(url).pathname;if(/\/kernels\/.*\/[0-9]{6}\.bin$/.test(pathname))blocks.set(pathname,true);return new Response(await fs.readFile(path.join(process.env.EXTENDED_STAGED,pathname)));});try{const p=readPrecisionPack(await nativeEphemerisPack(job,session.descriptors,session.read));assert.ok(session.stats.peakResidentBytes<=1048576);return p;}finally{session.dispose();}}
+ if(process.env.EXTENDED_STAGED){const session=await createStaticSession('https://native.test/',()=>{},undefined,async url=>{const pathname=new URL(url).pathname;if(/\/kernels\/.*\/[0-9]{6}\.bin$/.test(pathname))blocks.set(pathname,true);return new Response(await staged(pathname));});try{const p=readPrecisionPack(await nativeEphemerisPack(job,session.descriptors,session.read));assert.ok(session.stats.peakResidentBytes<=1048576);return p;}finally{session.dispose();}}
  return readPrecisionPack(await nativeEphemerisPack(job,Object.fromEntries(Object.entries(files).map(([id,b])=>[id,{bytes:b.length}])),async(id,o,n)=>new Uint8Array(files[id].subarray(o,o+n))));
 }
 const t=Date.parse('2024-04-08T00:00Z')/1000,report={moonEvents:[],maps:[],independentContacts:0,maxReferenceSeconds:0};
@@ -44,9 +52,9 @@ for(const job of [{kind:'solar',t:Date.parse('2024-04-08T18:42Z')/1000,place:[32
  }else report.maps.push({kind:job.kind,calculationMs:r.calculationMs});
 }
 if(process.env.REFERENCE_KERNELS&&process.env.EXTENDED_STAGED){
- const manifest=JSON.parse(await fs.readFile(path.join(process.env.EXTENDED_STAGED,'manifest.json')));await fs.mkdir(process.env.REFERENCE_KERNELS,{recursive:true});
+ const manifest=JSON.parse(await staged('/manifest.json'));await fs.mkdir(process.env.REFERENCE_KERNELS,{recursive:true});
  for(const [id,d] of Object.entries(manifest.kernels).filter(([id])=>['de440','mar099','jup365','sat441','ura184','nep097'].includes(id))){
-  const handle=await fs.open(path.join(process.env.REFERENCE_KERNELS,id+'.bsp'),'w');try{await handle.truncate(d.bytes);const prefix='/'+d.path+'/';for(const key of blocks.keys())if(key.startsWith(prefix)){const data=await fs.readFile(path.join(process.env.EXTENDED_STAGED,key));await handle.write(data,0,data.length,Number(path.basename(key,'.bin'))*(d.chunkBytes??manifest.chunkBytes));}}finally{await handle.close();}
+  const handle=await fs.open(path.join(process.env.REFERENCE_KERNELS,id+'.bsp'),'w');try{await handle.truncate(d.bytes);const prefix='/'+d.path+'/';for(const key of blocks.keys())if(key.startsWith(prefix)){const data=await staged(key);await handle.write(data,0,data.length,Number(path.basename(key,'.bin'))*(d.chunkBytes??manifest.chunkBytes));}}finally{await handle.close();}
  }
 }
 console.log(JSON.stringify(report,null,2));if(process.env.REPORT)await fs.writeFile(process.env.REPORT,JSON.stringify(report,null,2)+'\n');

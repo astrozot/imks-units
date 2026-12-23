@@ -10,7 +10,8 @@ import { createGlobeGL } from './globegl.js';
 import { mapSVG, mapView, unproject } from "./eclipsemap.js";
 import { geoLines, whenGeoLines } from "./geolines.js";
 import { lunarAppearance, moonTexture } from './coelumsky.js';
-import { planetMap } from './skyview.js';
+import { planetMap, lunarElevation } from './skyview.js';
+import { solarLimbContacts, occultationLimbContacts } from './lunarcontacts.js';
 import { osmMap, TILES } from "./osmmap.js";
 import { shadowMap, solarContacts, solarLocal, solarPhase, occultationLocal, horizontal } from "./astro.js";
 import {interpolatedPrecisionEphemeris} from './precisioninterpolate.js';
@@ -434,12 +435,55 @@ function mountMap(root, m, host, { head = "", caption = [], onSelectPlace = null
     const seen = up(l.altC1) || up(l.altMax) || up(l.altC4);
     const hms = (t) => new Date(Math.round(t) * 1000).toISOString().slice(11, 19);
     const lt = (t) => host.formatClock ? host.formatClock(t, place, true) : new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-    const rows = [["begins", l.C1, l.altC1], [`${l.kind} begins`, l.C2], ["maximum", l.max, l.altMax], [`${l.kind} ends`, l.C3], ["ends", l.C4, l.altC4]]
+    const rows = [["begins", l.C1, l.altC1, "C1"], [`${l.kind} begins`, l.C2, undefined, "C2"], ["maximum", l.max, l.altMax], [`${l.kind} ends`, l.C3, undefined, "C3"], ["ends", l.C4, l.altC4, "C4"]]
       .filter(([, t]) => Number.isFinite(t))
-      .map(([n, t, a]) => `<tr><td>${n}${a !== undefined && !up(a) ? " (Sun down)" : ""}</td><td>${hms(t)}</td>${host.utc ? "" : `<td>${lt(t)}</td>`}</tr>`).join("");
+      .map(([n, t, a, k]) => `<tr${k ? ` data-limb="${k}"` : ""}><td>${n}${a !== undefined && !up(a) ? " (Sun down)" : ""}</td><td>${hms(t)}</td>${host.utc ? "" : `<td>${lt(t)}</td>`}</tr>`).join("");
     localBox.innerHTML = `<p>${head}: ${l.kind} eclipse${seen ? "" : ", the Sun down"}, magnitude ${l.magnitude.toFixed(3)}, ${(l.obscuration * 100).toFixed(l.obscuration > 0.995 && l.obscuration < 1 ? 1 : 0)}% of the Sun covered, the Sun ${Math.round(l.altMax)}° high at the maximum</p>
       <table class="map-contacts"><tr><th></th><th>UTC</th>${host.utc ? "" : (host.formatClock ? "<th>Selected time</th>" : "<th>Device time</th>")}</tr>${rows}</table>
+      <p class="sky-hint map-limb">${SMOOTH_LIMB}</p>
       ${actions}`;
+    showLimb();
+  };
+  // The lunar terrain: each contact's shift from the smooth limb
+  // (lunarcontacts.js), with the detailed Moon at hand; kept for the place
+  // and the event, as the precise ephemeris draws the table again.
+  let limbRun = 0, limbKept = null;
+  const SMOOTH_LIMB = "Contacts for a smooth lunar limb; with the detailed Moon downloaded, they are corrected for its terrain.";
+  const showLimb = async () => {
+    const run = ++limbRun, event = l, at = place;
+    const note = () => (run === limbRun ? localBox.querySelector(".map-limb") : null);
+    if (!event || !note()) return;
+    const key = JSON.stringify([at, Math.round(event.max), occ ? occName(occ) : "sun"]);
+    let r = limbKept?.key === key ? limbKept.r : undefined;
+    if (r === undefined) {
+      const field = await lunarElevation().catch(() => null);
+      if (!note()) return;
+      if (!field) return;
+      note().textContent = "Correcting for the lunar terrain…";
+      // let the table show first: this takes a few tenths of a second
+      await new Promise((done) => setTimeout(done, 30));
+      if (!note()) return;
+      try { r = occ ? occultationLimbContacts(event, occ.target, at, { field }) : solarLimbContacts(event, at, { field }); } catch { r = null; }
+      limbKept = { key, r };
+    }
+    if (!note()) return;
+    if (!r) { note().textContent = SMOOTH_LIMB; return; }
+    const table = localBox.querySelector(".map-contacts");
+    table.rows[0].insertAdjacentHTML("beforeend", "<th>Lunar terrain</th>");
+    for (const row of [...table.rows].slice(1)) {
+      const k = row.dataset.limb, s = k ? r.shifts[k] : undefined;
+      row.insertAdjacentHTML("beforeend", `<td>${s === undefined ? "" : s === null ? "—" : `${s < 0 ? "−" : "+"}${Math.abs(s).toFixed(1)} s`}</td>`);
+    }
+    const parts = ["Lunar terrain: shifts of the contacts from the smooth limb, from the LOLA elevation map and the Moon's libration at each contact"];
+    const hms = (t) => new Date(Math.round(t) * 1000).toISOString().slice(11, 19);
+    if (!occ && event.C2 !== null && !r.central) parts.push(event.kind === "annular" ? "Lunar mountains keep the ring broken here" : "The lunar valleys leave no totality here: Baily's beads remain");
+    if (occ && !r.occulted) parts.push("With the lunar terrain, it is not hidden here");
+    else if (occ && r.events.length > 2) {
+      const hidden = [];
+      for (let i = 0; i < r.events.length; i++) if (r.events[i][1]) hidden.push(`${hms(r.events[i][0])}–${r.events[i + 1] ? hms(r.events[i + 1][0]) : "?"}`);
+      parts.push(`Grazing along the lunar terrain: hidden ${hidden.join(", ")}`);
+    }
+    note().textContent = parts.join(" · ");
   };
   // the occultation seen from the place: its contacts (UTC, and local),
   // the target's altitude (below the horizon marked) and the Sun's
@@ -449,14 +493,18 @@ function mountMap(root, m, host, { head = "", caption = [], onSelectPlace = null
     const alt = (t) => horizontal(occ.target, t, place).alt, up = (t) => alt(t) > -0.5;
     const hms = (t) => new Date(Math.round(t) * 1000).toISOString().slice(11, 19);
     const lt = (t) => host.formatClock ? host.formatClock(t, place, true) : new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-    const rows = (l.r ? [["first contact", l.first], [l.covers ? "disappears" : "second contact", l.C2], [l.covers ? "reappears" : "third contact", l.C3], ["last contact", l.last]]
-      : [["disappears", l.first], ["reappears", l.last]])
+    // the terrain shifts the globe's contacts, not those of Saturn's rings
+    const outer = (k) => (l.first === l[k] ? k : undefined);
+    const rows = (l.r ? [["first contact", l.first, outer("C1")], [l.covers ? "disappears" : "second contact", l.C2, "C2"], [l.covers ? "reappears" : "third contact", l.C3, "C3"], ["last contact", l.last, l.last === l.C4 ? "C4" : undefined]]
+      : [["disappears", l.first, "C1"], ["reappears", l.last, "C4"]])
       .filter(([, t]) => Number.isFinite(t))
-      .map(([n, t]) => `<tr><td>${n}${up(t) ? "" : ` (${esc(TN)} down)`}</td><td>${hms(t)}</td>${host.utc ? "" : `<td>${lt(t)}</td>`}</tr>`).join("");
+      .map(([n, t, k]) => `<tr${k ? ` data-limb="${k}"` : ""}><td>${n}${up(t) ? "" : ` (${esc(TN)} down)`}</td><td>${hms(t)}</td>${host.utc ? "" : `<td>${lt(t)}</td>`}</tr>`).join("");
     const seen = [l.first, l.max, l.last].some(up), sun = horizontal("sun", l.max, place).alt;
     localBox.innerHTML = `<p>${head}: ${esc(TN)} occulted${seen ? `, ${Math.round(alt(l.max))}° high` : ", below the horizon"}, the Sun ${Math.abs(Math.round(sun))}° ${sun < 0 ? "below the horizon" : "high"}</p>
       <table class="map-contacts"><tr><th></th><th>UTC</th>${host.utc ? "" : (host.formatClock ? "<th>Selected time</th>" : "<th>Device time</th>")}</tr>${rows}</table>
+      ${occ.front === "moon" ? `<p class="sky-hint map-limb">${SMOOTH_LIMB}</p>` : ""}
       ${actions}`;
+    if (occ.front === "moon") showLimb();
   };
   function pick(p) {
     m=originalMap;c=originalContacts;playbackEphemeris=null;

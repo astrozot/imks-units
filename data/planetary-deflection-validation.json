@@ -1,0 +1,690 @@
+{
+ "status": "Planetary deflection agrees with Skyfield and ERFA",
+ "reference": "Skyfield 1.55 apparent() and ERFA ld/ldn: tools/planetary-deflection-reference.py",
+ "cases": 83,
+ "maxShiftMas": 15.950259842488988,
+ "maxDifferenceSkyfieldMas": 0.003304392475035184,
+ "maxDifferenceErfaMas": 0.0015504980698141226,
+ "occultation45CapContactShiftSeconds": {
+  "C1": 6.068935394287109,
+  "C4": -6.125888824462891
+ },
+ "performance": {
+  "node": "v24.21.0",
+  "method": "Medians of 25 interleaved runs; legacy DE440s pack (all four deflectors present)",
+  "without": {
+   "starPositionMicroseconds": 5.11,
+   "occultationMilliseconds": 4.92
+  },
+  "with": {
+   "starPositionMicroseconds": 8.4,
+   "occultationMilliseconds": 5.59
+  }
+ },
+ "rows": [
+  {
+   "label": "jupiter HIP 29225 3 Gem",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.8487,
+   "skyfieldMas": 0.0033,
+   "erfaMas": 0.0011
+  },
+  {
+   "label": "jupiter HIP 29225 3 Gem",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 13.4271,
+   "skyfieldMas": 0.0028,
+   "erfaMas": 0.001
+  },
+  {
+   "label": "jupiter HIP 29225 3 Gem",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.0232,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0006
+  },
+  {
+   "label": "jupiter HIP 29225 3 Gem",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.2275,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0002
+  },
+  {
+   "label": "jupiter HIP 29225 3 Gem",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.812,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "jupiter HIP 80975 ω Oph",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.7644,
+   "skyfieldMas": 0.0032,
+   "erfaMas": 0.0015
+  },
+  {
+   "label": "jupiter HIP 80975 ω Oph",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 13.9269,
+   "skyfieldMas": 0.0029,
+   "erfaMas": 0.0013
+  },
+  {
+   "label": "jupiter HIP 80975 ω Oph",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.0889,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0008
+  },
+  {
+   "label": "jupiter HIP 80975 ω Oph",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.2399,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0003
+  },
+  {
+   "label": "jupiter HIP 80975 ω Oph",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.8128,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "jupiter HIP 107232 44 Cap",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.5885,
+   "skyfieldMas": 0.0032,
+   "erfaMas": 0.0014
+  },
+  {
+   "label": "jupiter HIP 107232 44 Cap",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 13.6267,
+   "skyfieldMas": 0.0028,
+   "erfaMas": 0.0012
+  },
+  {
+   "label": "jupiter HIP 107232 44 Cap",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.0571,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0007
+  },
+  {
+   "label": "jupiter HIP 107232 44 Cap",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.243,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0003
+  },
+  {
+   "label": "jupiter HIP 107232 44 Cap",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.8131,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "saturn HIP 75730 ζ¹ Lib",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 2.8619,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0002
+  },
+  {
+   "label": "saturn HIP 75730 ζ¹ Lib",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 1.1496,
+   "skyfieldMas": 0.0003,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "saturn HIP 75730 ζ¹ Lib",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.2874,
+   "skyfieldMas": 0.0001,
+   "erfaMas": 0
+  },
+  {
+   "label": "jupiter HIP 13327 σ Ari",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.7841,
+   "skyfieldMas": 0.0033,
+   "erfaMas": 0.0005
+  },
+  {
+   "label": "jupiter HIP 13327 σ Ari",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 12.8282,
+   "skyfieldMas": 0.0026,
+   "erfaMas": 0.0004
+  },
+  {
+   "label": "jupiter HIP 13327 σ Ari",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.0839,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0003
+  },
+  {
+   "label": "jupiter HIP 13327 σ Ari",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.2476,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "jupiter HIP 13327 σ Ari",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.8131,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0
+  },
+  {
+   "label": "saturn HIP 103226 19 Cap",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 2.8856,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0003
+  },
+  {
+   "label": "saturn HIP 103226 19 Cap",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 1.1518,
+   "skyfieldMas": 0.0003,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "saturn HIP 103226 19 Cap",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.2854,
+   "skyfieldMas": 0.0001,
+   "erfaMas": 0
+  },
+  {
+   "label": "jupiter HIP 78820 Acrab",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.9305,
+   "skyfieldMas": 0.0033,
+   "erfaMas": 0.0006
+  },
+  {
+   "label": "jupiter HIP 78820 Acrab",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 13.8312,
+   "skyfieldMas": 0.0029,
+   "erfaMas": 0.0005
+  },
+  {
+   "label": "jupiter HIP 78820 Acrab",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.1228,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0003
+  },
+  {
+   "label": "jupiter HIP 78820 Acrab",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.2456,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "jupiter HIP 78820 Acrab",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.8126,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0
+  },
+  {
+   "label": "jupiter HIP 80975 ω Oph",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 13.9659,
+   "skyfieldMas": 0.0029,
+   "erfaMas": 0.0013
+  },
+  {
+   "label": "jupiter HIP 80975 ω Oph",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.114,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0007
+  },
+  {
+   "label": "jupiter HIP 80975 ω Oph",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.2495,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0003
+  },
+  {
+   "label": "jupiter HIP 80975 ω Oph",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.8131,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "jupiter HIP 92845 ν² Sgr",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.7021,
+   "skyfieldMas": 0.0032,
+   "erfaMas": 0.0013
+  },
+  {
+   "label": "jupiter HIP 92845 ν² Sgr",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 13.1009,
+   "skyfieldMas": 0.0027,
+   "erfaMas": 0.0011
+  },
+  {
+   "label": "jupiter HIP 92845 ν² Sgr",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.071,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0007
+  },
+  {
+   "label": "jupiter HIP 92845 ν² Sgr",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.2505,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0003
+  },
+  {
+   "label": "jupiter HIP 92845 ν² Sgr",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.8129,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "jupiter HIP 92761 Ainalrami",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.7226,
+   "skyfieldMas": 0.0033,
+   "erfaMas": 0.0012
+  },
+  {
+   "label": "jupiter HIP 92761 Ainalrami",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 13.702,
+   "skyfieldMas": 0.0029,
+   "erfaMas": 0.001
+  },
+  {
+   "label": "jupiter HIP 92761 Ainalrami",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.097,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0006
+  },
+  {
+   "label": "jupiter HIP 92761 Ainalrami",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.2393,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0002
+  },
+  {
+   "label": "jupiter HIP 92761 Ainalrami",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.8132,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "jupiter HIP 107302 45 Cap",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.9422,
+   "skyfieldMas": 0.0033,
+   "erfaMas": 0.0005
+  },
+  {
+   "label": "jupiter HIP 107302 45 Cap",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 13.9418,
+   "skyfieldMas": 0.0029,
+   "erfaMas": 0.0004
+  },
+  {
+   "label": "jupiter HIP 107302 45 Cap",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.1258,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0002
+  },
+  {
+   "label": "jupiter HIP 107302 45 Cap",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.2521,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "jupiter HIP 107302 45 Cap",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.8136,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0
+  },
+  {
+   "label": "jupiter HIP 107232 44 Cap",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.5305,
+   "skyfieldMas": 0.0032,
+   "erfaMas": 0.0012
+  },
+  {
+   "label": "jupiter HIP 107232 44 Cap",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 13.2123,
+   "skyfieldMas": 0.0027,
+   "erfaMas": 0.001
+  },
+  {
+   "label": "jupiter HIP 107232 44 Cap",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.0647,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0006
+  },
+  {
+   "label": "jupiter HIP 107232 44 Cap",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.2412,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0002
+  },
+  {
+   "label": "jupiter HIP 107232 44 Cap",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.8143,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "saturn HIP 80343 ψ Oph",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 2.8866,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0002
+  },
+  {
+   "label": "saturn HIP 80343 ψ Oph",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 1.1505,
+   "skyfieldMas": 0.0003,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "saturn HIP 80343 ψ Oph",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.2877,
+   "skyfieldMas": 0.0001,
+   "erfaMas": 0
+  },
+  {
+   "label": "jupiter HIP 34182 44 Gem",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.7967,
+   "skyfieldMas": 0.0033,
+   "erfaMas": 0.0007
+  },
+  {
+   "label": "jupiter HIP 34182 44 Gem",
+   "ratio": 1.2,
+   "place": true,
+   "shiftMas": 13.1316,
+   "skyfieldMas": 0.0027,
+   "erfaMas": 0.0006
+  },
+  {
+   "label": "jupiter HIP 34182 44 Gem",
+   "ratio": 2,
+   "place": false,
+   "shiftMas": 8.0931,
+   "skyfieldMas": 0.0017,
+   "erfaMas": 0.0003
+  },
+  {
+   "label": "jupiter HIP 34182 44 Gem",
+   "ratio": 5,
+   "place": false,
+   "shiftMas": 3.2402,
+   "skyfieldMas": 0.0007,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "jupiter HIP 34182 44 Gem",
+   "ratio": 20,
+   "place": false,
+   "shiftMas": 0.8122,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0
+  },
+  {
+   "label": "saturn limb",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 5.6644,
+   "skyfieldMas": 0.0014,
+   "erfaMas": 0.0003
+  },
+  {
+   "label": "uranus limb",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 2.04,
+   "skyfieldMas": 0.0002,
+   "erfaMas": 0.0001
+  },
+  {
+   "label": "neptune limb",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 2.4838,
+   "skyfieldMas": 0.0005,
+   "erfaMas": 0.0003
+  },
+  {
+   "label": "jupiter limb",
+   "ratio": 1.02,
+   "place": false,
+   "shiftMas": 15.9503,
+   "skyfieldMas": 0.0033,
+   "erfaMas": 0.0016
+  },
+  {
+   "label": "Earth altitude 3",
+   "ratio": null,
+   "place": true,
+   "shiftMas": 0.2721,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Earth altitude 30",
+   "ratio": null,
+   "place": true,
+   "shiftMas": 0.1653,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Earth altitude 80",
+   "ratio": null,
+   "place": true,
+   "shiftMas": 0.0241,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Earth altitude 3",
+   "ratio": null,
+   "place": true,
+   "shiftMas": 0.2741,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Earth altitude 30",
+   "ratio": null,
+   "place": true,
+   "shiftMas": 0.167,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Earth altitude 80",
+   "ratio": null,
+   "place": true,
+   "shiftMas": 0.0258,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Io behind the limb",
+   "ratio": 1.078633735599057,
+   "place": false,
+   "shiftMas": 0.0072,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Io behind the limb",
+   "ratio": 1.078633735599057,
+   "place": true,
+   "shiftMas": 0.3278,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Io in front the limb",
+   "ratio": 1.0519957564404083,
+   "place": false,
+   "shiftMas": 0.0001,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Io in front the limb",
+   "ratio": 1.0519957564404083,
+   "place": true,
+   "shiftMas": 0.1221,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Europa behind the limb",
+   "ratio": 1.0557744291261053,
+   "place": false,
+   "shiftMas": 0.0118,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Europa behind the limb",
+   "ratio": 1.0557744291261053,
+   "place": true,
+   "shiftMas": 0.2534,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Europa in front the limb",
+   "ratio": 1.0712375893932564,
+   "place": false,
+   "shiftMas": 0,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Europa in front the limb",
+   "ratio": 1.0712375893932564,
+   "place": true,
+   "shiftMas": 0.173,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Ganymede in front the limb",
+   "ratio": 1.0608685309983532,
+   "place": false,
+   "shiftMas": 0,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  },
+  {
+   "label": "Ganymede in front the limb",
+   "ratio": 1.0608685309983532,
+   "place": true,
+   "shiftMas": 0.2829,
+   "skyfieldMas": 0,
+   "erfaMas": 0
+  }
+ ]
+}

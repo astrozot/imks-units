@@ -18,14 +18,22 @@ export function elevationAt(field, u, v) {
   return -10 + (a * (1 - fy) + b * fy) * 0.0005;
 }
 export function buildLunarLimb(sky, field, { samples = 2 ** Math.ceil(Math.log2(field.width)), step = TAU / field.width } = {}) {
+  const radius = limbSampler(sky, field, { step }), result = new Float32Array(samples);
+  for (let i = 0; i < samples; i++) result[i] = radius(TAU * i / samples);
+  return result;
+}
+// The limb radius at one angle (radians from celestial west through north),
+// for contacts that need only part of the outline.
+export function limbSampler(sky, field, { step = TAU / field.width } = {}) {
   const p = sky.pole.map((v) => v / Math.hypot(...sky.pole));
   const h = Math.hypot(p[0], p[1]);
   const e1 = h < 1e-6 ? [1, 0, 0] : [-p[1] / h, p[0] / h, 0];
   const e2 = [p[1] * e1[2] - p[2] * e1[1], p[2] * e1[0] - p[0] * e1[2], p[0] * e1[1] - p[1] * e1[0]];
   const lon0 = sky.facing.lon * Math.PI / 180, vx = e1[2], vy = e2[2];
   // This bound follows the actual data, including synthetic validation maps.
-  let highest = -Infinity;
-  for (const v of field.data) highest = Math.max(highest, -10 + v * 0.0005);
+  // A field may carry it (km) to spare the scan when sampled often.
+  let highest = field.highest ?? -Infinity;
+  if (field.highest === undefined) for (const v of field.data) highest = Math.max(highest, -10 + v * 0.0005);
   const outer = 1 + highest / LUNAR_RADIUS_KM;
   // A finite observer sees the spherical tangent slightly toward the near
   // side. Normalize angular offsets by the same asin(R / distance) used by
@@ -42,9 +50,8 @@ export function buildLunarLimb(sky, field, { samples = 2 ** Math.ceil(Math.log2(
   // The highest possible terrain gives a safe bound at each depth, even
   // with perspective. Test the largest bounds first to prune the rest.
   depths.sort((a, b) => b[2] - a[2]);
-  const result = new Float32Array(samples);
-  for (let i = 0; i < samples; i++) {
-    const a = TAU * i / samples, cx = Math.cos(a), cy = Math.sin(a);
+  return (a) => {
+    const cx = Math.cos(a), cy = Math.sin(a);
     let best = 0;
     for (const [c, s, bound] of depths) {
       if (bound < best) break;
@@ -56,9 +63,8 @@ export function buildLunarLimb(sky, field, { samples = 2 ** Math.ceil(Math.log2(
       const v = 0.5 - Math.atan2(qz, Math.hypot(qx, qy)) / Math.PI;
       best = Math.max(best, projected(1 + elevationAt(field, u, v) / LUNAR_RADIUS_KM, c, s));
     }
-    result[i] = best;
-  }
-  return result;
+    return best;
+  };
 }
 // Append a closed outline to a Canvas/Path2D path. North is up before the
 // screen rotation; retain the same angular samples used by the GPU.

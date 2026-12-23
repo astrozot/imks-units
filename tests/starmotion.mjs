@@ -48,7 +48,8 @@ for(const name of ['Castor','Procyon','70 Ophiuchi','μ Cassiopeiae','β Coronae
   const hip=JSON.parse(fs.readFileSync(new URL('../data/binary-hipparcos-sources.json',import.meta.url)));
   for(const [name,id,masses,parallax,rv] of [
     ['μ Cassiopeiae','5336',[.7440,.1728],132.66,-97.4],
-    ['β Coronae Borealis','75695',[1.71,1.330],29.31,null],
+    // β CrB: SB9's systemic velocity (tools/stellar-uncertainty.py)
+    ['β Coronae Borealis','75695',[1.71,1.330],29.31,-18],
   ]){
     const system=BINARY_SYSTEMS.find(s=>s.name===name),b=system.barycentre,r=hip.records[id];
     assert.equal(r.AstroRef,'+');assert.equal(r.MultFlag,'O');
@@ -60,7 +61,9 @@ for(const name of ['Castor','Procyon','70 Ophiuchi','μ Cassiopeiae','β Coronae
   assert.equal(BINARY_SYSTEMS.find(s=>s.name==='Procyon').components[1].mag,10.8);
   assert.equal(BINARY_SYSTEMS.find(s=>s.name==='μ Cassiopeiae').components[1].mag,10.7);
   const tau=BINARY_SYSTEMS.find(s=>s.name==='80 Tauri'),b=tau.barycentre;
-  assert.deepEqual([b.epoch,b.pmra,b.pmdec,b.rv],[2457389,106.41,-25.72,null]);
+  // the primary's velocity (Pulkovo), its error with the orbital speed
+  assert.deepEqual([b.epoch,b.pmra,b.pmdec,b.rv],[2457389,106.41,-25.72,29.3]);
+  assert.ok(b.errors[2]>2.3&&/^.p$/.test(b.sources));
   assert.equal(b.distance,1000/20.984);assert.deepEqual(tau.masses,[1.63,1.11]);
   for(const [i,ra,dec] of [[0,67.53632737173,15.63773609543],[1,67.53644292906,15.63813853583]])
     assert.ok(angle(binaryState(tau.components[i].id,b.epoch).vector,spaceVector(ra,dec))<.015,'80 Tau absolute components agree with independent Gaia DR3 positions at J2016.0');

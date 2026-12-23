@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildLunarLimb, elevationAt, limbRadius, appendLunarLimb, LUNAR_RADIUS_KM } from '../js/lunarlimb.js';
+import { buildLunarLimb, limbSampler, elevationAt, limbRadius, appendLunarLimb, LUNAR_RADIUS_KM } from '../js/lunarlimb.js';
 const sky = { pole: [0, 1, 0], facing: { lon: 0 } };
 const field = { width: 1024, height: 512, data: new Uint16Array(1024 * 512).fill(20000) };
 for (const height of [-5, 0, 8]) {
@@ -25,6 +25,9 @@ assert.equal(elevationAt(field, 0, .5), elevationAt(field, 1, .5), 'Longitude wr
 assert.ok(Number.isFinite(elevationAt(field, -.2, -1)) && Number.isFinite(elevationAt(field, 1.2, 2)), 'Polar sampling clamps');
 const rotated = buildLunarLimb({ ...sky, facing: { lon: 180 } }, field, { samples: 512 });
 assert.ok(rotated[256] > 1.002 && rotated[0] < 1.00001, 'Libration rotates the terrain into the correct limb');
+// Contacts sample single angles: the same outline as the whole profile.
+const sampler = limbSampler({ ...sky, radius: .26 }, field), whole = buildLunarLimb({ ...sky, radius: .26 }, field, { samples: 512 });
+for (const i of [0, 37, 128, 255, 256, 400]) assert.equal(Math.fround(sampler(2 * Math.PI * i / 512)), whole[i]);
 const points = [], path = { moveTo: (x,y) => points.push([x,y]), lineTo: (x,y) => points.push([x,y]), closePath() {} };
 appendLunarLimb(path, new Float32Array([1, 1, 1, 1]), 10, 20, 2, Math.PI / 2);
 assert.ok(Math.hypot(points[0][0] - 10, points[0][1] - 22) < 1e-10, 'Canvas north rotation matches celestial west/north axes');

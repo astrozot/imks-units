@@ -12,8 +12,8 @@ https://astrolabium-ephemeris-data.marco-lombardi.workers.dev/v3/ .
 The original root endpoint is retained for older app versions. The public
 app itself must still be released through its normal publication workflow.
 
-The complete deployment contains 5,841 assets (including the retained old
-dataset) and about 2.8 GB of logical payload. These are hosted files, not a
+The complete deployment contains 11,160 assets (including the retained old
+dataset) and about 5.6 GB of logical payload. These are hosted files, not a
 phone download or app-install bundle. The phone normally fetches only a
 few MiB for a first date/body, then reuses cached chunks. Published data:
 
@@ -77,11 +77,14 @@ selected-location contacts remain worker calculations. Tapping a new
 place returns the map/contacts to the compact model until JPL is explicitly
 requested there. No new hosted assets or service calculations are needed.
 
-`tests/precision-moon-events.mjs` checks six epochs (1900, 2000, 2009, 2024,
-2025, 2099) with `EXTENDED_STAGED` pointing to the published v3 snapshot.
+`tests/precision-moon-events.mjs` checks nine dates (1900, 2000, 2007,
+2009, 2024, 2025, two in 2046, 2099) for Mars, Jupiter, Saturn, Uranus and
+Neptune with `EXTENDED_STAGED` pointing to the published v3 snapshot.
 It checks each event boundary and midpoint, null full contacts, the raw
 1 MiB cap, native maps and sampled solar-shadow playback. The committed
-reference fixture has 246 limb, penumbral, umbral and full-shadow contacts independently solved
+reference fixture (regenerated 23 December 2026, with the IERS ΔT) has 558
+limb, penumbral, umbral and full-shadow contacts of all five systems
+independently solved
 with jplephem and SciPy, using the same declared physical and clock models.
 The maximum timing difference is recorded in
 [`../../data/precision-moon-events-validation.json`](../../data/precision-moon-events-validation.json).
@@ -94,6 +97,9 @@ change in these cases is about 0.50 s (a Callisto final contact in 2099).
 Compact animation geometry is unchanged.
 
 Regenerate independent contacts from authenticated requested chunks:
+
+`EXTENDED_STAGED` may also be the published URL
+(`https://…/v3/`) with `STAGED_CACHE` a directory for the fetched chunks.
 
 ```sh
 EXTENDED_STAGED=/path/to/release/v3 \
@@ -281,6 +287,29 @@ The v3 path preserves the original root catalogue and old cache keys.
 Never replace v2 with a partial-source catalogue: older loaders require
 complete-source descriptors. Keep hash-named directories from the current
 v3 catalogue when publishing subsequent updates.
+
+## Refresh the IERS snapshot
+
+Refresh monthly, and at the latest when `node tests/iers-snapshot.mjs`
+warns (observations over 60 days old; it fails over 120).
+`HOSTED=1 node tests/iers-snapshot.mjs` also checks the published copy.
+
+```sh
+node tools/refresh-iers.mjs --write --save /tmp/finals2000A.all \
+  --static /path/to/static-root
+node tools/stage-ephemeris-release.mjs /path/to/static-root \
+  /path/to/static-root/v3/manifest.json /tmp/native-release
+npx wrangler deploy --config workers/ephemeris-static/wrangler.jsonc --assets /tmp/native-release
+```
+
+`--write` rewrites the ΔT table in `js/astro.js` and
+`data/iers-snapshot.json`; review the diff and run the tests before
+committing. `--static` adds the new `finals2000A.all` as hash-named chunks
+under `v3/iers/`, points `v3/manifest.json` at it and lists the previous
+snapshot under `retainedEarthOrientation`, which the staging tool keeps
+published for clients with an older manifest. The tool downloads only; the
+deployment is a separate, manual step. If the tool reports a new leap
+second, add it to `LEAPS` in `js/precisionephem.js` first.
 
 ## Phone resource limits and validation
 

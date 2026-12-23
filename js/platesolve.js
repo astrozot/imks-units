@@ -122,8 +122,43 @@ export function horizonSky(stars, toHorizon, { refraction = standardRefraction, 
 
 // ----------------------------------------------------------------- camera
 
+// The atmosphere of a photo whose time and place are known: a camera with
+// `atm` { M (J2000 → the horizon of that time and place, row-major), scale }
+// looks at the apparent sky, its R turning the horizon frame, raised by the
+// refraction, to the camera. The refraction is Sæmundsson's (within 0.5′ of
+// the traced standard atmosphere above the horizon) times `scale`, the
+// density of standard air at the place's height against his 1010 hPa and
+// 10 °C. The real temperature changes it by about 1% for 3 °C: at most a
+// few tenths of a pixel where the refraction differs by ten across a phone
+// photo, the horizon aside. Without `atm`, R turns J2000 itself.
+export const atmosphereScale = (height = 0) => {
+  const h = Math.max(-500, Math.min(9000, height || 0)), T = 288.15 - 0.0065 * h, P = 1013.25 * (T / 288.15) ** 5.25588;
+  return P / 1010 * 283.15 / T;
+};
+// The refraction (degrees) to add to a true altitude (degrees); below −1°
+// that of −1°, so that the mapping stays monotonic under the horizon.
+export const atmosphereRefraction = (alt, scale) => scale * standardRefraction(Math.max(-1, alt));
+const raise = (h, scale) => {
+  const alt = Math.asin(Math.max(-1, Math.min(1, h[2]))) / RAD, c = Math.hypot(h[0], h[1]);
+  if (c < 1e-12) return h;
+  const a = (alt + atmosphereRefraction(alt, scale)) * RAD;
+  return [h[0] / c * Math.cos(a), h[1] / c * Math.cos(a), Math.sin(a)];
+};
+const lower = (h, scale) => {
+  const apparent = Math.asin(Math.max(-1, Math.min(1, h[2]))) / RAD, c = Math.hypot(h[0], h[1]);
+  if (c < 1e-12) return h;
+  // Newton on alt + r(alt) = apparent: near the horizon r changes fast,
+  // and a plain iteration would take twenty steps.
+  let alt = apparent - atmosphereRefraction(apparent, scale);
+  for (let i = 0; i < 5; i++) {
+    const r = atmosphereRefraction(alt, scale), slope = 1 + (atmosphereRefraction(alt + 1e-4, scale) - r) / 1e-4;
+    alt -= (alt + r - apparent) / slope;
+  }
+  return [h[0] / c * Math.cos(alt * RAD), h[1] / c * Math.cos(alt * RAD), Math.sin(alt * RAD)];
+};
+
 export function project(cam, e) {
-  const v = apply(cam.R, e);
+  const v = apply(cam.R, cam.atm ? raise(apply(cam.atm.M, e), cam.atm.scale) : e);
   if (v[2] <= 1e-6) return null;
   const X = v[0] / v[2], Y = v[1] / v[2], rr = X * X + Y * Y, k1 = cam.k1 || 0, k2 = cam.k2 || 0;
   // Beyond where the polynomial turns back, far stars would fold into the frame.
@@ -136,13 +171,17 @@ export function unproject(cam, x, y) {
   const Xd = (cam.mirror ? x - cam.cx : cam.cx - x) / cam.f, Yd = (cam.cy - y) / cam.f, k1 = cam.k1 || 0, k2 = cam.k2 || 0;
   let X = Xd, Y = Yd;
   for (let i = 0; i < 10; i++) { const rr = X * X + Y * Y, d = 1 + k1 * rr + k2 * rr * rr; X = Xd / d; Y = Yd / d; }
-  return applyT(cam.R, norm([X, Y, 1]));
+  const v = applyT(cam.R, norm([X, Y, 1]));
+  return cam.atm ? applyT(cam.atm.M, lower(v, cam.atm.scale)) : v;
 }
 // The line of sight of a solved camera: in the horizon frame, its azimuth,
 // altitude and roll (degrees; > 0 when the world's up leans to the
 // picture's left, as photometa.js's tiltOf); in J2000, its right ascension
 // and declination.
 export function pointing(cam, frame = 'horizon') {
+  // an atmospheric camera's R is in the horizon frame (its apparent line of
+  // sight); in J2000, its true one
+  if (cam.atm && frame === 'j2000') { const e = unproject(cam, cam.cx, cam.cy); return { ra: (Math.atan2(e[1], e[0]) / RAD + 360) % 360, dec: Math.asin(e[2]) / RAD }; }
   const F = [cam.R[6], cam.R[7], cam.R[8]];
   if (frame === 'j2000') return { ra: (Math.atan2(F[1], F[0]) / RAD + 360) % 360, dec: Math.asin(F[2]) / RAD };
   const up = worldUp(cam.R);
@@ -411,6 +450,27 @@ function confirm(kept, dets, sky, { W, H, cx, cy }, { mirror = false, above = 0.
     if (ok) break;
   }
   return { ...result, hypotheses: kept.map(h => ({ score: h.score, f: h.f })) };
+}
+
+// A solved camera refitted on other directions of the same stars. For the
+// hint (refitCamera with the J2000 sky): `solved` (from solveHinted) with
+// its rotation already carried to J2000 (cam.R · toHorizon). The hint's
+// sky is raised by the refraction, so its camera, carried over unchanged,
+// put every star, line and label drawn over the photo about one refraction
+// low (1–4 px on a phone photo); refitted, the mean refraction goes into
+// the rotation and focal length, as with the quads. `sky`: J2000 stars
+// ({ e, m, i }, brightest first), only those above the horizon. The refit
+// is kept when it matches about as many stars as the hint's fit, as
+// closely; else the hint's camera, unchanged. For the atmosphere: a J2000
+// camera with R carried to the horizon, refitted on the apparent sky
+// (horizonSky with atmosphereRefraction), to which `atm` is then added.
+export function refitCamera(dets, sky, solved, image) {
+  const { W, H } = image, cx = image.cx ?? W / 2, mirror = !!solved.cam.mirror;
+  const D = mirror ? dets.map(d => ({ ...d, x: 2 * cx - d.x })) : dets;
+  const ref = refine(D, sky, { ...solved.cam }, -2);
+  if (!(ref.n >= Math.max(4, 0.8 * solved.n) && ref.rms <= Math.max(4, 1.5 * solved.rms))) return { ...solved, refit: false };
+  const stars = ref.matches.map(([d, st]) => ({ x: mirror ? 2 * cx - d.x : d.x, y: d.y, i: st.s.i }));
+  return { ...solved, cam: { ...ref.cam, mirror }, rms: ref.rms, n: ref.n, stars, refit: true };
 }
 
 // Solve with no metadata: the whole J2000 sky, every attitude, the focal

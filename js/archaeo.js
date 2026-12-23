@@ -9,7 +9,7 @@
 // refraction.js for the eye's height, faded below −3°, as in the sky.
 // Azimuths are from the north through the east, in degrees.
 
-import { horizontal, equatorial, deltaT } from './astro.js';
+import { horizontal, equatorial, deltaT, unixOfTT } from './astro.js';
 import { refractionAt } from './refraction.js';
 
 const RAD = Math.PI / 180, DAY = 86400;
@@ -146,7 +146,7 @@ export function declinationEvent(dec, lat, rising, { horizon = 0, limb = 'center
 // for a major standstill the greatest, north and south, for a minor one
 // the least of the monthly extremes.
 const jdOf = (t) => t / DAY + 2440587.5 + deltaT(1970 + t / 31557600) / DAY;
-const timeOf = (jd) => (jd - 2440587.5) * DAY - deltaT(2000 + (jd - 2451545) / 365.25);
+const timeOf = unixOfTT;
 function meanNode(jd) {
   const T = (jd - 2451545) / 36525;
   return mod360(125.0445479 - 1934.1362891 * T + 0.0020754 * T * T + T ** 3 / 467441 - T ** 4 / 60616000);

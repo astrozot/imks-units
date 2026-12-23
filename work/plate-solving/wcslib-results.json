@@ -1,0 +1,644 @@
+{
+ "generated": "2026-12-23",
+ "method": "js/avm.js skyWcs → fitsHeader read by astropy.wcs (wcslib, SIP), and avmPacket in a JPEG read by PyAVM (full FITS header and basic fields), against platesolve.js project/unproject at 2681 stored pixels per case; largest differences in pixels both ways",
+ "cases": [
+  {
+   "name": "plain",
+   "size": [
+    4000,
+    3000
+   ],
+   "sip": 0,
+   "claimed": 0,
+   "plain": 0,
+   "header": {
+    "toSky": 0,
+    "toPixel": 0,
+    "toPixelAP": null
+   },
+   "avmFull": {
+    "toSky": 0,
+    "toPixel": 0,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 0,
+    "toPixel": 0
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0
+   },
+   "headerClean": true
+  },
+  {
+   "name": "rolled 30°",
+   "size": [
+    4000,
+    3000
+   ],
+   "sip": 0,
+   "claimed": 0,
+   "plain": 0,
+   "header": {
+    "toSky": 0,
+    "toPixel": 0,
+    "toPixelAP": null
+   },
+   "avmFull": {
+    "toSky": 0,
+    "toPixel": 0,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 0,
+    "toPixel": 0
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0
+   },
+   "headerClean": true
+  },
+  {
+   "name": "mirrored",
+   "size": [
+    4000,
+    3000
+   ],
+   "sip": 0,
+   "claimed": 0,
+   "plain": 0,
+   "header": {
+    "toSky": 0,
+    "toPixel": 0,
+    "toPixelAP": null
+   },
+   "avmFull": {
+    "toSky": 0,
+    "toPixel": 0,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 0,
+    "toPixel": 0
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0
+   },
+   "headerClean": true
+  },
+  {
+   "name": "distorted wide, orientation 1",
+   "size": [
+    4032,
+    3024
+   ],
+   "sip": 7,
+   "claimed": 0.0296,
+   "plain": 86.86,
+   "header": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 151.21,
+    "toPixel": 175.31
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.029625
+   },
+   "headerClean": true
+  },
+  {
+   "name": "distorted wide, orientation 2",
+   "size": [
+    4032,
+    3024
+   ],
+   "sip": 7,
+   "claimed": 0.0296,
+   "plain": 86.86,
+   "header": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 151.2,
+    "toPixel": 175.31
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.029625
+   },
+   "headerClean": true
+  },
+  {
+   "name": "distorted wide, orientation 3",
+   "size": [
+    4032,
+    3024
+   ],
+   "sip": 7,
+   "claimed": 0.0296,
+   "plain": 86.86,
+   "header": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 151.21,
+    "toPixel": 175.31
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.029625
+   },
+   "headerClean": true
+  },
+  {
+   "name": "distorted wide, orientation 4",
+   "size": [
+    4032,
+    3024
+   ],
+   "sip": 7,
+   "claimed": 0.0296,
+   "plain": 86.86,
+   "header": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 151.2,
+    "toPixel": 175.31
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.029625
+   },
+   "headerClean": true
+  },
+  {
+   "name": "distorted wide, orientation 5",
+   "size": [
+    3024,
+    4032
+   ],
+   "sip": 7,
+   "claimed": 0.0296,
+   "plain": 86.86,
+   "header": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 151.2,
+    "toPixel": 175.31
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.029625
+   },
+   "headerClean": true
+  },
+  {
+   "name": "distorted wide, orientation 6",
+   "size": [
+    3024,
+    4032
+   ],
+   "sip": 7,
+   "claimed": 0.0296,
+   "plain": 86.86,
+   "header": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 151.21,
+    "toPixel": 175.31
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.029625
+   },
+   "headerClean": true
+  },
+  {
+   "name": "distorted wide, orientation 7",
+   "size": [
+    3024,
+    4032
+   ],
+   "sip": 7,
+   "claimed": 0.0296,
+   "plain": 86.86,
+   "header": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 151.2,
+    "toPixel": 175.31
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.029625
+   },
+   "headerClean": true
+  },
+  {
+   "name": "distorted wide, orientation 8",
+   "size": [
+    3024,
+    4032
+   ],
+   "sip": 7,
+   "claimed": 0.0296,
+   "plain": 86.86,
+   "header": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 151.21,
+    "toPixel": 175.31
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.029625
+   },
+   "headerClean": true
+  },
+  {
+   "name": "distorted wide, orientation 6, saved at 0.37",
+   "size": [
+    1119,
+    1492
+   ],
+   "sip": 7,
+   "claimed": 0.011,
+   "plain": 32.14,
+   "header": {
+    "toSky": 0.011,
+    "toPixel": 0.011,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.011,
+    "toPixel": 0.011,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 55.96,
+    "toPixel": 64.88
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.010964
+   },
+   "headerClean": true
+  },
+  {
+   "name": "distorted wide, mirrored",
+   "size": [
+    4032,
+    3024
+   ],
+   "sip": 7,
+   "claimed": 0.0296,
+   "plain": 86.86,
+   "header": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0296,
+    "toPixel": 0.0296,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 151.2,
+    "toPixel": 175.31
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.029625
+   },
+   "headerClean": true
+  },
+  {
+   "name": "ultrawide 13 mm",
+   "size": [
+    4032,
+    3024
+   ],
+   "sip": 7,
+   "claimed": 0.2615,
+   "plain": 155.44,
+   "header": {
+    "toSky": 0.2615,
+    "toPixel": 0.2627,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.2615,
+    "toPixel": 0.2627,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 209.77,
+    "toPixel": 291
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.262692
+   },
+   "headerClean": true
+  },
+  {
+   "name": "ultrawide 13 mm, strong barrel",
+   "size": [
+    4032,
+    3024
+   ],
+   "sip": 7,
+   "claimed": 19.793,
+   "plain": 118.95,
+   "header": {
+    "toSky": 19.793,
+    "toPixel": 27.2482,
+    "toPixelAP": 0.1825
+   },
+   "avmFull": {
+    "toSky": 19.793,
+    "toPixel": 27.2482,
+    "quality": "Position"
+   },
+   "avmBasic": {
+    "toSky": 310.39,
+    "toPixel": 313.75
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 27.430437
+   },
+   "headerClean": true
+  },
+  {
+   "name": "through the air, lower edge 15° up",
+   "size": [
+    4032,
+    3024
+   ],
+   "sip": 7,
+   "claimed": 0.0098,
+   "plain": 21.37,
+   "header": {
+    "toSky": 0.0098,
+    "toPixel": 0.0098,
+    "toPixelAP": 0.006
+   },
+   "avmFull": {
+    "toSky": 0.0098,
+    "toPixel": 0.0098,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 38.48,
+    "toPixel": 40.41
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.003771
+   },
+   "headerClean": true
+  },
+  {
+   "name": "through the air, lower edge on the horizon",
+   "size": [
+    4032,
+    3024
+   ],
+   "sip": 5,
+   "claimed": 7.3506,
+   "plain": 55.13,
+   "header": {
+    "toSky": 6.7936,
+    "toPixel": 6.9949,
+    "toPixelAP": 6.9721
+   },
+   "avmFull": {
+    "toSky": 6.7936,
+    "toPixel": 6.9949,
+    "quality": "Position"
+   },
+   "avmBasic": {
+    "toSky": 74.92,
+    "toPixel": 78.81
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 1.536441
+   },
+   "headerClean": true
+  },
+  {
+   "name": "solved p1.png",
+   "size": [
+    3024,
+    4032
+   ],
+   "sip": 7,
+   "claimed": 0.7129,
+   "plain": 41.4,
+   "header": {
+    "toSky": 0.7129,
+    "toPixel": 0.7217,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.7129,
+    "toPixel": 0.7217,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 20.32,
+    "toPixel": 20.33
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.721722
+   },
+   "headerClean": true
+  },
+  {
+   "name": "solved p2.png",
+   "size": [
+    3024,
+    4032
+   ],
+   "sip": 7,
+   "claimed": 2.2818,
+   "plain": 81.14,
+   "header": {
+    "toSky": 2.2818,
+    "toPixel": 2.3879,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 2.2818,
+    "toPixel": 2.3879,
+    "quality": "Position"
+   },
+   "avmBasic": {
+    "toSky": 37.9,
+    "toPixel": 50.94
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 2.387942
+   },
+   "headerClean": true
+  },
+  {
+   "name": "solved p3.png",
+   "size": [
+    608,
+    1080
+   ],
+   "sip": 7,
+   "claimed": 0.0233,
+   "plain": 6.17,
+   "header": {
+    "toSky": 0.0233,
+    "toPixel": 0.0233,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0233,
+    "toPixel": 0.0233,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 18.36,
+    "toPixel": 19.11
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.02331
+   },
+   "headerClean": true
+  },
+  {
+   "name": "solved p4.jpg",
+   "size": [
+    1200,
+    675
+   ],
+   "sip": 5,
+   "claimed": 0.0047,
+   "plain": 0.98,
+   "header": {
+    "toSky": 0.0047,
+    "toPixel": 0.0047,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0047,
+    "toPixel": 0.0047,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 3.92,
+    "toPixel": 3.92
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.00466
+   },
+   "headerClean": true
+  },
+  {
+   "name": "solved p5.jpg",
+   "size": [
+    674,
+    450
+   ],
+   "sip": 5,
+   "claimed": 0.0023,
+   "plain": 1.11,
+   "header": {
+    "toSky": 0.0023,
+    "toPixel": 0.0023,
+    "toPixelAP": 0
+   },
+   "avmFull": {
+    "toSky": 0.0023,
+    "toPixel": 0.0023,
+    "quality": "Full"
+   },
+   "avmBasic": {
+    "toSky": 1.66,
+    "toPixel": 1.69
+   },
+   "ours": {
+    "arcsec": 0,
+    "px": 0.002291
+   },
+   "headerClean": true
+  }
+ ]
+}

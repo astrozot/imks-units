@@ -4,6 +4,7 @@ import { makePrecisionEphemeris } from './precisionephem.js';
 import { solarLocal, lunarEclipse, lunarDiagram, occultationLocal, deltaTError, horizontal, eclipseTrack, occultationTrack, solarContacts, solarEclipse } from './astro.js';
 import { PLANET_IDS,DE441_YEARS,NATIVE_MOONS,NATIVE_SYSTEMS } from './precisioncatalog.js';
 import { setDeltaTShift } from './deltatshift.js';
+import { MOON_SPANS } from './moons.js';
 
 export async function calculatePrecisionEvent(job, pack) {
   const { kind, t, place, target, front } = job;
@@ -27,7 +28,8 @@ export async function calculatePrecisionEvent(job, pack) {
     const body=typeof job.body==='string'?job.body.toLowerCase():null;
     if(!body||!ephemeris.supports(body))throw new Error('Native position data is unavailable for this body');
     const position={...ephemeris.topocentric(body,t,place),...horizontal(body,t,place,ephemeris)},geocentric=ephemeris.equatorial(body,t),clock=ephemeris.clock(t),id=PLANET_IDS[body];
-    const centreModel=id>=4&&!pack.has(id,id*100+99)?(year>=1900&&year<=2100?'compact correction to system barycentre':'system barycentre'):'native body centre';
+    const span=MOON_SPANS[body],jd=t/86400+2440587.5;
+    const centreModel=id>=4&&!pack.has(id,id*100+99)?(span&&jd>=span[0]&&jd<=span[1]?'compact correction to system barycentre':'system barycentre'):'native body centre';
     const satellite=Boolean(NATIVE_MOONS[body]);
     return {kind,body,t,place:[...place],position,geocentric,coordinateMatrix:[[1,0,0],[0,1,0],[0,0,1]].map(clock.frame.apply),centreModel,satellite,kernels:pack.header.kernels?.map(k=>k.id)||[],source,year,native,earthOrientation:clock.eop?'IERS daily UT1 and polar motion (observations/predictions)':'Modelled Earth rotation (ΔT)',rotationErrorSeconds:clock.eop?null:deltaTError(2000+(clock.utcJD-2451545)/365.25),residentBytes:pack.byteLength,calculationMs:performance.now()-start};
   }

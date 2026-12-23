@@ -1,0 +1,1181 @@
+{
+ "note": "Written by tools/stellar-uncertainty.py: catalog errors of the built-in stars and their radial velocities from independent catalogues.",
+ "sources": {
+  "hip2.dat.gz": "8e624f843d4254a9b7c2e8dda8e3158dbe825bf98f6bf3dbbae7f0d0b73d6858",
+  "pulkovo.tsv": "faaf0c426ad00fb0b22addae5542140a7fe70a3fc30295c3056d092afaa8c180",
+  "gcrv.tsv": "1cd302f02fb6fe802d35c8b957fe24a3ae97aae70d9264c2f2f824edf407084e",
+  "gaia-hip.csv": "de4d1fa2f57de645043dfb8ab9e3803903c21eeaea8a63f354fc62e3ea1f810b",
+  "gaia-cone.csv": "baeb5db08c40ac5fe07034555e95fbc53998f7338dd1dcdf84bbf3ef0dcbef79"
+ },
+ "astrometry": {
+  "A": 202,
+  "G": 5391,
+  "H": 190
+ },
+ "radialVelocity": {
+  "-": 12,
+  "A": 1517,
+  "G": 3101,
+  "P": 816,
+  "R": 315,
+  "c": 4,
+  "g": 6,
+  "p": 7,
+  "r": 5
+ },
+ "calculatorRadialVelocity": {
+  "-": 12,
+  "A": 184,
+  "G": 132,
+  "P": 100,
+  "R": 20,
+  "g": 2,
+  "r": 1
+ },
+ "letters": {
+  "G": "Gaia DR3",
+  "H": "Hipparcos 2007",
+  "P": "Pulkovo (III/252)",
+  "R": "GCRV (III/213)",
+  "S": "SB9 systemic",
+  "C": "the primary of the system",
+  "A": "the catalog's own value, matching none of these: its difference from the best of them is its error",
+  "lowerCase": "a radial velocity filled or replaced by this tool",
+  "dash": "unknown (30 km/s assumed for the error)"
+ },
+ "errorsAtFarDates": [
+  {
+   "star": "Barnard's Star",
+   "pmra": -801.55,
+   "pmdec": 10362.39,
+   "plx": 546.98,
+   "rv": -110.468,
+   "err": [
+    0.039,
+    0.044,
+    0.13
+   ],
+   "src": "GG",
+   "arcsec": {
+    "1000": 0.859,
+    "10000": 189,
+    "-10000": 26.4,
+    "-1000": 0.671
+   }
+  },
+  {
+   "star": "Proxima Centauri",
+   "pmra": -3775.64,
+   "pmdec": 768.16,
+   "plx": 771.66,
+   "rv": -21.943,
+   "err": [
+    6.2,
+    3.6,
+    0.22
+   ],
+   "src": "AG",
+   "arcsec": {
+    "1000": 6.35,
+    "10000": 125,
+    "-10000": 73.4,
+    "-1000": 6.13
+   }
+  },
+  {
+   "star": "Rigil Kentaurus",
+   "pmra": -3639.95,
+   "pmdec": 700.4,
+   "plx": 750.81,
+   "rv": -22.39,
+   "err": [
+    3.9,
+    4.1,
+    2.3
+   ],
+   "src": "AA",
+   "arcsec": {
+    "1000": 7.86,
+    "10000": 914,
+    "-10000": 467,
+    "-1000": 7.4
+   }
+  },
+  {
+   "star": "61 Cygni A",
+   "pmra": 4135.09,
+   "pmdec": 3202.778,
+   "plx": 286.0054,
+   "rv": -65.034,
+   "err": [
+    0.067,
+    0.072,
+    0.7
+   ],
+   "src": "AA",
+   "arcsec": {
+    "1000": 1.11,
+    "10000": 149,
+    "-10000": 72.3,
+    "-1000": 1.03
+   }
+  },
+  {
+   "star": "Arcturus",
+   "pmra": -1093.45,
+   "pmdec": -1999.4,
+   "plx": 88.83,
+   "rv": -5.229,
+   "err": [
+    0.66,
+    0.54,
+    0.1
+   ],
+   "src": "AP",
+   "arcsec": {
+    "1000": 0.661,
+    "10000": 6.9,
+    "-10000": 6.83,
+    "-1000": 0.66
+   }
+  },
+  {
+   "star": "Sirius",
+   "pmra": -506.3282841530055,
+   "pmdec": -1078.0683606557377,
+   "plx": 378.90000000000003,
+   "rv": -8.47,
+   "err": [
+    1.3,
+    1.6,
+    3
+   ],
+   "src": "AA",
+   "arcsec": {
+    "1000": 1.91,
+    "10000": 148,
+    "-10000": 130,
+    "-1000": 1.89
+   }
+  },
+  {
+   "star": "Kapteyn's Star",
+   "pmra": 6491.22,
+   "pmdec": -5708.61,
+   "plx": 254.201,
+   "rv": 245.053,
+   "err": [
+    0.024,
+    0.02,
+    0.13
+   ],
+   "src": "GG",
+   "arcsec": {
+    "1000": 0.262,
+    "10000": 10.3,
+    "-10000": 96.1,
+    "-1000": 0.337
+   }
+  },
+  {
+   "star": "Groombridge 1830",
+   "pmra": 4002.65,
+   "pmdec": -5817.8,
+   "plx": 109.03,
+   "rv": -98.054,
+   "err": [
+    0.016,
+    0.02,
+    0.12
+   ],
+   "src": "GG",
+   "arcsec": {
+    "1000": 0.0988,
+    "10000": 10.5,
+    "-10000": 7.09,
+    "-1000": 0.0948
+   }
+  }
+ ],
+ "filled": [
+  {
+   "star": "HD 68243",
+   "hip": 0,
+   "rv": 9.7,
+   "error": 5.0,
+   "source": "r"
+  },
+  {
+   "star": "HD 108250",
+   "hip": 0,
+   "rv": 27.0,
+   "error": 5.0,
+   "source": "r"
+  },
+  {
+   "star": "HD 99104",
+   "hip": 55597,
+   "rv": 19.3,
+   "error": 2.8,
+   "source": "p"
+  },
+  {
+   "star": "8 Aqr",
+   "hip": 103640,
+   "rv": -0.35295624,
+   "error": 0.43,
+   "source": "g"
+  },
+  {
+   "star": "50 Ari",
+   "hip": 14021,
+   "rv": 14.549638,
+   "error": 1.5,
+   "source": "g"
+  },
+  {
+   "star": "5 Sex",
+   "hip": 48286,
+   "rv": 28.4,
+   "error": 1.7,
+   "source": "p"
+  },
+  {
+   "star": "Sabik B",
+   "hip": 0,
+   "rv": -2.4,
+   "error": 5.0,
+   "source": "c"
+  },
+  {
+   "star": "Kaffaljidhma B",
+   "hip": 0,
+   "rv": -4.9,
+   "error": 5.1,
+   "source": "c"
+  },
+  {
+   "star": "Alsephina C",
+   "hip": 0,
+   "rv": 2.2,
+   "error": 7.1,
+   "source": "c"
+  },
+  {
+   "star": "Talitha C",
+   "hip": 0,
+   "rv": 13.0,
+   "error": 5.0,
+   "source": "c"
+  },
+  {
+   "star": "Phoenicia",
+   "rv": -10.953942,
+   "error": 0.12,
+   "source": "g",
+   "calculator": true
+  },
+  {
+   "star": "Taika",
+   "rv": -25.778393,
+   "error": 0.37,
+   "source": "g",
+   "calculator": true
+  },
+  {
+   "star": "β Coronae Borealis",
+   "rv": -18.0,
+   "error": 2.0,
+   "source": "s",
+   "barycentre": true
+  },
+  {
+   "star": "80 Tauri",
+   "rv": 29.3,
+   "error": 2.4,
+   "source": "p",
+   "barycentre": true
+  }
+ ],
+ "replaced": [
+  {
+   "star": "Paikauhale",
+   "hip": 81266,
+   "catalog": -650.47,
+   "rv": 1.7,
+   "error": 0.8,
+   "source": "r"
+  },
+  {
+   "star": "χ¹ Ori",
+   "hip": 27913,
+   "catalog": 5.7,
+   "rv": -15.425,
+   "error": 0.19,
+   "source": "g"
+  },
+  {
+   "star": "29 Her",
+   "hip": 81008,
+   "catalog": -27.8,
+   "rv": 2.774,
+   "error": 0.26,
+   "source": "g"
+  },
+  {
+   "star": "26 Dra",
+   "hip": 86036,
+   "catalog": 16.38,
+   "rv": -15.0,
+   "error": 0.2,
+   "source": "p"
+  },
+  {
+   "star": "HD 145206",
+   "hip": 79195,
+   "catalog": -11.646,
+   "rv": -50.103,
+   "error": 1.5,
+   "source": "g"
+  },
+  {
+   "star": "HD 152234",
+   "hip": 82676,
+   "catalog": -71.3,
+   "rv": -28.4,
+   "error": 2.0,
+   "source": "p"
+  },
+  {
+   "star": "HD 150136",
+   "hip": 81702,
+   "catalog": 23.0,
+   "rv": -27.0,
+   "error": 2.3,
+   "source": "p"
+  },
+  {
+   "star": "HD 26591",
+   "hip": 19571,
+   "catalog": -13.0,
+   "rv": 32.8,
+   "error": 4.3,
+   "source": "p"
+  },
+  {
+   "star": "7 Tau",
+   "hip": 16664,
+   "catalog": 2.07,
+   "rv": 26.7,
+   "error": 1.3,
+   "source": "r"
+  },
+  {
+   "star": "75 Cnc",
+   "hip": 44892,
+   "catalog": -13.73,
+   "rv": 10.2,
+   "error": 0.2,
+   "source": "p"
+  },
+  {
+   "star": "85 Tau",
+   "hip": 21137,
+   "catalog": 13.737,
+   "rv": 39.702,
+   "error": 0.27,
+   "source": "g"
+  },
+  {
+   "star": "33 Tau",
+   "hip": 18485,
+   "catalog": -25.4,
+   "rv": 25.0,
+   "error": 5.0,
+   "source": "r"
+  },
+  {
+   "star": "Paikauhale",
+   "hip": 81266,
+   "catalog": -650.47,
+   "rv": 1.7,
+   "error": 0.8,
+   "source": "r",
+   "calculator": true
+  }
+ ],
+ "missing": [
+  {
+   "star": "HD 125442",
+   "hip": 70104
+  },
+  {
+   "star": "HD 168905",
+   "hip": 90200
+  },
+  {
+   "star": "HD 131625",
+   "hip": 73049
+  },
+  {
+   "star": "HD 105521",
+   "hip": 59232
+  },
+  {
+   "star": "HD 217236",
+   "hip": 113532
+  },
+  {
+   "star": "HD 66441",
+   "hip": 39184
+  },
+  {
+   "star": "58 Cet",
+   "hip": 9165
+  },
+  {
+   "star": "128 Tau",
+   "hip": 27106
+  },
+  {
+   "star": "39 LMi",
+   "hip": 52240
+  },
+  {
+   "star": "12 UMi",
+   "hip": 74806
+  },
+  {
+   "star": "Babcock's star",
+   "hip": 112247
+  },
+  {
+   "star": "Krios",
+   "hip": 0
+  }
+ ],
+ "parallaxChecks": [
+  {
+   "star": "Rigil Kentaurus",
+   "hip": 71683,
+   "parallax": 742.115,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 754.81,
+   "error": 4.11
+  },
+  {
+   "star": "Aljanah",
+   "hip": 102488,
+   "parallax": 43.177,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 44.86,
+   "error": 0.12
+  },
+  {
+   "star": "α Hyi",
+   "hip": 9236,
+   "parallax": 51.555,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 45.43,
+   "error": 0.44
+  },
+  {
+   "star": "Albireo",
+   "hip": 95947,
+   "parallax": 8.982,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 7.51,
+   "error": 0.33
+  },
+  {
+   "star": "φ Sgr",
+   "hip": 92041,
+   "parallax": 12.155,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 13.63,
+   "error": 0.19
+  },
+  {
+   "star": "Propus",
+   "hip": 29655,
+   "parallax": 4.731,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 8.48,
+   "error": 1.23
+  },
+  {
+   "star": "Kaffaljidhma",
+   "hip": 12706,
+   "parallax": 43.596,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 40.97,
+   "error": 0.63
+  },
+  {
+   "star": "ψ Vel",
+   "hip": 46651,
+   "parallax": 54.606,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 53.15,
+   "error": 0.37
+  },
+  {
+   "star": "π Cen",
+   "hip": 55425,
+   "parallax": 13.96,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 9.12,
+   "error": 0.34
+  },
+  {
+   "star": "2 Cen",
+   "hip": 67457,
+   "parallax": 15.847,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 17.82,
+   "error": 0.21
+  },
+  {
+   "star": "ρ Cas",
+   "hip": 117863,
+   "parallax": 0.947,
+   "catalog": "Gaia DR3",
+   "catalogParallax": -0.057,
+   "error": 0.219
+  },
+  {
+   "star": "38 Gem",
+   "hip": 33202,
+   "parallax": 33.918,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 39.02,
+   "error": 1.56
+  },
+  {
+   "star": "HD 123934",
+   "hip": 69269,
+   "parallax": 5.865,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 7.08,
+   "error": 0.32
+  },
+  {
+   "star": "14 Ari",
+   "hip": 10053,
+   "parallax": 18.974,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 11.3,
+   "error": 1.07
+  },
+  {
+   "star": "HR 3079",
+   "hip": 38423,
+   "parallax": 54.553,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 55.73,
+   "error": 0.34
+  },
+  {
+   "star": "HD 87783",
+   "hip": 49485,
+   "parallax": 12.19,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 13.57,
+   "error": 0.42
+  },
+  {
+   "star": "η Ari",
+   "hip": 10306,
+   "parallax": 33.338,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 34.64,
+   "error": 0.33
+  },
+  {
+   "star": "62 And",
+   "hip": 10819,
+   "parallax": 11.953,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 13.27,
+   "error": 0.26
+  },
+  {
+   "star": "14 Aql",
+   "hip": 93526,
+   "parallax": 5.493,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 6.53,
+   "error": 0.31
+  },
+  {
+   "star": "36 And",
+   "hip": 4288,
+   "parallax": 23.312,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 26.33,
+   "error": 0.65
+  },
+  {
+   "star": "HD 186185",
+   "hip": 97063,
+   "parallax": 27.651,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 20.44,
+   "error": 2.17
+  },
+  {
+   "star": "HD 89571",
+   "hip": 51384,
+   "parallax": 23.049,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 24.61,
+   "error": 0.39
+  },
+  {
+   "star": "HD 202214",
+   "hip": 104642,
+   "parallax": 2.82,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 0.76,
+   "error": 0.42
+  },
+  {
+   "star": "66 Psc",
+   "hip": 4267,
+   "parallax": 13.024,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 9.25,
+   "error": 0.64
+  },
+  {
+   "star": "7 Tau",
+   "hip": 16664,
+   "parallax": 9.678,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 5.499,
+   "error": 0.076
+  },
+  {
+   "star": "HD 155826",
+   "hip": 84425,
+   "parallax": 30.404,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 32.69,
+   "error": 0.59
+  },
+  {
+   "star": "4 Sex",
+   "hip": 48273,
+   "parallax": 21.18,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 22.39,
+   "error": 0.33
+  },
+  {
+   "star": "60 Aur",
+   "hip": 33064,
+   "parallax": 16.579,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 14.38,
+   "error": 0.64
+  },
+  {
+   "star": "53 Sgr",
+   "hip": 96729,
+   "parallax": 7.637,
+   "catalog": "Hipparcos 2007",
+   "catalogParallax": 10.13,
+   "error": 0.78
+  },
+  {
+   "star": "Kaus Media",
+   "hip": 89931,
+   "parallax": 9.38,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 7.847,
+   "error": 0.479
+  },
+  {
+   "star": "Kaus Borealis",
+   "hip": 90496,
+   "parallax": 41.72,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 42.92,
+   "error": 0.358
+  },
+  {
+   "star": "Xamidimura",
+   "hip": 82514,
+   "parallax": 6.51,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 1.873,
+   "error": 1.535
+  },
+  {
+   "star": "Brachium",
+   "hip": 73714,
+   "parallax": 11.31,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 12.539,
+   "error": 0.408
+  },
+  {
+   "star": "Alzirr",
+   "hip": 32362,
+   "parallax": 55.56,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 54.189,
+   "error": 0.438
+  },
+  {
+   "star": "Adhafera",
+   "hip": 50335,
+   "parallax": 11.9,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 14.038,
+   "error": 0.486
+  },
+  {
+   "star": "Porrima",
+   "hip": 61941,
+   "parallax": 85.58,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 83.193,
+   "error": 0.753
+  },
+  {
+   "star": "Sadalbari",
+   "hip": 112748,
+   "parallax": 30.74,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 28.934,
+   "error": 0.545
+  },
+  {
+   "star": "Thuban",
+   "hip": 68756,
+   "parallax": 10.76,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 12.516,
+   "error": 0.491
+  },
+  {
+   "star": "Taiyangshou",
+   "hip": 57399,
+   "parallax": 17.76,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 16.438,
+   "error": 0.242
+  },
+  {
+   "star": "Praecipua",
+   "hip": 53229,
+   "parallax": 34.38,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 32.921,
+   "error": 0.385
+  },
+  {
+   "star": "Giausar",
+   "hip": 56211,
+   "parallax": 9.79,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 8.646,
+   "error": 0.358
+  },
+  {
+   "star": "Dalim",
+   "hip": 14879,
+   "parallax": 70.24,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 71.434,
+   "error": 0.343
+  },
+  {
+   "star": "Sadachbia",
+   "hip": 110395,
+   "parallax": 19.92,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 25.855,
+   "error": 1.586
+  },
+  {
+   "star": "Kang",
+   "hip": 69427,
+   "parallax": 12.8,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 11.588,
+   "error": 0.395
+  },
+  {
+   "star": "Alterf",
+   "hip": 46750,
+   "parallax": 9.91,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 8.755,
+   "error": 0.211
+  },
+  {
+   "star": "Yildun",
+   "hip": 85822,
+   "parallax": 18.95,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 17.88,
+   "error": 0.092
+  },
+  {
+   "star": "Keid",
+   "hip": 19849,
+   "parallax": 200.62,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 199.608,
+   "error": 0.235
+  },
+  {
+   "star": "Alya",
+   "hip": 92946,
+   "parallax": 21.09,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 24.27,
+   "error": 0.202
+  },
+  {
+   "star": "Zibal",
+   "hip": 15197,
+   "parallax": 29.72,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 27.395,
+   "error": 0.157
+  },
+  {
+   "star": "Ainalrami",
+   "hip": 92761,
+   "parallax": 2.9,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 1.839,
+   "error": 0.109
+  },
+  {
+   "star": "Pleione",
+   "hip": 17851,
+   "parallax": 8.54,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 7.241,
+   "error": 0.164
+  },
+  {
+   "star": "Revati",
+   "hip": 5737,
+   "parallax": 18.76,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 24.459,
+   "error": 0.131
+  },
+  {
+   "star": "Celaeno",
+   "hip": 17489,
+   "parallax": 8.65,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 7.385,
+   "error": 0.072
+  },
+  {
+   "star": "Asterope",
+   "hip": 17579,
+   "parallax": 8.77,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 7.305,
+   "error": 0.084
+  },
+  {
+   "star": "Piautos",
+   "hip": 40881,
+   "parallax": 7.13,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 5.736,
+   "error": 0.062
+  },
+  {
+   "star": "Copernicus",
+   "hip": 43587,
+   "parallax": 81.03,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 79.448,
+   "error": 0.043
+  },
+  {
+   "star": "Citalá",
+   "hip": 33719,
+   "parallax": 34.53,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 33.425,
+   "error": 0.022
+  },
+  {
+   "star": "Chechia",
+   "hip": 99894,
+   "parallax": 15.24,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 13.726,
+   "error": 0.029
+  },
+  {
+   "star": "Timir",
+   "hip": 80687,
+   "parallax": 16.94,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 14.206,
+   "error": 0.022
+  },
+  {
+   "star": "Lionrock",
+   "hip": 110813,
+   "parallax": 7.63,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 8.965,
+   "error": 0.034
+  },
+  {
+   "star": "Cocibolca",
+   "hip": 3479,
+   "parallax": 30.89,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 29.319,
+   "error": 0.036
+  },
+  {
+   "star": "Arcalís",
+   "hip": 72845,
+   "parallax": 9.09,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 7.547,
+   "error": 0.025
+  },
+  {
+   "star": "Ayeyarwady",
+   "hip": 13993,
+   "parallax": 7.39,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 6.186,
+   "error": 0.025
+  },
+  {
+   "star": "Rosalíadecastro",
+   "hip": 81022,
+   "parallax": 16.12,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 13.628,
+   "error": 0.026
+  },
+  {
+   "star": "Hunahpú",
+   "hip": 55174,
+   "parallax": 7.45,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 8.836,
+   "error": 0.023
+  },
+  {
+   "star": "Násti",
+   "hip": 40687,
+   "parallax": 18.34,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 16.56,
+   "error": 0.023
+  },
+  {
+   "star": "Bosona",
+   "hip": 107251,
+   "parallax": 5.16,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 6.764,
+   "error": 0.027
+  },
+  {
+   "star": "Citadelle",
+   "hip": 1547,
+   "parallax": 6.28,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 5.202,
+   "error": 0.038
+  },
+  {
+   "star": "Natasha",
+   "hip": 48235,
+   "parallax": 30.89,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 29.827,
+   "error": 0.015
+  },
+  {
+   "star": "Sāmaya",
+   "hip": 106824,
+   "parallax": 9.28,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 10.761,
+   "error": 0.02
+  },
+  {
+   "star": "Amadioha",
+   "hip": 29550,
+   "parallax": 17.76,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 16.017,
+   "error": 0.011
+  },
+  {
+   "star": "Shama",
+   "hip": 55664,
+   "parallax": 20.03,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 18.178,
+   "error": 0.018
+  },
+  {
+   "star": "Ceibo",
+   "hip": 37284,
+   "parallax": 28.95,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 26.554,
+   "error": 0.012
+  },
+  {
+   "star": "Proxima Centauri",
+   "hip": 0,
+   "parallax": 771.66,
+   "catalog": "Gaia DR3",
+   "catalogParallax": 768.067,
+   "error": 0.05
+  }
+ ],
+ "positionEpoch": [
+  {
+   "star": "Barnard's Star",
+   "was": [
+    269.454023,
+    4.668288
+   ],
+   "now": [
+    269.452075,
+    4.693391
+   ]
+  }
+ ],
+ "parallaxFilled": [
+  {
+   "star": "Polis",
+   "parallax": 0.01,
+   "source": "chart"
+  },
+  {
+   "star": "Alula Australis",
+   "parallax": 96,
+   "source": "chart"
+  },
+  {
+   "star": "Irena",
+   "parallax": 7.337,
+   "source": "chart"
+  },
+  {
+   "star": "Franz",
+   "parallax": 4.447,
+   "source": "chart"
+  },
+  {
+   "star": "Montuno",
+   "parallax": 4.071,
+   "source": "chart"
+  },
+  {
+   "star": "Naledi",
+   "parallax": 5.691,
+   "source": "chart"
+  },
+  {
+   "star": "Amansinaya",
+   "parallax": 7.621,
+   "source": "chart"
+  },
+  {
+   "star": "Sansuna",
+   "parallax": 3.948,
+   "source": "chart"
+  },
+  {
+   "star": "Gloas",
+   "parallax": 4.331,
+   "source": "chart"
+  },
+  {
+   "star": "Sterrennacht",
+   "parallax": 3.646,
+   "source": "chart"
+  },
+  {
+   "star": "Mpingo",
+   "parallax": 2.816,
+   "source": "chart"
+  },
+  {
+   "star": "Tislit",
+   "parallax": 2.808,
+   "source": "Gaia DR3"
+  },
+  {
+   "star": "Koit",
+   "parallax": 3.781,
+   "source": "chart"
+  },
+  {
+   "star": "Nyamien",
+   "parallax": 3.489,
+   "source": "chart"
+  },
+  {
+   "star": "Diya",
+   "parallax": 2.389,
+   "source": "chart"
+  },
+  {
+   "star": "Taika",
+   "parallax": 2.053,
+   "source": "Gaia DR3"
+  },
+  {
+   "star": "Dìwö",
+   "parallax": 2.481,
+   "source": "Gaia DR3"
+  },
+  {
+   "star": "Chaophraya",
+   "parallax": 5.486,
+   "source": "Gaia DR3"
+  },
+  {
+   "star": "Mazaalai",
+   "parallax": 3.519,
+   "source": "Gaia DR3"
+  },
+  {
+   "star": "Muspelheim",
+   "parallax": 3.136,
+   "source": "Gaia DR3"
+  },
+  {
+   "star": "Chasoň",
+   "parallax": 3.218,
+   "source": "Gaia DR3"
+  },
+  {
+   "star": "Tuiren",
+   "parallax": 3.406,
+   "source": "Gaia DR3"
+  },
+  {
+   "star": "Moriah",
+   "parallax": 2.736,
+   "source": "Gaia DR3"
+  }
+ ]
+}

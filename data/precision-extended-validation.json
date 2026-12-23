@@ -1,10 +1,10 @@
 {
-  "nativeStates": 161,
+  "nativeStates": 227,
   "maxPositionKm": 0,
-  "maxVelocityKmDay": 4.656612873077393e-10,
+  "maxVelocityKmDay": 4.667967712840019e-10,
   "nativeMoonPositions": 20,
-  "apparentPositions": 48,
-  "maxApparentArcsec": 0.00203343614091624,
-  "maxApparentRangeKm": 0.0009995996952056885,
+  "apparentPositions": 88,
+  "maxApparentArcsec": 0.0007388615652844648,
+  "maxApparentRangeKm": 0.010567059216555208,
   "maxRawBytes": 1048576
 }

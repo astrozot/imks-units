@@ -2,8 +2,8 @@
 // calculation worker. Byte I/O is delegated to the page's bounded cache.
 import {openSpk,encodeSpkPack} from './spk.js';
 import {PLANET_IDS as PLANETS,NATIVE_SYSTEMS as SYSTEMS,NATIVE_MOONS,systemOf,selectNativeKernel} from './precisioncatalog.js';
-import {deltaT} from './astro.js';
-const BASE_PAIRS=[[0,3],[0,10],[3,301],[3,399]];
+import {deltaT,equatorial} from './astro.js';
+const BASE_PAIRS=[[0,3],[0,10],[3,301],[3,399]],R=Math.PI/180;
 export async function nativeEphemerisPack(job,descriptors,read,progress=()=>{}){
   if(!Number.isFinite(job.t)||!descriptors.de440)throw new Error('Native planetary data is unavailable');
   const names=[...new Set([job.body,job.front,job.target].filter(b=>typeof b==='string').map(b=>b.toLowerCase()))];
@@ -11,12 +11,26 @@ export async function nativeEphemerisPack(job,descriptors,read,progress=()=>{}){
   const day=Math.floor(job.t/86400)+2440587.5,year=new Date(job.t*1000).getUTCFullYear();
   const tt=job.t/86400+2440587.5+deltaT(year)/86400;
   // Position playback covers one day centred on the requested time, plus
-  // a light-time margin. Events retain their contact window.
-  let fromJD=job.kind==='position'?tt-1.1:day-2,toJD=job.kind==='position'?tt+.5:day+3;
+  // a light-time margin. Events retain their contact window: the UT day
+  // moved to TT, ΔT being days far from the present.
+  const ttDay=day+(tt-job.t/86400-2440587.5);
+  let fromJD=job.kind==='position'?tt-1.1:ttDay-2,toJD=job.kind==='position'?tt+.5:ttDay+3;
   const selected=selectNativeKernel(descriptors,tt,{fromJD,toJD});
-  const requiredFrom=job.kind==='position'?tt:day,requiredTo=job.kind==='position'?tt+.001:day+1;
+  const requiredFrom=job.kind==='position'?tt:ttDay,requiredTo=job.kind==='position'?tt+.001:ttDay+1;
   const pairs=BASE_PAIRS.filter(([,target])=>!['position','moon-events'].includes(job.kind)||target!==301||names.includes('moon')).map(x=>x.slice());
   for(const body of new Set([...(job.system?[job.system]:[]),...bodies,...names.filter(b=>NATIVE_MOONS[b]).map(systemOf)]))pairs.push([0,PLANETS[body]]);
+  // Jupiter and Saturn deflect light by up to 16 and 6 mas at the limb, by
+  // under 0.1 mas a degree away: positions and occultations read their
+  // records near them, with half a day's motion (playback) as a margin.
+  if(['position','occultation'].includes(job.kind)){
+    const sources=[job.body,job.target,job.front].filter(b=>b&&['string','object'].includes(typeof b)).map(b=>typeof b==='string'?systemOf(b.toLowerCase())||b.toLowerCase():b).filter(b=>b!=='sun');
+    const unit=({ra,dec})=>[Math.cos(dec*R)*Math.cos(ra*R),Math.cos(dec*R)*Math.sin(ra*R),Math.sin(dec*R)];
+    for(const [name,id] of [['jupiter',5],['saturn',6]]){
+      if(pairs.some(([c,t])=>c===0&&t===id))continue;
+      const near=sources.some(b=>{try{const a=unit(equatorial(b,job.t)),d=unit(equatorial(name,job.t));return Math.acos(Math.min(1,a[0]*d[0]+a[1]*d[1]+a[2]*d[2]))/R<(b==='moon'?10:3);}catch{return true;}});
+      if(near)pairs.push([0,id]);
+    }
+  }
   const groups=[{id:selected.id,pairs}],systems=new Set([...bodies.filter(b=>SYSTEMS[b]),...names.filter(b=>NATIVE_MOONS[b]).map(systemOf),...(job.system?[job.system]:[])]);
   for(const name of systems){
     const spec=SYSTEMS[name],d=descriptors[spec?.kernel],moons=names.filter(b=>systemOf(b)===name);

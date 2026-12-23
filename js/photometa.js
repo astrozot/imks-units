@@ -250,6 +250,33 @@ function exifItem(bytes) {
 }
 // A picked or pasted file (Blob): reads its start, and HEIF's Exif item
 // where it is.
+// A wall clock ("YYYY-MM-DDTHH:MM:SS") in an IANA zone, as UTC (ms): the
+// zone's offset (Intl) at a first guess, then at the result, for the days
+// the clocks change.
+function zonedMs(local, zone) {
+  const f = wallClock(local);
+  if (!f) return null;
+  const wall = Date.UTC(f[0], f[1] - 1, f[2], f[3], f[4], f[5]);
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  const offset = ms => {
+    const p = Object.fromEntries(format.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+    return Date.UTC(+p.year, p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
+  };
+  return wall - offset(wall - offset(wall));
+}
+// A photo whose clock has no zone (most cameras write none) but which has
+// its place: the clock read in the zone of that place, from zoneAt(lat,
+// lon) (an IANA name), rather than in this device's zone. Source 'place',
+// with the zone; otherwise the meta unchanged.
+export function takenAtPlace(meta, zoneAt) {
+  const taken = meta?.taken;
+  if (!taken || taken.source !== 'device' || !taken.local || !meta.gps) return meta;
+  try {
+    const zone = zoneAt(meta.gps.lat, meta.gps.lon), ms = zone && zonedMs(taken.local, zone);
+    return Number.isFinite(ms) ? { ...meta, taken: { ...taken, ms: ms + ((taken.ms % 1000) + 1000) % 1000, source: 'place', zone } } : meta;
+  } catch { return meta; }
+}
+
 export async function photoMetaFromFile(file, { head = 512 * 1024 } = {}) {
   let meta = readPhotoMeta(await file.slice(0, head).arrayBuffer());
   // A HEIF whose meta box runs past the head: read on (at most 16 MiB).

@@ -59,7 +59,10 @@ assert.ok(testDates.at(-1) > J1 - (J1 - J0) / 400);
 for (let i = 0; i < 400; i++) assert.ok(testDates[i] >= J0 + i * (J1 - J0) / 400 && testDates[i] < J0 + (i + 1) * (J1 - J0) / 400);
 
 const start = Date.UTC(2026, 10, 1) / 1000;
-assert.throws(() => moonEvents('Io', Date.UTC(2200, 0, 1) / 1000), /1900–2100/);
+assert.throws(() => moonEvents('Io', Date.UTC(2650, 0, 1) / 1000), /1600–2600/);
+assert.throws(() => moonEvents('Titan', Date.UTC(1700, 0, 1) / 1000), /1750–2250/);
+assert.throws(() => moonEvents('Titan', Date.UTC(2300, 0, 1) / 1000), /1750–2250/);
+assert.ok(moonEvents('Io', Date.UTC(2200, 0, 1) / 1000, 2).length > 0);
 const events = moonEvents('Io', start, 2);
 for (const event of events) {
   const [kind, begin, end] = event, c = event.contacts;

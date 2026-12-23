@@ -16,8 +16,8 @@ const VERTEX = 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }'
 const FRAGMENT = `precision highp float;
 uniform sampler2D image;
 uniform vec2 size, centre, photo, axis;
-uniform float radius, dpr, focal, k1, k2, mirror, refracting;
-uniform mat3 toHorizon, toCamera;
+uniform float radius, dpr, focal, k1, k2, mirror, refracting, photoScale;
+uniform mat3 toHorizon, toCamera, toPhotoHorizon;
 uniform float lift[${STEPS}];
 void main(){
   // The screen pixel (CSS pixels, from the top left) as a view vector.
@@ -36,6 +36,14 @@ void main(){
     float c = length(h.xy), t = radians(alt - down);
     if (c > 1e-9) h = vec3(h.xy * (cos(t) / c), sin(t));
   }
+  // A camera with the photo's atmosphere (platesolve.js's atm): the true
+  // direction in the photo's horizon, raised by its refraction.
+  if (photoScale > 0.) {
+    h = toPhotoHorizon * h;
+    float alt = degrees(asin(clamp(h.z, -1., 1.))), a = max(alt, -1.), c = length(h.xy);
+    float t = radians(alt + photoScale * 1.02 / tan(radians(a + 10.3 / (a + 5.11))) / 60.);
+    if (c > 1e-9) h = vec3(h.xy * (cos(t) / c), sin(t));
+  }
   vec3 v = toCamera * h;
   if (v.z <= 1e-6) { gl_FragColor = vec4(0.); return; }
   vec2 X = v.xy / v.z;
@@ -52,7 +60,7 @@ const transpose = M => [M[0], M[3], M[6], M[1], M[4], M[7], M[2], M[5], M[8]];
 const mul = (a, b) => [0, 1, 2].flatMap(r => [0, 1, 2].map(c => a[3 * r] * b[c] + a[3 * r + 1] * b[3 + c] + a[3 * r + 2] * b[6 + c]));
 
 // image: the decoded photo (img, canvas or ImageBitmap); cam: its solved
-// camera in its pixels (J2000). Throws without WebGL.
+// camera in its pixels (J2000, or with its atmosphere). Throws without WebGL.
 export function createPhotoOverlay(image, cam) {
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false, preserveDrawingBuffer: true });
@@ -79,7 +87,7 @@ export function createPhotoOverlay(image, cam) {
   for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, small);
   small.width = small.height = 0;
-  const loc = Object.fromEntries(['size', 'centre', 'photo', 'axis', 'radius', 'dpr', 'focal', 'k1', 'k2', 'mirror', 'refracting', 'toHorizon', 'toCamera', 'lift'].map(key => [key, gl.getUniformLocation(program, key === 'lift' ? 'lift[0]' : key)]));
+  const loc = Object.fromEntries(['size', 'centre', 'photo', 'axis', 'radius', 'dpr', 'focal', 'k1', 'k2', 'mirror', 'refracting', 'toHorizon', 'toCamera', 'toPhotoHorizon', 'photoScale', 'lift'].map(key => [key, gl.getUniformLocation(program, key === 'lift' ? 'lift[0]' : key)]));
   gl.uniform2f(loc.photo, iw, ih); gl.uniform2f(loc.axis, cam.cx, cam.cy);
   gl.uniform1f(loc.focal, cam.f); gl.uniform1f(loc.k1, cam.k1 || 0); gl.uniform1f(loc.k2, cam.k2 || 0); gl.uniform1f(loc.mirror, cam.mirror ? -1 : 1);
   let lost = false, liftKey = '';
@@ -101,7 +109,11 @@ export function createPhotoOverlay(image, cam) {
       // GLSL's mat3 is column-major: a row-major M goes in as its transpose
       // (so toHorizon, rotationᵀ, goes in as rotation itself).
       gl.uniformMatrix3fv(loc.toHorizon, false, new Float32Array(rotation));
-      gl.uniformMatrix3fv(loc.toCamera, false, new Float32Array(transpose(mul(cam.R, toJ2000))));
+      if (cam.atm) {
+        gl.uniformMatrix3fv(loc.toPhotoHorizon, false, new Float32Array(transpose(mul(cam.atm.M, toJ2000))));
+        gl.uniformMatrix3fv(loc.toCamera, false, new Float32Array(transpose(cam.R)));
+      } else gl.uniformMatrix3fv(loc.toCamera, false, new Float32Array(transpose(mul(cam.R, toJ2000))));
+      gl.uniform1f(loc.photoScale, cam.atm ? cam.atm.scale : 0);
       gl.uniform1f(loc.refracting, refract ? 1 : 0);
       if (refract) {
         // How much lower the true altitude is than the apparent one, on a

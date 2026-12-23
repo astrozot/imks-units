@@ -1,14 +1,14 @@
-// IAU 2006 frame bias/precession and 77-term nutation: IAU 2000B within
-// DE440's interval, full IERS arguments and CIO rotation outside it. The
-// shared sky frame explicitly selects full arguments and CIO at all dates.
+// IAU 2006 frame bias/precession and IAU 2000A nutation with the IAU 2006
+// adjustments (ERFA nut06a); the Earth's rotation from the CIO.
 // Far from J2000 the IAU 2006 polynomials diverge (tens of arcseconds by
 // −4000, degrees by −10000): there the bias-precession follows the
 // long-term model of Vondrák, Capitaine and Wallace (2011, A&A 534, A22;
 // erratum 2012, A&A 541, C1), valid for ±200 millennia, joined to IAU 2006
 // between 1000–1500 and 2500–3000, where the two differ by less than
 // 0.06″. Formulae/series adapted from ERFA (ltpecl, ltpequ, ltp, ltpb,
-// pfw06, fw2m, nut00b, s06, eors); see data/precision/ERFA-LICENSE.txt.
-import { NUTATION_2000B as TERMS } from './precision-nutation.js';
+// pfw06, fw2m, nut00a, nut06a, s06, eors); see
+// data/precision/ERFA-LICENSE.txt.
+import { NUTATION_LUNISOLAR, NUTATION_PLANETARY } from './precision-nutation.js';
 import { equationOrigins } from './precision-cio.js';
 const AS = Math.PI / (180 * 3600), TAU = 2 * Math.PI;
 export const rotateX = (a, [x, y, z]) => [x, Math.cos(a) * y + Math.sin(a) * z, -Math.sin(a) * y + Math.cos(a) * z];
@@ -106,48 +106,139 @@ const fullArgument = (T, [a0, a1, a2, a3, a4]) => {
   return a0 + T * (a1 + T * a2) + t ** 3 * (a3 + t * a4);
 };
 
-export function precisionFrame(ttJD, full = ttJD < 2287184.5 || ttJD > 2688976.5) {
+// The arguments of the planetary terms (ERFA nut00a): l, F, D and Ω of
+// MHB2000, the longitudes of Mercury to Neptune (IERS 2003; Neptune of
+// MHB2000), all linear in T, then the general precession in longitude
+const PLANET_ARGUMENTS = [[2.35555598,8328.6914269554],[1.627905234,8433.466158131],[5.198466741,7771.3771468121],[2.18243920,-33.757045],[4.402608842,2608.7903141574],[3.176146697,1021.3285546211],[1.753470314,628.3075849991],[6.203480913,334.0612426700],[.599546497,52.9690962641],[.874016757,21.3299104960],[5.481293872,7.4781598567],[5.321159000,3.8127774000]];
+// A series of terms [multipliers…, coefficients…]: each term's nonzero
+// multipliers as indices into a table of the cosines and sines of the
+// multiples of the arguments (and their rates), so that a term is a
+// product of a few of them rather than a sine and a cosine of its own
+function compile(table, width, count) {
+  const max = Array(count).fill(0), base = [], index = [], start = [0], coefficients = [];
+  for (let i = 0; i < table.length; i += width) for (let j = 0; j < count; j++) max[j] = Math.max(max[j], Math.abs(table[i + j]));
+  let size = 0;
+  for (const m of max) { base.push(size + m); size += 2 * m + 1; }
+  for (let i = 0; i < table.length; i += width) {
+    for (let j = 0; j < count; j++) if (table[i + j]) index.push(base[j] + table[i + j]);
+    start.push(index.length);
+    coefficients.push(...table.slice(i + count, i + width));
+  }
+  return { max, base, index: Int32Array.from(index), start: Int32Array.from(start), coefficients: Float64Array.from(coefficients), cos: new Float64Array(size), sin: new Float64Array(size), rate: new Float64Array(size), terms: start.length - 1 };
+}
+const LUNISOLAR = compile(NUTATION_LUNISOLAR, 11, 5), PLANETARY = compile(NUTATION_PLANETARY, 17, 13);
+// The terms' cosines, sines and rates (radians a day) at the arguments
+// and their rates; the multiples by complex products
+const termCos = new Float64Array(Math.max(LUNISOLAR.terms, PLANETARY.terms)), termSin = new Float64Array(termCos.length), termRate = new Float64Array(termCos.length);
+function evaluate(s, args, rates) {
+  const { cos, sin, rate, index, start } = s;
+  for (let j = 0; j < args.length; j++) {
+    const b = s.base[j], c = Math.cos(args[j]), n = Math.sin(args[j]);
+    cos[b] = 1; sin[b] = 0; rate[b] = 0;
+    for (let k = 1; k <= s.max[j]; k++) {
+      rate[b + k] = k * rates[j]; rate[b - k] = -k * rates[j];
+      const x = cos[b + k - 1], y = sin[b + k - 1];
+      cos[b + k] = cos[b - k] = x * c - y * n;
+      sin[b + k] = x * n + y * c; sin[b - k] = -sin[b + k];
+    }
+  }
+  for (let i = 0; i < s.terms; i++) {
+    let e = start[i], c = cos[index[e]], n = sin[index[e]], w = rate[index[e]];
+    for (e++; e < start[i + 1]; e++) {
+      const x = cos[index[e]], y = sin[index[e]], u = c * x - n * y;
+      n = n * x + c * y; c = u; w += rate[index[e]];
+    }
+    termCos[i] = c; termSin[i] = n; termRate[i] = w;
+  }
+}
+const planet = new Float64Array(13), planetRates = new Float64Array(13);
+// IAU 2000A nutation with the IAU 2006 adjustments (ERFA nut06a) at T and
+// the luni-solar arguments [l, l′, F, D, Ω] and their rates (radians,
+// radians a day): Δψ and Δε (radians) and their derivatives to the fifth
+// in days, [Δψ, Δψ′ … Δψ⁽⁵⁾, Δε, Δε′ … Δε⁽⁵⁾]. Far from J2000 the
+// arguments are those given (held, see above), the rates of the series'
+// coefficients in T are kept, and the planetary terms, bounded, lose their
+// phase.
+function nutationSeries(T, args, rates) {
+  let p0 = 0, p1 = 0, p2 = 0, p3 = 0, p4 = 0, p5 = 0, e0 = 0, e1 = 0, e2 = 0, e3 = 0, e4 = 0, e5 = 0;
+  // a term A sin θ + B cos θ: P, its value, and Q = θ′ (A cos θ − B sin θ),
+  // its derivative; the higher ones are P and Q times −θ′², θ′⁴
+  evaluate(LUNISOLAR, args, rates);
+  for (let i = LUNISOLAR.terms - 1, a = LUNISOLAR.coefficients; i >= 0; i--) {
+    const k = 6 * i, s = termSin[i], c = termCos[i], w = termRate[i], w2 = w * w, w4 = w2 * w2;
+    let A = a[k] + a[k + 1] * T, B = a[k + 2], P = A * s + B * c, Q = w * (A * c - B * s);
+    p0 += P; p1 += Q + a[k + 1] * s / 36525; p2 += w2 * P; p3 += w2 * Q; p4 += w4 * P; p5 += w4 * Q;
+    A = a[k + 5]; B = a[k + 3] + a[k + 4] * T; P = A * s + B * c; Q = w * (A * c - B * s);
+    e0 += P; e1 += Q + a[k + 4] * c / 36525; e2 += w2 * P; e3 += w2 * Q; e4 += w4 * P; e5 += w4 * Q;
+  }
+  for (let j = 0; j < 12; j++) { planet[j] = (PLANET_ARGUMENTS[j][0] + PLANET_ARGUMENTS[j][1] * T) % TAU; planetRates[j] = PLANET_ARGUMENTS[j][1] / 36525; }
+  planet[12] = (.024381750 + .00000538691 * T) * T; planetRates[12] = (.024381750 + 2 * .00000538691 * T) / 36525;
+  evaluate(PLANETARY, planet, planetRates);
+  for (let i = PLANETARY.terms - 1, a = PLANETARY.coefficients; i >= 0; i--) {
+    const k = 4 * i, s = termSin[i], c = termCos[i], w = termRate[i], w2 = w * w, w4 = w2 * w2;
+    let P = a[k] * s + a[k + 1] * c, Q = w * (a[k] * c - a[k + 1] * s);
+    p0 += P; p1 += Q; p2 += w2 * P; p3 += w2 * Q; p4 += w4 * P; p5 += w4 * Q;
+    P = a[k + 2] * s + a[k + 3] * c; Q = w * (a[k + 2] * c - a[k + 3] * s);
+    e0 += P; e1 += Q; e2 += w2 * P; e3 += w2 * Q; e4 += w4 * P; e5 += w4 * Q;
+  }
+  // IAU 2006 adjustments; their rates in T are the secular change of the
+  // obliquity, held beyond ±20 centuries
+  const j2 = -2.7774e-6 * Math.min(20, Math.max(-20, T)), fp = AS / 1e7 * (1 + 0.4697e-6 + j2), fe = AS / 1e7 * (1 + j2);
+  return [p0 * fp, p1 * fp, -p2 * fp, -p3 * fp, p4 * fp, p5 * fp, e0 * fe, e1 * fe, -e2 * fe, -e3 * fe, e4 * fe, e5 * fe];
+}
+const fundamentalArguments = (T) => FULL_ARGUMENTS.map((c) => (fullArgument(T, c) % 1296000) * AS);
+// their rates, radians a day
+const fundamentalRates = (T) => FULL_ARGUMENTS.map(([, a1, a2, a3, a4]) => {
+  const t = Math.min(40, Math.max(-40, T)), held = Math.abs(T) < 40 ? t * t * (3 * a3 + 4 * t * a4) : 0;
+  return (a1 + 2 * a2 * T + held) * AS / 36525;
+});
+
+// IAU 2000A nutation with the IAU 2006 adjustments (ERFA nut06a): Δψ and
+// Δε (radians) at T and the luni-solar arguments (radians), as above
+export function nutation06(T, args) {
+  const n = nutationSeries(T, Float64Array.from(args), new Float64Array(5));
+  return [n[0], n[6]];
+}
+
+// The series every half day of TT (the last few hundred kept), with its
+// derivatives; between, their Taylor expansion from the nearest: within
+// 0.01 µas of the series (its shortest periods are 3.5 days), one
+// evaluation of the series for a date alone and almost none for nearby
+// ones, as in animations and searches
+const STEP = .5 / 36525, nodes = new Map();
+export function nutationAt(T) {
+  const i = Math.round(T / STEP);
+  let n = nodes.get(i);
+  if (!n) {
+    const Tn = i * STEP;
+    n = nutationSeries(Tn, Float64Array.from(fundamentalArguments(Tn)), Float64Array.from(fundamentalRates(Tn)));
+    if (nodes.size >= 256) nodes.delete(nodes.keys().next().value);
+    nodes.set(i, n);
+  }
+  const d = (T - i * STEP) * 36525;
+  const taylor = (k) => n[k] + d * (n[k + 1] + d / 2 * (n[k + 2] + d / 3 * (n[k + 3] + d / 4 * (n[k + 4] + d / 5 * n[k + 5]))));
+  return [taylor(0), taylor(6)];
+}
+
+export function precisionFrame(ttJD) {
   const T = (ttJD - 2451545) / 36525;
   const mean = meanFrame(T);
-  // Joining the long-term model needs the CIO-based Earth rotation
-  if (mean.weight > 0) full = true;
-  // IAU 2000B linearises its fundamental arguments for modern dates.
-  // That drifts by tenths of an arcsecond in historical apparent places.
-  // Outside DE440's interval retain the same bounded 77-term series but
-  // evaluate the complete IERS 2003 arguments.
-  const arguments_ = (full ? FULL_ARGUMENTS.map((c) => fullArgument(T, c)) :
-    [[485868.249036,1717915923.2178],[1287104.79305,129596581.0481],[335779.526232,1739527262.8478],[1072260.70369,1602961601.2090],[450160.398036,-6962890.5431]].map((c) => poly(T, c)))
-    .map((x) => (x % 1296000) * AS);
-  let dp = 0, de = 0;
-  for (let i = TERMS.length - 11; i >= 0; i -= 11) {
-    let a = 0;
-    for (let j = 0; j < 5; j++) a += TERMS[i + j] * arguments_[j];
-    dp += (TERMS[i + 5] + TERMS[i + 6] * T) * Math.sin(a) + TERMS[i + 7] * Math.cos(a);
-    de += (TERMS[i + 8] + TERMS[i + 9] * T) * Math.cos(a) + TERMS[i + 10] * Math.sin(a);
-  }
-  // IAU 2006 adjustments of the IAU 2000 nutation; their rates in T are
-  // the secular change of the obliquity, held beyond ±20 centuries
-  const j2 = -2.7774e-6 * Math.min(20, Math.max(-20, T));
-  const dpsi = (dp / 1e7 - 0.000135) * AS * (1 + 0.4697e-6 + j2), deps = (de / 1e7 + 0.000388) * AS * (1 + j2);
+  const arguments_ = fundamentalArguments(T);
+  const [dpsi, deps] = nutationAt(T);
   const eps = mean.obliquity;
   // nutation after the mean frame: equal to the Fukushima–Williams form
   // R1(−ε−Δε) R3(−ψ−Δψ) R1(φ) R3(γ) when the long-term weight is zero
   const matrix = multiply(rotationX(-eps - deps), multiply(rotationZ(-dpsi), multiply(rotationX(eps), mean.matrix)));
   const apply = ([x, y, z]) => matrix.map((r) => r[0] * x + r[1] * y + r[2] * z);
   const inverse = ([x, y, z]) => [0, 1, 2].map((j) => matrix[0][j] * x + matrix[1][j] * y + matrix[2][j] * z);
-  let origins = null;
-  if (full) origins = equationOrigins(T, arguments_, matrix, mean.weight, mean.matrix);
+  // Greenwich apparent sidereal time as the Earth rotation angle minus the
+  // equation of the origins (ERFA gst06a): GMST + Δψ cos ε would leave out
+  // the complementary terms of the equation of the equinoxes (2.6 mas),
+  // and the polynomial GMST drifts over millennia
+  const origins = equationOrigins(T, arguments_, matrix, mean.weight, mean.matrix);
   const sidereal = (ut1JD, lon = 0) => {
-    if (origins !== null) {
-      // The polynomial GMST + dpsi*cos(eps) approximation accumulates a
-      // significant rotation error over millennia. Use ERA minus the
-      // equation of the origins for the historical path.
-      const era = 2 * Math.PI * (ut1JD % 1 + .7790572732640 + .00273781191135448 * (ut1JD - 2451545));
-      return (((era - origins) * 180 / Math.PI + lon) % 360 + 360) % 360;
-    }
-    const era = 2 * Math.PI * (0.7790572732640 + 1.00273781191135448 * (ut1JD - 2451545));
-    const gmst = era + poly(T, [.014506,4612.156534,1.3915817,-.00000044,-.000029956,-.0000000368]) * AS;
-    return ((gmst + dpsi * Math.cos(eps) + lon * Math.PI / 180) * 180 / Math.PI % 360 + 360) % 360;
+    const era = 2 * Math.PI * (ut1JD % 1 + .7790572732640 + .00273781191135448 * (ut1JD - 2451545));
+    return (((era - origins) * 180 / Math.PI + lon) % 360 + 360) % 360;
   };
   return { T, dpsi, deps, eps, apply, inverse, sidereal, matrix, mean };
 }

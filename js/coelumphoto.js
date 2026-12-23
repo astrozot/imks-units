@@ -6,7 +6,10 @@
 // Phone lenses to 5× zoom with the built-in stars; 10× and 20× (digital
 // zoom, binoculars, a small telescope) need the star catalog downloaded
 // to magnitude 8 or 10 (Configuration › Milky Way).
-import { photoMetaFromFile, photoRotation, originalExif, exifBlock, withExif } from './photometa.js';
+import { photoMetaFromFile, photoRotation, originalExif, exifBlock, withExif, takenAtPlace } from './photometa.js';
+import tzlookup from './tzlookup.js';
+import { timezoneAt } from './timezoneboundaries.js';
+import { deviceTimeZone } from './coelumtime.js';
 import { skyWcs, avmPacket, withXmp, orientationMap, storedSize } from './avm.js';
 import { project, unproject } from './platesolve.js';
 import { skyFrame, horizonToJ2000, horizontalVector, faintDepth, SOLAR_BODIES, skyGrid, gridLabelAt, pointVector, refraction } from './coelum.js';
@@ -140,13 +143,17 @@ export function photoPanel({ root, toast = () => {} }) {
       let photo = null;
       try {
         say('Opening the photo…');
-        const [meta, decoded] = await Promise.all([photoMetaFromFile(file).catch(() => null), decode(file)]);
+        // A clock without its zone is read in the zone of the photo's place
+        const [read, decoded] = await Promise.all([photoMetaFromFile(file).catch(() => null), decode(file)]);
+        const meta = takenAtPlace(read, (lat, lon) => timezoneAt(lat, lon) || tzlookup(lat, lon));
         photo = decoded;
         const { img } = photo, { data, W, H } = pixels(img), iw = img.naturalWidth, ih = img.naturalHeight;
         // The hint: only with time, place, tilt and lens all from the photo.
         const hint = meta?.taken && meta.gps && meta.gravity && meta.focal35 > 0
           ? { t: meta.taken.ms / 1000, place: [meta.gps.lat, meta.gps.lon, meta.gps.altitude || 0], R: photoRotation(0, meta.gravity.down), focal35: meta.focal35 } : null;
-        const result = await solveInWorker({ rgba: data.buffer, W, H, zoom: level, hint }, p => say(p.step === 'detect' ? 'Finding the stars…' : p.zoom === 5 ? 'Matching the stars…' : `Trying up to ${p.zoom}×…`));
+        // With its time and place, the refraction across the photo is fitted too.
+        const atmosphere = meta?.taken && meta.gps ? { t: meta.taken.ms / 1000, place: [meta.gps.lat, meta.gps.lon, meta.gps.altitude || 0] } : null;
+        const result = await solveInWorker({ rgba: data.buffer, W, H, zoom: level, hint, atmosphere }, p => say(p.step === 'detect' ? 'Finding the stars…' : p.zoom === 5 ? 'Matching the stars…' : `Trying up to ${p.zoom}×…`));
         if (!result.ok) {
           say(result.detections < 8 ? `Only ${result.detections} stars found: Coelum needs about eight or more, sharp and clear of clouds and glare.`
             : level < usable.at(-1) ? `No match for the ${result.detections} stars found. If the photo was taken at a longer zoom, solve up to ${usable.at(-1)}×.`
@@ -208,9 +215,13 @@ function openViewer(root, explorer, toast, { img, url, file, name, meta, result 
     // The centre in the horizon frame (toJ2000 is horizon → J2000).
     const h = [0, 1, 2].map(k => toJ2000[k] * centre[0] + toJ2000[3 + k] * centre[1] + toJ2000[6 + k] * centre[2]);
     lines.push(`Pointing at altitude ${Math.round(Math.asin(h[2]) / RAD)}°, azimuth ${Math.round((Math.atan2(h[0], h[1]) / RAD + 360) % 360)}° · ${when(taken)}`);
-  } else if (taken) lines.push(`Taken on ${when(taken)} · No place in the photo: planets as seen from the Earth’s centre.`);
+  } else if (taken) lines.push(`Taken on ${when(taken)} · No place in the photo: planets as seen from the Earth’s centre (the Moon up to 1° off).`);
   else lines.push('No time in the photo: planets are not shown.');
+  // How the time was read, when the photo does not say its zone
+  if (meta?.taken?.source === 'place') lines.push(`The photo gives no time zone: its clock is read in the zone of its place, ${meta.taken.zone}.`);
+  else if (meta?.taken?.source === 'device') lines.push(`The photo gives no time zone: its clock is read in this device’s zone, ${deviceTimeZone()}. If it was taken in another zone, the planets and the Moon are off by whole hours.`);
   if (result.method === 'hint') lines.push('Found with the photo’s time, place and tilt.');
+  if (result.refracted) lines.push('The refraction across the photo is fitted (standard air at its height).');
   el.querySelector('[data-photo-summary]').innerHTML = lines.map(esc).join('<br>');
 
   // Objects as J2000 directions. Bodies only with the photo's time.

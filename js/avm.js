@@ -83,14 +83,7 @@ export function skyWcs(cam, { width, height, toPhoto = (x, y) => [x, y], fromPho
     const x = width * i / (N - 1), y = height * j / (N - 1), s = tan(unproject(cam, ...toPhoto(x, y)), ...crval);
     if (s) pts.push({ u: x + 0.5 - crpix[0], v: height - y + 0.5 - crpix[1], s });
   }
-  // Distortion within 0.02 px everywhere: TAN alone.
-  const pinhole = { ...cam, k1: 0, k2: 0 };
   let plain = 0;
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-    const x = width * i / (N - 1), y = height * j / (N - 1), q = project(pinhole, unproject(cam, ...toPhoto(x, y)));
-    const [qx, qy] = q ? fromPhoto(...q) : [Infinity, Infinity];
-    plain = Math.max(plain, Math.hypot(qx - x, qy - y));
-  }
   // ξ, η as polynomials in u, v (normalised by L): the linear part is CD,
   // the rest, through CD⁻¹, SIP's A and B. The lowest order within 0.05 px
   // (else the best): 3 for most phone lenses, up to 7 for strong fisheyes.
@@ -114,19 +107,24 @@ export function skyWcs(cam, { width, height, toPhoto = (x, y) => [x, y], fromPho
       sip = { order, a, b, ap: terms.map(([p, q], k) => [p, q, pu[k] / L ** (p + q)]), bp: terms.map(([p, q], k) => [p, q, pv[k] / L ** (p + q)]) };
     }
     const wcs = { crval, crpix, cd, sip, plain, width, height, error: 0 };
-    // The misfit, both ways, at points between the grid's.
-    for (let i = 0; i < N - 1; i++) for (let j = 0; j < N - 1; j++) {
-      const x = width * (i + 0.5) / (N - 1), y = height * (j + 0.5) / (N - 1), X = x + 0.5, Y = height - y + 0.5;
+    // The misfit, both ways, at the grid's points and between them, edges
+    // and corners included (where the polynomials stray most).
+    for (let i = 0; i <= 2 * (N - 1); i++) for (let j = 0; j <= 2 * (N - 1); j++) {
+      const x = width * i / (2 * (N - 1)), y = height * j / (2 * (N - 1)), X = x + 0.5, Y = height - y + 0.5;
       const e = unproject(cam, ...toPhoto(x, y)), p = wcsPixel(wcs, e), q = wcsSky(wcs, X, Y);
       const back = q && project(cam, q), [bx, by] = back ? fromPhoto(...back) : [Infinity, Infinity];
       wcs.error = Math.max(wcs.error, p ? Math.hypot(p[0] - X, p[1] - Y) : Infinity, Math.hypot(bx - x, by - y));
     }
     return wcs;
   };
-  let wcs = null;
-  for (const order of plain < 0.02 ? [1] : [3, 5, 7]) {
+  // TAN alone when it fits within 0.05 px (no distortion, and no
+  // refraction across the field: a camera with its atmosphere, platesolve.js,
+  // bends the sky too); its misfit is `plain`.
+  let wcs = fitted(1);
+  plain = wcs.plain = wcs.error;
+  for (const order of wcs.error < 0.05 ? [] : [3, 5, 7]) {
     const w = fitted(order);
-    if (!wcs || w.error < wcs.error) wcs = w;
+    if (w.error < wcs.error) wcs = w;
     if (wcs.error < 0.05) break;
   }
   return wcs;

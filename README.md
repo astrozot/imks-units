@@ -440,7 +440,8 @@ the ground are drawn by WebGL2. Physical sky transport uses about 45,000
 view rays (22,000 while moving), smoothly upscaled; the chart background
 uses up to two samples per pixel. Without WebGL2 the physical sky uses a
 cached directional lookup computed by the same integrator in JavaScript. Tapping the date opens a date and time
-panel with the day's sunrise, sunset, twilights, moonrise and moonset;
+panel with the day's sunrise, sunset, twilights, moonrise and moonset
+(through the drawn sky's refraction, over a level horizon);
 tapping the place opens a place panel (cities, coordinates, a search
 online, the device's position). A Minor planets layer adds the built-in
 minor planets and dwarf planets (and those looked up in the calculator),
@@ -533,6 +534,11 @@ height scaling, idle memory cleanup and offline restoration.
 `node tests/lunar-limb-performance-browser.mjs` exercises changing lunar
 geometry with both map resolutions, compares GPU profiles with the independent
 CPU terrain model, and measures playback against the former CPU calculation.
+`js/lunarcontacts.js` corrects local solar-eclipse and lunar-occultation
+contacts for the same limb, and their tables show each contact's shift when
+the detailed Moon is downloaded. `node tests/lunar-contacts.mjs` checks it
+against observed occultations and limb-corrected eclipse predictions;
+`tools/lunar-dem.mjs` reads the elevation map in Node.
 Phones, touch iPads and devices reporting at most 4 GB of memory use a
 pre-sized 9.1 MB pack instead: 4096 × 2048 colour and 2880 × 1440
 16-bit heights (about 3.8 km spacing at the equator). The pair decodes to
@@ -738,9 +744,9 @@ license is retained in the generated file). To regenerate, download
 repository into a directory, then run `node tools/coelum.mjs <directory>`.
 Chart positions include precession, nutation, proper motion, annual stellar
 parallax where known, solar gravitational light deflection, and annual and
-diurnal aberration. The shared frame uses IAU 2006 bias/precession and a
-77-term IAU 2000B nutation series with full fundamental arguments and CIO
-Earth rotation. Its matrix is cached at each TT timestamp. The compact
+diurnal aberration. The shared frame uses IAU 2006 bias/precession, the
+full IAU 2000A nutation (ERFA `nut06a`, evaluated every half day of TT and
+expanded between) and CIO Earth rotation. Its matrix is cached at each TT timestamp. The compact
 analytic ephemerides retain their original frame internally and are converted
 to this modern frame at their output; the precision provider already returns
 modern coordinates. The dated `radec`, `ecl`, `eq2ecl` and `ecl2eq` functions
@@ -754,12 +760,13 @@ and `radec` stellar positions include solar light deflection, and local
 positions include diurnal aberration; geocentric positions exclude the latter.
 Stellar detail cards report the included solar deflection. The solar monopole
 model uses the ERFA angular limiter inside the opaque solar disk; magnification,
-multiple images and planetary gravitational deflection are not simulated.
+multiple images and planetary gravitational deflection are not simulated in
+the chart; native refinement includes the planets' deflection.
 Full-model ERFA checks span 1900–2099, with a sampled maximum discrepancy of
 0.0123″, improved from 0.1681″ with the older frame. This is not an all-date
-accuracy guarantee. Separate frame/rotation checks sample year −1000 through
-3000 and agree with ERFA's full IAU 2006/2000A model to within 0.001″ at those
-dates. The compact engine retains its heliocentric Earth state and first-order
+accuracy guarantee. Separate frame/rotation checks sample year −2000 through
+6000 and agree with ERFA to within 0.001″ in the axes, and to 0.01 mas from
+year 0 to 4000. The compact engine retains its heliocentric Earth state and first-order
 aberration, which dominate the remaining modern-date stellar residual.
 Frame-upgrade drawing/playback measurements are in `data/modern-frame-performance.json`.
 Solar-deflection performance measurements are in
@@ -777,6 +784,12 @@ introduces perspective acceleration, without a first-order angular shift.
 Missing velocities remain `null`/NaN, with zero assumed only for propagation;
 cards distinguish unknown from measured zero. HYG-source zeros are treated
 as unknown because that source historically uses zero for missing RV.
+`tools/stellar-uncertainty.py` (after `tools/stellar-catalogs.py`) checks the
+built-in stars against Hipparcos 2007, Gaia DR3, Pulkovo and GCRV: it fills
+missing velocities (5,787 of the 5,799 chart stars have one), replaces those
+that two catalogues contradict, and stores each star's errors and sources
+(`data/stellar-uncertainty.json`). `node tests/star-uncertainty.mjs` checks how
+the errors grow with time.
 The V12 download contains 2,156,108 available radial velocities. Existing
 catalogue positions and proper motions are retained; this enrichment is
 not a new astrometric calibration or a treatment of variable spectroscopic RV.
@@ -811,8 +824,8 @@ orbital solutions at J1991.25, with published dynamical masses and adopted
 parallaxes from [Bond et al. (2020)](https://arxiv.org/abs/2010.06609) and
 [Muterspaugh et al. (2010)](https://arxiv.org/abs/1010.4043), respectively.
 The selected Hipparcos rows and Tycho identifiers are retained in
-`data/binary-hipparcos-sources.json`. β Coronae Borealis has no adopted
-systemic radial velocity, so its perspective acceleration is omitted.
+`data/binary-hipparcos-sources.json`. β Coronae Borealis takes its
+systemic velocity, −18.0 ± 2 km/s, from SB9.
 The ORB6 secondary magnitude occupies columns 74–78; the corrected parser
 retains the tens digit, including Procyon B at V 10.8 and μ Cas B at V 10.7.
 
@@ -821,7 +834,8 @@ component masses, parallax and fitted barycentric proper motion. Its absolute
 position is the mass-weighted resolved Gaia DR3 pair at J2016.0; component
 proper motions are not reused as systemic motion. Both Tycho component IDs
 and Gaia IDs are retained. The predicted Gaia-epoch separation vector agrees
-within 0.015 arcsec. Systemic RV is unknown, and the published masses have
+within 0.015 arcsec. Its systemic RV is the primary's (Pulkovo, 29.3 km/s),
+with its orbital velocity as the error; the published masses have
 appreciable uncertainties. Sources are in `data/binary-resolved-sources.json`.
 
 The follow-up investigation covers all 115 pairs that were pending before
@@ -1024,7 +1038,9 @@ at a time; More extends the list. Tap an event to show the system at its
 midpoint, keeping the telescope page open. Events already underway are
 included. Times span first to last limb contact, including the penumbra
 for eclipses and shadow transits; a second line gives the full phase when
-there is one. Predictions are geocentric and cover 1900–2100. The button
+there is one. Predictions are geocentric and cover each system's
+span: 1600–2600 for Mars and Jupiter, 1750–2250 for Saturn, 1600–2400 for
+Uranus and 1800–2200 for Neptune. The button
 disappears when the telescope page closes and is
 absent from Mercury and Venus close-ups.
 Each occultation or eclipse opens the same map or drawing as
@@ -1061,7 +1077,11 @@ picks the longest zoom to try:
 A wide photo is solved in a fraction of a second. Each longer zoom is tried
 only when the shorter ones fail, and adds about one to a few seconds. When
 the stars alone don't match and the photo has its time, place, tilt (iPhone)
-and lens, Coelum searches around that. Show in the sky turns Coelum's view
+and lens, Coelum searches around that. With its time and place, the solved
+camera also sees through the air: the refraction of standard air at the
+place's height is fitted across the frame, so stars low in the sky stay on
+their marks (temperature and pressure are not known; they change it by
+about 1% per 3 °C or 10 hPa). The summary says when it was. Show in the sky turns Coelum's view
 to the photo, at its time and place when the photo has them, and pins the
 photo on the sky view, its lens distortion included (`js/photooverlay.js`,
 WebGL). A slider at the top blends it with the drawn sky; the labels stay
@@ -1254,8 +1274,12 @@ in between. `js/precision-cio-longterm.js` tabulates the CIO locator integrated
 along that pole: `node tools/longterm-cio.mjs` writes it. ΔT in `js/astro.js`
 follows Table S15.2020 of Morrison, Stephenson, Hohenkerk and Zawilski (2021)
 from −720 to 2019 (the same values as Skyfield's and Stellarium's copies), the
-long-term parabola before it, and measured values afterwards. Update the
-`DELTA_T` rows there as IERS publishes new values. `node
+long-term parabola before it, and from 2010 yearly IERS values with their
+predictions: `node tools/refresh-iers.mjs --write` updates them (monthly;
+`node tests/iers-snapshot.mjs` warns after 60 days and fails after 120).
+`js/precision-nutation.js` holds the IAU 2000A nutation: `python3
+tools/nutation-2000a.py nut00a.c` writes it from ERFA's source, and
+`--reference` (pyerfa) the references of `node tests/nutation.mjs`. `node
 tests/longterm-positions.mjs` compares the Sun, Moon and planets with DE441
 from −13000 to 17000; `python tools/horizons-longterm-reference.py` fetches its
 references again. `node tests/heliacal.mjs` checks heliacal events against
@@ -1270,16 +1294,26 @@ of the lines of reference against the risings and settings over it. `node tests/
 against DE441 over the same span (`python tools/seasons-reference.py
 de441.bsp`), and `node tests/star-motion.mjs` the space motion of chart stars
 against ERFA at −13000 and 16999 (`python tools/star-motion-reference.py`).
+`node tests/far-epoch.mjs` probes far epochs and the edges of each model's
+span (the planets' moons, the Moon's librations and Saturn's rings against
+Horizons, the seasons, the whole sky), `node tests/minor-bodies.mjs` the minor
+bodies' errors and limits far from their epochs, and `node tests/riseset.mjs`
+risings and settings against Skyfield, up to 78° N and 10 km.
 `python tools/native-chunk-reference.py --positions de441.bsp
 tests/fixtures/extended-native-states.json` recomputes the apparent positions
 that `tests/precision-extended.mjs` checks, with the app's clock and frames.
 See [ACCURACY.md](ACCURACY.md#long-range-accuracy).
 
 `js/moons.js` holds series for the major moons of Mars, Jupiter, Saturn,
-Uranus and Neptune, fitted to Horizons over 1900–2100. Their periodic
-amplitudes have cubic secular terms, sharing the base series' trigonometric
-evaluations. To regenerate them, use `node tools/moons.mjs <dir> --fetch`,
-then `OPENBLAS_NUM_THREADS=1 python tools/refine-moons.py <dir>` (development
+Uranus and Neptune, fitted to Horizons to the ends of its satellite
+ephemerides: Mars and Jupiter 1600–2600, Saturn 1750–2250, Uranus 1600–2400,
+Neptune 1800–2200. `MOON_SPANS` gives each system's interval, outside which a
+planet is drawn without its moons. Their periodic amplitudes have cubic
+secular terms, sharing the base series' trigonometric evaluations. To
+regenerate them, use `node tools/moons.mjs <dir> --fetch`, `--validate` and
+`--audit`, then `OPENBLAS_NUM_THREADS=1 python tools/refine-moons.py <dir>`;
+with the result installed, run `--audit` and the refinement again (the fits
+are cached), so that the allowances come from the new audit (development
 dependencies: NumPy, SciPy and FINUFFT). The original constant-amplitude
 fitter remains available as `node tools/moons.mjs <dir>`.
 
@@ -1377,9 +1411,10 @@ Asynchronous streaming, integrity checks and cache access run in the page;
 the validated buffer is transferred to the worker without copying. This
 also avoids WebKit cache inconsistencies between restarted workers.
 
-The optional reduction uses barycentric light time, solar light
-deflection, relativistic aberration, IAU 2006 precession and IAU 2000B
-nutation. IERS daily UT1 and polar motion are included where available;
+The optional reduction uses barycentric light time, light
+deflection by the Sun, Jupiter to Neptune and, for a local observer, the Earth
+(checked by `node tests/planetary-deflection.mjs` against Skyfield and ERFA), relativistic aberration, IAU 2006 precession and IAU 2000A
+nutation, with CIO Earth rotation. IERS daily UT1 and polar motion are included where available;
 elsewhere the app retains its ΔT model and reports rotation uncertainty.
 The packed IERS series includes both observations and predictions, not a
 live feed. Future civil-time labels outside that series are estimated UT;
@@ -1398,7 +1433,11 @@ automatically within the bounded cache.
 `node tests/precision.mjs` checks all yearly checksums and boundaries,
 588 native SPK states, ERFA frame matrices, 108 independent Skyfield
 apparent positions and 13 event cases (including a no-event case).
-Sampled position discrepancies are below 0.0017″ and contact differences
+It also checks 798 apparent positions of Mars to Neptune and their 20 major
+moons against Skyfield, at 13 dates from 1610 to 2490 (`node
+tests/precision-outer.mjs`; references and kernel excerpts from
+`tools/outer-native-reference.py`, which needs 3.6 GB of NAIF kernels).
+Sampled position discrepancies are below 0.0006″ and contact differences
 below 0.08 s, using common time/radius/shadow assumptions; these measure
 implementation agreement, not DE440's physical uncertainty over two
 centuries. The detailed report is `data/precision-accuracy.json`.
@@ -1534,7 +1573,9 @@ asked for: objects in SIMBAD (CDS, through Sesame), places in OpenStreetMap
 brighter ones, the dwarf planets, some visited or famous) on the first of
 January of each year from 2016 to 2040: `node tools/minorplanets.mjs <dir>`
 fetches them from the JPL Small-Body Database and Horizons into `<dir>`
-(once). Other minor planets and the comets come online from the Minor
+(once). Pluto's are those of the Pluto–Charon barycentre. More than a year from
+those epochs a minor body's card gives its estimated error, and where that
+passes 2° the sky no longer draws it and the calculator gives an error. Other minor planets and the comets come online from the Minor
 Planet Center, artificial satellites from CelesTrak, followed with SGP4
 (`js/sgp4.js`, near-Earth orbits only), checked against python-sgp4.
 

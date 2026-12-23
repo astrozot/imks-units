@@ -1,0 +1,11 @@
+{
+ "about": "Written by tools/refresh-iers.mjs: the IERS snapshot behind the ΔT table in js/astro.js.",
+ "source": "https://maia.usno.navy.mil/ser7/finals2000A.all",
+ "fetched": "2026-12-23",
+ "sha256": "d5d82c50f00c07768116e124da0863c663d2eaaad82661a6950be1f19396d92c",
+ "bytes": 3784440,
+ "lastObserved": "2026-12-17",
+ "lastPredicted": "2027-12-24",
+ "observedYear": 2026.9582,
+ "taiMinusUTC": 37
+}
