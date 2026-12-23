@@ -1,0 +1,26 @@
+p2.png: truth 121 matches, rms 1.14 px, focal 24.1 mm-equiv, k1 0.079 k2 -0.095
+placed at lat -33.9, LST 6.27 h: line of sight az 153.1°, alt 39.1°, roll 17.4°; bottom edge alt 5.0°, top 70.4°
+hint focal 24 mm (truth 24.1): -0.4%
+
+heading error →           0       10       20       30       45       60       90      135      180
+tol ±30  solved         8/8      8/8      8/8      6/8      0/8      0/8      0/8      0/8      0/8
+          median         7ms      5ms      5ms     12ms     16ms     15ms     14ms     17ms     17ms
+tol ±60  solved         8/8      8/8      8/8      8/8      8/8      4/8      0/8      0/8      0/8
+          median         7ms      7ms      7ms      7ms      8ms     34ms     36ms     37ms     39ms
+tol ±90  solved         8/8      8/8      8/8      8/8      8/8      8/8      7/8      0/8      0/8
+          median        12ms     11ms     11ms     11ms     11ms     11ms     11ms     59ms     62ms
+tol ±180 solved         8/8      8/8      8/8      8/8      8/8      8/8      8/8      8/8      8/8
+          median        20ms     18ms     18ms     18ms     19ms     18ms     18ms     19ms     20ms
+p1.png: truth 60 matches, rms 1.99 px, focal 26.3 mm-equiv, k1 0.081 k2 -0.125
+placed at lat 45.5, LST 7.52 h: line of sight az 313.5°, alt 39.8°, roll 62.2°; bottom edge alt 20.0°, top 47.1°
+hint focal 28 mm (truth 26.3): 6.3%
+
+heading error →           0       10       20       30       45       60       90      135      180
+tol ±30  solved         8/8      8/8      8/8      5/8      0/8      0/8      0/8      0/8      0/8
+          median        29ms     27ms     26ms     27ms     25ms     24ms     23ms     23ms     21ms
+tol ±60  solved         8/8      8/8      8/8      8/8      8/8      6/8      0/8      0/8      0/8
+          median        57ms     58ms     58ms     58ms     60ms     59ms     54ms     53ms     50ms
+tol ±90  solved         8/8      8/8      8/8      8/8      8/8      8/8      5/8      0/8      0/8
+          median        97ms     98ms     97ms     98ms    100ms    104ms     95ms     94ms     93ms
+tol ±180 solved         8/8      8/8      8/8      8/8      8/8      8/8      8/8      8/8      8/8
+          median        38ms     38ms     39ms     38ms     39ms     40ms     40ms     38ms     40ms

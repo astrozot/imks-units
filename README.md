@@ -1038,6 +1038,31 @@ they share their storage (the places and objects looked up, the downloaded
 fainter stars, the UTC setting) and `sw.js`, registered for each folder with
 a cache of its own.
 
+**Stars in a photo** (the photo button on the right rail, Coelum only):
+choose a photo of the night sky. Coelum finds its stars, works out where it
+points, its field of view and its lens, and draws on it the constellation
+lines and names, the named stars and the deep-sky objects. Switch each of
+them on or off, along with an RA/Dec grid and the stars it matched. With the
+photo's time it also draws the planets, Sun and Moon. With its time and place
+it gives the altitude and azimuth it was pointing at. No photo data is
+needed: the stars alone are enough, about eight or more. *Solve up to*
+picks the longest zoom to try:
+
+- **5×:** phone lenses, fields wider than about 12°, with the built-in stars.
+- **10×:** digital zoom or binoculars, fields down to about 6°. Needs the
+  star catalog to magnitude 8 (Configuration › Milky Way).
+- **20×:** small telescopes, fields down to about 3°. Needs the catalog to
+  magnitude 10.
+
+A wide photo is solved in a fraction of a second. Each longer zoom is tried
+only when the shorter ones fail, and adds about one to a few seconds. When
+the stars alone don't match and the photo has its time, place, tilt (iPhone)
+and lens, Coelum searches around that. Show in the sky turns Coelum's view
+to the photo, at its time and place when the photo has them. Everything runs
+on the device, in a worker (`js/coelumphoto.js`, `js/platesolveworker.js`,
+`js/platesolve.js`). For the method, its tests and its limits, see
+`work/plate-solving/README.md`.
+
 ### Archaeoastronomy
 
 `js/archaeo.js` serves the study of alignments over the whole range of

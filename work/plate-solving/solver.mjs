@@ -192,24 +192,39 @@ export function solve(dets, sky, hint, cam, o = {}) {
   const logOdds = ref.logP === undefined ? 0 : -ref.logP - Math.log10(Math.max(1, tried));
   // Fewer stars ask for stronger odds.
   const need = (o.minOdds ?? 6) + 2 * Math.max(0, 6 - ref.n);
-  return { ok: ref.n >= 4 && logOdds >= need, ...ref, logOdds, tried, hyp: best.score, Nc: cand.length, ms };
+  // A fit this loose is a bent one, not a solution (stars are 1–2 px blobs).
+  return { ok: ref.n >= 4 && logOdds >= need && ref.rms <= (o.maxRms ?? 4), ...ref, logOdds, tried, hyp: best.score, Nc: cand.length, ms };
 }
 
 function refine(dets, sky, cam0, o) {
   const { W, H } = cam0, D = dets.slice(0, Math.min(dets.length, o.Nd || 150));
-  let cam = cam0, radius = o.tolPx || Math.max(6, 0.006 * Math.max(W, H)), matches = [], rms = 0;
   const inImage = c => { const out = []; for (const s of sky) { if (s.e[2] < (o.above ?? 0.005)) continue; const p = project(c, s.e); if (p && p[0] >= 0 && p[1] >= 0 && p[0] < W && p[1] < H) { out.push({ s, p }); if (out.length >= 2.5 * D.length + 20) break; } } return out; };
-  for (let round = 0; round < 5; round++) {
-    const stars = inImage(cam);
-    matches = mutual(D, stars, radius);
-    if (matches.length < 4) break;
-    const wide = Math.atan(Math.max(W, H) / 2 / cam.f) > 15 * RAD;
-    const fitK = matches.length >= (wide ? 10 : 20);
-    cam = fit(cam, matches.map(([d, st]) => [d, st.s.e]), fitK);
-    const res = matches.map(([d, st]) => { const p = project(cam, st.s.e); return Math.hypot(p[0] - d.x, p[1] - d.y); });
-    rms = Math.sqrt(res.reduce((a, b) => a + b * b, 0) / res.length);
-    radius = Math.max(2, Math.min(radius, 3 * rms + 1));
+  const pass = start => {
+    let cam = start, radius = o.tolPx || Math.max(6, 0.006 * Math.max(W, H)), matches = [], rms = 0;
+    for (let round = 0; round < 6; round++) {
+      const stars = inImage(cam);
+      matches = mutual(D, stars, radius);
+      if (matches.length < 4) break;
+      const wide = Math.atan(Math.max(W, H) / 2 / cam.f) > 15 * RAD;
+      // Distortion only once the rotation and focal have settled the matches:
+      // freed early, on partly wrong matches, it bends into a false minimum.
+      const fitK = round >= 2 && matches.length >= (wide ? 10 : 20);
+      cam = fit(cam, matches.map(([d, st]) => [d, st.s.e]), fitK);
+      const res = matches.map(([d, st]) => { const p = project(cam, st.s.e); return Math.hypot(p[0] - d.x, p[1] - d.y); });
+      rms = Math.sqrt(res.reduce((a, b) => a + b * b, 0) / res.length);
+      radius = Math.max(2, Math.min(radius, 3 * rms + 1));
+    }
+    return { cam, matches, rms };
+  };
+  // A start that is off (a hypothesis at the edge of the hint's tolerance)
+  // can leave the distortion absorbing a pointing error: restart from the
+  // improved pose with the distortion reset, and keep the better fit.
+  let best = pass(cam0);
+  if (best.rms > (o.restartRms ?? 2.5)) {
+    const again = pass({ ...best.cam, k1: cam0.k1 || 0, k2: cam0.k2 || 0 });
+    if (again.matches.length >= 4 && again.rms < best.rms) best = again;
   }
+  const { cam, matches, rms } = best;
   // Verification: of the brightest Nv detections, how many match, against
   // what chance alone would give (binomial tail, catalog density).
   const Nv = Math.min(D.length, 40), stars = inImage(cam), rv = Math.max(2, 3 * rms);

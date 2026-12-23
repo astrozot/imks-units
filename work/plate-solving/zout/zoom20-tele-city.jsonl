@@ -1,0 +1,20 @@
+{"zoom":20,"lens":"tele","sky":"city","seed":21000,"alt":41.6,"stars":9,"dets":4,"ok":false,"errPx":null,"focal":null,"odds":null,"tried":0,"ms":0,"why":"no match"}
+{"zoom":20,"lens":"tele","sky":"city","seed":21001,"alt":53.6,"stars":7,"dets":6,"ok":false,"errPx":null,"focal":null,"odds":null,"tried":0,"ms":1,"why":"no match"}
+{"zoom":20,"lens":"tele","sky":"city","seed":21002,"alt":40.9,"stars":8,"dets":7,"ok":true,"errPx":1.46,"focal":76.97,"n":6,"odds":22,"tried":1,"ms":5,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21003,"alt":64.3,"stars":13,"dets":9,"ok":true,"errPx":0.84,"focal":76.95,"n":9,"odds":33.8,"tried":1,"ms":5,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21004,"alt":82.8,"stars":6,"dets":4,"ok":false,"errPx":null,"focal":null,"odds":null,"tried":0,"ms":0,"why":"no match"}
+{"zoom":20,"lens":"tele","sky":"city","seed":21005,"alt":71.4,"stars":4,"dets":4,"ok":false,"errPx":null,"focal":null,"odds":null,"tried":0,"ms":0,"why":"no match"}
+{"zoom":20,"lens":"tele","sky":"city","seed":21006,"alt":21.7,"stars":4,"dets":1,"ok":false,"errPx":null,"focal":null,"odds":null,"tried":0,"ms":0,"why":"no match"}
+{"zoom":20,"lens":"tele","sky":"city","seed":21007,"alt":82.5,"stars":19,"dets":14,"ok":true,"errPx":0.16,"focal":76.98,"n":14,"odds":51,"tried":1,"ms":7,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21008,"alt":33.3,"stars":6,"dets":4,"ok":false,"errPx":null,"focal":null,"odds":null,"tried":0,"ms":0,"why":"no match"}
+{"zoom":20,"lens":"tele","sky":"city","seed":21009,"alt":72.4,"stars":11,"dets":5,"ok":true,"errPx":0.89,"focal":77,"n":5,"odds":19.3,"tried":1,"ms":4,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21010,"alt":65.6,"stars":19,"dets":10,"ok":true,"errPx":0.64,"focal":76.97,"n":10,"odds":37.3,"tried":1,"ms":8,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21011,"alt":46.4,"stars":22,"dets":12,"ok":true,"errPx":1.43,"focal":76.95,"n":12,"odds":43.8,"tried":3,"ms":7,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21012,"alt":42.7,"stars":10,"dets":6,"ok":true,"errPx":1.77,"focal":76.97,"n":6,"odds":22.7,"tried":2,"ms":4,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21013,"alt":72.2,"stars":15,"dets":10,"ok":true,"errPx":0.59,"focal":76.98,"n":9,"odds":32.6,"tried":1,"ms":4,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21014,"alt":76.5,"stars":9,"dets":7,"ok":true,"errPx":0.8,"focal":76.97,"n":6,"odds":21.3,"tried":5,"ms":4,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21015,"alt":27.5,"stars":4,"dets":3,"ok":false,"errPx":null,"focal":null,"odds":null,"tried":0,"ms":0,"why":"no match"}
+{"zoom":20,"lens":"tele","sky":"city","seed":21016,"alt":29.7,"stars":9,"dets":5,"ok":false,"errPx":null,"focal":null,"odds":null,"tried":1,"ms":0,"why":"no match"}
+{"zoom":20,"lens":"tele","sky":"city","seed":21017,"alt":59.4,"stars":12,"dets":10,"ok":true,"errPx":0.84,"focal":76.98,"n":9,"odds":32.1,"tried":3,"ms":6,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21018,"alt":29.4,"stars":13,"dets":10,"ok":true,"errPx":2.3,"focal":76.96,"n":9,"odds":32.3,"tried":2,"ms":5,"why":null}
+{"zoom":20,"lens":"tele","sky":"city","seed":21019,"alt":51,"stars":5,"dets":4,"ok":false,"errPx":null,"focal":null,"odds":null,"tried":0,"ms":0,"why":"no match"}

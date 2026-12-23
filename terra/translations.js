@@ -589,7 +589,6 @@ export const messages = {
   "Reading saved terrain…": ["Lettura del terreno salvato…", "Lecture du terrain enregistré…", "Gespeichertes Gelände wird gelesen…"],
   "Where the photo was taken": ["Dove è stata scattata la foto", "Où la photo a été prise", "Wo das Foto aufgenommen wurde"],
   "This browser cannot open HEIC photos: choose the photo again from the Photos picker, or as a JPEG.": ["Questo browser non apre le foto HEIC: scegli di nuovo la foto dal selettore Foto, oppure come JPEG.", "Ce navigateur ne peut pas ouvrir les photos HEIC : choisissez à nouveau la photo depuis le sélecteur Photos, ou en JPEG.", "Dieser Browser kann keine HEIC-Fotos öffnen: Das Foto erneut über die Fotoauswahl oder als JPEG wählen."],
-  "This image could not be opened.": ["Impossibile aprire questa immagine.", "Impossible d’ouvrir cette image.", "Dieses Bild konnte nicht geöffnet werden."],
   "Where the photo says": ["Dove indica la foto", "Où l’indique la photo", "Laut Foto"],
   "On your recorded trip": ["Sulla tua gita registrata", "Sur votre sortie enregistrée", "Auf Ihrer aufgezeichneten Tour"],
   "nearest point {1} min from the photo": ["punto più vicino a {1} min dalla foto", "point le plus proche à {1} min de la photo", "nächster Punkt {1} min vom Foto"],

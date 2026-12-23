@@ -26,7 +26,7 @@ import { mountTimezoneMap } from './timezonemap.js';
 import tzlookup from './tzlookup.js';
 import { timezoneAt } from './timezoneboundaries.js';
 import { SAT_GROUPS, chosenGroups, chooseGroups, loadSatellites, onSatellites, satelliteList, satelliteStatus } from './satellites.js';
-import { stepPlaybackSpeed, formatPlaybackSpeed, setSatellites, skyObjectAt, skyFrame, createSkyAnimator, skyChart, unprojectSky, rotateSky, chartRadius, objectDetails, catalogDetailCoordinates, chartLegend, placeLabels, searchSky, searchAngularField, findObject, limitTime, pointVector, unit3, dot3, esc, R, SKY_IDENTITY, DEFAULT_LAYERS, lookAt, projectVector, refractVector, refraction, setFaintStars, faintCount, faintDepth, faintHasRadialVelocities, setMinorBodies, hasMoons, horizontalVector, diskRadius, horizonToGalactic } from './coelum.js';
+import { stepPlaybackSpeed, formatPlaybackSpeed, setSatellites, skyObjectAt, skyFrame, createSkyAnimator, skyChart, unprojectSky, rotateSky, chartRadius, objectDetails, catalogDetailCoordinates, chartLegend, placeLabels, searchSky, searchAngularField, findObject, limitTime, pointVector, unit3, dot3, esc, R, SKY_IDENTITY, DEFAULT_LAYERS, lookAt, projectVector, refractVector, refraction, horizonToJ2000, setFaintStars, faintCount, faintDepth, faintHasRadialVelocities, setMinorBodies, hasMoons, horizontalVector, diskRadius, horizonToGalactic } from './coelum.js';
 import { observerOrigin, riseSet, planetOf, siderealTime, deltaT, deltaTError, season } from './astro.js';
 import { DELTA_T_SHIFTS, deltaTShift, setDeltaTShift } from './deltatshift.js';
 import { searchPlaces, fetchPlace, fetchElevation, PLACE_LOOKUP_VERSION } from './lookup.js';
@@ -3170,6 +3170,13 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     loadAlmanacTerrain: () => chooseHorizon('terrain'),
     setTime,
     setPlace: (p) => setPlace(p),
+    // Turn to a J2000 direction (a photo's centre, coelumphoto.js) with
+    // about `field` degrees across the view.
+    look(vector, field) {
+      const M = horizonToJ2000(frame.t === t && frame.place === place ? frame : skyFrame(t, place));
+      select(null);
+      goTo({ vector: [0, 1, 2].map((k) => M[k] * vector[0] + M[3 + k] * vector[1] + M[6 + k] * vector[2]) }, { fit: true, field });
+    },
     setSpeed: (v) => setSpeed(v),
     select: (name, options) => { select(name, options); draw(); },
     closePanel: () => showPanel(null),

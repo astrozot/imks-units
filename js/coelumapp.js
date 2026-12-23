@@ -12,6 +12,7 @@ import { mountCoelum } from "./coelumui.js";
 import { eclipseTrack, lunarDiagram, occultationTrack } from "./astro.js";
 import { mountLunar, mountMap } from "./eventview.js";
 import { eventsPanel } from "./eventspanel.js";
+import { photoPanel } from "./coelumphoto.js";
 import { snapshot } from "./snapshot.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -193,7 +194,7 @@ const explorer = mountCoelum(root, model, formatTime, {
   rememberPlace: (key, place) => { const l = lookups(); l.places[key] = place; store.set("lookups", l); },
   minorBodies: () => Object.values(lookups().objects).filter((o) => o.orbits || o.orbit),
   onPlace: (p, label) => { clockPlace = [...p]; store.set("coelumPlace", { lat: p[0], lon: p[1], h: p[2], origin: p[3], name: label }); },
-  panels: [eventsPanel({ store, get utc() { return clockZone() === 'UTC'; }, formatTime, formatClock: clockWithZone, opens: "its map or drawing", open: (kind, ...a) => (kind === "occultations" ? openOccultation(...a) : openEvent(kind, ...a)) })],
+  panels: [eventsPanel({ store, get utc() { return clockZone() === 'UTC'; }, formatTime, formatClock: clockWithZone, opens: "its map or drawing", open: (kind, ...a) => (kind === "occultations" ? openOccultation(...a) : openEvent(kind, ...a)) }), photoPanel({ root, toast })],
 });
 if (!start) $('[data-action="place"]', root).click();
 
