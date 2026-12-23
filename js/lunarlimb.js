@@ -9,6 +9,7 @@ export function limbRadius(profile, angle) {
   return profile[i % n] * (1 - f) + profile[(i + 1) % n] * f;
 }
 export function elevationAt(field, u, v) {
+  if (field.elevation) return field.elevation(u, v); // tiles: lunarlimbtiles.js
   const { width: w, height: h, data } = field;
   const x = ((u % 1 + 1) % 1) * w - 0.5, y = Math.max(0, Math.min(h - 1, v * h - 0.5));
   const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;

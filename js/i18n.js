@@ -60,7 +60,7 @@ function compile() {
 compile();
 // Messages whose substitutions are themselves UI words (a planet's or a
 // Moon phase's name, a settings path), translated in turn.
-const translatedParts = new Set(['Moons of {1}', 'Close-up of {1}', 'Events of {1}\'s moons', '{1} visibility details', 'Show {1} in sky', 'Align with {1}', '{1}, {2}% illuminated; lunar surface at local midday', 'estimated: choose the phone model in {1}']);
+const translatedParts = new Set(['{1} stays in place on the screen.', 'Heading aligned with {1}.', 'Point the phone toward {1}. Follow the red arrow; pinch to zoom if needed.', 'Point the phone toward {1}. Follow the red arrow; pinch to zoom if needed. Find {2} on {3}.', 'Moons of {1}', 'Close-up of {1}', 'Events of {1}\'s moons', '{1} visibility details', 'Show {1} in sky', 'Align with {1}', '{1}, {2}% illuminated; lunar surface at local midday', 'estimated: choose the phone model in {1}']);
 // An app's own messages (Terra's, for example), in the same form as the
 // shared ones; substitutions listed in translated are translated in turn.
 // Call before initLanguage.

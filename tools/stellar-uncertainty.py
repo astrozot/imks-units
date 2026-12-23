@@ -23,7 +23,9 @@ is taken as the error); of the radial velocity, G Gaia DR3, P Pulkovo,
 R GCRV, S SB9 (systemic), C the primary of the system, A the catalog's
 own, matching none (the same), - unknown; lower case, filled or replaced
 here: a velocity the catalog lacks, or one 20 km/s and 10σ from a value
-two catalogues agree on. Barnard's Star in js/catalog.js, at its place of
+two catalogues agree on, one over 5 km/s from the systemic velocity of a
+spectroscopic binary's orbit (S, SB9), or Gaia's of a hot star over
+10 km/s and 4σ from Pulkovo's or XHIP's (X). Barnard's Star in js/catalog.js, at its place of
 1991.25, is given the chart's of 2000, and its stars of unknown parallax
 the chart's, or Gaia's. In js/binarydata.js the same for
 each barycentre (errors, sources; rvSource for a filled velocity).
@@ -115,6 +117,13 @@ if not (SOURCE / 'pulkovo.tsv').exists():
     (SOURCE / 'pulkovo.tsv').write_bytes(get(VIZIER + '-source=III/252/table8&-out=HIP,HD,RV,e_RV,o_RV,eRV,n_HIP&-out.max=unlimited'))
 if not (SOURCE / 'gcrv.tsv').exists():
     (SOURCE / 'gcrv.tsv').write_bytes(get(VIZIER + '-source=III/213&-out=HD,m_HD,HIC,Names,RA2000,DE2000,Vmag,RV,n_RV,u_RV,e_RV,o_RV&-out.max=unlimited'))
+# SB9, the ninth catalogue of spectroscopic binary orbits
+for name, table in [('sb9-main.tsv', 'main'), ('sb9-orbits.tsv', 'orbits'), ('sb9-alias.tsv', 'alias')]:
+    if not (SOURCE / name).exists(): (SOURCE / name).write_bytes(get(VIZIER + f'-source=B/sb9/{table}&-out=*&-out.max=unlimited'))
+if not (SOURCE / 'xhip.tsv').exists():
+    (SOURCE / 'xhip.tsv').write_bytes(get(VIZIER + '-source=V/137D/XHIP&-out=HIP,Plx,e_Plx,pmRA,pmDE,RV,e_RV,q_RV,r_RV&-out.max=unlimited'))
+if not (SOURCE / 'rv-standards.tsv').exists():
+    (SOURCE / 'rv-standards.tsv').write_bytes(get(VIZIER + '-source=J/A%2BA/616/A7/rvstdcat&-out=*&-out.max=unlimited'))
 hips = sorted({r[0] for r in chart if r[0]} | {c['hip'] for s in systems for c in s['components'] if c['hip']})
 if not (SOURCE / 'gaia-hip.csv').exists():
     parts = []
@@ -264,16 +273,89 @@ def sources_of(hip, hd_list, place):
     return astro, rvs
 
 
+# The systemic velocities of the spectroscopic binaries (SB9): a catalogue's
+# mean of a few epochs may be off by the orbital velocity, and Gaia's of hot
+# or double-lined stars by much more. By HIP number, the orbits of the
+# primary or of the whole system (not of a component B, C…).
+hip_of = {}
+for r in vizier('sb9-alias.tsv') + vizier('sb9-main.tsv'):
+    m = re.match(r'HIP\s*(\d+)', r['Name'])
+    if m: hip_of.setdefault(r['Seq'].strip(), int(m[1]))
+component = {r['Seq'].strip(): r['Comp'].strip() for r in vizier('sb9-main.tsv')}
+sb9 = {}
+for r in vizier('sb9-orbits.tsv'):
+    hip, comp = hip_of.get(r['Seq'].strip()), component.get(r['Seq'].strip(), '')
+    if not hip or not r['V0'].strip() or comp[:1] in ('B', 'C', 'D') or comp in ('Ab', 'Ac'): continue
+    year = re.match(r'\d{4}', r['Ref'].strip())
+    # recent orbits have no grade yet
+    grade = number(r['Grade']) or (4 if year and int(year[0]) >= 1990 else 1)
+    sb9.setdefault(hip, []).append((len(comp) == 2 and comp.isupper(), grade, float(r['V0']), number(r['K1']) or 0, r['Ref'].strip()))
+
+
+# XHIP (Anderson & Francis 2012), its best qualities (A, B)
+xhip = {int(r['HIP']): (float(r['RV']), number(r['e_RV']) or 5, 'X') for r in vizier('xhip.tsv') if r['RV'].strip() and r['q_RV'].strip() in ('A', 'B')}
+
+
+# The Gaia radial-velocity standards of Soubiran et al. 2018 to V = 7
+standards = {}
+for r in vizier('rv-standards.tsv'):
+    if not r['Vmag'].strip() or float(r['Vmag']) > 7: continue
+    c = chart_row(float(r['RA_ICRS']), float(r['DE_ICRS']), 0.01)
+    if c and c[0] and abs(c[3] - float(r['Vmag'])) < 0.5: standards[c[0]] = float(r['RV'])
+
+
+def systemic(hip, rv, others):
+    """(γ, σ, reference) from SB9 where rv is over 5 km/s from it, else None"""
+    orbits = sorted(sb9.get(hip, []), key=lambda o: o[:2], reverse=True)
+    if not orbits: return None
+    _, grade, v, k, ref = orbits[0]
+    if rv is None or abs(v - rv) <= 5: return None
+    confirmed = any(abs(v - x) < 5 for x, _, _ in others) or any(abs(v - o[2]) < 5 for o in orbits[1:])
+    poor = any(letter == 'G' and e > 1 and abs(x - rv) < 0.0051 for x, e, letter in others)
+    # ours is a ground-based standard's, or Gaia's and another's: the orbit
+    # is of a subsystem (HD 41742)
+    if hip in standards and abs(standards[hip] - rv) < 2: return None
+    known = [letter for x, _, letter in others + ([xhip[hip]] if hip in xhip else []) if abs(x - rv) < 2]
+    if 'G' in known and len(known) > 1 and not confirmed: return None
+    # Not taken: the opposite sign of a catalogue's (HD 169981); without a
+    # second source, farther than the orbit explains (HD 43587); orbits of
+    # grades 1 and 2 (Atlas and Electra, −0.4 and −0.3 km/s, would leave the
+    # Pleiades at 5.7), unless Gaia's value is a poor one and theirs is
+    # confirmed.
+    if any(abs(v + x) < 1 for x, _, _ in others) or not confirmed and not poor and abs(v - rv) > 1.5 * k + 10: return None
+    if grade < 3 and not (confirmed and poor): return None
+    return v, max(1, 5 - grade, *(abs(v - o[2]) for o in orbits if abs(v - o[2]) < 15)), ref
+
+
+# Gaia's velocity of a hot star or with a large error, over 10 km/s and 4σ
+# from Pulkovo's: SB9 sides with Pulkovo in 28 of the 30 such binaries.
+# Cool stars, and precise values of A stars, keep Gaia's (some old values
+# have the wrong sign). Without Pulkovo's, XHIP's.
+
+
+def ground_based(rv, rvs, bv, hip):
+    g, p = next((c for c in rvs if c[2] == 'G'), None), next((c for c in rvs if c[2] == 'P'), None) or xhip.get(hip)
+    if not g or not p or abs(g[0] - rv) > 0.0051 or not (g[1] > 1 or g[1] > 0.5 and bv is not None and bv < 0.3): return None
+    return p if abs(g[0] - p[0]) > max(10, 4 * math.hypot(g[1], p[1])) else None
+
+
 round2 = lambda x: None if x is None else float(f'{x:.2g}') if x < 10 else round(x, 1)
 stats = dict(astrometry={}, radialVelocity={}, filled=[], replaced=[], parallaxChecks=[], positionEpoch=previous.get('positionEpoch', []),
              parallaxFilled=previous.get('parallaxFilled', []))
 
 
-def annotate(hip, hds, place, pmra, pmdec, plx, rv, name, binary=False, calculator={}):
+def annotate(hip, hds, place, pmra, pmdec, plx, rv, name, binary=False, calculator={}, bv=None):
     astro, rvs = sources_of(hip, hds, place)
     e_pm, e_plx, a = errors(pmra, pmdec, plx, rv, astro, binary)
     value, e_rv, letter = velocity(rv, rvs, binary)
-    if rv is not None and letter.islower(): stats['replaced'].append(dict(star=name, hip=hip, catalog=rv, rv=round(value, 3), error=round2(e_rv), source=letter, **calculator))
+    gamma, better, note = systemic(hip, value, rvs), rv is not None and ground_based(rv, rvs, bv, hip), {}
+    if gamma: value, e_rv, letter, note = gamma[0], gamma[1], 's', dict(orbit=gamma[2])
+    elif better: value, e_rv, letter = better[0], better[1], better[2].lower()
+    elif letter in 'GPA':
+        # another catalogue disagrees: its difference is the error
+        e_rv = max([e_rv] + [abs(v - value) for v, e, k in rvs if k in 'GP' and abs(v - value) > max(5, 5 * math.hypot(e, e_rv))]
+                   + [abs(o[2] - value) for o in sb9.get(hip, []) if o[1] >= 3 and abs(o[2] - value) > max(5, 5 * e_rv)])
+    if rv is not None and letter.islower(): stats['replaced'].append(dict(star=name, hip=hip, catalog=rv, rv=round(value, 3), error=round2(e_rv), source=letter, **note, **calculator))
     for s in astro:
         # a parallax more than 3σ and 1 mas from a catalogue's
         if abs(s['plx'] - plx) > max(1, 3 * math.hypot(s['e_plx'], e_plx if a != 'A' else 0)) and a != 'G':
@@ -290,7 +372,7 @@ def hds_of(names):
 # (same parallax, named after it), with 5 km/s for their orbits
 for row in chart:
     hip, ra, dec, v, _, _, pmra, pmdec, plx, name, names, _, rv = row[:13]
-    err, src, value = annotate(hip, hds_of(names), (ra, dec, pmra, pmdec, v), pmra, pmdec, plx, rv, name or names.split('|')[0])
+    err, src, value = annotate(hip, hds_of(names), (ra, dec, pmra, pmdec, v), pmra, pmdec, plx, rv, name or names.split('|')[0], bv=row[4])
     row[12] = value
     row += [None, err, src]
     if rv is None and value is not None: stats['filled'].append(dict(star=name or names.split('|')[0], hip=hip, rv=value, error=err[2], source=src[1]))
@@ -317,7 +399,7 @@ for row in named:
     if not plx and known:
         stats['parallaxFilled'] = [e for e in stats['parallaxFilled'] if e['star'] != name] + [dict(star=name, parallax=round(known, 3), source='chart' if c else 'Gaia DR3')]
         row[5] = plx = round(known, 3)
-    err, src, value = annotate(c[0] if c else 0, hds_of(c[10]) if c else [], (ra, dec, pmra, pmdec, v), pmra, pmdec, plx, rv, name, calculator=dict(calculator=True))
+    err, src, value = annotate(c[0] if c else 0, hds_of(c[10]) if c else [], (ra, dec, pmra, pmdec, v), pmra, pmdec, plx, rv, name, calculator=dict(calculator=True), bv=c[4] if c else None)
     if rv is None and value is None and c and c[12] is not None and c[15][1] == 'c':
         value, err[2], src = c[12], c[14][2], src[0] + 'c'
     if rv is None and value is not None: stats['filled'].append(dict(star=name, rv=value, error=err[2], source=src[1], calculator=True))
@@ -390,9 +472,9 @@ examples = json.loads(subprocess.check_output(['node', '--input-type=module', '-
 sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
 details = dict(
     note='Written by tools/stellar-uncertainty.py: catalog errors of the built-in stars and their radial velocities from independent catalogues.',
-    sources={n: sha(SOURCE / n) for n in ['hip2.dat.gz', 'pulkovo.tsv', 'gcrv.tsv', 'gaia-hip.csv', 'gaia-cone.csv']},
+    sources={n: sha(SOURCE / n) for n in ['hip2.dat.gz', 'pulkovo.tsv', 'gcrv.tsv', 'gaia-hip.csv', 'gaia-cone.csv', 'sb9-main.tsv', 'sb9-orbits.tsv', 'sb9-alias.tsv', 'xhip.tsv', 'rv-standards.tsv']},
     astrometry=stats['astrometry'], radialVelocity=stats['radialVelocity'], calculatorRadialVelocity=stats['calculatorRadialVelocity'],
-    letters=dict(G='Gaia DR3', H='Hipparcos 2007', P='Pulkovo (III/252)', R='GCRV (III/213)', S='SB9 systemic', C='the primary of the system',
+    letters=dict(G='Gaia DR3', H='Hipparcos 2007', P='Pulkovo (III/252)', R='GCRV (III/213)', S='SB9 systemic', X='XHIP (V/137D)', C='the primary of the system',
                  A="the catalog's own value, matching none of these: its difference from the best of them is its error",
                  lowerCase='a radial velocity filled or replaced by this tool', dash='unknown (30 km/s assumed for the error)'),
     errorsAtFarDates=examples, filled=stats['filled'], replaced=stats['replaced'], missing=missing, parallaxChecks=stats['parallaxChecks'],
@@ -408,7 +490,8 @@ motion['catalogUncertainty'] = dict(details='data/stellar-uncertainty.json', rad
 for a in ['ESA Hipparcos new reduction (van Leeuwen 2007), I/311: proper-motion and parallax errors, https://vizier.cfa.harvard.edu/ftp/cats/I/311/',
           'Pulkovo compilation of radial velocities (Gontcharov 2006), III/252, https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=III/252',
           'General Catalogue of mean radial velocities (Barbier-Brossat and Figon 2000), III/213, https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=III/213',
-          'SB9 (Pourbaix et al. 2004), B/sb9: systemic velocity of beta CrB, https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=B/sb9',
+          'SB9 (Pourbaix et al. 2004), B/sb9: systemic velocities of spectroscopic binaries, https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=B/sb9',
+          'XHIP, the extended Hipparcos compilation (Anderson and Francis 2012), V/137D, https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=V/137D',
           'ESA Gaia DR3 astrometric and radial-velocity errors, https://gea.esac.esa.int/archive/ and GAVO DC gaia.dr3lite, https://dc.g-vo.org/tap']:
     if a not in motion['attribution']: motion['attribution'].append(a)
 (ROOT / 'data/stellar-motion.json').write_text(json.dumps(motion, ensure_ascii=False, indent=2) + '\n')

@@ -5,6 +5,7 @@ import { solarLocal, lunarEclipse, lunarDiagram, occultationLocal, deltaTError, 
 import { PLANET_IDS,DE441_YEARS,NATIVE_MOONS,NATIVE_SYSTEMS } from './precisioncatalog.js';
 import { setDeltaTShift } from './deltatshift.js';
 import { MOON_SPANS } from './moons.js';
+import { contactTable } from './lunarcontacts.js';
 
 export async function calculatePrecisionEvent(job, pack) {
   const { kind, t, place, target, front } = job;
@@ -53,7 +54,10 @@ export async function calculatePrecisionEvent(job, pack) {
   const clock = ephemeris.clock(event?.max ?? t);
   const ids = { mars:4, jupiter:5, saturn:6, uranus:7, neptune:8 };
   const planetModel = kind === 'occultation' && [target, front].some((b) => ids[b] && !pack.has(ids[b], ids[b] * 100 + 99));
-  return { kind, event, ...(map?{map}:{}), ...(kind==='lunar'&&event?{diagram:lunarDiagram(event,place??null,ephemeris)}:{}), source, year, native, earthOrientation: clock.eop ? 'IERS daily UT1 and polar motion (observations/predictions)' : 'Modelled Earth rotation (ΔT)', rotationErrorSeconds: clock.eop ? null : deltaTError(2000 + (clock.utcJD - 2451545) / 365.25), planetModel, residentBytes: pack.byteLength, calculationMs: performance.now() - start };
+  // The places behind the contacts, to correct them for the lunar terrain:
+  // near the edge of a path the compact Moon's own would be seconds off.
+  const limbTable = kind === 'solar' ? contactTable(event, 'sun', place, ephemeris) : kind === 'occultation' && front === 'moon' ? contactTable(event, target, place, ephemeris) : null;
+  return { kind, event, ...(limbTable?{limbTable}:{}), ...(map?{map}:{}), ...(kind==='lunar'&&event?{diagram:lunarDiagram(event,place??null,ephemeris)}:{}), source, year, native, earthOrientation: clock.eop ? 'IERS daily UT1 and polar motion (observations/predictions)' : 'Modelled Earth rotation (ΔT)', rotationErrorSeconds: clock.eop ? null : deltaTError(2000 + (clock.utcJD - 2451545) / 365.25), planetModel, residentBytes: pack.byteLength, calculationMs: performance.now() - start };
 }
 
 let positionSession=null;

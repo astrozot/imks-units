@@ -116,8 +116,10 @@ async function shareSheet() {
 }
 
 // The host of the sheets (eventview.js): Show in the sky goes to the time
-// and the place, centered on the bodies of the event
-const sheetHost = (explorer) => ({
+// and the place, centered on the bodies of the event. eventSky: the skyline
+// and the air of its place (eventsky.js), if the event was found with them
+const sheetHost = (explorer, eventSky = null) => ({
+  eventSky,
   store, get utc() { return clockZone() === 'UTC'; }, toast,
   formatClock: clockWithZone,
   onResize: (fn) => { onResize = fn; },
@@ -137,7 +139,7 @@ const sheetHost = (explorer) => ({
 // An occultation in the sheet: its map, where on the Earth it is seen (as
 // occultation() in iMKS), the place's contacts; computed after the sheet
 // opens
-function openOccultation(x, place, explorer) {
+function openOccultation(x, place, explorer, sky) {
   const head = `<p class="coelum-sheet-when">${esc(formatTime(x.t))}${place ? ` · from ${esc(explorer.placeLabel)}` : ""}</p>`, caption = [`${x.name} behind the Moon, ${formatTime(x.t)}`];
   let view = null;
   openSheet("Occultation", (root) => {
@@ -145,7 +147,7 @@ function openOccultation(x, place, explorer) {
     requestAnimationFrame(() => setTimeout(() => {
       if (!root.isConnected) return;
       const occ = { target: x.target, front: "moon", names: [x.name, "Moon"], covers: x.e ? x.e.covers : x.covers };
-      view = mountMap(root, { ...occultationTrack(x.target, "moon", x.e ? x.e.max : x.max), ...(place && { place: [...place] }), occ }, sheetHost(explorer), { head, caption });
+      view = mountMap(root, { ...occultationTrack(x.target, "moon", x.e ? x.e.max : x.max), ...(place && { place: [...place] }), occ }, sheetHost(explorer, sky), { head, caption });
     }, 0));
   }, () => view?.share());
 }
@@ -153,8 +155,8 @@ function openOccultation(x, place, explorer) {
 const KIND = (k) => k[0].toUpperCase() + k.slice(1);
 // An eclipse in the sheet: the map of a solar eclipse (computed after the
 // sheet opens: it takes a moment), the drawing of a lunar one
-function openEvent(kind, x, place, explorer) {
-  const host = sheetHost(explorer);
+function openEvent(kind, x, place, explorer, sky) {
+  const host = sheetHost(explorer, sky);
   const title = `${KIND(kind === "solar" && x.l ? x.l.kind : x.e.kind)} ${kind} eclipse`;
   const head = `<p class="coelum-sheet-when">${esc(formatTime(x.t))}${place ? ` · from ${esc(explorer.placeLabel)}` : ""}</p>`, caption = [`${title}, ${formatTime(x.t)}`];
   let view = null;

@@ -93,7 +93,7 @@ for (const e of localSeasons.list) {
   if (e.name.endsWith('equinox')) assert.ok(Math.abs(e.azimuths.rise - 90) < 2);
 }
 // over a skyline, the Sun rises later, further south (northern summer)
-const skyline = () => 5, june = localSeasons.list.find((e) => e.name === 'June solstice');
+const skyline = { terrain: () => 5, settings: {} }, june = localSeasons.list.find((e) => e.name === 'June solstice');
 const high = equinoxesSolstices(june.t - 1, place, 1, skyline).list[0];
 assert.ok(high.azimuths.rise > june.azimuths.rise + 2 && high.azimuths.set < june.azimuths.set - 2, 'a higher horizon narrows the day');
 const fourSeasons = equinoxesSolstices(start, null, 4);

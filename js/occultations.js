@@ -48,10 +48,13 @@ function candidates(t0, days) {
 // How a contact is seen from the place: the target's and the Sun's
 // altitudes, and whether it can be seen: above the horizon, in a dark sky
 // (the Sun 6° below the horizon), after sunset for the brightest (to
-// magnitude 1.5), in daylight for Venus, Jupiter and the like
-function contact(target, t, place, mag) {
+// magnitude 1.5), in daylight for Venus, Jupiter and the like. view
+// (eventsky.js): over its skyline and through its air instead of the
+// geometric horizon; hidden: what hides the target there
+function contact(target, t, place, mag, view) {
   const alt = horizontal(target, t, place).alt, sun = horizontal("sun", t, place).alt;
   const sky = mag <= -1 ? 90 : mag <= 1.5 ? -0.8 : -6;
+  if (view) { const { hidden } = view.look(target, t); return { t, alt, sun, hidden, seen: !hidden && sun < sky }; }
   return { t, alt, sun, seen: alt > 0 && sun < sky };
 }
 
@@ -60,14 +63,14 @@ function contact(target, t, place, mag) {
 // From a place: those seen there (going in or coming out), { target, name,
 // mag, e (occultationLocal), in, out (contact), lit (of the Moon), t: e.first };
 // anywhere: { target, name, mag, max, covers, lit, t: max }
-function* search(t0, days, place) {
+function* search(t0, days, place, view = null) {
   const list = [], cands = candidates(t0, days), end = t0 + days * DAY;
   for (let i = 0; i < cands.length; i++) {
     const { target, t } = cands[i], name = nameOf(target);
     if (place) {
       const e = occultationLocal(target, "moon", t, place);
       if (e && e.first !== null && e.last !== null && e.last >= t0 && e.first < end) {
-        const mag = magOf(target, e.max), into = contact(target, e.first, place, mag), out = contact(target, e.last, place, mag);
+        const mag = magOf(target, e.max), into = contact(target, e.first, place, mag, view), out = contact(target, e.last, place, mag, view);
         if (into.seen || out.seen) list.push({ target, name, mag, e, in: into, out, lit: (1 + Math.cos(aspect("moon", e.max).phase * RAD)) / 2, t: e.first });
       }
     } else {
@@ -88,8 +91,8 @@ function lunarOccultationsNow(t0, days, place) {
   const it = search(t0, days, place);
   for (;;) { const r = it.next(); if (r.done) return r.value; }
 }
-async function lunarOccultations(t0, days, place, job = {}) {
-  const it = search(t0, days, place);
+async function lunarOccultations(t0, days, place, job = {}, view = null) {
+  const it = search(t0, days, place, view);
   for (let i = 0; ; i++) {
     const r = it.next();
     if (r.done) return r.value;

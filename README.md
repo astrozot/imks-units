@@ -535,8 +535,11 @@ height scaling, idle memory cleanup and offline restoration.
 geometry with both map resolutions, compares GPU profiles with the independent
 CPU terrain model, and measures playback against the former CPU calculation.
 `js/lunarcontacts.js` corrects local solar-eclipse and lunar-occultation
-contacts for the same limb, and their tables show each contact's shift when
-the detailed Moon is downloaded. `node tests/lunar-contacts.mjs` checks it
+contacts for the Moon's terrain, and their tables show each contact's shift.
+They load the part of the limb an event needs (LOLA at 1/32°, 0.2–3.5 MB from
+`data/lunar-limb/`, made by `tools/lunar-limb-tiles.mjs`) by themselves and
+keep it for offline use; without it they use the detailed Moon if downloaded,
+else a smooth limb, and say which. `node tests/lunar-contacts.mjs` checks it
 against observed occultations and limb-corrected eclipse predictions;
 `tools/lunar-dem.mjs` reads the elevation map in Node.
 Phones, touch iPads and devices reporting at most 4 GB of memory use a
@@ -738,7 +741,8 @@ license; full Gaia acknowledgement is included in `data/stars-12.json`.
 `js/skydata.js` bundles the 88 constellation figures, boundaries and Latin
 labels, and the Milky Way isophotes, via
 [d3-celestial](https://github.com/ofrohn/d3-celestial), BSD-3-Clause (the
-license is retained in the generated file). To regenerate, download
+license is retained in the generated file). The figures are drawn between the
+chart's own stars, so they change shape with their motions. To regenerate, download
 `data/constellations.lines.json`, `data/constellations.json`,
 `data/constellations.bounds.json`, `data/mw.json` and `LICENSE` from that
 repository into a directory, then run `node tools/coelum.mjs <directory>`.
@@ -785,11 +789,13 @@ Missing velocities remain `null`/NaN, with zero assumed only for propagation;
 cards distinguish unknown from measured zero. HYG-source zeros are treated
 as unknown because that source historically uses zero for missing RV.
 `tools/stellar-uncertainty.py` (after `tools/stellar-catalogs.py`) checks the
-built-in stars against Hipparcos 2007, Gaia DR3, Pulkovo and GCRV: it fills
+built-in stars against Hipparcos 2007, Gaia DR3, Pulkovo, GCRV, SB9, XHIP and
+the Soubiran 2018 velocity standards: it fills
 missing velocities (5,787 of the 5,799 chart stars have one), replaces those
 that two catalogues contradict, and stores each star's errors and sources
-(`data/stellar-uncertainty.json`). `node tests/star-uncertainty.mjs` checks how
-the errors grow with time.
+(`data/stellar-uncertainty.json`). Run `tools/stellar-velocity-audit.py` with the
+same source folder after it (`data/stellar-velocity-audit.json`).
+`node tests/star-uncertainty.mjs` checks how the errors grow with time.
 The V12 download contains 2,156,108 available radial velocities. Existing
 catalogue positions and proper motions are retained; this enrichment is
 not a new astrometric calibration or a treatment of variable spectroscopic RV.
@@ -1016,6 +1022,9 @@ the planets and of the stars to magnitude 5 in the next month
 computed as `occultation` does; from the place, those seen there, with the
 limbs and the contacts not seen), and the next solar and lunar eclipses
 seen from the place, or anywhere on the Earth, after the time of the sky.
+"Use my horizon and conditions" (`js/eventsky.js`) lists only what clears the
+local skyline, through the air of the sky shown, and says when an event is
+partly hidden.
 It also lists the four Moon phases, conjunctions between planets and
 between a planet and the Moon, planetary oppositions to the Sun, and
 equinoxes and solstices (named by month for either hemisphere; from the
@@ -1127,8 +1136,8 @@ bodies.
   extreme apparent geocentric declinations within 550 days of it, with their
   times, to about 2″ of DE441; with a place, the azimuths where those
   declinations rise and set (the Moon's center, its mean parallax). Coelum's
-  Events panel lists them, from the place with those azimuths over its
-  skyline; a tap shows the Moon at its farthest north.
+  Events panel lists them, from the place with those azimuths (over its
+  skyline, if chosen); a tap shows the Moon at its farthest north.
 
 - **Heliacal risings and settings**: the first morning a star or a planet is
   seen in the twilight after its days lost in the Sun's glare, and its last
@@ -1678,6 +1687,10 @@ Playwright options. CelesTrak is not reached by the tests: this one serves
 `tests/fixtures/celestrak.json` (some satellites of November 2026), the
 others an empty list.
 
+`node tests/eventsky.mjs` and `node tests/events-horizon-browser.mjs` check the
+events over a local skyline, `node tests/constellation-motion.mjs` the moving
+figures and the labels, `node tests/search-language-browser.mjs` the names in the
+search field.
 `node tests/eventspanel.mjs` checks the event searches, their longitude
 conditions, local horizon filtering, average heights, Moon illumination,
 seasons, chronological order, pagination and cancellation.

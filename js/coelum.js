@@ -319,6 +319,24 @@ function apparentCatalogVector(v, parallax, frame) {
   return [x / norm, y / norm, z / norm];
 }
 
+// The figures of the constellations as indices of CHART_STARS, matched once:
+// every vertex (J2000) is the chart star nearest to it, all within 12″.
+let figureStars = null;
+function constellationFigures() {
+  if (figureStars) return figureStars;
+  const places = CHART_STARS.map((s) => vec(s[1], s[2])), seen = new Map();
+  const nearest = ([ra, dec]) => {
+    const key = `${ra},${dec}`;
+    if (!seen.has(key)) {
+      const v = vec(ra, dec); let best = -1, at = 0;
+      places.forEach((p, i) => { const dot = v[0] * p[0] + v[1] * p[1] + v[2] * p[2]; if (dot > best) { best = dot; at = i; } });
+      seen.set(key, at);
+    }
+    return seen.get(key);
+  };
+  return figureStars = CONSTELLATIONS.map(([, , , lines]) => lines.map((line) => line.map(nearest)));
+}
+
 export function skyFrame(t, place, rate = 0) {
   const matrix = dateRotation(t), lst = siderealTime(t, place[1]);
   const state = { matrix, years: centuries(t) * 100, observer: catalogObserver(t, place, matrix) };
@@ -342,7 +360,7 @@ export function skyFrame(t, place, rate = 0) {
     // Cache the constant ICRS velocity, then advance it every playback frame.
     // This keeps nearby fast stars accurate without repeating trigonometry.
     const start = spaceVector(ra,dec), next = spaceVector(ra,dec,pmra,pmdec,parallax,rv,1);
-    return { ...p, catalogAtEpoch: p.catalogVector, catalogEpochYears: state.years, catalogVelocity: binary ? null : next.map((x,i)=>x-start[i]), name, designations, mag, bv: bv ?? undefined, type: 'star', named: Boolean(proper), parallax, pmra, pmdec, rv, binary, spect, double: Boolean(flags & 1), variable: Boolean(flags & 2) };
+    return { ...p, chartIndex: i, catalogAtEpoch: p.catalogVector, catalogEpochYears: state.years, catalogVelocity: binary ? null : next.map((x,i)=>x-start[i]), name, designations, mag, bv: bv ?? undefined, type: 'star', named: Boolean(proper), parallax, pmra, pmdec, rv, binary, spect, double: Boolean(flags & 1), variable: Boolean(flags & 2) };
   });
   const barycenters = BINARY_SYSTEMS.map((system) => {
     const b = system.barycentre, id = system.components[0].id;
@@ -356,7 +374,15 @@ export function skyFrame(t, place, rate = 0) {
   });
   const bodies = [...solarBodies(t, place, hor, rate), ...(playbackBodyVisible('satellite', rate) ? satelliteBodies(t, place, hor) : [])];
   const deep = DEEP.map(([names, ra, dec, mag, type, major, minor, magBand]) => ({ magBand, ...apparentCatalog(ra, dec), name: names[0], description: names.slice(1).join(' · '), mag, size: major ? [major, minor ?? major] : null, type }));
-  const constellations = CONSTELLATIONS.map(([name, ra, dec, lines]) => ({ name, type: 'constellation', ...apparentCatalog(ra, dec), lines: lines.map((line) => line.map(([a, d]) => apparentCatalog(a, d))) }));
+  // The figures join the chart's own stars, so they follow their proper
+  // motions (and orbits); the name moves by the mean shift of the figure.
+  const figures = constellationFigures();
+  const constellations = CONSTELLATIONS.map(([name, ra, dec], i) => {
+    const lines = figures[i].map((line) => line.map((k) => stars[k])), points = new Set(lines.flat()), shift = [0, 0, 0];
+    for (const p of points) { const v = unit3(p.catalogVector), w = vec(CHART_STARS[p.chartIndex][1], CHART_STARS[p.chartIndex][2]); for (let k = 0; k < 3; k++) shift[k] += (v[k] - w[k]) / points.size; }
+    const c = unit3(vec(ra, dec).map((x, k) => x + shift[k]));
+    return { name, type: 'constellation', ...apparentCatalog((Math.atan2(c[1], c[0]) / R + 360) % 360, Math.asin(clamp(c[2])) / R), lines };
+  });
   const ecliptic = ECLIPTIC.map(([a, d]) => catalog(a, d));
   const boundaries = BOUNDARY_POINTS.map((line) => line.map(([a, d]) => catalog(a, d)));
   return Object.assign(state, { t, place, stars, barycenters, bodies, deep, constellations, ecliptic, boundaries, hor, catalog, apparentCatalog });
@@ -413,10 +439,11 @@ export function createSkyAnimator(t, place, layers = { deep: true, constellation
   const curve = (line) => {
     const out = [];
     for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1].catalogVector, b = line[i].catalogVector;
+      const a = unit3(line[i - 1].catalogVector), b = unit3(line[i].catalogVector);
       for (let j = 0; j <= 12; j++) {
         const v = unit3(a.map((x, k) => x * (1 - j / 12) + b[k] * j / 12));
-        out.push({ ra: Math.atan2(v[1], v[0]) / R, dec: Math.asin(clamp(v[2])) / R, catalogVector: v });
+        // (with the parallax of the ends, so that the lines meet the stars)
+        out.push({ ra: Math.atan2(v[1], v[0]) / R, dec: Math.asin(clamp(v[2])) / R, catalogVector: v, parallax: (line[i - 1].parallax || 0) * (1 - j / 12) + (line[i].parallax || 0) * j / 12 });
       }
     }
     return out;
@@ -847,13 +874,17 @@ export function placeLabels(labels, { W, H, size, symbols, draw, leader, history
       [l.x - width / 2, l.y - gap], [l.x - width / 2, l.y + gap + font],
     ];
     if (l.center) candidates.unshift([l.x - width / 2, l.y + font / 3]);
+    const near = candidates.length;
     if (l.important) for (let distance = 25; distance <= (l.up ? 150 : 100); distance += l.up ? font + 4 : 25) {
       for (const side of l.up ? [-1] : [-1, 1]) candidates.push([l.x + gap, l.y + side * distance], [l.x - gap - width, l.y + side * distance]);
     }
     const prior = history?.get(key);
     const order = candidates.map((_, i) => i);
     if (prior !== undefined && prior < candidates.length) {
-      order.splice(order.indexOf(prior), 1); order.unshift(prior);
+      order.splice(prior, 1);
+      // A label pushed far away (with a leader) comes back as soon as a
+      // nearer place is free, not only when its own is taken.
+      order.splice(prior >= near ? prior : 0, 0, prior);
     }
     let placement = null;
     for (const index of order) {
@@ -865,13 +896,17 @@ export function placeLabels(labels, { W, H, size, symbols, draw, leader, history
       const margin = history && index !== prior ? 3 : 0;
       const clearance = [box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin];
       if (boxes.some((b) => overlap(clearance, b))) continue;
-      if (symbols.some((o) => overlap(clearance, [o.x - o.radius - 2, o.y - o.radius - 2, o.x + o.radius + 2, o.y + o.radius + 2]))) continue;
+      // Its own symbol without the extra clearance: the near places touch it,
+      // so minor planets had no name and planets always a leader.
+      if (symbols.some((o) => overlap(o.x === l.x && o.y === l.y ? box : clearance, [o.x - o.radius - 2, o.y - o.radius - 2, o.x + o.radius + 2, o.y + o.radius + 2]))) continue;
       placement = { x, y, box }; next.set(key, index); break;
     }
     if (!placement) continue;
     const { x, y, box } = placement;
     if (l.important && leader && (Math.abs(x - candidates[0][0]) > 2 || Math.abs(y - candidates[0][1]) > 2)) {
-      leader(l, Math.max(box[0], Math.min(box[2], l.x)), Math.max(box[1], Math.min(box[3], l.y)));
+      // from the edge of the symbol; none to a label that already touches it
+      const ex = Math.max(box[0], Math.min(box[2], l.x)), ey = Math.max(box[1], Math.min(box[3], l.y)), length = Math.hypot(ex - l.x, ey - l.y), edge = Math.max(0, l.r - 1);
+      if (length > edge + 8) leader({ ...l, x: l.x + (ex - l.x) * edge / length, y: l.y + (ey - l.y) * edge / length }, ex, ey);
     }
     boxes.push(box); draw({ ...l, text }, x, y);
     placed.push({ name: key, box });

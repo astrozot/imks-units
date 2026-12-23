@@ -5,7 +5,12 @@
   "pulkovo.tsv": "faaf0c426ad00fb0b22addae5542140a7fe70a3fc30295c3056d092afaa8c180",
   "gcrv.tsv": "1cd302f02fb6fe802d35c8b957fe24a3ae97aae70d9264c2f2f824edf407084e",
   "gaia-hip.csv": "de4d1fa2f57de645043dfb8ab9e3803903c21eeaea8a63f354fc62e3ea1f810b",
-  "gaia-cone.csv": "baeb5db08c40ac5fe07034555e95fbc53998f7338dd1dcdf84bbf3ef0dcbef79"
+  "gaia-cone.csv": "baeb5db08c40ac5fe07034555e95fbc53998f7338dd1dcdf84bbf3ef0dcbef79",
+  "sb9-main.tsv": "1973f27619c7652e3fff68790fde0ef0a76f35c5c9762424fa578d8b5527e7e0",
+  "sb9-orbits.tsv": "d469bc0379cb3b2f489c43aa72e8613e736ac4feb38518297a35a7996f61d86f",
+  "sb9-alias.tsv": "fff762e9f55b6e42e4f86389d517b12c6070dcebb8d79621b83aa74a7e2e5996",
+  "xhip.tsv": "772b26efb171a4e2d5a013c7b890d137fa486a4b559778c60872366fdf9764bc",
+  "rv-standards.tsv": "bd287fff1272c1e45c943a5d5d3958f8f73d7bf19ea126f21df7d2752614c26e"
  },
  "astrometry": {
   "A": 202,
@@ -14,23 +19,28 @@
  },
  "radialVelocity": {
   "-": 12,
-  "A": 1517,
-  "G": 3101,
-  "P": 816,
-  "R": 315,
+  "A": 1460,
+  "G": 2986,
+  "P": 813,
+  "R": 313,
   "c": 4,
   "g": 6,
-  "p": 7,
-  "r": 5
+  "p": 39,
+  "r": 5,
+  "s": 135,
+  "x": 10
  },
  "calculatorRadialVelocity": {
   "-": 12,
-  "A": 184,
-  "G": 132,
-  "P": 100,
+  "A": 181,
+  "G": 129,
+  "P": 99,
   "R": 20,
   "g": 2,
-  "r": 1
+  "p": 1,
+  "r": 1,
+  "s": 5,
+  "x": 1
  },
  "letters": {
   "G": "Gaia DR3",
@@ -38,6 +48,7 @@
   "P": "Pulkovo (III/252)",
   "R": "GCRV (III/213)",
   "S": "SB9 systemic",
+  "X": "XHIP (V/137D)",
   "C": "the primary of the system",
   "A": "the catalog's own value, matching none of these: its difference from the best of them is its error",
   "lowerCase": "a radial velocity filled or replaced by this tool",
@@ -299,12 +310,207 @@
  ],
  "replaced": [
   {
+   "star": "Castor",
+   "hip": 36850,
+   "catalog": -11.23,
+   "rv": 5.2,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1940LicOB..19...89V"
+  },
+  {
+   "star": "γ² Vel",
+   "hip": 39953,
+   "catalog": 15.0,
+   "rv": -18.0,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1990Obs...110....1S"
+  },
+  {
+   "star": "θ Car",
+   "hip": 52419,
+   "catalog": 24.0,
+   "rv": 14.4,
+   "error": 11.1,
+   "source": "s",
+   "orbit": "1995PASP..107.1030L"
+  },
+  {
    "star": "Paikauhale",
    "hip": 81266,
    "catalog": -650.47,
    "rv": 1.7,
    "error": 0.8,
    "source": "r"
+  },
+  {
+   "star": "Aldu",
+   "hip": 18532,
+   "catalog": -1.0,
+   "rv": 8.87,
+   "error": 9.9,
+   "source": "s",
+   "orbit": "2006A&A...446..583L"
+  },
+  {
+   "star": "η Ori",
+   "hip": 25281,
+   "catalog": 20.0,
+   "rv": 35.9,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1971AJ.....76..544L"
+  },
+  {
+   "star": "Sheliak",
+   "hip": 92420,
+   "catalog": -29.483,
+   "rv": -17.8,
+   "error": 1.9,
+   "source": "s",
+   "orbit": "1975PASP...87..237B"
+  },
+  {
+   "star": "Nusakan",
+   "hip": 75695,
+   "catalog": -26.9,
+   "rv": -18.0,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1944ApJ....99..134N"
+  },
+  {
+   "star": "Thuban",
+   "hip": 68756,
+   "catalog": -6.1,
+   "rv": -14.0,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1983A&AS...53..215E"
+  },
+  {
+   "star": "Saclateni",
+   "hip": 23453,
+   "catalog": -3.412,
+   "rv": 12.11,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2005Obs...125....1G"
+  },
+  {
+   "star": "κ¹ Lup",
+   "hip": 74376,
+   "catalog": 23.496,
+   "rv": -6.6,
+   "error": 2.9,
+   "source": "p"
+  },
+  {
+   "star": "τ Per",
+   "hip": 13531,
+   "catalog": 9.83,
+   "rv": 2.2,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "N1941"
+  },
+  {
+   "star": "HD 76943",
+   "hip": 44248,
+   "catalog": 31.39,
+   "rv": 25.6,
+   "error": 1.6,
+   "source": "s",
+   "orbit": "2015A&A...574A...6A"
+  },
+  {
+   "star": "32 Cyg",
+   "hip": 99848,
+   "catalog": -14.4,
+   "rv": -6.39,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2008Obs...128..362G"
+  },
+  {
+   "star": "μ Eri",
+   "hip": 22109,
+   "catalog": 15.79,
+   "rv": 23.3,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1969PDAO...13..323H"
+  },
+  {
+   "star": "Meridiana",
+   "hip": 94114,
+   "catalog": -36.229,
+   "rv": -18.4,
+   "error": 1.8,
+   "source": "x"
+  },
+  {
+   "star": "μ Per",
+   "hip": 19812,
+   "catalog": 22.861,
+   "rv": 7.7,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1946PASP...58..248J"
+  },
+  {
+   "star": "μ Ori",
+   "hip": 28614,
+   "catalog": 0.0,
+   "rv": 42.36,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2000A&A...354..881D"
+  },
+  {
+   "star": "1 Gem",
+   "hip": 28734,
+   "catalog": 22.39,
+   "rv": 31.7,
+   "error": 4.1,
+   "source": "s",
+   "orbit": "1976Obs....96..188G"
+  },
+  {
+   "star": "ε UMi",
+   "hip": 82080,
+   "catalog": 2.925,
+   "rv": -10.6,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1951PDAO....8..401C"
+  },
+  {
+   "star": "HD 64760",
+   "hip": 38518,
+   "catalog": 22.608,
+   "rv": 41.0,
+   "error": 4.1,
+   "source": "p"
+  },
+  {
+   "star": "β Sct",
+   "hip": 92175,
+   "catalog": -28.751,
+   "rv": -21.3,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2008Obs...128...21G"
+  },
+  {
+   "star": "τ CMa",
+   "hip": 35415,
+   "catalog": 49.4,
+   "rv": 33.8,
+   "error": 9.2,
+   "source": "s",
+   "orbit": "1998Obs...118....7S"
   },
   {
    "star": "χ¹ Ori",
@@ -315,12 +521,414 @@
    "source": "g"
   },
   {
+   "star": "π Cep",
+   "hip": 114222,
+   "catalog": -26.94,
+   "rv": -17.7,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1983MNRAS.203..103S"
+  },
+  {
+   "star": "39 Cyg",
+   "hip": 100587,
+   "catalog": -17.18,
+   "rv": -12.01,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2008Obs...128..176G"
+  },
+  {
+   "star": "ρ Ori",
+   "hip": 24331,
+   "catalog": 46.39,
+   "rv": 40.5,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1957ApJ...125..696B"
+  },
+  {
+   "star": "ε Cap",
+   "hip": 106723,
+   "catalog": -11.716,
+   "rv": -25.1,
+   "error": 1.7,
+   "source": "p"
+  },
+  {
+   "star": "υ Sgr",
+   "hip": 95176,
+   "catalog": 9.0,
+   "rv": 14.68,
+   "error": 1.4,
+   "source": "s",
+   "orbit": "2006A&A...459..849K"
+  },
+  {
+   "star": "ν And",
+   "hip": 3881,
+   "catalog": 47.623,
+   "rv": -23.5,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1978ApJS...36..241A"
+  },
+  {
+   "star": "136 Tau",
+   "hip": 27830,
+   "catalog": -26.787,
+   "rv": -17.2,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1936ApJ....84...85L"
+  },
+  {
+   "star": "ψ² Ori",
+   "hip": 25473,
+   "catalog": 12.0,
+   "rv": 26.3,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1985PASP...97..428L"
+  },
+  {
+   "star": "HD 26961",
+   "hip": 20070,
+   "catalog": 8.78,
+   "rv": 21.0,
+   "error": 3.0,
+   "source": "s",
+   "orbit": "1976ApJ...208..152H"
+  },
+  {
+   "star": "υ² Hya",
+   "hip": 49402,
+   "catalog": 111.695,
+   "rv": 24.3,
+   "error": 2.6,
+   "source": "p"
+  },
+  {
+   "star": "ν Pav",
+   "hip": 90797,
+   "catalog": 98.443,
+   "rv": 16.95,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2000A&A...355.1015D"
+  },
+  {
+   "star": "ο Dra",
+   "hip": 92512,
+   "catalog": -30.127,
+   "rv": -20.87,
+   "error": 1.4,
+   "source": "s",
+   "orbit": "2015ApJ...809..159R"
+  },
+  {
+   "star": "τ⁸ Eri",
+   "hip": 18216,
+   "catalog": 98.828,
+   "rv": 20.5,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2000A&A...355.1015D"
+  },
+  {
+   "star": "χ² Ori",
+   "hip": 28716,
+   "catalog": 123.32,
+   "rv": 16.8,
+   "error": 0.9,
+   "source": "p"
+  },
+  {
+   "star": "HD 119834",
+   "hip": 67234,
+   "catalog": -15.972,
+   "rv": -5.6,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1928AnCap..10.....S"
+  },
+  {
+   "star": "35 Ari",
+   "hip": 12719,
+   "catalog": 79.337,
+   "rv": 13.0,
+   "error": 4.0,
+   "source": "s",
+   "orbit": "1978ApJS...36..241A"
+  },
+  {
+   "star": "ω UMa",
+   "hip": 53295,
+   "catalog": -3.156,
+   "rv": -18.7,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1960PDAO...11..265E"
+  },
+  {
+   "star": "γ¹ Sgr",
+   "hip": 88567,
+   "catalog": -33.107,
+   "rv": -27.69,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1998JRASN..38....9P"
+  },
+  {
+   "star": "λ Cet",
+   "hip": 13954,
+   "catalog": 24.662,
+   "rv": 10.2,
+   "error": 2.8,
+   "source": "p"
+  },
+  {
+   "star": "4 Sgr",
+   "hip": 88116,
+   "catalog": 64.33,
+   "rv": -18.0,
+   "error": 3.1,
+   "source": "p"
+  },
+  {
+   "star": "22 Sco",
+   "hip": 80815,
+   "catalog": 57.5,
+   "rv": 0.0,
+   "error": 5.9,
+   "source": "x"
+  },
+  {
+   "star": "HD 74560",
+   "hip": 42726,
+   "catalog": 22.0,
+   "rv": 15.6,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2000A&A...355.1015D"
+  },
+  {
    "star": "29 Her",
    "hip": 81008,
    "catalog": -27.8,
    "rv": 2.774,
    "error": 0.26,
    "source": "g"
+  },
+  {
+   "star": "μ Nor",
+   "hip": 81122,
+   "catalog": 34.922,
+   "rv": 6.3,
+   "error": 2.5,
+   "source": "p"
+  },
+  {
+   "star": "ζ Ari",
+   "hip": 15110,
+   "catalog": 77.455,
+   "rv": 7.3,
+   "error": 2.8,
+   "source": "x"
+  },
+  {
+   "star": "ρ Cet",
+   "hip": 11345,
+   "catalog": 3.471,
+   "rv": 18.9,
+   "error": 2.0,
+   "source": "p"
+  },
+  {
+   "star": "HD 118216",
+   "hip": 66257,
+   "catalog": 11.737,
+   "rv": 6.4,
+   "error": 2.2,
+   "source": "s",
+   "orbit": "1938PDAO....7..141H"
+  },
+  {
+   "star": "HD 37756",
+   "hip": 26736,
+   "catalog": 26.0,
+   "rv": 17.5,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1990JApA...11..445R"
+  },
+  {
+   "star": "22 Cyg",
+   "hip": 98068,
+   "catalog": -30.1,
+   "rv": -14.8,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1990ApJS...74..551A"
+  },
+  {
+   "star": "ξ Aur",
+   "hip": 27949,
+   "catalog": 10.251,
+   "rv": -13.3,
+   "error": 2.4,
+   "source": "p"
+  },
+  {
+   "star": "ω Cas",
+   "hip": 9009,
+   "catalog": -38.66,
+   "rv": -24.8,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1915PDO.....2...89Y"
+  },
+  {
+   "star": "θ² Ori",
+   "hip": 26235,
+   "catalog": 19.0,
+   "rv": 39.9,
+   "error": 7.8,
+   "source": "s",
+   "orbit": "2001Obs...121....1S"
+  },
+  {
+   "star": "19 Mon",
+   "hip": 33971,
+   "catalog": 117.967,
+   "rv": 24.8,
+   "error": 2.8,
+   "source": "p"
+  },
+  {
+   "star": "η Tuc",
+   "hip": 118121,
+   "catalog": 4.436,
+   "rv": 32.5,
+   "error": 1.8,
+   "source": "x"
+  },
+  {
+   "star": "65 Gem",
+   "hip": 36429,
+   "catalog": 26.89,
+   "rv": 35.3,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1986JRASC..80...91G"
+  },
+  {
+   "star": "HD 101380",
+   "hip": 56862,
+   "catalog": 9.1,
+   "rv": 1.02,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2012MNRAS.427..298H"
+  },
+  {
+   "star": "δ Cir",
+   "hip": 74778,
+   "catalog": 9.0,
+   "rv": -17.8,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1993Obs...113..139S"
+  },
+  {
+   "star": "68 Cyg",
+   "hip": 105186,
+   "catalog": 117.869,
+   "rv": -30.0,
+   "error": 4.0,
+   "source": "s",
+   "orbit": "1982SvAL....8..386A"
+  },
+  {
+   "star": "δ² Tel",
+   "hip": 90853,
+   "catalog": 8.0,
+   "rv": -7.6,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1956MNRAS.116..262B"
+  },
+  {
+   "star": "ι Ari",
+   "hip": 9110,
+   "catalog": 2.205,
+   "rv": -4.9,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1946ApJ...103...15G"
+  },
+  {
+   "star": "HD 75821",
+   "hip": 43413,
+   "catalog": 7.0,
+   "rv": 27.17,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1997A&A...320..109M"
+  },
+  {
+   "star": "π PsA",
+   "hip": 113860,
+   "catalog": -14.409,
+   "rv": -6.0,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1970MNRAS.147..355B"
+  },
+  {
+   "star": "25 Cyg",
+   "hip": 98425,
+   "catalog": -4.0,
+   "rv": -14.6,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1990ApJS...74..551A"
+  },
+  {
+   "star": "16 UMa",
+   "hip": 45333,
+   "catalog": -29.585,
+   "rv": -14.6,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1976ApJS...30..273A"
+  },
+  {
+   "star": "22 Vul",
+   "hip": 99853,
+   "catalog": -27.022,
+   "rv": -19.8,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1993A&A...274..225G"
+  },
+  {
+   "star": "31 Cam",
+   "hip": 27971,
+   "catalog": 20.046,
+   "rv": -4.0,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1971AJ.....76..544L"
+  },
+  {
+   "star": "ζ Hor",
+   "hip": 12484,
+   "catalog": -1.0,
+   "rv": 5.8,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1964AnAp...27...11S"
   },
   {
    "star": "26 Dra",
@@ -331,6 +939,86 @@
    "source": "p"
   },
   {
+   "star": "θ Scl",
+   "hip": 950,
+   "catalog": -1.154,
+   "rv": -21.1,
+   "error": 0.3,
+   "source": "x"
+  },
+  {
+   "star": "23 Hya",
+   "hip": 45527,
+   "catalog": -17.58,
+   "rv": -7.7,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1928AnCap..10....8S"
+  },
+  {
+   "star": "7 Mon",
+   "hip": 30073,
+   "catalog": 29.0,
+   "rv": 16.5,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1990ApJS...74..551A"
+  },
+  {
+   "star": "32 Aqr",
+   "hip": 108991,
+   "catalog": 25.929,
+   "rv": 18.9,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1985ApJS...59..229A"
+  },
+  {
+   "star": "HD 13530",
+   "hip": 10366,
+   "catalog": 31.46,
+   "rv": 25.78,
+   "error": 1.5,
+   "source": "s",
+   "orbit": "1999A&A...346..532D"
+  },
+  {
+   "star": "29 Tau",
+   "hip": 17563,
+   "catalog": 17.0,
+   "rv": 10.6,
+   "error": 6.4,
+   "source": "s",
+   "orbit": "1990ApJS...74..551A"
+  },
+  {
+   "star": "HD 37297",
+   "hip": 26001,
+   "catalog": 0.64,
+   "rv": 9.83,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1924AnCap..10....7L"
+  },
+  {
+   "star": "45 Aur",
+   "hip": 30247,
+   "catalog": 10.638,
+   "rv": -1.5,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1925PDAO....3..189H"
+  },
+  {
+   "star": "ρ Tuc",
+   "hip": 3330,
+   "catalog": 3.375,
+   "rv": 14.1,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1929PASP...41..371N"
+  },
+  {
    "star": "HD 145206",
    "hip": 79195,
    "catalog": -11.646,
@@ -339,12 +1027,184 @@
    "source": "g"
   },
   {
+   "star": "ι Aps",
+   "hip": 84979,
+   "catalog": 17.395,
+   "rv": -4.3,
+   "error": 1.8,
+   "source": "x"
+  },
+  {
+   "star": "9 Cyg",
+   "hip": 96302,
+   "catalog": -9.102,
+   "rv": -17.26,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1994MNRAS.270..409G"
+  },
+  {
+   "star": "23 Cas",
+   "hip": 3721,
+   "catalog": 1.057,
+   "rv": -4.1,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1915PDAO....2..181Y"
+  },
+  {
+   "star": "ι Del",
+   "hip": 101800,
+   "catalog": -15.054,
+   "rv": -4.9,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1935PDAO....6..207H"
+  },
+  {
+   "star": "HD 93397",
+   "hip": 52737,
+   "catalog": 0.228,
+   "rv": -13.7,
+   "error": 1.8,
+   "source": "p"
+  },
+  {
+   "star": "Celaeno",
+   "hip": 17489,
+   "catalog": 16.494,
+   "rv": 5.5,
+   "error": 0.9,
+   "source": "p"
+  },
+  {
+   "star": "λ PsA",
+   "hip": 109789,
+   "catalog": 6.45,
+   "rv": -6.2,
+   "error": 1.3,
+   "source": "p"
+  },
+  {
+   "star": "HD 149404",
+   "hip": 81305,
+   "catalog": -36.0,
+   "rv": -52.5,
+   "error": 5.9,
+   "source": "s",
+   "orbit": "1996Obs...116..145S"
+  },
+  {
    "star": "HD 152234",
    "hip": 82676,
    "catalog": -71.3,
-   "rv": -28.4,
-   "error": 2.0,
+   "rv": -37.5,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2001A&A...368..122G"
+  },
+  {
+   "star": "HD 189178",
+   "hip": 98194,
+   "catalog": -26.0,
+   "rv": -20.0,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1999A&A...343..273L"
+  },
+  {
+   "star": "89 Her",
+   "hip": 87747,
+   "catalog": -43.334,
+   "rv": -28.71,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1993A&A...269..242W"
+  },
+  {
+   "star": "π Tuc",
+   "hip": 1647,
+   "catalog": -0.865,
+   "rv": 10.5,
+   "error": 2.6,
    "source": "p"
+  },
+  {
+   "star": "σ Scl",
+   "hip": 4852,
+   "catalog": 4.72,
+   "rv": -15.4,
+   "error": 0.5,
+   "source": "p"
+  },
+  {
+   "star": "53 Tau",
+   "hip": 20171,
+   "catalog": 7.438,
+   "rv": 12.5,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1972PASP...84..652D"
+  },
+  {
+   "star": "103 Tau",
+   "hip": 23900,
+   "catalog": 16.0,
+   "rv": 10.4,
+   "error": 5.8,
+   "source": "s",
+   "orbit": "1990ApJS...74..551A"
+  },
+  {
+   "star": "HD 43955",
+   "hip": 29941,
+   "catalog": 23.0,
+   "rv": 17.9,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1990ApJS...74..551A"
+  },
+  {
+   "star": "HD 19927",
+   "hip": 14915,
+   "catalog": -9.572,
+   "rv": -3.33,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2006RoAJ...16....3I"
+  },
+  {
+   "star": "HD 27192",
+   "hip": 20234,
+   "catalog": 64.958,
+   "rv": -17.8,
+   "error": 2.7,
+   "source": "p"
+  },
+  {
+   "star": "96 Aqr",
+   "hip": 115142,
+   "catalog": 1.084,
+   "rv": -5.3,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2008Obs...128...89T"
+  },
+  {
+   "star": "HD 125745",
+   "hip": 70243,
+   "catalog": 58.93,
+   "rv": -37.0,
+   "error": 4.3,
+   "source": "p"
+  },
+  {
+   "star": "ρ Oct",
+   "hip": 76996,
+   "catalog": 42.933,
+   "rv": -11.0,
+   "error": 10.0,
+   "source": "x"
   },
   {
    "star": "HD 150136",
@@ -355,12 +1215,471 @@
    "source": "p"
   },
   {
+   "star": "HD 158837",
+   "hip": 85749,
+   "catalog": -48.141,
+   "rv": -39.0,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1982A&A...105..318L"
+  },
+  {
+   "star": "δ¹ Lyr",
+   "hip": 92728,
+   "catalog": -26.0,
+   "rv": -17.2,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1957PDAO...10..407R"
+  },
+  {
+   "star": "HD 36881",
+   "hip": 26215,
+   "catalog": 26.72,
+   "rv": 32.0,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1982MNRAS.199..303D"
+  },
+  {
+   "star": "16 Lac",
+   "hip": 113281,
+   "catalog": -7.0,
+   "rv": -12.45,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2001A&A...367..236L"
+  },
+  {
+   "star": "1 Hya",
+   "hip": 41211,
+   "catalog": 97.622,
+   "rv": 71.3,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1922ApJ....55...30S"
+  },
+  {
+   "star": "HD 85563",
+   "hip": 48348,
+   "catalog": 10.22,
+   "rv": 24.2,
+   "error": 1.6,
+   "source": "p"
+  },
+  {
+   "star": "HD 118261",
+   "hip": 66438,
+   "catalog": 69.1,
+   "rv": 21.13,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2019AJ....158..222T"
+  },
+  {
+   "star": "21 Cas",
+   "hip": 3572,
+   "catalog": -34.889,
+   "rv": 8.14,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1981ApJ...251..591L"
+  },
+  {
+   "star": "63 Tau",
+   "hip": 20484,
+   "catalog": 25.843,
+   "rv": 37.7,
+   "error": 1.9,
+   "source": "s",
+   "orbit": "1985ApJS...59..229A"
+  },
+  {
+   "star": "HD 169690",
+   "hip": 90313,
+   "catalog": -5.111,
+   "rv": -19.3,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1986JApA....7..195G"
+  },
+  {
+   "star": "51 Sgr",
+   "hip": 96406,
+   "catalog": -20.24,
+   "rv": -30.3,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1969Obs....89..202W"
+  },
+  {
+   "star": "4 Com",
+   "hip": 59468,
+   "catalog": 16.638,
+   "rv": 24.15,
+   "error": 2.8,
+   "source": "s",
+   "orbit": "2015Obs...135..265G"
+  },
+  {
+   "star": "HD 187879",
+   "hip": 97634,
+   "catalog": -59.764,
+   "rv": -6.1,
+   "error": 7.9,
+   "source": "s",
+   "orbit": "1984A&A...141...39H"
+  },
+  {
+   "star": "14 Vul",
+   "hip": 98375,
+   "catalog": -19.09,
+   "rv": -38.0,
+   "error": 4.3,
+   "source": "p"
+  },
+  {
+   "star": "16 Psc",
+   "hip": 116495,
+   "catalog": 39.0,
+   "rv": 49.1,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2008AJ....135..555T"
+  },
+  {
+   "star": "χ² Hya",
+   "hip": 54255,
+   "catalog": 47.244,
+   "rv": 30.6,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1975A&A....44..445A"
+  },
+  {
+   "star": "HD 159176",
+   "hip": 86011,
+   "catalog": -4.0,
+   "rv": 10.9,
+   "error": 10.4,
+   "source": "s",
+   "orbit": "1993Obs...113..204S"
+  },
+  {
+   "star": "2 Per",
+   "hip": 8714,
+   "catalog": 4.594,
+   "rv": 11.4,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1975JRASC..69...22H"
+  },
+  {
+   "star": "HD 57167",
+   "hip": 35487,
+   "catalog": -38.68,
+   "rv": -32.7,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1985ApJ...297..250T"
+  },
+  {
+   "star": "HD 208095",
+   "hip": 107930,
+   "catalog": -7.0,
+   "rv": -19.4,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1982PASP...94...76P"
+  },
+  {
+   "star": "10 Sge",
+   "hip": 98085,
+   "catalog": -15.37,
+   "rv": -10.0,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1952ApJ...116..348H"
+  },
+  {
+   "star": "71 Dra",
+   "hip": 100221,
+   "catalog": -16.304,
+   "rv": -7.8,
+   "error": 3.0,
+   "source": "s",
+   "orbit": "1973JRASC..67..161H"
+  },
+  {
+   "star": "60 Tau",
+   "hip": 20400,
+   "catalog": 56.082,
+   "rv": 39.21,
+   "error": 2.5,
+   "source": "s",
+   "orbit": "2000A&A...354..881D"
+  },
+  {
+   "star": "HD 164402",
+   "hip": 88298,
+   "catalog": -13.0,
+   "rv": 4.2,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1999Obs...119...16S"
+  },
+  {
+   "star": "HD 69148",
+   "hip": 40772,
+   "catalog": -10.25,
+   "rv": -3.3,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1983A&AS...54..187C"
+  },
+  {
+   "star": "30 Com",
+   "hip": 62576,
+   "catalog": 3.219,
+   "rv": -11.0,
+   "error": 2.3,
+   "source": "p"
+  },
+  {
+   "star": "ο Ari",
+   "hip": 12803,
+   "catalog": 18.014,
+   "rv": -2.4,
+   "error": 3.3,
+   "source": "p"
+  },
+  {
+   "star": "HD 216608",
+   "hip": 113048,
+   "catalog": 12.0,
+   "rv": 4.5,
+   "error": 2.2,
+   "source": "s",
+   "orbit": "1992A&AS...93..545M"
+  },
+  {
    "star": "HD 26591",
    "hip": 19571,
    "catalog": -13.0,
    "rv": 32.8,
    "error": 4.3,
    "source": "p"
+  },
+  {
+   "star": "41 Sex",
+   "hip": 52980,
+   "catalog": -38.327,
+   "rv": -5.68,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2010AJ....140.1381F"
+  },
+  {
+   "star": "HD 22252",
+   "hip": 16368,
+   "catalog": 29.139,
+   "rv": 11.7,
+   "error": 4.0,
+   "source": "p"
+  },
+  {
+   "star": "HD 22468",
+   "hip": 16846,
+   "catalog": -21.235,
+   "rv": -15.0,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1983ApJ...268..274F"
+  },
+  {
+   "star": "21 Her",
+   "hip": 80351,
+   "catalog": -40.922,
+   "rv": -30.58,
+   "error": 3.8,
+   "source": "s",
+   "orbit": "2002A&A...383..558L"
+  },
+  {
+   "star": "HD 30453",
+   "hip": 22407,
+   "catalog": 67.015,
+   "rv": 20.3,
+   "error": 3.7,
+   "source": "s",
+   "orbit": "1932PDAO....6...79H"
+  },
+  {
+   "star": "38 LMi",
+   "hip": 52139,
+   "catalog": -6.587,
+   "rv": 30.9,
+   "error": 0.3,
+   "source": "x"
+  },
+  {
+   "star": "HD 112486",
+   "hip": 63143,
+   "catalog": -5.0,
+   "rv": 0.7,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1986PASP...98..238W"
+  },
+  {
+   "star": "HD 171819",
+   "hip": 91461,
+   "catalog": 22.634,
+   "rv": -9.0,
+   "error": 4.3,
+   "source": "p"
+  },
+  {
+   "star": "HD 109519",
+   "hip": 61420,
+   "catalog": -23.636,
+   "rv": -18.19,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1992JApA...13..209G"
+  },
+  {
+   "star": "HD 194215",
+   "hip": 100738,
+   "catalog": -2.614,
+   "rv": -8.14,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2012MNRAS.427..298H"
+  },
+  {
+   "star": "HD 216489",
+   "hip": 112997,
+   "catalog": -3.72,
+   "rv": -12.8,
+   "error": 2.7,
+   "source": "s",
+   "orbit": "1920PDAO....1..203H"
+  },
+  {
+   "star": "HD 15144",
+   "hip": 11348,
+   "catalog": -8.0,
+   "rv": 1.5,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1997A&AS..121...71T"
+  },
+  {
+   "star": "HD 72184",
+   "hip": 41935,
+   "catalog": -0.9,
+   "rv": 17.44,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2013Obs...133..269G"
+  },
+  {
+   "star": "HD 179094",
+   "hip": 94013,
+   "catalog": 12.679,
+   "rv": 4.11,
+   "error": 1.1,
+   "source": "s",
+   "orbit": "1999A&A...346..532D"
+  },
+  {
+   "star": "HD 92287",
+   "hip": 52043,
+   "catalog": -9.0,
+   "rv": 12.7,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2000A&A...355.1015D"
+  },
+  {
+   "star": "HD 124425",
+   "hip": 69493,
+   "catalog": 9.425,
+   "rv": 18.68,
+   "error": 1.1,
+   "source": "s",
+   "orbit": "2012MNRAS.427..298H"
+  },
+  {
+   "star": "HD 184035",
+   "hip": 96234,
+   "catalog": -25.715,
+   "rv": 11.9,
+   "error": 3.0,
+   "source": "s",
+   "orbit": "1961MNRAS.123..183B"
+  },
+  {
+   "star": "HD 130702",
+   "hip": 72773,
+   "catalog": -16.902,
+   "rv": -22.98,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1998JRASN..38....9P"
+  },
+  {
+   "star": "HD 174237",
+   "hip": 92133,
+   "catalog": -16.0,
+   "rv": -2.1,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1990ApJS...74..551A"
+  },
+  {
+   "star": "HD 196754",
+   "hip": 101870,
+   "catalog": 17.706,
+   "rv": 3.2,
+   "error": 0.4,
+   "source": "p"
+  },
+  {
+   "star": "16 Mon",
+   "hip": 32463,
+   "catalog": 10.0,
+   "rv": 17.9,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1990ApJS...74..551A"
+  },
+  {
+   "star": "HD 79621",
+   "hip": 45270,
+   "catalog": 27.712,
+   "rv": 15.0,
+   "error": 1.1,
+   "source": "p"
+  },
+  {
+   "star": "HD 161701",
+   "hip": 87074,
+   "catalog": -25.0,
+   "rv": -18.5,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1969JRASC..63..229H"
+  },
+  {
+   "star": "HD 16769",
+   "hip": 12821,
+   "catalog": -2.63,
+   "rv": 4.3,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1936ApJ....84...85L"
   },
   {
    "star": "7 Tau",
@@ -379,6 +1698,110 @@
    "source": "p"
   },
   {
+   "star": "90 Leo",
+   "hip": 56473,
+   "catalog": 19.0,
+   "rv": 6.4,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1990ApJS...74..551A"
+  },
+  {
+   "star": "HD 199603",
+   "hip": 103545,
+   "catalog": 42.454,
+   "rv": 10.3,
+   "error": 3.0,
+   "source": "s",
+   "orbit": "1976A&AS...24...29P"
+  },
+  {
+   "star": "61 Cet",
+   "hip": 9631,
+   "catalog": 14.681,
+   "rv": 22.64,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1995Obs...115...84G"
+  },
+  {
+   "star": "16 Sgr",
+   "hip": 89440,
+   "catalog": -5.0,
+   "rv": -11.0,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2001Obs...121....1S"
+  },
+  {
+   "star": "HD 119458",
+   "hip": 66907,
+   "catalog": -18.989,
+   "rv": -7.7,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1979PASP...91..521B"
+  },
+  {
+   "star": "HD 157955",
+   "hip": 85442,
+   "catalog": -45.383,
+   "rv": -21.0,
+   "error": 3.2,
+   "source": "p"
+  },
+  {
+   "star": "9 And",
+   "hip": 115065,
+   "catalog": -26.257,
+   "rv": -3.8,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "N1959"
+  },
+  {
+   "star": "HD 174208",
+   "hip": 92391,
+   "catalog": -17.159,
+   "rv": -8.3,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1977Obs....97..235R"
+  },
+  {
+   "star": "HD 54764",
+   "hip": 34561,
+   "catalog": 31.392,
+   "rv": 6.4,
+   "error": 2.9,
+   "source": "p"
+  },
+  {
+   "star": "HD 90470",
+   "hip": 51200,
+   "catalog": 30.43,
+   "rv": 6.7,
+   "error": 2.9,
+   "source": "p"
+  },
+  {
+   "star": "HD 131511",
+   "hip": 72848,
+   "catalog": -24.114,
+   "rv": -31.27,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2002ApJS..141..503N"
+  },
+  {
+   "star": "τ For",
+   "hip": 17007,
+   "catalog": 19.345,
+   "rv": 39.0,
+   "error": 3.7,
+   "source": "x"
+  },
+  {
    "star": "85 Tau",
    "hip": 21137,
    "catalog": 13.737,
@@ -395,12 +1818,219 @@
    "source": "r"
   },
   {
+   "star": "κ¹ Ind",
+   "hip": 108478,
+   "catalog": 40.0,
+   "rv": 59.4,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2010NewA...15....1B"
+  },
+  {
+   "star": "85 Vir",
+   "hip": 67139,
+   "catalog": 1.463,
+   "rv": -41.0,
+   "error": 10.0,
+   "source": "x"
+  },
+  {
+   "star": "26 Lib",
+   "hip": 74600,
+   "catalog": -12.156,
+   "rv": -25.9,
+   "error": 2.9,
+   "source": "p"
+  },
+  {
+   "star": "74 Peg",
+   "hip": 116592,
+   "catalog": -17.025,
+   "rv": -27.4,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1925PDAO....3..163S"
+  },
+  {
+   "star": "65 Peg",
+   "hip": 115407,
+   "catalog": 3.867,
+   "rv": -9.8,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1979PASP...91..685H"
+  },
+  {
+   "star": "φ² Cnc",
+   "hip": 41404,
+   "catalog": -56.565,
+   "rv": -28.5,
+   "error": 4.3,
+   "source": "p"
+  },
+  {
+   "star": "14 Del",
+   "hip": 102819,
+   "catalog": -48.464,
+   "rv": -30.2,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "N1933"
+  },
+  {
+   "star": "29 Aqr",
+   "hip": 108797,
+   "catalog": 52.707,
+   "rv": 15.0,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1976A&AS...24...29P"
+  },
+  {
+   "star": "26 Vul",
+   "hip": 101641,
+   "catalog": 36.026,
+   "rv": -18.8,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "N1934"
+  },
+  {
+   "star": "7 Lyn",
+   "hip": 31359,
+   "catalog": -14.521,
+   "rv": -9.44,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2002Obs...122..275G"
+  },
+  {
+   "star": "30 Ari",
+   "hip": 12189,
+   "catalog": 24.706,
+   "rv": 14.4,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1974PASP...86..455M"
+  },
+  {
+   "star": "42 Aur",
+   "hip": 29884,
+   "catalog": 1.871,
+   "rv": -12.0,
+   "error": 1.0,
+   "source": "p"
+  },
+  {
+   "star": "65 UMa",
+   "hip": 58112,
+   "catalog": -9.881,
+   "rv": -3.9,
+   "error": 2.0,
+   "source": "s",
+   "orbit": "1986PASP...98.1312P"
+  },
+  {
+   "star": "ι Cnc",
+   "hip": 43100,
+   "catalog": 12.243,
+   "rv": 25.0,
+   "error": 1.5,
+   "source": "p"
+  },
+  {
+   "star": "22 Cam",
+   "hip": 26587,
+   "catalog": 11.945,
+   "rv": 20.3,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2005Obs...125..134G"
+  },
+  {
+   "star": "Blaze Star",
+   "hip": 78322,
+   "catalog": -4.462,
+   "rv": -27.79,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2000AJ....119.1375F"
+  },
+  {
+   "star": "Castor",
+   "hip": 36850,
+   "catalog": -11.23,
+   "rv": 5.2,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1940LicOB..19...89V",
+   "calculator": true
+  },
+  {
    "star": "Paikauhale",
    "hip": 81266,
    "catalog": -650.47,
    "rv": 1.7,
    "error": 0.8,
    "source": "r",
+   "calculator": true
+  },
+  {
+   "star": "Sheliak",
+   "hip": 92420,
+   "catalog": -29.483,
+   "rv": -17.8,
+   "error": 1.9,
+   "source": "s",
+   "orbit": "1975PASP...87..237B",
+   "calculator": true
+  },
+  {
+   "star": "Thuban",
+   "hip": 68756,
+   "catalog": -6.1,
+   "rv": -14.0,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1983A&AS...53..215E",
+   "calculator": true
+  },
+  {
+   "star": "Saclateni",
+   "hip": 23453,
+   "catalog": -3.412,
+   "rv": 12.11,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "2005Obs...125....1G",
+   "calculator": true
+  },
+  {
+   "star": "Nusakan",
+   "hip": 75695,
+   "catalog": -26.9,
+   "rv": -18.0,
+   "error": 1.0,
+   "source": "s",
+   "orbit": "1944ApJ....99..134N",
+   "calculator": true
+  },
+  {
+   "star": "Meridiana",
+   "hip": 94114,
+   "catalog": -36.229,
+   "rv": -18.4,
+   "error": 1.8,
+   "source": "x",
+   "calculator": true
+  },
+  {
+   "star": "Celaeno",
+   "hip": 17489,
+   "catalog": 16.494,
+   "rv": 5.5,
+   "error": 0.9,
+   "source": "p",
    "calculator": true
   }
  ],

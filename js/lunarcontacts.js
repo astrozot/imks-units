@@ -30,6 +30,29 @@ const R_SUN = 695700, AU = 149597870.7, K_LIMB = 0.2725076 * 6378.137;
 // each smooth contact; the steps are safe whatever the window
 const REACH_KM = 12, NODE = 10;
 
+// The Moon's and a target's topocentric places from an ephemeris that is
+// not at hand where the contacts are worked out (the precision worker's),
+// at the nodes of geometry(): every place the search asks for.
+export function contactTable(e, target, place, ephemeris) {
+  if (!e || !Number.isFinite(e.C1) || !Number.isFinite(e.C4)) return null;
+  const first = Math.floor(e.C1 / NODE) - 185, count = Math.ceil(e.C4 / NODE) + 186 - first;
+  if (!(count > 0 && count < 4000)) return null;
+  const data = new Float64Array(6 * count);
+  for (let i = 0; i < count; i++) ['moon', target].forEach((body, j) => {
+    const p = topocentric(body, (first + i) * NODE, place, ephemeris);
+    data.set([p.ra, p.dec, p.dist], 6 * i + 3 * j);
+  });
+  return { first, count, data };
+}
+export function tableEphemeris({ first, count, data }) {
+  return { topocentric(body, t) {
+    const i = Math.round(t / NODE) - first;
+    if (!(i >= 0 && i < count)) throw new RangeError('Time outside the contact table');
+    const at = 6 * i + (body === 'moon' ? 0 : 3);
+    return { ra: data[at], dec: data[at + 1], dist: data[at + 2] };
+  } };
+}
+
 // The geometry, every NODE seconds and linear in between (the topocentric
 // curvature from the Earth's rotation is below 1e-4″ over 10 s): the target
 // west and north of the Moon's centre, the Moon's radius (1737.4 km) and the

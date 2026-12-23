@@ -442,7 +442,6 @@ export const messages = {
   "Trail routes": ["Percorsi dei sentieri", "Itinéraires des sentiers", "Wanderrouten", "Rutas de senderos"],
   "Offline panoramas": ["Panorami offline", "Panoramas hors ligne", "Offline-Panoramen", "Panoramas sin conexión"],
   "No panoramas": ["Nessun panorama", "Pas de panoramas", "Keine Panoramen", "Sin panoramas"],
-  "In view": ["In vista", "Visible", "Im Blick", "En vista"],
   "Forecast · {1} min old": ["Previsioni · età {1} min", "Prévisions · âge {1} min", "Vorhersage · {1} Min. alt", "Previsión · hace {1} min"],
   "Forecast · {1} h old": ["Previsioni · età {1} h", "Prévisions · âge {1} h", "Vorhersage · {1} Std. alt", "Previsión · hace {1} h"],
   "Forecast · {1} days old": ["Previsioni · età {1} giorni", "Prévisions · âge {1} jours", "Vorhersage · {1} Tage alt", "Previsión · hace {1} días"],

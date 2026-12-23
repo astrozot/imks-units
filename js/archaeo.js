@@ -10,13 +10,15 @@
 // Azimuths are from the north through the east, in degrees.
 
 import { horizontal, equatorial, deltaT, unixOfTT } from './astro.js';
-import { refractionAt } from './refraction.js';
+import { refractionAt, standardTable, apparentElevation } from './refraction.js';
 
 const RAD = Math.PI / 180, DAY = 86400;
 const mod360 = (x) => ((x % 360) + 360) % 360;
-// the refraction (degrees) to add to a true altitude
-export function refraction(alt, height = 0) {
-  const r = refractionAt(Math.max(alt, -3), height);
+// the refraction (degrees) to add to a true altitude; settings: through a
+// standard atmosphere from that air at the eye ({ temperature °C, pressure
+// hPa }; {}: 10 °C, the pressure of the elevation), whatever the sky shows
+export function refraction(alt, height = 0, settings = null) {
+  const a = Math.max(alt, -3), r = settings ? apparentElevation(standardTable(height, settings), a * RAD) / RAD - a : refractionAt(a, height);
   return alt >= -3 ? r : r * Math.max(0, (alt + 10) / 7);
 }
 // the true altitude whose apparent altitude is alt
@@ -44,9 +46,9 @@ const semidiameter = (body, dist) => (RADII[body] ? Math.asin(RADII[body] / dist
 
 // How far the limb of a body stands above the horizon (degrees, apparent)
 // at the time t, and where it is
-function clearance(body, t, place, horizon, k) {
+function clearance(body, t, place, horizon, k, settings) {
   const h = horizontal(body, t, place);
-  const limb = h.alt + k * semidiameter(body, h.dist), alt = limb + refraction(limb, place[2] || 0);
+  const limb = h.alt + k * semidiameter(body, h.dist), alt = limb + refraction(limb, place[2] || 0, settings);
   return { above: alt - horizon(h.az), az: h.az, alt, dist: h.dist };
 }
 
@@ -55,9 +57,9 @@ function clearance(body, t, place, horizon, k) {
 // limb, center or lower limb: { t, az, alt } (alt the apparent altitude
 // of the horizon there), or null. Over a skyline the body may set behind
 // a peak and reappear: each appearance is a rising.
-export function horizonEvent(body, t, place, rising, { horizon = 0, limb = 'upper', span = 2 * DAY } = {}) {
+export function horizonEvent(body, t, place, rising, { horizon = 0, limb = 'upper', span = 2 * DAY, settings = null } = {}) {
   const sky = horizonOf(horizon), k = limbOf(limb);
-  const f = (x) => clearance(body, x, place, sky, k).above;
+  const f = (x) => clearance(body, x, place, sky, k, settings).above;
   // a level horizon: ten-minute steps, as for the usual rise and set; a
   // skyline: two minutes, not to step over a notch
   const step = typeof horizon === 'function' ? 120 : 600;
@@ -70,7 +72,7 @@ export function horizonEvent(body, t, place, rising, { horizon = 0, limb = 'uppe
         const m = (lo + hi) / 2;
         if ((f(m) < 0) === rising) lo = m; else hi = m;
       }
-      const x = (lo + hi) / 2, c = clearance(body, x, place, sky, k);
+      const x = (lo + hi) / 2, c = clearance(body, x, place, sky, k, settings);
       return { t: x, az: c.az, alt: sky(c.az) };
     }
     a = b; fa = fb;
@@ -99,7 +101,7 @@ export function horizonDeclination(az, alt, lat, { height = 0, parallax = 0 } = 
 // last disappearance; a body of that semidiameter and parallax (degrees),
 // its upper limb, center or lower limb. { az, alt } (alt the horizon's
 // apparent altitude there), or null if the declination never crosses it.
-export function declinationEvent(dec, lat, rising, { horizon = 0, limb = 'center', semidiameter: s = 0, parallax = 0, height = 0 } = {}) {
+export function declinationEvent(dec, lat, rising, { horizon = 0, limb = 'center', semidiameter: s = 0, parallax = 0, height = 0, settings = null } = {}) {
   const sky = horizonOf(horizon), k = limbOf(limb) * s;
   const sl = Math.sin(lat * RAD), cl = Math.cos(lat * RAD), sd = Math.sin(dec * RAD), cd = Math.cos(dec * RAD);
   // at the hour angle H (degrees): the apparent altitude of the limb above
@@ -110,7 +112,7 @@ export function declinationEvent(dec, lat, rising, { horizon = 0, limb = 'center
     const az = mod360(Math.atan2(-cd * sh, sd * cl - cd * sl * ch) / RAD);
     alt -= parallax * Math.cos(alt * RAD);
     alt += k;
-    alt += refraction(alt, height);
+    alt += refraction(alt, height, settings);
     return { above: alt - sky(az), az };
   };
   // rising: from the lowest point (H = −180°) forward; setting: from the
@@ -218,8 +220,8 @@ export function lunarStandstill(t) {
 // parallax (0.951°) and semidiameter (0.259°) ({ az, alt } or null where
 // that declination does not rise and set). The Moon itself rises up to
 // half a day from an extreme, its declination by then up to 0.2° less.
-export function standstillAzimuths(s, place, { horizon = 0, limb = 'center' } = {}) {
-  const options = { horizon, limb, semidiameter: 0.259, parallax: 0.951, height: place[2] || 0 };
+export function standstillAzimuths(s, place, { horizon = 0, limb = 'center', settings = null } = {}) {
+  const options = { horizon, limb, settings, semidiameter: 0.259, parallax: 0.951, height: place[2] || 0 };
   const side = (e) => ({ rise: declinationEvent(e.dec, place[0], true, options), set: declinationEvent(e.dec, place[0], false, options) });
   return { north: side(s.north), south: side(s.south) };
 }

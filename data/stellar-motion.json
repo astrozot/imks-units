@@ -53,7 +53,9 @@
     "Pulkovo compilation of radial velocities (Gontcharov 2006), III/252, https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=III/252",
     "General Catalogue of mean radial velocities (Barbier-Brossat and Figon 2000), III/213, https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=III/213",
     "SB9 (Pourbaix et al. 2004), B/sb9: systemic velocity of beta CrB, https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=B/sb9",
-    "ESA Gaia DR3 astrometric and radial-velocity errors, https://gea.esac.esa.int/archive/ and GAVO DC gaia.dr3lite, https://dc.g-vo.org/tap"
+    "ESA Gaia DR3 astrometric and radial-velocity errors, https://gea.esac.esa.int/archive/ and GAVO DC gaia.dr3lite, https://dc.g-vo.org/tap",
+    "SB9 (Pourbaix et al. 2004), B/sb9: systemic velocities of spectroscopic binaries, https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=B/sb9",
+    "XHIP, the extended Hipparcos compilation (Anderson and Francis 2012), V/137D, https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=V/137D"
   ],
   "limitations": [
     "Uniform space motion and fixed Kepler orbits are extrapolations, not all-date accuracy guarantees.",
@@ -72,7 +74,7 @@
     "radialVelocities": 5771,
     "stars": 5783,
     "filled": 14,
-    "replaced": 13,
+    "replaced": 197,
     "parallaxChecks": 74
   }
 }

@@ -500,6 +500,8 @@ table.vals .ix.lbl { text-align: left; font-size: 13px; color: var(--text); whit
 @media (max-width: 480px) { .coelum-switches { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .coelum-ground[hidden] { display: none; }
 .coelum-terrain-panel .coelum-switches { margin-top: 10px; }
+.coelum-switches.coelum-event-horizon { grid-template-columns: 1fr; margin-top: 10px; }
+.coelum-event-horizon label > span { white-space: normal; }
 .coelum-switches .coelum-ground label { flex: 1; min-width: 0; background: none; }
 .coelum-switches .coelum-peak-display { grid-column: span 2; justify-content: space-between; }
 .coelum-ground select, .coelum-peak-display select { flex: none; padding: 5px 8px; border: 1px solid var(--c-line); border-radius: 8px; background: #1a2541; color: var(--c-ink); font: 14px system-ui, -apple-system, sans-serif; }

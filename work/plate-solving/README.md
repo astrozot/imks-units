@@ -470,6 +470,19 @@ and the saved WCS follow it.
   otherwise the J2000 camera stays. Photos without time and place are
   solved as before (`refracted: false`).
 
+- **Real photos** (`refraction-photos.json`, `refraction-fit.mjs`,
+  `tests/platesolve-refraction.mjs`): about 400 of the 1,500 and 2,900 stars
+  measured in two openly licensed photos from Wikimedia Commons that reach
+  2° above the horizon (only the stars' positions are kept). Below 6° the rms
+  goes from 2.5 to 0.3 px and from 2.7 to 0.5 px; the strength of the
+  refraction, left free, is 0.910 ± 0.011 against 0.949 predicted (Wisconsin,
+  May 2016) and 0.819 ± 0.011 against 0.818 (Mount Rainier, 1900 m, July
+  2022). The clock of the second was in another time zone, 2 h 49 min off;
+  the app's refit, given clocks wrong by 3 to 9 hours, was rejected, and by
+  1 to 3 hours changed the fit little. Three photos from the Alps, whose
+  lowest usable stars are 14–20° up, cannot tell the refraction from the
+  lens distortion.
+
 ### 5.6 Against astrometry.net (real photos)
 
 `astrometry.mjs` solves real photos twice, with nothing uploaded: as

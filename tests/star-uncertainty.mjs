@@ -12,7 +12,7 @@ import { catalogError, spaceVector } from '../js/starmotion.js';
 
 const R = Math.PI / 180;
 // Every star carries its errors and sources
-const SOURCES = /^[GHA][GPRSAgprsc-]$/;
+const SOURCES = /^[GHA][GPRSAgprsxc-]$/;
 for (const r of CHART_STARS) {
   assert.ok(Array.isArray(r[14]) && r[14].length === 3 && r[14][0] > 0 && r[14][1] > 0, `${r[9] || r[10]}: catalog errors ${JSON.stringify(r[14])}`);
   assert.match(r[15], SOURCES, `${r[9] || r[10]}: sources`);
@@ -23,6 +23,25 @@ for (const s of STARS) assert.match(s[9], SOURCES, `${s[0]}: sources`);
 for (const s of BINARY_SYSTEMS) assert.ok(s.barycentre.errors && Number.isFinite(s.barycentre.rv), `${s.name}: barycentre errors and velocity`);
 const known = CHART_STARS.filter((r) => Number.isFinite(r[12])).length;
 assert.ok(known >= 5785, `radial velocities: ${known} of ${CHART_STARS.length}`);
+
+// The velocities against independent sources
+// (tools/stellar-velocity-audit.py): ground-based standards, and the
+// systemic velocities of well-observed spectroscopic binaries.
+{
+  const audit = JSON.parse(fs.readFileSync(new URL('../data/stellar-velocity-audit.json', import.meta.url), 'utf8'));
+  const byHip = new Map(CHART_STARS.filter((r) => r[0] && !r[13]).map((r) => [r[0], r]));
+  const off = (rows, k) => rows.filter(([hip]) => byHip.has(hip)).map(([hip, name, ...x]) => { const r = byHip.get(hip); return { name, d: Math.abs(r[12] - x[k]), error: r[14][2] }; }).sort((a, b) => a.d - b.d);
+  const standards = off(audit.standards, 1), orbits = off(audit.orbits, 2);
+  assert.ok(standards.length > 300 && standards[standards.length >> 1].d < 0.2 && standards.at(-1).d < 6, `standards: ${JSON.stringify(standards.at(-1))}`);
+  assert.ok(orbits.length > 250 && orbits[orbits.length >> 1].d < 0.5, 'SB9: median');
+  // near the systemic velocity, or with an error that says so (HD 169981:
+  // SB9's +7.5 is Pulkovo's −7.5, one of them of the wrong sign)
+  for (const o of orbits) if (o.name !== 'HD 169981') assert.ok(o.d <= Math.max(5, 3 * o.error), `${o.name}: ${o.d.toFixed(1)} km/s from its orbit's, error ${o.error}`);
+  // Gaia's of the hot or double-lined stars, and the Pleiades left alone
+  const rv = (name) => CHART_STARS.find((r) => r[9] === name || r[10].split('|').includes(name))[12];
+  for (const [name, v] of [['ν And', -23.5], ['χ² Ori', 16.8], ['68 Cyg', -30], ['μ Ori', 42.4], ['ν Pav', 16.95], ['ζ Ari', 7.3]]) assert.ok(Math.abs(rv(name) - v) < 0.2, `${name}: ${rv(name)} km/s`);
+  assert.ok(rv('Atlas') > 3 && rv('Electra') > 3, 'Atlas and Electra move with the Pleiades');
+}
 
 // a normal deviate
 let seed = 12345;

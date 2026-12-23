@@ -94,10 +94,13 @@ try {
   };
   await mount();
   const toggle=page.locator('[data-precision-run]'),contacts=page.locator('.map-local');
+  // the lunar terrain comes to the table by itself (lunarlimbtiles.js)
+  const settled=()=>page.waitForFunction(()=>/1\/32/.test(document.querySelector('.map-limb').textContent));
+  await settled();
   const original=await contacts.textContent(),box=await toggle.boundingBox(),originalPath=await page.evaluate(()=>JSON.stringify(view.getMap().center));
   await toggle.click();await page.waitForFunction(()=>document.querySelector('[data-precision-run]').getAttribute('aria-pressed')==='true');
   await page.waitForFunction(old=>JSON.stringify(view.getMap().center)!==old,originalPath);
-  assert.match(await contacts.textContent(),/18:40:41/);assert.notEqual(await contacts.textContent(),original);assert.equal(await page.evaluate(()=>precisionWorkers),0);
+  await settled();assert.match(await contacts.textContent(),/18:40:41/);assert.notEqual(await contacts.textContent(),original);assert.equal(await page.evaluate(()=>precisionWorkers),0);
   assert.equal((await toggle.boundingBox()).width,box.width);
   assert.equal(await page.locator('[data-precision-result], [data-precision-clear]').count(),0);
   const count=requests.length;await networkDown(true);await toggle.click();assert.equal(await contacts.textContent(),original);await page.waitForFunction(old=>JSON.stringify(view.getMap().center)===old,originalPath);await toggle.click();assert.equal(requests.length,count);await networkDown(false);
@@ -112,7 +115,7 @@ try {
     const t=Date.parse('2025-01-04T17:00:00Z')/1000;
     view=mountMap(document.querySelector('#event'),{...occultationTrack('saturn','moon',t),place:[48.8566,2.3522,35],occ:{target:'saturn',front:'moon',names:['Saturn','Moon'],covers:true}}, {store:{get:()=> 'map',set:()=>{}},utc:true});
   });
-  const occBefore=await contacts.textContent();await toggle.click();await page.waitForFunction(()=>document.querySelector('[data-precision-run]').getAttribute('aria-pressed')==='true');
+  await settled();const occBefore=await contacts.textContent();await toggle.click();await page.waitForFunction(()=>document.querySelector('[data-precision-run]').getAttribute('aria-pressed')==='true');await settled();
   assert.notEqual(await contacts.textContent(),occBefore);await toggle.click();assert.equal(await contacts.textContent(),occBefore);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);
   report.inPlaceFields=['solar','lunar','occultation'];report.requests=requests.length;report.errors=errors;console.log(JSON.stringify(report,null,2));

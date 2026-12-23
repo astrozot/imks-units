@@ -759,7 +759,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     guide.dataset.angle = g.angle.toFixed(2);
     guide.dataset.radius = g.ring.toFixed(2);
     guide.dataset.acquired = String(g.acquired);
-    const label = `${o.name} · ${g.acquired ? 'In view' : `${Math.round(g.angle)}° away`}${observerOrigin(place) === 'topocentric' && !o.key?.startsWith('terrain:') && o.alt < 0 ? ' · Below horizon' : ''}`;
+    const label = `${o.key ? o.name : translate(o.name)} · ${translate(g.acquired ? 'In view' : `${Math.round(g.angle)}° away`)}${observerOrigin(place) === 'topocentric' && !o.key?.startsWith('terrain:') && o.alt < 0 ? ` · ${translate('Below horizon')}` : ''}`;
     const bottom = root.classList.contains('coelum-immersive') ? (parseFloat(root.style.getPropertyValue('--coelum-controls-height')) || 130) + 20 : 74;
     guideText.setAttribute('x', size / 2); guideText.setAttribute('y', height - bottom);
     guideText.textContent = label; guide.setAttribute('aria-label', label);
@@ -841,6 +841,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   try { if (localStorage.getItem('imks-coelum-horizon') === 'terrain') horizon = 'terrain'; } catch { /* private mode */ }
   const setTerrain = (profile) => { terrain = profile ? horizonAt(profile) : null; };
   setTerrain(observerOrigin(place) === 'topocentric' ? storedTerrainHorizon(place) || storedHorizon(place) : null);
+  // The app's panels follow the terrain and the air (set at the end).
+  let refreshPanels = null;
   const applyHorizon = () => {
     layers.sky.horizon = horizon; layers.sky.terrain = terrain;
     layers.sky.terrainSurface = horizon === 'terrain' ? terrainSurface : null;
@@ -1060,6 +1062,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     const localWeather = mode === 'sky' && airForecast && !clearSky() && atmosphereOn() && observerOrigin(place) === 'topocentric' && skyForecast?.time && !camera.active ? forecastAt(skyForecast, t * 1000) : null;
     layers.sky.terrainPrecipitation = precipitationState(localWeather); airControls();
     setWeatherRefraction(refractionWeather(), t * 1000);
+    if (!playing) refreshPanels?.();
     const view = mark(), F = mountMatrix();
     // the camera in the horizon's frame, for drawing
     const shown = { ...view, selected: longSelection ? trajectoryReference : selected, tracked: new Set(trajectories.keys()), revealed, unlitLunar, labelHistory: labelHistory[mode], gridHistory: gridHistory[mode], rotation: orient?.tracker.filtered ? phoneCamera() : mode === 'sky' ? F && horizonCamera(lookAt(view.az, view.alt), F) : horizonCamera(view.rotation, F) };
@@ -2469,16 +2472,21 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     const L = layers[mode], o = !m.key && findObject(frame, m.name);
     let hidden = null;
     if (o) {
-      if (frame.deep.includes(o) && !L.deep) hidden = 'Not displayed: Deep sky layer is off';
+      // (first: turning a layer on would not show it)
+      if (o.outOfRange) hidden = `Not displayed: orbital elements for ${o.orbitYears}`;
+      else if (frame.deep.includes(o) && !L.deep) hidden = 'Not displayed: Deep sky layer is off';
       else if (o.type === 'constellation' && !L.constellations) hidden = 'Not displayed: Constellations layer is off';
       else if ((o.body === 'minor' || o.body === 'comet') && !L.minor && o.name !== selected && !revealed.has(o.name)) hidden = 'Not displayed: Minor planets layer is off';
       else if (o.body === 'satellite' && !L.satellites && o.name !== selected && !revealed.has(o.name)) hidden = 'Not displayed: Satellites layer is off';
-      else if (o.outOfRange) hidden = `Not displayed: orbital elements for ${o.orbitYears}`;
       else if (o.hidden) hidden = 'Not displayed in the current view';
       else if (mode === 'chart' && o.type === 'star' && !o.body && o.mag - (L.starBoost || 0) > L.magnitude) hidden = 'Not displayed: fainter than the magnitude limit';
     }
     return [...searchStatus(observerOrigin(place) === 'topocentric' ? m : { ...m, alt: undefined }), ...(hidden ? [['hidden', hidden]] : [])];
   };
+  // Bodies are searched by their name in every language of the interface and
+  // shown by the one in use; stars and constellations keep catalogue names.
+  const shownName = (m) => m.coordinates || m.key ? m.name : translate(m.name);
+  let chosenResult = null;
   const showResults = () => {
     $('.coelum-search-clear').hidden = !input.value;
     results.hidden = searchDropdown.hidden = !matches.length;
@@ -2487,9 +2495,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     results.innerHTML = matches.map((m, i) => {
       const type = TYPE_ORDER[m.type] || m.type, statuses = resultStatus(m);
       // (a feature's badge repeats its type: said once)
-      const label = [m.name, m.alias, type, ...statuses.map(([, text]) => text).filter((text) => text !== type)].filter(Boolean).join(' · ');
+      const name = shownName(m), alias = m.alias && m.alias !== name ? m.alias : null;
+      const label = [name, alias, type, ...statuses.map(([, text]) => text).filter((text) => text !== type)].filter(Boolean).join(' · ');
       const symbols = statuses.map(([key, text]) => `<span class="coelum-search-symbol" title="${esc(text)}" data-search-hint="${esc(text)}">${SEARCH_ICONS[key]}</span>`).join('');
-      return `<li role="option" id="${id}-r${i}" data-index="${i}" aria-label="${esc(label)}" aria-selected="${i === active}"><span class="coelum-result-dot coelum-type-${m.key?.startsWith('mars:') ? 'mars-feature' : m.key?.startsWith('terrain:') ? 'terrain-feature' : esc(m.type.split(' ').at(-1))}" aria-hidden="true"></span><span class="coelum-result-name">${esc(m.name)}${m.alias ? ` <small>${esc(m.alias)}</small>` : ''}</span><span class="coelum-result-meta" aria-hidden="true">${m.key && !m.key.startsWith('terrain:') ? '' : `<span class="coelum-result-type" title="${esc(type)}">${esc(type)}</span>`}${symbols}</span></li>`;
+      return `<li role="option" id="${id}-r${i}" data-index="${i}" aria-label="${esc(label)}" aria-selected="${i === active}"><span class="coelum-result-dot coelum-type-${m.key?.startsWith('mars:') ? 'mars-feature' : m.key?.startsWith('terrain:') ? 'terrain-feature' : esc(m.type.split(' ').at(-1))}" aria-hidden="true"></span><span class="coelum-result-name">${esc(name)}${alias ? ` <small>${esc(alias)}</small>` : ''}</span><span class="coelum-result-meta" aria-hidden="true">${m.key && !m.key.startsWith('terrain:') ? '' : `<span class="coelum-result-type" title="${esc(type)}">${esc(type)}</span>`}${symbols}</span></li>`;
     }).join('');
     const used = new Set(matches.flatMap((m) => resultStatus(m).map(([symbol]) => symbol)));
     const farSide = matches.some((m) => m.availability === 'far side'), limb = matches.some((m) => m.availability === 'beyond limb');
@@ -2505,7 +2514,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     const m = matches[i];
     if (!m) return;
     const ticket = ++searchChoice, feature = m.key && (findLunarFeature(m.key) || findMarsFeature(m.key));
-    input.value = m.name; matches = []; active = -1; showResults();
+    chosenResult = m; input.value = shownName(m); matches = []; active = -1; showResults();
     input.blur(); pause(); setLock(null);
     if (moons) closeMoons();
     if (m.coordinates) {
@@ -2570,9 +2579,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   };
   $('.coelum-search-clear').addEventListener('click', () => {
     clearGuide(); draw();
-    ++searchChoice; input.value = ''; matches = []; active = -1; showResults(); input.focus();
+    ++searchChoice; chosenResult = null; input.value = ''; matches = []; active = -1; showResults(); input.focus();
   });
-  input.addEventListener('input', updateSearch);
+  input.addEventListener('input', () => { chosenResult = null; updateSearch(); });
   input.addEventListener('focus', () => { if (input.value) updateSearch(); });
   input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) { matches = []; showResults(); } }, 150));
   input.addEventListener('keydown', (ev) => {
@@ -3123,7 +3132,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   });
   resize.observe(svg);
   resize.observe($('.coelum-timebar'));
-  const stopLanguage = onLanguageChange(() => { animator = null; detailHTML = ''; updateUI(true); draw(); });
+  const stopLanguage = onLanguageChange(() => { if (chosenResult && input.value) input.value = shownName(chosenResult); animator = null; detailHTML = ''; updateUI(true); draw(); });
   const lifetime = new MutationObserver(() => {
     if (!root.isConnected) { precipitation.destroy(); stopCamera(); window.removeEventListener('pagehide', cameraPageHide); stopLanguage(); closeTimezoneMap(false); closeDateWheels(false); cancelSkyPress(); cancelTerrain(); terrainSurface = null; terrainNames = null; setTerrain(null); applyHorizon(); releaseTerrainRaster(ctx); precisePosition.destroy(); hideDetailEvents(); stopAlmanac?.(); placeMap?.destroy(); stopPageZoom(); panelDismissal.abort(); moonEventsList.close(); stopSatellites(); stopOrientation(); cancelAnimationFrame(animation); cancelAnimationFrame(flight); cancelAnimationFrame(pending); clearTimeout(idleTimer); cancelResetHold(); for (const hold of controlHolds.values()) hold.cancel(); resize.disconnect(); lifetime.disconnect(); }
   });
@@ -3172,6 +3181,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     get place() { return [...place]; },
     get placeLabel() { return placeLabel; },
     get terrainHorizon() { return terrain; },
+    // the air the sky is drawn with (set, or of the forecast for its hour)
+    get air() { const { temperature, pressure } = layers.sky.atmosphereSettings; return { temperature, pressure }; },
     loadAlmanacTerrain: () => chooseHorizon('terrain'),
     setTime,
     setPlace: (p) => setPlace(p),
@@ -3203,5 +3214,6 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       return svg;
     },
   };
+  refreshPanels = () => { for (const p of extra) if (p.refresh && !panels[p.key].hidden) p.refresh(explorer); };
   return explorer;
 }

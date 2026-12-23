@@ -160,19 +160,22 @@ try {
     return { high:map.highResolution,width:map.heights.width,firstHighMs:window.limbHighBuildMs };
   });
   assert.equal(restored.high,true);assert.equal(restored.width,5760);
-  // The eclipse table's terrain column (eventview.js, lunarcontacts.js) uses
+  // With the finer limb out of reach (lunar-contacts-browser.mjs has it), the
+  // eclipse table's terrain column (eventview.js, lunarcontacts.js) uses
   // the detailed map decoded in the page: the same shifts as Node's decoding.
+  await page.route('**/data/lunar-limb/**',route=>route.abort());
   const terrain=await page.evaluate(async()=>{
     const { mountMap }=await import('/js/eventview.js'), { eclipseTrack }=await import('/js/astro.js');
     const root=document.createElement('div');document.body.append(root);
     const t=Date.parse('2024-04-08T18:42:00Z')/1000;
     window.limbView=mountMap(root,{...eclipseTrack(t),place:[32.7767,-96.797]},{store:{get:(k,d)=>d,set(){}},utc:true});
     const start=performance.now();
-    while(!/Lunar terrain/.test(root.querySelector('.map-contacts tr')?.textContent||'')&&performance.now()-start<20000)await new Promise(r=>setTimeout(r,50));
-    return { head:[...root.querySelectorAll('.map-contacts th')].map(x=>x.textContent), cells:Object.fromEntries([...root.querySelectorAll('.map-contacts tr[data-limb]')].map(r=>[r.dataset.limb,r.lastElementChild.textContent])), note:root.querySelector('.map-limb').textContent, ms:performance.now()-start };
+    while(!/Lunar terrain/.test(root.querySelector('.map-contacts tr')?.textContent||'')&&performance.now()-start<90000)await new Promise(r=>setTimeout(r,50));
+    return { ms:performance.now()-start, head:[...root.querySelectorAll('.map-contacts th')].map(x=>x.textContent), cells:Object.fromEntries([...root.querySelectorAll('.map-contacts tr[data-limb]')].map(r=>[r.dataset.limb,r.lastElementChild.textContent])), note:root.querySelector('.map-limb').textContent, ms:performance.now()-start };
   });
+  console.log(`Terrain column after ${Math.round(terrain.ms)} ms`);
   assert.equal(terrain.head.at(-1),'Lunar terrain');
-  assert.match(terrain.note,/^Lunar terrain: shifts of the contacts/);
+  assert.match(terrain.note,/^Lunar terrain: the stored detailed Moon, 1\/16° · shifts of the contacts/);
   {
     const { solarLocal }=await import('../js/astro.js'), { solarLimbContacts }=await import('../js/lunarcontacts.js'), { readLunarDEM }=await import('../tools/lunar-dem.mjs');
     const place=[32.7767,-96.797], r=solarLimbContacts(solarLocal(Date.parse('2024-04-08T18:42:00Z')/1000,place),place,{field:readLunarDEM()});

@@ -191,23 +191,32 @@ function sunEdge(day, place, morning) {
 // end (last seen), best (best seen), alt, az (where first seen), sun (the
 // Sun's altitude when best seen), margin (the best) }, else null. Without,
 // only whether it is seen: every six minutes, every minute near the limit.
-// day: a time before that twilight.
-function twilightView(body, day, place, c, morning, mag, moon, detail) {
+// day: a time before that twilight. sky (eventsky.js): only while the object
+// is clear of its skyline.
+function twilightView(body, day, place, c, morning, mag, moon, detail, sky = null) {
   const edge = sunEdge(day, place, morning);
   if (edge === null) return null;
   // a planet's magnitude changes little in a twilight
   mag ??= magnitude(body, edge);
   const at = (k, step) => edge + (morning ? -k : k) * step;
-  const scan = (step, from = 0, to = Infinity) => {
+  const scan = (step, from = 0, to = Infinity, clear = sky && ((t) => sky.clear(body, t))) => {
     const out = [];
     for (let k = from; k <= to && k * step <= 9000; k++) {
       const t = at(k, step);
       if (k > 0 && lights(t, place, false).sun.alt < -18) break;
       const v = visibility(body, t, place, c, mag, moon);
-      if (v) out.push({ t, ...v });
+      if (v && (!clear || clear(t))) out.push({ t, ...v });
     }
     return out;
   };
+  if (!detail && sky) {
+    // bright enough at all, skyline aside, before looking every minute
+    // for the moment it clears the skyline
+    const coarse = scan(360, 0, Infinity, null);
+    if (!coarse.some((v) => v.margin > -0.3)) return false;
+    if (coarse.some((v) => v.margin > 0 && sky.clear(body, v.t))) return true;
+    return scan(60).some((v) => v.margin > 0);
+  }
   if (!detail) {
     const coarse = scan(360), best = coarse.reduce((m, v) => Math.max(m, v.margin), -Infinity);
     if (best > 0) return true;
@@ -242,7 +251,8 @@ const lookMemo = new Map();
 // view, or null within the search span. The days are local: each look is
 // at the twilight after the previous sunset (or sunrise). The moonlight is
 // left out unless options.moon: it hides the fainter stars for days each
-// month, which would make their dates jump from year to year.
+// month, which would make their dates jump from year to year. options.sky:
+// the skyline that must not hide it (eventsky.js).
 export function heliacalEvent(body, t, place, kind = 'rising', options = {}) {
   const k = HELIACAL_KINDS[kind];
   if (!k) throw new Error(`heliacal: the kinds are ${Object.keys(HELIACAL_KINDS).join(', ')}`);
@@ -250,7 +260,7 @@ export function heliacalEvent(body, t, place, kind = 'rising', options = {}) {
   // the first evening and the last morning of the inner planets (those of
   // the outer planets and of the stars, near opposition, are other events)
   if (!k.morning === k.appears && body !== 'mercury' && body !== 'venus') throw new Error(`heliacal: the ${k.text} is for Mercury and Venus`);
-  const c = heliacalConditions({ height: place[2] || 0, ...options });
+  const c = heliacalConditions({ height: place[2] || 0, ...options }), sky = options.sky ?? null;
   const mag = typeof body === 'string' ? null : body.mag;
   if (typeof body !== 'string' && !Number.isFinite(mag)) throw new Error('heliacal: the star has no magnitude');
   const span = (SPANS[body] ?? 400) * DAY, step = STEPS[body] ?? 5, moon = !!options.moon;
@@ -258,17 +268,17 @@ export function heliacalEvent(body, t, place, kind = 'rising', options = {}) {
   // before t, so that searches from different times, and of different
   // kinds, look at the same twilights and share them
   const shift = place[1] / 360 * DAY + (k.morning ? 0 : DAY / 2), start = Math.floor((t + shift) / DAY) * DAY - shift;
-  const id = `${typeof body === 'string' ? body : `${body.name}|${body.ra}|${body.dec}`}|${place.join(',')}|${k.morning}|${moon}|${JSON.stringify(c)}`;
+  const id = `${typeof body === 'string' ? body : `${body.name}|${body.ra}|${body.dec}`}|${place.join(',')}|${k.morning}|${moon}|${JSON.stringify(c)}|${sky?.key ?? ''}`;
   // whether it is seen in the twilight of day i from start, and the view
   const look = (i) => {
     const key = `${id}|${start + i * DAY}`;
     if (!lookMemo.has(key)) {
       if (lookMemo.size > 50000) lookMemo.clear();
-      lookMemo.set(key, twilightView(body, start + i * DAY, place, c, k.morning, mag, moon, false));
+      lookMemo.set(key, twilightView(body, start + i * DAY, place, c, k.morning, mag, moon, false, sky));
     }
     return lookMemo.get(key);
   };
-  const view = (i) => twilightView(body, start + i * DAY, place, c, k.morning, mag, moon, true);
+  const view = (i) => twilightView(body, start + i * DAY, place, c, k.morning, mag, moon, true, sky);
   // a transition from not seen to seen (appears) or from seen to not seen
   const before = (v) => (k.appears ? !v : v), after = (v) => (k.appears ? v : !v);
   let previous = look(0);

@@ -11,7 +11,6 @@ import { mapSVG, mapView, unproject } from "./eclipsemap.js";
 import { geoLines, whenGeoLines } from "./geolines.js";
 import { lunarAppearance, moonTexture } from './coelumsky.js';
 import { planetMap, lunarElevation } from './skyview.js';
-import { solarLimbContacts, occultationLimbContacts } from './lunarcontacts.js';
 import { osmMap, TILES } from "./osmmap.js";
 import { shadowMap, solarContacts, solarLocal, solarPhase, occultationLocal, horizontal } from "./astro.js";
 import {interpolatedPrecisionEphemeris} from './precisioninterpolate.js';
@@ -105,6 +104,9 @@ function lunarAtTime(d, t) {
 // { share() }, the picture to share, with caption under it
 function mountLunar(root, d, host, { head = "", caption = [] } = {}) {
   d=structuredClone(d); // Keep the caller’s compact-model diagram immutable.
+  // Over the place's skyline (host.eventSky, eventsky.js): the Moon in view
+  const overSkyline = () => { if (host.eventSky && d.place) for (const p of [...d.marks, ...d.path]) p.up = host.eventSky.clear("moon", p.t); };
+  overSkyline();
   const W = 360, { H, k, X, Y, f1, svg: base } = lunarFrame(d, W);
   const span = lunarAtTime(d, 0);
   const local = (t) => host.formatClock ? host.formatClock(t) : new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -160,7 +162,7 @@ function mountLunar(root, d, host, { head = "", caption = [] } = {}) {
     const umbral = (d.umbra + d.moon - dist) / (2 * d.moon), penumbral = (d.penumbra + d.moon - dist) / (2 * d.moon);
     const phase = umbral >= 1 ? "total" : umbral > 0 ? "partial" : penumbral > 0 ? "penumbral" : "no eclipse";
     const mag = umbral > 0 ? `, umbral magnitude ${umbral.toFixed(3)}` : penumbral > 0 ? `, penumbral magnitude ${penumbral.toFixed(3)}` : "";
-    when.textContent = `${hhmm(t)} UTC${host.utc ? "" : ` (${local(t)}${host.formatClock ? '' : ' device time'})`}: ${phase}${mag}${m.up === false ? " · the Moon is down at the place" : ""}`;
+    when.textContent = `${hhmm(t)} UTC${host.utc ? "" : ` (${local(t)}${host.formatClock ? '' : ' device time'})`}: ${phase}${mag}${m.up === false ? ` · the Moon is ${host.eventSky ? "not in view" : "down"} at the place` : ""}`;
   };
   let raf = 0, last = 0;
   const stop = () => { cancelAnimationFrame(raf); raf = 0; root.querySelector('[data-lunar="play"]').textContent = "▶"; };
@@ -215,7 +217,7 @@ function mountLunar(root, d, host, { head = "", caption = [] } = {}) {
     stop();
     root.querySelector('.lunar-views').hidden=Boolean(result&&!result.event);
     if(result&&!result.event){root.querySelector('.lunar-contacts').textContent='No lunar eclipse with JPL ephemeris at this date.';root.querySelector('.lunar-diagram').hidden=true;root.querySelector('.lunar-sim').hidden=true;return;}
-    Object.assign(d,result?.diagram||original);
+    Object.assign(d,result?.diagram?structuredClone(result.diagram):original);overSkyline();
     lunarHint.textContent=originalHint+(result?' · '+precisionNote(result):'');
     const contacts=root.querySelector('.lunar-contacts');
     contacts.innerHTML=d.marks.map(m=>`<span><b>${m.name}</b> ${host.sky?`<button type="button" class="lunar-event-time" data-lunar-event="${m.t}">${hhmm(m.t)}</button>`:hhmm(m.t)}</span>`).join('')+`<small>${result&&result.rotationErrorSeconds!==null?'Estimated UT':'UTC'}</small>`;
@@ -313,7 +315,7 @@ function mountMap(root, m, host, { head = "", caption = [], onSelectPlace = null
     precision?.destroy(); precisionRoot.replaceChildren();
     const approximate=l;
     if (!locationPicker && place && Number.isFinite(m.t)) precision = mountPrecision(precisionRoot, { kind: occ ? 'occultation' : 'solar', t: originalMap.t, map:true, place: [...place], ...(occ ? { target: occ.target, front: occ.front } : {}) },result=>{
-      l=result?result.event:approximate;
+      l=result?result.event:approximate;limbTable=result?.limbTable?{event:l,table:result.limbTable}:null;
       m=result?.map?{...result.map.track,...(occ?{occ}:{}),place}:originalMap;
       c=result?.map?.contacts??originalContacts;playbackEphemeris=result?.map?.samples?interpolatedPrecisionEphemeris(result.map.samples):null;
       if(canSim){from=(c.P1??m.t-3*3600)-600;to=(c.P4??m.t+3*3600)+600;slider.min=from;slider.max=to;slider.value=Math.max(from,Math.min(to,cur));}
@@ -422,6 +424,11 @@ function mountMap(root, m, host, { head = "", caption = [], onSelectPlace = null
   // the eclipse seen from the place: its kind, magnitude, the part of the
   // Sun covered, the contacts (UTC, and local), the Sun's altitude; and a
   // button for the whole calculation there
+  // a contact hidden by the skyline, at the place the event was found from
+  const overSkyline = (body, t) => {
+    const s = host.eventSky;
+    return s && place && Math.abs(place[0] - s.place[0]) < 1e-3 && Math.abs(place[1] - s.place[1]) < 1e-3 && s.look(body, t).hidden === "skyline" ? ' <small>behind the skyline</small>' : "";
+  };
   const showLocal = () => {
     if (!place || !pickerDetails) { localBox.innerHTML = ""; return; }
     const head = `<b>${ll(place)}</b>`;
@@ -430,14 +437,14 @@ function mountMap(root, m, host, { head = "", caption = [], onSelectPlace = null
       return;
     }
     if (occ) return showOccultation(head);
-    const up = (a) => a !== null && a > -0.833;
+    const up = (a) => a !== null && a > -0.833, behind = (t) => overSkyline("sun", t);
     if (!l) { localBox.innerHTML = `<p>${head}: no eclipse</p>`; return; }
     const seen = up(l.altC1) || up(l.altMax) || up(l.altC4);
     const hms = (t) => new Date(Math.round(t) * 1000).toISOString().slice(11, 19);
     const lt = (t) => host.formatClock ? host.formatClock(t, place, true) : new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
     const rows = [["begins", l.C1, l.altC1, "C1"], [`${l.kind} begins`, l.C2, undefined, "C2"], ["maximum", l.max, l.altMax], [`${l.kind} ends`, l.C3, undefined, "C3"], ["ends", l.C4, l.altC4, "C4"]]
       .filter(([, t]) => Number.isFinite(t))
-      .map(([n, t, a, k]) => `<tr${k ? ` data-limb="${k}"` : ""}><td>${n}${a !== undefined && !up(a) ? " (Sun down)" : ""}</td><td>${hms(t)}</td>${host.utc ? "" : `<td>${lt(t)}</td>`}</tr>`).join("");
+      .map(([n, t, a, k]) => `<tr${k ? ` data-limb="${k}"` : ""}><td>${n}${a !== undefined && !up(a) ? " (Sun down)" : behind(t)}</td><td>${hms(t)}</td>${host.utc ? "" : `<td>${lt(t)}</td>`}</tr>`).join("");
     localBox.innerHTML = `<p>${head}: ${l.kind} eclipse${seen ? "" : ", the Sun down"}, magnitude ${l.magnitude.toFixed(3)}, ${(l.obscuration * 100).toFixed(l.obscuration > 0.995 && l.obscuration < 1 ? 1 : 0)}% of the Sun covered, the Sun ${Math.round(l.altMax)}° high at the maximum</p>
       <table class="map-contacts"><tr><th></th><th>UTC</th>${host.utc ? "" : (host.formatClock ? "<th>Selected time</th>" : "<th>Device time</th>")}</tr>${rows}</table>
       <p class="sky-hint map-limb">${SMOOTH_LIMB}</p>
@@ -445,45 +452,75 @@ function mountMap(root, m, host, { head = "", caption = [], onSelectPlace = null
     showLimb();
   };
   // The lunar terrain: each contact's shift from the smooth limb
-  // (lunarcontacts.js), with the detailed Moon at hand; kept for the place
-  // and the event, as the precise ephemeris draws the table again.
-  let limbRun = 0, limbKept = null;
-  const SMOOTH_LIMB = "Contacts for a smooth lunar limb; with the detailed Moon downloaded, they are corrected for its terrain.";
+  // (lunarcontacts.js), by the detailed Moon (1/16°) when it is stored and
+  // then by the finer limb (1/32°, lunarlimbtiles.js) when its tiles come.
+  // The table shows at once and never waits; what cannot be had now is
+  // tried again later. Kept for the place, the event and its ephemeris, as
+  // the table is drawn again.
+  const limbSaved = new Map();
+  let limbTable = null, limbKept = null, limbJob = null, limbTimer = null;
+  const SMOOTH_LIMB = "Contacts for a smooth lunar limb.";
+  const LIMB_MAPS = { fine: "Lunar terrain: LOLA map at 1/32°", detailed: "Lunar terrain: the stored detailed Moon, 1/16°" };
+  const stopLimb = () => { limbJob?.abort(); limbJob = null; clearTimeout(limbTimer); limbTimer = null; window.removeEventListener("online", retryLimb); };
+  const retryLimb = () => { stopLimb(); if (localBox.isConnected && limbKept) { limbKept.failed = false; showLimb(); } };
   const showLimb = async () => {
-    const run = ++limbRun, event = l, at = place;
-    const note = () => (run === limbRun ? localBox.querySelector(".map-limb") : null);
-    if (!event || !note()) return;
-    const key = JSON.stringify([at, Math.round(event.max), occ ? occName(occ) : "sun"]);
-    let r = limbKept?.key === key ? limbKept.r : undefined;
-    if (r === undefined) {
-      const field = await lunarElevation().catch(() => null);
-      if (!note()) return;
-      if (!field) return;
-      note().textContent = "Correcting for the lunar terrain…";
-      // let the table show first: this takes a few tenths of a second
-      await new Promise((done) => setTimeout(done, 30));
-      if (!note()) return;
-      try { r = occ ? occultationLimbContacts(event, occ.target, at, { field }) : solarLimbContacts(event, at, { field }); } catch { r = null; }
-      limbKept = { key, r };
+    stopLimb();
+    const event = l, at = place, table = limbTable?.event === event ? limbTable.table : null;
+    const box = localBox.querySelector(".map-limb");
+    if (!event || !box) return;
+    const key = JSON.stringify([at, event.C1, event.C2, event.C4, Boolean(table), occ ? occName(occ) : "sun"]);
+    if (!limbSaved.has(key)) limbSaved.set(key, { limb: null, result: null, failed: false, tries: 0 });
+    if (limbSaved.size > 8) limbSaved.delete(limbSaved.keys().next().value);
+    const kept = limbKept = limbSaved.get(key);
+    drawLimb(event, kept, table);
+    if (kept.limb === "fine") return;
+    if (kept.failed) return laterLimb(kept);
+    const job = limbJob = new AbortController(), current = () => limbJob === job && box.isConnected;
+    try {
+      const { requestLimbContacts } = await import("./lunarlimbtiles.js");
+      const field = kept.limb ? null : await lunarElevation().catch(() => null);
+      if (!current()) return;
+      await requestLimbContacts({ event, target: occ?.target ?? null, place: at, table, field: field && { width: field.width, height: field.height, data: field.data } }, (x) => {
+        if (!current()) return;
+        if (x.result) Object.assign(kept, x); else kept.failed = true;
+        drawLimb(event, kept, table);
+      }, { signal: job.signal });
+    } catch { if (current()) { kept.failed = true; drawLimb(event, kept, table); } }
+    if (current() && kept.failed) laterLimb(kept);
+  };
+  // again when the connection returns, or after 1, 2, 4… minutes
+  const laterLimb = (kept) => {
+    clearTimeout(limbTimer);
+    window.addEventListener("online", retryLimb, { once: true });
+    limbTimer = setTimeout(retryLimb, Math.min(16, 2 ** kept.tries++) * 60000);
+  };
+  const drawLimb = (event, { limb, result: r, failed }, table) => {
+    const box = localBox.querySelector(".map-limb"), contacts = localBox.querySelector(".map-contacts");
+    for (const cell of contacts.querySelectorAll("[data-terrain]")) cell.remove();
+    const parts = [], pending = limb === "fine" ? null : failed ? "The finer lunar terrain cannot be loaded now; it will be tried again" : "Loading the finer lunar terrain…";
+    if (!r) parts.push(SMOOTH_LIMB);
+    else {
+      contacts.rows[0].insertAdjacentHTML("beforeend", "<th data-terrain>Lunar terrain</th>");
+      for (const row of [...contacts.rows].slice(1)) {
+        const k = row.dataset.limb, s = k ? r.shifts[k] : undefined;
+        row.insertAdjacentHTML("beforeend", `<td data-terrain>${s === undefined ? "" : s === null ? "—" : `${s < 0 ? "−" : "+"}${Math.abs(s).toFixed(1)} s`}</td>`);
+      }
+      parts.push(LIMB_MAPS[limb], "shifts of the contacts from the smooth limb");
+      const hms = (t) => new Date(Math.round(t) * 1000).toISOString().slice(11, 19);
+      if (!occ && event.C2 !== null && !r.central) parts.push(event.kind === "annular" ? "Lunar mountains keep the ring broken here" : "The lunar valleys leave no totality here: Baily's beads remain");
+      if (occ && !r.occulted) parts.push("With the lunar terrain, it is not hidden here");
+      else if (occ && r.events.length > 2) {
+        const hidden = [];
+        for (let i = 0; i < r.events.length; i++) if (r.events[i][1]) hidden.push(`${hms(r.events[i][0])}–${r.events[i + 1] ? hms(r.events[i + 1][0]) : "?"}`);
+        parts.push(`Grazing along the lunar terrain: hidden ${hidden.join(", ")}`);
+      }
+      // near the edge of a path or a graze the compact Moon's place matters
+      // more than its limb
+      if (!table && (occ ? !r.occulted || r.events.length > 2 : event.C2 !== null && (!r.central || event.C3 - event.C2 < 90)))
+        parts.push("So near the edge, these times can be several seconds off: choose JPL Ephemeris");
     }
-    if (!note()) return;
-    if (!r) { note().textContent = SMOOTH_LIMB; return; }
-    const table = localBox.querySelector(".map-contacts");
-    table.rows[0].insertAdjacentHTML("beforeend", "<th>Lunar terrain</th>");
-    for (const row of [...table.rows].slice(1)) {
-      const k = row.dataset.limb, s = k ? r.shifts[k] : undefined;
-      row.insertAdjacentHTML("beforeend", `<td>${s === undefined ? "" : s === null ? "—" : `${s < 0 ? "−" : "+"}${Math.abs(s).toFixed(1)} s`}</td>`);
-    }
-    const parts = ["Lunar terrain: shifts of the contacts from the smooth limb, from the LOLA elevation map and the Moon's libration at each contact"];
-    const hms = (t) => new Date(Math.round(t) * 1000).toISOString().slice(11, 19);
-    if (!occ && event.C2 !== null && !r.central) parts.push(event.kind === "annular" ? "Lunar mountains keep the ring broken here" : "The lunar valleys leave no totality here: Baily's beads remain");
-    if (occ && !r.occulted) parts.push("With the lunar terrain, it is not hidden here");
-    else if (occ && r.events.length > 2) {
-      const hidden = [];
-      for (let i = 0; i < r.events.length; i++) if (r.events[i][1]) hidden.push(`${hms(r.events[i][0])}–${r.events[i + 1] ? hms(r.events[i + 1][0]) : "?"}`);
-      parts.push(`Grazing along the lunar terrain: hidden ${hidden.join(", ")}`);
-    }
-    note().textContent = parts.join(" · ");
+    if (pending) parts.push(pending);
+    box.textContent = parts.join(" · ");
   };
   // the occultation seen from the place: its contacts (UTC, and local),
   // the target's altitude (below the horizon marked) and the Sun's
@@ -498,7 +535,7 @@ function mountMap(root, m, host, { head = "", caption = [], onSelectPlace = null
     const rows = (l.r ? [["first contact", l.first, outer("C1")], [l.covers ? "disappears" : "second contact", l.C2, "C2"], [l.covers ? "reappears" : "third contact", l.C3, "C3"], ["last contact", l.last, l.last === l.C4 ? "C4" : undefined]]
       : [["disappears", l.first, "C1"], ["reappears", l.last, "C4"]])
       .filter(([, t]) => Number.isFinite(t))
-      .map(([n, t, k]) => `<tr${k ? ` data-limb="${k}"` : ""}><td>${n}${up(t) ? "" : ` (${esc(TN)} down)`}</td><td>${hms(t)}</td>${host.utc ? "" : `<td>${lt(t)}</td>`}</tr>`).join("");
+      .map(([n, t, k]) => `<tr${k ? ` data-limb="${k}"` : ""}><td>${n}${up(t) ? overSkyline(occ.target, t) : ` (${esc(TN)} down)`}</td><td>${hms(t)}</td>${host.utc ? "" : `<td>${lt(t)}</td>`}</tr>`).join("");
     const seen = [l.first, l.max, l.last].some(up), sun = horizontal("sun", l.max, place).alt;
     localBox.innerHTML = `<p>${head}: ${esc(TN)} occulted${seen ? `, ${Math.round(alt(l.max))}° high` : ", below the horizon"}, the Sun ${Math.abs(Math.round(sun))}° ${sun < 0 ? "below the horizon" : "high"}</p>
       <table class="map-contacts"><tr><th></th><th>UTC</th>${host.utc ? "" : (host.formatClock ? "<th>Selected time</th>" : "<th>Device time</th>")}</tr>${rows}</table>
@@ -646,7 +683,7 @@ function mountMap(root, m, host, { head = "", caption = [], onSelectPlace = null
     },
     zoom: factor => { lastTap = 0; lastTapPoint = null; v = { ...v, s: clampS(v.s * factor) }; chosen = true; redraw(); },
     reset: () => { clearTimeout(tapPick); lastTap = 0; lastTapPoint = null; v = mapView(m, W, H); chosen = false; redraw(); },
-    destroy: () => { gpu?.destroy(); lifecycle.abort(); precision?.destroy(); ++shown; observer.disconnect(); cancelAnimationFrame(resizeFrame); stop(); clearTimeout(tapPick); cancelAnimationFrame(raf); osmNow?.remove(); },
+    destroy: () => { gpu?.destroy(); lifecycle.abort(); precision?.destroy(); stopLimb(); ++shown; observer.disconnect(); cancelAnimationFrame(resizeFrame); stop(); clearTimeout(tapPick); cancelAnimationFrame(raf); osmNow?.remove(); },
     share: () => {
       const cap = sim ? [...caption, when.textContent] : caption, name = occ ? "occultation" : "solar-eclipse";
       if (osm.hidden && gpu) draw(); // Refresh the buffer immediately before snapshot() freezes canvas and labels.
