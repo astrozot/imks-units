@@ -205,4 +205,21 @@ assert.ok(!gridServes({ centre: [46, 9] }, [46.3, 9], 20));
 assert.ok(gridServes({ bounds: [8.5, 45.5, 9.5, 46.5] }, [46, 9], 1), 'saved grid: its bounds');
 assert.ok(!gridServes(null, [46, 9], 20));
 
+{
+  const { temperatureText } = await import('../terra/weather-layers.js');
+  assert.equal(temperatureText(null), 'No temperature forecast here'); assert.equal(temperatureText(-.3), 'Temperature here: 0 °C'); assert.equal(temperatureText(-6.6, 1840), 'Temperature here: −7 °C at 1,850 m');
+}
+
+// From a pack: visibility between its places, low cloud, none outside; and
+// the places around a map centre for the snow line.
+{
+  const { packFog, packSamples } = await import('../terra/weather-layers.js'), { visibilityCode, snowCode, groundCode, NONE } = await import('../terra/weather-pack.js');
+  const line = { west: 0, south: 45, dLon: 1, dLat: 1, nx: 5, ny: 2 }, two = row => Uint8Array.from([...row, ...row]);
+  const cloud = { grid: line, planes: [two([100, 100, 100, 100, 100]), two([0, 0, 0, 90, NONE])] }, seen = { grid: { ...line, dLon: 2, nx: 2 }, planes: [two([visibilityCode(200), visibilityCode(20000)])] };
+  assert.deepEqual([...packFog(cloud, seen)].slice(0, 5), [3, 2, 0, 1, NONE]); assert.deepEqual([...packFog(cloud, null)].slice(0, 5), [0, 0, 0, 1, NONE]);
+  const fine = { west: 9, south: 45, dLon: .05, dLat: .05, nx: 41, ny: 41 }, depth = Uint8Array.from({ length: 41 * 41 }, (_, k) => snowCode(k % 41 > 20 ? 40 : 0)), ground = Uint8Array.from({ length: 41 * 41 }, (_, k) => groundCode((k % 41) * 100));
+  const samples = packSamples({ grid: fine, planes: [depth] }, ground, [46, 10]);
+  assert.ok(samples.length > 60 && samples.length < 110 && samples.every(p => p.snowy === p.h > 2000), `${samples.length} places`);
+  assert.equal(packSamples({ grid: fine, planes: [depth] }, ground, [60, 10]).length, 0);
+}
 console.log('Terra weather layers: snow tint, forecast steps, line in words, satellite days and colours, storm levels, risk in words, live window and colours, wind profile, wind field, fog, cloud heights and failures passed.');

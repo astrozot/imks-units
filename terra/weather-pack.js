@@ -13,9 +13,13 @@
 //   north, places west to east, each byte the difference from the one
 //   before it in its row (smooth fields compress far better so).
 // Layers: `rain` (rainCode: mm/h, the mean since the step before), `chance`
-// (chanceCode: the share of an ensemble's forecasts with rain) and
+// (chanceCode: the share of an ensemble's forecasts with rain),
 // `wind<height>` (east and north components, speedCode; at the ground, 0,
-// also the gusts). This module is shared by the page and the packing tool.
+// also the gusts), `temperature` (2 m above the ground), `cloud` (two
+// planes, coverCode: the whole sky, and low cloud alone), `snow` (depth on
+// the ground), `fog` (visibility) and `ground` (one step: the elevations of
+// the model that `snow` is for, on the same grid). A layer may be missing
+// from a model. This module is shared by the page and the packing tool.
 export const PACK_FORMAT = 2;
 export const NONE = 255; // rain and chance: no forecast there
 
@@ -29,6 +33,21 @@ export const chanceOf = code => code === NONE ? NaN : code;
 // Wind component (km/h) ↔ byte: 2 km/h a step, 0 where there is none.
 export const speedCode = kmh => Number.isFinite(kmh) ? 128 + Math.max(-127, Math.min(127, Math.round(kmh / 2))) : 0;
 export const speedOf = code => code ? (code - 128) * 2 : NaN;
+// Temperature (°C) ↔ byte: half a degree a step.
+export const temperatureCode = c => Number.isFinite(c) ? Math.max(1, Math.min(254, Math.round(c * 2) + 130)) : NONE;
+export const temperatureOf = code => code === NONE ? NaN : (code - 130) / 2;
+// Cloud cover (%) ↔ byte: 5 % a step (finer steps are noise, twice the size).
+export const coverCode = percent => Number.isFinite(percent) ? Math.max(0, Math.min(100, Math.round(percent / 5) * 5)) : NONE;
+// Snow depth (cm) ↔ byte: 0 none, then a logarithmic scale from 1 to 500 cm, 5 % a step.
+const SNOW_MAX = 500, SNOW_STEPS = 125;
+export const snowCode = cm => !(cm >= 1) ? 0 : 1 + Math.round(Math.log(Math.min(cm, SNOW_MAX)) / Math.log(SNOW_MAX) * SNOW_STEPS);
+export const snowOf = code => code === NONE ? NaN : code ? Math.exp((code - 1) / SNOW_STEPS * Math.log(SNOW_MAX)) : 0;
+// Visibility (m) ↔ byte: a logarithmic scale from 50 m to 50 km, 7 % a step.
+export const visibilityCode = m => Number.isFinite(m) ? Math.round(Math.max(0, Math.min(1, Math.log(Math.max(m, 1) / 50) / Math.log(1000))) * 100) : NONE;
+export const visibilityOf = code => code === NONE ? NaN : 50 * Math.exp(code / 100 * Math.log(1000));
+// Elevation (m) ↔ byte: 20 m a step.
+export const groundCode = m => Number.isFinite(m) ? Math.max(0, Math.min(254, Math.round(m / 20))) : NONE;
+export const groundOf = code => code === NONE ? NaN : code * 20;
 // The files of a manifest entry.
 export const entryFiles = entry => Object.values(entry.layers).flatMap(l => Array.from({ length: Math.ceil(l.times.length / l.perFile) }, (_, k) => `${l.path}/${k}.bin`));
 
@@ -67,7 +86,7 @@ export function entriesFor(entries, layer, { centre: [lat, lon], bounds }) {
 }
 const has = (entry, layer, s) => { const { times } = entry.layers[layer]; return s >= times[0] && s <= times.at(-1); };
 
-const KEEP_FILES = 16, RECHECK = 30 * 60e3, RETRY = 60e3, LATE = 18 * 3600e3;
+const KEEP_FILES = 24, RECHECK = 30 * 60e3, RETRY = 60e3, LATE = 18 * 3600e3;
 export function weatherPack(base, { fetch: get = (...a) => fetch(...a) } = {}) {
   let manifest = null, checked = 0, opening = null;
   const files = new Map(); // url → promise of the bytes, least recently used first
@@ -129,6 +148,20 @@ export function weatherPack(base, { fetch: get = (...a) => fetch(...a) } = {}) {
       if (!at) return null;
       const i = at[1], hours = i ? (l.times[i] - l.times[i - 1]) / 3600 : (l.times[1] - l.times[0]) / 3600 || 1;
       return { grid: l.grid, codes: (await planes(l, i))[0], of: layer === 'chance' ? chanceOf : rainOf, hours, name: entry.name, run: Date.parse(entry.run) };
+    },
+    // Any other layer at a time: { grid, planes, name, run }, one array of
+    // bytes a plane, in proportion between two steps; or null.
+    async field(layer, t, view) {
+      const entry = entryAt(layer, t, view), l = entry?.layers[layer], at = l && stepsAround(l.times, t);
+      if (!at) return null;
+      const [a, b] = await Promise.all([planes(l, at[0]), planes(l, at[1])]), q = at[2];
+      const mix = q ? a.map((p, k) => p.map((x, i) => x === NONE || b[k][i] === NONE ? NONE : Math.round(x + (b[k][i] - x) * q))) : a;
+      return { grid: l.grid, planes: mix, name: entry.name, run: Date.parse(entry.run), entry };
+    },
+    // The elevations of a field's model, on the field's grid, or null.
+    async ground({ entry }) {
+      const l = entry.layers.ground;
+      return l ? (await planes(l, 0))[0] : null;
     },
     // Wind at a time and height (m, 0 the ground) as a field for fieldAt:
     // { shape, u, v, gusts, name, run } in km/h, interpolated between steps

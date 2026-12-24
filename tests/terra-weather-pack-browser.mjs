@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { rainCode, rainOf, chanceCode, speedCode, differences, PACK_FORMAT } from '../terra/weather-pack.js';
+import { rainCode, rainOf, chanceCode, speedCode, coverCode, snowCode, snowOf, visibilityCode, groundCode, temperatureCode, differences, PACK_FORMAT } from '../terra/weather-pack.js';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
 if (!chromium) throw new Error('Install Playwright or set PLAYWRIGHT.');
@@ -16,13 +16,16 @@ if (!chromium) throw new Error('Install Playwright or set PLAYWRIGHT.');
 const start = Math.floor(Date.now() / 36e5) * 3600, hours = 12;
 const wide = { west: 3, south: 33.7, dLon: .25, dLat: .2, nx: 77, ny: 77 }, fine = { west: 10, south: 45, dLon: .1, dLat: .1, nx: 21, ny: 21 };
 const plane = (g, f) => differences(Uint8Array.from({ length: g.nx * g.ny }, (_, k) => f(g.west + (k % g.nx) * g.dLon)), g.nx), file = planes => gzipSync(Buffer.concat(Array(hours + 1).fill(planes).flat()));
+const slope = f => differences(Uint8Array.from({ length: wide.nx * wide.ny }, (_, k) => f(Math.floor(k / wide.nx))), wide.nx);
 const files = { 'w/rain/0.bin': file([plane(wide, lon => rainCode(lon > 11 ? 4 : 0))]), 'w/wind0/0.bin': file([30, 0, 50].map(v => plane(wide, () => speedCode(v)))), 'w/wind2500/0.bin': file([70, 0].map(v => plane(wide, () => speedCode(v)))),
+  // Snow of 40 cm above 1,500 m: the ground rises northwards. Low overcast, fog east of 11° E.
+  'w/snow/0.bin': file([slope(k => snowCode(k > 60 ? 40 : 0))]), 'w/ground/0.bin': gzipSync(slope(k => groundCode(k * 25))), 'w/temperature/0.bin': file([slope(k => temperatureCode(k > 60 ? -4 : 12))]), 'w/cloud/0.bin': file([95, 90].map(v => plane(wide, () => coverCode(v)))), 'w/fog/0.bin': file([plane(wide, lon => visibilityCode(lon > 11 ? 400 : 20000))]),
   'w/chance/0.bin': file([plane(wide, () => chanceCode(60))]), 'f/rain/0.bin': file([plane(fine, () => rainCode(9))]) };
 const layer = (path, planes, grid, every = 1) => ({ path, times: Array.from({ length: hours + 1 }, (_, i) => start + i * 3600 * every), perFile: hours + 1, planes, grid });
 const run = new Date(start * 1000).toISOString();
 files['latest.json'] = JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [
   { model: 'fine', name: 'FINE', run, bounds: [10, 45, 12, 47], layers: { rain: layer('f/rain', 1, fine) } },
-  { model: 'wide', name: 'WIDE', run, bounds: [3, 33.7, 22, 48.9], layers: { rain: layer('w/rain', 1, wide), wind0: layer('w/wind0', 3, wide), wind2500: layer('w/wind2500', 2, wide), chance: layer('w/chance', 1, wide, 6) } }] });
+  { model: 'wide', name: 'WIDE', run, bounds: [3, 33.7, 22, 48.9], layers: { rain: layer('w/rain', 1, wide), wind0: layer('w/wind0', 3, wide), wind2500: layer('w/wind2500', 2, wide), snow: layer('w/snow', 1, wide), ground: { ...layer('w/ground', 1, wide), times: [start], perFile: 1 }, temperature: layer('w/temperature', 1, wide), cloud: layer('w/cloud', 2, wide), fog: layer('w/fog', 1, wide), chance: layer('w/chance', 1, wide, 6) } }] });
 
 const root = path.resolve(new URL('..', import.meta.url).pathname), types = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' };
 const server = http.createServer(async (req, res) => {
@@ -95,6 +98,31 @@ try {
   await page.click('.wind-animate');
   assert.ok((await arrows()).length > 100 && await page.isHidden('.wind-particles'));
   assert.deepEqual(meteo, [], 'nothing asked of Open-Meteo');
+
+  // Fog and snow from the pack: far out and close up.
+  await page.evaluate(() => window.testMap.jumpTo({ center: [14, 44], zoom: 5 }));
+  await pick('cloud'); await text('.cloud-bar', 'Fog here (visibility under 1 km)'); assert.ok(await page.evaluate(() => !!window.testMap.getLayer('fog-pack')));
+  await page.evaluate(() => window.testMap.jumpTo({ center: [8, 44], zoom: 10 })); await text('.cloud-bar', 'Low overcast here');
+  assert.match(await page.textContent('.cloud-bar .model-note'), /^WIDE, run of /); assert.match(await page.textContent('#map-credit'), /Fog: MeteoSwiss/);
+  await pick('snow'); await page.evaluate(() => window.testMap.jumpTo({ center: [8, 47], zoom: 5 }));
+  await text('.snow-bar', 'Snow on the ground here: 40 cm'); assert.ok(await page.evaluate(() => !!window.testMap.getLayer('snow-depth') && !window.testMap.getLayer('fog-pack')));
+  await page.evaluate(() => window.testMap.jumpTo({ center: [8, 45.8], zoom: 10 })); await text('.snow-bar', 'Snow above about 1,5');
+  assert.ok(await page.evaluate(() => !window.testMap.getLayer('snow-depth') && window.testMap.getLayoutProperty('snow-line', 'visibility') === 'visible'));
+  assert.ok(meteo.every(u => !/snow_depth|visibility/.test(u)), 'neither snow nor fog asked of Open-Meteo'); meteo.length = 0;
+  // Temperature: words with the model's ground, colours and numbers.
+  await page.evaluate(() => window.testMap.jumpTo({ center: [8, 45], zoom: 10 }));
+  await pick('temperature'); await text('.temperature-bar', 'Temperature here: 12 °C at 1,400 m');
+  const degrees = () => page.evaluate(async () => (await window.testMap.getSource('temperature-numbers').getData()).features.map(f => f.properties.text));
+  assert.ok(await page.evaluate(() => !!window.testMap.getLayer('temperature') && !window.testMap.getLayer('snow-line')));
+  await page.evaluate(() => window.testMap.jumpTo({ center: [8, 47], zoom: 5 })); await text('.temperature-bar', 'Temperature here: −4 °C');
+  assert.deepEqual([...new Set(await degrees())].filter(v => v === '12°' || v === '-4°').length, 2);
+  assert.match(await page.textContent('#map-credit'), /Temperature: MeteoSwiss/); assert.match(await page.textContent('.temperature-bar .model-note'), /^WIDE, run of /);
+  await page.evaluate(() => window.testMap.jumpTo({ center: [-3, 54], zoom: 9 })); await page.waitForFunction(() => /No temperature forecast here/.test(document.querySelector('.temperature-bar .radar-status').textContent));
+  assert.ok(!await page.evaluate(() => window.testMap.getLayer('temperature') || window.testMap.getLayer('temperature-numbers')));
+  await page.evaluate(() => window.testMap.jumpTo({ center: [8, 45], zoom: 10 })); await text('.temperature-bar', 'Temperature here: 12 °C');
+  assert.deepEqual(meteo, [], 'temperature asks nothing of Open-Meteo');
+  await pick('wind');
+  assert.ok(!await page.evaluate(() => window.testMap.getLayer('temperature') || window.testMap.getLayer('temperature-numbers')));
 
   // Outside the pack: Open-Meteo's grid (blocked here), and back.
   await page.evaluate(() => window.testMap.jumpTo({ center: [-3, 54], zoom: 9 }));

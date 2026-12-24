@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { rainCode, chanceCode, speedCode, differences, PACK_FORMAT } from '../terra/weather-pack.js';
+import { rainCode, chanceCode, speedCode, temperatureCode, coverCode, snowCode, differences, PACK_FORMAT } from '../terra/weather-pack.js';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
 if (!chromium) throw new Error('Install Playwright or set PLAYWRIGHT.');
@@ -16,7 +16,8 @@ const start = Math.floor(Date.now() / 36e5) * 3600, grid = { west: 0, south: 38,
 const plane = f => differences(Uint8Array.from({ length: grid.nx * grid.ny }, (_, k) => f(grid.west + (k % grid.nx) * grid.dLon)), grid.nx), file = (planes, n) => gzipSync(Buffer.concat(Array(n).fill(planes).flat()));
 const layer = (name, planes, n, every) => ({ path: `w/${name}`, times: Array.from({ length: n }, (_, i) => start + i * 3600 * every), perFile: n, planes, grid });
 const files = { 'w/rain/0.bin': file([plane(lon => rainCode(lon > 11 ? 4 : 0))], 25), 'w/chance/0.bin': file([plane(() => chanceCode(60))], 41), 'w/wind0/0.bin': file([30, 0, 50].map(v => plane(() => speedCode(v))), 25),
-  'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), chance: layer('chance', 1, 41, 6) } }] }) };
+  'w/temperature/0.bin': file([plane(() => temperatureCode(-7))], 25), 'w/cloud/0.bin': file([plane(() => coverCode(90)), plane(() => coverCode(30))], 25), 'w/snow/0.bin': file([plane(lon => snowCode(lon > 11 ? 40 : 0))], 9),
+  'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), temperature: layer('temperature', 1, 25, 1), cloud: layer('cloud', 2, 25, 1), snow: layer('snow', 1, 9, 3), chance: layer('chance', 1, 41, 6) } }] }) };
 const VALUES = { temperature_2m: 12, relative_humidity_2m: 60, weather_code: 61, precipitation: .4, rain: .4, is_day: 1, wind_speed_10m: 18, wind_gusts_10m: 33, wind_direction_10m: 270, surface_pressure: 1000 };
 const openMeteo = url => {
   const q = new URL(url).searchParams, names = (q.get('hourly') || '').split(',').filter(Boolean), time = Array.from({ length: 24 * 8 }, (_, i) => start - 24 * 3600 + i * 3600);
@@ -62,7 +63,7 @@ try {
   assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
 
   // Rain is drawn east of 11° E, and its texture is thinner over the west.
-  const share = () => page.evaluate(() => { const c = A.map.getSource('rain').getCanvas(), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, b = A.map.getBounds(), sum = [0, 0], n = [0, 0], blue = [0, 0]; for (let i = 0; i < d.length; i += 4) { const lon = b.getWest() + (i / 4 % c.width) / c.width * (b.getEast() - b.getWest()), k = lon > 11.3 ? 1 : lon < 10.7 ? 0 : -1; if (k < 0) continue; n[k]++; if (d[i + 3] > 110) { sum[k]++; blue[k] += d[i]; } } return { west: sum[0] / n[0], east: sum[1] / n[1], red: blue.map((v, k) => v / sum[k]) }; });
+  const share = () => page.evaluate(() => { const c = A.map.getSource('picture').getCanvas(), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, b = A.map.getBounds(), sum = [0, 0], n = [0, 0], blue = [0, 0]; for (let i = 0; i < d.length; i += 4) { const lon = b.getWest() + (i / 4 % c.width) / c.width * (b.getEast() - b.getWest()), k = lon > 11.3 ? 1 : lon < 10.7 ? 0 : -1; if (k < 0) continue; n[k]++; if (d[i + 3] > 110) { sum[k]++; blue[k] += d[i]; } } return { west: sum[0] / n[0], east: sum[1] / n[1], red: blue.map((v, k) => v / sum[k]) }; });
   const wet = await share();
   assert.ok(Math.abs(wet.west - .588) < .08 && Math.abs(wet.east - .588) < .08, `60 % covers ${wet.west}, ${wet.east}`); assert.ok(wet.red[0] > wet.red[1] + 60, 'the lightest blue where the forecast is dry');
 
@@ -83,7 +84,14 @@ try {
 
   // Wind.
   await page.click('[data-layer="wind"]'); await settle(() => A.state().shown?.wind);
-  assert.equal(await page.evaluate(() => A.map.getLayoutProperty('rain', 'visibility')), 'none'); assert.match(await text('legend'), /Wind, km\/h/);
+  assert.equal(await page.evaluate(() => A.map.getLayoutProperty('picture', 'visibility')), 'none'); assert.match(await text('legend'), /Wind, km\/h/);
+  // Temperature and snow with numbers, clouds without; the legend follows.
+  const figures = () => page.evaluate(async () => A.map.getLayoutProperty('numbers', 'visibility') === 'none' ? null : [...new Set((await A.map.getSource('numbers').getData()).features.map(f => f.properties.text))]);
+  await page.click('[data-layer="temperature"]'); await settle(() => A.state().shown?.layer === 'temperature'); assert.deepEqual(await figures(), ['-7°']); assert.match(await text('legend'), /Temperature, °C−20.*WIDE/);
+  await page.click('[data-layer="cloud"]'); await settle(() => A.state().shown?.layer === 'cloud'); assert.equal(await figures(), null); assert.match(await text('legend'), /Low cloud.*Middle and high cloud/);
+  await page.click('[data-layer="snow"]'); await settle(() => A.state().shown?.layer === 'snow'); assert.ok((await figures()).every(v => +v > 0 && +v <= 40)); assert.match(await text('legend'), /Snow, cm/);
+  assert.equal(await page.evaluate(() => A.map.getLayoutProperty('wind', 'visibility')), 'none');
+  await page.evaluate(() => A.setTime(A.state().hours.at(-1).t)); await settle(() => /Only the chance/.test(document.querySelector('#legend').textContent)); await page.click('#to-now');
   await page.click('[data-layer="rain"]'); await settle(() => A.state().shown?.amount || A.state().shown?.chance);
 
   // Search: a name is text, never markup; the clock becomes the place's.

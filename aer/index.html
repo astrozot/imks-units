@@ -25,7 +25,10 @@
     </div>
     <div id="layers" role="radiogroup" aria-label="Map layer">
       <button type="button" data-layer="rain" role="radio" aria-checked="true">Rain</button>
+      <button type="button" data-layer="cloud" role="radio" aria-checked="false">Clouds</button>
+      <button type="button" data-layer="temperature" role="radio" aria-checked="false">Temperature</button>
       <button type="button" data-layer="wind" role="radio" aria-checked="false">Wind</button>
+      <button type="button" data-layer="snow" role="radio" aria-checked="false">Snow</button>
     </div>
   </header>
   <div id="legend" translate="no"></div>
@@ -61,6 +64,7 @@
     <p class="sources" translate="no">MeteoSwiss ICON-CH1 · ItaliaMeteo–ARPAE ICON-2I · ECMWF IFS · <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0) · Copernicus CAMS · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · <a href="https://mapterhorn.com/attribution/">Mapterhorn</a> · ESA WorldCover · <a href="https://photon.komoot.io/">Photon</a></p>
     <p class="sources"><span translate="no">Aer</span> · <a href="https://github.com/astrozot/imks-units">Source code</a></p>
   </dialog>
+  <script src="../js/startup.js" data-worker="sw.js"></script>
   <script src="../terra/vendor/maplibre-gl.js"></script>
   <script type="module" src="../js/errorbox.js"></script>
   <script type="module" src="app.js"></script>

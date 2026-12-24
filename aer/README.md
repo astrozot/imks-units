@@ -19,6 +19,11 @@ blue. After about a week there are no amounts any more, only the chance, up to
 **Wind** (map): arrows at 10 m above the ground, longer and darker for
 stronger wind.
 
+**Temperature** (map): 2 m above the ground of the forecast's own terrain,
+with whole degrees on it. **Clouds**: a veil as dense as the cover, darker for
+low cloud. **Snow**: the depth on the ground, in centimetres. Like the wind,
+these reach about a week ahead.
+
 **Panorama**: Terra's renderer, with the real terrain and Sun and the
 forecast's clouds, haze, snow line and rain. The kind, height and amount of
 the clouds are forecast, their shapes are not. It first looks to the most open
@@ -33,9 +38,10 @@ rain, but the hours, the days and the panorama work.
 ## How it works
 
 - `app.js` the page; `map.js` the map; `rain.js` colours, texture and picture
-  of the rain; `pack-ahead.js` the forecast pack (`../terra/weather-pack.js`,
+  of the rain; `fields.js` those of temperature, clouds and snow; `pack-ahead.js` the forecast pack (`../terra/weather-pack.js`,
   made by `../tools/weather-pack.mjs`) with files fetched ahead: the chance of
-  rain whole, then two days of rain, and of wind once that layer has been used;
+  rain whole, then two days of rain, of the layer shown and of the last one
+  looked at;
   `panorama.js` the skyline; `place-time.js` the place's clock; `symbols.js`.
 - Numbers, clouds and snow line of a place come from Open-Meteo directly
   (`../js/weather.js`), one place at a time, kept for an hour.

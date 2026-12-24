@@ -3,7 +3,7 @@
 export const TILE_RELAY = 'https://terra-tiles.marco-lombardi.workers.dev';
 // Keep in step with VERSION in sw.js: verify the current shell, not merely
 // an older controlling service worker, before publishing an offline download.
-export const APP_SHELL_VERSION = 'terra-v207';
+export const APP_SHELL_VERSION = 'terra-v212';
 // Forecast packs made by tools/weather-pack.mjs (weather-pack.js), published
 // by a GitHub Actions job (workers/weather-static/README.md); local previews
 // use the pack made on this computer. Without one the layers use Open-Meteo.

@@ -2,6 +2,7 @@
 // one sees. Rain lies under the shores, borders and names; wind over them.
 import { windFeatures } from '../terra/weather-layers.js';
 import { paintRain } from './rain.js';
+import { paintField, numbersOf } from './fields.js';
 
 const COLORS = {
   light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff' },
@@ -30,8 +31,8 @@ export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); r
 
 const PLACES = ['cities', 'towns', 'villages'], NEAR = 24;
 // `pack`: a weatherPack. draw({ layer, time }) shows a layer at a time and
-// resolves with what it shows: { amount, chance, wind }, each a field or
-// null; or null when a later draw replaced it.
+// resolves with what it shows: { layer, amount, chance, wind, field }, each a field
+// or null; or null when a later draw replaced it.
 export function weatherMap({ maplibregl, container, theme, center, zoom, pack, onPick }) {
   const map = new maplibregl.Map({ container, style: mapStyle(theme), center, zoom, minZoom: 3, maxZoom: 12, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, maxTileCacheSize: 64 });
   map.touchZoomRotate.disableRotation();
@@ -39,18 +40,24 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
   const marker = new maplibregl.Marker({ element: dot }), canvas = document.createElement('canvas');
   let round = 0;
 
-  function rain({ amount, chance }) {
-    // Two pixels a point are enough for the texture, on any screen.
-    const box = map.getContainer(), ratio = Math.min(2, devicePixelRatio || 1), W = Math.max(1, Math.round(box.clientWidth * ratio)), H = Math.max(1, Math.round(box.clientHeight * ratio));
+  function picture(paint, most) {
+    const box = map.getContainer(), ratio = Math.min(most, devicePixelRatio || 1), W = Math.max(1, Math.round(box.clientWidth * ratio)), H = Math.max(1, Math.round(box.clientHeight * ratio));
     const { bounds } = viewOf(map), [w, s, e, n] = bounds;
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d'), image = ctx.createImageData(W, H);
-    paintRain(image.data, { W, H, bounds, zoom: map.getZoom(), amount, chance, theme });
+    paint(image.data, { W, H, bounds, zoom: map.getZoom(), theme });
     ctx.putImageData(image, 0, 0);
-    const coordinates = [[w, n], [e, n], [e, s], [w, s]], source = map.getSource('rain');
+    const coordinates = [[w, n], [e, n], [e, s], [w, s]], source = map.getSource('picture');
     // A canvas source takes its canvas again when played.
     if (source) { source.setCoordinates(coordinates); source.play(); source.pause(); }
-    else { map.addSource('rain', { type: 'canvas', canvas, animate: false, coordinates }); map.addLayer({ id: 'rain', type: 'raster', source: 'rain', paint: { 'raster-fade-duration': 0 } }, 'shores'); }
+    else { map.addSource('picture', { type: 'canvas', canvas, animate: false, coordinates }); map.addLayer({ id: 'picture', type: 'raster', source: 'picture', paint: { 'raster-fade-duration': 0 } }, 'shores'); }
+  }
+  function numbers(field, layer) {
+    const data = numbersOf(field, layer, viewOf(map).bounds, map.getZoom()), C = COLORS[theme];
+    if (map.getSource('numbers')) { map.getSource('numbers').setData(data); return; }
+    map.addSource('numbers', { type: 'geojson', data });
+    // Under the names, which come first where they meet.
+    map.addLayer({ id: 'numbers', type: 'symbol', source: 'numbers', layout: { 'text-field': ['get', 'text'], 'text-font': ['Bold'], 'text-size': 14, 'text-padding': 4 }, paint: { 'text-color': C.text, 'text-halo-color': C.halo, 'text-halo-width': 1.6 } }, 'villages');
   }
   function arrows(field) {
     const data = windFeatures(field, viewOf(map).bounds, map.getZoom(), { cell: 46 });
@@ -80,13 +87,18 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
       const mine = ++round;
       await pack.open();
       if (mine !== round || !map.getLayer('shores')) return null;
-      const view = viewOf(map), wet = layer === 'rain';
-      const [amount, chance, wind] = await Promise.all([wet ? pack.rain(time, view) : null, wet ? pack.rain(time, view, 'chance') : null, wet ? null : pack.wind(time, 0, view)]);
+      const view = viewOf(map), wet = layer === 'rain', windy = layer === 'wind';
+      const [amount, chance, wind, field] = await Promise.all([wet ? pack.rain(time, view) : null, wet ? pack.rain(time, view, 'chance') : null, windy ? pack.wind(time, 0, view) : null, wet || windy ? null : pack.field(layer, time, view)]);
       if (mine !== round) return null;
-      if (amount || chance) rain({ amount, chance });
+      // Two pixels a point are enough for the rain's texture, on any screen;
+      // the other fields are smooth.
+      if (amount || chance) picture((out, view) => paintRain(out, { ...view, amount, chance }), 2);
+      if (field) picture((out, view) => paintField(out, { ...view, layer, field }), 1);
+      const figures = field && layer !== 'cloud';
+      if (figures) numbers(field, layer);
       if (wind) arrows(wind);
-      show('rain', !!(amount || chance)); show('wind', !!wind);
-      return { amount, chance, wind };
+      show('picture', !!(amount || chance || field)); show('wind', !!wind); show('numbers', !!figures);
+      return { layer, amount, chance, wind, field };
     },
     place({ lat, lon }, move) {
       marker.setLngLat([lon, lat]).addTo(map);

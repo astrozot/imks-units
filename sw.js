@@ -5,7 +5,7 @@
 // working offline. Caches named imks-data… hold downloads the user asked
 // for (coelum's fainter stars) and survive updates.
 const APP = new URL(self.registration.scope).pathname.endsWith("/coelum/") ? "coelum" : "imks";
-const VERSION = 'v411', CACHE = `${APP}-${VERSION}`;
+const VERSION = 'v412', CACHE = `${APP}-${VERSION}`;
 // The site's root (files.json) and this worker's path from it.
 const ROOT = new URL('./', location.href), WORKER = 'sw.js';
 const FILES = ["./", "index.html", "styles.css", "js/data.js", "js/unum.js", "js/units.js", "js/interp.js", "js/defs.js", "js/dates.js", "js/calendars.js", "js/sensors.js", "js/longterm.js", "js/moons.js", "js/moongeometry.js", "js/moonposition.js", "js/moonseries.js", "js/astro.js", "js/skyview.js", "js/lunarfeatures.js", "js/marsfeatures.js", "js/marsdata.js", "js/lunardata.js", "js/coelum.js", "js/skycoordinates.js", "js/coelumsky.js", "js/coelumui.js", "js/mountswitch.js", "js/coelumtime.js", "js/almanac.js", "js/meteors.js", "js/skydateinput.js", "js/skydatewheel.js", "js/timezonemap.js", "js/globegl.js", "js/timezoneboundaries.js", "data/timezones.topo.json", "data/timezones-LICENSE.txt", "data/timezones-SOURCE.md", "data/coast-SOURCE.md", "js/pagezoom.js", "js/tzlookup.js", "data/tzlookup-LICENSE.txt", "data/lucide-LICENSE.txt", "js/phoneorientation.js", "js/phonecamera.js", "js/lenscalibration.js", "js/cameradevices.js", "js/geomag.js", "js/followguide.js", "js/skyraster.js", "js/skyhorizon.js", "js/skydata.js", "js/stardata.js", "js/eclipsemap.js", "js/osmmap.js", "js/snapshot.js", "js/coast.js", "js/countries.js", "data/countries-SOURCE.md", "js/catalog.js", "js/deepcatalog.js", "js/minorplanets.js", "js/sgp4.js", "js/lookup.js", "js/sky.js", "js/app.js", "js/functionhelp.js", "js/diagnostics.js", "js/eventview.js", "js/eventspanel.js", "js/mooneventspanel.js", "js/mooneventstime.js", "js/coelumapp.js", "js/satellites.js", "js/satmags.js", "js/occultations.js", "coelum/", "coelum/index.html", "coelum/manifest.webmanifest", "coelum/icon-180.png", "coelum/icon-192.png", "coelum/icon-512.png", "coelum/icon-maskable-512.png", "img/moon.webp", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "favicon.ico", "favicon-16.png", "favicon-32.png"];
@@ -23,7 +23,7 @@ FILES.push('js/starmotion.js', 'js/binarydata.js');
 
 FILES.push('js/skytrajectory.js', 'js/detailriseset.js', 'js/archaeo.js', 'js/heliacal.js', 'js/alignment.js', 'js/skylinechart.js');
 FILES.push('js/terrainlandcover.js', 'js/terraintiles.js', 'js/terrainfeatures.js', 'js/terrainnames.js', 'js/terrainnamesworker.js');
-FILES.push('js/terrainlens.js', 'js/errorbox.js', 'js/terrainringworker.js', 'js/terrainlandcoverworker.js');
+FILES.push('js/terrainlens.js', 'js/startup.js', 'js/errorbox.js', 'js/terrainringworker.js', 'js/terrainlandcoverworker.js');
 
 // --- Incremental updates: the same code in sw.js, terra/sw.js, aqua/sw.js, aer/sw.js ---
 // files.json (written by tools/stamp-apps.mjs) holds the content hash of
@@ -100,15 +100,34 @@ self.addEventListener("message", (ev) => {
   if (ev.data === "version" && ev.ports[0]) ev.ports[0].postMessage(CACHE);
 });
 
+// The other apps' pages lie under this scope too, and until they have a
+// worker of their own (their first visit) their requests come here. Kept or
+// answered from this app's set, their files would be a mix of old and new:
+// they go to the network, past stale copies in the browser's cache. The
+// workers such a page starts are told by the id they are given.
+const otherApp = (url) => APP === "imks" && /^[^/]+\/(?:.*\/)?(?:[^/]*\.html)?$/.test(new URL(url).pathname.slice(ROOT.pathname.length));
+const otherWorkers = new Set();
+async function forOtherApp(ev) {
+  if (!ev.clientId) return false;
+  if (otherWorkers.has(ev.clientId)) return true;
+  const client = await self.clients.get(ev.clientId);
+  return Boolean(client) && otherApp(client.url);
+}
+
 self.addEventListener("fetch", (ev) => {
   const req = ev.request;
   // no-store requests (the app's update check) go straight to the network
   if (req.method !== "GET" || req.cache === "no-store" || new URL(req.url).origin !== location.origin || /\/data\/(?:precision(?:-satellites)?|terrain-names|lunar-limb)\//.test(new URL(req.url).pathname)) return;
+  if (req.mode === "navigate" && otherApp(req.url)) return;
   // Cached files are never refreshed in the background: a refresh could put
   // an older copy (HTTP cache, CDN) into this version's set. Updates come
   // with a new version. Files outside the set are fetched and kept.
   ev.respondWith(
     caches.open(CACHE).then(async (cache) => {
+      if (await forOtherApp(ev)) {
+        if (/worker$/.test(req.destination) && ev.resultingClientId) otherWorkers.add(ev.resultingClientId);
+        return fetch(req, { cache: "no-cache" });
+      }
       const cached = await cache.match(req, { ignoreSearch: true });
       if (cached) return cached;
       const res = await fetch(req);

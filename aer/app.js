@@ -14,6 +14,7 @@ import { placeTime, HOUR } from './place-time.js';
 import { packAhead } from './pack-ahead.js';
 import { weatherMap, viewOf } from './map.js';
 import { RATES, ratePlace, rainGradient, chanceAlone, cover, ranks, inkOf, SIDE } from './rain.js';
+import { SCALES, gradientOf, cloudColor } from './fields.js';
 import { symbol } from './symbols.js';
 import { createPanorama, openView } from './panorama.js';
 
@@ -33,9 +34,11 @@ const compass = degrees => t('N NE E SE S SW W NW').split(' ')[Math.round(((degr
 // "Clear" is elsewhere a command (to erase), with another translation.
 const skyWords = code => { const { label } = weatherKind(code); return t(label === 'Clear' ? 'Clear sky' : label); };
 
+// The map's layers and theirs in the pack.
+const LAYERS = { rain: 'rain', cloud: 'cloud', temperature: 'temperature', wind: 'wind0', snow: 'snow' };
 const START = { name: 'Riva del Garda', lat: 45.8835, lon: 10.8415 };
 const darkScheme = matchMedia('(prefers-color-scheme: dark)'), theme = () => darkScheme.matches ? 'dark' : 'light';
-let place = remembered('place', START), clock = placeTime(place.lat, place.lon), layer = remembered('layer', 'rain') === 'wind' ? 'wind' : 'rain';
+let place = remembered('place', START), clock = placeTime(place.lat, place.lon), layer = LAYERS[remembered('layer', 'rain')] ? remembered('layer', 'rain') : 'rain';
 let hours = [], time = Date.now(), loaded = 0, visit = 0, shown = null;
 const { pack, ahead } = packAhead(WEATHER_PACK);
 const samePlace = (a, b) => Math.abs(a.lat - b.lat) < .001 && Math.abs(a.lon - b.lon) < .001;
@@ -62,7 +65,17 @@ function legend() {
   box.replaceChildren();
   if (!shown) return;
   if (shown === 'failed') { box.append(node('small', t(navigator.onLine === false ? 'The map needs a connection' : 'The forecast did not load'))); return; }
-  const { amount, chance, wind } = shown, field = amount || wind || chance;
+  const { amount, chance, wind } = shown, field = amount || wind || chance || shown.field, scale = shown.field && SCALES[shown.layer];
+  if (scale) {
+    const snowy = shown.layer === 'snow', ramp = node('i'), marks = node('div', '', 'rates inner');
+    ramp.style.background = gradientOf(shown.layer, theme());
+    for (const v of scale.marks) { const mark = node('span', String(v).replace('-', '−')); mark.style.left = `${scale.place(v) * 100}%`; marks.append(mark); }
+    box.append(node('b', t(snowy ? 'Snow, cm' : 'Temperature, °C')), ramp, marks);
+  } else if (shown.field) for (const [words, low] of [['Low cloud', 100], ['Middle and high cloud', 0]]) {
+    const veil = node('i', '', 'veil'), color = (cover, [r, g, b, a] = cloudColor(cover, low && cover, theme())) => `rgba(${r},${g},${b},${a / 255})`;
+    veil.style.background = `linear-gradient(90deg,${color(0)},${color(100)})`;
+    box.append(node('b', t(words)), veil);
+  }
   if (amount) {
     const ramp = node('i'), scale = node('div', '', 'rates');
     ramp.style.background = rainGradient(theme());
@@ -82,10 +95,13 @@ function legend() {
     swatch.append(String(speed)); swatches.append(swatch);
   }
   if (swatches.childElementCount) box.append(node('b', t(chance ? 'Chance' : 'Wind, km/h')), swatches);
-  box.append(node('small', field ? say('{1}, run of {2}', field.name, `${clock.weekday(field.run)} ${clock.clock(field.run)}`) : t('No forecast here at this time')));
+  box.append(node('small', field ? say('{1}, run of {2}', field.name, `${clock.weekday(field.run)} ${clock.clock(field.run)}`) : t(tooFar() ? 'Only the chance of rain reaches this far' : 'No forecast here at this time')));
 }
-// Rain comes ahead for everyone, wind only for those who look at it.
-const wanted = () => layer === 'wind' || remembered('wind', false) ? ['rain', 'wind0'] : ['rain'];
+// Whether the time is past the end of the layer (and not outside its map).
+const tooFar = () => { const last = pack.times(LAYERS[layer], viewOf(map)).at(-1); return last !== undefined && time > last; };
+// Rain comes ahead for everyone; of the other layers the one shown, then
+// the one looked at before it.
+const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')])].map(name => LAYERS[name]).filter(Boolean);
 const settled = () => drawMap().then(() => ahead(viewOf(map), wanted()));
 map.on('load', settled);
 map.on('moveend', () => { const c = map.getCenter(); remember('camera', { center: [c.lng, c.lat], zoom: map.getZoom() }); settled(); });
@@ -95,7 +111,8 @@ darkScheme.addEventListener('change', () => { weather.setTheme(theme()); map.onc
 function showLayer() { for (const b of $('layers').children) b.setAttribute('aria-checked', String(b.dataset.layer === layer)); }
 $('layers').onclick = event => {
   const b = event.target.closest('[data-layer]'); if (!b) return;
-  layer = b.dataset.layer; remember('layer', layer); if (layer === 'wind') remember('wind', true);
+  if (b.dataset.layer !== layer) remember('before', layer);
+  layer = b.dataset.layer; remember('layer', layer); b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
   showLayer(); settled();
 };
 showLayer();

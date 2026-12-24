@@ -39,7 +39,7 @@ import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { loadForecastGrid, deleteForecastGrid, deleteAreaSeasonTemperatures } from '../js/weather.js';
 import { radarOverlay } from '../js/radar.js';
 import { avalancheOverlay, AVALANCHE_CREDIT } from './avalanche-layer.js';
-import { snowOverlay, stormOverlay, lightningCrosses, windOverlay, WIND_CREDIT, RAIN_FORECAST_CREDIT, RAIN_VIEWS, rainForecastOverlay, cloudOverlay, CLOUD_CREDIT, SNOW_FORECAST_CREDIT, SNOW_SATELLITE_CREDIT, STORM_FORECAST_CREDIT, STORM_LIVE_CREDIT } from './weather-layers.js';
+import { temperatureOverlay, TEMPERATURE_CREDIT, snowOverlay, stormOverlay, lightningCrosses, windOverlay, WIND_CREDIT, RAIN_FORECAST_CREDIT, RAIN_VIEWS, rainForecastOverlay, cloudOverlay, CLOUD_CREDIT, SNOW_FORECAST_CREDIT, STORM_FORECAST_CREDIT, STORM_LIVE_CREDIT } from './weather-layers.js';
 
 const $ = id => document.getElementById(id);
 // Interface language (Options › Language), as in Coelum: Terra's own
@@ -53,7 +53,7 @@ const remember = (key, value) => { try { localStorage.setItem(`terra:${key}`, JS
 let settings = preferences(remembered('settings', {}));
 // One device location watch for the map, track recording and walking panoramas.
 shareGeolocation();
-let radar = null, radarLightning = null, rainForecast = null, snow = null, storms = null, wind = null, cloud = null, avalanche = null;
+let radar = null, radarLightning = null, rainForecast = null, snow = null, storms = null, wind = null, temperature = null, cloud = null, avalanche = null;
 let regions = [], map, demSource, demSpec, contourSpec, contourActor, geolocate, lastFix = null, positionMarker = null;
 let shellReady = false, noticeTimer, saveController, areaController, upgradingRegionId = null;
 // Moving areas saved before the shared file cache, then removing files no area lists.
@@ -284,7 +284,7 @@ function updateSettings() {
   showCenter(); showCredit();
   if (!map?.getLayer('hillshade')) return;
   queueMicrotask(showWeatherBusy);
-  radar.setEnabled(settings.radar && !rainForecastShown()); radarLightning.setEnabled(settings.radar && !rainForecastShown()); rainForecast?.setEnabled(rainForecastShown(), settings.rainView === 'radar' ? undefined : settings.rainView); snow.setEnabled(settings.snow); storms.setEnabled(settings.storms); wind.setEnabled(settings.wind); cloud.setEnabled(settings.cloud); avalanche.setEnabled(settings.avalanche);
+  radar.setEnabled(settings.radar && !rainForecastShown()); radarLightning.setEnabled(settings.radar && !rainForecastShown()); rainForecast?.setEnabled(rainForecastShown(), settings.rainView === 'radar' ? undefined : settings.rainView); snow.setEnabled(settings.snow); storms.setEnabled(settings.storms); wind.setEnabled(settings.wind); temperature.setEnabled(settings.temperature); cloud.setEnabled(settings.cloud); avalanche.setEnabled(settings.avalanche);
   if (shownLook !== look()) restyle();
   // Routes on or off: base tiles with or without the trail attributes.
   if (shellReady && map.getSource('basemap') && shownBase !== baseUrl()) { shownBase = baseUrl(); map.getSource('basemap').setTiles([shownBase]); }
@@ -328,8 +328,8 @@ for (const b of $('base-map').querySelectorAll('button')) b.onclick = () => setB
 $('toggle-base').onclick = () => setBaseMap(BASE_MAPS[(BASE_MAPS.indexOf(baseMap()) + 1) % BASE_MAPS.length]);
 // Weather layers, one at a time (each brings its own time bar): the rain
 // radar and snow. Kept as the radar and snow settings, never both on.
-const WEATHER_NAMES = { none: 'Off', radar: 'Rain radar', snow: 'Snow', storms: 'Thunderstorms', wind: 'Wind', cloud: 'Fog', avalanche: 'Avalanches' };
-const WEATHER_ICONS = { none: '#i-weather', radar: '#i-rain', snow: '#i-snow', storms: '#i-storm', wind: '#i-wind', cloud: '#i-fog', avalanche: '#i-avalanche' };
+const WEATHER_NAMES = { none: 'Off', radar: 'Rain radar', snow: 'Snow', storms: 'Thunderstorms', wind: 'Wind', temperature: 'Temperature', cloud: 'Fog', avalanche: 'Avalanches' };
+const WEATHER_ICONS = { none: '#i-weather', radar: '#i-rain', snow: '#i-snow', storms: '#i-storm', wind: '#i-wind', temperature: '#i-temperature', cloud: '#i-fog', avalanche: '#i-avalanche' };
 // Forecast packs (weather-pack.js), and whether the rain layer shows theirs.
 const pack = WEATHER_PACK ? weatherPack(WEATHER_PACK) : null;
 const rainForecastShown = () => settings.radar && settings.rainView !== 'radar' && !!pack?.ready;
@@ -339,7 +339,7 @@ function setWeatherLayer(kind) { for (const key of WEATHER_LAYERS) settings[key]
 for (const b of $('weather-layer').querySelectorAll('button')) b.onclick = () => setWeatherLayer(b.dataset.weather);
 // While the shown layer loads (its forecast, or its tiles), the weather
 // button breathes (aria-busy, as Coelum's terrain buttons).
-const WEATHER_OVERLAYS = { radar: () => [radar, radarLightning, rainForecast], snow: () => [snow], storms: () => [storms], wind: () => [wind], cloud: () => [cloud], avalanche: () => [avalanche] };
+const WEATHER_OVERLAYS = { radar: () => [radar, radarLightning, rainForecast], snow: () => [snow], storms: () => [storms], wind: () => [wind], temperature: () => [temperature], cloud: () => [cloud], avalanche: () => [avalanche] };
 let busyFrame = 0;
 function showWeatherBusy() {
   if (busyFrame) return;
@@ -1345,9 +1345,10 @@ function showCredit() {
     text += ` · ${settings.geologyStyle === 'rocks' ? 'Rocks' : 'Geology'} ${globalThis.TerraGeology.mapAt(c.lat, c.lng, settings.geologyStyle).name}`;
   }
   if (settings.radar) text += rainForecastShown() ? ` · ${RAIN_FORECAST_CREDIT}` : ` · Radar DPC, OPERA · ${STORM_LIVE_CREDIT}`;
-  if (settings.snow) text += ` · ${settings.snowView === 'satellite' ? SNOW_SATELLITE_CREDIT : SNOW_FORECAST_CREDIT}`;
+  if (settings.snow) text += ` · ${snow?.credit ?? SNOW_FORECAST_CREDIT}`;
   if (settings.wind) text += ` · ${wind?.credit ?? WIND_CREDIT}`;
-  if (settings.cloud) text += ` · ${CLOUD_CREDIT}`;
+  if (settings.temperature) text += ` · ${TEMPERATURE_CREDIT}`;
+  if (settings.cloud) text += ` · ${cloud?.credit ?? CLOUD_CREDIT}`;
   if (settings.avalanche) text += ` · ${AVALANCHE_CREDIT}`;
   if (settings.storms) text += ` · ${settings.stormView === 'live' ? STORM_LIVE_CREDIT : STORM_FORECAST_CREDIT}`;
   if (sourceText(link) !== text) link.textContent = text;
@@ -1385,10 +1386,12 @@ function createMap() {
     });
   }
   // Snow on the ground, under rivers, routes and names.
-  snow = snowOverlay(map, { under: ['waterway', 'saved-areas'], mode: settings.snowView, onBusy: showWeatherBusy, onMode: view => { settings.snowView = view; remember('settings', settings); showCredit(); } });
+  snow = snowOverlay(map, { under: ['waterway', 'saved-areas'], mode: settings.snowView, pack, onSource: showCredit, onBusy: showWeatherBusy, onMode: view => { settings.snowView = view; remember('settings', settings); showCredit(); } });
   // Thunderstorm risk or live lightning, like the rain.
+  // Temperature from the forecast pack, under rivers, routes and names.
+  temperature = temperatureOverlay(map, { under: ['waterway', 'saved-areas'], pack, onBusy: showWeatherBusy });
   // Fog and low cloud, under rivers, routes and names.
-  cloud = cloudOverlay(map, { under: ['waterway', 'saved-areas'], onBusy: showWeatherBusy });
+  cloud = cloudOverlay(map, { under: ['waterway', 'saved-areas'], pack, onSource: showCredit, onBusy: showWeatherBusy });
   // Avalanche danger by region, or steep slopes by the bulletin, under routes and names.
   avalanche = avalancheOverlay(map, { under: ['saved-areas'], mode: settings.avalancheView, demTile, onBusy: showWeatherBusy, onMode: view => { settings.avalancheView = view; remember('settings', settings); } });
   // Wind arrows, on top of everything but never hiding a name.

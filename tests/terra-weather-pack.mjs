@@ -2,8 +2,8 @@
 // Mercator picture and the packing tool's wind at a height.
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { rainCode, rainOf, speedCode, speedOf, differences, undoDifferences, stepsAround, weatherPack, rainAt, mercatorRows, chanceCode, chanceOf, entriesFor, entryFiles, NONE, PACK_FORMAT } from '../terra/weather-pack.js';
-import { windAtHeight, toVector, plainGrid, turnedGrid, reducedGrid, wantedRuns, MODELS } from '../tools/weather-pack.mjs';
+import { rainCode, rainOf, speedCode, speedOf, differences, undoDifferences, stepsAround, weatherPack, rainAt, mercatorRows, chanceCode, chanceOf, temperatureCode, temperatureOf, coverCode, snowCode, snowOf, visibilityCode, visibilityOf, groundCode, groundOf, entriesFor, entryFiles, NONE, PACK_FORMAT } from '../terra/weather-pack.js';
+import { windAtHeight, toVector, plainGrid, turnedGrid, reducedGrid, wantedRuns, layersOf, MODELS } from '../tools/weather-pack.mjs';
 
 assert.deepEqual([0, .05, NaN].map(rainCode), [0, 0, NONE]);
 assert.ok(Number.isNaN(rainOf(NONE)) && Number.isNaN(chanceOf(chanceCode(NaN))));
@@ -12,6 +12,11 @@ for (const mm of [.1, .7, 5, 60, 200]) assert.ok(Math.abs(rainOf(rainCode(mm)) /
 assert.equal(rainCode(500), 254);
 for (const v of [-254, -31, 0, 1, 148]) assert.ok(Math.abs(speedOf(speedCode(v)) - v) <= 1);
 assert.ok(Number.isNaN(speedOf(speedCode(NaN))));
+for (const c of [-60, -7.5, 0, 21.3, 60]) assert.ok(Math.abs(temperatureOf(temperatureCode(c)) - c) <= .25);
+for (const cm of [1, 3, 40, 500]) assert.ok(Math.abs(snowOf(snowCode(cm)) / cm - 1) < .026, `${cm} cm`);
+for (const m of [50, 999, 5000, 5e4]) assert.ok(Math.abs(visibilityOf(visibilityCode(m)) / m - 1) < .036, `${m} m`);
+assert.deepEqual([snowCode(.5), snowCode(NaN), snowOf(snowCode(4000)) | 0, coverCode(83), coverCode(100), groundOf(groundCode(-3)), groundOf(groundCode(4808))], [0, 0, 499, 85, 100, 0, 4800]);
+assert.deepEqual([temperatureCode(NaN), coverCode(NaN), visibilityCode(NaN), groundCode(NaN)], [NONE, NONE, NONE, NONE]);
 const bytes = Uint8Array.from([5, 250, 3, 9, 9, 200]);
 assert.deepEqual(undoDifferences(differences(bytes, 3), 3), bytes);
 
@@ -27,10 +32,11 @@ const box = (west, south, d) => ({ west, south, dLon: d, dLat: d, nx: 2, ny: 2 }
 const layer = (path, times, perFile, planes, grid) => ({ path, times, perFile, planes, grid });
 const manifest = { format: PACK_FORMAT, kept: [], entries: [
   { model: 'fine', name: 'FINE', run: new Date(T * 1000).toISOString(), bounds: [9, 45, 10, 46], layers: { rain: layer('f', [T, T + H], 1, 1, box(9, 45, 1)) } },
-  { model: 'wide', name: 'WIDE', run: new Date((T - 6 * H) * 1000).toISOString(), bounds: [0, 40, 20, 60], layers: { rain: layer('r', [T, T + 3 * H, T + 6 * H], 3, 1, box(0, 40, 20)), wind2000: layer('w', [T, T + 3 * H], 2, 2, box(0, 40, 20)) } }] };
+  { model: 'wide', name: 'WIDE', run: new Date((T - 6 * H) * 1000).toISOString(), bounds: [0, 40, 20, 60], layers: { rain: layer('r', [T, T + 3 * H, T + 6 * H], 3, 1, box(0, 40, 20)), wind2000: layer('w', [T, T + 3 * H], 2, 2, box(0, 40, 20)), cloud: layer('c', [T, T + 3 * H], 2, 2, box(0, 40, 20)), ground: layer('g', [T], 1, 1, box(0, 40, 20)) } }] };
 const wind = (u, v, hole) => [[u, u, u, hole ? NaN : u].map(speedCode), [v, v, v, hole ? NaN : v].map(speedCode)];
 const files = { 'x/latest.json': JSON.stringify(manifest), 'x/f/0.bin': file(2, [[0, 0, 0, 0]]), 'x/f/1.bin': file(2, [[4, 4, 4, 4].map(rainCode)]),
-  'x/r/0.bin': file(2, [1, 2, NaN].map(v => Array(4).fill(rainCode(v)))), 'x/w/0.bin': file(2, [...wind(0, 30), ...wind(60, 0, true)]) };
+  'x/r/0.bin': file(2, [1, 2, NaN].map(v => Array(4).fill(rainCode(v)))), 'x/w/0.bin': file(2, [...wind(0, 30), ...wind(60, 0, true)]),
+  'x/c/0.bin': file(2, [[10, 20, 30, NONE], [0, 0, 0, 0], [40, 20, 0, 50], [30, 30, 30, 30]]), 'x/g/0.bin': file(2, [[1, 2, 3, 4]]) };
 const asked = [], missing = new Set(['x/f/1.bin']);
 const get = async url => { asked.push(url); return missing.has(url) || !files[url] ? new Response(null, { status: 503 }) : new Response(files[url]); };
 const pack = weatherPack('x/', { fetch: get }), near = { centre: [45.5, 9.5], bounds: [9.2, 45.2, 9.8, 45.8] }, far = { centre: [45.5, 9.5], bounds: [5, 42, 15, 50] };
@@ -47,6 +53,11 @@ const w = await pack.wind((T + H) * 1000, 2000, near);
 assert.ok(Math.abs(w.u[0] - 20) < 1e-4 && Math.abs(w.v[0] - 20) < 1e-4 && Number.isNaN(w.u[3]) && w.gusts === null && w.name === 'WIDE');
 await pack.wind((T + 2 * H) * 1000, 2000, near);
 assert.equal(asked.filter(u => u === 'x/w/0.bin').length, 1, 'a file is fetched once');
+// Plain fields: every plane in proportion between steps, none stays none.
+const cloud = await pack.field('cloud', (T + H) * 1000, near);
+assert.deepEqual(cloud.planes.map(p => [...p]), [[20, 20, 20, NONE], [10, 10, 10, 10]]); assert.equal(cloud.name, 'WIDE');
+assert.deepEqual([...await pack.ground(cloud)], [1, 2, 3, 4]);
+assert.equal(await pack.field('snow', (T + H) * 1000, near), null, 'a layer the models lack');
 assert.equal(await pack.wind((T + 4 * H) * 1000, 2000, near), null, 'after the end');
 await assert.rejects(pack.rain((T + H) * 1000, near), /503/);
 missing.clear();
@@ -97,6 +108,8 @@ for (const [id, m] of Object.entries(MODELS)) {
   const from = m.from(), [w, s, e, n] = m.bounds;
   for (let q = 0; q <= 1; q += .05) for (const [lat, lon] of [[s, w + q * (e - w)], [n, w + q * (e - w)], [s + q * (n - s), w], [s + q * (n - s), e]]) assert.ok(from.at(lat, lon) >= 0, `${id}: nothing at ${lat}, ${lon}`);
 }
+assert.deepEqual(layersOf(MODELS['icon-ch1']), ['rain', 'wind0', 'temperature', 'cloud', 'snow', 'ground']);
+assert.ok(layersOf(MODELS['ecmwf-aloft']).includes('ground') && layersOf(MODELS.ecmwf).includes('fog'));
 // A short run keeps the last long one for the days after it.
 const at = h => `2026-12-24T${h}:00:00Z`, hoursOf = runs => runs.map(r => new Date(r).toISOString().slice(8, 13));
 assert.deepEqual(hoursOf(wantedRuns(MODELS.ecmwf, at('12'))), ['24T12']);

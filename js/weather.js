@@ -471,6 +471,11 @@ export function snowLineFrom(forecasts, date) {
     samples.push({ h: f.elevation, snowy: w.snowDepth >= 0.03 });
     if (w.freezingLevel != null) freezing.push(w.freezingLevel);
   }
+  return snowLineOf(samples, freezing);
+}
+// The same from the places themselves: { h: elevation, snowy }, and the
+// freezing levels there, if known.
+export function snowLineOf(samples, freezing = []) {
   if (samples.length < 4) return null;
   samples.sort((a, b) => a.h - b.h); freezing.sort((a, b) => a - b);
   const n = samples.length, snowy = samples.filter(s => s.snowy).length, south = 250;

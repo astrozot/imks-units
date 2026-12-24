@@ -17,7 +17,7 @@ turning the map by hand, stops it and turns it north up); **3D** terrain; the
 base map, which steps through the map, aerial photos and the geological map
 (its icon shows the one on screen, and it is green off the plain map; the
 same choice is under **Base map** in Options); and weather, which unfolds a
-row of weather layers to its left, level with it (it scrolls sideways on a narrow screen), the rain radar, snow, thunderstorms, wind, fog and avalanches, one at a time (tap
+row of weather layers to its left, level with it (it scrolls sideways on a narrow screen), the rain radar, snow, thunderstorms, wind, temperature, fog and avalanches, one at a time (tap
 one to show it, tap it again to hide it; the button is green and shows the
 layer's icon while one is on, and its icon breathes while the layer's
 forecast or tiles are loading, as Coelum's terrain buttons; the same choice
@@ -455,7 +455,11 @@ dock (remembered):
   (so it also works offline over saved areas' terrain, from a saved area's
   forecast grid), and is shown from zoom 8 in: farther out a single line
   would mislead. Aspect is ignored: sunny south faces often thaw a few hundred
-  metres higher, north faces lower.
+  metres higher, north faces lower. Where a forecast pack (below) covers the
+  map, depths and model elevations come from it instead of the grid
+  (`packSamples`), without a request, and zoomed out beyond zoom 8 the depth
+  of the snow is drawn in colours. Past ICON-2I's three days the line rests
+  on ECMWF's 25 km model and is rougher.
 - **Satellite**: NASA's daily VIIRS snow maps (NOAA-21, about 375 m, through
   [GIBS](https://earthdata.nasa.gov/gibs), no key) of the last six days,
   stacked newest on top: clouds and night are transparent in each day's map,
@@ -543,9 +547,9 @@ finest first:
 
 | Model | Where | Ahead | Runs a day | Layers |
 |---|---|---|---|---|
-| ICON-CH1 (MeteoSwiss, 1 km) | Alps, northern Italy | 33 h | 8 | rain, ground wind |
-| ICON-2I (ItaliaMeteo–ARPAE, 2 km) | Italy and around | 3 days | 2 | rain, ground wind, wind aloft |
-| ECMWF (9 km; aloft 0.25°) | Europe | 7 days | 4 | rain, ground wind, wind aloft |
+| ICON-CH1 (MeteoSwiss, 1 km) | Alps, northern Italy | 33 h | 8 | rain, ground wind, temperature, clouds, snow |
+| ICON-2I (ItaliaMeteo–ARPAE, 2 km) | Italy and around | 3 days | 2 | rain, ground wind, wind aloft, temperature, clouds, snow |
+| ECMWF (9 km; aloft and snow 0.25°) | Europe | 7 days | 4 | rain, ground wind, wind aloft, temperature, clouds, visibility, snow |
 | ECMWF ensemble (0.25°, 51 forecasts) | Europe | 15 days | 4 | chance of rain |
 
 ECMWF's 06 and 18 UTC runs stop after six days, so the last 00 or 12 UTC run
@@ -555,7 +559,8 @@ bar (`entriesFor`). With a pack, the **Rain radar** bar has two more views:
 **Forecast**, in the radar's colours, for a week, and **Chance**, the share of the
 ensemble with at least 0.1 mm/h as a mean over the step (3 hours, 6 after six
 days), Open-Meteo's `precipitation_probability`. To add a country's model,
-add it to `MODELS` with its grid. To make a pack:
+add it to `MODELS` with its grid. Aer (`../aer/`) reads the same pack. A run packed before a layer was added
+to the tool is made again. To make a pack:
 
 ```sh
 npm install --ignore-scripts --prefix /some/folder @openmeteo/file-reader
@@ -582,6 +587,16 @@ without a touch, a move or a new hour (the bar says so; touching the map
 resumes it). The grid is 12 km apart at one height, so it shows the broad
 flow, not winds bending through valleys and passes.
 
+**Temperature** (weather button or Options → **Weather layer**;
+`temperatureOverlay` in `weather-layers.js`) maps the air temperature 2 m above
+the ground from the forecast packs (above) only, at any zoom and for about a
+week: colours (`heatColor`) and numbers a constant distance apart
+(`numbersOf`), both shared with Aer. The bar says the temperature at the map
+centre and, where the model's elevations are in the pack (not ECMWF's, after
+the first three days), the height of the model's smoothed ground it is for.
+Nothing is corrected to the real elevation: a fixed lapse rate would be wrong
+in winter inversions. Outside the packs there is no temperature layer.
+
 **Fog** (weather button or Options → **Weather layer**; `weather-layers.js`)
 maps fog and low cloud hour by hour for the next three days, as a soft field
 like the storm risk, over a 9×9 grid of places 80 km wide, 10 km apart on a
@@ -600,7 +615,10 @@ layers at the map centre from the panorama's profile (`loadCloudProfile` and
 heights come from levels 500–1,000 m apart, good to a few hundred metres.
 (An earlier version tinted the ground between those heights on the elevation
 model, but one profile for the whole view made it all or nothing.) Shown
-from zoom 7 in; needs a connection.
+from zoom 7 in; needs a connection. Where a forecast pack (below) covers the
+map the field comes from it, at any zoom and for a week: low cloud from the
+finest model, visibility from ECMWF (`packFog`); the cloud heights still come
+from Open-Meteo.
 
 **Avalanches** (weather button or Options → **Weather layer**;
 `avalanche-layer.js`) maps the EAWS bulletins the route's avalanche check

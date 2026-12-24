@@ -1,8 +1,9 @@
 // Aer's parts without a browser. node tests/aer.mjs
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { rainCode, chanceCode, NONE } from '../terra/weather-pack.js';
+import { rainCode, chanceCode, temperatureCode, snowCode, coverCode, NONE } from '../terra/weather-pack.js';
 import { rainColor, ratePlace, RATES, cover, LEAST, ranks, inkOf, SIDE, paintRain, mercatorY, latitudeOf } from '../aer/rain.js';
+import { heatColor, depthColor, cloudColor, SCALES, paintField, numbersOf } from '../aer/fields.js';
 import { placeTime, HOUR, DAY } from '../aer/place-time.js';
 import { packAhead, filesFor } from '../aer/pack-ahead.js';
 import { openView, lookUp, nightGain } from '../aer/panorama.js';
@@ -41,6 +42,17 @@ assert.ok(covered(flat(rainCode(3)), flat(chanceCode(100))) > .999, 'certain rai
 assert.ok(Math.abs(covered(flat(rainCode(3)), flat(chanceCode(5))) - LEAST) < .06, 'an unlikely shower stays visible');
 assert.ok(covered(flat(rainCode(3)), null) > .999, 'without a chance the amounts are solid');
 assert.equal(covered(flat(NONE), flat(NONE)), 0); assert.equal(covered(flat(rainCode(3)), flat(90), [30, 44, 34, 47]), 0, 'outside the forecast');
+
+// Temperature, clouds and snow: colours, picture and numbers.
+assert.deepEqual([heatColor(NaN), depthColor(.5), cloudColor(0, 0)].map(c => c[3]), [0, 0, 0]);
+assert.ok(cloudColor(100, 100)[3] > cloudColor(100, 0)[3] && cloudColor(100, 100)[0] < cloudColor(100, 0)[0], 'low cloud is denser and darker');
+for (const { marks, place, value } of Object.values(SCALES)) for (const m of marks) assert.ok(place(m) >= 0 && place(m) <= 1 && Math.abs(value(place(m)) - m) < 1e-9);
+const field = (...codes) => ({ grid, planes: codes.map(c => flat(c).codes) }), dot = (layer, f, bounds = [5, 44, 9, 47]) => [...paintField(new Uint8ClampedArray(16), { W: 2, H: 2, bounds, layer, field: f })].slice(0, 4);
+assert.deepEqual(dot('temperature', field(temperatureCode(12))), heatColor(12)); assert.deepEqual(dot('cloud', field(coverCode(80), coverCode(40))), cloudColor(80, 40));
+assert.equal(dot('snow', field(0))[3], 0); assert.equal(dot('temperature', field(temperatureCode(12)), [30, 44, 34, 47])[3], 0, 'outside the forecast');
+const figures = (layer, code) => numbersOf(field(code), layer, [5, 44, 9, 47], 7).features.map(f => f.properties.text);
+assert.ok(figures('temperature', temperatureCode(-.5)).length > 10 && figures('temperature', temperatureCode(-.4)).every(v => v === '0°' || v === '-1°'));
+assert.deepEqual(new Set(figures('snow', snowCode(42))), new Set(['40'])); assert.deepEqual(figures('snow', 0), []);
 
 // The place's clock, also across the changes of March and October.
 const rome = placeTime(45.88, 10.84), athens = placeTime(37.98, 23.73), t = Date.UTC(2027, 0, 5, 23, 30);

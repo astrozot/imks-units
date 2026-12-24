@@ -766,7 +766,7 @@ html.short-view.pano-open { background: #16201e; }
 .radar-legend em { position: absolute; right: -34px; top: 3px; font-style: normal; }
 .radar-status { margin: 2px 0 0 42px; font-size: .75rem; color: var(--warn); }
 .radar-status:empty { display: none; }
-body.radar-on #notice, body.rain-on #notice, body.snow-on #notice, body.storm-on #notice, body.wind-on #notice, body.cloud-on #notice, body.avalanche-on #notice { bottom: calc(var(--dock-bottom) + 60px + max(76px, var(--layer-bar-h, 0px))); }
+body.radar-on #notice, body.rain-on #notice, body.snow-on #notice, body.storm-on #notice, body.wind-on #notice, body.temperature-on #notice, body.cloud-on #notice, body.avalanche-on #notice { bottom: calc(var(--dock-bottom) + 60px + max(76px, var(--layer-bar-h, 0px))); }
 /* Snow (weather-layers.js): the radar's bar, with its view and the line in words. */
 .layer-head { display: flex; align-items: center; gap: 10px; margin: 0 0 4px 6px; }
 .layer-mode button { height: 26px; padding: 0 10px; font-size: .76rem; }
