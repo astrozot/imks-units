@@ -9,7 +9,7 @@
 // offline (their FILES), and the version each worker was stamped for. With
 // it, an update downloads only the files that changed (see installShell in
 // the workers). A worker whose files changed gets its version bumped (and,
-// for Terra and Aqua, the APP_SHELL_VERSION in config.js that the page
+// for Terra, Aqua and Aer, the APP_SHELL_VERSION in config.js that the page
 // waits for), unless the version was already changed by hand.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -23,6 +23,7 @@ const WORKERS = {
   'sw.js': { pattern: /^const VERSION = '([^']+)'/m },
   'terra/sw.js': { pattern: /^const VERSION = '([^']+)';/m, config: 'terra/config.js' },
   'aqua/sw.js': { pattern: /^const VERSION = '([^']+)';/m, config: 'aqua/config.js' },
+  'aer/sw.js': { pattern: /^const VERSION = '([^']+)';/m, config: 'aer/config.js' },
 };
 const CONFIG_PATTERN = /^export const APP_SHELL_VERSION = '([^']+)';/m;
 const staged = process.argv.includes('--staged'), check = staged || process.argv.includes('--check');
@@ -113,7 +114,7 @@ for (const item of plan) {
     console.log(`${worker}: ${version} → ${next}`);
   } else console.log(`${worker}: ${version} (set by hand)`);
 }
-// Terra's and Aqua's pages wait for their worker's version.
+// Terra's and Aqua's pages wait for their worker's version (Aer's config follows).
 for (const { worker, version } of plan) {
   const config = WORKERS[worker].config;
   if (!config) continue;

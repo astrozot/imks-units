@@ -1,0 +1,113 @@
+// Aer's page with a made-up forecast: no request leaves the machine.
+// PLAYWRIGHT and CHROME as terra-browser.mjs.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { rainCode, chanceCode, speedCode, differences, PACK_FORMAT } from '../terra/weather-pack.js';
+let chromium;
+for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
+if (!chromium) throw new Error('Install Playwright or set PLAYWRIGHT.');
+
+// Rain of 4 mm/h east of 11° E for 24 hours, a chance of 60 % for ten days,
+// wind from the west. The place's own forecast lasts seven days.
+const start = Math.floor(Date.now() / 36e5) * 3600, grid = { west: 0, south: 38, dLon: .25, dLat: .25, nx: 97, ny: 65 };
+const plane = f => differences(Uint8Array.from({ length: grid.nx * grid.ny }, (_, k) => f(grid.west + (k % grid.nx) * grid.dLon)), grid.nx), file = (planes, n) => gzipSync(Buffer.concat(Array(n).fill(planes).flat()));
+const layer = (name, planes, n, every) => ({ path: `w/${name}`, times: Array.from({ length: n }, (_, i) => start + i * 3600 * every), perFile: n, planes, grid });
+const files = { 'w/rain/0.bin': file([plane(lon => rainCode(lon > 11 ? 4 : 0))], 25), 'w/chance/0.bin': file([plane(() => chanceCode(60))], 41), 'w/wind0/0.bin': file([30, 0, 50].map(v => plane(() => speedCode(v))), 25),
+  'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), chance: layer('chance', 1, 41, 6) } }] }) };
+const VALUES = { temperature_2m: 12, relative_humidity_2m: 60, weather_code: 61, precipitation: .4, rain: .4, is_day: 1, wind_speed_10m: 18, wind_gusts_10m: 33, wind_direction_10m: 270, surface_pressure: 1000 };
+const openMeteo = url => {
+  const q = new URL(url).searchParams, names = (q.get('hourly') || '').split(',').filter(Boolean), time = Array.from({ length: 24 * 8 }, (_, i) => start - 24 * 3600 + i * 3600);
+  const one = (lat, i) => ({ latitude: +lat, longitude: +q.get('longitude').split(',')[i], elevation: 70, hourly: { time, ...Object.fromEntries(names.map(n => [n, time.map(() => VALUES[n] ?? 0)])) } });
+  const all = q.get('latitude').split(',').map(one);
+  return JSON.stringify(all.length > 1 ? all : all[0]);
+};
+const root = path.resolve(new URL('..', import.meta.url).pathname), types = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = decodeURIComponent(new URL(req.url, 'http://localhost').pathname), packed = url.startsWith('/terra/weather-data/') && url.slice(20);
+    if (packed) { if (!(packed in files)) throw new Error('none'); res.setHeader('Content-Type', types[path.extname(packed)] || 'application/octet-stream'); return res.end(files[packed]); }
+    let target = path.join(root, url); if ((await fs.stat(target)).isDirectory()) target = path.join(target, 'index.html');
+    res.setHeader('Content-Type', types[path.extname(target)] || 'application/octet-stream'); res.end(await fs.readFile(target));
+  } catch { res.statusCode = 404; res.end(); }
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const site = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch({ executablePath: process.env.CHROME });
+const deadline = setTimeout(() => { console.error('Too slow'); process.exit(1); }, 80000);
+try {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'America/New_York', serviceWorkers: 'block' }), errors = [];
+  await context.addInitScript(() => { globalThis.IMKS_WEATHER_ONLINE = true; });
+  await context.route(url => url.origin !== site, route => {
+    const url = route.request().url(), headers = { 'Access-Control-Allow-Origin': '*' };
+    if (/open-meteo\.com/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: openMeteo(url) });
+    if (/openfreemap\.org\/planet$/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/none/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 }) });
+    if (/openfreemap/.test(url)) return route.fulfill({ status: 204, headers });
+    if (/photon/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ features: [{ geometry: { coordinates: [23.73, 37.98] }, properties: { name: 'Athína <b>', osm_key: 'place', osm_value: 'city', osm_type: 'N', osm_id: 1, countrycode: 'GR' } }] }) });
+    return route.abort();
+  });
+  const page = await context.newPage(); page.setDefaultTimeout(15000);
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(`${site}/aer/`);
+  await page.evaluate(async () => { window.A = await import('/aer/app.js'); });
+  await page.waitForFunction(() => A.state().shown?.amount && A.state().hours.some(h => h.maybe));
+  const state = () => page.evaluate(() => { const s = A.state(); return { time: s.time, layer: s.layer, place: s.place, hours: s.hours.length, first: s.hours[0].t, last: s.hours.at(-1).t, maybe: s.hours.findIndex(h => h.maybe) }; });
+  const text = id => page.textContent(`#${id}`), settle = f => page.waitForFunction(f);
+
+  // The hours of the place (Rome's), wherever the reader is, and its numbers.
+  const now = await state(), rome = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
+  assert.equal(now.first, start * 1000); assert.ok((await text('when')).endsWith(rome(start * 1000)));
+  assert.equal(await text('now-number'), '12°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm · 60% chance of rain · Wind 18 km/h W, gusts 33');
+  assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
+
+  // Rain is drawn east of 11° E, and its texture is thinner over the west.
+  const share = () => page.evaluate(() => { const c = A.map.getSource('rain').getCanvas(), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, b = A.map.getBounds(), sum = [0, 0], n = [0, 0], blue = [0, 0]; for (let i = 0; i < d.length; i += 4) { const lon = b.getWest() + (i / 4 % c.width) / c.width * (b.getEast() - b.getWest()), k = lon > 11.3 ? 1 : lon < 10.7 ? 0 : -1; if (k < 0) continue; n[k]++; if (d[i + 3] > 110) { sum[k]++; blue[k] += d[i]; } } return { west: sum[0] / n[0], east: sum[1] / n[1], red: blue.map((v, k) => v / sum[k]) }; });
+  const wet = await share();
+  assert.ok(Math.abs(wet.west - .588) < .08 && Math.abs(wet.east - .588) < .08, `60 % covers ${wet.west}, ${wet.east}`); assert.ok(wet.red[0] > wet.red[1] + 60, 'the lightest blue where the forecast is dry');
+
+  // Scrolling the hours moves everything; past the last amounts only the chance.
+  await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 30 + 22; });
+  await settle(() => A.state().time === A.state().hours[30].t && A.state().shown.chance && !A.state().shown.amount);
+  assert.doesNotMatch(await text('legend'), /Rain, mm/);
+  // Far ahead: no sky, no temperature.
+  await page.evaluate(i => A.setTime(A.state().hours[i + 3].t), now.maybe);
+  await settle(() => document.querySelector('#view').classList.contains('far'));
+  assert.equal(await text('now-number'), '60%'); assert.equal(await text('now-more'), '31 of 51 forecasts have rain'); assert.equal(await text('view-note'), 'Too far ahead to draw the sky');
+  assert.ok(now.last > start * 1000 + 9 * 864e5);
+  // A day: its noon there. Now: back.
+  await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-current'), 'true');
+  await page.click('#to-now'); assert.equal((await state()).time, now.first);
+  // Playing advances, and stops.
+  await page.click('#play'); await settle(() => A.state().time > A.state().hours[0].t); await page.click('#play'); const held = (await state()).time; await page.waitForTimeout(900); assert.equal((await state()).time, held);
+
+  // Wind.
+  await page.click('[data-layer="wind"]'); await settle(() => A.state().shown?.wind);
+  assert.equal(await page.evaluate(() => A.map.getLayoutProperty('rain', 'visibility')), 'none'); assert.match(await text('legend'), /Wind, km\/h/);
+  await page.click('[data-layer="rain"]'); await settle(() => A.state().shown?.amount || A.state().shown?.chance);
+
+  // Search: a name is text, never markup; the clock becomes the place's.
+  await page.click('#open-search'); await page.fill('#search-input', 'athi'); await page.waitForSelector('#search-results button');
+  assert.equal(await page.textContent('#search-results b'), 'Athína <b>'); await page.click('#search-results button');
+  await settle(() => A.state().place.lat === 37.98 && A.state().hours.length);
+  assert.equal(await text('place-name'), 'Athína <b>'); assert.ok(new Date((await state()).time).toLocaleTimeString('en-GB', { timeZone: 'Europe/Athens', hour: '2-digit', minute: '2-digit' }) === (await text('when')).slice(-5));
+  // Coordinates, and recent places when nothing is typed.
+  await page.click('#open-search'); assert.equal(await page.textContent('#search-hint'), 'Recent places');
+  await page.fill('#search-input', '45.8835, 10.8415'); await page.click('#search-results button'); await settle(() => A.state().place.lat === 45.8835 && A.state().hours.length);
+  // A tap on the map.
+  await page.mouse.click(120, 200); await settle(() => A.state().place.lat !== 45.8835 && A.state().hours.length); assert.equal((await state()).place.name, null); assert.match(await text('place-name'), /\d/);
+
+  // Languages: words change at once, the clear sky is not "erase".
+  await page.click('#open-options'); await page.selectOption('#language', 'it'); await page.click('#options .icon');
+  await settle(() => A.state().hours.length); assert.equal(await page.textContent('[data-layer="rain"]'), 'Pioggia'); assert.match(await text('now-more'), /probabilità di pioggia 60%.*raffiche 33/);
+  assert.match(await text('days'), /Oggi/); assert.match(await text('days'), /Più avanti/);
+
+  // Nothing is wider than the screen, on a phone or a computer, and the place is remembered.
+  for (const [width, height] of [[360, 640], [1280, 800]]) { await page.setViewportSize({ width, height }); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth && document.documentElement.scrollWidth <= innerWidth), `${width} px`); }
+  const chosen = (await state()).place; await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); await settle(() => A.state().hours.length); assert.deepEqual((await state()).place, chosen);
+  // Without the pack the map says so; the place's own forecast still shows.
+  await context.route('**/latest.json*', route => route.abort()); await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); });
+  await settle(() => A.state().shown === 'failed' && A.state().hours.length); assert.equal(await text('legend'), 'Le previsioni non sono state caricate'); assert.match(await text('now-number'), /°/);
+  assert.deepEqual(errors, []);
+  console.log('Aer page: hours, rain and its chance, wind, far days, search, tap, languages, sizes.');
+} finally { clearTimeout(deadline); await browser.close(); server.close(); }

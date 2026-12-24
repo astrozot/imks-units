@@ -18,7 +18,7 @@ const FILES = ['./', 'index.html', 'aqua.css', 'app.js', 'style.js', 'seamarks.j
 const SHELL_URLS = new Set(FILES.map(file => new URL(file, self.registration.scope).href));
 // The site's root (files.json) and this worker's path from it; the cache of this version.
 const ROOT = new URL('../', self.registration.scope), WORKER = 'aqua/sw.js', CACHE = VERSION;
-// --- Incremental updates: the same code in sw.js, terra/sw.js, aqua/sw.js ---
+// --- Incremental updates: the same code in sw.js, terra/sw.js, aqua/sw.js, aer/sw.js ---
 // files.json (written by tools/stamp-apps.mjs) holds the content hash of
 // every file the apps keep offline, and the version each service worker was
 // stamped for. A file whose hash is unchanged is copied from an app cache
@@ -27,7 +27,7 @@ const ROOT = new URL('../', self.registration.scope), WORKER = 'aqua/sw.js', CAC
 // files.json made for this very version, every file is downloaded, as
 // before: a list left stale can never mix old and new files. A cache stores
 // its own hashes last, so only a complete install lends files.
-const SHELL_CACHES = /^(imks|coelum|terra|aqua)-v\d+$/, SHELL_HASHES = new URL('.shell-files.json', ROOT).href;
+const SHELL_CACHES = /^(imks|coelum|terra|aqua|aer)-v\d+$/, SHELL_HASHES = new URL('.shell-files.json', ROOT).href;
 async function shellHashes() {
   try {
     const url = new URL('files.json', ROOT);

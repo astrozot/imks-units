@@ -1,0 +1,97 @@
+// The map: plain land, water, borders and names, so that the weather is what
+// one sees. Rain lies under the shores, borders and names; wind over them.
+import { windFeatures } from '../terra/weather-layers.js';
+import { paintRain } from './rain.js';
+
+const COLORS = {
+  light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff' },
+  dark: { land: '#20282f', water: '#12181e', shore: '#53626d', border: '#7d8b95', river: '#2b3944', text: '#dfe6ea', halo: '#171d23' },
+};
+const NAME = ['coalesce', ['get', 'name:latin'], ['get', 'name'], ['get', 'name_en'], ''];
+export function mapStyle(theme) {
+  const C = COLORS[theme];
+  const names = (id, filter, size, minzoom, maxzoom, font) => ({ id, type: 'symbol', source: 'base', 'source-layer': 'place', filter, minzoom, maxzoom,
+    layout: { 'text-field': NAME, 'text-font': [font], 'text-size': size, 'text-padding': 14, 'symbol-sort-key': ['get', 'rank'] }, paint: { 'text-color': C.text, 'text-halo-color': C.halo, 'text-halo-width': 1.4 } });
+  const border = (level, extra = []) => ['all', ['==', ['get', 'admin_level'], level], ['!=', ['get', 'maritime'], 1], ...extra];
+  return { version: 8, sources: { base: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } }, layers: [
+    { id: 'land', type: 'background', paint: { 'background-color': C.land } },
+    { id: 'water', type: 'fill', source: 'base', 'source-layer': 'water', paint: { 'fill-color': C.water } },
+    { id: 'rivers', type: 'line', source: 'base', 'source-layer': 'waterway', minzoom: 7, filter: ['==', ['get', 'class'], 'river'], paint: { 'line-color': C.river, 'line-width': 1 } },
+    { id: 'shores', type: 'line', source: 'base', 'source-layer': 'water', paint: { 'line-color': C.shore, 'line-width': .8 } },
+    { id: 'regions', type: 'line', source: 'base', 'source-layer': 'boundary', minzoom: 6, filter: border(4), paint: { 'line-color': C.border, 'line-width': .6, 'line-dasharray': [3, 3], 'line-opacity': .6 } },
+    { id: 'borders', type: 'line', source: 'base', 'source-layer': 'boundary', filter: border(2), paint: { 'line-color': C.border, 'line-width': 1.2 } },
+    names('villages', ['==', ['get', 'class'], 'village'], 11, 10, 24, 'Regular'),
+    names('towns', ['==', ['get', 'class'], 'town'], 12, 8, 24, 'Regular'),
+    names('cities', ['all', ['==', ['get', 'class'], 'city'], ['<=', ['get', 'rank'], ['step', ['zoom'], 3, 5, 5, 6, 7, 7, 12]]], 13, 4, 24, 'Medium'),
+    names('countries', ['==', ['get', 'class'], 'country'], 13, 0, 5, 'Bold'),
+  ] };
+}
+export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); return { centre: [c.lat, c.lng], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] }; };
+
+const PLACES = ['cities', 'towns', 'villages'], NEAR = 24;
+// `pack`: a weatherPack. draw({ layer, time }) shows a layer at a time and
+// resolves with what it shows: { amount, chance, wind }, each a field or
+// null; or null when a later draw replaced it.
+export function weatherMap({ maplibregl, container, theme, center, zoom, pack, onPick }) {
+  const map = new maplibregl.Map({ container, style: mapStyle(theme), center, zoom, minZoom: 3, maxZoom: 12, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, maxTileCacheSize: 64 });
+  map.touchZoomRotate.disableRotation();
+  const dot = document.createElement('div'); dot.className = 'dot';
+  const marker = new maplibregl.Marker({ element: dot }), canvas = document.createElement('canvas');
+  let round = 0;
+
+  function rain({ amount, chance }) {
+    // Two pixels a point are enough for the texture, on any screen.
+    const box = map.getContainer(), ratio = Math.min(2, devicePixelRatio || 1), W = Math.max(1, Math.round(box.clientWidth * ratio)), H = Math.max(1, Math.round(box.clientHeight * ratio));
+    const { bounds } = viewOf(map), [w, s, e, n] = bounds;
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d'), image = ctx.createImageData(W, H);
+    paintRain(image.data, { W, H, bounds, zoom: map.getZoom(), amount, chance, theme });
+    ctx.putImageData(image, 0, 0);
+    const coordinates = [[w, n], [e, n], [e, s], [w, s]], source = map.getSource('rain');
+    // A canvas source takes its canvas again when played.
+    if (source) { source.setCoordinates(coordinates); source.play(); source.pause(); }
+    else { map.addSource('rain', { type: 'canvas', canvas, animate: false, coordinates }); map.addLayer({ id: 'rain', type: 'raster', source: 'rain', paint: { 'raster-fade-duration': 0 } }, 'shores'); }
+  }
+  function arrows(field) {
+    const data = windFeatures(field, viewOf(map).bounds, map.getZoom(), { cell: 46 });
+    if (map.getSource('wind')) { map.getSource('wind').setData(data); return; }
+    const c = Object.assign(document.createElement('canvas'), { width: 48, height: 48 }), g = c.getContext('2d');
+    g.lineCap = g.lineJoin = 'round'; g.strokeStyle = COLORS[theme].text; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(24, 43); g.lineTo(24, 6); g.moveTo(14, 17); g.lineTo(24, 6); g.lineTo(34, 17); g.stroke();
+    if (!map.hasImage('arrow')) map.addImage('arrow', g.getImageData(0, 0, 48, 48), { pixelRatio: 2 });
+    map.addSource('wind', { type: 'geojson', data });
+    // One colour: longer and darker arrows for stronger wind.
+    map.addLayer({ id: 'wind', type: 'symbol', source: 'wind', layout: { 'icon-image': 'arrow', 'icon-rotate': ['+', ['get', 'direction'], 180], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+      'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, .45, 20, .8, 60, 1.35] }, paint: { 'icon-opacity': ['interpolate', ['linear'], ['get', 'speed'], 2, .3, 25, 1] } }, 'villages');
+  }
+  const show = (id, on) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
+
+  // A tap chooses the place there: a name on the map under the finger, or
+  // the point itself.
+  map.on('click', event => {
+    const { x, y } = event.point, named = map.queryRenderedFeatures([[x - NEAR, y - NEAR], [x + NEAR, y + NEAR]], { layers: PLACES })
+      .map(f => ({ f, d: Math.hypot(map.project(f.geometry.coordinates).x - x, map.project(f.geometry.coordinates).y - y) })).sort((a, b) => a.d - b.d)[0]?.f;
+    if (named) { const [lon, lat] = named.geometry.coordinates; onPick({ name: named.properties['name:latin'] || named.properties.name, lat, lon }); }
+    else onPick({ name: null, lat: event.lngLat.lat, lon: event.lngLat.lng });
+  });
+  return {
+    map,
+    async draw({ layer, time }) {
+      const mine = ++round;
+      await pack.open();
+      if (mine !== round || !map.getLayer('shores')) return null;
+      const view = viewOf(map), wet = layer === 'rain';
+      const [amount, chance, wind] = await Promise.all([wet ? pack.rain(time, view) : null, wet ? pack.rain(time, view, 'chance') : null, wet ? null : pack.wind(time, 0, view)]);
+      if (mine !== round) return null;
+      if (amount || chance) rain({ amount, chance });
+      if (wind) arrows(wind);
+      show('rain', !!(amount || chance)); show('wind', !!wind);
+      return { amount, chance, wind };
+    },
+    place({ lat, lon }, move) {
+      marker.setLngLat([lon, lat]).addTo(map);
+      if (move) map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 6) });
+    },
+    setTheme(next) { theme = next; map.removeImage?.('arrow'); map.setStyle(mapStyle(next), { diff: false }); },
+  };
+}

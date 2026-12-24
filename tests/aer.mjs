@@ -1,0 +1,87 @@
+// Aer's parts without a browser. node tests/aer.mjs
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { rainCode, chanceCode, NONE } from '../terra/weather-pack.js';
+import { rainColor, ratePlace, RATES, cover, LEAST, ranks, inkOf, SIDE, paintRain, mercatorY, latitudeOf } from '../aer/rain.js';
+import { placeTime, HOUR, DAY } from '../aer/place-time.js';
+import { packAhead, filesFor } from '../aer/pack-ahead.js';
+import { openView, lookUp, nightGain } from '../aer/panorama.js';
+import { messages } from '../aer/translations.js';
+import { messages as shared } from '../js/translations.js';
+import { messages as terra } from '../terra/translations.js';
+
+// Colours: a clear light blue at the lightest rain, none without rain, and never clearer again.
+assert.deepEqual(rainColor(0), [0, 0, 0, 0]);
+for (const theme of ['light', 'dark']) {
+  assert.equal(rainColor(.1, theme)[3], rainColor(50, theme)[3], 'light rain is as solid as heavy rain');
+  assert.deepEqual(rainColor(.05, theme), rainColor(.1, theme)); assert.deepEqual(rainColor(500, theme), rainColor(50, theme));
+}
+assert.equal(ratePlace(RATES[0]), 0); assert.equal(ratePlace(RATES.at(-1)), 1);
+assert.ok(RATES.every((r, i) => !i || ratePlace(r) > ratePlace(RATES[i - 1])));
+
+// The texture: ranks equally common, and joining at the tile's edges.
+const grain = ranks(), tenths = new Array(10).fill(0);
+for (const r of grain) tenths[Math.min(9, Math.floor(r * 10))]++;
+for (const count of tenths) assert.ok(Math.abs(count / grain.length - .1) < .002, 'every tenth of the ranks covers a tenth of the ground');
+const step = (a, b) => Math.abs(grain[a] - grain[b]); let inside = 0, across = 0;
+for (let y = 0; y < SIDE; y++) { inside += step(y * SIDE + 100, y * SIDE + 101); across += step(y * SIDE + SIDE - 1, y * SIDE); }
+assert.ok(across < inside * 1.3, 'no seam between tiles');
+// Not regular: no shift repeats it (a lattice would, at its own period).
+const mean = grain.reduce((a, b) => a + b) / grain.length, like = (dx, dy) => { let s = 0, v = 0; for (let y = 0; y < SIDE; y += 2) for (let x = 0; x < SIDE; x += 2) { const a = grain[y * SIDE + x] - mean; s += a * (grain[(y + dy) % SIDE * SIDE + (x + dx) % SIDE] - mean); v += a * a; } return s / v; };
+for (let d = 14; d < 60; d += 1) for (const [dx, dy] of [[d, 0], [0, d], [d, d]]) assert.ok(like(dx, dy) < .15, `repeats after ${dx}, ${dy}`);
+
+// The picture: the share covered follows the chance; amounts keep their least share.
+assert.equal(cover(.1), 0); assert.equal(cover(.95), 1); assert.equal(inkOf(1, 1), 1); assert.equal(inkOf(0, .001), 0);
+assert.ok(Math.abs(latitudeOf(mercatorY(46.3)) - 46.3) < 1e-9);
+const grid = { west: 0, south: 40, dLon: 1, dLat: 1, nx: 21, ny: 16 }, flat = code => ({ grid, codes: new Uint8Array(grid.nx * grid.ny).fill(code) });
+const W = 300, H = 300, covered = (amount, chance, bounds = [5, 44, 9, 47]) => { const out = paintRain(new Uint8ClampedArray(W * H * 4), { W, H, bounds, zoom: 7, amount, chance }); let sum = 0, top = 0; for (let i = 3; i < out.length; i += 4) { sum += out[i]; top = Math.max(top, out[i]); } return top ? sum / 225 / W / H : 0; };
+for (const p of [20, 40, 60, 80]) assert.ok(Math.abs(covered(null, flat(chanceCode(p))) - cover(p / 100)) < .06, `${p} % covers ${covered(null, flat(chanceCode(p)))}`);
+assert.equal(covered(flat(0), flat(chanceCode(5))), 0, 'dry and unlikely: nothing');
+assert.ok(covered(flat(rainCode(3)), flat(chanceCode(100))) > .999, 'certain rain is solid');
+assert.ok(Math.abs(covered(flat(rainCode(3)), flat(chanceCode(5))) - LEAST) < .06, 'an unlikely shower stays visible');
+assert.ok(covered(flat(rainCode(3)), null) > .999, 'without a chance the amounts are solid');
+assert.equal(covered(flat(NONE), flat(NONE)), 0); assert.equal(covered(flat(rainCode(3)), flat(90), [30, 44, 34, 47]), 0, 'outside the forecast');
+
+// The place's clock, also across the changes of March and October.
+const rome = placeTime(45.88, 10.84), athens = placeTime(37.98, 23.73), t = Date.UTC(2027, 0, 5, 23, 30);
+assert.equal(rome.zone, 'Europe/Rome'); assert.equal(rome.clock(t), '00:30'); assert.equal(rome.hour(t), '00'); assert.equal(athens.clock(t), '01:30');
+assert.equal(rome.dayOf(t), rome.dayOf(t + HOUR)); assert.notEqual(rome.dayOf(t), rome.dayOf(t - HOUR));
+for (const day of [Date.UTC(2027, 0, 5), Date.UTC(2027, 2, 28), Date.UTC(2027, 9, 31)].map(x => x / DAY)) for (const hour of [0, 12]) { const at = rome.at(day, hour); assert.equal(rome.dayOf(at), day); assert.equal(rome.hourOf(at), hour); }
+
+// Files fetched ahead: those of the finest model first, each once, the
+// chance whole; other layers for two days; nothing with a data saver.
+const T0 = 1_800_000_000, times = (n, every = 1) => Array.from({ length: n }, (_, i) => T0 + i * every * 3600), made = (path, n, every, perFile) => ({ path, times: times(n, every), perFile, planes: 1, grid });
+const manifest = { format: 2, kept: [], entries: [
+  { model: 'fine', name: 'F', run: new Date(T0 * 1000).toISOString(), bounds: [5, 43, 12, 48], layers: { rain: made('f/rain', 13, 1, 6) } },
+  { model: 'wide', name: 'W', run: new Date(T0 * 1000).toISOString(), bounds: [0, 40, 20, 55], layers: { rain: made('w/rain', 100, 1, 6), wind0: made('w/wind0', 100, 1, 6), chance: made('w/chance', 60, 6, 12) } }] };
+const near = { centre: [46, 8], bounds: [7, 45, 9, 47] }, start = T0 * 1000;
+assert.deepEqual(filesFor(manifest, 'rain', near, start, start + 20 * HOUR).map(f => f[0]), ['f/rain/0.bin', 'f/rain/1.bin', 'f/rain/2.bin', 'w/rain/2.bin', 'w/rain/3.bin']);
+for (const saving of [false, true]) {
+  const asked = [], { pack, ahead, kept } = packAhead('https://pack.invalid/', { saveData: () => saving, fetch: async url => { asked.push(url.slice(21)); return url.endsWith('.json') ? new Response(JSON.stringify(manifest)) : new Response(new Uint8Array(4)); } });
+  await pack.open(start); await ahead(near, ['rain'], start);
+  const files = asked.slice(1);
+  if (saving) { assert.deepEqual(files, []); continue; }
+  assert.deepEqual(files.slice(0, 5), [0, 1, 2, 3, 4].map(k => `w/chance/${k}.bin`), 'the chance first, whole');
+  assert.ok(files.includes('f/rain/0.bin') && files.includes('w/rain/8.bin') && !files.includes('w/rain/9.bin'), 'two days of rain');
+  assert.ok(!files.some(f => f.includes('wind')), 'no wind unless asked'); assert.equal(new Set(files).size, files.length);
+  await ahead(near, ['rain'], start); assert.equal(asked.length, files.length + 1, 'nothing twice'); assert.equal(kept.size, files.length);
+}
+
+// Which way to look: the opening nearest south.
+const skyline = open => Float32Array.from({ length: 3600 }, (_, i) => Math.abs(i / 10 - open) < 35 ? 2 : 25);
+assert.ok(Math.abs(openView(skyline(200)) - 200) <= 8); assert.equal(openView(new Float32Array(3600)), 180);
+assert.ok(openView(skyline(20)) >= 110, 'never towards the north');
+assert.equal(lookUp(new Float32Array(3600), 180), 4); assert.ok(lookUp(skyline(20), 180) > 10);
+assert.equal(nightGain(20), 1); assert.equal(nightGain(-3), 1); assert.ok(nightGain(-20) > 2);
+
+// Messages: all four languages, same values; every one the app uses is there.
+const holes = text => [...text.matchAll(/\{\d+\}/g)].map(m => m[0]).sort();
+for (const [key, list] of Object.entries(messages)) {
+  assert.equal(list.length, 4, key); assert.ok(!(key in shared) && !(key in terra), `already there: ${key}`);
+  for (const text of list) { assert.ok(text.trim(), key); assert.deepEqual(holes(text), holes(key), key); }
+}
+const source = await readFile(new URL('../aer/app.js', import.meta.url), 'utf8'), known = key => key in messages || key in shared || key in terra;
+for (const [, body] of source.matchAll(/(?:\bt|say)\(((?:[^()]|\([^()]*\))*)\)/g)) for (const [, key] of body.matchAll(/'([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);
+const page = (await readFile(new URL('../aer/index.html', import.meta.url), 'utf8')).split('<body>')[1].replace(/<(\w+)[^>]*translate="no"[^>]*>.*?<\/\1>/gs, '');
+for (const [, key] of [...page.matchAll(/(?:aria-label|title|placeholder)="([^"]+)"/g), ...page.matchAll(/>([^<>]*[A-Za-z][^<>]*)</g)]) assert.ok(known(key.trim()), `not translated: ${key}`);
+console.log('Aer: rain colours, irregular texture and its share, place clock, files ahead, view direction and messages.');

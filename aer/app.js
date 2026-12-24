@@ -1,0 +1,364 @@
+// Aer: the weather on a quiet map, and a place's own skyline under the sky
+// to come. One time for everything: the map, the panorama and the numbers
+// all show the hour under the needle of the strip.
+import { addMessages, initLanguage, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
+import { messages as terraMessages, translatedParts } from '../terra/translations.js';
+import { messages } from './translations.js';
+import { loadForecast, weatherKind } from '../js/weather.js';
+import { createPrecipitation } from '../js/precipitation.js';
+import { rainAt } from '../terra/weather-pack.js';
+import { searchWorld, KINDS } from '../terra/search.js';
+import { parseCoordinates, formatCoordinates } from '../terra/coordinates.js';
+import { WEATHER_PACK } from './config.js';
+import { placeTime, HOUR } from './place-time.js';
+import { packAhead } from './pack-ahead.js';
+import { weatherMap, viewOf } from './map.js';
+import { RATES, ratePlace, rainGradient, chanceAlone, cover, ranks, inkOf, SIDE } from './rain.js';
+import { symbol } from './symbols.js';
+import { createPanorama, openView } from './panorama.js';
+
+const $ = id => document.getElementById(id);
+const remembered = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`aer:${key}`)) ?? fallback; } catch { return fallback; } };
+const remember = (key, value) => { try { localStorage.setItem(`aer:${key}`, JSON.stringify(value)); } catch { /* private mode */ } };
+const node = (tag, text = '', name = '') => { const e = document.createElement(tag); e.textContent = text; if (name) e.className = name; return e; };
+
+addMessages(terraMessages, { translated: translatedParts });
+addMessages(messages);
+$('language').innerHTML = languageOptions();
+initLanguage('aer');
+$('language').onchange = event => setLanguage(event.target.value);
+// A message with its values filled in, in the interface's language.
+const say = (key, ...values) => t(key).replace(/\{(\d+)\}/g, (_, n) => values[n - 1]);
+const compass = degrees => t('N NE E SE S SW W NW').split(' ')[Math.round(((degrees % 360) + 360) % 360 / 45) % 8];
+// "Clear" is elsewhere a command (to erase), with another translation.
+const skyWords = code => { const { label } = weatherKind(code); return t(label === 'Clear' ? 'Clear sky' : label); };
+
+const START = { name: 'Riva del Garda', lat: 45.8835, lon: 10.8415 };
+const darkScheme = matchMedia('(prefers-color-scheme: dark)'), theme = () => darkScheme.matches ? 'dark' : 'light';
+let place = remembered('place', START), clock = placeTime(place.lat, place.lon), layer = remembered('layer', 'rain') === 'wind' ? 'wind' : 'rain';
+let hours = [], time = Date.now(), loaded = 0, visit = 0, shown = null;
+const { pack, ahead } = packAhead(WEATHER_PACK);
+const samePlace = (a, b) => Math.abs(a.lat - b.lat) < .001 && Math.abs(a.lon - b.lon) < .001;
+const keyOf = p => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
+const nameOf = p => p.name || formatCoordinates([p.lat, p.lon]);
+
+// ---- The map ----
+const camera = remembered('camera', null);
+const weather = weatherMap({ maplibregl: globalThis.maplibregl, container: 'map', theme: theme(), pack, center: camera?.center ?? [place.lon, place.lat], zoom: camera?.zoom ?? 6.2,
+  onPick: p => choose({ ...p, lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5) }, { move: false }) });
+const { map } = weather;
+weather.place(place, false);
+let retry = 0;
+async function drawMap() {
+  try {
+    const got = await weather.draw({ layer, time });
+    if (got) { shown = pack.ready ? got : 'failed'; legend(); }
+  } catch (error) { console.warn('Forecast', error); shown = 'failed'; legend(); }
+  // The pack asks again a minute after a failure.
+  clearTimeout(retry); if (shown === 'failed') retry = setTimeout(settled, 61e3);
+}
+function legend() {
+  const box = $('legend');
+  box.replaceChildren();
+  if (!shown) return;
+  if (shown === 'failed') { box.append(node('small', t(navigator.onLine === false ? 'The map needs a connection' : 'The forecast did not load'))); return; }
+  const { amount, chance, wind } = shown, field = amount || wind || chance;
+  if (amount) {
+    const ramp = node('i'), scale = node('div', '', 'rates');
+    ramp.style.background = rainGradient(theme());
+    for (const mm of RATES) { const mark = node('span', String(mm)); mark.style.left = `${ratePlace(mm) * 100}%`; scale.append(mark); }
+    box.append(node('b', t('Rain, mm/h')), ramp, scale);
+  }
+  const swatches = node('div', '', 'swatches');
+  // Cut from the same texture as the map's.
+  if (chance) for (const percent of [20, 50, 80, 100]) {
+    const c = Object.assign(document.createElement('canvas'), { width: 60, height: 32 }), g = c.getContext('2d'), image = g.createImageData(60, 32), grain = ranks(), [r, green, b] = chanceAlone(theme());
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 60; x++) image.data.set([r, green, b, 255 * inkOf(cover(percent / 100), grain[(y >> 1) * SIDE + (x >> 1)])], (y * 60 + x) * 4);
+    g.putImageData(image, 0, 0);
+    const swatch = node('span'); swatch.append(c, `${percent}%`); swatches.append(swatch);
+  }
+  if (wind) for (const [speed, size] of [[5, .5], [20, .8], [60, 1.35]]) {
+    const swatch = node('span'); swatch.innerHTML = `<svg viewBox="0 0 24 24" style="transform:rotate(90deg) scale(${size / 1.35});opacity:${speed < 20 ? .5 : 1}"><path d="M12 21V3M7 9l5-6 5 6"/></svg>`;
+    swatch.append(String(speed)); swatches.append(swatch);
+  }
+  if (swatches.childElementCount) box.append(node('b', t(chance ? 'Chance' : 'Wind, km/h')), swatches);
+  box.append(node('small', field ? say('{1}, run of {2}', field.name, `${clock.weekday(field.run)} ${clock.clock(field.run)}`) : t('No forecast here at this time')));
+}
+// Rain comes ahead for everyone, wind only for those who look at it.
+const wanted = () => layer === 'wind' || remembered('wind', false) ? ['rain', 'wind0'] : ['rain'];
+const settled = () => drawMap().then(() => ahead(viewOf(map), wanted()));
+map.on('load', settled);
+map.on('moveend', () => { const c = map.getCenter(); remember('camera', { center: [c.lng, c.lat], zoom: map.getZoom() }); settled(); });
+map.on('error', event => console.info('Map:', event.error?.message));
+new ResizeObserver(() => map.resize()).observe($('map'));
+darkScheme.addEventListener('change', () => { weather.setTheme(theme()); map.once('idle', drawMap); });
+function showLayer() { for (const b of $('layers').children) b.setAttribute('aria-checked', String(b.dataset.layer === layer)); }
+$('layers').onclick = event => {
+  const b = event.target.closest('[data-layer]'); if (!b) return;
+  layer = b.dataset.layer; remember('layer', layer); if (layer === 'wind') remember('wind', true);
+  showLayer(); settled();
+};
+showLayer();
+
+// ---- The panorama ----
+const falling = createPrecipitation($('falling')), pano = $('pano'), heroScale = () => Math.min(2.5, devicePixelRatio || 1);
+let azimuth = null, noonPictures = new Map(), settle = 0, note = '';
+const PICTURES = 'aer-pictures', KEEP_PICTURES = 80;
+// Finished pictures are kept on the device, so that a place seen before
+// shows at once, before its terrain is ready again.
+const pictureKey = (kind, t) => `https://aer.invalid/${keyOf(place)}/${kind}/${Math.round(t / HOUR)}`;
+async function keepPicture(key, source, gain) {
+  if (!globalThis.caches) return;
+  const blob = await new Promise(done => source.toBlob(done, 'image/jpeg', .82));
+  if (!blob) return;
+  try {
+    const cache = await caches.open(PICTURES);
+    await cache.delete(key);
+    await cache.put(key, new Response(blob, { headers: { 'Content-Type': 'image/jpeg', 'X-Gain': String(gain) } }));
+    const keys = await cache.keys();
+    await Promise.all(keys.slice(0, Math.max(0, keys.length - KEEP_PICTURES)).map(k => cache.delete(k)));
+  } catch { /* no room: drawn again next time */ }
+}
+const keptPicture = async key => { try { const hit = await caches.match(key, { cacheName: PICTURES }); return hit && { blob: await hit.blob(), gain: Number(hit.headers.get('X-Gain')) || 1 }; } catch { return null; } };
+function viewNote() {
+  const far = nearest(time)?.maybe;
+  $('view').classList.toggle('far', !!far);
+  $('view-note').textContent = far ? t('Too far ahead to draw the sky') : note ? t(note) : '';
+}
+const panorama = createPanorama({ onState: ({ kind, message }) => {
+  if (kind === 'building') note = 'Drawing the panorama…';
+  if (kind === 'error') { note = navigator.onLine === false ? 'The panorama needs a connection' : 'No panorama here right now'; console.warn('Panorama:', message); }
+  if (kind === 'ready') { azimuth = remembered('azimuths', {})[keyOf(place)] ?? openView(panorama.surface.profile); }
+  if (kind === 'ready' || kind === 'weather') { drawView(); drawDays(); }
+  viewNote();
+} });
+function drawView(moving = false) {
+  const h = nearest(time), box = $('view').getBoundingClientRect(), mine = place, at = time;
+  if (!panorama.surface || !h || h.maybe || !box.width) { if (h?.maybe) falling.update(null); return; }
+  panorama.draw({ date: new Date(at), W: box.width, H: box.height, az: azimuth, scale: heroScale(), moving, show: (source, { gain, view, done }) => {
+    if (mine !== place) return;
+    if (pano.width !== source.width || pano.height !== source.height) { pano.width = source.width; pano.height = source.height; }
+    pano.getContext('2d').drawImage(source, 0, 0);
+    pano.style.setProperty('--gain', gain.toFixed(2));
+    pano.classList.add('drawn');
+    falling.update(nearest(time)?.maybe ? null : { forecast: view.local, W: view.W, H: view.H, radius: view.radius, rotation: view.rotation, light: view.light });
+    if (note) { note = ''; viewNote(); }
+    if (done) keepPicture(pictureKey('view', at), pano, gain);
+  } });
+}
+// The days' small pictures: the sky at noon, or now when noon is past.
+const pictureTime = d => Math.max(hours[0]?.t ?? 0, clock.at(d, 12));
+const forecastDays = () => [...new Set(hours.filter(h => !h.maybe).map(h => clock.dayOf(h.t)))];
+function setPicture(d, blob, gain) {
+  const old = noonPictures.get(d); if (old) URL.revokeObjectURL(old.url);
+  noonPictures.set(d, { url: URL.createObjectURL(blob), gain }); showPictures();
+}
+function showPictures() {
+  for (const row of $('days').querySelectorAll('.d')) { const p = noonPictures.get(+row.dataset.day), thumb = row.querySelector('.thumb'); if (p && thumb) { thumb.style.backgroundImage = `url(${p.url})`; thumb.style.filter = `brightness(${p.gain.toFixed(2)})`; } }
+}
+function drawDays() {
+  if (!panorama.surface || !hours.length) return;
+  const mine = place;
+  panorama.pictures(forecastDays().map(d => ({ date: new Date(pictureTime(d)), W: 192, H: 92, az: azimuth, scale: 1.5, show: (source, { gain }) => {
+    if (mine !== place) return;
+    const copy = Object.assign(document.createElement('canvas'), { width: source.width, height: source.height });
+    copy.getContext('2d').drawImage(source, 0, 0);
+    copy.toBlob(blob => { if (blob && mine === place) setPicture(d, blob, gain); }, 'image/jpeg', .82);
+    keepPicture(pictureKey('day', pictureTime(d)), copy, gain);
+  } })));
+}
+async function showKept(mine) {
+  const view = await keptPicture(pictureKey('view', time));
+  if (view && mine === visit && !panorama.surface) {
+    const image = await createImageBitmap(view.blob).catch(() => null);
+    if (image && mine === visit && !panorama.surface) { pano.width = image.width; pano.height = image.height; pano.getContext('2d').drawImage(image, 0, 0); pano.style.setProperty('--gain', view.gain); pano.classList.add('drawn'); }
+  }
+  for (const d of forecastDays()) { const kept = await keptPicture(pictureKey('day', pictureTime(d))); if (mine !== visit) return; if (kept && !noonPictures.has(d)) setPicture(d, kept.blob, kept.gain); }
+}
+// Turning the view sideways; the direction is kept for the place.
+function turn(degrees, done) {
+  if (azimuth === null) return;
+  azimuth = (azimuth + degrees + 360) % 360;
+  drawView(!done);
+  if (!done) return;
+  const all = { ...remembered('azimuths', {}) }; delete all[keyOf(place)];
+  remember('azimuths', Object.fromEntries([...Object.entries(all).slice(-60), [keyOf(place), Math.round(azimuth * 10) / 10]]));
+  drawDays();
+}
+let grip = null;
+pano.onpointerdown = event => { grip = event.clientX; pano.setPointerCapture(event.pointerId); };
+pano.onpointermove = event => { if (grip === null) return; const dx = event.clientX - grip; grip = event.clientX; if (dx) turn(-dx * 70 / pano.clientWidth, false); };
+pano.onpointerup = pano.onpointercancel = () => { if (grip !== null) { grip = null; turn(0, true); } };
+pano.onkeydown = event => { const s = { ArrowLeft: -5, ArrowRight: 5 }[event.key]; if (s) { event.preventDefault(); turn(s, true); } };
+new ResizeObserver(() => drawView()).observe($('view'));
+
+// ---- Time: one for everything ----
+const WIDTH = 44, strip = $('hours');
+const nearest = when => hours.length ? hours.reduce((a, b) => Math.abs(b.t - when) < Math.abs(a.t - when) ? b : a) : null;
+let quiet = 0, drawing = 0;
+function setTime(when, scroll = true) {
+  const h = nearest(when); if (!h) return;
+  time = h.t; numbers(); viewNote();
+  if (scroll) { quiet = performance.now() + 150; strip.scrollLeft = hours.indexOf(h) * WIDTH + WIDTH / 2; }
+  clearTimeout(drawing); drawing = setTimeout(drawMap, 60);
+  drawView(true); clearTimeout(settle); settle = setTimeout(() => drawView(), 220);
+}
+function numbers() {
+  const h = nearest(time);
+  $('when').textContent = h ? `${clock.day(time)}, ${clock.clock(time)}` : '';
+  strip.setAttribute('aria-label', t('Time')); strip.setAttribute('aria-valuetext', $('when').textContent); strip.setAttribute('aria-valuemax', String(Math.max(0, hours.length - 1))); strip.setAttribute('aria-valuenow', String(Math.max(0, hours.indexOf(h))));
+  if (!h) return;
+  const chance = Math.round(h.chance ?? 0);
+  $('now-number').textContent = h.maybe ? `${chance}%` : `${Math.round(h.temperature)}°`;
+  $('now-sky').textContent = h.maybe ? t('Chance of rain') : skyWords(h.code);
+  $('now-more').textContent = h.maybe ? say('{1} of 51 forecasts have rain', Math.round(h.chance * .51))
+    : [h.precipitation >= .1 && `${h.precipitation.toFixed(1)} mm`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && say('Wind {1} km/h {2}, gusts {3}', Math.round(h.wind), compass(h.windDirection), Math.round(h.gusts))].filter(Boolean).join(' · ');
+  for (const d of $('days').querySelectorAll('.d')) d.setAttribute('aria-current', String(+d.dataset.day === clock.dayOf(time)));
+}
+strip.onscroll = () => {
+  if (performance.now() < quiet || !hours.length) return;
+  const h = hours[Math.max(0, Math.min(hours.length - 1, Math.floor(strip.scrollLeft / WIDTH)))];
+  if (h.t !== time) setTime(h.t, false);
+};
+strip.onclick = event => { const cell = event.target.closest('.h'); if (cell) setTime(hours[[...strip.children].indexOf(cell)].t); };
+strip.onkeydown = event => { const s = { ArrowLeft: -1, ArrowRight: 1 }[event.key], next = s && hours[hours.indexOf(nearest(time)) + s]; if (next) { event.preventDefault(); setTime(next.t); } };
+$('days').onclick = event => { const row = event.target.closest('.d'); if (row) setTime(pictureTime(+row.dataset.day)); };
+$('to-now').onclick = () => { stop(); if (hours.length) setTime(hours[0].t); };
+let playing = 0;
+function stop() { clearInterval(playing); playing = 0; $('play').classList.remove('on'); $('play').setAttribute('aria-label', 'Play'); $('play').title = 'Play'; }
+$('play').onclick = () => {
+  if (playing) return stop();
+  playing = setInterval(() => { const next = hours[hours.indexOf(nearest(time)) + 1]; if (next && !document.hidden) setTime(next.t); else stop(); }, 700);
+  $('play').classList.add('on'); $('play').setAttribute('aria-label', 'Pause'); $('play').title = 'Pause';
+};
+
+// ---- Hours and days ----
+const amountText = mm => mm < .1 ? t('Dry') : `${mm < 10 ? mm.toFixed(1) : Math.round(mm)} mm`;
+function render() {
+  $('place-name').textContent = nameOf(place);
+  strip.innerHTML = hours.map((h, i) => {
+    const first = !i || clock.dayOf(h.t) !== clock.dayOf(hours[i - 1].t), chance = Math.round(h.chance ?? 0), top = `${first ? `<em>${clock.day(h.t)}</em>` : ''}<small>${clock.hour(h.t)}</small>`;
+    return h.maybe ? `<div class="h maybe">${top}<u style="--mm:${chance * .6}px"></u><b>${chance}%</b></div>`
+      : `<div class="h">${top}${symbol(h.code, h.day)}<span>${Math.round(h.temperature)}°</span><u style="--mm:${h.precipitation < .1 ? 0 : Math.min(22, 4 + h.precipitation * 5)}px"></u><b>${chance >= 10 ? `${chance}%` : ''}</b></div>`;
+  }).join('');
+  const days = new Map(), today = clock.dayOf(Date.now());
+  for (const h of hours) { const d = clock.dayOf(h.t); if (!days.has(d)) days.set(d, []); days.get(d).push(h); }
+  let split = false;
+  $('days').innerHTML = [...days].map(([d, list]) => {
+    const noon = clock.at(d, 12), own = list.filter(h => !h.maybe), most = Math.round(Math.max(0, ...list.map(h => h.chance ?? 0)));
+    const name = `<span><b>${d === today ? t('Today') : clock.weekday(noon)}</b><small>${clock.date(noon)}</small></span>`;
+    // A day with only a few hours of full forecast left counts as far ahead.
+    if (!own.length || own.length < 6 && own.length < list.length) {
+      const head = split ? '' : `<h2>${t('Further ahead')}<small>${t('Only the chance of rain, from 51 forecasts')}</small></h2>`;
+      split = true;
+      return `${head}<button type="button" class="d maybe" data-day="${d}">${name}<span class="meter" style="--p:${most}%"></span><span class="t">${say('up to {1}%', most)}</span></button>`;
+    }
+    // A wet day shows its wettest hour, a dry one the hour of its picture.
+    const mm = own.reduce((sum, h) => sum + h.precipitation, 0), at = pictureTime(d), T = own.map(h => h.temperature);
+    const hour = mm >= .5 ? own.reduce((a, b) => b.precipitation > a.precipitation ? b : a) : own.reduce((a, b) => Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a);
+    return `<button type="button" class="d" data-day="${d}">${name}<span class="thumb"></span>${symbol(hour.code, mm >= .5 || hour.day)}<small>${amountText(mm)}${most >= 10 ? `<i>${say('{1}% chance', most)}</i>` : ''}</small><span class="t"><b>${Math.round(Math.max(...T))}°</b><small>${Math.round(Math.min(...T))}°</small></span></button>`;
+  }).join('');
+  showPictures();
+}
+// The chance of rain at the place, for the hours each step covers, and as
+// steps of its own past the last hour.
+async function addChance(mine) {
+  const here = { centre: [place.lat, place.lon], bounds: null }, last = hours.at(-1).t, from = hours[0].t, later = [];
+  await pack.open();
+  let before = 0;
+  for (const when of pack.times('chance', here)) {
+    if (when >= from) {
+      const got = await pack.rain(when, here, 'chance'), chance = got && rainAt(got, place.lon, place.lat);
+      if (mine !== visit) return;
+      if (chance != null) { for (const h of hours) if (h.t > before && h.t <= when) h.chance = chance; if (when > last) later.push({ t: when, chance, maybe: true }); }
+    }
+    before = when;
+  }
+  hours.push(...later);
+}
+async function load({ keepTime = false } = {}) {
+  const mine = ++visit, at = [place.lat, place.lon];
+  hours = []; azimuth = null; note = '';
+  for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
+  noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
+  clock = placeTime(...at); render(); numbers(); viewNote();
+  $('now-number').textContent = ''; $('now-sky').textContent = t('Loading the forecast…'); $('now-more').textContent = '';
+  let forecast;
+  try { forecast = await loadForecast(at).catch(() => loadForecast(at)); } catch (error) {
+    if (mine !== visit) return;
+    console.warn('Forecast:', error);
+    $('now-sky').textContent = t('The forecast did not load'); $('now-more').textContent = t(navigator.onLine === false ? 'No connection' : 'Tap Now to try again');
+    loaded = 0; return;
+  }
+  if (mine !== visit) return;
+  const start = Math.floor(Date.now() / HOUR) * HOUR;
+  hours = forecast.time.map((s, i) => ({ t: s * 1000, temperature: forecast.temperature[i], code: forecast.code[i], day: !!forecast.day[i], precipitation: forecast.precipitation[i] ?? 0, wind: forecast.wind[i], gusts: forecast.gusts[i], windDirection: forecast.windDirection[i] }))
+    .filter(h => h.t >= start && h.temperature != null && h.code != null);
+  loaded = start;
+  if (!hours.length) { $('now-sky').textContent = t('No forecast here'); return; }
+  if (!keepTime) time = hours[0].t;
+  render(); setTime(time);
+  showKept(mine);
+  panorama.open(at, forecast);
+  try { await addChance(mine); } catch (error) { console.warn('Chance of rain:', error); }
+  if (mine === visit) { render(); setTime(time); }
+}
+$('to-now').addEventListener('click', () => { if (!loaded) load(); });
+// Back after a while: a new hour, perhaps a new forecast.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && loaded && Math.floor(Date.now() / HOUR) * HOUR > loaded) { load({ keepTime: time > Date.now() }); settled(); } });
+addEventListener('online', () => { if (!loaded) load(); settled(); });
+
+// ---- Choosing a place ----
+const recent = () => remembered('recent', []);
+function choose(next, { move = true } = {}) {
+  if (!samePlace(next, place) || next.name !== place.name) {
+    place = { name: next.name || null, lat: next.lat, lon: next.lon };
+    remember('place', place); remember('recent', [place, ...recent().filter(p => !samePlace(p, place))].slice(0, 8));
+    load({ keepTime: true });
+  }
+  weather.place(place, move);
+}
+const dialog = $('search'), input = $('search-input');
+let typing = 0, asking = null;
+function results(list, hint = '') {
+  $('search-hint').textContent = hint ? t(hint) : '';
+  $('search-results').replaceChildren(...list.map(f => {
+    const li = node('li'), b = node('button'); b.type = 'button';
+    b.append(node('b', nameOf(f)), node('small', [f.kindLabel || t(KINDS[f.code] || ''), f.region].filter(Boolean).join(' · ')));
+    b.onclick = () => { dialog.close(); choose(f); };
+    li.append(b); return li;
+  }));
+}
+function find() {
+  clearTimeout(typing); asking?.abort(); asking = null;
+  const text = input.value.trim(), point = parseCoordinates(text);
+  if (point) return results([{ name: null, lat: point[0], lon: point[1], kindLabel: t('Coordinates') }]);
+  if (!text) return results(recent(), recent().length ? 'Recent places' : '');
+  if (text.length < 3) return results([], 'Type at least 3 letters');
+  $('search-hint').textContent = t('Searching…');
+  typing = setTimeout(async () => {
+    const job = asking = new AbortController();
+    try {
+      const c = map.getCenter(), found = await searchWorld(text, [c.lat, c.lng], { signal: job.signal, limit: 12 });
+      if (asking === job) results(found, found.length ? '' : 'Nothing found');
+    } catch (error) { if (!job.signal.aborted) results([], navigator.onLine === false ? 'Search needs a connection' : 'Search is not available right now'); }
+  }, 350);
+}
+input.oninput = find;
+input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); $('search-results').querySelector('button')?.click(); } };
+$('open-search').onclick = () => { input.value = ''; dialog.showModal(); find(); input.focus(); };
+$('open-options').onclick = () => $('options').showModal();
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', event => { if (event.target === d) d.close(); });
+$('locate').onclick = () => {
+  if (!navigator.geolocation) return;
+  $('locate').disabled = true;
+  navigator.geolocation.getCurrentPosition(({ coords }) => { $('locate').disabled = false; choose({ name: t('My location'), lat: +coords.latitude.toFixed(4), lon: +coords.longitude.toFixed(4) }); },
+    () => { $('locate').disabled = false; note = 'Your position is not available'; viewNote(); setTimeout(() => { if (note === 'Your position is not available') { note = ''; viewNote(); } }, 4000); }, { timeout: 15000, maximumAge: 300000 });
+};
+
+onLanguageChange(() => { render(); numbers(); viewNote(); legend(); });
+load();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.info('Offline copy:', error.message));
+// For tests.
+export { map, panorama, setTime, drawMap };
+export const state = () => ({ place, time, layer, hours, azimuth, shown, pictures: noonPictures.size, loaded });

@@ -1,0 +1,45 @@
+# Aer
+
+The weather on a quiet map of Europe, and each place's own skyline under the
+sky to come. No account, no key, no advertising.
+
+**One time for everything.** Scroll the strip of hours and the map, the
+panorama and the numbers follow. Tap a day for its noon, ▶ to let time run,
+**Now** to come back. Hours are those of the place.
+
+**Rain** (map): the colours are the amounts expected by the finest forecast
+that fills the view, from a light blue at 0.1 mm/h to red at 50. The holes are
+the uncertainty: certain rain is solid, and the fewer of ECMWF's 51 forecasts
+have rain, the more holes there are. The ground covered goes from nothing at a
+chance of 10 % to all at 95 %; rain of the finest forecast keeps at least 35 %.
+Where rain is possible but that forecast is dry, the colour is the lightest
+blue. After about a week there are no amounts any more, only the chance, up to
+15 days ahead. The percentages of a place are read from the same forecasts.
+
+**Wind** (map): arrows at 10 m above the ground, longer and darker for
+stronger wind.
+
+**Panorama**: Terra's renderer, with the real terrain and Sun and the
+forecast's clouds, haze, snow line and rain. The kind, height and amount of
+the clouds are forecast, their shapes are not. It first looks to the most open
+side towards the south; drag it sideways to turn, and the direction is kept
+for that place. The night is drawn brighter than it is. Pictures are kept on
+the device and show at once the next time, while the terrain is prepared.
+
+**Place**: search a name or coordinates (Photon, OpenStreetMap), tap the map,
+or use your position. Outside Europe there is no map forecast and no chance of
+rain, but the hours, the days and the panorama work.
+
+## How it works
+
+- `app.js` the page; `map.js` the map; `rain.js` colours, texture and picture
+  of the rain; `pack-ahead.js` the forecast pack (`../terra/weather-pack.js`,
+  made by `../tools/weather-pack.mjs`) with files fetched ahead: the chance of
+  rain whole, then two days of rain, and of wind once that layer has been used;
+  `panorama.js` the skyline; `place-time.js` the place's clock; `symbols.js`.
+- Numbers, clouds and snow line of a place come from Open-Meteo directly
+  (`../js/weather.js`), one place at a time, kept for an hour.
+- `sw.js` keeps the app itself offline. The map and new forecasts need a
+  connection.
+- Messages are in `translations.js` (Italian, French, German, Spanish).
+- Tests: `node tests/aer.mjs`, and `node tests/aer-browser.mjs` (Playwright).

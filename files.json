@@ -12,10 +12,33 @@
   "aqua/sw.js": {
    "version": "aqua-v59",
    "digest": "22d2e9bc3ea7785d"
+  },
+  "aer/sw.js": {
+   "version": "aer-v3",
+   "digest": "505bd0d44757083c"
   }
  },
  "files": {
   "": "5859fd26575f7d2e",
+  "aer/": "217f2568f2966830",
+  "aer/aer.css": "75f5216e9c2d355c",
+  "aer/app.js": "5f2e665ea05fe5ac",
+  "aer/config.js": "01f562d5d10761c1",
+  "aer/icon-180.png": "a99dd75f6d72cd2c",
+  "aer/icon-192.png": "54649b2df41ce60c",
+  "aer/icon-512.png": "ac246480e0ac028b",
+  "aer/icon-maskable-512.png": "e2579bc1c659e1e1",
+  "aer/icon.svg": "552e4649ec6a38c7",
+  "aer/index.html": "217f2568f2966830",
+  "aer/manifest.webmanifest": "cc160d85f327b46e",
+  "aer/map.js": "d02091bbf1bda6eb",
+  "aer/pack-ahead.js": "4da9fd8b04fef888",
+  "aer/panorama.js": "b94d43fa99b2fce8",
+  "aer/place-time.js": "d4449880007f3f88",
+  "aer/rain.js": "07c2b6ce978361e9",
+  "aer/README.md": "fa54bd2431a1867b",
+  "aer/symbols.js": "c7f73ae1979299c1",
+  "aer/translations.js": "a9f3505bcbc0b8c0",
   "aqua/": "e7165013137addb3",
   "aqua/app.js": "f183340eda418c59",
   "aqua/aqua.css": "d55cc67170c47eb9",

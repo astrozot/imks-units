@@ -23,6 +23,13 @@ hazards, restricted and other marine areas, and Terra's rain radar over sea
 and land. Browse online or save areas for offline use. See
 [Aqua's guide](aqua/README.md).
 
+[![Aer](https://img.shields.io/badge/Web_App-Aer-lightblue)](https://astrozot.github.io/imks-units/aer/)
+
+**[Aer](aer/)** is the fifth standalone app (a first version): the weather on
+a quiet map of Europe, with the amount of rain and how likely it is on the
+same map, wind, and each place's own skyline under the forecast sky; the
+chance of rain goes up to 15 days ahead. See [Aer's guide](aer/README.md).
+
 # iMKS Units
 
 For implemented astronomical corrections, validation results, remaining limits
@@ -62,8 +69,8 @@ as the service worker serves the cached copy first).
 
 Before committing changes to any app file, run `node tools/stamp-apps.mjs`.
 It records the content hash of every file the apps keep offline in
-`files.json` and bumps the version of each app whose files changed (Terra's
-and Aqua's `config.js` too). Installed apps then download only the changed
+`files.json` and bumps the version of each app whose files changed (Terra's,
+Aqua's and Aer's `config.js` too). Installed apps then download only the changed
 files when they update. `node tools/stamp-apps.mjs --check` (also run by
 `tests/app-files.mjs`) reports an out-of-date `files.json`, and `--staged`
 checks the files staged for commit, also listing any file the apps keep

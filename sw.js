@@ -25,7 +25,7 @@ FILES.push('js/skytrajectory.js', 'js/detailriseset.js', 'js/archaeo.js', 'js/he
 FILES.push('js/terrainlandcover.js', 'js/terraintiles.js', 'js/terrainfeatures.js', 'js/terrainnames.js', 'js/terrainnamesworker.js');
 FILES.push('js/terrainlens.js', 'js/errorbox.js', 'js/terrainringworker.js', 'js/terrainlandcoverworker.js');
 
-// --- Incremental updates: the same code in sw.js, terra/sw.js, aqua/sw.js ---
+// --- Incremental updates: the same code in sw.js, terra/sw.js, aqua/sw.js, aer/sw.js ---
 // files.json (written by tools/stamp-apps.mjs) holds the content hash of
 // every file the apps keep offline, and the version each service worker was
 // stamped for. A file whose hash is unchanged is copied from an app cache
@@ -34,7 +34,7 @@ FILES.push('js/terrainlens.js', 'js/errorbox.js', 'js/terrainringworker.js', 'js
 // files.json made for this very version, every file is downloaded, as
 // before: a list left stale can never mix old and new files. A cache stores
 // its own hashes last, so only a complete install lends files.
-const SHELL_CACHES = /^(imks|coelum|terra|aqua)-v\d+$/, SHELL_HASHES = new URL('.shell-files.json', ROOT).href;
+const SHELL_CACHES = /^(imks|coelum|terra|aqua|aer)-v\d+$/, SHELL_HASHES = new URL('.shell-files.json', ROOT).href;
 async function shellHashes() {
   try {
     const url = new URL('files.json', ROOT);
