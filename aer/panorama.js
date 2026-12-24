@@ -27,7 +27,7 @@ export const nightGain = sunAltitude => 1 + 1.6 * Math.max(0, Math.min(1, (-3 - 
 // `onState({ kind: 'building' | 'ready' | 'error', message })`.
 export function createPanorama({ onState = () => {} } = {}) {
   const canvas = document.createElement('canvas');
-  let renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, latitudeLongitude = null;
+  let renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, latitudeLongitude = null, failed = false;
   let main = null, queue = [], frame = 0, job = null, tries = 0;
 
   const weather = date => {
@@ -70,6 +70,11 @@ export function createPanorama({ onState = () => {} } = {}) {
     }
     wake();
   }
+  // The clouds' heights and the snow line come when they come.
+  function above(place, key) {
+    loadCloudProfile(place).then(p => { if (latitudeLongitude === key) { profile = p; onState({ kind: 'weather' }); } }).catch(() => {});
+    snowForecasts(place).then(s => { if (latitudeLongitude === key) { snow = s; onState({ kind: 'weather' }); } }).catch(() => {});
+  }
   canvas.addEventListener('webglcontextlost', event => event.preventDefault());
   canvas.addEventListener('webglcontextrestored', () => { renderer = createTerrainRenderer(canvas); if (surface) renderer.setMeshes(surface.meshes); wake(); });
 
@@ -81,9 +86,7 @@ export function createPanorama({ onState = () => {} } = {}) {
       const mine = abort = new AbortController(), key = place.join();
       latitudeLongitude = key; forecast = weatherForecast;
       onState({ kind: 'building' });
-      // The clouds' heights and the snow line come when they come.
-      loadCloudProfile(place).then(p => { if (latitudeLongitude === key) { profile = p; onState({ kind: 'weather' }); } }).catch(() => {});
-      snowForecasts(place).then(s => { if (latitudeLongitude === key) { snow = s; onState({ kind: 'weather' }); } }).catch(() => {});
+      above(place, key);
       try {
         const data = await computeWalkingView({ online: true }, place, { signal: mine.signal });
         if (abort !== mine) { data.cancelCover?.(); return; }
@@ -100,16 +103,21 @@ export function createPanorama({ onState = () => {} } = {}) {
         renderer.setCover(cover.cover);
         onState({ kind: 'weather' });
       } catch (error) {
-        if (abort === mine) onState({ kind: 'error', message: error.message });
+        if (abort === mine) { failed = true; onState({ kind: 'error', message: error.message }); }
       }
     },
-    setForecast(next) { forecast = next; },
+    // A newer forecast for the same place: the terrain stays (or, if it
+    // failed, is tried again).
+    refresh(place, next) {
+      if (failed) return this.open(place, next);
+      forecast = next; onState({ kind: 'weather' }); above(place, place.join());
+    },
     // The large view: { date, W, H, az, scale, moving, show(canvas, info) }.
     draw(request) { main = request; wake(); },
     // The small pictures, replacing those not yet drawn.
     pictures(list) { queue = list; wake(); },
     close() {
-      abort?.abort(); abort = null; surface = forecast = profile = snow = null; main = null; queue = []; job = null;
+      abort?.abort(); abort = null; failed = false; surface = forecast = profile = snow = null; main = null; queue = []; job = null;
       cancelAnimationFrame(frame); frame = 0;
     },
   };

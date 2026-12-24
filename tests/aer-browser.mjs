@@ -38,10 +38,13 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const site = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch({ executablePath: process.env.CHROME });
 const deadline = setTimeout(() => { console.error('Too slow'); process.exit(1); }, 80000);
 try {
+  let asked = 0, meteoDown = false;
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'America/New_York', serviceWorkers: 'block' }), errors = [];
   await context.addInitScript(() => { globalThis.IMKS_WEATHER_ONLINE = true; });
   await context.route(url => url.origin !== site, route => {
     const url = route.request().url(), headers = { 'Access-Control-Allow-Origin': '*' };
+    if (/open-meteo\.com/.test(url) && meteoDown) return route.abort();
+    if (/open-meteo\.com/.test(url)) asked++;
     if (/open-meteo\.com/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: openMeteo(url) });
     if (/openfreemap\.org\/planet$/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/none/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 }) });
     if (/openfreemap/.test(url)) return route.fulfill({ status: 204, headers });
@@ -93,6 +96,16 @@ try {
   assert.equal(await page.evaluate(() => A.map.getLayoutProperty('wind', 'visibility')), 'none');
   await page.evaluate(() => A.setTime(A.state().hours.at(-1).t)); await settle(() => /Only the chance/.test(document.querySelector('#legend').textContent)); await page.click('#to-now');
   await page.click('[data-layer="rain"]'); await settle(() => A.state().shown?.amount || A.state().shown?.chance);
+
+  // An hour later, back on screen: the hours move on without clearing the page; a later time stays.
+  const later = async () => { await page.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 3600e3; window.cleared = false; new MutationObserver(() => { window.cleared ||= !document.querySelector('.h'); }).observe(document.querySelector('#hours'), { childList: true }); document.dispatchEvent(new Event('visibilitychange')); }); };
+  asked = 0; await later(); await settle(() => A.state().loaded === Math.floor(Date.now() / 36e5) * 36e5);
+  const next = await state(); assert.equal(next.first, now.first + 36e5); assert.equal(next.time, next.first, 'now moves on'); assert.ok(next.maybe > 0 && asked > 0); assert.equal(await page.evaluate(() => window.cleared), false);
+  await page.evaluate(() => A.setTime(A.state().hours[5].t)); const kept = (await state()).time; await later(); await settle(() => A.state().loaded === Math.floor(Date.now() / 36e5) * 36e5);
+  assert.equal((await state()).time, kept, 'a chosen time stays');
+  // Without a connection the hours gone by still go.
+  meteoDown = true; await later(); await settle(f => A.state().hours[0].t === Math.floor(Date.now() / 36e5) * 36e5); assert.ok(await page.evaluate(() => A.state().loaded < A.state().hours[0].t)); meteoDown = false;
+  await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); await settle(() => A.state().hours.length);
 
   // Search: a name is text, never markup; the clock becomes the place's.
   await page.click('#open-search'); await page.fill('#search-input', 'athi'); await page.waitForSelector('#search-results button');

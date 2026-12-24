@@ -19,6 +19,7 @@ async function site() {
       if (!it.workers && url === '/aer/sw.js') throw new Error('none');
       let target = path.join(root, url); if ((await fs.stat(target)).isDirectory()) target = path.join(target, 'index.html');
       let body = await fs.readFile(target);
+      if (it.next && ['/aer/sw.js', '/aer/config.js', '/files.json'].includes(url)) body = String(body).replace(/aer-v\d+/g, 'aer-v9999').replace(/("aer\/config\.js": *")\w+/, '$1ffffffffffffffff');
       if (url === '/terra/weather-pack.js' && !it.fresh) body = String(body).replace('export const entryFiles', 'const entryFiles');
       res.setHeader('Content-Type', types[path.extname(target)] || 'application/octet-stream'); res.setHeader('Cache-Control', 'max-age=600');
       res.end(body);
@@ -47,6 +48,15 @@ try {
       assert.equal(mixed(errors), 1, 'the mix happened, once'); assert.equal(await page.locator('#error-box', { hasText: 'export named' }).count(), 0, 'and was not shown');
       if (workers) assert.ok(await page.evaluate(() => navigator.serviceWorker.controller.scriptURL.endsWith('/aer/sw.js')));
     })),
+    // A new version while the page is open: installed, offered, and there after a tap.
+    visit('new version', async ({ s, page, errors }) => {
+      s.fresh = true; await page.goto(`${s.origin}/aer/`); await started(page);
+      await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/aer/sw.js')); await page.waitForTimeout(500);
+      assert.ok(await page.isHidden('#update'), 'nothing to offer at first');
+      s.next = true; await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await page.waitForSelector('#update:not([hidden])'); await Promise.all([page.waitForEvent('load'), page.click('#update-now')]); await started(page);
+      assert.equal(await page.evaluate(async () => (await import('/aer/config.js')).APP_SHELL_VERSION), 'aer-v9999'); await page.waitForTimeout(500); assert.ok(await page.isHidden('#update')); assert.deepEqual(errors, []);
+    }),
     // A site that is really broken: one repair, then the error shows.
     visit('broken', async ({ s, page, loads }) => {
       await page.goto(`${s.origin}/aer/`); await page.waitForSelector('#error-box');
@@ -65,5 +75,5 @@ try {
       assert.deepEqual(kept, [], 'the root app keeps nothing of Aer');
     }),
   ]);
-  console.log('First visits: old copies in the browser or in the root worker are repaired or not used, and a real error still shows.');
+  console.log('First visits: old copies in the browser or in the root worker are repaired or not used, a real error still shows, and a new version is offered.');
 } finally { clearTimeout(deadline); await browser.close(); }

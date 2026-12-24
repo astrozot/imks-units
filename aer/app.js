@@ -9,7 +9,7 @@ import { createPrecipitation } from '../js/precipitation.js';
 import { rainAt } from '../terra/weather-pack.js';
 import { searchWorld, KINDS } from '../terra/search.js';
 import { parseCoordinates, formatCoordinates } from '../terra/coordinates.js';
-import { WEATHER_PACK } from './config.js';
+import { APP_SHELL_VERSION, WEATHER_PACK } from './config.js';
 import { placeTime, HOUR } from './place-time.js';
 import { packAhead } from './pack-ahead.js';
 import { weatherMap, viewOf } from './map.js';
@@ -279,20 +279,24 @@ function render() {
 }
 // The chance of rain at the place, for the hours each step covers, and as
 // steps of its own past the last hour.
-async function addChance(mine) {
-  const here = { centre: [place.lat, place.lon], bounds: null }, last = hours.at(-1).t, from = hours[0].t, later = [];
+async function addChance(list, mine) {
+  const here = { centre: [place.lat, place.lon], bounds: null }, last = list.at(-1).t, from = list[0].t, later = [];
   await pack.open();
   let before = 0;
   for (const when of pack.times('chance', here)) {
     if (when >= from) {
       const got = await pack.rain(when, here, 'chance'), chance = got && rainAt(got, place.lon, place.lat);
       if (mine !== visit) return;
-      if (chance != null) { for (const h of hours) if (h.t > before && h.t <= when) h.chance = chance; if (when > last) later.push({ t: when, chance, maybe: true }); }
+      if (chance != null) { for (const h of list) if (h.t > before && h.t <= when) h.chance = chance; if (when > last) later.push({ t: when, chance, maybe: true }); }
     }
     before = when;
   }
-  hours.push(...later);
+  list.push(...later);
 }
+// The hours of a forecast from the current one on.
+const thisHour = () => Math.floor(Date.now() / HOUR) * HOUR;
+const hoursOf = forecast => forecast.time.map((s, i) => ({ t: s * 1000, temperature: forecast.temperature[i], code: forecast.code[i], day: !!forecast.day[i], precipitation: forecast.precipitation[i] ?? 0, wind: forecast.wind[i], gusts: forecast.gusts[i], windDirection: forecast.windDirection[i] }))
+  .filter(h => h.t >= thisHour() && h.temperature != null && h.code != null);
 async function load({ keepTime = false } = {}) {
   const mine = ++visit, at = [place.lat, place.lon];
   hours = []; azimuth = null; note = '';
@@ -308,22 +312,48 @@ async function load({ keepTime = false } = {}) {
     loaded = 0; return;
   }
   if (mine !== visit) return;
-  const start = Math.floor(Date.now() / HOUR) * HOUR;
-  hours = forecast.time.map((s, i) => ({ t: s * 1000, temperature: forecast.temperature[i], code: forecast.code[i], day: !!forecast.day[i], precipitation: forecast.precipitation[i] ?? 0, wind: forecast.wind[i], gusts: forecast.gusts[i], windDirection: forecast.windDirection[i] }))
-    .filter(h => h.t >= start && h.temperature != null && h.code != null);
-  loaded = start;
+  hours = hoursOf(forecast);
+  loaded = thisHour();
   if (!hours.length) { $('now-sky').textContent = t('No forecast here'); return; }
   if (!keepTime) time = hours[0].t;
   render(); setTime(time);
   showKept(mine);
   panorama.open(at, forecast);
-  try { await addChance(mine); } catch (error) { console.warn('Chance of rain:', error); }
+  try { await addChance(hours, mine); } catch (error) { console.warn('Chance of rain:', error); }
   if (mine === visit) { render(); setTime(time); }
 }
 $('to-now').addEventListener('click', () => { if (!loaded) load(); });
-// Back after a while: a new hour, perhaps a new forecast.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && loaded && Math.floor(Date.now() / HOUR) * HOUR > loaded) { load({ keepTime: time > Date.now() }); settled(); } });
-addEventListener('online', () => { if (!loaded) load(); settled(); });
+// A new hour, while Aer is on screen or when it comes back to it: the hours
+// gone by go at once, then the new forecast takes the place of the old one
+// without clearing the page. What shows the present moves on with it; a later
+// time that was chosen stays. Without a new forecast, again after a while.
+const TRY_AGAIN = 5 * 60e3;
+let tried = 0;
+function swap(next) {
+  const now = time <= hours[0].t;
+  hours = next;
+  for (const [d, p] of noonPictures) if (d < clock.dayOf(hours[0].t)) { URL.revokeObjectURL(p.url); noonPictures.delete(d); }
+  render(); setTime(now ? hours[0].t : Math.max(time, hours[0].t));
+}
+async function refresh() {
+  const start = thisHour();
+  if (document.hidden || !loaded || start <= loaded || playing || grip !== null || Date.now() - tried < TRY_AGAIN) return;
+  tried = Date.now();
+  const left = hours.filter(h => h.t >= start);
+  if (!left.some(h => !h.maybe)) { load({ keepTime: time > start }); settled(); return; }
+  if (left.length < hours.length) { swap(left); settled(); }
+  const mine = ++visit, at = [place.lat, place.lon], forecast = await loadForecast(at).catch(() => null);
+  if (mine !== visit || !forecast || forecast.stale) return;
+  const next = hoursOf(forecast);
+  if (!next.length) return;
+  try { await addChance(next, mine); } catch (error) { console.warn('Chance of rain:', error); }
+  if (mine !== visit) return;
+  loaded = start; tried = 0;
+  swap(next); panorama.refresh(at, forecast); settled();
+}
+setInterval(refresh, 60e3);
+document.addEventListener('visibilitychange', refresh);
+addEventListener('online', () => { tried = 0; if (!loaded) load(); else refresh(); settled(); });
 
 // ---- Choosing a place ----
 const recent = () => remembered('recent', []);
@@ -375,7 +405,29 @@ $('locate').onclick = () => {
 
 onLanguageChange(() => { render(); numbers(); viewNote(); legend(); });
 load();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.info('Offline copy:', error.message));
+
+// ---- New versions ----
+// Looked for at the start, when Aer comes back to the screen and every hour.
+// The worker installs one in the background; the page then offers it.
+async function offerUpdate() {
+  const worker = navigator.serviceWorker.controller;
+  if (worker?.scriptURL !== new URL('sw.js', location.href).href) return;
+  const version = await new Promise(resolve => {
+    const channel = new MessageChannel(), timeout = setTimeout(() => resolve(null), 5000);
+    channel.port1.onmessage = event => { clearTimeout(timeout); channel.port1.close(); resolve(event.data); };
+    worker.postMessage({ type: 'shell-version' }, [channel.port2]);
+  });
+  if (typeof version === 'string') $('update').hidden = version === APP_SHELL_VERSION;
+}
+$('update-now').onclick = () => location.reload();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', offerUpdate);
+  offerUpdate();
+  navigator.serviceWorker.register('./sw.js').then(registration => {
+    const look = () => { if (!document.hidden) registration?.update().catch(() => {}); };
+    document.addEventListener('visibilitychange', look); setInterval(look, HOUR);
+  }).catch(error => console.info('Offline copy:', error.message));
+}
 // For tests.
 export { map, panorama, setTime, drawMap };
 export const state = () => ({ place, time, layer, hours, azimuth, shown, pictures: noonPictures.size, loaded });

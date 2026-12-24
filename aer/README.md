@@ -45,7 +45,12 @@ rain, but the hours, the days and the panorama work.
   `panorama.js` the skyline; `place-time.js` the place's clock; `symbols.js`.
 - Numbers, clouds and snow line of a place come from Open-Meteo directly
   (`../js/weather.js`), one place at a time, kept for an hour.
+- At each new hour, on screen or on coming back to it, `refresh` in `app.js`
+  drops the hours gone by and replaces the forecast without clearing the page
+  (not while it plays or the panorama is being turned; again after five
+  minutes if there is no new forecast).
 - `sw.js` keeps the app itself offline. The map and new forecasts need a
-  connection.
+  connection. New versions are looked for at the start, on coming back and
+  every hour; once one is installed the page offers **Update now**.
 - Messages are in `translations.js` (Italian, French, German, Spanish).
 - Tests: `node tests/aer.mjs`, and `node tests/aer-browser.mjs` (Playwright).

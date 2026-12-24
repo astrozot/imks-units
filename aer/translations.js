@@ -21,6 +21,7 @@ export const messages = {
   "{1} of 51 forecasts have rain": ["{1} previsioni su 51 danno pioggia", "{1} prévisions sur 51 donnent de la pluie", "{1} von 51 Vorhersagen haben Regen", "{1} de 51 pronósticos dan lluvia"],
   "Wind {1} km/h {2}, gusts {3}": ["Vento {1} km/h {2}, raffiche {3}", "Vent {1} km/h {2}, rafales {3}", "Wind {1} km/h {2}, Böen {3}", "Viento {1} km/h {2}, rachas {3}"],
   "up to {1}%": ["fino al {1}%", "jusqu’à {1} %", "bis zu {1} %", "hasta el {1} %"],
+  "A new version of Aer is ready": ["È pronta una nuova versione di Aer", "Une nouvelle version d’Aer est prête", "Eine neue Version von Aer ist bereit", "Hay una nueva versión de Aer lista"],
   "Further ahead": ["Più avanti", "Plus tard", "Weiter voraus", "Más adelante"],
   "Only the chance of rain, from 51 forecasts": ["Solo la probabilità di pioggia, da 51 previsioni", "Seulement la probabilité de pluie, d’après 51 prévisions", "Nur die Regenwahrscheinlichkeit, aus 51 Vorhersagen", "Solo la probabilidad de lluvia, a partir de 51 pronósticos"],
   "Too far ahead to draw the sky": ["Troppo lontano nel tempo per disegnare il cielo", "Trop lointain pour dessiner le ciel", "Zu weit voraus, um den Himmel zu zeichnen", "Demasiado lejos en el tiempo para dibujar el cielo"],

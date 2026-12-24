@@ -25,6 +25,7 @@ header>*{pointer-events:auto}
 #legend .swatches{display:flex;justify-content:space-between}.swatches span{display:grid;justify-items:center;gap:1px}
 .swatches canvas{width:30px;height:16px;border-radius:3px;box-shadow:0 0 0 1px var(--line)}.swatches svg{width:22px;height:22px}
 main{position:absolute;inset:46% 0 0 0;margin-top:-14px;overflow-y:auto;background:var(--sheet);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px #0003;scrollbar-width:thin;overscroll-behavior:contain}
+#update{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 16px;font-size:14px}#update[hidden]{display:none}#update span{flex:1}#update button{height:36px;padding:0 14px;border-radius:18px;background:var(--ink);color:var(--sheet);font-size:14px;font-weight:600}
 #view{position:relative;aspect-ratio:2.15;overflow:hidden;background:linear-gradient(#7d97ab,#b9c8d0 62%,#6d7a80 62%,#5a666c);color:#fff;touch-action:pan-y}
 #view canvas{position:absolute;inset:0;width:100%;height:100%}
 #pano{opacity:0;filter:brightness(var(--gain,1));transition:opacity .4s,filter .4s;touch-action:pan-y;cursor:grab}#pano.drawn{opacity:1}
