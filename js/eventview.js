@@ -351,8 +351,10 @@ function mountMap(root, m, host, { head = "", caption = [], onSelectPlace = null
     if (gpu) gpu.canvas.hidden = !globe;
     osm.hidden = globe;
     osm.classList.toggle("dark", Boolean(TILES[view]?.dark));
-    hint.textContent = (globe ? "Drag to turn the Earth, pinch or scroll to zoom, double-tap to go back" : "Online map: drag to move, pinch or scroll to zoom") + (locationPicker ? `; ${pickHint || "tap a place, then choose Use this place"}` : canPick ? `; tap a place for the ${what} there` : "");
-    if (sim) hint.textContent += "; the penumbra darker where more of the Sun is covered, the umbra in a ring";
+    // A sentence each in its own element, to be translated separately.
+    const hints = [globe ? "Drag to turn the Earth, pinch or scroll to zoom, double-tap to go back" : "Online map: drag to move, pinch or scroll to zoom", locationPicker ? `; ${pickHint || "tap a place, then choose Use this place"}` : canPick ? `; tap a place for the ${what} there` : "",
+      sim ? "; the penumbra darker where more of the Sun is covered, the umbra in a ring" : ""];
+    hint.innerHTML = hints.filter(Boolean).map((text) => `<span>${esc(text)}</span>`).join("");
     host.store.set("mapView", view);
     if (globe) return redraw();
     osm.style.height = `${Math.round(Math.max(240, Math.min(root.clientWidth * (sim ? 1 : 1.1), window.innerHeight - (sim ? 380 : 260))))}px`;

@@ -1251,7 +1251,10 @@ function measureUnder() {
   if (navigator.standalone === true && /iPhone|iPod/.test(navigator.userAgent)) {
     const long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
     gap = (innerHeight >= innerWidth ? long : short) - innerHeight;
-    if (!(gap > 0 && gap <= 60)) gap = 0;
+    // In portrait, a page that starts below the status bar (no top inset) is
+    // shorter than the screen by that bar, not by a strip at the bottom.
+    const below = innerHeight >= innerWidth && !(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) > 0);
+    if (below || !(gap > 0 && gap <= 60)) gap = 0;
   }
   document.documentElement.classList.toggle('short-view', gap > 0);
 }

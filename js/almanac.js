@@ -5,6 +5,7 @@ import { planetConjunctions } from './eventspanel.js';
 import { mountSkyDateWheels } from './skydatewheel.js';
 import { refraction } from './coelum.js';
 import { drawPlanet, planetMap } from './skyview.js';
+import { t as translate } from './i18n.js';
 import { meteorShowers } from './meteors.js';
 export { meteorShowers } from './meteors.js';
 
@@ -337,7 +338,7 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
     input.onchange = () => {
       const parsed = parseSkyInput(`${input.value.trim()} 12:00`, zone);
       const valid = Number.isFinite(parsed) && validTime(parsed);
-      input.setCustomValidity(valid ? '' : `Enter a valid date from ${SKY_YEARS}.`);
+      input.setCustomValidity(valid ? '' : translate(`Enter a valid date from ${SKY_YEARS}.`));
       if (valid) { date = parsed; render(); root.querySelector('[data-almanac-today]').focus({ preventScroll: true }); } else input.reportValidity();
     };
     // Let the summary paint before the wider event search, which yields

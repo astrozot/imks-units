@@ -1245,7 +1245,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     } else if (trajectories.size) trajectoryReference=name;
     else if (name!==selected) clearTrajectoryHistory();
     const relativeTargets = [...trajectories.keys()].filter(n=>n!==trajectoryReference);
-    if (relativeTargets.length && trajectoryReference && (longPress || name !== selected)) say(`${relativeTargets.join(', ')} ${relativeTargets.length === 1 ? 'trajectory' : 'trajectories'} relative to ${trajectoryReference}.`);
+    if (relativeTargets.length && trajectoryReference && (longPress || name !== selected)) say(`${relativeTargets.map(n => translate(n)).join(', ')} ${relativeTargets.length === 1 ? 'trajectory' : 'trajectories'} relative to ${trajectoryReference}.`);
     selected = name;
     longSelection = longPress && trajectories.size > 0;
     const chosen = name && findObject(frame, name);
@@ -1869,7 +1869,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         }
       } catch (e) {
         if (terrainJob !== job || !root.isConnected || key !== terrainKey(place)) return;
-        terrainJob = null; syncLayers(); say(e.message); showTerrain(`${esc(e.message)}.${navigator.onLine === false ? ' Local terrain needs a connection for its first download.' : ''} <button type="button" class="coelum-chip" data-terrain="refresh">Try again</button>`); return;
+        terrainJob = null; syncLayers(); say(e.message); showTerrain(`<span>${esc(e.message)}.</span>${navigator.onLine === false ? ' <span>Local terrain needs a connection for its first download.</span>' : ''} <button type="button" class="coelum-chip" data-terrain="refresh">Try again</button>`); return;
       }
     }
     horizon = value;
@@ -2148,7 +2148,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   elevationInput.addEventListener('input', () => elevationInput.setCustomValidity(''));
   elevationInput.addEventListener('change', async () => {
     const h = Number(elevationInput.value.replace('−', '-'));
-    if (elevationInput.value.trim() === '' || !Number.isFinite(h) || h < -500 || h > 9000) { elevationInput.setCustomValidity('Enter the ground elevation in metres, between −500 and 9000.'); elevationInput.reportValidity(); return; }
+    if (elevationInput.value.trim() === '' || !Number.isFinite(h) || h < -500 || h > 9000) { elevationInput.setCustomValidity(translate('Enter the ground elevation in metres, between −500 and 9000.')); elevationInput.reportValidity(); return; }
     if (h === place[2]) return;
     await setPlace({ lat: place[0], lon: place[1], h, name: placeLabel, keepPanel: true });
   });

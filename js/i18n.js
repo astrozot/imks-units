@@ -1,4 +1,4 @@
-import { messages as shared } from './translations.js';
+import { messages as shared, translatedParts as sharedParts } from './translations.js';
 
 // Shared messages, plus those an app adds for its own interface (addMessages).
 const messages = { ...shared };
@@ -43,6 +43,11 @@ export function t(source, lang = language) {
     const result = parts.map(part => t(part, lang));
     if (result.some((part, i) => part !== parts[i])) translated = result.join(' · ');
   }
+  // A line assembled with a full stop its messages lack ("… · below the horizon.").
+  if (!translated && /[^.]\.$/.test(trimmed)) {
+    const part = trimmed.slice(0, -1), result = t(part, lang);
+    if (result !== part) translated = result + '.';
+  }
   return translated ? source.slice(0, source.indexOf(trimmed)) + translated + source.slice(source.indexOf(trimmed) + trimmed.length) : source;
 }
 // Compile parameterized messages once. Only whole messages are matched;
@@ -58,9 +63,7 @@ function compile() {
   foldedKeys = new Map(Object.keys(messages).map(key => [key.toLowerCase(), key]));
 }
 compile();
-// Messages whose substitutions are themselves UI words (a planet's or a
-// Moon phase's name, a settings path), translated in turn.
-const translatedParts = new Set(['{1} stays in place on the screen.', 'Heading aligned with {1}.', 'Point the phone toward {1}. Follow the red arrow; pinch to zoom if needed.', 'Point the phone toward {1}. Follow the red arrow; pinch to zoom if needed. Find {2} on {3}.', 'Moons of {1}', 'Close-up of {1}', 'Events of {1}\'s moons', '{1} visibility details', 'Show {1} in sky', 'Align with {1}', '{1}, {2}% illuminated; lunar surface at local midday', 'estimated: choose the phone model in {1}']);
+const translatedParts = new Set(sharedParts);
 // An app's own messages (Terra's, for example), in the same form as the
 // shared ones; substitutions listed in translated are translated in turn.
 // Call before initLanguage.

@@ -29,6 +29,19 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 
 #map { position: fixed; inset: 0; }
 
+/* Home-screen app, iOS 26 and later: iOS blurs the top of the page unless it
+   finds a fixed, full-width box over 10px tall there, whose colour it then
+   gives the status bar. It reads the declared colour: clipped to (no) text,
+   the box itself paints nothing. It must stay above everything else, and
+   needs a status bar style other than black-translucent (index.html). */
+.status-strip { display: none; }
+@media (display-mode: standalone) {
+  @supports (-webkit-touch-callout: none) {
+    .status-strip { display: block; position: fixed; inset: 0 0 auto; height: 12px; z-index: 2147483647; pointer-events: none; background-color: var(--paper); -webkit-background-clip: text; background-clip: text; }
+  }
+}
+.pano-open .status-strip { background-color: #16201e; }
+
 /* Status pill */
 .top { position: fixed; z-index: 3; top: calc(var(--safe-top) + 10px); left: calc(var(--gap) + var(--safe-left)); right: calc(var(--gap) + var(--safe-right)); pointer-events: none; }
 /* One bar: status symbol (tap: offline maps), map-centre elevation and

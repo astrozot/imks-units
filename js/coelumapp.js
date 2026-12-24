@@ -1,4 +1,4 @@
-import { initLanguage } from "./i18n.js";
+import { initLanguage, t as translate } from "./i18n.js";
 import { timezoneAt } from './timezoneboundaries.js';
 // Coelum, the sky of iMKS as an app of its own (coelum/index.html): the
 // explorer (coelumui.js) over the whole screen, now, at the place last
@@ -140,7 +140,7 @@ const sheetHost = (explorer, eventSky = null) => ({
 // occultation() in iMKS), the place's contacts; computed after the sheet
 // opens
 function openOccultation(x, place, explorer, sky) {
-  const head = `<p class="coelum-sheet-when">${esc(formatTime(x.t))}${place ? ` · from ${esc(explorer.placeLabel)}` : ""}</p>`, caption = [`${x.name} behind the Moon, ${formatTime(x.t)}`];
+  const head = `<p class="coelum-sheet-when">${esc(formatTime(x.t))}${place ? ` · seen from ${esc(explorer.placeLabel)}` : ""}</p>`, caption = [`${translate(`${x.name} behind the Moon`)}, ${formatTime(x.t)}`];
   let view = null;
   openSheet("Occultation", (root) => {
     root.innerHTML = `${head}<p class="coelum-panel-note">Drawing the map…</p>`;
@@ -158,7 +158,7 @@ const KIND = (k) => k[0].toUpperCase() + k.slice(1);
 function openEvent(kind, x, place, explorer, sky) {
   const host = sheetHost(explorer, sky);
   const title = `${KIND(kind === "solar" && x.l ? x.l.kind : x.e.kind)} ${kind} eclipse`;
-  const head = `<p class="coelum-sheet-when">${esc(formatTime(x.t))}${place ? ` · from ${esc(explorer.placeLabel)}` : ""}</p>`, caption = [`${title}, ${formatTime(x.t)}`];
+  const head = `<p class="coelum-sheet-when">${esc(formatTime(x.t))}${place ? ` · seen from ${esc(explorer.placeLabel)}` : ""}</p>`, caption = [`${translate(title)}, ${formatTime(x.t)}`];
   let view = null;
   openSheet(KIND(title), (root) => {
     if (kind === "lunar") { view = mountLunar(root, lunarDiagram(x.e, place), host, { head, caption }); return; }
