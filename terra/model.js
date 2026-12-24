@@ -1,6 +1,6 @@
 import { THEME_IDS, DEFAULT_THEME, theme } from './themes.js';
 // Path colours: null follows the map template.
-export const DEFAULTS = Object.freeze({ template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, pois: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', trails: false, official: false, radar: false, snow: false, snowView: 'forecast', storms: false, stormView: 'forecast', wind: false, windHeight: 2500, windAnimate: false, cloud: false, avalanche: false, avalancheView: 'regions', terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
+export const DEFAULTS = Object.freeze({ template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, pois: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', trails: false, official: false, radar: false, rainView: 'radar', snow: false, snowView: 'forecast', storms: false, stormView: 'forecast', wind: false, windHeight: 2500, windAnimate: false, cloud: false, avalanche: false, avalancheView: 'regions', terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
 export const WALKING_TIMES = ['tobler-mod', 'tobler', 'din'];
 // Geological map: one rock-type palette everywhere, or each survey's own map.
 export const GEOLOGY_STYLES = ['rocks', 'maps'];
@@ -8,6 +8,8 @@ export const GEOLOGY_STYLES = ['rocks', 'maps'];
 export const PANO_GROUNDS = ['cover', ...GEOLOGY_STYLES];
 // Snow layer: the forecast snow line, or recent satellite views.
 export const SNOW_VIEWS = ['forecast', 'satellite'];
+// Rain layer: the radar, or the forecast or its chance where a pack has them.
+export const RAIN_VIEWS = ['radar', 'forecast', 'chance'];
 // Thunderstorm layer: the forecast risk, or lightning seen live.
 export const STORM_VIEWS = ['forecast', 'live'];
 export const WEATHER_LAYERS = ['radar', 'snow', 'storms', 'wind', 'cloud', 'avalanche'];
@@ -35,6 +37,7 @@ export function preferences(value = {}) {
   // One weather layer at a time.
   const on = WEATHER_LAYERS.find(k => result[k]);
   for (const k of WEATHER_LAYERS) result[k] = k === on;
+  if (RAIN_VIEWS.includes(value.rainView)) result.rainView = value.rainView;
   if (SNOW_VIEWS.includes(value.snowView)) result.snowView = value.snowView;
   if (STORM_VIEWS.includes(value.stormView)) result.stormView = value.stormView;
   if (WIND_HEIGHTS.includes(value.windHeight)) result.windHeight = value.windHeight;

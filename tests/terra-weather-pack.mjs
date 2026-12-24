@@ -1,0 +1,105 @@
+// Forecast packs: the byte codes, the reader (steps, files, failures), the
+// Mercator picture and the packing tool's wind at a height.
+import assert from 'node:assert/strict';
+import { gzipSync } from 'node:zlib';
+import { rainCode, rainOf, speedCode, speedOf, differences, undoDifferences, stepsAround, weatherPack, rainAt, mercatorRows, chanceCode, chanceOf, entriesFor, entryFiles, NONE, PACK_FORMAT } from '../terra/weather-pack.js';
+import { windAtHeight, toVector, plainGrid, turnedGrid, reducedGrid, wantedRuns, MODELS } from '../tools/weather-pack.mjs';
+
+assert.deepEqual([0, .05, NaN].map(rainCode), [0, 0, NONE]);
+assert.ok(Number.isNaN(rainOf(NONE)) && Number.isNaN(chanceOf(chanceCode(NaN))));
+assert.deepEqual([0, 49.6, 100].map(chanceCode), [0, 50, 100]);
+for (const mm of [.1, .7, 5, 60, 200]) assert.ok(Math.abs(rainOf(rainCode(mm)) / mm - 1) < .016, `${mm} mm: ${rainOf(rainCode(mm))}`);
+assert.equal(rainCode(500), 254);
+for (const v of [-254, -31, 0, 1, 148]) assert.ok(Math.abs(speedOf(speedCode(v)) - v) <= 1);
+assert.ok(Number.isNaN(speedOf(speedCode(NaN))));
+const bytes = Uint8Array.from([5, 250, 3, 9, 9, 200]);
+assert.deepEqual(undoDifferences(differences(bytes, 3), 3), bytes);
+
+const T = 1.8e9, H = 3600;
+assert.deepEqual(stepsAround([T, T + 3 * H], (T + H) * 1000), [0, 1, 1 / 3]);
+assert.deepEqual(stepsAround([T, T + 3 * H], (T + 3 * H) * 1000), [1, 1, 0]);
+assert.equal(stepsAround([T], (T - 1) * 1000), null);
+
+// Two models: a fine one (rain for an hour, no wind aloft) inside a wide one
+// that has rain every three hours and wind with a place inside a mountain.
+const file = (nx, planes) => gzipSync(Buffer.concat(planes.map(p => differences(Uint8Array.from(p), nx))));
+const box = (west, south, d) => ({ west, south, dLon: d, dLat: d, nx: 2, ny: 2 });
+const layer = (path, times, perFile, planes, grid) => ({ path, times, perFile, planes, grid });
+const manifest = { format: PACK_FORMAT, kept: [], entries: [
+  { model: 'fine', name: 'FINE', run: new Date(T * 1000).toISOString(), bounds: [9, 45, 10, 46], layers: { rain: layer('f', [T, T + H], 1, 1, box(9, 45, 1)) } },
+  { model: 'wide', name: 'WIDE', run: new Date((T - 6 * H) * 1000).toISOString(), bounds: [0, 40, 20, 60], layers: { rain: layer('r', [T, T + 3 * H, T + 6 * H], 3, 1, box(0, 40, 20)), wind2000: layer('w', [T, T + 3 * H], 2, 2, box(0, 40, 20)) } }] };
+const wind = (u, v, hole) => [[u, u, u, hole ? NaN : u].map(speedCode), [v, v, v, hole ? NaN : v].map(speedCode)];
+const files = { 'x/latest.json': JSON.stringify(manifest), 'x/f/0.bin': file(2, [[0, 0, 0, 0]]), 'x/f/1.bin': file(2, [[4, 4, 4, 4].map(rainCode)]),
+  'x/r/0.bin': file(2, [1, 2, NaN].map(v => Array(4).fill(rainCode(v)))), 'x/w/0.bin': file(2, [...wind(0, 30), ...wind(60, 0, true)]) };
+const asked = [], missing = new Set(['x/f/1.bin']);
+const get = async url => { asked.push(url); return missing.has(url) || !files[url] ? new Response(null, { status: 503 }) : new Response(files[url]); };
+const pack = weatherPack('x/', { fetch: get }), near = { centre: [45.5, 9.5], bounds: [9.2, 45.2, 9.8, 45.8] }, far = { centre: [45.5, 9.5], bounds: [5, 42, 15, 50] };
+assert.deepEqual(pack.times('rain', near), [], 'nothing before it is open');
+assert.equal(await pack.wind(T * 1000, 2000, near), null);
+await pack.open(T * 1000);
+// The finest model that fills the view, then the wide one further ahead.
+assert.deepEqual(pack.times('rain', near).map(t => (t / 1000 - T) / H), [0, 1, 3, 6]);
+assert.deepEqual(pack.times('rain', far).map(t => (t / 1000 - T) / H), [0, 3, 6]);
+assert.deepEqual(pack.times('rain', near, (T + 2 * H) * 1000).length, 2);
+assert.deepEqual(pack.times('rain', { centre: [30, 9.5] }), []);
+assert.deepEqual(entriesFor(manifest.entries, 'rain', { centre: [45.5, 9.5], bounds: [-90, 0, 90, 80] }).map(e => e.model), ['wide'], 'a view beyond the widest');
+const w = await pack.wind((T + H) * 1000, 2000, near);
+assert.ok(Math.abs(w.u[0] - 20) < 1e-4 && Math.abs(w.v[0] - 20) < 1e-4 && Number.isNaN(w.u[3]) && w.gusts === null && w.name === 'WIDE');
+await pack.wind((T + 2 * H) * 1000, 2000, near);
+assert.equal(asked.filter(u => u === 'x/w/0.bin').length, 1, 'a file is fetched once');
+assert.equal(await pack.wind((T + 4 * H) * 1000, 2000, near), null, 'after the end');
+await assert.rejects(pack.rain((T + H) * 1000, near), /503/);
+missing.clear();
+const rain = await pack.rain((T + H) * 1000, near);
+assert.ok(Math.abs(rainAt(rain, 9.5, 45.5) - 4) < .07, 'a failed file is asked for again');
+assert.deepEqual([rain.name, rain.hours, rainAt(rain, 8, 45)], ['FINE', 1, null]);
+const later = await pack.rain((T + 3 * H) * 1000, near);
+assert.deepEqual([later.name, later.hours], ['WIDE', 3]);
+assert.equal(rainAt(await pack.rain((T + 6 * H) * 1000, near), 9.5, 45.5), null, 'no forecast is not dry');
+assert.ok(pack.late((T + 19 * H) * 1000) && !pack.late((T + H) * 1000));
+await pack.open((T + 8 * H) * 1000);
+assert.ok(!pack.ready, 'an ended forecast is not used');
+assert.equal(await weatherPack('none/', { fetch: get }).open(), null);
+assert.deepEqual(entryFiles(manifest.entries[0]), ['f/0.bin', 'f/1.bin']);
+
+// North first, every row used, stretched towards the pole.
+const { rows, coordinates } = mercatorRows({ west: 3, south: 33.7, dLon: .025, dLat: .02, nx: 761, ny: 761 });
+assert.deepEqual([rows[0], rows.at(-1)], [760, 0]);
+assert.equal(new Set(rows).size, 761);
+assert.ok(rows.filter(r => r > 700).length > rows.filter(r => r < 60).length);
+assert.ok(Math.abs(coordinates[0][1] - 48.91) < 1e-9 && Math.abs(coordinates[2][0] - 22.0125) < 1e-9);
+
+// The tool's wind at a height: as windAt, levels under the ground left out.
+assert.ok(toVector(10, 270).every((v, i) => Math.abs(v - [36, 0][i]) < 1e-9));
+const levels = [[800, [999, 999]], [2010, [40, 0]], [3010, [60, 0]]];
+assert.equal(windAtHeight(1000, [0, 10], levels, 600), null);
+assert.deepEqual(windAtHeight(1000, [0, 10], levels, 900), [0, 10]);
+assert.deepEqual(windAtHeight(1000, [0, 10], levels, 1510), [20, 5]);
+assert.deepEqual(windAtHeight(1000, [0, 10], levels, 2510), [50, 0]);
+assert.equal(windAtHeight(1000, [0, 10], levels, 3500), null);
+
+// Where the models' values are. ECMWF's octahedral grid: 6,599,680 places,
+// 157,257 of them in the box of its regional files (a check from outside).
+const europe = reducedGrid(1280, [33, 71]);
+assert.equal(europe.dims[1], 6599680);
+assert.equal(europe.at(75, 0), -1);
+assert.equal(europe.at(45, 0) , europe.at(45, 360));
+assert.ok(europe.at(45, 1) > europe.at(45, 0) && europe.at(44, 0) > europe.at(45, 0), 'eastwards, then southwards');
+assert.ok(europe.at(33.1, 359.9) < europe.ranges[1].end - europe.ranges[1].start);
+const crop = plainGrid({ west: -180, south: -90, dLon: .25, dLat: .25, nx: 1440, ny: 721 }, [-11, 33.1, 37, 70.9]);
+assert.deepEqual([crop.at(33, -11), crop.at(33, 38), crop.at(33.25, -11)], [0, -1, crop.ranges[1].end - crop.ranges[1].start]);
+// MeteoSwiss's corners, as its files give them.
+const swiss = MODELS['icon-ch1'].from();
+assert.deepEqual([swiss.at(42.57854, 1.2333984), swiss.at(49.786846, 16.846222)], [0, 1089 * 705 - 1]);
+assert.equal(turnedGrid({ lat0: 47, lon0: 10, west: -1, south: -1, dLon: 1, dLat: 1, nx: 3, ny: 3 }).at(47, 10), 4);
+// Every model has values all over the box where it may fill the screen.
+for (const [id, m] of Object.entries(MODELS)) {
+  const from = m.from(), [w, s, e, n] = m.bounds;
+  for (let q = 0; q <= 1; q += .05) for (const [lat, lon] of [[s, w + q * (e - w)], [n, w + q * (e - w)], [s + q * (n - s), w], [s + q * (n - s), e]]) assert.ok(from.at(lat, lon) >= 0, `${id}: nothing at ${lat}, ${lon}`);
+}
+// A short run keeps the last long one for the days after it.
+const at = h => `2026-12-24T${h}:00:00Z`, hoursOf = runs => runs.map(r => new Date(r).toISOString().slice(8, 13));
+assert.deepEqual(hoursOf(wantedRuns(MODELS.ecmwf, at('12'))), ['24T12']);
+assert.deepEqual(hoursOf(wantedRuns(MODELS.ecmwf, at('06'))), ['24T06', '24T00']);
+assert.deepEqual(hoursOf(wantedRuns(MODELS['icon-ch1'], at('09'))), ['24T09']);
+console.log('Terra forecast packs: codes, steps, reader, failures, which model fills a view, Mercator rows, wind at a height, grids and runs of the models passed.');

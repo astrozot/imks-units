@@ -6,12 +6,12 @@
    "digest": "647ffca4a56a1c2c"
   },
   "terra/sw.js": {
-   "version": "terra-v202",
-   "digest": "5b3cc7ef9e1305c3"
+   "version": "terra-v207",
+   "digest": "684e62de617cb490"
   },
   "aqua/sw.js": {
-   "version": "aqua-v57",
-   "digest": "1f107ca564f52d47"
+   "version": "aqua-v59",
+   "digest": "22d2e9bc3ea7785d"
   }
  },
  "files": {
@@ -19,7 +19,7 @@
   "aqua/": "e7165013137addb3",
   "aqua/app.js": "f183340eda418c59",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "9dabdd5c81c1184e",
+  "aqua/config.js": "e3b998accdd5672d",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -209,14 +209,14 @@
   "js/weather.js": "3a697432c5123687",
   "manifest.webmanifest": "fa1cf0c3aaf56e37",
   "styles.css": "e343463e1a160931",
-  "terra/": "80e5c63b408c199a",
+  "terra/": "c425d93d8e27464a",
   "terra/aerial-coverage.js": "f11d614770d6f759",
   "terra/aerial.js": "339578bb769e651d",
-  "terra/app.js": "cdf8ab775d6dd852",
+  "terra/app.js": "0dc27944a9b3b0d7",
   "terra/avalanche-layer.js": "28105238f6be951d",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "031bb28398b1e627",
-  "terra/config.js": "d1e8debea0767c7c",
+  "terra/config.js": "6b0d2d1f17036fcc",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
   "terra/download.js": "fbaed117af69f628",
@@ -231,13 +231,13 @@
   "terra/icon-maskable-512.png": "51c6b2335e451250",
   "terra/icon.svg": "ace96c6ae196ca92",
   "terra/icons.js": "77f7be33fed6ec05",
-  "terra/index.html": "80e5c63b408c199a",
+  "terra/index.html": "c425d93d8e27464a",
   "terra/location.js": "7480307b69ad7b64",
   "terra/log-trace.js": "b469218e9f63a81e",
   "terra/log-ui.js": "9ec19e619e957d5e",
   "terra/manifest.webmanifest": "ba6a3487bf0df8e8",
   "terra/map-performance.js": "78893d70b1da180c",
-  "terra/model.js": "d41d9587db82b15b",
+  "terra/model.js": "93196a677718fa75",
   "terra/mountain-cover-worker.js": "dc506a5dff630563",
   "terra/mountain-names-worker.js": "06ac33a47117cfe9",
   "terra/mountain-ring-worker.js": "186b65727d2ffd72",
@@ -252,7 +252,7 @@
   "terra/places-ui.js": "af79da8db98d92a5",
   "terra/places.js": "7580b74d58a29c2e",
   "terra/position-log.js": "e21f9733cfb494c9",
-  "terra/README.md": "2d512366eff409e7",
+  "terra/README.md": "9dcec590e129e815",
   "terra/route-graph.js": "40602ab1ecbaca20",
   "terra/route-profile.js": "c0c16f23696a0818",
   "terra/route-store.js": "73afddf4dc393164",
@@ -269,7 +269,7 @@
   "terra/storage.js": "912c70cbfefa2bdf",
   "terra/style.js": "3e89ca9d7d554712",
   "terra/sun.js": "37e8e476b6d730f0",
-  "terra/terra.css": "49b7b1b5836b3376",
+  "terra/terra.css": "5b03a77842e958a5",
   "terra/terrain-plan.js": "574b69b1374201fe",
   "terra/terrain-region.js": "93ba967bbc30862c",
   "terra/terrain-source.js": "c3efdd65f09ec777",
@@ -279,7 +279,7 @@
   "terra/track-stats.js": "ca4e525704551a11",
   "terra/trail-coverage.js": "5dab84d6999832fb",
   "terra/trails.js": "70ef543f1047e2cb",
-  "terra/translations.js": "666fa9e635204f6e",
+  "terra/translations.js": "20d8bf1711c96482",
   "terra/trip-tracks.js": "ddcee0cbbc85ce72",
   "terra/vendor/contour-LICENSE.txt": "b4a3261f4af65db2",
   "terra/vendor/maplibre-contour.js": "e558b23125a14d85",
@@ -289,7 +289,8 @@
   "terra/vendor/pmtiles-LICENSE.txt": "0371c38f338835f7",
   "terra/vendor/pmtiles.js": "afc49d216fd24c0a",
   "terra/walking.js": "6a62c7e8e6efff8a",
-  "terra/weather-layers.js": "4d0514619880d3f4",
+  "terra/weather-layers.js": "b86dc0452ecb04f9",
+  "terra/weather-pack.js": "f9984793ad366515",
   "terra/weather-ui.js": "b069a740973d3a88"
  }
 }

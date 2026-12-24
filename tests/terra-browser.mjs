@@ -23,6 +23,8 @@ const browser = await chromium.launch(process.env.CHROME ? { executablePath: pro
 try {
   const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, acceptDownloads: true });
   await context.route('**/*', route => (route.request().url().startsWith(origin) || route.request().url().startsWith('blob:')) ? route.continue() : route.abort());
+  // No forecast pack (a local one may be lying about): the layers' own grids.
+  await context.route('**/weather-data/**', route => route.fulfill({ status: 404 }));
   const page = await context.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   if (process.env.TERRA_DEBUG) page.on('console', message => console.log(message.type(), message.text()));
@@ -479,7 +481,8 @@ try {
   assert.ok(windRequests[0].get('hourly').includes('geopotential_height_700hPa'));
   assert.ok(await page.isHidden('.wind-bar .layer-mode'), 'one view: no view buttons');
   const arrows = await page.evaluate(async () => { const map = window.terraTestMap, f = (await map.getSource('wind-arrows').getData()).features; return { n: f.length, first: f[0].properties, top: map.getStyle().layers.at(-1).id }; });
-  assert.deepEqual([arrows.n, arrows.first, arrows.top], [81, { speed: 58, direction: 270 }, 'wind-arrows']);
+  assert.ok(arrows.n >= 40, `arrows across the view: ${arrows.n}`);
+  assert.deepEqual([arrows.first, arrows.top], [{ speed: 58, direction: 270 }, 'wind-arrows']);
   await page.selectOption('.wind-height', '0');
   assert.equal(await page.textContent('.wind-bar .layer-text'), 'Ground: 10 km/h from the south, gusts 35');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).windHeight), 0);
@@ -489,6 +492,7 @@ try {
   assert.equal(await page.getAttribute('.wind-animate', 'aria-pressed'), 'true');
   await page.waitForFunction(() => { const c = document.querySelector('.wind-particles'); if (!c || c.hidden || !c.width) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; });
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).windAnimate), true);
+  assert.equal(await page.evaluate(async () => (await window.terraTestMap.getSource('wind-arrows').getData()).features.length), 0, 'particles instead of arrows');
   if (process.env.TERRA_WIND_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_WIND_SCREENSHOT });
   await page.click('.wind-animate');
   assert.ok(await page.isHidden('.wind-particles'));

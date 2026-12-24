@@ -31,10 +31,16 @@
 //   service draws single flashes near white), widened by a pixel so they
 //   stay visible zoomed out; refreshed every five minutes.
 //
-// Wind: arrows on a 9×9 grid 96 km wide around the map centre (windGrid in
-// ../js/weather.js), at a height chosen in the bar (the ground, or 1,500 to
-// 4,000 m), hour by hour for four days, coloured by speed for walking on
-// exposed ridges.
+// Rain forecast: the other views of the rain radar, from a forecast pack
+// (weather-pack.js), at any zoom: the forecast for a week in the radar's
+// colours, from the finest model that fills the screen, and the chance of
+// rain for two weeks, from an ensemble.
+//
+// Wind: arrows a constant distance apart on screen, or particles instead of
+// them, at a height chosen in the bar (the ground, or 1,500 to 4,000 m),
+// hour by hour, coloured by speed for walking on exposed ridges. From a
+// forecast pack where one covers the map centre, at any zoom; elsewhere
+// from a 9×9 grid 96 km wide around it (windGrid in ../js/weather.js).
 //
 // Fog and low cloud: hour by hour for three days on a 9×9 grid 80 km wide
 // (fogGrid in ../js/weather.js), drawn as a soft image like the storm risk:
@@ -51,16 +57,21 @@
 // button breathes).
 import { t as tr, getLocale, onLanguageChange } from '../js/i18n.js';
 import { snowForecasts, snowLineFrom, stormGrid, windGrid, fogGrid, latticeGrid, RIDGE_WIND_LEVELS, loadCloudProfile, cloudLayersAt } from '../js/weather.js';
+import { dbzColor, rateDbz, legendGradient, LEGEND_RATES, legendPosition } from '../js/radar-core.js';
+import { mercatorRows, rainAt, rainOf, chanceOf } from './weather-pack.js';
 
 export const SNOW_FORECAST_CREDIT = 'Snow forecast: Open-Meteo';
 export const SNOW_SATELLITE_CREDIT = 'Snow: NASA GIBS, NOAA-21 VIIRS';
 export const STORM_FORECAST_CREDIT = 'Storm forecast: Open-Meteo, DWD';
 export const STORM_LIVE_CREDIT = 'Lightning © EUMETSAT';
 export const WIND_CREDIT = 'Wind: Open-Meteo';
+export const WIND_PACK_CREDIT = 'Wind: MeteoSwiss, ItaliaMeteo–ARPAE, ECMWF, Open-Meteo';
+export const RAIN_FORECAST_CREDIT = 'Rain: MeteoSwiss, ItaliaMeteo–ARPAE, ECMWF, Open-Meteo';
 export const CLOUD_CREDIT = 'Fog: Open-Meteo';
 const HOUR = 3600e3, DAY = 864e5, FRAME_MS = 700;
 const ICON = { play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>', pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>' };
-const when = t => new Date(t).toLocaleString(getLocale() ?? [], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+// The date too from six days on, when the weekday alone could be today's.
+export const when = (t, now = Date.now()) => new Date(t).toLocaleString(getLocale() ?? [], { weekday: 'short', ...(Math.abs(t - now) >= 6 * DAY ? { day: 'numeric', month: 'short' } : {}), hour: '2-digit', minute: '2-digit' });
 const soon = t => new Date(t).toLocaleString(getLocale() ?? [], { weekday: 'short', hour: 'numeric' });
 const clock = t => new Date(t).toLocaleTimeString(getLocale() ?? [], { hour: '2-digit', minute: '2-digit' });
 // Heights in the interface language's digits (English: 2,500).
@@ -154,7 +165,8 @@ export function layerBar({ name, cls, views, view, step, extra = '', onView = ()
       ui.steps = steps; ui.index = Math.max(0, steps.indexOf(time));
       slider.max = String(Math.max(0, steps.length - 1));
     },
-    setIndex(i) { ui.index = i; ui.label(); onStep(); },
+    // Returns what onStep does: a promise while the step still loads.
+    setIndex(i) { ui.index = i; ui.label(); return onStep(); },
     setPlaying(on) {
       playing = on && ui.steps.length > 1;
       play.innerHTML = playing ? ICON.pause : ICON.play;
@@ -165,8 +177,8 @@ export function layerBar({ name, cls, views, view, step, extra = '', onView = ()
   };
   async function animate() {
     while (playing) {
-      ui.setIndex(ui.index >= ui.steps.length - 1 ? 0 : ui.index + 1);
-      await new Promise(resolve => setTimeout(resolve, FRAME_MS));
+      // Playing waits for a step that still loads.
+      await Promise.all([ui.setIndex(ui.index >= ui.steps.length - 1 ? 0 : ui.index + 1), new Promise(resolve => setTimeout(resolve, FRAME_MS))]);
     }
   }
   play.onclick = () => ui.setPlaying(!playing);
@@ -697,9 +709,139 @@ export function stormOverlay(map, { under = [], mode = 'forecast', onMode = () =
   };
 }
 
+// ---- Rain forecast ----
+
+const RAIN_ID = 'rain-forecast', RAIN_RIM = 10, RAIN_SPAN = 7 * DAY;
+// The rain layer's views besides the radar's (`text` as on the radar's bar).
+export const RAIN_VIEWS = [{ id: 'radar', text: 'Radar' }, { id: 'forecast', text: 'Forecast', timed: true }, { id: 'chance', text: 'Chance', timed: true }];
+// Chance of rain (%) → RGBA: nothing under 5 %, then paler to deeper violet.
+const CHANCE_STOPS = [[5, 150, 170, 235, 0], [20, 140, 160, 235, 90], [50, 105, 105, 220, 150], [80, 90, 50, 185, 190], [100, 70, 15, 140, 210]];
+export function chanceColor(percent) {
+  if (!(percent > CHANCE_STOPS[0][0] && percent <= 100)) return [0, 0, 0, 0];
+  const i = CHANCE_STOPS.findIndex(s => s[0] >= percent), a = CHANCE_STOPS[i - 1], b = CHANCE_STOPS[i], q = (percent - a[0]) / (b[0] - a[0]);
+  return [1, 2, 3, 4].map(c => Math.round(a[c] + (b[c] - a[c]) * q));
+}
+const paletteOf = color => Uint8ClampedArray.from(Array.from({ length: 256 }, (_, code) => color(code)).flat());
+const PALETTES = {
+  forecast: () => paletteOf(code => code && !Number.isNaN(rainOf(code)) ? dbzColor(rateDbz(rainOf(code))) : [0, 0, 0, 0]),
+  chance: () => paletteOf(code => chanceColor(chanceOf(code))),
+};
+// The rain at a place in words (mm/h; null: outside the forecast), and its chance (%).
+export function rainText(rate) {
+  return rate == null ? 'No rain forecast here' : rate < .1 ? 'No rain here' : `Rain or snow here: ${rate < 10 ? rate.toFixed(1) : Math.round(rate)} mm/h`;
+}
+export const chanceText = percent => percent == null ? 'No rain forecast here' : `Chance of rain here: ${Math.round(percent)} %`;
+// The view of the map, for weatherPack: which model fills it.
+export function packView(map) {
+  const c = map.getCenter(), b = map.getBounds();
+  return { centre: [c.lat, c.lng], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] };
+}
+// Which model's run is shown, in words.
+const modelText = shown => tf('{1}, run of {2}', shown.name, when(shown.run));
+const sameSteps = (a, b) => a.length === b.length && a.every((t, i) => t === b[i]);
+// `pack`: a weatherPack; `onView(id)`: a view was chosen in the bar (also
+// the radar's, which this overlay does not show).
+export function rainForecastOverlay(map, { pack, view = 'forecast', under = [], onView = () => {}, onBusy = () => {} }) {
+  let enabled = false, token = 0, field = null, shownGrid = null, mapping = null;
+  const canvas = document.createElement('canvas'), palettes = {};
+  const ui = layerBar({
+    name: 'Rain', cls: 'rain-bar', view, step: HOUR, onBusy, views: RAIN_VIEWS,
+    extra: `<div class="radar-legend" data-view="forecast" aria-hidden="true"><i></i>${LEGEND_RATES.map(r => `<span style="left:${(legendPosition(r) * 100).toFixed(1)}%">${r}</span>`).join('')}<em>mm/h</em></div>
+      <div class="radar-legend" data-view="chance" aria-hidden="true"><i></i>${[20, 50, 80].map(p => `<span style="left:${p}%">${p}</span>`).join('')}<em>%</em></div>
+      <p class="layer-note rain-note"></p><p class="layer-note model-note" translate="no"></p>`,
+    onView: id => { if (id === 'radar') ui.view = view; else { view = id; load(); } onView(id); },
+    onStep: () => showStep(),
+  });
+  ui.$('.radar-legend[data-view="forecast"] i').style.background = legendGradient();
+  ui.$('.radar-legend[data-view="chance"] i').style.background = `linear-gradient(to right, ${CHANCE_STOPS.map(([p, r, g, b, a]) => `rgba(${r},${g},${b},${(a / 255).toFixed(2)}) ${p}%`).join(', ')})`;
+  const layer = () => view === 'chance' ? 'chance' : 'rain';
+
+  function draw() {
+    const { grid, codes } = field, { nx } = grid, palette = palettes[view] ||= PALETTES[view]();
+    if (shownGrid !== grid) { mapping = mercatorRows(grid); shownGrid = grid; }
+    const { rows } = mapping, h = rows.length;
+    if (canvas.width !== nx || canvas.height !== h) { canvas.width = nx; canvas.height = h; }
+    const ctx = canvas.getContext('2d'), image = ctx.createImageData(nx, h), out = image.data;
+    for (let y = 0, o = 0; y < h; y++) {
+      const row = rows[y] * nx, edgeY = Math.min(y, h - 1 - y);
+      for (let x = 0; x < nx; x++, o += 4) {
+        const c = codes[row + x] * 4;
+        if (!palette[c + 3]) continue;
+        // The model's edge fades instead of cutting the rain off.
+        const rim = Math.min(1, Math.min(x, nx - 1 - x, edgeY) / RAIN_RIM);
+        out[o] = palette[c]; out[o + 1] = palette[c + 1]; out[o + 2] = palette[c + 2]; out[o + 3] = palette[c + 3] * rim;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+  function ensureLayers() {
+    if (!enabled || !field || map.getLayer(RAIN_ID)) return;
+    try {
+      if (!map.getSource(RAIN_ID)) map.addSource(RAIN_ID, { type: 'canvas', canvas, animate: false, coordinates: mapping.coordinates });
+      map.addLayer({ id: RAIN_ID, type: 'raster', source: RAIN_ID, paint: { 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, beforeId(map, under));
+    } catch { map.once('idle', ensureLayers); }
+  }
+  function removeLayers() {
+    if (map.getLayer(RAIN_ID)) map.removeLayer(RAIN_ID);
+    if (map.getSource(RAIN_ID)) map.removeSource(RAIN_ID);
+  }
+  function words() {
+    const c = map.getCenter(), value = field && rainAt(field, c.lng, c.lat), hours = field && Math.round(field.hours);
+    ui.text(!field ? '' : view === 'chance' ? chanceText(value) : rainText(value));
+    ui.$('.rain-note').textContent = !field ? '' : view === 'chance' ? `Out of 51 forecasts, how many have at least 0.1 mm/h of rain or melted snow over the ${hours} hours before the time shown.`
+      : hours > 1 ? `Rain, or melted snow: the mean over the ${hours} hours before the time shown.` : 'Rain, or melted snow, in the hour before the time shown.';
+    ui.$('.model-note').textContent = field ? modelText(field) : '';
+  }
+  async function showStep() {
+    ui.label();
+    if (!enabled || !ui.time) return;
+    const mine = ++token, seen = packView(map), time = ui.time;
+    ui.setLoading(true);
+    try {
+      const got = await pack.rain(time, seen, layer());
+      if (mine !== token || !enabled || !got) return;
+      field = got; draw(); words();
+      // A canvas source takes its canvas again when played.
+      const source = map.getSource(RAIN_ID);
+      if (source) { source.setCoordinates(mapping.coordinates); source.play(); source.pause(); } else ensureLayers();
+      ui.say(pack.late() ? 'Saved forecast: it may be out of date.' : '');
+      for (const next of [ui.index + 1, ui.index + 6]) if (ui.steps[next]) pack.prefetch(layer(), ui.steps[next], seen);
+    } catch { if (mine === token) ui.say(navigator.onLine === false ? 'The rain forecast needs a connection.' : 'The rain forecast is not available right now.'); }
+    finally { if (mine === token) ui.setLoading(false); }
+  }
+  // The steps for the view as it is (another model may fill it now), keeping
+  // the time shown, or the one nearest to it.
+  async function load() {
+    await pack.open();
+    if (!enabled) return;
+    const now = Date.now(), steps = pack.times(layer(), packView(map), Math.floor(now / HOUR) * HOUR).filter(t => view === 'chance' || t <= now + RAIN_SPAN);
+    if (!sameSteps(steps, ui.steps)) {
+      const time = ui.time;
+      ui.setSteps(steps);
+      if (time && steps.length && ui.time !== time) ui.index = steps.reduce((best, t, i) => Math.abs(t - time) < Math.abs(steps[best] - time) ? i : best, 0);
+    }
+    if (steps.length) return showStep();
+    token++; field = null; removeLayers(); words(); ui.label();
+    ui.say(pack.ready ? 'No rain forecast here' : 'The rain forecast is not available right now.');
+  }
+  map.on('styledata', ensureLayers);
+  map.on('moveend', () => { if (enabled) load(); });
+  return {
+    setEnabled(on, next = view) {
+      if (on === enabled && next === view) return;
+      const was = enabled;
+      enabled = on; view = next; ui.view = next;
+      if (on !== was) { ui.show(on); document.body.classList.toggle('rain-on', on); }
+      if (on) { ui.label(); load(); } else { token++; removeLayers(); }
+    },
+    get enabled() { return enabled; },
+    get loading() { return ui.loading; },
+  };
+}
+
 // ---- Wind ----
 
-const WIND_ID = 'wind-arrows', WIND_ICON = 'wind-arrow', WIND_MIN_ZOOM = 7, WIND_SPAN = 96 * HOUR;
+const WIND_ID = 'wind-arrows', WIND_ICON = 'wind-arrow-', WIND_MIN_ZOOM = 7, WIND_SPAN = 96 * HOUR;
 // Heights to choose from: 0 is the ground (10 m above it).
 export const WIND_HEIGHTS = [0, 1500, 2000, 2500, 3000, 3500, 4000];
 // Speed classes (km/h) and their colours: calm, breezy, tiring on ridges,
@@ -741,32 +883,48 @@ export function windAt(f, t, height) {
 export function windText(forecasts, t, place, height) {
   let best = null, d = Infinity;
   for (const f of forecasts) { const k = kmBetween(place, f.place); if (k < d) { d = k; best = f; } }
-  const w = best && windAt(best, t, height), at = height ? `${number(height)} m` : 'Ground';
-  if (!w) return height && best && height < best.elevation ? `${at}: below the ground here` : `${at}: no wind forecast`;
+  return windWords(best && windAt(best, t, height), height, height > 0 && best && height < best.elevation);
+}
+// A wind ({ speed, direction, gusts } or null) at a height in words.
+export function windWords(w, height, underground = false) {
+  const at = height ? `${number(height)} m` : 'Ground';
+  if (!w) return underground ? `${at}: below the ground here` : `${at}: no wind forecast`;
   const speed = Math.round(w.speed);
   return `${at}: ${speed < 3 ? 'calm' : `${speed} km/h from the ${compassName(w.direction)}`}${w.gusts != null && w.gusts > w.speed + 10 ? `, gusts ${Math.round(w.gusts)}` : ''}`;
 }
-// The arrows of a grid at an hour and height (GeoJSON points).
-export function windFeatures(forecasts, t, height) {
-  const features = [];
-  for (const f of forecasts) {
-    const w = windAt(f, t, height);
-    if (w) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [f.place[1], f.place[0]] }, properties: { speed: Math.round(w.speed), direction: Math.round(w.direction) } });
+// Arrows of a field over bounds [west, south, east, north] (GeoJSON
+// points): one in each cell of a lattice about `cell` screen pixels wide,
+// fixed to the map at each half zoom level, so panning keeps them in place;
+// wider for a tilted view that reaches far, at most `max` cells.
+export function windFeatures(field, [west, south, east, north], zoom, { cell = 76, max = 900 } = {}) {
+  const { shape } = field, features = [], w = Math.max(west, shape.west), e = Math.min(east, shape.east), s = Math.max(south, shape.south), n = Math.min(north, shape.north);
+  if (w >= e || s >= n) return { type: 'FeatureCollection', features };
+  const my = lat => .5 - Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2)) / (2 * Math.PI), lat = y => (Math.atan(Math.exp((.5 - y) * 2 * Math.PI)) - Math.PI / 4) * 2 / RAD;
+  let size = cell / (512 * 2 ** (Math.round(zoom * 2) / 2));
+  while ((e - w) / 360 / size * (my(s) - my(n)) / size > max) size *= 2;
+  for (let j = Math.floor(my(n) / size); (j + .5) * size < my(s); j++) for (let i = Math.floor((w / 360 + .5) / size); (i + .5) * size < e / 360 + .5; i++) {
+    const at = [((i + .5) * size - .5) * 360, lat((j + .5) * size)], wind = fieldAt(field, ...at);
+    if (!wind) continue;
+    const { speed, direction } = fromVector(wind);
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at.map(v => +v.toFixed(5)) }, properties: { speed: Math.round(speed), direction: Math.round(direction) } });
   }
   return { type: 'FeatureCollection', features };
 }
-// An arrow pointing up, drawn once (an SDF image, so it takes any colour).
-function arrowImage() {
-  const size = 48, canvas = document.createElement('canvas');
+// An arrow pointing up in a class's colour, with a white rim and a dark
+// edge so it shows on any map.
+function arrowImage(color) {
+  const size = 56, canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#000';
   ctx.beginPath();
-  ctx.moveTo(24, 3); ctx.lineTo(39, 22); ctx.lineTo(29, 22); ctx.lineTo(29, 45); ctx.lineTo(19, 45); ctx.lineTo(19, 22); ctx.lineTo(9, 22);
-  ctx.closePath(); ctx.fill();
+  ctx.moveTo(28, 6); ctx.lineTo(44, 26); ctx.lineTo(33, 26); ctx.lineTo(33, 50); ctx.lineTo(23, 50); ctx.lineTo(23, 26); ctx.lineTo(12, 26);
+  ctx.closePath(); ctx.lineJoin = 'round';
+  for (const [style, width] of [['rgba(20, 25, 35, .55)', 10], ['#fff', 7]]) { ctx.strokeStyle = style; ctx.lineWidth = width; ctx.stroke(); }
+  ctx.fillStyle = color; ctx.fill();
   return ctx.getImageData(0, 0, size, size);
 }
 const speedColor = ['step', ['get', 'speed'], WIND_CLASSES[0][1], ...WIND_CLASSES.slice(1).flat()];
+const speedIcon = ['step', ['get', 'speed'], `${WIND_ICON}0`, ...WIND_CLASSES.slice(1).flatMap(([v]) => [v, `${WIND_ICON}${v}`])];
 
 // The wind of a grid at an hour and height as a field: east and north
 // components (km/h, where the wind blows to) per place, NaN where none.
@@ -886,13 +1044,14 @@ function windParticles(map, { onState = () => {} } = {}) {
   };
 }
 
-export function windOverlay(map, { height = 2500, animate = false, onHeight = () => {}, onAnimate = () => {}, onBusy = () => {} } = {}) {
-  let enabled = false, grid = null, token = 0, ctl = null;
+// `pack`: a weatherPack, or null; `onSource()`: `credit` may have changed.
+export function windOverlay(map, { height = 2500, animate = false, pack = null, onHeight = () => {}, onAnimate = () => {}, onSource = () => {}, onBusy = () => {} } = {}) {
+  let enabled = false, grid = null, packed = false, field = null, token = 0, stepToken = 0, ctl = null;
   const ui = layerBar({
     name: 'Wind', cls: 'wind-bar', view: 'forecast', step: HOUR, onBusy,
     views: [{ id: 'forecast', text: 'Forecast', timed: true }],
     extra: `<div class="wind-row"><label>At <select class="wind-height" aria-label="Wind height">${WIND_HEIGHTS.map(h => `<option value="${h}">${h ? `${number(h)} m` : 'Ground'}</option>`).join('')}</select></label><div class="wind-legend" aria-hidden="true">${WIND_CLASSES.map(([v, c]) => `<span><i style="background:${c}"></i>${v || '<20'}</span>`).join('')}<em>km/h</em></div></div>
-      <div class="wind-row wind-motion"><button type="button" class="wind-animate" aria-pressed="false">Animate</button><span class="wind-paused"></span></div>`,
+      <div class="wind-row wind-motion"><button type="button" class="wind-animate" aria-pressed="false">Animate</button><span class="wind-paused"></span></div><p class="layer-note model-note" translate="no"></p>`,
     onStep: () => showStep(),
   });
   const button = ui.$('.wind-animate'), paused = ui.$('.wind-paused');
@@ -904,18 +1063,25 @@ export function windOverlay(map, { height = 2500, animate = false, onHeight = ()
   // The layer's head has no views: the text takes the whole line.
   const centre = () => { const c = map.getCenter(); return [c.lat, c.lng]; };
 
+  const zoomedOut = () => !packed && map.getZoom() < WIND_MIN_ZOOM;
+  // Arrows or particles, never both.
+  const arrows = () => {
+    if (!field || animate || zoomedOut()) return { type: 'FeatureCollection', features: [] };
+    const b = map.getBounds();
+    return windFeatures(field, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], map.getZoom());
+  };
   function ensureLayers() {
-    if (!enabled || !grid || map.getLayer(WIND_ID)) return;
+    if (!enabled || !field || map.getLayer(WIND_ID)) return;
     try {
-      if (!map.hasImage(WIND_ICON)) map.addImage(WIND_ICON, arrowImage(), { sdf: true, pixelRatio: 2 });
-      if (!map.getSource(WIND_ID)) map.addSource(WIND_ID, { type: 'geojson', data: windFeatures(grid.forecasts, ui.time, height) });
-      // On top, thinned among themselves but never hiding a name.
-      map.addLayer({ id: WIND_ID, type: 'symbol', source: WIND_ID, minzoom: WIND_MIN_ZOOM, layout: {
-        'icon-image': WIND_ICON, 'icon-rotate': ['+', ['get', 'direction'], 180], 'icon-rotation-alignment': 'map',
-        'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, .55, 60, .85, 100, 1], 'icon-padding': 10,
-        'icon-ignore-placement': true, 'text-ignore-placement': true, 'text-optional': true,
-        'text-field': ['to-string', ['get', 'speed']], 'text-font': ['Bold'], 'text-size': 11, 'text-offset': [0, 1.5],
-      }, paint: { 'icon-color': speedColor, 'icon-halo-color': 'rgba(255, 255, 255, .9)', 'icon-halo-width': 1.5, 'text-color': speedColor, 'text-halo-color': 'rgba(255, 255, 255, .9)', 'text-halo-width': 1.5 } });
+      for (const [v, color] of WIND_CLASSES) if (!map.hasImage(WIND_ICON + v)) map.addImage(WIND_ICON + v, arrowImage(color), { pixelRatio: 2 });
+      if (!map.getSource(WIND_ID)) map.addSource(WIND_ID, { type: 'geojson', data: arrows() });
+      // On top: names never hide an arrow, nor arrows a name.
+      map.addLayer({ id: WIND_ID, type: 'symbol', source: WIND_ID, layout: {
+        'icon-image': speedIcon, 'icon-rotate': ['+', ['get', 'direction'], 180], 'icon-rotation-alignment': 'map',
+        'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, .6, 60, .9, 100, 1.05],
+        'icon-allow-overlap': true, 'icon-ignore-placement': true, 'text-ignore-placement': true, 'text-optional': true,
+        'text-field': ['to-string', ['get', 'speed']], 'text-font': ['Bold'], 'text-size': 11, 'text-offset': [0, 1.7],
+      }, paint: { 'text-color': speedColor, 'text-halo-color': 'rgba(255, 255, 255, .95)', 'text-halo-width': 1.8 } });
     } catch {
       map.once('idle', ensureLayers);
     }
@@ -925,25 +1091,62 @@ export function windOverlay(map, { height = 2500, animate = false, onHeight = ()
     if (map.getLayer(WIND_ID)) map.removeLayer(WIND_ID);
     if (map.getSource(WIND_ID)) map.removeSource(WIND_ID);
   }
-  function showStep() {
+  // The field as it is, in the view as it is.
+  function draw() {
+    const c = centre();
+    ui.$('.model-note').textContent = packed && field ? modelText(field) : '';
+    if (zoomedOut()) ui.text('Zoom in to see the wind');
+    else if (!packed) ui.text(windText(grid.forecasts, ui.time, c, height));
+    else {
+      const wind = field && fieldAt(field, c[1], c[0]), gusts = wind && field.gusts && fieldAt({ shape: field.shape, u: field.gusts, v: field.gusts }, c[1], c[0]);
+      // In a pack only the mountains above a height have no wind.
+      ui.text(windWords(wind && { ...fromVector(wind), gusts: gusts?.[0] ?? null }, height, height > 0 && !!field));
+    }
+    if (!map.getSource(WIND_ID)) ensureLayers();
+    else map.getSource(WIND_ID).setData(arrows());
+    // While the forecast plays the particles follow each hour.
+    particles.set(enabled && !zoomedOut() ? field : null, animate);
+  }
+  async function showStep() {
     ui.label();
     button.setAttribute('aria-pressed', String(animate));
-    if (!grid || !ui.time) { ui.text(''); particles.set(null, false); return; }
-    const zoomedOut = map.getZoom() < WIND_MIN_ZOOM;
-    ui.text(zoomedOut ? 'Zoom in to see the wind' : windText(grid.forecasts, ui.time, centre(), height));
-    if (!map.getSource(WIND_ID)) ensureLayers();
-    else map.getSource(WIND_ID).setData(windFeatures(grid.forecasts, ui.time, height));
-    // While the forecast plays the particles follow each hour.
-    particles.set(enabled && !zoomedOut ? windField(grid.forecasts, ui.time, height) : null, animate);
+    const mine = ++stepToken, time = ui.time;
+    if (!(packed || grid) || !time) { field = null; ui.text(''); particles.set(null, false); return; }
+    if (!packed) { field = windField(grid.forecasts, time, height); draw(); return; }
+    ui.setLoading(true);
+    try {
+      const seen = packView(map), got = await pack.wind(time, height, seen);
+      if (mine !== stepToken || !enabled) return;
+      field = got; draw();
+      ui.say(pack.late() ? 'Saved forecast: it may be out of date.' : '');
+      for (const next of [ui.index + 1, ui.index + 6]) if (ui.steps[next]) pack.prefetch(`wind${height}`, ui.steps[next], seen);
+    } catch (error) { if (mine === stepToken) ui.say(failText('the wind forecast', error)); }
+    finally { if (mine === stepToken) ui.setLoading(false); }
   }
-  // The grid around the map centre, again when the centre has moved more
-  // than GRID_KEEP_KM from the grid's.
+  // Where the wind comes from here: the pack, or else the grid around the
+  // map centre, again when the centre has moved more than GRID_KEEP_KM from
+  // the grid's.
   async function load() {
     if (!enabled) return;
-    const c = centre();
-    if (grid && gridServes(grid, c, GRID_KEEP_KM)) return;
-    ctl?.abort(); ctl = new AbortController();
-    const mine = ++token, signal = ctl.signal;
+    const c = centre(), mine = ++token;
+    ctl?.abort(); ctl = null;
+    if (pack) {
+      await pack.open();
+      if (mine !== token || !enabled) return;
+      const steps = pack.times('wind0', packView(map), Math.floor(Date.now() / HOUR) * HOUR);
+      const was = packed;
+      packed = steps.length > 0;
+      if (packed !== was) onSource();
+      if (packed) {
+        // Another model may fill the view now: the step is read again (from
+        // memory when it is the same).
+        ui.setSteps(steps); await showStep(); return;
+      }
+      if (was) { field = null; ui.setSteps(grid ? forecastSteps(grid.forecasts, Date.now(), { step: HOUR, span: WIND_SPAN }) : []); showStep(); }
+    }
+    if (grid && gridServes(grid, c, GRID_KEEP_KM)) { ui.setLoading(false); showStep(); return; }
+    ctl = new AbortController();
+    const signal = ctl.signal;
     ui.say(grid ? '' : 'Loading the wind forecast…'); ui.setLoading(true);
     try {
       const got = await windGrid(c, { signal });
@@ -958,7 +1161,7 @@ export function windOverlay(map, { height = 2500, animate = false, onHeight = ()
     } finally { if (mine === token) { ctl = null; ui.setLoading(false); } }
   }
   map.on('styledata', ensureLayers);
-  map.on('moveend', () => { if (enabled) { load(); showStep(); } });
+  map.on('moveend', () => { if (enabled) { if (field) draw(); load(); } });
 
   return {
     setEnabled(on) {
@@ -967,10 +1170,11 @@ export function windOverlay(map, { height = 2500, animate = false, onHeight = ()
       ui.show(on);
       document.body.classList.toggle('wind-on', on);
       if (on) { ensureLayers(); showStep(); load(); }
-      else { token++; ctl?.abort(); ctl = null; removeLayers(); }
+      else { token++; stepToken++; ctl?.abort(); ctl = null; removeLayers(); }
     },
     get enabled() { return enabled; },
     get loading() { return ui.loading; },
+    get credit() { return packed ? WIND_PACK_CREDIT : WIND_CREDIT; },
   };
 }
 

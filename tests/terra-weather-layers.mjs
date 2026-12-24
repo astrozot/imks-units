@@ -2,7 +2,7 @@
 // forecast steps, the line in words, the satellite days, storm levels, the
 // risk in words and the live lightning window.
 import assert from 'node:assert/strict';
-import { snowRamp, forecastSteps, lineText, satelliteDates, ahead, stormLevel, stormLevels, hailFlags, gridShape, riskAt, windAt, windText, windFeatures, compassName, windField, fieldAt, cloudBands, cloudText, liveWindow, lightningTiles, fogLevel, fogLevels, fogText, snowCoverOf, snowColor, lightningPixels, LIGHTNING_COLORS, crossLattice, crossFeatures, lightningImage, failText, gridServes } from '../terra/weather-layers.js';
+import { snowRamp, forecastSteps, lineText, satelliteDates, ahead, stormLevel, stormLevels, hailFlags, gridShape, riskAt, windAt, windText, windFeatures, compassName, when, chanceColor, chanceText, rainText, windField, fieldAt, cloudBands, cloudText, liveWindow, lightningTiles, fogLevel, fogLevels, fogText, snowCoverOf, snowColor, lightningPixels, LIGHTNING_COLORS, crossLattice, crossFeatures, lightningImage, failText, gridServes } from '../terra/weather-layers.js';
 
 // Transparent below the transition, the full tint above it; never a zero-width ramp.
 assert.deepEqual(snowRamp({ line: 1800, width: 200 }).slice(3), [1700, 'rgba(185, 214, 242, 0)', 1900, 'rgba(185, 214, 242, 1)']);
@@ -78,6 +78,15 @@ assert.equal(w.to - w.from, 3600e3);
 assert.equal(w.to - w.recent, 900e3);
 assert.ok(lightningTiles(w.from, w.to).endsWith('&bbox={bbox-epsg-3857}&time=2026-12-19T17:40:00Z%2F2026-12-19T18:40:00Z'));
 
+// A weekday is enough for the next days; a week ahead the date is needed.
+const dated = days => /\b31\b/.test(when(Date.UTC(2026, 11, 31, 12), Date.UTC(2026, 11, 31 - days, 12)));
+assert.deepEqual([dated(3), dated(7)], [false, true]);
+
+// Rain and its chance: nothing under 5 %, deeper with more, and no colour for bytes that are no percentage.
+assert.deepEqual([NaN, 0, 5, 101, 255].map(chanceColor), Array(5).fill([0, 0, 0, 0]));
+assert.ok(chanceColor(100)[3] > chanceColor(50)[3] && chanceColor(50)[3] > chanceColor(10)[3] && chanceColor(10)[3] > 0);
+assert.deepEqual([chanceText(null), chanceText(59.6), rainText(.05), rainText(3.14), rainText(12.4)], ['No rain forecast here', 'Chance of rain here: 60 %', 'No rain here', 'Rain or snow here: 3.1 mm/h', 'Rain or snow here: 12 mm/h']);
+
 // Wind: the ground wind, then the pressure levels above the place's ground, as vectors.
 const t0 = base * 1000, one = v => [v, v];
 const windPlace = { place: [46, 9], elevation: 1000, time: [base, base + hour], wind: one(10), windDirection: one(180), gusts: one(40),
@@ -97,7 +106,6 @@ assert.deepEqual([0, 20, 46, 180, 225, 350].map(compassName), ['north', 'north',
 assert.equal(windText([windPlace], t0, [46, 9], 2500), '2,500 m: 50 km/h from the west');
 assert.equal(windText([windPlace], t0, [46, 9], 0), 'Ground: 10 km/h from the south, gusts 40');
 assert.equal(windText([windPlace], t0, [46, 9], 500), '500 m: below the ground here');
-assert.deepEqual(windFeatures([windPlace], t0, 2500).features[0], { type: 'Feature', geometry: { type: 'Point', coordinates: [9, 46] }, properties: { speed: 50, direction: 270 } });
 
 // The animation's field: east and north components where the wind blows to, bilinear between places.
 const westerly = (lat, lon, speed) => ({ ...windPlace, place: [lat, lon], wind: one(speed), windDirection: one(270) });
@@ -106,6 +114,15 @@ const mid = fieldAt(field, 9.05, 46.05);
 assert.ok(Math.abs(mid[0] - 20) < 1e-4 && Math.abs(mid[1]) < 1e-4, `blows east at 20 km/h: ${mid}`);
 assert.ok(Math.abs(fieldAt(field, 9, 46)[0] - 10) < 1e-4);
 assert.equal(fieldAt(field, 8.9, 46.05), null, 'outside the grid');
+// Arrows fill the view at any zoom, a constant distance apart, and stay put when it pans.
+const arrows = windFeatures(field, [8.9, 45.9, 9.2, 46.2], 12).features, places = arrows.map(f => f.geometry.coordinates);
+assert.ok(arrows.length > 4 && arrows.every(f => f.properties.direction === 270 && f.properties.speed >= 10 && f.properties.speed <= 30));
+const step12 = 360 * 76 / (512 * 2 ** 12);
+assert.ok(Math.abs([...new Set(places.map(p => p[0]))].sort((a, b) => a - b).reduce((d, x, i, a) => i ? Math.min(d, x - a[i - 1]) : d, 1) - step12) < 1e-4);
+const panned = new Set(windFeatures(field, [9.03, 45.9, 9.3, 46.2], 12).features.map(f => f.geometry.coordinates.join()));
+assert.ok(places.filter(p => p[0] > 9.03 + step12).every(p => panned.has(p.join())));
+assert.ok(windFeatures(field, [8.9, 45.9, 9.2, 46.2], 18).features.length <= 900);
+assert.deepEqual(windFeatures(field, [20, 45.9, 21, 46.2], 12).features, [], 'a view beside the grid');
 const holed = windField([westerly(46, 9, 10), { ...westerly(46, 9.1, 30), wind: [null, null] }, westerly(46.1, 9, 10), westerly(46.1, 9.1, 30)], t0, 0);
 assert.equal(fieldAt(holed, 9.05, 46.05), null, 'next to a place without wind');
 

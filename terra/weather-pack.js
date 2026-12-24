@@ -1,0 +1,168 @@
+// Forecast packs: whole fields of weather models, repacked by
+// tools/weather-pack.mjs into small files the map reads directly (no
+// request limit, and one file serves every pan and zoom).
+//
+// <base>/latest.json, the manifest: { format, entries, kept }. Each entry is
+//   one run of one model, finest model first: { model, name, run, bounds,
+//   layers: { <layer>: { path, times, perFile, planes, grid } } }, with
+//   times in Unix seconds and grid { west, south, dLon, dLat, nx, ny }. A
+//   model can have a second, older entry that reaches further ahead. `kept`
+//   lists files of the last manifest still there for pages that use it.
+// <base>/<path>/<k>.bin: steps k·perFile … of a layer, gzipped. Each step
+//   has its planes one after the other, one byte a place, rows south to
+//   north, places west to east, each byte the difference from the one
+//   before it in its row (smooth fields compress far better so).
+// Layers: `rain` (rainCode: mm/h, the mean since the step before), `chance`
+// (chanceCode: the share of an ensemble's forecasts with rain) and
+// `wind<height>` (east and north components, speedCode; at the ground, 0,
+// also the gusts). This module is shared by the page and the packing tool.
+export const PACK_FORMAT = 2;
+export const NONE = 255; // rain and chance: no forecast there
+
+// Rain (mm/h) ↔ byte: 0 dry, then a logarithmic scale from 0.1 to 200 mm/h,
+// 3 % a step.
+const RAIN_MIN = .1, RAIN_MAX = 200, RAIN_SPAN = Math.log(RAIN_MAX / RAIN_MIN);
+export const rainCode = mm => Number.isNaN(mm) ? NONE : !(mm >= RAIN_MIN) ? 0 : 1 + Math.round(Math.min(1, Math.log(mm / RAIN_MIN) / RAIN_SPAN) * 253);
+export const rainOf = code => code === NONE ? NaN : code ? RAIN_MIN * Math.exp((code - 1) / 253 * RAIN_SPAN) : 0;
+export const chanceCode = percent => Number.isFinite(percent) ? Math.max(0, Math.min(100, Math.round(percent))) : NONE;
+export const chanceOf = code => code === NONE ? NaN : code;
+// Wind component (km/h) ↔ byte: 2 km/h a step, 0 where there is none.
+export const speedCode = kmh => Number.isFinite(kmh) ? 128 + Math.max(-127, Math.min(127, Math.round(kmh / 2))) : 0;
+export const speedOf = code => code ? (code - 128) * 2 : NaN;
+// The files of a manifest entry.
+export const entryFiles = entry => Object.values(entry.layers).flatMap(l => Array.from({ length: Math.ceil(l.times.length / l.perFile) }, (_, k) => `${l.path}/${k}.bin`));
+
+export function differences(bytes, nx) {
+  const out = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) out[i] = i % nx ? bytes[i] - bytes[i - 1] : bytes[i];
+  return out;
+}
+export function undoDifferences(bytes, nx) {
+  for (let row = 0; row < bytes.length; row += nx) for (let i = row + 1; i < row + nx; i++) bytes[i] += bytes[i - 1];
+  return bytes;
+}
+
+// The steps around a time (ms): [index before, index after, fraction], or null outside.
+export function stepsAround(times, t) {
+  const s = t / 1000;
+  if (!times.length || s < times[0] || s > times.at(-1)) return null;
+  let i = times.findIndex(x => x >= s);
+  if (times[i] === s) return [i, i, 0];
+  return [i - 1, i, (s - times[i - 1]) / (times[i] - times[i - 1])];
+}
+
+// Which entries serve a view { centre: [lat, lon], bounds: [w, s, e, n] }:
+// those with the centre and nearly all of the view inside, so that one
+// model fills the screen; the widest serves any view with its centre inside.
+const FILLS = .9;
+export function entriesFor(entries, layer, { centre: [lat, lon], bounds }) {
+  const having = (entries || []).filter(e => e.layers[layer]), area = ([w, s, e, n]) => Math.max(0, e - w) * Math.max(0, n - s);
+  const widest = Math.max(...having.map(e => area(e.bounds)));
+  return having.filter(({ bounds: b }) => {
+    if (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3]) return false;
+    if (!bounds || area(b) === widest) return true;
+    const inside = [Math.max(b[0], bounds[0]), Math.max(b[1], bounds[1]), Math.min(b[2], bounds[2]), Math.min(b[3], bounds[3])];
+    return area(inside) >= FILLS * area(bounds);
+  });
+}
+const has = (entry, layer, s) => { const { times } = entry.layers[layer]; return s >= times[0] && s <= times.at(-1); };
+
+const KEEP_FILES = 16, RECHECK = 30 * 60e3, RETRY = 60e3, LATE = 18 * 3600e3;
+export function weatherPack(base, { fetch: get = (...a) => fetch(...a) } = {}) {
+  let manifest = null, checked = 0, opening = null;
+  const files = new Map(); // url → promise of the bytes, least recently used first
+  async function read(l, k) {
+    const url = `${base}${l.path}/${k}.bin`;
+    let bytes = files.get(url);
+    files.delete(url);
+    if (!bytes) {
+      bytes = (async () => {
+        const response = await get(url);
+        if (!response.ok) throw Object.assign(new Error(`Forecast HTTP ${response.status}`), { status: response.status });
+        const raw = new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+        return undoDifferences(raw, l.grid.nx);
+      })();
+      // A failed file is asked for again next time.
+      bytes.catch(() => { if (files.get(url) === bytes) files.delete(url); });
+    }
+    files.set(url, bytes);
+    while (files.size > KEEP_FILES) files.delete(files.keys().next().value);
+    return bytes;
+  }
+  // One step's planes, as views of its file.
+  async function planes(l, i) {
+    const size = l.grid.nx * l.grid.ny, bytes = await read(l, Math.floor(i / l.perFile));
+    return Array.from({ length: l.planes }, (_, p) => { const at = ((i % l.perFile) * l.planes + p) * size; return bytes.subarray(at, at + size); });
+  }
+  // The finest entry with a layer at a time for a view.
+  const entryAt = (layer, t, view) => entriesFor(manifest?.entries, layer, view).find(e => has(e, layer, t / 1000));
+  const pack = {
+    // The newest manifest, or null without a usable one (checked again after
+    // half an hour, a failure after a minute; never throws).
+    open(now = Date.now()) {
+      if (now - checked < (manifest ? RECHECK : RETRY)) return Promise.resolve(manifest);
+      return opening ||= (async () => {
+        try {
+          const response = await get(`${base}latest.json`, { cache: 'no-cache' });
+          const next = response.ok ? await response.json() : null;
+          if (next?.format === PACK_FORMAT) manifest = next;
+        } catch { /* the one we have, if any */ }
+        if (manifest && !manifest.entries.some(e => Object.values(e.layers).some(l => l.times.at(-1) * 1000 > now))) manifest = null;
+        checked = now; opening = null;
+        return manifest;
+      })();
+    },
+    get ready() { return !!manifest; },
+    // No model has had a new run for long: the packing has stopped.
+    late: (now = Date.now()) => !!manifest && now - Math.max(...manifest.entries.map(e => Date.parse(e.run))) > LATE,
+    // The times (ms) of a layer for a view, from `from` on: at each moment
+    // the steps of the finest model that has it.
+    times(layer, view, from = -Infinity) {
+      const entries = entriesFor(manifest?.entries, layer, view), out = new Set();
+      entries.forEach((e, i) => { for (const s of e.layers[layer].times) if (s * 1000 >= from && !entries.slice(0, i).some(finer => has(finer, layer, s))) out.add(s * 1000); });
+      return [...out].sort((a, b) => a - b);
+    },
+    // Rain or its chance at a time: { grid, codes, of, hours, name, run }
+    // (`of`: byte → value; `hours`: the length of the step), or null.
+    async rain(t, view, layer = 'rain') {
+      const entry = entryAt(layer, t, view), l = entry?.layers[layer], at = l && stepsAround(l.times, t);
+      if (!at) return null;
+      const i = at[1], hours = i ? (l.times[i] - l.times[i - 1]) / 3600 : (l.times[1] - l.times[0]) / 3600 || 1;
+      return { grid: l.grid, codes: (await planes(l, i))[0], of: layer === 'chance' ? chanceOf : rainOf, hours, name: entry.name, run: Date.parse(entry.run) };
+    },
+    // Wind at a time and height (m, 0 the ground) as a field for fieldAt:
+    // { shape, u, v, gusts, name, run } in km/h, interpolated between steps
+    // as vectors.
+    async wind(t, height, view) {
+      const layer = `wind${height}`, entry = entryAt(layer, t, view), l = entry?.layers[layer], at = l && stepsAround(l.times, t);
+      if (!at) return null;
+      const { grid } = l, [a, b] = await Promise.all([planes(l, at[0]), planes(l, at[1])]);
+      const mix = p => a[p] && Float32Array.from(a[p], (code, i) => { const x = speedOf(code); return at[2] ? x + (speedOf(b[p][i]) - x) * at[2] : x; });
+      return { shape: { ...grid, east: grid.west + (grid.nx - 1) * grid.dLon, north: grid.south + (grid.ny - 1) * grid.dLat }, u: mix(0), v: mix(1), gusts: mix(2) ?? null, name: entry.name, run: Date.parse(entry.run) };
+    },
+    // Fetch ahead the file with a time, for playing.
+    prefetch(layer, t, view) {
+      const l = entryAt(layer, t, view)?.layers[layer], at = l && stepsAround(l.times, t);
+      if (at) read(l, Math.floor(at[1] / l.perFile)).catch(() => {});
+    },
+  };
+  return pack;
+}
+
+// The value at a place, bilinear (mm/h or %); null outside the forecast.
+export function rainAt({ grid, codes, of = rainOf }, lon, lat) {
+  const x = (lon - grid.west) / grid.dLon, y = (lat - grid.south) / grid.dLat;
+  if (!(x >= 0 && y >= 0 && x <= grid.nx - 1 && y <= grid.ny - 1)) return null;
+  const i = Math.min(grid.nx - 2, Math.floor(x)), j = Math.min(grid.ny - 2, Math.floor(y)), fx = x - i, fy = y - j, k = j * grid.nx + i;
+  const value = (of(codes[k]) * (1 - fx) + of(codes[k + 1]) * fx) * (1 - fy) + (of(codes[k + grid.nx]) * (1 - fx) + of(codes[k + grid.nx + 1]) * fx) * fy;
+  return Number.isNaN(value) ? null : value;
+}
+// The picture of a latitude–longitude grid for a Mercator map: for each of
+// its rows, from the north, the grid's row; and its corners.
+const mercator = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)), latitude = y => (Math.atan(Math.exp(y)) - Math.PI / 4) * 360 / Math.PI;
+export function mercatorRows({ west, south, dLon, dLat, nx, ny }) {
+  const s = south - dLat / 2, n = south + (ny - .5) * dLat, w = west - dLon / 2, e = west + (nx - .5) * dLon;
+  const top = mercator(n), bottom = mercator(s), height = Math.ceil((top - bottom) / Math.min(mercator(s + dLat) - bottom, top - mercator(n - dLat))); // no row is skipped
+  const rows = Int32Array.from({ length: height }, (_, r) => Math.max(0, Math.min(ny - 1, Math.round((latitude(top - (r + .5) / height * (top - bottom)) - south) / dLat))));
+  return { rows, coordinates: [[w, n], [e, n], [e, s], [w, s]] };
+}

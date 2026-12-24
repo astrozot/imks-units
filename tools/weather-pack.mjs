@@ -1,0 +1,269 @@
+// Packs weather models' whole fields for Terra's map (terra/weather-pack.js).
+//
+//   npm install --ignore-scripts --prefix <folder> @openmeteo/file-reader
+//   node tools/weather-pack.mjs --reader <folder>
+//
+//   --out <folder>      where the pack goes (terra/weather-data)
+//   --models a,b        only these (default: all in MODELS)
+//   --previous <url>    the published pack: what is still good is copied from
+//                       it, not made again (default: the pack in --out)
+//   --check             only say whether a model has a new run (changed=…)
+//
+// Reads the newest complete run of each model from Open-Meteo's open data on
+// AWS (CC BY 4.0, https://github.com/open-meteo/open-data), only the parts
+// of each file it needs. The manifest is written last. A model that fails
+// keeps its old run. Open-Meteo's reader is GPL-2.0-only, so it stays out of
+// this repository and of the page: it is loaded from the folder given.
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
+import { PACK_FORMAT, rainCode, chanceCode, speedCode, differences, entryFiles } from '../terra/weather-pack.js';
+
+const BUCKET = 'https://openmeteo.s3.amazonaws.com', HOUR = 3600e3, RAD = Math.PI / 180;
+const FILES_AT_ONCE = 6, HEIGHTS = [1500, 2000, 2500, 3000, 3500, 4000];
+
+const option = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1]; };
+const say = (...text) => console.error(...text);
+
+// The wind at a height above one place as [east, north], or null: between
+// the ground wind (10 m up) and the levels above the ground, as a vector
+// (windAt in terra/weather-layers.js does the same for single forecasts).
+export function windAtHeight(ground, surface, levels, height) {
+  if (height < ground - 300) return null;
+  if (height <= ground + 10) return surface;
+  let z0 = ground + 10, a = surface;
+  for (const [z, wind] of levels) {
+    if (!(z > z0)) continue;
+    if (z >= height) { const q = (height - z0) / (z - z0); return [a[0] + (wind[0] - a[0]) * q, a[1] + (wind[1] - a[1]) * q]; }
+    z0 = z; a = wind;
+  }
+  return null;
+}
+// Speed (m/s) and the direction it comes from → [east, north] in km/h.
+export const toVector = (speed, direction) => [-3.6 * speed * Math.sin(direction * RAD), -3.6 * speed * Math.cos(direction * RAD)];
+
+// ---- Grids: where a place's value is in what is read of a field ----
+// { dims: the whole field's, ranges: the part read, at(lat, lon): the index
+// of the nearest value in that part, −1 outside }.
+
+// Rows south to north, places west to east, from (south, west), all read or
+// the part within `crop` [west, south, east, north].
+export function plainGrid({ west, south, dLon, dLat, nx, ny }, crop = null) {
+  const x0 = crop ? Math.floor((crop[0] - west) / dLon) : 0, y0 = crop ? Math.floor((crop[1] - south) / dLat) : 0;
+  const x1 = crop ? Math.ceil((crop[2] - west) / dLon) + 1 : nx, y1 = crop ? Math.ceil((crop[3] - south) / dLat) + 1 : ny;
+  return { dims: [ny, nx], ranges: [{ start: y0, end: y1 }, { start: x0, end: x1 }], at(lat, lon) {
+    const x = Math.round((lon - west) / dLon), y = Math.round((lat - south) / dLat);
+    return x < x0 || x >= x1 || y < y0 || y >= y1 ? -1 : (y - y0) * (x1 - x0) + x - x0;
+  } };
+}
+// The same in latitudes and longitudes turned so that (lat0, lon0) is their
+// origin (MeteoSwiss). The winds are true east and north all the same.
+export function turnedGrid({ lat0, lon0, ...grid }) {
+  const plain = plainGrid(grid), s0 = Math.sin(lat0 * RAD), c0 = Math.cos(lat0 * RAD);
+  return { ...plain, at(lat, lon) {
+    const s = Math.sin(lat * RAD), c = Math.cos(lat * RAD), l = (lon - lon0) * RAD;
+    return plain.at(Math.asin(c0 * s - s0 * c * Math.cos(l)) / RAD, Math.atan2(c * Math.sin(l), s0 * s + c0 * c * Math.cos(l)) / RAD);
+  } };
+}
+// ECMWF's octahedral reduced Gaussian grid O<n>: rows at the Gaussian
+// latitudes from the north, 20, 24, … places from 0° east. Read: the rows
+// between two latitudes.
+export function gaussianLatitudes(n) {
+  return Float64Array.from({ length: 2 * n }, (_, k) => {
+    let x = Math.cos(Math.PI * (k + .75) / (2 * n + .5));
+    for (let turn = 0; turn < 6; turn++) {
+      let a = 1, b = x;
+      for (let m = 2; m <= 2 * n; m++) { const c = ((2 * m - 1) * x * b - (m - 1) * a) / m; a = b; b = c; }
+      x -= b * (x * x - 1) / (2 * n * (x * b - a));
+    }
+    return Math.asin(x) / RAD;
+  });
+}
+export function reducedGrid(n, [south, north]) {
+  const lats = gaussianLatitudes(n), count = k => 4 * Math.min(k, 2 * n - 1 - k) + 20, offsets = [0];
+  for (let k = 0; k < 2 * n; k++) offsets.push(offsets[k] + count(k));
+  const first = lats.findIndex(l => l <= north), last = lats.findLastIndex(l => l >= south), step = (lats[first] - lats[last]) / (last - first);
+  return { dims: [1, offsets.at(-1)], ranges: [{ start: 0, end: 1 }, { start: offsets[first], end: offsets[last + 1] }], at(lat, lon) {
+    const k = first + Math.round((lats[first] - lat) / step); // the rows are evenly spaced to 0.001°
+    if (k < first || k > last) return -1;
+    const places = count(k);
+    return offsets[k] - offsets[first] + ((Math.round(lon / 360 * places) % places) + places) % places;
+  } };
+}
+
+// ---- Models, finest first ----
+// `hours`: how far ahead; `long`: the runs (UTC) that reach that far, when
+// others stop earlier (the last long one is then kept too); `bounds`: where
+// all of the screen can be the model's; `layers`: grids on the map.
+const EUROPE = [-11, 33.1, 37, 70.9];
+const grid = (west, south, east, north, dLon, dLat) => ({ west, south, dLon, dLat, nx: Math.floor((east - west) / dLon + 1e-6) + 1, ny: Math.floor((north - south) / dLat + 1e-6) + 1 });
+const uv = { u: 'wind_u_component_', v: 'wind_v_component_' };
+export const MODELS = {
+  'icon-ch1': { source: 'meteoswiss_icon_ch1', name: 'ICON-CH1', hours: 33, bounds: [1.4, 43, 16, 49.4],
+    from: () => turnedGrid({ lat0: 47, lon0: 10, west: -6.46, south: -4.06, dLon: .01, dLat: .01, nx: 1089, ny: 705 }),
+    rain: grid(1.25, 42.6, 16.85, 49.78, .015, .01), wind: grid(1.25, 42.6, 16.85, 49.78, .06, .04), parts: uv },
+  'icon-2i': { source: 'italia_meteo_arpae_icon_2i', name: 'ICON-2I', hours: 72, bounds: [3, 33.7, 22, 48.9],
+    from: () => plainGrid({ west: 3, south: 33.7, dLon: .025, dLat: .02, nx: 761, ny: 761 }),
+    rain: grid(3, 33.7, 22, 48.9, .025, .02), wind: grid(3, 33.7, 22, 48.9, .075, .06), aloft: grid(3, 33.7, 22, 48.9, .075, .06), levels: [925, 850, 700, 500], aloftEvery: 3, parts: { speed: 'wind_speed_', direction: 'wind_direction_' } },
+  ecmwf: { source: 'ecmwf_ifs', name: 'ECMWF', hours: 168, long: [0, 12], bounds: EUROPE,
+    from: () => reducedGrid(1280, [33, 71]),
+    rain: grid(...EUROPE, .1, .07), wind: grid(...EUROPE, .2, .14), parts: uv },
+  'ecmwf-aloft': { source: 'ecmwf_ifs025', name: 'ECMWF', hours: 168, long: [0, 12], bounds: EUROPE,
+    from: () => plainGrid({ west: -180, south: -90, dLon: .25, dLat: .25, nx: 1440, ny: 721 }, EUROPE),
+    aloft: grid(-11, 33.25, 37, 70.75, .25, .25), levels: [925, 850, 700, 600, 500], parts: uv },
+  'ecmwf-chance': { source: 'ecmwf_ifs025_ensemble', name: 'ECMWF', hours: 360, long: [0, 12], bounds: EUROPE,
+    from: () => plainGrid({ west: -180, south: -90, dLon: .25, dLat: .25, nx: 1440, ny: 721 }, EUROPE),
+    chance: grid(-11, 33.25, 37, 70.75, .25, .25) },
+};
+const stamp = time => new Date(time).toISOString().slice(0, 13).replace(/[-T]/g, '');
+const runFolder = run => { const t = new Date(run).toISOString(); return `${t.slice(0, 10).replaceAll('-', '/')}/${t.slice(11, 13)}00Z`; };
+// The runs of a model to have, newest first, given its newest one.
+export function wantedRuns(model, newest) {
+  const run = Date.parse(newest), { long } = model;
+  return [run, ...(long && !long.includes(new Date(run).getUTCHours()) ? [run - 6 * HOUR] : [])];
+}
+
+async function retry(what, tries = 4) {
+  for (let i = 1; ; i++) {
+    try { return await what(); }
+    catch (error) { if (i >= tries || error.final) throw error; await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** i)); }
+  }
+}
+const getJSON = url => retry(async () => { const r = await fetch(url); if (!r.ok) throw Object.assign(new Error(`${url}: HTTP ${r.status}`), { status: r.status, final: r.status === 404 }); return r.json(); });
+const metaOf = (model, run = null) => getJSON(`${BUCKET}/data_spatial/${model.source}/${run ? `${runFolder(run)}/meta` : 'latest'}.json`);
+
+// Makes one run of a model: writes its files and returns its entry.
+async function build(id, model, run, reader, out) {
+  const { OmHttpBackend, OmDataType, LruBlockCache } = reader, started = Date.now();
+  const open = url => retry(() => new OmHttpBackend({ url }).asCachedReader(new LruBlockCache(65536, 512)));
+  const from = model.from(), meta = await metaOf(model, run);
+  const times = meta.valid_times.map(t => Date.parse(t)).filter(t => t <= run + model.hours * HOUR);
+  const part = async field => {
+    const dims = field.getDimensions();
+    if (dims.join() !== from.dims.join()) throw new Error(`${id}: a grid of ${dims.join('×')}, not ${from.dims.join('×')}`);
+    return retry(() => field.read({ type: OmDataType.FloatArray, ranges: from.ranges }));
+  };
+  const places = g => Int32Array.from({ length: g.nx * g.ny }, (_, k) => from.at(g.south + Math.floor(k / g.nx) * g.dLat, g.west + (k % g.nx) * g.dLon));
+  const layers = {}, add = (name, g, perFile, planes) => { layers[name] = { perFile, planes, grid: g, steps: [] }; };
+  if (model.rain) add('rain', model.rain, 6, 1);
+  if (model.chance) add('chance', model.chance, 12, 1);
+  if (model.wind) add('wind0', model.wind, 6, 3);
+  if (model.aloft) for (const h of HEIGHTS) add(`wind${h}`, model.aloft, 8, 2);
+  const at = Object.fromEntries(['rain', 'chance', 'wind', 'aloft'].filter(k => model[k]).map(k => [k, places(model[k])]));
+  const ground = model.aloft && await part(await open(`${BUCKET}/data/${model.source}/static/HSURF.om`));
+
+  async function step(time, i) {
+    if (!i && !model.wind && !model.aloft) return; // nothing at the run's start (nor a file)
+    const file = await open(`${BUCKET}/data_spatial/${model.source}/${runFolder(run)}/${new Date(time).toISOString().slice(0, 16).replace(':', '')}.om`);
+    const field = async name => {
+      const v = await retry(() => file.getChildByName(name));
+      if (!v) throw new Error(`${id}: no ${name} at ${new Date(time).toISOString()}`);
+      return part(v);
+    };
+    // The wind at a level as a function of the place's index → [east, north] km/h.
+    const wind = async level => {
+      const [a, b] = await Promise.all(Object.values(model.parts).map(p => field(p + level)));
+      return model.parts.u ? k => [a[k] * 3.6, b[k] * 3.6] : k => toVector(a[k], b[k]);
+    };
+    const put = (name, planes) => { layers[name].steps[i] = { time: time / 1000, planes }; };
+    const jobs = [], since = i ? (time - times[i - 1]) / HOUR : 0;
+    // Totals since the step before: none at the run's start.
+    if (model.rain && since) jobs.push(field('precipitation').then(f => put('rain', [Uint8Array.from(at.rain, k => k < 0 ? 255 : rainCode(f[k] / since))])));
+    if (model.chance && since) jobs.push(field('precipitation_probability').then(f => put('chance', [Uint8Array.from(at.chance, k => k < 0 ? 255 : chanceCode(f[k]))])));
+    if (model.wind) jobs.push(Promise.all([wind('10m'), field('wind_gusts_10m').catch(error => { if (since) throw error; return null; })]).then(([w, gusts]) => {
+      const winds = Array.from(at.wind, k => k < 0 ? [NaN, NaN] : w(k));
+      put('wind0', [Uint8Array.from(winds, x => speedCode(x[0])), Uint8Array.from(winds, x => speedCode(x[1])), Uint8Array.from(at.wind, k => k < 0 || !gusts ? 0 : speedCode(gusts[k] * 3.6))]);
+    }));
+    if (model.aloft && i % (model.aloftEvery ?? 1) === 0) jobs.push((async () => {
+      const [surface, ...winds] = await Promise.all(['10m', ...model.levels.map(p => `${p}hPa`)].map(wind)), heights = await Promise.all(model.levels.map(p => field(`geopotential_height_${p}hPa`)));
+      const planes = HEIGHTS.map(() => [new Uint8Array(at.aloft.length), new Uint8Array(at.aloft.length)]);
+      at.aloft.forEach((k, n) => {
+        if (k < 0) return;
+        const levels = winds.map((w, j) => [heights[j][k], w(k)]), low = surface(k);
+        HEIGHTS.forEach((h, j) => { const w = windAtHeight(Math.max(0, ground[k]) || 0, low, levels, h); if (w) { planes[j][0][n] = speedCode(w[0]); planes[j][1][n] = speedCode(w[1]); } });
+      });
+      HEIGHTS.forEach((h, j) => put(`wind${h}`, planes[j]));
+    })());
+    await Promise.all(jobs);
+  }
+  let next = 0, failed = null;
+  await Promise.all(Array.from({ length: FILES_AT_ONCE }, async () => {
+    while (next < times.length && !failed) { const i = next++; try { await step(times[i], i); } catch (error) { failed ||= error; } }
+  }));
+  if (failed) throw failed;
+
+  const zip = promisify(gzip), entry = { model: id, name: model.name, run: new Date(run).toISOString(), bounds: model.bounds, layers: {} };
+  let bytes = 0;
+  for (const [name, l] of Object.entries(layers)) {
+    const steps = l.steps.filter(Boolean), dir = `${id}/${stamp(run)}/${name}`;
+    await mkdir(path.join(out, dir), { recursive: true });
+    for (let k = 0; k * l.perFile < steps.length; k++) {
+      const packed = await zip(Buffer.concat(steps.slice(k * l.perFile, (k + 1) * l.perFile).flatMap(s => s.planes.map(p => differences(p, l.grid.nx)))), { level: 9 });
+      await writeFile(path.join(out, dir, `${k}.bin`), packed); bytes += packed.length;
+    }
+    entry.layers[name] = { path: dir, times: steps.map(s => s.time), perFile: l.perFile, planes: l.planes, grid: l.grid };
+  }
+  say(`  ${id} ${entry.run.slice(0, 13)}Z: ${times.length} steps, ${(bytes / 1e6).toFixed(1)} MB, ${Math.round((Date.now() - started) / 1000)} s`);
+  return entry;
+}
+
+async function main() {
+  const out = path.resolve(option('out', path.join(import.meta.dirname, '../terra/weather-data'))), site = option('previous', '')?.replace(/\/?$/, '/');
+  const ids = option('models', Object.keys(MODELS).join()).split(','), remote = site !== '/';
+  for (const id of ids) if (!MODELS[id]) throw new Error(`No model ${id}: ${Object.keys(MODELS).join(', ')}`);
+  // The pack there is: none (404) is a first time; another failure stops here
+  // rather than publish a pack without what was in it.
+  let old = null;
+  if (remote) old = await getJSON(`${site}latest.json`).catch(error => { if (error.status === 404) return null; throw error; });
+  else old = await readFile(path.join(out, 'latest.json'), 'utf8').then(JSON.parse, () => null);
+  if (old?.format !== PACK_FORMAT) old = null;
+  const oldEntry = (id, run) => old?.entries.find(e => e.model === id && Date.parse(e.run) === run);
+  const problems = [], wanted = new Map();
+  await Promise.all(ids.map(async id => {
+    try { wanted.set(id, wantedRuns(MODELS[id], (await metaOf(MODELS[id])).reference_time)); }
+    catch (error) { problems.push(`${id}: ${error.message}`); }
+  }));
+  const news = ids.filter(id => wanted.get(id)?.some(run => !oldEntry(id, run)));
+  say(news.length ? `New: ${news.join(', ')}` : 'Nothing new');
+  if (process.argv.includes('--check')) { console.log(`changed=${news.length > 0}`); return problems; }
+  if (!news.length) return problems;
+
+  const readerDir = option('reader');
+  if (!readerDir) throw new Error('Give the folder with @openmeteo/file-reader: --reader <folder>');
+  const reader = await import(pathToFileURL(createRequire(path.resolve(readerDir, 'x.js')).resolve('@openmeteo/file-reader')));
+  await mkdir(out, { recursive: true });
+  const entries = [];
+  for (const id of Object.keys(MODELS)) {
+    const before = old?.entries.filter(e => e.model === id) ?? [];
+    if (!news.includes(id)) { entries.push(...before); continue; }
+    try { const now = []; for (const run of wanted.get(id)) now.push(oldEntry(id, run) ?? await build(id, MODELS[id], run, reader, out)); entries.push(...now); }
+    catch (error) { problems.push(`${id}: ${error.message}`); entries.push(...before); }
+  }
+  const current = new Set(entries.flatMap(entryFiles)), kept = (old?.entries.flatMap(entryFiles) ?? []).filter(f => !current.has(f));
+  if (remote) {
+    const made = new Set(entries.filter(e => !old?.entries.includes(e)).flatMap(entryFiles)), copy = [...current, ...kept].filter(f => !made.has(f));
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      for (let f; (f = copy.pop());) {
+        const data = await retry(async () => { const r = await fetch(site + f); if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`); return Buffer.from(await r.arrayBuffer()); });
+        await mkdir(path.dirname(path.join(out, f)), { recursive: true }); await writeFile(path.join(out, f), data);
+      }
+    }));
+  }
+  // For static hosting: open to the apps' pages, runs never change.
+  await writeFile(path.join(out, '_headers'), `/*\n  Access-Control-Allow-Origin: *\n${Object.keys(MODELS).map(id => `/${id}/*\n  Cache-Control: public, max-age=604800, immutable\n`).join('')}/latest.json\n  Cache-Control: public, max-age=300\n`);
+  await writeFile(path.join(out, 'latest.json.new'), JSON.stringify({ format: PACK_FORMAT, entries, kept }));
+  await rename(path.join(out, 'latest.json.new'), path.join(out, 'latest.json'));
+  // Runs of this tool (model/run folders) no manifest uses any more.
+  const used = new Set([...current, ...kept].map(f => f.split('/').slice(0, 2).join('/')));
+  for (const id of Object.keys(MODELS)) for (const run of await readdir(path.join(out, id)).catch(() => [])) if (/^\d{10}$/.test(run) && !used.has(`${id}/${run}`)) await rm(path.join(out, id, run), { recursive: true });
+  say(`${current.size} files${kept.length ? ` and ${kept.length} of the last pack` : ''} in ${out}`);
+  return problems;
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const problems = await main();
+  for (const p of problems) say(`${process.env.GITHUB_ACTIONS ? '::warning::' : 'Problem: '}${p}`);
+  process.exit(0);
+}

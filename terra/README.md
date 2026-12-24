@@ -514,7 +514,9 @@ dock (remembered):
 draws arrows where the wind blows, coloured by speed and labelled in km/h,
 hour by hour for the next four days, at a height chosen in its bar
 (remembered): the ground (Open-Meteo's wind 10 m up, with gusts in the bar's
-text) or 1,500–4,000 m in 500 m steps for ridges and summits. The grid is 9×9
+text) or 1,500–4,000 m in 500 m steps for ridges and summits. Where a
+forecast pack (below) covers the map centre it comes from the pack, at any
+zoom; elsewhere from a grid. The grid is 9×9
 places 96 km wide, 12 km apart on a fixed lattice, around the map centre
 (`windGrid` in `../js/weather.js`, four days fetched, again only when the
 centre is more than 20 km from the grid's, kept three hours): the air above
@@ -527,11 +529,47 @@ ground are left out (models fill them with made-up air), and a place more
 than 300 m higher than the chosen height gets no arrow. Colours: under 20,
 from 20, 40 (tiring on a ridge), 60 (hard to stand on an exposed crest), 80
 (dangerous), 100 km/h. Crests and passes speed the wind up, and gusts are not
-forecast above the ground. Arrows thin out among themselves as you zoom out
-and never hide names; shown from zoom 7. Offline, a saved area's forecast
+forecast above the ground. Arrows stand a constant distance apart on
+screen (`windFeatures`), always drawn over names without hiding them; the
+grid's are shown from zoom 7. Offline, a saved area's forecast
 grid gives the ground wind.
 
-**Animate** in the wind bar (remembered, off by default) sets particles
+**Forecast packs** (`weather-pack.js`; their address is `WEATHER_PACK` in
+`config.js`, on localhost the pack made there) hold weather models' whole fields in small
+static files, so a layer needs no forecast request per place, has no request
+limit, and pans and zooms without loading again. `tools/weather-pack.mjs`
+makes them from Open-Meteo's open data (CC BY 4.0). Its models (`MODELS`),
+finest first:
+
+| Model | Where | Ahead | Runs a day | Layers |
+|---|---|---|---|---|
+| ICON-CH1 (MeteoSwiss, 1 km) | Alps, northern Italy | 33 h | 8 | rain, ground wind |
+| ICON-2I (ItaliaMeteo–ARPAE, 2 km) | Italy and around | 3 days | 2 | rain, ground wind, wind aloft |
+| ECMWF (9 km; aloft 0.25°) | Europe | 7 days | 4 | rain, ground wind, wind aloft |
+| ECMWF ensemble (0.25°, 51 forecasts) | Europe | 15 days | 4 | chance of rain |
+
+ECMWF's 06 and 18 UTC runs stop after six days, so the last 00 or 12 UTC run
+is kept beside them. The map never mixes models: at each time it shows the
+finest one that fills (90 % of) the view, and names it with its run in the
+bar (`entriesFor`). With a pack, the **Rain radar** bar has two more views:
+**Forecast**, in the radar's colours, for a week, and **Chance**, the share of the
+ensemble with at least 0.1 mm/h as a mean over the step (3 hours, 6 after six
+days), Open-Meteo's `precipitation_probability`. To add a country's model,
+add it to `MODELS` with its grid. To make a pack:
+
+```sh
+npm install --ignore-scripts --prefix /some/folder @openmeteo/file-reader
+node tools/weather-pack.mjs --reader /some/folder
+```
+
+The files go to `terra/weather-data/` (not in git); only models with a new
+run are made again. Open-Meteo's reader is GPL-2.0-only and this project
+GPL-3.0, so the tool loads it from outside and the page never does.
+Publishing: `workers/weather-static/README.md`. `node
+tests/terra-weather-pack.mjs` checks the format, grids and choice of model,
+`tests/terra-weather-pack-browser.mjs` the layers with a made-up pack.
+
+**Animate** in the wind bar (remembered, off by default) replaces the arrows with particles
 drifting with the wind on a canvas of their own over the map, so the map is
 not redrawn (`windParticles`). The wind is interpolated bilinearly between
 the grid's places (`windField`, `fieldAt`) and turned into screen motion on

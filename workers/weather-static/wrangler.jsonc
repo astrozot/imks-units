@@ -1,0 +1,9 @@
+{
+  "name": "terra-weather",
+  "compatibility_date": "2026-12-07",
+  "workers_dev": true,
+  "preview_urls": false,
+  // No main script: every request serves a static asset (free, no Worker invocations).
+  // Deploy the output of tools/weather-pack.mjs with --assets <its folder>.
+  "assets": { "directory": "./public", "not_found_handling": "404-page" }
+}
