@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141a20" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="description" content="The weather forecast on a quiet map, with how likely the rain is, and each place's own skyline under the sky to come.">
+  <meta name="description" content="The weather forecast: each place's own skyline under the sky to come, and a quiet map with how likely the rain is.">
   <title>Aer</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -15,7 +15,13 @@
   <link rel="stylesheet" href="../terra/vendor/maplibre-gl.css">
   <link rel="stylesheet" href="aer.css">
 </head>
-<body>
+<body data-view="forecast">
+  <section id="view" aria-label="Panorama">
+    <canvas id="pano" role="img" tabindex="0" aria-label="The skyline from this place under the forecast sky. Drag sideways to turn; arrow keys turn it too."></canvas>
+    <canvas id="falling" aria-hidden="true" hidden></canvas>
+    <p id="view-note" role="status"></p>
+    <div class="now" translate="no"><div class="degrees"><strong id="now-number"></strong><small id="now-range" role="img"></small></div><div><b id="now-sky"></b><span id="now-more"></span></div></div>
+  </section>
   <div id="map" aria-label="Weather map. Tap to choose a place."></div>
   <header>
     <div class="bar">
@@ -30,17 +36,13 @@
       <button type="button" data-layer="wind" role="radio" aria-checked="false">Wind</button>
       <button type="button" data-layer="snow" role="radio" aria-checked="false">Snow</button>
     </div>
+    <p id="map-note" role="status"></p>
   </header>
-  <div id="legend" translate="no"></div>
 
   <main>
+    <div id="legend" translate="no"></div>
+    <p id="map-credit" translate="no">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
     <div id="update" role="status" hidden><span>A new version of Aer is ready</span><button id="update-now" type="button">Update now</button></div>
-    <section id="view" aria-label="Panorama">
-      <canvas id="pano" role="img" tabindex="0" aria-label="The skyline from this place under the forecast sky. Drag sideways to turn; arrow keys turn it too."></canvas>
-      <canvas id="falling" aria-hidden="true" hidden></canvas>
-      <p id="view-note" role="status"></p>
-      <div class="now" translate="no"><div class="degrees"><strong id="now-number"></strong><small id="now-range" role="img"></small></div><div><b id="now-sky"></b><span id="now-more"></span></div></div>
-    </section>
     <section class="time">
       <div class="moment"><b id="when" translate="no"></b><button id="play" type="button" aria-label="Play" title="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M8 5v14l11-7Z"/><path class="stop" d="M7 5h4v14H7Zm6 0h4v14h-4Z"/></svg></button><button id="to-now" type="button">Now</button></div>
       <div class="ribbon" translate="no"><div id="hours" tabindex="0" role="slider" aria-valuemin="0" aria-valuenow="0"></div><i class="needle"></i></div>
@@ -49,6 +51,10 @@
     <section aria-label="Days"><div id="days" translate="no"></div></section>
     <p class="credit">Forecast: MeteoSwiss, ItaliaMeteo–ARPAE, DWD, Météo-France, ECMWF, NOAA, Open-Meteo · Map: © OpenStreetMap contributors</p>
   </main>
+  <nav id="views" aria-label="View">
+    <button type="button" data-view="forecast" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16.5" cy="7" r="3"/><path d="m2 19 6-9 4 6 3-4 7 7Z" stroke-linejoin="round"/></svg><span>Forecast</span></button>
+    <button type="button" data-view="map" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14" stroke-linejoin="round"/></svg><span>Map</span></button>
+  </nav>
 
   <dialog id="search" aria-label="Choose a place">
     <form method="dialog"><input id="search-input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Towns, summits, lakes or coordinates" aria-label="Choose a place"><button class="icon" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></form>

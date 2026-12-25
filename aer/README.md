@@ -1,7 +1,12 @@
 # Aer
 
-The weather on a quiet map of Europe, and each place's own skyline under the
-sky to come. No account, no key, no advertising.
+Each place's own skyline under the sky to come, and the weather on a quiet map
+of Europe. No account, no key, no advertising.
+
+**Two views**, chosen in the bar at the bottom. **Forecast**: the panorama,
+always at the top, and under it the hours and the days, which scroll. **Map**:
+the map on the whole screen, with the time under it. Aer opens on the forecast;
+the map is loaded only when asked for.
 
 **One time for everything.** Scroll the strip of hours and the map, the
 panorama and the numbers follow. Tap a day for its noon, ▶ to let time run,
@@ -47,7 +52,8 @@ rain, but the hours, the days and the panorama work.
 
 ## How it works
 
-- `app.js` the page; `map.js` the map; `rain.js` colours, texture and picture
+- `app.js` the page (`showView`: the body's `data-view` is the view shown, and
+  the style sheet hides what is not in it); `map.js` the map; `rain.js` colours, texture and picture
   of the rain; `fields.js` those of temperature, clouds and snow; `pack-ahead.js` the forecast pack (`../terra/weather-pack.js`,
   made by `../tools/weather-pack.mjs`) with files fetched ahead: the chance of
   rain whole, then two days of rain, of the layer shown and of the last one

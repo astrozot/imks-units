@@ -60,7 +60,15 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(`${site}/aer/`);
   await page.evaluate(async () => { window.A = await import('/aer/app.js'); });
-  await page.waitForFunction(() => A.state().shown?.amount && A.state().hours.some(h => h.maybe));
+  // The forecast first, without a map; the panorama stays where it is while the page under it scrolls.
+  await page.waitForFunction(() => A.state().hours.some(h => h.maybe));
+  const view = name => page.click(`#views [data-view="${name}"]`), box = id => page.evaluate(id => { const { top, bottom, width } = document.querySelector(id).getBoundingClientRect(); return { top, bottom, width }; }, id);
+  assert.equal(await page.evaluate(() => A.map), null); assert.ok(!await page.isVisible('#map') && !await page.isVisible('#layers'));
+  const fixed = await box('#view'); assert.equal(fixed.top, 0); assert.ok(Math.abs(fixed.bottom - 844 * .46) < 2);
+  assert.ok(await page.evaluate(() => { const m = document.querySelector('main'); m.scrollTop = 200; return m.scrollTop > 100; })); assert.deepEqual(await box('#view'), fixed); await page.evaluate(() => { document.querySelector('main').scrollTop = 0; });
+  // The map on request, on the whole screen but the time and the bar.
+  await view('map'); await page.waitForFunction(() => A.state().shown?.amount);
+  const full = await box('#map'); assert.ok(full.top === 0 && full.width === 390 && full.bottom > 844 * .75, JSON.stringify(full)); assert.ok(!await page.isVisible('#view') && !await page.isVisible('#days') && await page.isVisible('#hours') && await page.isVisible('#map-credit'));
   const state = () => page.evaluate(() => { const s = A.state(); return { time: s.time, layer: s.layer, place: s.place, hours: s.hours.length, first: s.hours[0].t, last: s.hours.at(-1).t, maybe: s.hours.findIndex(h => h.maybe) }; });
   const text = id => page.textContent(`#${id}`), settle = f => page.waitForFunction(f);
 
@@ -69,6 +77,8 @@ try {
   assert.equal(now.first, start * 1000); assert.ok((await text('when')).endsWith(rome(start * 1000)));
   assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−3 – 16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm · 60% chance of rain · Wind 18 km/h W, gusts 33');
   assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
+
+  await view('forecast'); assert.ok(await page.isVisible('#view') && !await page.isVisible('#map'));
 
   // One model: its numbers for its hours, the median after them; what it lacks stays.
   const options = () => page.$$eval('#model option', all => all.map(o => o.textContent));
@@ -83,6 +93,7 @@ try {
   assert.equal(await page.inputValue('#model'), 'icon_d2'); assert.equal(await text('now-number'), '3°'); meteoDown = false;
   await page.selectOption('#model', ''); await settle(() => A.state().hours[0].temperature === 9); await page.click('#to-now');
 
+  await view('map'); await settle(() => A.state().shown?.amount);
   // Rain is drawn east of 11° E, and its texture is thinner over the west.
   const share = () => page.evaluate(() => { const c = A.map.getSource('picture').getCanvas(), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, b = A.map.getBounds(), sum = [0, 0], n = [0, 0], blue = [0, 0]; for (let i = 0; i < d.length; i += 4) { const lon = b.getWest() + (i / 4 % c.width) / c.width * (b.getEast() - b.getWest()), k = lon > 11.3 ? 1 : lon < 10.7 ? 0 : -1; if (k < 0) continue; n[k]++; if (d[i + 3] > 110) { sum[k]++; blue[k] += d[i]; } } return { west: sum[0] / n[0], east: sum[1] / n[1], red: blue.map((v, k) => v / sum[k]) }; });
   const wet = await share();
@@ -99,12 +110,14 @@ try {
   assert.equal(await text('now-number'), '60%'); assert.equal(await text('now-more'), '31 of 51 forecasts have rain'); assert.ok(await page.isDisabled('#model')); assert.equal(await text('now-range'), ''); assert.equal(await text('view-note'), 'Too far ahead to draw the sky');
   assert.ok(now.last > start * 1000 + 9 * 864e5);
   // A day: its noon there. Now: back.
+  await view('forecast');
   await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-current'), 'true');
   await page.click('#to-now'); assert.equal((await state()).time, now.first);
   // Playing advances, and stops.
   await page.click('#play'); await settle(() => A.state().time > A.state().hours[0].t); await page.click('#play'); const held = (await state()).time; await page.waitForTimeout(900); assert.equal((await state()).time, held);
 
   // Wind.
+  await view('map');
   await page.click('[data-layer="wind"]'); await settle(() => A.state().shown?.wind);
   assert.equal(await page.evaluate(() => A.map.getLayoutProperty('picture', 'visibility')), 'none'); assert.match(await text('legend'), /Wind, km\/h/);
   // Temperature and snow with numbers, clouds without; the legend follows.
@@ -135,19 +148,20 @@ try {
   await page.click('#open-search'); assert.equal(await page.textContent('#search-hint'), 'Recent places');
   await page.fill('#search-input', '45.8835, 10.8415'); await page.click('#search-results button'); await settle(() => A.state().place.lat === 45.8835 && A.state().hours.length);
   // A tap on the map.
-  await page.mouse.click(120, 200); await settle(() => A.state().place.lat !== 45.8835 && A.state().hours.length); assert.equal((await state()).place.name, null); assert.match(await text('place-name'), /\d/);
+  await view('map'); await settle(() => A.map?.isStyleLoaded()); await page.mouse.click(120, 200); await settle(() => A.state().place.lat !== 45.8835 && A.state().hours.length); assert.equal((await state()).place.name, null); assert.match(await text('place-name'), /\d/);
 
+  await view('forecast');
   // Languages: words change at once, the clear sky is not "erase".
   await page.click('#open-options'); await page.selectOption('#language', 'it'); await page.click('#options .icon');
   await settle(() => A.state().hours.length); assert.equal(await page.textContent('[data-layer="rain"]'), 'Pioggia'); assert.match(await text('now-more'), /probabilità di pioggia 60%.*raffiche 33/);
   assert.match(await text('days'), /Oggi/); assert.match(await text('days'), /Più avanti/);
 
   // Nothing is wider than the screen, on a phone or a computer, and the place is remembered.
-  for (const [width, height] of [[360, 640], [1280, 800]]) { await page.setViewportSize({ width, height }); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth && document.documentElement.scrollWidth <= innerWidth), `${width} px`); }
+  for (const [width, height] of [[360, 640], [1280, 800]]) { await page.setViewportSize({ width, height }); for (const name of ['map', 'forecast']) { await view(name); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth && document.documentElement.scrollWidth <= innerWidth), `${width} px, ${name}`); } }
   const chosen = (await state()).place; await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); await settle(() => A.state().hours.length); assert.deepEqual((await state()).place, chosen);
   // Without the pack the map says so; the place's own forecast still shows.
   await context.route('**/latest.json*', route => route.abort()); await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); });
-  await settle(() => A.state().shown === 'failed' && A.state().hours.length); assert.equal(await text('legend'), 'Le previsioni non sono state caricate'); assert.match(await text('now-number'), /°/);
+  await view('map'); await settle(() => A.state().shown === 'failed' && A.state().hours.length); assert.equal(await text('legend'), 'Le previsioni non sono state caricate'); assert.match(await text('now-number'), /°/);
   assert.deepEqual(errors, []);
   console.log('Aer page: hours, rain and its chance, wind, far days, search, tap, languages, sizes.');
 } finally { clearTimeout(deadline); await browser.close(); server.close(); }

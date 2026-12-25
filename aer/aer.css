@@ -8,7 +8,18 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 [hidden]{display:none!important}
 svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 a{color:var(--accent)}
-#map{position:absolute;inset:0 0 54% 0}
+/* The body's data-view says what is shown over the bar of views: the forecast
+   (the panorama, fixed, and the page under it) or the map, full screen, with
+   the time under it. */
+body{display:grid;grid-template:46% minmax(0,1fr) auto/minmax(0,1fr)}
+body[data-view=map]{grid-template-rows:minmax(0,1fr) auto auto}
+[data-view=forecast]>#map,[data-view=forecast] :is(#layers,#map-note,#legend,#map-credit),[data-view=map]>#view,[data-view=map] :is(#days,#model-row,.credit){display:none}
+#map,#view{grid-area:1/1;min-height:0}
+#views{grid-area:3/1;z-index:1;display:flex;justify-content:center;background:var(--sheet);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#views button{flex:1;max-width:160px;height:52px;display:grid;place-content:center;justify-items:center;gap:1px;font-size:12px;color:var(--soft)}
+#views svg{width:24px;height:24px;stroke-width:1.8}#views [aria-current=true]{color:var(--accent);font-weight:600}
+#map-note{justify-self:start;margin:0;padding:6px 12px;border-radius:9px;background:var(--glass);font-size:13px}#map-note:empty{display:none}
+#map-credit{position:absolute;right:8px;bottom:calc(100% + 8px);margin:0;padding:1px 6px;border-radius:6px;background:var(--glass);font-size:11px}#map-credit a{color:inherit;text-decoration:none}
 header{position:absolute;z-index:2;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:10px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;pointer-events:none}
 header>*{pointer-events:auto}
 .bar{display:flex;align-items:center;height:46px;border-radius:14px;background:var(--glass);box-shadow:0 1px 5px #0003}
@@ -18,24 +29,25 @@ header>*{pointer-events:auto}
 #layers{display:flex;gap:6px;justify-self:start;max-width:100%;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}#layers::-webkit-scrollbar{display:none}
 #layers button{flex:none;height:38px;padding:0 15px;border-radius:19px;background:var(--glass);box-shadow:0 1px 4px #0003;font-size:14px}
 #layers [aria-checked=true]{background:var(--ink);color:var(--sheet);font-weight:600}
-#legend{position:absolute;left:10px;bottom:calc(54% + 24px);padding:6px 10px;border-radius:9px;background:var(--glass);font-size:12px;display:grid;grid-template-columns:auto 150px;gap:2px 8px;align-items:center;pointer-events:none}
+#legend{position:absolute;left:10px;bottom:calc(100% + 10px);padding:6px 10px;border-radius:9px;background:var(--glass);font-size:12px;display:grid;grid-template-columns:auto 150px;gap:2px 8px;align-items:center;pointer-events:none}
 #legend:empty{display:none}
 #legend i{height:7px;border-radius:4px}#legend .veil{height:11px}#legend small{grid-column:1/-1;color:var(--soft);font-size:11px}
 #legend .rates{grid-column:2;position:relative;height:16px}.rates span{position:absolute;transform:translateX(-50%)}.rates span:first-child{transform:none}.rates span:last-child{transform:translateX(-100%)}#legend .inner span{transform:translateX(-50%)}
 #legend .swatches{display:flex;justify-content:space-between}.swatches span{display:grid;justify-items:center;gap:1px}
 .swatches canvas{width:30px;height:16px;border-radius:3px;box-shadow:0 0 0 1px var(--line)}.swatches svg{width:22px;height:22px}
-main{position:absolute;inset:46% 0 0 0;margin-top:-14px;overflow-y:auto;background:var(--sheet);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px #0003;scrollbar-width:thin;overscroll-behavior:contain}
+main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background:var(--sheet);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px #0003;scrollbar-width:thin;overscroll-behavior:contain}
+[data-view=map]>main{overflow:visible}
 #update{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 16px;font-size:14px}#update[hidden]{display:none}#update span{flex:1}#update button{height:36px;padding:0 14px;border-radius:18px;background:var(--ink);color:var(--sheet);font-size:14px;font-weight:600}
-#view{position:relative;aspect-ratio:2.15;overflow:hidden;background:linear-gradient(#7d97ab,#b9c8d0 62%,#6d7a80 62%,#5a666c);color:#fff;touch-action:pan-y}
-#view canvas{position:absolute;inset:0;width:100%;height:100%}
-#pano{opacity:0;filter:brightness(var(--gain,1));transition:opacity .4s,filter .4s;touch-action:pan-y;cursor:grab}#pano.drawn{opacity:1}
+#view{position:relative;overflow:hidden;background:linear-gradient(#7d97ab,#b9c8d0 62%,#6d7a80 62%,#5a666c);color:#fff}
+#view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#pano{opacity:0;filter:brightness(var(--gain,1));transition:opacity .4s,filter .4s;touch-action:none;cursor:grab}#pano.drawn{opacity:1}
 #falling{pointer-events:none}
 #view.far #pano{filter:blur(14px) grayscale(1) brightness(1.1);transform:scale(1.08)}
-.now{position:absolute;inset:auto 0 0 0;padding:34px 16px 10px;display:flex;gap:12px;align-items:center;background:linear-gradient(#0000,#0009);pointer-events:none}
+.now{position:absolute;inset:auto 0 0 0;padding:34px 16px 24px;display:flex;gap:12px;align-items:center;background:linear-gradient(#0000,#0009);pointer-events:none}
 .now strong{font-size:46px;line-height:1;font-weight:600;letter-spacing:-.02em}
 .degrees{display:grid;justify-items:center;gap:2px}#now-range{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}#now-range:empty{display:none}
 .now b,.now span{display:block}.now b{font-size:17px}.now span{font-size:14px}
-#view-note{position:absolute;top:12px;left:0;right:0;margin:0;text-align:center;font-size:13px;font-weight:600;text-shadow:0 1px 4px #000a;pointer-events:none}#view.far #view-note{top:30%;font-size:15px}
+#view-note{position:absolute;top:calc(env(safe-area-inset-top) + 68px);left:0;right:0;margin:0;text-align:center;font-size:13px;font-weight:600;text-shadow:0 1px 4px #000a;pointer-events:none}#view.far #view-note{top:42%;font-size:15px}
 .moment{display:flex;align-items:center;gap:8px;padding:10px 16px 2px}.moment b{font-size:17px;margin-right:auto;font-variant-numeric:tabular-nums}
 .moment button{height:36px;min-width:46px;padding:0 13px;border-radius:18px;background:var(--line);font-size:14px;display:grid;place-items:center}
 .moment svg{width:18px;fill:currentColor;stroke:none}#play .stop,#play.on .go{display:none}#play.on .stop{display:block}
@@ -49,6 +61,8 @@ main{position:absolute;inset:46% 0 0 0;margin-top:-14px;overflow-y:auto;backgrou
 .h b{display:block;height:15px;font-weight:500;font-size:12px;color:var(--maybe)}
 .h.maybe u{height:71px}.h.maybe u::before{background:var(--maybe)}
 #model-row{display:flex;align-items:center;gap:10px;padding:6px 16px;border-bottom:1px solid var(--line);font-size:14px}#model-row span{color:var(--soft)}#model{flex:1;min-width:0;height:40px;padding:0 10px;font:16px system-ui,sans-serif;color:inherit;background:var(--glass);border:1px solid var(--line);border-radius:12px;text-overflow:ellipsis}
+/* Under the map the hours are only times and rain. */
+[data-view=map] .h>:is(svg,span,b){display:none}[data-view=map] #hours{min-height:0;border:0}[data-view=map] .h.maybe u{height:22px}[data-view=map] .h.maybe u::before{height:calc(var(--mm)*.36)}
 .needle{position:absolute;left:50%;top:20px;bottom:8px;width:46px;margin-left:-23px;border:2px solid var(--accent);border-radius:10px;pointer-events:none}
 .d{display:grid;grid-template-columns:62px 96px 34px 1fr auto;gap:10px;align-items:center;width:100%;min-height:61px;text-align:left;padding:7px 16px;border-bottom:1px solid var(--line)}
 .d[aria-current=true]{background:var(--pick)}
@@ -57,7 +71,7 @@ main{position:absolute;inset:46% 0 0 0;margin-top:-14px;overflow-y:auto;backgrou
 .d.maybe{grid-template-columns:62px 1fr 110px}
 .meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.meter::before{content:"";display:block;height:100%;width:var(--p);background:var(--maybe)}
 #days h2{font-size:15px;margin:16px 16px 4px}#days h2 small{display:block;font-weight:400;color:var(--soft);font-size:13px}
-.credit{font-size:11px;color:var(--soft);padding:6px 16px calc(env(safe-area-inset-bottom) + 14px);margin:0}
+.credit{font-size:11px;color:var(--soft);padding:6px 16px 14px;margin:0}
 .dot{width:16px;height:16px;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 1px 5px #0007;pointer-events:none}
 dialog{width:min(520px,calc(100vw - 20px));max-height:calc(100dvh - env(safe-area-inset-top) - 20px);margin:calc(env(safe-area-inset-top) + 10px) auto auto;padding:12px 16px 16px;border:0;border-radius:16px;background:var(--sheet);color:var(--ink);box-shadow:0 8px 40px #0006;overflow-y:auto}
 dialog::backdrop{background:#0006}
@@ -68,9 +82,7 @@ dialog form{display:flex;align-items:center;gap:6px}dialog form .icon{margin-rig
 #options label{display:flex;justify-content:space-between;align-items:center;margin-top:8px}#options select{font:16px system-ui,sans-serif;height:44px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--glass);color:inherit}
 .sources{font-size:13px;color:var(--soft)}
 @media(min-width:800px){
-  #map{inset:0 0 0 430px}
-  main{inset:66px auto 0 0;width:430px;margin:0;border-radius:0;box-shadow:none;border-right:1px solid var(--line)}body::before{content:"";position:absolute;inset:0 auto 0 0;width:430px;box-shadow:1px 0 10px #0002;pointer-events:none}
-  header{left:0;right:0;grid-template-columns:430px minmax(0,1fr);gap:0}.bar{margin:0 10px}#layers{padding:4px 14px}
-  #view{aspect-ratio:1.9}#legend{left:444px;bottom:16px}
+  header{grid-template-columns:420px minmax(0,1fr)}#layers{padding:4px 6px}#map-note{grid-column:1}
+  .moment,#model-row,#days,.credit,#update{width:100%;max-width:760px;margin-inline:auto}
 }
 @media(prefers-reduced-motion:reduce){#pano{transition:none}}

@@ -1,5 +1,5 @@
-// Aer: the weather on a quiet map, and a place's own skyline under the sky
-// to come. One time for everything: the map, the panorama and the numbers
+// Aer: a place's own skyline under the sky to come, and the weather on a
+// quiet map. One time for everything: the panorama, the numbers and the map
 // all show the hour under the needle of the strip.
 import { addMessages, initLanguage, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
 import { messages as terraMessages, translatedParts } from '../terra/translations.js';
@@ -51,13 +51,32 @@ const keyOf = p => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
 const nameOf = p => p.name || formatCoordinates([p.lat, p.lon]);
 
 // ---- The map ----
-const camera = remembered('camera', null);
-const weather = weatherMap({ maplibregl: globalThis.maplibregl, container: 'map', theme: theme(), pack, center: camera?.center ?? [place.lon, place.lat], zoom: camera?.zoom ?? 6.2,
-  onPick: p => choose({ ...p, lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5) }, { move: false }) });
-const { map } = weather;
-weather.place(place, false);
+// Shown on request, full screen; made the first time it is.
+let weather = null, map = null;
+const mapShown = () => document.body.dataset.view === 'map';
+function openMap() {
+  if (weather) { map.resize(); settled(); return; }
+  const camera = remembered('camera', null);
+  weather = weatherMap({ maplibregl: globalThis.maplibregl, container: 'map', theme: theme(), pack, center: camera?.center ?? [place.lon, place.lat], zoom: camera?.zoom ?? 6.2,
+    onPick: p => choose({ ...p, lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5) }, { move: false }) });
+  map = weather.map;
+  weather.place(place, false);
+  map.on('load', settled);
+  map.on('moveend', () => { const c = map.getCenter(); remember('camera', { center: [c.lng, c.lat], zoom: map.getZoom() }); settled(); });
+  map.on('error', event => console.info('Map:', event.error?.message));
+  new ResizeObserver(() => { if (mapShown()) map.resize(); }).observe($('map'));
+}
+// The bar at the bottom: one button for each view.
+function showView(name) {
+  document.body.dataset.view = name;
+  for (const b of $('views').children) b.setAttribute('aria-current', String(b.dataset.view === name));
+  if (mapShown()) openMap();
+}
+$('views').onclick = event => { const b = event.target.closest('[data-view]'); if (b) showView(b.dataset.view); };
 let retry = 0;
 async function drawMap() {
+  clearTimeout(retry);
+  if (!map || !mapShown()) return;
   try {
     const got = await weather.draw({ layer, time, prefer: IN_PACK[model] });
     if (got) { shown = pack.ready ? got : 'failed'; legend(); }
@@ -108,12 +127,8 @@ const tooFar = () => { const last = pack.times(LAYERS[layer], mapView()).at(-1);
 // Rain comes ahead for everyone; of the other layers the one shown, then
 // the one looked at before it.
 const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')])].map(name => LAYERS[name]).filter(Boolean);
-const settled = () => drawMap().then(() => ahead(mapView(), wanted()));
-map.on('load', settled);
-map.on('moveend', () => { const c = map.getCenter(); remember('camera', { center: [c.lng, c.lat], zoom: map.getZoom() }); settled(); });
-map.on('error', event => console.info('Map:', event.error?.message));
-new ResizeObserver(() => map.resize()).observe($('map'));
-darkScheme.addEventListener('change', () => { weather.setTheme(theme()); map.once('idle', drawMap); });
+const settled = () => drawMap().then(() => { if (map && mapShown()) ahead(mapView(), wanted()); });
+darkScheme.addEventListener('change', () => { if (map) { weather.setTheme(theme()); map.once('idle', drawMap); } });
 function showLayer() { for (const b of $('layers').children) b.setAttribute('aria-checked', String(b.dataset.layer === layer)); }
 $('layers').onclick = event => {
   const b = event.target.closest('[data-layer]'); if (!b) return;
@@ -148,7 +163,11 @@ function viewNote() {
   $('view').classList.toggle('far', !!far);
   $('view-note').textContent = far ? t('Too far ahead to draw the sky') : note ? t(note) : '';
 }
-function brieflyNote(text) { note = text; viewNote(); setTimeout(() => { if (note === text) { note = ''; viewNote(); } }, 4000); }
+// Said over the panorama or over the map, whichever is shown.
+function brieflyNote(text) {
+  note = text; viewNote(); $('map-note').textContent = t(text);
+  setTimeout(() => { $('map-note').textContent = ''; if (note === text) { note = ''; viewNote(); } }, 4000);
+}
 const panorama = createPanorama({ onState: ({ kind, message }) => {
   if (kind === 'building') note = 'Drawing the panorama…';
   if (kind === 'error') { note = navigator.onLine === false ? 'The panorama needs a connection' : 'No panorama here right now'; console.warn('Panorama:', message); }
@@ -158,7 +177,7 @@ const panorama = createPanorama({ onState: ({ kind, message }) => {
 } });
 function drawView(moving = false) {
   const h = nearest(time), box = $('view').getBoundingClientRect(), mine = place, at = time;
-  if (!panorama.surface || !h || h.maybe || !box.width) { if (h?.maybe) falling.update(null); return; }
+  if (!panorama.surface || !h || h.maybe || !box.width) { if (h?.maybe || !box.width) falling.update(null); return; }
   panorama.draw({ date: new Date(at), W: box.width, H: box.height, az: azimuth, scale: heroScale(), moving, show: (source, { gain, view, done }) => {
     if (mine !== place) return;
     if (pano.width !== source.width || pano.height !== source.height) { pano.width = source.width; pano.height = source.height; }
@@ -370,6 +389,7 @@ async function load({ keepTime = false } = {}) {
     if (mine !== visit) return;
     console.warn('Forecast:', error);
     $('now-sky').textContent = t('The forecast did not load'); $('now-more').textContent = t(navigator.onLine === false ? 'No connection' : 'Tap Now to try again');
+    if (mapShown()) brieflyNote('The forecast did not load');
     loaded = 0; return;
   }
   if (mine !== visit) return;
@@ -424,7 +444,8 @@ function choose(next, { move = true } = {}) {
     remember('place', place); remember('recent', [place, ...recent().filter(p => !samePlace(p, place))].slice(0, 8));
     load({ keepTime: true });
   }
-  weather.place(place, move);
+  if (weather) weather.place(place, move);
+  else if (move) remember('camera', { center: [place.lon, place.lat], zoom: Math.max(remembered('camera', null)?.zoom ?? 6.2, 6) });
 }
 const dialog = $('search'), input = $('search-input');
 let typing = 0, asking = null;
@@ -447,7 +468,7 @@ function find() {
   typing = setTimeout(async () => {
     const job = asking = new AbortController();
     try {
-      const c = map.getCenter(), found = await searchWorld(text, [c.lat, c.lng], { signal: job.signal, limit: 12 });
+      const c = map?.getCenter(), found = await searchWorld(text, c ? [c.lat, c.lng] : [place.lat, place.lon], { signal: job.signal, limit: 12 });
       if (asking === job) results(found, found.length ? '' : 'Nothing found');
     } catch (error) { if (!job.signal.aborted) results([], navigator.onLine === false ? 'Search needs a connection' : 'Search is not available right now'); }
   }, 350);

@@ -94,6 +94,6 @@ for (const [key, list] of Object.entries(messages)) {
 }
 const source = await readFile(new URL('../aer/app.js', import.meta.url), 'utf8'), known = key => key in messages || key in shared || key in terra;
 for (const [, body] of source.matchAll(/(?:\bt|say)\(((?:[^()]|\([^()]*\))*)\)/g)) for (const [, key] of body.matchAll(/'([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);
-const page = (await readFile(new URL('../aer/index.html', import.meta.url), 'utf8')).split('<body>')[1].replace(/<(\w+)[^>]*translate="no"[^>]*>.*?<\/\1>/gs, '');
+const page = (await readFile(new URL('../aer/index.html', import.meta.url), 'utf8')).split(/<body[^>]*>/)[1].replace(/<(\w+)[^>]*translate="no"[^>]*>.*?<\/\1>/gs, '');
 for (const [, key] of [...page.matchAll(/(?:aria-label|title|placeholder)="([^"]+)"/g), ...page.matchAll(/>([^<>]*[A-Za-z][^<>]*)</g)]) assert.ok(known(key.trim()), `not translated: ${key}`);
 console.log('Aer: rain colours, irregular texture and its share, place clock, files ahead, view direction and messages.');
