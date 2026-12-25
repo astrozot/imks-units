@@ -27,7 +27,7 @@ export const nightGain = sunAltitude => 1 + 1.6 * Math.max(0, Math.min(1, (-3 - 
 // `onState({ kind: 'building' | 'ready' | 'error', message })`.
 export function createPanorama({ onState = () => {} } = {}) {
   const canvas = document.createElement('canvas');
-  let renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, latitudeLongitude = null, failed = false;
+  let renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, height = 4, latitudeLongitude = null, failed = false;
   let main = null, queue = [], frame = 0, job = null, tries = 0;
 
   const weather = date => {
@@ -40,7 +40,7 @@ export function createPanorama({ onState = () => {} } = {}) {
   };
   // One frame of a picture; true when nothing is left to refine.
   function paint({ date, W, H, az, scale, moving }) {
-    const { air, local, clouds, snow: snowLine, wind } = weather(date), alt = lookUp(surface.profile, az), rotation = cameraRotation(az, alt), radius = W / (2 * Math.tan(FOV * RAD / 4)), eye = surface.eye;
+    const { air, local, clouds, snow: snowLine, wind } = weather(date), rotation = cameraRotation(az, height), radius = W / (2 * Math.tan(FOV * RAD / 4)), eye = surface.eye;
     sky.update(date, surface.place, eye, air, clouds, null);
     const { sun, moon, physical } = sky.lighting(), backdrop = sky.draw({ W, H, radius, rotation, moving, planetNames: false, scale: moving ? undefined : scale });
     const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [.13, .32, .72], horizon: [.6, .73, .88] } : null, exposure: 2 ** .7,
@@ -91,6 +91,8 @@ export function createPanorama({ onState = () => {} } = {}) {
         const data = await computeWalkingView({ online: true }, place, { signal: mine.signal });
         if (abort !== mine) { data.cancelCover?.(); return; }
         surface = data.surface; ground = surface.eye - 2;
+        // One height for all directions, so that turning is only sideways.
+        height = lookUp(surface.profile, openView(surface.profile));
         sky ||= createSky();
         renderer ||= createTerrainRenderer(canvas);
         renderer.setMeshes(surface.meshes);

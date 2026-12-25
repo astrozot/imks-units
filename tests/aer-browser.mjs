@@ -18,7 +18,7 @@ const layer = (name, planes, n, every) => ({ path: `w/${name}`, times: Array.fro
 const files = { 'w/rain/0.bin': file([plane(lon => rainCode(lon > 11 ? 4 : 0))], 25), 'w/chance/0.bin': file([plane(() => chanceCode(60))], 41), 'w/wind0/0.bin': file([30, 0, 50].map(v => plane(() => speedCode(v))), 25),
   'w/temperature/0.bin': file([plane(() => temperatureCode(-7))], 25), 'w/cloud/0.bin': file([plane(() => coverCode(90)), plane(() => coverCode(30))], 25), 'w/snow/0.bin': file([plane(lon => snowCode(lon > 11 ? 40 : 0))], 9),
   'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), temperature: layer('temperature', 1, 25, 1), cloud: layer('cloud', 2, 25, 1), snow: layer('snow', 1, 9, 3), chance: layer('chance', 1, 41, 6) } }] }) };
-const VALUES = { temperature_2m: 12, relative_humidity_2m: 60, weather_code: 61, precipitation: .4, rain: .4, is_day: 1, wind_speed_10m: 18, wind_gusts_10m: 33, wind_direction_10m: 270, surface_pressure: 1000 };
+const VALUES = { temperature_2m: 12, relative_humidity_2m: 60, weather_code: 61, precipitation: .4, rain: .4, is_day: 1, wind_speed_10m: 18, wind_gusts_10m: 33, wind_direction_10m: 270, surface_pressure: 1000, apparent_temperature: 7, uv_index: 4, european_aqi: 45, european_aqi_pm10: 45, pm10: 30 };
 // Three models, the finest for ten hours only; alone, it has no weather code.
 const MODEL_T = { icon_d2: 16, icon_eu: 9, ecmwf_ifs: -3 }, SHORT = i => i < 34;
 const openMeteo = url => {
@@ -64,7 +64,7 @@ try {
   await page.waitForFunction(() => A.state().hours.some(h => h.maybe));
   const view = name => page.click(`#views [data-view="${name}"]`), box = id => page.evaluate(id => { const { top, bottom, width } = document.querySelector(id).getBoundingClientRect(); return { top, bottom, width }; }, id);
   assert.equal(await page.evaluate(() => A.map), null); assert.ok(!await page.isVisible('#map') && !await page.isVisible('#layers'));
-  const fixed = await box('#view'); assert.equal(fixed.top, 0); assert.ok(Math.abs(fixed.bottom - 844 * .46) < 2);
+  const fixed = await box('#view'); assert.equal(fixed.top, 0); assert.ok(Math.abs(fixed.bottom - 390 * .75) < 2);
   assert.ok(await page.evaluate(() => { const m = document.querySelector('main'); m.scrollTop = 200; return m.scrollTop > 100; })); assert.deepEqual(await box('#view'), fixed); await page.evaluate(() => { document.querySelector('main').scrollTop = 0; });
   // The map on request, on the whole screen but the time and the bar.
   await view('map'); await page.waitForFunction(() => A.state().shown?.amount);
@@ -79,6 +79,13 @@ try {
   assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
 
   await view('forecast'); assert.ok(await page.isVisible('#view') && !await page.isVisible('#map'));
+
+  // Under each hour, in the order of the labels: 12° that feel like 7° become the median, 9° like 4°.
+  const column = id => page.$$eval(`${id} > :not(.hour, em, svg, u)`, all => all.map(e => e.textContent));
+  assert.deepEqual(await column('#hours .h:nth-child(3)'), ['9°', '4°', '60%', '18', '33', '4', '45']); assert.deepEqual(await column('#rows'), ['°C', 'feels', 'chance', 'km/h', 'gusts', 'UV', 'air']);
+  const tops = id => page.$$eval(`${id} > :not(em)`, all => all.map(e => Math.round(e.getBoundingClientRect().top))), rows = await tops('#rows'), cells = await tops('#hours .h:nth-child(3)'); assert.ok(rows.length === cells.length && rows.every((y, i) => Math.abs(y - cells[i]) <= 1), `${rows} / ${cells}`);
+  assert.ok((await box('#rows')).width < 75, 'the labels leave the hours in sight');
+  assert.equal(await page.$eval('#view', e => getComputedStyle(e).userSelect), 'none');
 
   // One model: its numbers for its hours, the median after them; what it lacks stays.
   const options = () => page.$$eval('#model option', all => all.map(o => o.textContent));
@@ -130,7 +137,7 @@ try {
   await page.click('[data-layer="rain"]'); await settle(() => A.state().shown?.amount || A.state().shown?.chance);
 
   // An hour later, back on screen: the hours move on without clearing the page; a later time stays.
-  const later = async () => { await page.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 3600e3; window.cleared = false; new MutationObserver(() => { window.cleared ||= !document.querySelector('.h'); }).observe(document.querySelector('#hours'), { childList: true }); document.dispatchEvent(new Event('visibilitychange')); }); };
+  const later = async () => { await page.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 3600e3; window.cleared = false; new MutationObserver(() => { window.cleared ||= !document.querySelector('#hours .h'); }).observe(document.querySelector('#hours'), { childList: true }); document.dispatchEvent(new Event('visibilitychange')); }); };
   asked = 0; await later(); await settle(() => A.state().loaded === Math.floor(Date.now() / 36e5) * 36e5);
   const next = await state(); assert.equal(next.first, now.first + 36e5); assert.equal(next.time, next.first, 'now moves on'); assert.ok(next.maybe > 0 && asked > 0); assert.equal(await page.evaluate(() => window.cleared), false);
   await page.evaluate(() => A.setTime(A.state().hours[5].t)); const kept = (await state()).time; await later(); await settle(() => A.state().loaded === Math.floor(Date.now() / 36e5) * 36e5);

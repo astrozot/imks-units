@@ -4,8 +4,9 @@
 import { addMessages, initLanguage, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
 import { messages as terraMessages, translatedParts } from '../terra/translations.js';
 import { messages } from './translations.js';
-import { loadForecast, loadModelTemperatures, loadModelForecast, withMedian, withModel, PLACE_MODELS, weatherKind } from '../js/weather.js';
+import { loadForecast, loadModelTemperatures, loadModelForecast, withMedian, withModel, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
 import { createPrecipitation } from '../js/precipitation.js';
+import { uvCell, airCell } from '../terra/weather-ui.js';
 import { rainAt } from '../terra/weather-pack.js';
 import { searchWorld, KINDS } from '../terra/search.js';
 import { parseCoordinates, formatCoordinates } from '../terra/coordinates.js';
@@ -318,10 +319,12 @@ const amountText = mm => mm < .1 ? t('Dry') : `${mm < 10 ? mm.toFixed(1) : Math.
 function render() {
   $('place-name').textContent = nameOf(place);
   strip.innerHTML = hours.map((h, i) => {
-    const first = !i || clock.dayOf(h.t) !== clock.dayOf(hours[i - 1].t), chance = Math.round(h.chance ?? 0), top = `${first ? `<em>${clock.day(h.t)}</em>` : ''}<small>${clock.hour(h.t)}</small>`;
+    const first = !i || clock.dayOf(h.t) !== clock.dayOf(hours[i - 1].t), chance = Math.round(h.chance ?? 0), top = `${first ? `<em>${clock.day(h.t)}</em>` : ''}<small class="hour">${clock.hour(h.t)}</small>`;
     return h.maybe ? `<div class="h maybe">${top}<u style="--mm:${chance * .6}px"></u><b>${chance}%</b></div>`
-      : `<div class="h">${top}${symbol(h.code, h.day)}<span>${Math.round(h.temperature)}°</span><u style="--mm:${h.precipitation < .1 ? 0 : Math.min(22, 4 + h.precipitation * 5)}px"></u><b>${chance >= 10 ? `${chance}%` : ''}</b></div>`;
+      : `<div class="h">${top}${symbol(h.code, h.day)}<span>${Math.round(h.temperature)}°</span><small>${h.apparent == null ? '' : `${Math.round(h.apparent)}°`}</small><u style="--mm:${h.precipitation < .1 ? 0 : Math.min(22, 4 + h.precipitation * 5)}px"></u><b>${chance >= 10 ? `${chance}%` : ''}</b><span>${h.wind == null ? '' : Math.round(h.wind)}</span><small>${h.gusts == null ? '' : Math.round(h.gusts)}</small>${uvCell(h.uv)}${airCell(h)}</div>`;
   }).join('');
+  // What each row is, in front of the hours.
+  $('rows').innerHTML = `<small class="hour"></small><svg></svg><span>°C</span><small>${t('feels')}</small><u>mm</u><b>${t('chance')}</b><span>km/h</span><small>${t('gusts')}</small><span class="wx-uv">UV</span><span class="wx-aq">${t('air')}</span>`;
   const days = new Map(), today = clock.dayOf(Date.now());
   for (const h of hours) { const d = clock.dayOf(h.t); if (!days.has(d)) days.set(d, []); days.get(d).push(h); }
   let split = false;
@@ -359,8 +362,11 @@ async function addChance(list, mine) {
 }
 // The hours of a forecast from the current one on.
 const thisHour = () => Math.floor(Date.now() / HOUR) * HOUR;
-const hoursOf = forecast => forecast.time.map((s, i) => ({ t: s * 1000, temperature: forecast.temperature[i], code: forecast.code[i], day: !!forecast.day[i], precipitation: forecast.precipitation[i] ?? 0, wind: forecast.wind[i], gusts: forecast.gusts[i], windDirection: forecast.windDirection[i], models: forecast.models?.[i], median: forecast.median?.[i] }))
-  .filter(h => h.t >= thisHour() && h.temperature != null && h.code != null);
+function hoursOf(forecast) {
+  const at = new Map(forecast.time.map((s, i) => [s, i]));
+  return forecastHours(forecast, thisHour(), { hours: Infinity }).filter(h => h.temperature != null && h.code != null)
+    .map(h => ({ ...h, t: h.time * 1000, day: !!h.day, precipitation: h.precipitation ?? 0, models: forecast.models?.[at.get(h.time)], median: forecast.median?.[at.get(h.time)] }));
+}
 // The forecast of a place: Open-Meteo's best model for it, with the median
 // temperature of the models, or with the values of the one chosen where it
 // has them. `strict`: fail without the chosen one, instead of doing without.

@@ -213,16 +213,21 @@ export function median(values) {
   return v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2;
 }
 // A forecast with the median temperature of the models at each hour, and
-// `models`: [{ id: °C }] an hour. With fewer than two its own stays.
+// `models`: [{ id: °C }] an hour. With fewer than two its own stays. How warm
+// it feels moves with the temperature.
+const shifted = (apparent, from, to) => apparent == null || from == null || to == null ? apparent ?? null : apparent + to - from;
 export function withMedian(forecast, { time, temperatures }) {
   const at = new Map(time.map((s, i) => [s, i]));
   const models = forecast.time.map(s => Object.fromEntries(Object.entries(temperatures).map(([id, list]) => [id, list[at.get(s)]]).filter(([, v]) => Number.isFinite(v))));
-  return { ...forecast, models, temperature: forecast.temperature.map((own, i) => { const all = Object.values(models[i]); return all.length > 1 ? median(all) : own; }) };
+  const temperature = forecast.temperature.map((own, i) => { const all = Object.values(models[i]); return all.length > 1 ? median(all) : own; });
+  return { ...forecast, models, temperature, apparent: temperature.map((t, i) => shifted(forecast.apparent?.[i], forecast.temperature[i], t)) };
 }
 // A forecast with one model's values wherever it has them.
 export function withModel(forecast, model) {
   const at = new Map(model.time.map((s, i) => [s, i]));
-  return { ...forecast, ...Object.fromEntries(Object.keys(HOURLY).map(name => [name, forecast.time.map((s, i) => model[name]?.[at.get(s)] ?? forecast[name]?.[i] ?? null)])) };
+  const out = { ...forecast, ...Object.fromEntries(Object.keys(HOURLY).map(name => [name, forecast.time.map((s, i) => model[name]?.[at.get(s)] ?? forecast[name]?.[i] ?? null)])) };
+  out.apparent = forecast.time.map((s, i) => model.apparent?.[at.get(s)] ?? shifted(forecast.apparent?.[i], forecast.temperature[i], out.temperature[i]));
+  return out;
 }
 // A forecast already in the cache (any age), without the network.
 export const cachedForecast = ([lat, lon], { elevation = null } = {}) => readCached(key(lat, lon, elevation));

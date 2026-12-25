@@ -45,7 +45,7 @@
     <div id="update" role="status" hidden><span>A new version of Aer is ready</span><button id="update-now" type="button">Update now</button></div>
     <section class="time">
       <div class="moment"><b id="when" translate="no"></b><button id="play" type="button" aria-label="Play" title="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M8 5v14l11-7Z"/><path class="stop" d="M7 5h4v14H7Zm6 0h4v14h-4Z"/></svg></button><button id="to-now" type="button">Now</button></div>
-      <div class="ribbon" translate="no"><div id="hours" tabindex="0" role="slider" aria-valuemin="0" aria-valuenow="0"></div><i class="needle"></i></div>
+      <div class="ribbon" translate="no"><div id="hours" tabindex="0" role="slider" aria-valuemin="0" aria-valuenow="0"></div><i class="needle"></i><div id="rows" class="h" aria-hidden="true"></div></div>
       <label id="model-row" hidden><span>Model</span><select id="model" translate="no"></select></label>
     </section>
     <section aria-label="Days"><div id="days" translate="no"></div></section>
@@ -68,6 +68,8 @@
     <p>Colours show how much rain the finest forecast for the map expects. The fewer the holes, the likelier the rain: the chance comes from 51 forecasts by ECMWF. After about a week only the chance is shown.</p>
     <h3>Temperature</h3>
     <p>The temperature of a place is the median of several forecast models; the small numbers under it are the lowest and the highest of them. Under the hours you can choose a single model: where it has no values, the usual forecast is shown.</p>
+    <h3>Hours</h3>
+    <p>Under each hour: the temperature and how warm it feels, the rain and its chance, the wind and its gusts, the UV index and the European air quality index, which reaches about five days.</p>
     <h3>Panorama</h3>
     <p>The place’s own skyline, lit by the real Sun, with clouds, haze and snow from the forecast. The clouds’ kind, height and amount are forecast; their shapes are not.</p>
     <h3>Sources</h3>

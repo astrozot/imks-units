@@ -11,7 +11,8 @@ a{color:var(--accent)}
 /* The body's data-view says what is shown over the bar of views: the forecast
    (the panorama, fixed, and the page under it) or the map, full screen, with
    the time under it. */
-body{display:grid;grid-template:46% minmax(0,1fr) auto/minmax(0,1fr)}
+/* The panorama is 4:3, but never more than 46% of a wide or low screen. */
+body{display:grid;grid-template:min(75vw,46%) minmax(0,1fr) auto/minmax(0,1fr)}
 body[data-view=map]{grid-template-rows:minmax(0,1fr) auto auto}
 [data-view=forecast]>#map,[data-view=forecast] :is(#layers,#map-note,#legend,#map-credit),[data-view=map]>#view,[data-view=map] :is(#days,#model-row,.credit){display:none}
 #map,#view{grid-area:1/1;min-height:0}
@@ -38,7 +39,7 @@ header>*{pointer-events:auto}
 main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background:var(--sheet);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px #0003;scrollbar-width:thin;overscroll-behavior:contain}
 [data-view=map]>main{overflow:visible}
 #update{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 16px;font-size:14px}#update[hidden]{display:none}#update span{flex:1}#update button{height:36px;padding:0 14px;border-radius:18px;background:var(--ink);color:var(--sheet);font-size:14px;font-weight:600}
-#view{position:relative;overflow:hidden;background:linear-gradient(#7d97ab,#b9c8d0 62%,#6d7a80 62%,#5a666c);color:#fff}
+#view{position:relative;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overflow:hidden;background:linear-gradient(#7d97ab,#b9c8d0 62%,#6d7a80 62%,#5a666c);color:#fff}
 #view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #pano{opacity:0;filter:brightness(var(--gain,1));transition:opacity .4s,filter .4s;touch-action:none;cursor:grab}#pano.drawn{opacity:1}
 #falling{pointer-events:none}
@@ -52,18 +53,22 @@ main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background
 .moment button{height:36px;min-width:46px;padding:0 13px;border-radius:18px;background:var(--line);font-size:14px;display:grid;place-items:center}
 .moment svg{width:18px;fill:currentColor;stroke:none}#play .stop,#play.on .go{display:none}#play.on .stop{display:block}
 .ribbon{position:relative}
-#hours{display:flex;overflow-x:auto;scrollbar-width:none;padding:4px 50% 8px;min-height:119px;border-bottom:1px solid var(--line)}#hours::-webkit-scrollbar{display:none}
+#hours{display:flex;overflow-x:auto;scrollbar-width:none;padding:4px 50% 8px;min-height:213px;border-bottom:1px solid var(--line)}#hours::-webkit-scrollbar{display:none}
 .h{flex:none;width:44px;text-align:center;position:relative;padding-top:18px;font-size:14px;font-variant-numeric:tabular-nums;cursor:pointer}
 .h em{position:absolute;top:0;left:0;white-space:nowrap;font-style:normal;font-weight:600;font-size:12px;padding-left:6px;border-left:1px solid var(--soft)}
 .h small{display:block;color:var(--soft);font-size:12px}
+.h>small:not(.hour){height:15px;font-size:11px}.h>span{display:block;height:19px}
 .h svg,.d svg{width:26px;height:26px;display:block;margin:1px auto;stroke:none}
 .h u{display:flex;height:22px;align-items:flex-end;justify-content:center;text-decoration:none}.h u::before{content:"";width:20px;height:var(--mm);background:var(--rain);border-radius:3px 3px 0 0}
 .h b{display:block;height:15px;font-weight:500;font-size:12px;color:var(--maybe)}
-.h.maybe u{height:71px}.h.maybe u::before{background:var(--maybe)}
+.h.maybe u{height:84px}.h.maybe u::before{background:var(--maybe)}
 #model-row{display:flex;align-items:center;gap:10px;padding:6px 16px;border-bottom:1px solid var(--line);font-size:14px}#model-row span{color:var(--soft)}#model{flex:1;min-width:0;height:40px;padding:0 10px;font:16px system-ui,sans-serif;color:inherit;background:var(--glass);border:1px solid var(--line);border-radius:12px;text-overflow:ellipsis}
 /* Under the map the hours are only times and rain. */
-[data-view=map] .h>:is(svg,span,b){display:none}[data-view=map] #hours{min-height:0;border:0}[data-view=map] .h.maybe u{height:22px}[data-view=map] .h.maybe u::before{height:calc(var(--mm)*.36)}
-.needle{position:absolute;left:50%;top:20px;bottom:8px;width:46px;margin-left:-23px;border:2px solid var(--accent);border-radius:10px;pointer-events:none}
+[data-view=map] .h>:not(em,.hour,u),[data-view=map] #rows{display:none}[data-view=map] #hours{min-height:0;border:0}[data-view=map] .h.maybe u{height:22px}[data-view=map] .h.maybe u::before{height:calc(var(--mm)*.36)}
+.h>.wx-uv,.h>.wx-aq{width:26px;height:17px;margin:2px auto 0;border-radius:5px;font-size:12px;line-height:17px;font-weight:600;color:#fff;background:var(--c,none);text-shadow:0 0 2px #0009}
+#rows{position:absolute;left:0;top:4px;width:auto;min-width:50px;padding:18px 6px 0 10px;text-align:left;color:var(--soft);background:var(--sheet);cursor:default;pointer-events:none}
+#rows>*{font-size:11px;font-weight:400;color:inherit;text-shadow:none;margin-left:0;width:auto}#rows svg{width:0}#rows u{justify-content:start;align-items:center}#rows u::before{content:none}#rows>.hour{height:17px}#rows>span{line-height:19px}#rows:empty{display:none}
+.needle{position:absolute;left:50%;top:20px;bottom:4px;width:46px;margin-left:-23px;border:2px solid var(--accent);border-radius:10px;pointer-events:none}
 .d{display:grid;grid-template-columns:62px 96px 34px 1fr auto;gap:10px;align-items:center;width:100%;min-height:61px;text-align:left;padding:7px 16px;border-bottom:1px solid var(--line)}
 .d[aria-current=true]{background:var(--pick)}
 .d .thumb{width:96px;height:46px;border-radius:7px;background:var(--line) center/cover;display:block}

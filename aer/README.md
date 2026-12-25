@@ -12,6 +12,12 @@ the map is loaded only when asked for.
 panorama and the numbers follow. Tap a day for its noon, ▶ to let time run,
 **Now** to come back. Hours are those of the place.
 
+**Hours**: under each one, as in Terra, the temperature and how warm it feels,
+the rain and its chance, the wind and its gusts, the UV index and the European
+air quality index (CAMS, about five days). How warm it feels comes from
+Open-Meteo's best model, moved by as much as the median or the chosen model
+differs from it in temperature (a chosen model's own is used where it has one).
+
 **Rain** (map): the colours are the amounts expected by the finest forecast
 that fills the view, from a light blue at 0.1 mm/h to red at 50. The holes are
 the uncertainty: certain rain is solid, and the fewer of ECMWF's 51 forecasts
@@ -43,7 +49,8 @@ it (ICON-CH1, ICON-2I, ECMWF) and it covers the view; its name is in the legend.
 forecast's clouds, haze, snow line and rain. The kind, height and amount of
 the clouds are forecast, their shapes are not. It first looks to the most open
 side towards the south; drag it sideways to turn, and the direction is kept
-for that place. The night is drawn brighter than it is. Pictures are kept on
+for that place. The height of the view is one for all directions of a place, so
+turning is only sideways. The night is drawn brighter than it is. Pictures are kept on
 the device and show at once the next time, while the terrain is prepared.
 
 **Place**: search a name or coordinates (Photon, OpenStreetMap), tap the map,
