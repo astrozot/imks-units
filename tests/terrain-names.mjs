@@ -6,7 +6,7 @@ import { skyFrame, searchSky } from '../js/coelum.js';
 import { destination } from '../js/terrainmodel.js';
 import { terrainFeaturePosition, visibleTerrainFeatures, terrainFeatureDetails, snapTerrainSummits, terrainFeatureEnabled, terrainNameGroups } from '../js/terrainfeatures.js';
 import { makeRing, meshHorizon, packGrid } from '../js/terrainmesh.js';
-import { terrainNameTiles, fetchTerrainNames } from '../js/terrainnames.js';
+import { terrainNameTiles, fetchTerrainNames, refreshTerrainNames } from '../js/terrainnames.js';
 
 const place = [0, 0, 0];
 const peak = (distance, az = 0, id = distance) => { const [lat, lon] = destination(0, 0, az, distance); return { key: `terrain:geonames:${id}`, id, name: 'Summit', lat, lon, elevation: null, code: 'PK' }; };
@@ -154,6 +154,11 @@ await fetchTerrainNames(place, opts);
 assert.equal(requests, 2, 'Viewpoint reuse makes no network requests');
 await fetchTerrainNames(place, { ...opts, refresh: true });
 assert.equal(requests, 3, 'Refresh checks the index but reuses immutable matching tiles');
+{
+  const asked = [];
+  await refreshTerrainNames(place, { ...opts, fetchImpl: (url, o) => { asked.push(url); return fetchImpl(url, o); } });
+  assert.ok(asked.length === 1 && asked[0].endsWith('index.json'), 'Looking for newer names downloads the index only');
+}
 await assert.rejects(fetchTerrainNames(place, { ...opts, signal: AbortSignal.abort() }), { name: 'AbortError' });
 assert.equal((await fetchTerrainNames(place, { fetchImpl, cacheStorage: null })).persisted, false);
 await assert.rejects(fetchTerrainNames(place, { cacheStorage: null, fetchImpl: async url => new Response(url.endsWith('index.json') ? JSON.stringify(index) : body.replace('Near peak', 'Different peak')) }), /catalog changed/);

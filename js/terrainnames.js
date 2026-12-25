@@ -121,6 +121,12 @@ export async function prefetchTerrainNames(place, { groups = ['peaks'], signal }
   } catch { /* labels download on their own */ }
 }
 
+// Looks for newer catalogs: only their small indexes are downloaded (the tiles
+// that changed follow when read), so a time limit here never cuts off a tile.
+export async function refreshTerrainNames(place, { groups = ['peaks'], ...options } = {}) {
+  await nameCatalogs(place, groups, await nameReader(options), true);
+}
+
 // Standalone reader for catalog tools/tests. In the app, cold downloads,
 // decompression, parsing, summit snapping and sightlines all run in the worker.
 export async function fetchTerrainNames(place, { groups = ['peaks'], refresh = false, ...options } = {}) {

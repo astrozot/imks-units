@@ -25,7 +25,7 @@ import { createContacts, hasContacts, hutPhones, isHut } from './contacts.js';
 import { createSearch, tileFeature, searchWorld, hutsAround, withHuts } from './search.js';
 import { watchHeading } from './orientation.js';
 import { offlineTerrainStore } from './terrain-source.js';
-import { fetchTerrainNames } from '../js/terrainnames.js';
+import { fetchTerrainNames, refreshTerrainNames } from '../js/terrainnames.js';
 import { routePlanner } from './route.js';
 import { placesUI } from './places-ui.js';
 import { positionLog } from './log-ui.js';
@@ -97,11 +97,8 @@ const readHuts = async (x, y) => { const response = await fetch(new URL(`tiles/a
 // offline, a saved area's, else what was read before.
 async function loadNames(center) {
   if (navigator.onLine && Date.now() - remembered('namesChecked', 0) > NAMES_CHECKED) {
-    try {
-      const { features } = await fetchTerrainNames(center, { groups: NAME_GROUPS, refresh: true, signal: AbortSignal.timeout(10000) });
-      remember('namesChecked', Date.now());
-      return { features };
-    } catch { /* the copies on this device */ }
+    try { await refreshTerrainNames(center, { groups: NAME_GROUPS, signal: AbortSignal.timeout(6000) }); remember('namesChecked', Date.now()); }
+    catch { /* the copies on this device */ }
   }
   const area = walkingArea(center);
   if (!navigator.onLine && area) {
