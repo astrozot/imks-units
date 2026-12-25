@@ -79,7 +79,9 @@ hut and bivouac in the countries they cover, with saved areas' own offline)
 and the names in the map tiles already loaded; hotels and restaurants come only
 from those tiles, and are listed after the rest. Inside an area saved with panoramas the catalogue is read
 offline from the area's package (as it was when saved); elsewhere offline, only loaded map names are
-searched. Choosing a result centres the map and opens its details.
+searched. The first search in an area downloads its names: huts, passes and lakes
+(about 1 MB) can be found first, while the larger lists of towns and summits
+are still loading. Choosing a result centres the map and opens its details.
 
 The globe in the map's search bar switches to **worldwide** search (online;
 remembered). Up to three matching saved places and names on the loaded map

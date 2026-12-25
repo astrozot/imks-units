@@ -109,6 +109,20 @@ export function withHuts(features, huts) {
   return [...features.filter(f => f.code !== 'HUT' || !known(f)), ...huts];
 }
 
+// Loads the names around a point, telling `onPartial` what is there so far: on
+// a first search the towns and summits take much longer than all the rest.
+// `loadNames(center, onFirst)` gives { features, note }, `loadHuts(center)` a list.
+export const catalogueLoader = ({ loadNames, loadHuts }) => async (center, onPartial = () => {}) => {
+  let features = [], huts = [];
+  const show = () => onPartial(withHuts(features, huts));
+  const [names] = await Promise.allSettled([
+    loadNames(center, first => { features = first; show(); }).then(all => { features = all.features; show(); return all; }),
+    loadHuts(center).then(found => { huts = found; show(); }),
+  ]);
+  if (names.status === 'rejected') throw names.reason;
+  return { ...names.value, features: withHuts(features, huts) };
+};
+
 // --- Worldwide names: Photon, komoot's OpenStreetMap geocoder (CORS, word
 // prefixes, results biased towards the map centre). Public fair-use server:
 // queries wait for a typing pause and repeat queries come from memory.
@@ -243,7 +257,7 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
     else if (worldwide()) ({ results, hint: hint.textContent } = worldResults(query));
     else {
       results = rankResults([...extra, ...catalogue], query, context.center);
-      hint.textContent = results.length ? '' : loading ? 'Loading names within 150 km…' : `Nothing called “${query}” within 150 km${context.offlineNote ? `. ${context.offlineNote}` : ''}.`;
+      hint.textContent = results.length && !loading ? '' : loading ? 'Loading names within 150 km…' : `Nothing called “${query}” within 150 km${context.offlineNote ? `. ${context.offlineNote}` : ''}.`;
     }
     results = results.map(context.decorate);
     for (const f of results) {
@@ -275,10 +289,13 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
     const key = `${Math.round(center[0] * 8)}/${Math.round(center[1] * 8)}`;
     if (key === cacheKey) { catalogue = cached; render(); return; }
     catalogue = [];
-    const job = loading = loadCatalogue(center).then(({ features, note: offlineNote }) => {
+    // What has arrived so far is searched while the rest loads.
+    const job = loading = loadCatalogue(center, features => { if (loading === job) { catalogue = features; render(); } }).then(({ features, note: offlineNote }) => {
       if (loading !== job) return;
-      cacheKey = key; cached = catalogue = features; if (context && offlineNote) context.offlineNote = offlineNote;
-    }).catch(() => { if (context) context.offlineNote = 'Name catalogue unavailable offline here; only names on the loaded map are searched'; })
+      catalogue = features;
+      // An incomplete list is loaded again next time.
+      if (!offlineNote) { cacheKey = key; cached = features; } else if (context) context.offlineNote = offlineNote;
+    }).catch(() => { if (loading === job && context) context.offlineNote = catalogue.length ? 'Some names could not be loaded' : 'Name catalogue unavailable offline here; only names on the loaded map are searched'; })
       .finally(() => { if (loading === job) loading = null; render(); });
     render();
   }

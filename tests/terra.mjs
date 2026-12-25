@@ -222,7 +222,7 @@ const ranked = rankResults([
 ], 'rifugio', [45.92, 10.96]);
 assert.deepEqual(ranked.map(f => f.name), ['Rifugio Marchetti', 'Rifugio Altissimo']);
 // Hotels and restaurants: after the landscape; a hut also mapped as a restaurant stays a hut.
-const { tileFeature, photonFeature, searchWorld, hutsAround, withHuts } = await import('../terra/search.js');
+const { tileFeature, photonFeature, searchWorld, hutsAround, withHuts, catalogueLoader } = await import('../terra/search.js');
 const poi = (name, subclass, lat, lon) => tileFeature({ sourceLayer: 'poi', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name, class: 'x', subclass } });
 const inn = poi('Albergo Rifugio Graziani', 'hotel', 45.7991, 10.8932);
 assert.deepEqual([inn.group, inn.kindLabel, inn.code], ['services', 'Hotel', null]);
@@ -248,4 +248,18 @@ assert.deepEqual(huts.map(h => [h.code, h.elevation, h.kindLabel]), [['HUT', 206
 assert.ok(Math.abs(huts[0].lat - 45.81038) < 1e-5 && Math.abs(huts[0].lon - 10.89038) < 1e-5);
 const merged = withHuts([{ name: 'Rifugio Altissimo "D. Chiesa"', lat: 45.81033, lon: 10.89031, code: 'HUT' }, { name: 'Rifugio Altrove', lat: 45.7, lon: 10.8, code: 'HUT' }, { name: 'Monte Altissimo', lat: 45.8104, lon: 10.8904, code: 'PK' }], huts);
 assert.deepEqual(merged.map(f => f.name), ['Rifugio Altrove', 'Monte Altissimo', 'Rifugio Altissimo "Damiano Chiesa"', 'Bivacco']);
+// What arrives first is searched at once; the final list has everything, and a
+// failure of the large lists keeps what was shown.
+const bocca = { name: 'Bocca', lat: 45.8, lon: 10.9, code: 'PASS' }, town = { name: 'Riva', lat: 45.88, lon: 10.84, code: 'PPL' };
+const partial = [], names = list => list.map(f => f.name);
+let finishNames; const largeNames = new Promise(resolve => { finishNames = resolve; });
+const loadingAll = catalogueLoader({ loadNames: async (c, onFirst) => { onFirst([bocca]); await largeNames; return { features: [town, bocca], note: 'n' }; }, loadHuts: async () => huts.slice(1) })([45.8, 10.9], list => partial.push(names(list)));
+await new Promise(resolve => setTimeout(resolve));
+assert.deepEqual(partial, [['Bocca'], ['Bocca', 'Bivacco']]);
+finishNames(); const whole = await loadingAll;
+assert.deepEqual([names(whole.features), whole.note], [['Riva', 'Bocca', 'Bivacco'], 'n']);
+partial.length = 0;
+await assert.rejects(catalogueLoader({ loadNames: async (c, onFirst) => { onFirst([bocca]); throw new Error('network'); }, loadHuts: async () => huts.slice(1) })([45.8, 10.9], list => partial.push(names(list))), /network/);
+assert.deepEqual(partial.at(-1), ['Bocca', 'Bivacco']);
+assert.deepEqual(names((await catalogueLoader({ loadNames: async () => ({ features: [town] }), loadHuts: async () => { throw new Error('huts'); } })([45.8, 10.9])).features), ['Riva']);
 console.log('Terra: device heading and name search checks passed.');

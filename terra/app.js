@@ -22,7 +22,7 @@ import { holdingStore, sweepSavedTiles, migrateSavedAreas } from './saved-tiles.
 import { mapPixelRatio, contourCacheSize, whenMapSettles, patchTerrain } from './map-performance.js';
 import { ContourActor } from './contour-actor.js';
 import { createContacts, hasContacts, hutPhones, isHut } from './contacts.js';
-import { createSearch, tileFeature, searchWorld, hutsAround, withHuts } from './search.js';
+import { createSearch, tileFeature, searchWorld, hutsAround, catalogueLoader } from './search.js';
 import { watchHeading } from './orientation.js';
 import { offlineTerrainStore } from './terrain-source.js';
 import { fetchTerrainNames, refreshTerrainNames } from '../js/terrainnames.js';
@@ -91,11 +91,12 @@ const panoramaArea = place => walkingArea(place) || (navigator.onLine ? ONLINE_A
 // area's package when one covers it), Terra's hut files (through the service
 // worker, which knows the saved and recently viewed ones), and names in the
 // loaded map tiles.
-const NAME_GROUPS = ['peaks', 'settlements', 'water', 'cabins', 'passes'], NAMES_CHECKED = 864e5;
+// The first groups are small (about 1 MB with the huts), the others several MB.
+const FIRST_NAMES = ['water', 'cabins', 'passes'], LARGE_NAMES = ['peaks', 'settlements'], NAME_GROUPS = [...LARGE_NAMES, ...FIRST_NAMES], NAMES_CHECKED = 864e5;
 const readHuts = async (x, y) => { const response = await fetch(new URL(`tiles/auto/huts/8/${x}/${y}`, location.href)); return response.ok ? response.json() : []; };
 // Online, the published catalogue (a newer one is looked for once a day);
-// offline, a saved area's, else what was read before.
-async function loadNames(center) {
+// offline, a saved area's, else what was read before. `onFirst` gets the small groups.
+async function loadNames(center, onFirst) {
   if (navigator.onLine && Date.now() - remembered('namesChecked', 0) > NAMES_CHECKED) {
     try { await refreshTerrainNames(center, { groups: NAME_GROUPS, signal: AbortSignal.timeout(6000) }); remember('namesChecked', Date.now()); }
     catch { /* the copies on this device */ }
@@ -108,14 +109,15 @@ async function loadNames(center) {
     if (names.status === 'rejected') throw names.reason;
     return { features: [...names.value.features, ...(passes.value?.features || [])] };
   }
-  try { return { features: (await fetchTerrainNames(center, { groups: NAME_GROUPS })).features }; }
-  catch (error) { if (navigator.onLine) throw error; return { features: [], note: 'Offline outside areas saved with panoramas: only names on the loaded map are searched' }; }
+  let first = [];
+  try {
+    first = (await fetchTerrainNames(center, { groups: FIRST_NAMES })).features;
+    onFirst(first);
+    return { features: [...(await fetchTerrainNames(center, { groups: LARGE_NAMES })).features, ...first] };
+  }
+  catch (error) { if (navigator.onLine) throw error; return { features: first, note: first.length ? 'Some names could not be loaded' : 'Offline outside areas saved with panoramas: only names on the loaded map are searched' }; }
 }
-const search = createSearch({ loadCatalogue: async center => {
-  const [names, huts] = await Promise.allSettled([loadNames(center), hutsAround(center, readHuts)]);
-  if (names.status === 'rejected') throw names.reason;
-  return { ...names.value, features: withHuts(names.value.features, huts.value || []) };
-}, searchWorld, scope: remembered('searchScope', 'near'), onScope: scope => remember('searchScope', scope) });
+const search = createSearch({ loadCatalogue: catalogueLoader({ loadNames, loadHuts: center => hutsAround(center, readHuts) }), searchWorld, scope: remembered('searchScope', 'near'), onScope: scope => remember('searchScope', scope) });
 function mapNames() {
   if (!map?.getSource('basemap')) return [];
   return ['mountain_peak', 'poi', 'place', 'water_name'].flatMap(sourceLayer => map.querySourceFeatures('basemap', { sourceLayer }).map(f => tileFeature(Object.assign(f, { sourceLayer })))).filter(Boolean);
