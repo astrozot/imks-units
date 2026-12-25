@@ -18,7 +18,7 @@ const layer = (name, planes, n, every) => ({ path: `w/${name}`, times: Array.fro
 const files = { 'w/rain/0.bin': file([plane(lon => rainCode(lon > 11 ? 4 : 0))], 25), 'w/chance/0.bin': file([plane(() => chanceCode(60))], 41), 'w/wind0/0.bin': file([30, 0, 50].map(v => plane(() => speedCode(v))), 25),
   'w/temperature/0.bin': file([plane(() => temperatureCode(-7))], 25), 'w/cloud/0.bin': file([plane(() => coverCode(90)), plane(() => coverCode(30))], 25), 'w/snow/0.bin': file([plane(lon => snowCode(lon > 11 ? 40 : 0))], 9),
   'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), temperature: layer('temperature', 1, 25, 1), cloud: layer('cloud', 2, 25, 1), snow: layer('snow', 1, 9, 3), chance: layer('chance', 1, 41, 6) } }] }) };
-const VALUES = { temperature_2m: 12, relative_humidity_2m: 60, weather_code: 61, precipitation: .4, rain: .4, is_day: 1, wind_speed_10m: 18, wind_gusts_10m: 33, wind_direction_10m: 270, surface_pressure: 1000, apparent_temperature: 7, uv_index: 4, european_aqi: 45, european_aqi_pm10: 45, pm10: 30 };
+const VALUES = { temperature_2m: 12, relative_humidity_2m: 60, weather_code: 61, precipitation: .4, rain: .4, is_day: 1, wind_speed_10m: 18, wind_gusts_10m: 33, wind_direction_10m: 270, surface_pressure: 1000, apparent_temperature: 7, uv_index: 4, freezing_level_height: 2340, visibility: 7400, european_aqi: 45, european_aqi_pm10: 45, pm10: 30 };
 // Three models, the finest for ten hours only; alone, it has no weather code.
 const MODEL_T = { icon_d2: 16, icon_eu: 9, ecmwf_ifs: -3 }, SHORT = i => i < 34;
 const openMeteo = url => {
@@ -82,7 +82,11 @@ try {
 
   // Under each hour, in the order of the labels: 12° that feel like 7° become the median, 9° like 4°.
   const column = id => page.$$eval(`${id} > :not(.hour, em, svg, u)`, all => all.map(e => e.textContent));
-  assert.deepEqual(await column('#hours .h:nth-child(3)'), ['9°', '4°', '60%', '18', '33', '4', '45']); assert.deepEqual(await column('#rows'), ['°C', 'feels', 'chance', 'km/h', 'gusts', 'UV', 'air']);
+  assert.deepEqual(await column('#hours .h:nth-child(3)'), ['9°', '4°', '60%', '18/33', '445']); assert.deepEqual(await column('#rows'), ['°C', 'feels', 'chance', 'km/h', 'UV · air']);
+  // Three more on request, remembered.
+  const low = (await box('.ribbon')).bottom - (await box('.ribbon')).top; assert.ok(low < 160, `${low} px`);
+  await page.click('#open-options'); for (const name of ['visibility', 'freezing', 'humidity']) await page.check(`[data-row="${name}"]`); await page.click('#options .icon');
+  assert.deepEqual((await column('#hours .h:nth-child(3)')).slice(5), ['2350', '60', '7.4']); assert.deepEqual((await column('#rows')).slice(5), ['0 °C, m', 'humid. %', 'visib. km']); assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage['aer:rows'])), ['freezing', 'humidity', 'visibility']); assert.equal((await state()).time, now.first);
   const tops = id => page.$$eval(`${id} > :not(em)`, all => all.map(e => Math.round(e.getBoundingClientRect().top))), rows = await tops('#rows'), cells = await tops('#hours .h:nth-child(3)'); assert.ok(rows.length === cells.length && rows.every((y, i) => Math.abs(y - cells[i]) <= 1), `${rows} / ${cells}`);
   assert.ok((await box('#rows')).width < 75, 'the labels leave the hours in sight');
   assert.equal(await page.$eval('#view', e => getComputedStyle(e).userSelect), 'none');

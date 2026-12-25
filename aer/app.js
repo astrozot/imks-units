@@ -315,16 +315,28 @@ $('play').onclick = () => {
 };
 
 // ---- Hours and days ----
+// The rows one can add under the hours: what they are called, and their value.
+const ROWS = {
+  freezing: [() => '0 °C, m', h => h.freezingLevel == null ? '' : Math.round(h.freezingLevel / 50) * 50],
+  humidity: [() => t('humid. %'), h => h.humidity == null ? '' : Math.round(h.humidity)],
+  visibility: [() => t('visib. km'), h => h.visibility == null ? '' : h.visibility < 9950 ? (h.visibility / 1000).toFixed(1) : Math.round(h.visibility / 1000)],
+};
+let rows = remembered('rows', []).filter(name => name in ROWS);
+for (const box of document.querySelectorAll('[data-row]')) {
+  box.checked = rows.includes(box.dataset.row);
+  box.onchange = () => { rows = Object.keys(ROWS).filter(name => document.querySelector(`[data-row="${name}"]`).checked); remember('rows', rows); render(); setTime(time); };
+}
+const extra = value => rows.map(name => `<small>${value(ROWS[name])}</small>`).join('');
 const amountText = mm => mm < .1 ? t('Dry') : `${mm < 10 ? mm.toFixed(1) : Math.round(mm)} mm`;
 function render() {
   $('place-name').textContent = nameOf(place);
   strip.innerHTML = hours.map((h, i) => {
     const first = !i || clock.dayOf(h.t) !== clock.dayOf(hours[i - 1].t), chance = Math.round(h.chance ?? 0), top = `${first ? `<em>${clock.day(h.t)}</em>` : ''}<small class="hour">${clock.hour(h.t)}</small>`;
     return h.maybe ? `<div class="h maybe">${top}<u style="--mm:${chance * .6}px"></u><b>${chance}%</b></div>`
-      : `<div class="h">${top}${symbol(h.code, h.day)}<span>${Math.round(h.temperature)}°</span><small>${h.apparent == null ? '' : `${Math.round(h.apparent)}°`}</small><u style="--mm:${h.precipitation < .1 ? 0 : Math.min(22, 4 + h.precipitation * 5)}px"></u><b>${chance >= 10 ? `${chance}%` : ''}</b><span>${h.wind == null ? '' : Math.round(h.wind)}</span><small>${h.gusts == null ? '' : Math.round(h.gusts)}</small>${uvCell(h.uv)}${airCell(h)}</div>`;
+      : `<div class="h">${top}${symbol(h.code, h.day)}<span>${Math.round(h.temperature)}°</span><small>${h.apparent == null ? '' : `${Math.round(h.apparent)}°`}</small><u style="--mm:${h.precipitation < .1 ? 0 : Math.min(14, 3 + h.precipitation * 3)}px"></u><b>${chance >= 10 ? `${chance}%` : ''}</b><span class="wind">${h.wind == null ? '' : Math.round(h.wind)}<i>${h.gusts == null ? '' : `/${Math.round(h.gusts)}`}</i></span><span class="badges">${uvCell(h.uv)}${airCell(h)}</span>${extra(([, of]) => of(h))}</div>`;
   }).join('');
   // What each row is, in front of the hours.
-  $('rows').innerHTML = `<small class="hour"></small><svg></svg><span>°C</span><small>${t('feels')}</small><u>mm</u><b>${t('chance')}</b><span>km/h</span><small>${t('gusts')}</small><span class="wx-uv">UV</span><span class="wx-aq">${t('air')}</span>`;
+  $('rows').innerHTML = `<small class="hour"></small><svg></svg><span>°C</span><small>${t('feels')}</small><u>mm</u><b>${t('chance')}</b><span class="wind">km/h</span><span class="badges">UV · ${t('air')}</span>${extra(([label]) => label())}`;
   const days = new Map(), today = clock.dayOf(Date.now());
   for (const h of hours) { const d = clock.dayOf(h.t); if (!days.has(d)) days.set(d, []); days.get(d).push(h); }
   let split = false;
@@ -481,12 +493,12 @@ function find() {
 }
 input.oninput = find;
 input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); $('search-results').querySelector('button')?.click(); } };
-$('open-search').onclick = () => { input.value = ''; dialog.showModal(); find(); input.focus(); };
+$('open-search').onclick = $('place-name').onclick = () => { input.value = ''; dialog.showModal(); find(); input.focus(); };
 $('open-options').onclick = () => $('options').showModal();
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', event => { if (event.target === d) d.close(); });
 $('locate').onclick = () => {
   if (!navigator.geolocation) return;
-  $('locate').disabled = true;
+  dialog.close(); $('locate').disabled = true;
   navigator.geolocation.getCurrentPosition(({ coords }) => { $('locate').disabled = false; choose({ name: t('My location'), lat: +coords.latitude.toFixed(4), lon: +coords.longitude.toFixed(4) }); },
     () => { $('locate').disabled = false; brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
 };

@@ -14,7 +14,8 @@ panorama and the numbers follow. Tap a day for its noon, ▶ to let time run,
 
 **Hours**: under each one, as in Terra, the temperature and how warm it feels,
 the rain and its chance, the wind and its gusts, the UV index and the European
-air quality index (CAMS, about five days). How warm it feels comes from
+air quality index (CAMS, about five days). The freezing level, the humidity and
+the visibility can be added in the options. How warm it feels comes from
 Open-Meteo's best model, moved by as much as the median or the chosen model
 differs from it in temperature (a chosen model's own is used where it has one).
 
@@ -54,7 +55,7 @@ turning is only sideways. The night is drawn brighter than it is. Pictures are k
 the device and show at once the next time, while the terrain is prepared.
 
 **Place**: search a name or coordinates (Photon, OpenStreetMap), tap the map,
-or use your position. Outside Europe there is no map forecast and no chance of
+or use your position (◎ in the search). The name of the place is under the time. Outside Europe there is no map forecast and no chance of
 rain, but the hours, the days and the panorama work.
 
 ## How it works
