@@ -270,4 +270,23 @@ assert.ok(shadedY < clearY * .4, `${shadedY} ${clearY}`);
 const { displayRadiance } = await import('../js/scattering.js');
 const dusk = physicalSky(null, 100, { alt: -6, vector: [0, -1, 0], flux: 1 }, null);
 assert.ok(displayRadiance(skyRadiance(dusk, [0, -0.9986, 0.0523]), dusk.exposure)[0] > .7);
+// Single models: their median at each hour, and one model's values where it has them.
+const base = { time: [1, 2, 3], temperature: [10, 10, 10], code: [1, 2, 3], wind: [5, 5, 5] }, some = { time: [2, 1], temperatures: { a: [8, 4], b: [6, 6], c: [null, 11] } };
+assert.equal(W.median([11, 4, 6]), 6); assert.equal(W.median([8, 6]), 7);
+const mid = W.withMedian(base, some);
+assert.deepEqual(mid.temperature, [6, 7, 10], 'aligned by time; its own without two models'); assert.deepEqual(mid.models, [{ a: 4, b: 6, c: 11 }, { a: 8, b: 6 }, {}]);
+const one = W.withModel(mid, { time: [1, 2], temperature: [0, null], code: [], wind: [7, 8] });
+assert.deepEqual([one.temperature, one.code, one.wind], [[0, 7, 10], [1, 2, 3], [7, 8, 5]], 'zero is a value, null is not'); assert.equal(one.models, mid.models);
+{
+  const real = globalThis.fetch, asked = [];
+  globalThis.fetch = async url => { asked.push(new URL(url).searchParams.get('models')); return Response.json({ hourly: { time: hours, temperature_2m: hours.map(() => 3), temperature_2m_icon_d2: hours.map(() => 9), temperature_2m_icon_eu: hours.map(() => null) } }); };
+  assert.deepEqual(Object.keys((await W.loadModelTemperatures([1, 2])).temperatures), ['icon_d2'], 'only models that cover the place');
+  assert.equal((await W.loadModelForecast([1, 2], 'icon_d2')).temperature[0], 3);
+  await W.loadModelTemperatures([1, 2]); await W.loadModelForecast([1, 2], 'icon_d2');
+  assert.deepEqual(asked, [W.PLACE_MODELS.map(m => m.id).join(','), 'icon_d2'], 'each kept for an hour');
+  globalThis.fetch = async () => { throw new TypeError('offline'); };
+  assert.equal((await W.loadModelForecast([1, 2], 'icon_d2', { maxAge: 0 })).stale, true); await assert.rejects(W.loadModelForecast([1, 2], 'icon_eu'));
+  await assert.rejects(W.loadForecast([1, 2]), 'a single model never stands in for the forecast');
+  globalThis.fetch = real;
+}
 console.log('weather: ok');

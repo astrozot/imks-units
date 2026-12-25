@@ -55,8 +55,8 @@ const cacheURL = k => `https://weather.imks.invalid/v${FORMAT}/${k}`;
 // provider's terrain model at each place.
 const BATCH = 50;
 // `days`: [past, forecast] days.
-function forecastURL(points, elevations, hourly, days = [1, 7]) {
-  const q = new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(hourly).join(','), models: 'best_match', timezone: 'GMT', timeformat: 'unixtime', past_days: String(days[0]), forecast_days: String(days[1]) });
+function forecastURL(points, elevations, hourly, days = [1, 7], models = 'best_match') {
+  const q = new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(hourly).join(','), models, timezone: 'GMT', timeformat: 'unixtime', past_days: String(days[0]), forecast_days: String(days[1]) });
   if (elevations) q.set('elevation', elevations.map(h => String(Math.round(h))).join(','));
   return `https://api.open-meteo.com/v1/forecast?${q}`;
 }
@@ -173,6 +173,56 @@ export async function loadPointsForecast(points, { maxAge = WEATHER_MAX_AGE, off
     if (signal?.aborted) throw error;
     return memo?.forecasts || nearby();
   }
+}
+// --- Single models at a place, for comparing them (Aer). Finest first; each
+// covers its own region and reaches its own number of days.
+export const PLACE_MODELS = [
+  { id: 'meteoswiss_icon_ch1', name: 'ICON-CH1', by: 'MeteoSwiss' },
+  { id: 'meteofrance_arome_france_hd', name: 'AROME HD', by: 'Météo-France' },
+  { id: 'meteoswiss_icon_ch2', name: 'ICON-CH2', by: 'MeteoSwiss' },
+  { id: 'italia_meteo_arpae_icon_2i', name: 'ICON-2I', by: 'ItaliaMeteo–ARPAE' },
+  { id: 'icon_d2', name: 'ICON-D2', by: 'DWD' },
+  { id: 'icon_eu', name: 'ICON-EU', by: 'DWD' },
+  { id: 'ecmwf_ifs', name: 'IFS', by: 'ECMWF' },
+  { id: 'gfs_seamless', name: 'GFS', by: 'NOAA' },
+];
+// Kept apart from the forecasts, which nearbyForecast looks through.
+const MODELS_CACHE = 'imks-data-weather-models';
+async function loadOfModels([lat, lon], what, models, hourly, read, { maxAge = WEATHER_MAX_AGE, offline = false, timeout } = {}) {
+  const k = `${key(lat, lon)},${what}`, cached = await readCached(k, MODELS_CACHE), stale = cached && { ...cached, stale: true };
+  if (cached && Date.now() - cached.fetched < maxAge) return { ...cached, stale: false };
+  if (isOffline(offline)) { if (stale) return stale; throw new Error('No forecast saved for this place (offline)'); }
+  try {
+    const { hourly: got } = await getJSON(forecastURL([[round(lat, .01), round(lon, .01)]], null, hourly, undefined, models), undefined, timeout);
+    if (!got?.time?.length) throw new Error('Open-Meteo returned no forecast');
+    const value = { format: FORMAT, fetched: Date.now(), time: got.time, ...read(got) };
+    store(k, value, { cacheName: MODELS_CACHE });
+    return { ...value, stale: false };
+  } catch (error) { if (stale) return stale; throw error; }
+}
+// The temperatures of all the models that cover a place, in one request:
+// { time, temperatures: { model id: [°C or null] } }.
+export const loadModelTemperatures = (place, options) => loadOfModels(place, 'temperatures', PLACE_MODELS.map(m => m.id).join(','), { temperature: 'temperature_2m' }, got => ({
+  temperatures: Object.fromEntries(PLACE_MODELS.map(({ id }) => [id, got[`temperature_2m_${id}`]]).filter(([, list]) => list?.some(Number.isFinite))) }), options);
+// One model's forecast: { time, and the series of loadForecast }, with null
+// where it has no value.
+export const loadModelForecast = (place, id, options) => loadOfModels(place, id, id, HOURLY, got => series(got, HOURLY), options);
+
+export function median(values) {
+  const v = [...values].sort((a, b) => a - b), i = v.length >> 1;
+  return v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2;
+}
+// A forecast with the median temperature of the models at each hour, and
+// `models`: [{ id: °C }] an hour. With fewer than two its own stays.
+export function withMedian(forecast, { time, temperatures }) {
+  const at = new Map(time.map((s, i) => [s, i]));
+  const models = forecast.time.map(s => Object.fromEntries(Object.entries(temperatures).map(([id, list]) => [id, list[at.get(s)]]).filter(([, v]) => Number.isFinite(v))));
+  return { ...forecast, models, temperature: forecast.temperature.map((own, i) => { const all = Object.values(models[i]); return all.length > 1 ? median(all) : own; }) };
+}
+// A forecast with one model's values wherever it has them.
+export function withModel(forecast, model) {
+  const at = new Map(model.time.map((s, i) => [s, i]));
+  return { ...forecast, ...Object.fromEntries(Object.keys(HOURLY).map(name => [name, forecast.time.map((s, i) => model[name]?.[at.get(s)] ?? forecast[name]?.[i] ?? null)])) };
 }
 // A forecast already in the cache (any age), without the network.
 export const cachedForecast = ([lat, lon], { elevation = null } = {}) => readCached(key(lat, lon, elevation));

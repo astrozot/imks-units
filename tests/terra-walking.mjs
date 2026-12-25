@@ -46,12 +46,32 @@ assert.equal(jobs.length, 2); assert.deepEqual(jobs[1].place, [45, 10.4], 'Only 
 jobs[1].resolve({}); await tick();
 walking.position([45, 10.40001]); await tick(); assert.equal(jobs.length, 2, 'GPS jitter below 20 m must not rebuild');
 walking.position([45, 10.5], { accuracy: 500 }); await tick(); assert.equal(jobs.length, 2); assert.equal(statuses.at(-1).kind, 'accuracy');
+const poor = statuses.length; walking.position([45, 10.5], { accuracy: 400 }); assert.equal(statuses.at(-1), statuses[poor - 1], 'A lasting issue is one object, shown once');
 walking.follow(); fix({ coords: { latitude: 45, longitude: 11.2, accuracy: 10 } }); await tick();
 assert.equal(jobs[2].area.id, 'b', 'Following can cross into another downloaded area');
 walking.position([48, 15]); await tick(); assert.equal(statuses.at(-1).kind, 'outside'); assert.equal(views.length, 2, 'Out-of-area fixes keep the last completed viewpoint');
 walking.retry(); await tick(); assert.equal(jobs.length, 3, 'Update here must not silently return to an old in-area position while GPS is outside');
+const before = statuses.length; geoError({ code: 3 }); geoError({ code: 2 }); assert.equal(statuses.length, before, 'Standing still (no new fix) is not told as a problem');
 geoError({ code: 1 }); assert.equal(cleared, 0, 'Watch ID zero must still be cleared');
 walking.close(); await tick(); assert.equal(walking.active, false);
+// An online view that fails (signal lost on a walk) is retried by a later
+// fix; one from a saved area is not. Neither repeats its error at every fix.
+{
+  const now = Date.now; let clock = now();
+  Date.now = () => clock;
+  try {
+    for (const online of [true, false]) {
+      let builds = 0, errors = 0;
+      const area = { id: 'x', online, terrain: { id: 'x', bounds: [10, 44, 11, 46] } };
+      const w = new WalkingView({ interval: 0, resolveArea: () => area, build: async () => { builds++; throw new Error('lost'); }, onView: () => {}, onStatus: s => { if (s.kind === 'error') errors++; } });
+      w.open(area, [45, 10.2]); await tick(); await tick();
+      w.position([45, 10.21]); await tick(); await tick();
+      assert.deepEqual([builds, errors], [1, 1], 'A failed view is not rebuilt, nor told again, at the next fix');
+      clock += 31000; w.position([45, 10.22]); await tick(); await tick();
+      assert.equal(builds, online ? 2 : 1); w.close();
+    }
+  } finally { Date.now = now; }
+}
 console.log('Terra walking: whole-area source coverage, distant horizon, coalesced GPS updates, jitter/accuracy filtering, adjacent areas, out-of-bounds and watch cleanup passed.');
 const previousCaches = globalThis.caches, previousFetch = globalThis.fetch;
 try {

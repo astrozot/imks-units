@@ -4,7 +4,7 @@
 // water colour, and the palette from faked Planetary Computer answers
 // (summer scenes only, one per day, the half with least SWIR: no glint).
 import assert from 'node:assert/strict';
-import { findLakes, readNpy, sceneColour, lakePalette, lakeTable, paletteFromTable, LAKE_PALETTE } from '../js/terrainlakes.js';
+import { findLakes, readNpy, sceneColour, lakePalette, lakeTable, nearbyPalette, lakeMemory, paletteFromTable, LAKE_PALETTE } from '../js/terrainlakes.js';
 import { destination } from '../js/terrainmodel.js';
 import { localXY } from '../js/terrainosmwater.js';
 
@@ -95,5 +95,39 @@ const asked2 = [];
 const reusedTable = await lakeTable([fine, coarse], place, { fetchTile: async url => { asked2.push(url); return new Response('{}', { status: 500 }); }, known: table.lakes });
 assert.equal(asked2.length, 0, 'Known lakes are not sampled again');
 assert.equal(reusedTable.lakes.length, 2);
+// Walking: the previous view's colours are reused without requests, also
+// "sampled, no colour"; a new lake holds the view back only briefly.
+{
+  const found = findLakes([fine, coarse], place), none = async () => { throw new Error('No request expected'); };
+  const known = found.lakes.map(({ box: [w, s, e, n] }, i) => ({ lat: (s + n) / 2, lon: (w + e) / 2, rgb: i ? [0.01, 0.05, 0.05] : [-1, -1, -1] }));
+  const again = await nearbyPalette(found, [fine, coarse], place, { known, fetchTile: none });
+  assert.equal(again.metrics.reused, found.lakes.length); assert.equal(again.table.length, found.lakes.length);
+  assert.equal(again.metrics.coloured, found.lakes.length - 1);
+  // Remembered on the device: saved as sampled, read by a later view, aged out;
+  // a failed download is not remembered as "no colour".
+  const stores = new Map(), cacheStorage = { open: async name => { if (!stores.has(name)) stores.set(name, new Map()); const s = stores.get(name); return { match: async k => s.get(k)?.clone(), put: async (k, r) => { s.set(k, r); } }; } };
+  let clock = 1e12; const memory = lakeMemory({ cacheStorage, now: () => clock });
+  assert.deepEqual(await memory.read(), []);
+  await nearbyPalette(found, [fine, coarse], place, { onSampled: memory.add, fetchTile: async () => new Response('', { status: 500 }) }); await memory.settled();
+  assert.deepEqual(await memory.read(), [], 'Failures are not remembered');
+  await nearbyPalette(found, [fine, coarse], place, { onSampled: memory.add, fetchTile: async url => url.includes('/stac/') ? fetchTile(url) : new Response('', { status: 503 }) }); await memory.settled();
+  assert.deepEqual(await memory.read(), [], 'Nor are unreadable scenes');
+  await nearbyPalette(found, [fine, coarse], place, { onSampled: memory.add, fetchTile }); await memory.settled();
+  const later = lakeMemory({ cacheStorage, now: () => clock });
+  assert.equal((await later.read()).length, found.lakes.length);
+  assert.equal((await nearbyPalette(found, [fine, coarse], place, { known: await later.read(), fetchTile: none })).metrics.coloured, found.lakes.length);
+  clock += 366 * 864e5; assert.deepEqual(await later.read(), []);
+  assert.deepEqual(await lakeMemory({ cacheStorage: undefined }).read(), [], 'No Cache Storage: nothing remembered');
+  // A lake cut by the grid's edge, its point 30 m beyond it after a step.
+  const n = 64, water = { size: n, extent: 16000, coverage: new Uint8Array(n * n) };
+  for (let j = 0; j < 12; j++) for (let i = 20; i < 40; i++) water.coverage[j * n + i] = 255;
+  const cut = findLakes([water], place), [lat, lon] = destination(place[0], place[1], 180, 16030), rgb = [0.01, 0.02, 0.03];
+  assert.equal(cut.lakes.length, 1);
+  assert.equal((await nearbyPalette(cut, [water], place, { known: [{ lat, lon, rgb, interior: 500 }], fetchTile: none })).metrics.reused, 1, 'A lake cut by the edge is recognised');
+  const start = performance.now(), slow = await nearbyPalette(found, [fine, coarse], place, { known: known.slice(1), patience: 30, fetchTile: () => new Promise(() => {}) });
+  assert.ok(performance.now() - start < 2000); assert.equal(slow.table.length, found.lakes.length - 1, 'An unfinished lake is left for the next view');
+  const first = await nearbyPalette(found, [fine, coarse], place, { fetchTile });
+  assert.equal(first.metrics.coloured, found.lakes.length); assert.equal(first.metrics.reused, 0);
+}
 console.log('Terrain lakes: offline tables mapped onto views and reused across areas');
 console.log('Terrain lakes: one slot per lake across rings, interior boxes, ponds skipped; .npy and scene colours; palette from clean summer scenes');

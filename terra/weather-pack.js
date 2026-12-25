@@ -73,8 +73,9 @@ export function stepsAround(times, t) {
 // Which entries serve a view { centre: [lat, lon], bounds: [w, s, e, n] }:
 // those with the centre and nearly all of the view inside, so that one
 // model fills the screen; the widest serves any view with its centre inside.
+// Finest first, but before them those in the view's `prefer` (model names).
 const FILLS = .9;
-export function entriesFor(entries, layer, { centre: [lat, lon], bounds }) {
+export function entriesFor(entries, layer, { centre: [lat, lon], bounds, prefer = [] }) {
   const having = (entries || []).filter(e => e.layers[layer]), area = ([w, s, e, n]) => Math.max(0, e - w) * Math.max(0, n - s);
   const widest = Math.max(...having.map(e => area(e.bounds)));
   return having.filter(({ bounds: b }) => {
@@ -82,7 +83,7 @@ export function entriesFor(entries, layer, { centre: [lat, lon], bounds }) {
     if (!bounds || area(b) === widest) return true;
     const inside = [Math.max(b[0], bounds[0]), Math.max(b[1], bounds[1]), Math.min(b[2], bounds[2]), Math.min(b[3], bounds[3])];
     return area(inside) >= FILLS * area(bounds);
-  });
+  }).sort((a, b) => prefer.includes(b.model) - prefer.includes(a.model));
 }
 const has = (entry, layer, s) => { const { times } = entry.layers[layer]; return s >= times[0] && s <= times.at(-1); };
 

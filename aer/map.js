@@ -83,11 +83,11 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
   });
   return {
     map,
-    async draw({ layer, time }) {
+    async draw({ layer, time, prefer }) {
       const mine = ++round;
       await pack.open();
       if (mine !== round || !map.getLayer('shores')) return null;
-      const view = viewOf(map), wet = layer === 'rain', windy = layer === 'wind';
+      const view = { ...viewOf(map), prefer }, wet = layer === 'rain', windy = layer === 'wind';
       const [amount, chance, wind, field] = await Promise.all([wet ? pack.rain(time, view) : null, wet ? pack.rain(time, view, 'chance') : null, windy ? pack.wind(time, 0, view) : null, wet || windy ? null : pack.field(layer, time, view)]);
       if (mine !== round) return null;
       // Two pixels a point are enough for the rain's texture, on any screen;

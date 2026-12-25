@@ -4,7 +4,7 @@ import { providers, tilesFor, tileSampler, tileXY } from './terrainmodel.js';
 import { terrainHeights, commitTerrainHeights } from './terrainheights.js';
 import { loadWaterMask, waterLevels, WATER_TOLERANCE } from './terrainwater.js';
 import { loadOsmWater, osmWaterTemplate, OSM_WATER_RINGS } from './terrainosmwater.js';
-import { findLakes, lakePalette, paletteFromTable, LAKE_TABLE_URL } from './terrainlakes.js';
+import { findLakes, nearbyPalette, lakeMemory, paletteFromTable, LAKE_TABLE_URL } from './terrainlakes.js';
 import { PANORAMA_RINGS, TERRAIN_GEOMETRY_REVISION, TERRAIN_SURFACE_VERSION, nearFieldFor, EYE_HEIGHT, TERRAIN_GRID_SIZES, TERRAIN_DIVISIONS, meshHorizon } from './terrainmesh.js';
 import { terrainTileStore } from './terraintiles.js';
 import { terrainDrawGroups } from './terrainlighting.js';
@@ -163,7 +163,12 @@ self.onmessage = async ({ data }) => {
       try {
         // Offline: the saved area's table of lake colours.
         if (offline) { const osm = await osmTask; return paletteFromTable(await (await store.fetch(LAKE_TABLE_URL)).json(), found.ids, osm.grids, place); }
-        return await lakePalette(found.lakes, { fetchTile: url => store.fetch(url) });
+        // knownLakes: the colours of the view shown nearby, which this one
+        // replaces complete, so new lakes may not hold it back for long.
+        const osm = await osmTask, memory = lakeMemory(), walking = data.options?.knownLakes;
+        const result = await nearbyPalette(found, osm.grids, place, { known: [...(walking || []), ...await memory.read()], ...(walking ? { patience: 3000 } : {}), onSampled: memory.add, fetchTile: url => store.fetch(url) });
+        await memory.settled();
+        return result;
       }
       catch (e) { return { palette: null, metrics: { lakes: found.lakes.length, coloured: 0, error: e.message } }; }
     });
@@ -174,7 +179,7 @@ self.onmessage = async ({ data }) => {
         store.markUsed?.(result.urls);
         const coverMetrics = { ...result.metrics, available: result.metrics.failed < result.metrics.tiles / 4 };
         // The lakes' colours travel with the land cover (ring 0's grid).
-        const lakes = await paletteTask; coverMetrics.lakes = lakes.metrics;
+        const lakes = await paletteTask; coverMetrics.lakes = lakes.metrics; if (lakes.table) coverMetrics.lakeTable = lakes.table;
         if (coverMetrics.available && lakes.palette && result.grids[0]) result.grids[0].lakeColours = lakes.palette;
         return { cover: coverMetrics.available ? result.grids : null, coverMetrics };
       } catch (e) { return { cover: null, coverMetrics: { available: false, error: e.message } }; }

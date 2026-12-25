@@ -58,10 +58,11 @@ export function meshHeightAt(mesh,x,y) {
 // wrong place elevation), the start moves out, up to 100 m, rather than
 // burying the view; the eye itself is never raised.
 export const NEAR_FIELD = 2;
-export function nearFieldFor(grid) {
+// x, y, lift: for an eye moved there (shiftedLift).
+export function nearFieldFor(grid, x = 0, y = 0, lift = 0) {
   for (const r of [NEAR_FIELD, 5, 10, 20, 50]) {
     let clear = true;
-    for (let a = 0; a < 64 && clear; a++) { const h = gridHeightAt(grid, Math.sin(a * Math.PI / 32) * r, Math.cos(a * Math.PI / 32) * r); if (!(h < -0.5)) clear = false; }
+    for (let a = 0; a < 64 && clear; a++) { const h = gridHeightAt(grid, x + Math.sin(a * Math.PI / 32) * r, y + Math.cos(a * Math.PI / 32) * r) - lift; if (!(h < -0.5)) clear = false; }
     if (clear) return r;
   }
   return 100;
@@ -72,6 +73,14 @@ export function gridHeightAt(grid,x,y) {
   const i=Math.max(0,Math.min(n-2,Math.floor(cx))),j=Math.max(0,Math.min(n-2,Math.floor(cy))),u=Math.max(0,Math.min(1,cx-i)),v=Math.max(0,Math.min(1,cy-j));
   const h=k=>{const r=grid.heights[k];return r===GRID_MISSING?NaN:r*grid.scale+grid.offset;},a=j*n+i;
   return (h(a)*(1-u)+h(a+1)*u)*(1-v)+(h(a+n)*(1-u)+h(a+n+1)*u)*v-(x*x+y*y)*0.87/(2*EARTH);
+}
+// For drawing a surface from an eye moved x, y metres (east, north) without
+// rebuilding it (the renderer's shift): the lift that keeps the eye
+// EYE_HEIGHT above the ground there (NaN outside the innermost ring).
+export function shiftedLift(surface,x,y) {
+  const grid=surface.meshes[0].grid;
+  if(!grid||Math.max(Math.abs(x),Math.abs(y))>=grid.extent)return NaN;
+  return gridHeightAt(grid,x,y)+(x*x+y*y)*0.87/(2*EARTH)+EYE_HEIGHT;
 }
 
 // The shaded surface supplies the mountain silhouette. Only the omitted near

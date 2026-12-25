@@ -133,16 +133,18 @@ async function lakeColour(box, fetchTile) {
     .sort((a, b) => a.properties['eo:cloud_cover'] - b.properties['eo:cloud_cover'])
     .filter(f => { const day = f.properties.datetime.slice(0, 10); if (seen.has(day)) return false; seen.add(day); return true; });
   const colours = [];
+  let lost = 0;
   for (const f of scenes) {
     if (colours.length >= SCENES) break;
     const url = `${CROP}/${w},${s},${e},${n}.npy?collection=sentinel-2-l2a&item=${f.id}&assets=B02&assets=B03&assets=B04&assets=SCL&assets=B11`;
     let bands;
-    try { const r = await fetchTile(url); if (!r.ok) continue; bands = readNpy(await r.arrayBuffer()); } catch { continue; }
+    try { const r = await fetchTile(url); if (!r.ok) { lost++; continue; } bands = readNpy(await r.arrayBuffer()); } catch { lost++; continue; }
     if (!bands || bands.shape.length !== 3 || bands.shape[0] < 6) continue;
     const c = sceneColour(bands, Number(f.properties['s2:processing_baseline']) >= 4 ? 1000 : 0);
     if (c) colours.push(c);
   }
-  if (colours.length < 2) return null;
+  // Too few clear scenes is an answer (no colour); scenes that could not be read are not.
+  if (colours.length < 2) { if (lost) throw new Error('Sentinel-2 scenes unavailable'); return null; }
   const clean = colours.sort((a, b) => a[3] - b[3]).slice(0, Math.max(2, colours.length >> 1));
   return [0, 1, 2].map(k => Math.max(0, Math.min(0.4, median(clean.map(c => c[k])))));
 }
@@ -179,17 +181,62 @@ export function readNpy(buffer) {
 // The palette: LAKE_PALETTE × rgb, −1 where a slot has no colour.
 // Lakes are fetched `concurrency` at a time; after `timeout` ms the
 // remaining ones are given up (the panorama keeps its modelled colours).
-export async function lakePalette(lakes, { fetchTile, concurrency = 4, timeout = 90000 } = {}) {
+export async function lakePalette(lakes, { fetchTile, concurrency = 4, timeout = 90000, onLake = () => {} } = {}) {
   const slots = Math.max(LAKE_PALETTE, ...lakes.map(l => l.slot + 1));
   const palette = new Float32Array(slots * 3).fill(-1), queue = [...lakes], deadline = Date.now() + timeout;
   let coloured = 0, failed = 0;
   await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
     while (queue.length && Date.now() < deadline) {
       const lake = queue.shift();
-      try { const c = await lakeColour(lake.box, fetchTile); if (c) { palette.set(c, lake.slot * 3); coloured++; } } catch { failed++; }
+      try { const c = await lakeColour(lake.box, fetchTile); if (c) { palette.set(c, lake.slot * 3); coloured++; } onLake(lake, c); } catch { failed++; onLake(lake, null, true); }
     }
   }));
   return { palette, metrics: { lakes: lakes.length, coloured, failed } };
+}
+const lakePoint = ({ interior, box: [w, s, e, n] }, rgb) => ({ lat: (s + n) / 2, lon: (w + e) / 2, interior, rgb: [...rgb] });
+// Lake colours kept on the device (Cache Storage, one JSON list of points),
+// so that any later panorama near an earlier one finds them. Also lakes
+// sampled without finding a colour (rgb −1), but not failed downloads.
+// Points older than MEMORY_AGE are sampled again; the newest MEMORY_LIMIT stay.
+export const LAKE_MEMORY = 'imks-data-lake-colours';
+const MEMORY_KEY = 'https://imks.invalid/lake-colours', MEMORY_AGE = 365 * 864e5, MEMORY_LIMIT = 2000;
+export function lakeMemory({ cacheStorage = globalThis.caches, now = () => Date.now() } = {}) {
+  const valid = p => Number.isFinite(p?.lat) && Number.isFinite(p.lon) && Array.isArray(p.rgb) && p.rgb.length === 3 && p.rgb.every(Number.isFinite) && now() - p.stored < MEMORY_AGE;
+  const read = async () => {
+    try { const list = await (await (await cacheStorage.open(LAKE_MEMORY)).match(MEMORY_KEY))?.json(); return Array.isArray(list) ? list.filter(valid) : []; }
+    catch { return []; }
+  };
+  let writing = Promise.resolve();
+  return {
+    read,
+    // Each lake is saved as soon as it is sampled: the worker may be stopped at any time.
+    add(point) {
+      return writing = writing.then(async () => {
+        try {
+          const list = [...await read(), { ...point, stored: now() }].slice(-MEMORY_LIMIT);
+          await (await cacheStorage.open(LAKE_MEMORY)).put(MEMORY_KEY, new Response(JSON.stringify(list), { headers: { 'content-type': 'application/json' } }));
+        } catch { /* storage full or unavailable */ }
+      });
+    },
+    settled: () => writing,
+  };
+}
+// The palette of a view near an earlier one (Terra following the GPS): lakes
+// holding a point of `known` ([{ lat, lon, interior, rgb }], the earlier view's table;
+// rgb −1: sampled without finding a colour) take it without requests. Their
+// sampling boxes shift with the viewpoint, so the tile cache alone would not
+// save the searches. New lakes hold the view back at most `patience` ms; those not done keep the modelled colours, and the next view
+// asks for them. → { palette, table (for the next view), metrics }.
+export async function nearbyPalette({ ids, lakes }, grids, place, { known = null, patience = Infinity, onSampled = () => {}, ...options } = {}) {
+  const colours = slotColours(known, ids, grids, place), reused = colours.size, missing = lakes.filter(l => !colours.has(l.slot));
+  const palette = new Float32Array(LAKE_PALETTE * 3).fill(-1);
+  let open = true, timer;
+  const sampling = lakePalette(missing, { ...options, onLake: (lake, rgb, failed) => { if (!failed) onSampled(lakePoint(lake, rgb || [-1, -1, -1])); if (open) colours.set(lake.slot, rgb || [-1, -1, -1]); } });
+  await (Number.isFinite(patience) && missing.length ? Promise.race([sampling, new Promise(resolve => { timer = setTimeout(resolve, patience); })]) : sampling);
+  open = false; clearTimeout(timer);
+  for (const [slot, rgb] of colours) if (slot < LAKE_PALETTE) palette.set(rgb, slot * 3);
+  const table = lakes.filter(l => colours.has(l.slot)).map(l => lakePoint(l, colours.get(l.slot)));
+  return { palette, table, metrics: { lakes: lakes.length, coloured: table.filter(l => l.rgb[0] >= 0).length, reused } };
 }
 
 // --- Offline (Terra's saved areas) -------------------------------------------
@@ -220,7 +267,12 @@ export async function lakeTable(grids, place, { fetchTile, max = 150, concurrenc
 function slotColours(points, ids, grids, place) {
   const out = new Map();
   for (const point of points || []) {
-    const [x, y] = localPoint(place, point.lat, point.lon);
+    let [x, y] = localPoint(place, point.lat, point.lon);
+    // A lake cut by the outermost grid's edge: a step away its point may lie
+    // just outside. Moved to the edge by less than `interior` (its distance
+    // to the shore, m; nearbyPalette's tables), it is still in the lake.
+    const edge = grids.filter(Boolean).at(-1), limit = edge ? edge.extent * (1 - 1 / edge.size) : 0, cx = Math.max(-limit, Math.min(limit, x)), cy = Math.max(-limit, Math.min(limit, y));
+    if (Math.hypot(cx - x, cy - y) < (point.interior || 0)) { x = cx; y = cy; }
     for (let r = 0; r < grids.length; r++) {
       const g = grids[r], slots = ids[r];
       if (!g || !slots) continue;

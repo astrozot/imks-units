@@ -4,7 +4,7 @@
 import { addMessages, initLanguage, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
 import { messages as terraMessages, translatedParts } from '../terra/translations.js';
 import { messages } from './translations.js';
-import { loadForecast, weatherKind } from '../js/weather.js';
+import { loadForecast, loadModelTemperatures, loadModelForecast, withMedian, withModel, PLACE_MODELS, weatherKind } from '../js/weather.js';
 import { createPrecipitation } from '../js/precipitation.js';
 import { rainAt } from '../terra/weather-pack.js';
 import { searchWorld, KINDS } from '../terra/search.js';
@@ -39,6 +39,11 @@ const LAYERS = { rain: 'rain', cloud: 'cloud', temperature: 'temperature', wind:
 const START = { name: 'Riva del Garda', lat: 45.8835, lon: 10.8415 };
 const darkScheme = matchMedia('(prefers-color-scheme: dark)'), theme = () => darkScheme.matches ? 'dark' : 'light';
 let place = remembered('place', START), clock = placeTime(place.lat, place.lon), layer = LAYERS[remembered('layer', 'rain')] ? remembered('layer', 'rain') : 'rain';
+// The model chosen for the place, or '' for the median of all; and those of
+// the map's pack that are the same.
+const IN_PACK = { meteoswiss_icon_ch1: ['icon-ch1'], italia_meteo_arpae_icon_2i: ['icon-2i'], ecmwf_ifs: ['ecmwf', 'ecmwf-aloft'] };
+const modelOf = id => PLACE_MODELS.find(m => m.id === id);
+let model = modelOf(remembered('model', '')) ? remembered('model', '') : '';
 let hours = [], time = Date.now(), loaded = 0, visit = 0, shown = null;
 const { pack, ahead } = packAhead(WEATHER_PACK);
 const samePlace = (a, b) => Math.abs(a.lat - b.lat) < .001 && Math.abs(a.lon - b.lon) < .001;
@@ -54,7 +59,7 @@ weather.place(place, false);
 let retry = 0;
 async function drawMap() {
   try {
-    const got = await weather.draw({ layer, time });
+    const got = await weather.draw({ layer, time, prefer: IN_PACK[model] });
     if (got) { shown = pack.ready ? got : 'failed'; legend(); }
   } catch (error) { console.warn('Forecast', error); shown = 'failed'; legend(); }
   // The pack asks again a minute after a failure.
@@ -97,12 +102,13 @@ function legend() {
   if (swatches.childElementCount) box.append(node('b', t(chance ? 'Chance' : 'Wind, km/h')), swatches);
   box.append(node('small', field ? say('{1}, run of {2}', field.name, `${clock.weekday(field.run)} ${clock.clock(field.run)}`) : t(tooFar() ? 'Only the chance of rain reaches this far' : 'No forecast here at this time')));
 }
+const mapView = () => ({ ...viewOf(map), prefer: IN_PACK[model] });
 // Whether the time is past the end of the layer (and not outside its map).
-const tooFar = () => { const last = pack.times(LAYERS[layer], viewOf(map)).at(-1); return last !== undefined && time > last; };
+const tooFar = () => { const last = pack.times(LAYERS[layer], mapView()).at(-1); return last !== undefined && time > last; };
 // Rain comes ahead for everyone; of the other layers the one shown, then
 // the one looked at before it.
 const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')])].map(name => LAYERS[name]).filter(Boolean);
-const settled = () => drawMap().then(() => ahead(viewOf(map), wanted()));
+const settled = () => drawMap().then(() => ahead(mapView(), wanted()));
 map.on('load', settled);
 map.on('moveend', () => { const c = map.getCenter(); remember('camera', { center: [c.lng, c.lat], zoom: map.getZoom() }); settled(); });
 map.on('error', event => console.info('Map:', event.error?.message));
@@ -123,7 +129,7 @@ let azimuth = null, noonPictures = new Map(), settle = 0, note = '';
 const PICTURES = 'aer-pictures', KEEP_PICTURES = 80;
 // Finished pictures are kept on the device, so that a place seen before
 // shows at once, before its terrain is ready again.
-const pictureKey = (kind, t) => `https://aer.invalid/${keyOf(place)}/${kind}/${Math.round(t / HOUR)}`;
+const pictureKey = (kind, t) => `https://aer.invalid/${keyOf(place)}${model && `/${model}`}/${kind}/${Math.round(t / HOUR)}`;
 async function keepPicture(key, source, gain) {
   if (!globalThis.caches) return;
   const blob = await new Promise(done => source.toBlob(done, 'image/jpeg', .82));
@@ -142,6 +148,7 @@ function viewNote() {
   $('view').classList.toggle('far', !!far);
   $('view-note').textContent = far ? t('Too far ahead to draw the sky') : note ? t(note) : '';
 }
+function brieflyNote(text) { note = text; viewNote(); setTimeout(() => { if (note === text) { note = ''; viewNote(); } }, 4000); }
 const panorama = createPanorama({ onState: ({ kind, message }) => {
   if (kind === 'building') note = 'Drawing the panorama…';
   if (kind === 'error') { note = navigator.onLine === false ? 'The panorama needs a connection' : 'No panorama here right now'; console.warn('Panorama:', message); }
@@ -224,6 +231,10 @@ function numbers() {
   const h = nearest(time);
   $('when').textContent = h ? `${clock.day(time)}, ${clock.clock(time)}` : '';
   strip.setAttribute('aria-label', t('Time')); strip.setAttribute('aria-valuetext', $('when').textContent); strip.setAttribute('aria-valuemax', String(Math.max(0, hours.length - 1))); strip.setAttribute('aria-valuenow', String(Math.max(0, hours.indexOf(h))));
+  const spread = Object.values(h?.models ?? {}).map(v => Math.round(v)), range = $('now-range');
+  range.textContent = spread.length > 1 ? rangeText(Math.min(...spread), Math.max(...spread)) : '';
+  range.title = t('Lowest and highest of the models'); range.setAttribute('aria-label', `${range.title}: ${range.textContent}`);
+  showModels(h);
   if (!h) return;
   const chance = Math.round(h.chance ?? 0);
   $('now-number').textContent = h.maybe ? `${chance}%` : `${Math.round(h.temperature)}°`;
@@ -232,6 +243,40 @@ function numbers() {
     : [h.precipitation >= .1 && `${h.precipitation.toFixed(1)} mm`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && say('Wind {1} km/h {2}, gusts {3}', Math.round(h.wind), compass(h.windDirection), Math.round(h.gusts))].filter(Boolean).join(' · ');
   for (const d of $('days').querySelectorAll('.d')) d.setAttribute('aria-current', String(+d.dataset.day === clock.dayOf(time)));
 }
+const rangeText = (low, high) => low === high ? '' : low < 0 ? `${low} – ${high}°`.replaceAll('-', '−') : `${low}–${high}°`;
+// The models that have the hour shown, each with its temperature. The one
+// chosen stays chosen where it has none; the median is shown there.
+function showModels(h) {
+  if (!h) return;
+  const select = $('model'), has = h.models ?? {}, count = Object.keys(has).length, degrees = v => ` · ${Math.round(v)}°`;
+  $('model-row').hidden = !hours.some(x => x.models && Object.keys(x.models).length);
+  const list = h.maybe ? [[model, t('Only the chance of rain, from 51 forecasts')]] : [
+    ['', count > 1 ? say('Median of {1} models', count) + degrees(h.median) : t('Best model for the place')],
+    ...PLACE_MODELS.filter(m => m.id in has || m.id === model).map(m => [m.id, m.id in has ? `${m.name} (${m.by})${degrees(has[m.id])}` : say('{1}: not at this time', m.name)])];
+  const key = JSON.stringify(list);
+  if (select.dataset.list !== key) { select.dataset.list = key; select.replaceChildren(...list.map(([value, text]) => Object.assign(node('option', text), { value }))); }
+  select.value = model; select.disabled = !!h.maybe;
+}
+// While its list is open, the hours stand still.
+$('model').onpointerdown = $('model').onfocus = () => { if (playing) stop(); };
+$('model').onchange = async event => {
+  const before = model;
+  model = event.target.value; remember('model', model);
+  if (!loaded) { load({ keepTime: true }); settled(); return; }
+  const mine = ++visit, at = [place.lat, place.lon];
+  try {
+    const forecast = await forecastFor(at, { strict: true }), next = hoursOf(forecast);
+    if (mine !== visit) return;
+    if (!next.length) throw new Error('no hours');
+    try { await addChance(next, mine); } catch (error) { console.warn('Chance of rain:', error); }
+    if (mine !== visit) return;
+    swap(next); panorama.refresh(at, forecast); settled();
+  } catch (error) {
+    if (mine !== visit) return;
+    console.warn('Model:', error);
+    model = before; remember('model', model); numbers(); brieflyNote('The forecast did not load');
+  }
+};
 strip.onscroll = () => {
   if (performance.now() < quiet || !hours.length) return;
   const h = hours[Math.max(0, Math.min(hours.length - 1, Math.floor(strip.scrollLeft / WIDTH)))];
@@ -295,8 +340,24 @@ async function addChance(list, mine) {
 }
 // The hours of a forecast from the current one on.
 const thisHour = () => Math.floor(Date.now() / HOUR) * HOUR;
-const hoursOf = forecast => forecast.time.map((s, i) => ({ t: s * 1000, temperature: forecast.temperature[i], code: forecast.code[i], day: !!forecast.day[i], precipitation: forecast.precipitation[i] ?? 0, wind: forecast.wind[i], gusts: forecast.gusts[i], windDirection: forecast.windDirection[i] }))
+const hoursOf = forecast => forecast.time.map((s, i) => ({ t: s * 1000, temperature: forecast.temperature[i], code: forecast.code[i], day: !!forecast.day[i], precipitation: forecast.precipitation[i] ?? 0, wind: forecast.wind[i], gusts: forecast.gusts[i], windDirection: forecast.windDirection[i], models: forecast.models?.[i], median: forecast.median?.[i] }))
   .filter(h => h.t >= thisHour() && h.temperature != null && h.code != null);
+// The forecast of a place: Open-Meteo's best model for it, with the median
+// temperature of the models, or with the values of the one chosen where it
+// has them. `strict`: fail without the chosen one, instead of doing without.
+const OLDER = 6 * HOUR;
+async function forecastFor(at, { strict = false } = {}) {
+  const id = model, quietly = what => error => { console.warn(what, error); return null; };
+  const [best, all] = await Promise.all([loadForecast(at).catch(() => loadForecast(at)), loadModelTemperatures(at, { timeout: 8000 }).catch(quietly('Models:'))]);
+  // Old temperatures only beside a forecast as old.
+  let forecast = all && all.fetched > best.fetched - OLDER ? withMedian(best, all) : best;
+  forecast = { ...forecast, median: forecast.temperature };
+  if (id && (!all || id in all.temperatures)) {
+    const own = loadModelForecast(at, id), one = await (strict ? own : own.catch(quietly('Model:')));
+    if (one && one.fetched > best.fetched - OLDER) forecast = withModel(forecast, one);
+  }
+  return forecast;
+}
 async function load({ keepTime = false } = {}) {
   const mine = ++visit, at = [place.lat, place.lon];
   hours = []; azimuth = null; note = '';
@@ -305,7 +366,7 @@ async function load({ keepTime = false } = {}) {
   clock = placeTime(...at); render(); numbers(); viewNote();
   $('now-number').textContent = ''; $('now-sky').textContent = t('Loading the forecast…'); $('now-more').textContent = '';
   let forecast;
-  try { forecast = await loadForecast(at).catch(() => loadForecast(at)); } catch (error) {
+  try { forecast = await forecastFor(at); } catch (error) {
     if (mine !== visit) return;
     console.warn('Forecast:', error);
     $('now-sky').textContent = t('The forecast did not load'); $('now-more').textContent = t(navigator.onLine === false ? 'No connection' : 'Tap Now to try again');
@@ -342,7 +403,7 @@ async function refresh() {
   const left = hours.filter(h => h.t >= start);
   if (!left.some(h => !h.maybe)) { load({ keepTime: time > start }); settled(); return; }
   if (left.length < hours.length) { swap(left); settled(); }
-  const mine = ++visit, at = [place.lat, place.lon], forecast = await loadForecast(at).catch(() => null);
+  const mine = ++visit, at = [place.lat, place.lon], forecast = await forecastFor(at).catch(() => null);
   if (mine !== visit || !forecast || forecast.stale) return;
   const next = hoursOf(forecast);
   if (!next.length) return;
@@ -400,7 +461,7 @@ $('locate').onclick = () => {
   if (!navigator.geolocation) return;
   $('locate').disabled = true;
   navigator.geolocation.getCurrentPosition(({ coords }) => { $('locate').disabled = false; choose({ name: t('My location'), lat: +coords.latitude.toFixed(4), lon: +coords.longitude.toFixed(4) }); },
-    () => { $('locate').disabled = false; note = 'Your position is not available'; viewNote(); setTimeout(() => { if (note === 'Your position is not available') { note = ''; viewNote(); } }, 4000); }, { timeout: 15000, maximumAge: 300000 });
+    () => { $('locate').disabled = false; brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
 };
 
 onLanguageChange(() => { render(); numbers(); viewNote(); legend(); });
@@ -430,4 +491,4 @@ if ('serviceWorker' in navigator) {
 }
 // For tests.
 export { map, panorama, setTime, drawMap };
-export const state = () => ({ place, time, layer, hours, azimuth, shown, pictures: noonPictures.size, loaded });
+export const state = () => ({ place, time, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded });

@@ -48,6 +48,10 @@ assert.deepEqual(pack.times('rain', near).map(t => (t / 1000 - T) / H), [0, 1, 3
 assert.deepEqual(pack.times('rain', far).map(t => (t / 1000 - T) / H), [0, 3, 6]);
 assert.deepEqual(pack.times('rain', near, (T + 2 * H) * 1000).length, 2);
 assert.deepEqual(pack.times('rain', { centre: [30, 9.5] }), []);
+{
+  const all = entriesFor(manifest.entries, 'rain', { centre: [45.5, 9.5], bounds: null }).map(e => e.model), last = all.at(-1);
+  assert.deepEqual(entriesFor(manifest.entries, 'rain', { centre: [45.5, 9.5], bounds: null, prefer: [last] }).map(e => e.model), [last, ...all.slice(0, -1)], 'a preferred model comes first, the others in order');
+}
 assert.deepEqual(entriesFor(manifest.entries, 'rain', { centre: [45.5, 9.5], bounds: [-90, 0, 90, 80] }).map(e => e.model), ['wide'], 'a view beyond the widest');
 const w = await pack.wind((T + H) * 1000, 2000, near);
 assert.ok(Math.abs(w.u[0] - 20) < 1e-4 && Math.abs(w.v[0] - 20) < 1e-4 && Number.isNaN(w.u[3]) && w.gusts === null && w.name === 'WIDE');

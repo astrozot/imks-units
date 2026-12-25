@@ -20,9 +20,19 @@ blue. After about a week there are no amounts any more, only the chance, up to
 stronger wind.
 
 **Temperature** (map): 2 m above the ground of the forecast's own terrain,
-with whole degrees on it. **Clouds**: a veil as dense as the cover, darker for
+with whole degrees on it. The number of a place is another: see Model.
+**Clouds**: a veil as dense as the cover, darker for
 low cloud. **Snow**: the depth on the ground, in centimetres. Like the wind,
 these reach about a week ahead.
+
+**Model** (place): the temperature is the median of the models that have the
+hour, of eight (ICON-CH1, AROME HD, ICON-CH2, ICON-2I, ICON-D2, ICON-EU, IFS,
+GFS), with the lowest and the highest of them under it. With fewer than two,
+and for the sky, rain and wind, it is Open-Meteo's best model for the place.
+Under the hours a single model can be chosen among those that have the hour
+shown. Its values then replace the others, in the panorama too, wherever it
+has them (AROME HD, for one, has no clouds). The map shows it if the pack has
+it (ICON-CH1, ICON-2I, ECMWF) and it covers the view; its name is in the legend.
 
 **Panorama**: Terra's renderer, with the real terrain and Sun and the
 forecast's clouds, haze, snow line and rain. The kind, height and amount of
@@ -44,7 +54,8 @@ rain, but the hours, the days and the panorama work.
   looked at;
   `panorama.js` the skyline; `place-time.js` the place's clock; `symbols.js`.
 - Numbers, clouds and snow line of a place come from Open-Meteo directly
-  (`../js/weather.js`), one place at a time, kept for an hour.
+  (`../js/weather.js`), one place at a time, kept for an hour. The
+  temperatures of all models are one request more, a chosen model another.
 - At each new hour, on screen or on coming back to it, `refresh` in `app.js`
   drops the hours gone by and replaces the forecast without clearing the page
   (not while it plays or the panorama is being turned; again after five

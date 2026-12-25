@@ -1,19 +1,22 @@
 import { EARTH, destination } from './terrainmodel.js';
 
+const eyeAt = ([lat, lon], [x, y]) => x || y ? destination(lat, lon, Math.atan2(x, y) * 180 / Math.PI, Math.hypot(x, y)) : [lat, lon];
 // Intersect the displayed (already curvature-corrected) triangles, rather
 // than the skyline: a mountain behind the first visible slope must not win.
 // lift: the eye raised this far (m) above the surface's own eye.
-export function pickTerrainPoint(surface, ray, lift = 0) {
+// shift: and moved this far (m east, north), as the renderer's.
+export function pickTerrainPoint(surface, ray, lift = 0, shift = [0, 0]) {
   if (!surface || !ray.every(Number.isFinite)) return null;
   const [dx, dy, dz] = ray, horizontal = Math.hypot(dx, dy);
   const near = surface.metrics?.nearField ?? 2;
+  const [sx, sy] = shift, kx = .87 * sx / EARTH, ky = .87 * sy / EARTH;
   let best = Infinity;
   for (const { positions: p, indices } of surface.meshes) {
     for (let i = 0; i < indices.length; i += 3) {
       const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
-      const ax = p[a], ay = p[a + 1], az = p[a + 2] - lift;
-      const ux = p[b] - ax, uy = p[b + 1] - ay, uz = p[b + 2] - p[a + 2];
-      const vx = p[c] - ax, vy = p[c + 1] - ay, vz = p[c + 2] - p[a + 2];
+      const ax = p[a] - sx, ay = p[a + 1] - sy, az = p[a + 2] - lift + kx * p[a] + ky * p[a + 1];
+      const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2] + kx * ux + ky * uy;
+      const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2] + kx * vx + ky * vy;
       const hx = dy * vz - dz * vy, hy = dz * vx - dx * vz, hz = dx * vy - dy * vx;
       const det = ux * hx + uy * hy + uz * hz;
       if (Math.abs(det) < 1e-12) continue;
@@ -28,7 +31,7 @@ export function pickTerrainPoint(surface, ray, lift = 0) {
   }
   if (!Number.isFinite(best)) return null;
   const distance = best * horizontal;
-  const [lat, lon] = destination(surface.place[0], surface.place[1], Math.atan2(dx, dy) * 180 / Math.PI, distance);
+  const [lat, lon] = destination(...eyeAt(surface.place, shift), Math.atan2(dx, dy) * 180 / Math.PI, distance);
   return { distance, lat, lon: ((lon + 180) % 360 + 360) % 360 - 180,
     elevation: best * dz + surface.eye + lift + distance ** 2 * .87 / (2 * EARTH) };
 }

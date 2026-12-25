@@ -19,8 +19,13 @@ const files = { 'w/rain/0.bin': file([plane(lon => rainCode(lon > 11 ? 4 : 0))],
   'w/temperature/0.bin': file([plane(() => temperatureCode(-7))], 25), 'w/cloud/0.bin': file([plane(() => coverCode(90)), plane(() => coverCode(30))], 25), 'w/snow/0.bin': file([plane(lon => snowCode(lon > 11 ? 40 : 0))], 9),
   'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), temperature: layer('temperature', 1, 25, 1), cloud: layer('cloud', 2, 25, 1), snow: layer('snow', 1, 9, 3), chance: layer('chance', 1, 41, 6) } }] }) };
 const VALUES = { temperature_2m: 12, relative_humidity_2m: 60, weather_code: 61, precipitation: .4, rain: .4, is_day: 1, wind_speed_10m: 18, wind_gusts_10m: 33, wind_direction_10m: 270, surface_pressure: 1000 };
+// Three models, the finest for ten hours only; alone, it has no weather code.
+const MODEL_T = { icon_d2: 16, icon_eu: 9, ecmwf_ifs: -3 }, SHORT = i => i < 34;
 const openMeteo = url => {
   const q = new URL(url).searchParams, names = (q.get('hourly') || '').split(',').filter(Boolean), time = Array.from({ length: 24 * 8 }, (_, i) => start - 24 * 3600 + i * 3600);
+  const models = q.get('models') || '';
+  if (models.includes(',')) return JSON.stringify({ hourly: { time, ...Object.fromEntries(Object.entries(MODEL_T).map(([id, v]) => [`temperature_2m_${id}`, time.map((_, i) => id !== 'icon_d2' || SHORT(i) ? v : null)])) } });
+  if (models in MODEL_T) return JSON.stringify({ hourly: { time, ...Object.fromEntries(names.map(n => [n, time.map((_, i) => n === 'weather_code' || !SHORT(i) ? null : n === 'temperature_2m' ? MODEL_T[models] : n === 'wind_speed_10m' ? 44 : 0)])) } });
   const one = (lat, i) => ({ latitude: +lat, longitude: +q.get('longitude').split(',')[i], elevation: 70, hourly: { time, ...Object.fromEntries(names.map(n => [n, time.map(() => VALUES[n] ?? 0)])) } });
   const all = q.get('latitude').split(',').map(one);
   return JSON.stringify(all.length > 1 ? all : all[0]);
@@ -62,8 +67,21 @@ try {
   // The hours of the place (Rome's), wherever the reader is, and its numbers.
   const now = await state(), rome = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
   assert.equal(now.first, start * 1000); assert.ok((await text('when')).endsWith(rome(start * 1000)));
-  assert.equal(await text('now-number'), '12°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm · 60% chance of rain · Wind 18 km/h W, gusts 33');
+  assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−3 – 16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm · 60% chance of rain · Wind 18 km/h W, gusts 33');
   assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
+
+  // One model: its numbers for its hours, the median after them; what it lacks stays.
+  const options = () => page.$$eval('#model option', all => all.map(o => o.textContent));
+  assert.deepEqual(await options(), ['Median of 3 models · 9°', 'ICON-D2 (DWD) · 16°', 'ICON-EU (DWD) · 9°', 'IFS (ECMWF) · -3°']);
+  await page.selectOption('#model', 'icon_d2'); await settle(() => A.state().hours[0].temperature === 16);
+  assert.equal(await text('now-number'), '16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.match(await text('now-more'), /60% chance.*Wind 44/);
+  await page.evaluate(() => A.setTime(A.state().hours[12].t));
+  assert.equal(await text('now-number'), '3°'); assert.deepEqual(await options(), ['Median of 2 models · 3°', 'ICON-D2: not at this time', 'ICON-EU (DWD) · 9°', 'IFS (ECMWF) · -3°']);
+  assert.equal(await page.inputValue('#model'), 'icon_d2');
+  // One that does not load leaves the page as it was.
+  meteoDown = true; await page.selectOption('#model', 'icon_eu'); await settle(() => document.querySelector('#view-note').textContent === 'The forecast did not load');
+  assert.equal(await page.inputValue('#model'), 'icon_d2'); assert.equal(await text('now-number'), '3°'); meteoDown = false;
+  await page.selectOption('#model', ''); await settle(() => A.state().hours[0].temperature === 9); await page.click('#to-now');
 
   // Rain is drawn east of 11° E, and its texture is thinner over the west.
   const share = () => page.evaluate(() => { const c = A.map.getSource('picture').getCanvas(), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, b = A.map.getBounds(), sum = [0, 0], n = [0, 0], blue = [0, 0]; for (let i = 0; i < d.length; i += 4) { const lon = b.getWest() + (i / 4 % c.width) / c.width * (b.getEast() - b.getWest()), k = lon > 11.3 ? 1 : lon < 10.7 ? 0 : -1; if (k < 0) continue; n[k]++; if (d[i + 3] > 110) { sum[k]++; blue[k] += d[i]; } } return { west: sum[0] / n[0], east: sum[1] / n[1], red: blue.map((v, k) => v / sum[k]) }; });
@@ -71,13 +89,14 @@ try {
   assert.ok(Math.abs(wet.west - .588) < .08 && Math.abs(wet.east - .588) < .08, `60 % covers ${wet.west}, ${wet.east}`); assert.ok(wet.red[0] > wet.red[1] + 60, 'the lightest blue where the forecast is dry');
 
   // Scrolling the hours moves everything; past the last amounts only the chance.
+  await page.waitForTimeout(200); // just after a jump the strip's own scrolling is ignored
   await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 30 + 22; });
   await settle(() => A.state().time === A.state().hours[30].t && A.state().shown.chance && !A.state().shown.amount);
   assert.doesNotMatch(await text('legend'), /Rain, mm/);
   // Far ahead: no sky, no temperature.
   await page.evaluate(i => A.setTime(A.state().hours[i + 3].t), now.maybe);
   await settle(() => document.querySelector('#view').classList.contains('far'));
-  assert.equal(await text('now-number'), '60%'); assert.equal(await text('now-more'), '31 of 51 forecasts have rain'); assert.equal(await text('view-note'), 'Too far ahead to draw the sky');
+  assert.equal(await text('now-number'), '60%'); assert.equal(await text('now-more'), '31 of 51 forecasts have rain'); assert.ok(await page.isDisabled('#model')); assert.equal(await text('now-range'), ''); assert.equal(await text('view-note'), 'Too far ahead to draw the sky');
   assert.ok(now.last > start * 1000 + 9 * 864e5);
   // A day: its noon there. Now: back.
   await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-current'), 'true');

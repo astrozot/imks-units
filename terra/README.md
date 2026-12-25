@@ -1022,9 +1022,25 @@ label, or says it is hidden by terrain from here.
 
 Drag to look around, pinch or scroll to zoom; arrow keys and +/− work on a
 keyboard. **Compass** turns the view with the phone (hold it upright; iOS asks
-for permission). **GPS** follows your position: fixes coalesce while a view is
-being built, updates need about 20 m of movement (or the fix accuracy, if
-larger), at least five seconds apart, and fixes worse than ±100 m wait. The
+for permission). **GPS** follows your position smoothly (`glide.js`):
+fixes are filtered, and the eye glides after them, 2 m above the ground, within
+the terrain already built. The renderer subtracts the eye's movement from every
+vertex (`shift`), so the perspective and what hides what are exact; compared
+with views built on the spot, the skyline is within 0.05° on average up to
+200 m, and the ground 10 m away within about 0.4° up to 100 m. Standing still,
+the eye rests until the filtered position leaves a dead band of about the
+accuracy. A new view is built every 100 m (or the fix accuracy, if larger), at
+least five seconds apart, and where you stop, more than 20 m from the last one
+(2 m with the skyline outline, which is traced for one eye and hidden while
+moving). Names move with the eye; which are visible is found again with each
+view. Fixes worse than ±100 m wait, and fixes coalesce while a view is being
+built. Within
+1 km of the view shown, the new view is prepared out of sight and replaces it
+complete, without messages (only problems are told, once): the first view's
+land cover is awaited, lake colours already sampled are carried over (new
+lakes hold a view back at most 3 s), and shadows, names, geological colours
+and the forecast stay until the new ones come. A view that fails online is
+tried again after 30 s. The
 eye is 2 m above the terrain model's ground; **Height** raises it, as from a
 tower, a drone or a balloon, up to 1,000 m (slider, finer near the ground, or
 10 / 30 / 100 / 300 / 1000 m; **Ground** returns; the title then shows the
@@ -1058,7 +1074,9 @@ Where panoramas come from:
   these (their views still work, with the DEM shoreline and modelled colours):
   **Update panoramas** downloads the package again with them.
 - **Anywhere else, online**: the terrain is downloaded as in Coelum (and kept
-  in Coelum's shared terrain-tile cache).
+  in Coelum's shared terrain-tile cache). Lake colours, once sampled, are
+  remembered on the device for a year (also by Coelum), so later panoramas
+  nearby do not wait for them.
 - **Elsewhere, offline**: the panorama explains that the place is outside
   offline coverage.
 
