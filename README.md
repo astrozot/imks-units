@@ -1018,6 +1018,35 @@ shows a textured lunar disk at local midday, including phase and libration. Repe
 shorter than the 30-second sampling may be missed. The night follows local
 civil time, including daylight-saving transitions. Dates with no crossing say so.
 
+*Tonight* (*On this night* for other dates) heads the page: what is worth
+looking at from the place in that observing night, with the naked eye,
+binoculars or a small telescope (`js/tonight.js`; the choice is kept).
+Candidates are the Moon, the planets, the built-in deep-sky objects (not the
+nebulae that want a filter or a camera), 24 double stars and the comets looked
+up. The ranking adds up the height at the highest dark moment, the hours of the
+best time (up to four), the light to spare over the instrument's limit (magnitude
+4.8, 7.5 or 10.5; for doubles, of the fainter star) and how much there is to
+see; moonlight, *Light pollution* and nights without full darkness lower
+galaxies, nebulae and comets most. No more than four clusters, galaxies,
+nebulae or doubles are listed. Times are those of the object card, over the
+local skyline when it is downloaded; a tap shows the object at its highest dark
+moment. When the forecast is on and covers the night, a line gives the cloud
+cover while it is dark; it does not change the order.
+`node tests/tonight.mjs` and `node tests/tonight-browser.mjs` check it.
+
+The card of a selected object follows it through the same observing night
+(`js/detailnight.js`): its transit, and a chart of its altitude over the
+twilights and, once the terrain is downloaded, the skyline beneath its path.
+*Best time* is the stretch around its highest dark moment when it stays clear
+of the skyline and above 30° (or within 5° of its peak, if that is below 35°).
+Dark means the Sun 6° down for objects to magnitude 1, 12° to magnitude 4, and
+18° for fainter ones and all deep-sky objects; where the night never gets that
+dark, the next twilight is used, and the card says which. It gives the Moon's
+phase and distance at the highest moment, but neither the Moon nor the weather
+changes the best time. Artificial satellites have no such chart: the Events
+panel lists their passes. `node tests/detail-night.mjs` and
+`node tests/detail-night-browser.mjs` check it.
+
 `coelum/` is the sky explorer as an app of its own, without the calculator:
 it opens in full screen, now, at the place last chosen there (or the
 location in iMKS's Settings), and installs separately (its own manifest and
@@ -1069,6 +1098,39 @@ occultations as a table. On the same site
 they share their storage (the places and objects looked up, the downloaded
 fainter stars, the UTC setting) and `sw.js`, registered for each folder with
 a cache of its own.
+
+**Framing** (a layer of the chart and the sky view: tap it in the Layers bar,
+hold it to choose the equipment; `js/framing.js`) outlines at the centre of the
+view what a telescope and eyepiece, binoculars or a camera would show, with its
+magnification and field. The camera takes a focal length, a sensor (common ones
+are listed) and a rotation: the position angle of the top of the frame, from
+celestial north through east, or from the zenith for a level camera on a
+tripod. Its sides are straight on the sensor, so they curve on the chart when
+the field is wide; lens distortion is not included. The true field of an
+eyepiece is taken as its apparent field over the magnification. Drag the sky
+under the frame, or lock an object to keep it there. The equipment is saved on
+the device. `node tests/framing.mjs` checks the outline against the directions
+a camera would record, and `node tests/framing-browser.mjs` the layer.
+
+**Angular distance** (the arc in the Layers bar, or Measure distance from here
+on an object's card; `js/angulardistance.js`) draws the great circle between two
+objects or points of the chart or the sky view and gives its length, with the
+position angle of the second end from the first (PA, from J2000 celestial north
+through east). A selected object is taken as the first end; further taps move the
+second. Objects are followed as time runs, and free points stay fixed among the
+stars. Values are between true directions, as seen from the chosen place: the
+refraction that the sky view draws is taken out. They are as good as the drawn
+positions, so for a close pair the last digit can exceed their accuracy. The ×,
+the button or Escape ends it. `node tests/angular-distance.mjs` checks the
+geometry, and `node tests/angular-distance-browser.mjs` the tool.
+
+**Red night mode** (the eye in the Layers bar, Coelum only) shows the whole
+app in shades of red, dialogs included, to keep the eyes adapted to the dark
+(`js/redmode.js`). It is kept until turned off, and set before the page is
+first painted. The system's own parts (keyboard, menus, status bar) keep their
+colours, and so do the pictures saved or shared.
+`node tests/red-mode-browser.mjs` checks that no pixel has visible green or blue in it
+(`ENGINE=webkit` for Safari's engine).
 
 **Stars in a photo** (the photo button on the right rail, Coelum only):
 choose a photo of the night sky. Coelum finds its stars, works out where it

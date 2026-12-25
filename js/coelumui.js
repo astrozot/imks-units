@@ -5,6 +5,10 @@ import { loadForecast, atmosphereFromForecast, snowForecasts, snowLineFrom, load
 import { lakeIceTable, seasonStart } from './lakeice.js';
 import { setWeatherRefraction } from './refraction.js';
 import {detailRiseSet} from './detailriseset.js';
+import { objectNight, nightMarkup, markNight } from './detailnight.js';
+import { redMode, setRedMode } from './redmode.js';
+import { separation, positionAngle, greatCircle, unrefractVector, separationText, positionAngleText } from './angulardistance.js';
+import { FRAMING_DEFAULTS, framingSettings, framingField, framingExtent, framingText, framingOutline, framingControls } from './framing.js';
 import {trajectoryCoordinates,relativeTrajectoryVector} from './skytrajectory.js';
 import { loadOpenNGC, downloadOpenNGC, removeOpenNGC, openNGCCount } from './deepcatalog.js';
 // The coelum explorer: two views of the same sky (a map-like chart and a
@@ -20,7 +24,7 @@ import { PhoneOrientation } from './phoneorientation.js';
 import { declination } from './geomag.js';
 import { followGuide } from './followguide.js';
 import { moonEventsPanel } from './mooneventspanel.js';
-import { ALMANAC_ICON, renderAlmanac } from './almanac.js';
+import { ALMANAC_ICON, renderAlmanac, observingNightChange, almanacNight } from './almanac.js';
 import { mountSkyDateWheels } from './skydatewheel.js';
 import { mountTimezoneMap } from './timezonemap.js';
 import tzlookup from './tzlookup.js';
@@ -191,7 +195,7 @@ const ICONS = {
 const LAYERS = [
   ['ground', 'Ground', 'chart sky'], ['atmosphere', 'Atmosphere', 'sky'], ['milkyway', 'Milky Way', 'chart sky'],
   ['constellations', 'Constellations', 'chart sky'], ['boundaries', 'Boundaries', 'chart sky'], ['ecliptic', 'Ecliptic', 'chart sky'],
-  ['horizontal', 'Alt / Az grid', 'chart sky'], ['equatorial', 'RA / Dec grid', 'chart sky'], ['galactic', 'Galactic l / b grid', 'chart sky'], ['deep', 'Deep sky', 'chart sky'], ['minor', 'Minor planets', 'chart sky'], ['satellites', 'Satellites', 'chart sky'], ['labels', 'Labels', 'chart sky'], ['peakNames', 'Peaks', 'sky'],
+  ['horizontal', 'Alt / Az grid', 'chart sky'], ['equatorial', 'RA / Dec grid', 'chart sky'], ['galactic', 'Galactic l / b grid', 'chart sky'], ['deep', 'Deep sky', 'chart sky'], ['minor', 'Minor planets', 'chart sky'], ['satellites', 'Satellites', 'chart sky'], ['framing', 'Framing', 'chart sky'], ['labels', 'Labels', 'chart sky'], ['peakNames', 'Peaks', 'sky'],
 ];
 // Layer controls use the approved 24-unit drawings at the rail’s 22 px size.
 const gridIcon = (label, tilt) => icon(`<g transform="translate(-0.5 4.5) scale(0.76)" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><g transform="rotate(${tilt} 12 12)"><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6.5q7 4 14 0M5 17.5q7-4 14 0"/></g></g><text x="25" y="5.5" text-anchor="end" fill="currentColor" stroke="none" font-family="system-ui, sans-serif" font-size="8.5" font-weight="700">${label}</text>`);
@@ -216,10 +220,13 @@ export const LAYER_ICONS = {
   horizontal: gridIcon('AZ', 0),
   equatorial: gridIcon('EQ', -25),
   galactic: gridIcon('GA', -60),
+  framing: icon('<path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><circle cx="12" cy="12" r="4.5"/>'),
+  measure: icon('<circle cx="4.5" cy="17.5" r="2.5"/><circle cx="19.5" cy="8.5" r="2.5"/><path d="M5.8 15.2C8.2 11 12 8.6 17 8.3"/>'),
+  red: icon('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><path d="M14.8 13.6A3.3 3.3 0 1 1 11 9a2.7 2.7 0 0 0 3.8 4.6Z" fill="currentColor"/>'),
   configure: icon('<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>'),
 };
 const LAYER_COLORS = [['White', '#e6edf7'], ['Gold', '#e3b45c'], ['Red', '#ed8585'], ['Green', '#7fbf8f'], ['Blue', '#6f95e6'], ['Violet', '#c2a0d7'], ['Cyan', '#7ccbd1']];
-const CONFIGURABLE_LAYERS = ['ground', 'atmosphere', 'milkyway', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'satellites', 'labels', 'peakNames'];
+const CONFIGURABLE_LAYERS = ['ground', 'atmosphere', 'milkyway', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'satellites', 'framing', 'labels', 'peakNames'];
 const MODES = { chart: 'Chart', sky: 'Sky' };
 // Match the chart and Sky limits, with enough magnification for mapped
 // moons; the separate planet view remains available for their systems.
@@ -360,6 +367,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     ['satellites', 'Satellites', 'chart sky', `${layerSwitch('satellites')}<div class="coelum-downloads coelum-satellites"><h3>Satellites</h3>
           <div class="coelum-switches">${SAT_GROUPS.map(([g, label]) => `<label><input type="checkbox" role="switch" data-satellite-group="${g}"><span>${label}</span></label>`).join('')}</div>
           <p class="coelum-panel-note coelum-satellite-note"></p><button type="button" class="coelum-chip" data-satellites="update">Update now</button></div>`],
+    ['framing', 'Framing', 'chart sky', `${layerSwitch('framing')}${framingControls()}`],
     ['labels', 'Labels', 'chart sky', `${layerSwitch('labels')}<div class="coelum-selects"><label>Text size <select data-label-size><option value="14">Normal</option><option value="17">Large</option><option value="20">Larger</option></select></label></div><div class="coelum-switches">${[['constellations', 'Constellation names'], ['stars', 'Star names'], ['solar', 'Solar system bodies'], ['satellites', 'Satellites']].map(([key, label]) => `<label><input type="checkbox" role="switch" data-label-kind="${key}"><span>${label}</span></label>`).join('')}</div>`],
     ['peakNames', 'Ground labels', 'sky', `${[['peakNames', 'Peak names'], ['cabinNames', 'Mountain cabins'], ['waterNames', 'Lakes and seas'], ['settlementNames', 'Villages and cities']].map(([key, label]) => `<div class="coelum-ground-label-option" role="group" aria-label="${label}"><div class="coelum-switches"><label><input type="checkbox" role="switch" data-terrain-setting="${key}"><span>${label}</span></label></div>${colorChoices(key)}</div>`).join('')}<p class="coelum-panel-note">Villages and cities use populated-place coordinates, not administrative areas. Water features and cabins keep their catalog positions. Coverage varies.</p><p class="coelum-panel-note" data-ground-label-note></p><button type="button" class="coelum-chip" data-terrain="names">Download ground labels</button>`],
     ['orientation', 'Phone orientation', 'chart sky', `        <div class="coelum-downloads" data-phone-options${orientationSupported() ? '' : ' hidden'}><h3>Phone orientation</h3>
@@ -378,6 +386,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     </div>
     <div class="coelum-viewport">
       <div class="coelum-camera-actions coelum-hud"><button type="button" class="coelum-chip coelum-camera-close" data-action="camera-close" hidden>Close camera</button><button type="button" class="coelum-chip coelum-camera-lens" data-action="camera-lens" aria-pressed="false" title="Camera, field of view and calibration" hidden>Lens</button></div><canvas class="coelum-canvas" aria-hidden="true"></canvas><canvas class="coelum-precipitation" aria-hidden="true" hidden></canvas><svg class="coelum-full" viewBox="0 0 600 600" role="img" tabindex="0" aria-label="Interactive sky; drag to look around, pinch or scroll to zoom"></svg>
+      <svg class="coelum-framing" hidden aria-hidden="true"><path class="coelum-framing-shade"/><path class="coelum-framing-line"/><path class="coelum-framing-line"/><text text-anchor="middle"/></svg>
+      <svg class="coelum-measure" hidden aria-hidden="true"><path/><circle r="8"/><circle r="8"/><text text-anchor="middle"/></svg>
+      <div class="coelum-measure-bar" role="group" aria-label="Angular distance" hidden><p translate="no" role="status"></p><button type="button" class="coelum-btn coelum-btn-small" data-action="measure-end" aria-label="Stop measuring" title="Stop measuring">${ICONS.close}</button></div>
       <svg class="coelum-follow-guide" hidden role="img" aria-label="Find selected object">
         <g class="coelum-follow-marker"><circle/><path d="M0 0H18M10 -8L18 0 10 8"/></g>
         <text text-anchor="middle"></text>
@@ -394,7 +405,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       </div>
       <div class="coelum-layerbar coelum-hud" id="${id}-layerbar" role="group" aria-label="Sky layers" hidden>
         <button type="button" class="coelum-btn coelum-layer-scroll" data-scroll-layers="-1" aria-label="Scroll layers left" title="Scroll layers left" hidden>${icon('<path d="m15 18-6-6 6-6"/>')}</button>
-        <div class="coelum-layer-toggles">${LAYERS.map(([key, label, modes]) => `<button type="button" class="coelum-btn" data-toggle-layer="${key}" data-modes="${modes}" aria-label="${label}" title="${label}${CONFIGURABLE_LAYERS.includes(key) ? ' · Hold to configure' : ''}" aria-pressed="false">${LAYER_ICONS[key]}</button>`).join('')}
+        <div class="coelum-layer-toggles">${options.standalone ? `<button type="button" class="coelum-btn" data-action="red-mode" aria-label="Red night mode" title="Red night mode" aria-pressed="${redMode()}">${LAYER_ICONS.red}</button>` : ''}<button type="button" class="coelum-btn" data-action="measure" aria-label="Angular distance" title="Angular distance" aria-pressed="false">${LAYER_ICONS.measure}</button>${LAYERS.map(([key, label, modes]) => `<button type="button" class="coelum-btn" data-toggle-layer="${key}" data-modes="${modes}" aria-label="${label}" title="${label}${CONFIGURABLE_LAYERS.includes(key) ? ' · Hold to configure' : ''}" aria-pressed="false">${LAYER_ICONS[key]}</button>`).join('')}
         <button type="button" class="coelum-btn" data-action="configure-layers" aria-label="Configuration" title="Configuration" aria-expanded="false" aria-controls="${id}-layers">${LAYER_ICONS.configure}</button>
         </div>
         <button type="button" class="coelum-btn coelum-layer-scroll" data-scroll-layers="1" aria-label="Scroll layers right" title="Scroll layers right" hidden>${icon('<path d="m9 6 6 6-6 6"/>')}</button>
@@ -459,7 +470,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         <button type="button" class="coelum-btn" data-action="orient" aria-pressed="false" aria-label="Follow the phone's orientation" title="Follow the phone's orientation · Hold for camera overlay"${orientationSupported() ? '' : ' hidden'}>${ICONS.orient}</button>
       </div>
     </div>
-    <section class="coelum-detail" aria-label="Selected object" aria-live="polite"><button type="button" class="coelum-btn coelum-btn-small coelum-panel-close" data-action="deselect" aria-label="Clear selection">${ICONS.close}</button><div class="coelum-detail-body"><div data-object-heading></div><div data-object-precision hidden></div><div data-object-origin class="ephemeris-toolbar" hidden><div class="coelum-seg ephemeris-frame" role="group" aria-label="Coordinate origin"><button type="button" data-catalog-origin="topocentric" aria-pressed="true">Local</button><button type="button" data-catalog-origin="geocentric" aria-pressed="false">Geocentric</button><button type="button" data-catalog-origin="heliocentric" aria-pressed="false">Heliocentric</button></div></div><div data-object-basic><p>Tap an object or its label to see its characteristics.</p></div><div data-object-events hidden></div></div></section>
+    <section class="coelum-detail" aria-label="Selected object" aria-live="polite"><button type="button" class="coelum-btn coelum-btn-small coelum-panel-close" data-action="deselect" aria-label="Clear selection">${ICONS.close}</button><div class="coelum-detail-body"><div data-object-heading></div><div data-object-precision hidden></div><div data-object-origin class="ephemeris-toolbar" hidden><div class="coelum-seg ephemeris-frame" role="group" aria-label="Coordinate origin"><button type="button" data-catalog-origin="topocentric" aria-pressed="true">Local</button><button type="button" data-catalog-origin="geocentric" aria-pressed="false">Geocentric</button><button type="button" data-catalog-origin="heliocentric" aria-pressed="false">Heliocentric</button></div></div><div data-object-basic><p>Tap an object or its label to see its characteristics.</p></div><div data-object-measure hidden><button type="button" class="coelum-chip" data-action="measure-from">Measure distance from here</button></div><div data-object-night hidden></div><div data-object-events hidden></div></div></section>
     <p class="sky-hint">Drag to look around · pinch or scroll to zoom · double-tap to reset the view. <span data-modes="chart">Symbol sizes are exaggerated; deep-sky symbols mark catalog positions, not naked-eye visibility.</span><span data-modes="sky">Stars, planets and the Milky Way appear as the sky darkens; with the atmosphere, positions include refraction.</span> <span data-modes="chart">Geometric positions, without refraction.</span></p>
     <details class="coelum-credit"><summary>Chart data</summary><p>Stars: <a href="https://codeberg.org/astronexus/athyg" target="_blank" rel="noopener">AT-HYG</a> v4.0 (David Nash, CC BY-SA 4.0), from Tycho-2, Hipparcos, the Yale Bright Star and Gliese catalogs, Gaia DR3 distances and proper motions, and the IAU star names; V, B−V, double and variable stars from the Hipparcos catalogue (ESA, 1997). The magnitude-12 download adds stars from <a href="https://www.cosmos.esa.int/web/gaia/dr3" target="_blank" rel="noopener">ESA Gaia DR3</a> (ESA/Gaia/DPAC), with visual magnitudes and colours estimated from Gaia photometry. Constellation figures, boundaries and Milky Way outlines: Olaf Frohn (BSD-3-Clause). Named stars: IAU / HYG. Deep-sky objects: <a href="https://github.com/mattiaverga/OpenNGC" target="_blank" rel="noopener">OpenNGC</a>, Mattia Verga (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>), converted and merged with the built-in selection. The Moon: NASA LRO. Planets: Solar System Scope (CC BY 4.0, from NASA’s missions); Saturn, its rings and the Galilean moons created by <a href="https://bjj.mmedia.is/data/planetary_maps.html" target="_blank" rel="noopener">Björn Jónsson</a> (NASA Voyager, Galileo and Cassini images). Ground labels: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) and <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). Local terrain: <a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">Mapterhorn and its underlying elevation sources</a>. Ocean and major-lake outlines: Natural Earth, public domain (generalised 1:10 million scale); shorelines within 16 km: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL), OpenMapTiles schema, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>. Terrain colours from land cover: ESA WorldCover 2021 (© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), served by Microsoft Planetary Computer. Lake colours: contains modified Copernicus Sentinel data (2023–2025), Sentinel-2 via Microsoft Planetary Computer. The landscape models exclude buildings and trees; source detail and height datums vary. Star positions include precession, nutation and proper motion. Atmospheric settings control refraction, humid haze and light pollution. Weather forecast: Open-Meteo (CC BY 4.0), from MeteoSwiss, DWD, ECMWF and other national services; aerosols: Copernicus CAMS; clouds drawn from its layers have plausible, not forecast, shapes.</p></details>`;
   const $ = (s) => root.querySelector(s);
@@ -472,6 +483,37 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     catalogOrigin = button.dataset.catalogOrigin;
     updateUI(true);
   });
+  // The selected object through the almanac's observing night. The night
+  // drawn stays until the next one is ready; only its time mark moves.
+  let detailNight = null, nightChange = null;
+  const nightRoot = $('[data-object-night]');
+  const hideDetailNight = () => {
+    nightRoot.hidden = true;
+    detailNight?.controller?.abort(); detailNight = null;
+  };
+  const updateDetailNight = object => {
+    // (a satellite passes many times a night: the Events panel lists them)
+    if (!object || object.satellite || !detailShown || observerOrigin(place) !== 'topocentric' || (object.coordinateOrigin && object.coordinateOrigin !== 'topocentric')) { hideDetailNight(); return; }
+    const zone = timeZone(), day = skyDayBounds(t, zone)[0], dayKey = JSON.stringify([day, zone, place]);
+    if (nightChange?.key !== dayKey || nightChange.terrain !== terrain) nightChange = { key: dayKey, terrain, t: observingNightChange(t, place, zone, terrain) };
+    const [start, end] = almanacNight(t < nightChange.t ? day - 1 : t, zone);
+    const key = JSON.stringify([object.name, start, end, place, zone, airPreferences.temperature, airPreferences.pressure]);
+    if (detailNight?.key === key && detailNight.terrain === terrain) { if (detailNight.night) markNight(nightRoot, detailNight.night, t); return; }
+    detailNight?.controller?.abort();
+    if (detailNight?.name !== object.name) { nightRoot.hidden = true; nightRoot.replaceChildren(); }
+    const state = { key, terrain, name: object.name, night: null, controller: new AbortController() };
+    detailNight = state;
+    objectNight({ ...object }, start, end, [...place], terrain, { signal: state.controller.signal, settings: airPreferences }).then(night => {
+      if (detailNight !== state || !root.isConnected) return;
+      state.night = night;
+      nightRoot.innerHTML = nightMarkup(night, zone, Boolean(terrain));
+      nightRoot.hidden = false;
+      markNight(nightRoot, night, t);
+    }).catch(() => {
+      // no position to follow: the rise and set times below say so
+      if (detailNight === state && !state.controller.signal.aborted) { nightRoot.hidden = true; nightRoot.replaceChildren(); }
+    });
+  };
   let detailEvents = null;
   const eventRoot = $('[data-object-events]');
   const hideDetailEvents = () => {
@@ -764,6 +806,112 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     guideText.setAttribute('x', size / 2); guideText.setAttribute('y', height - bottom);
     guideText.textContent = label; guide.setAttribute('aria-label', label);
   };
+  // The field of an eyepiece or a camera (framing.js), over the centre
+  let framing = framingSettings();
+  try { framing = framingSettings(JSON.parse(localStorage.getItem('imks-coelum-framing') || '{}')); } catch { /* private mode */ }
+  const frameSvg = $('.coelum-framing'), [frameShade, frameLine, frameTop] = frameSvg.querySelectorAll('path'), frameText = frameSvg.querySelector('text');
+  const drawFraming = (rotation, scale) => {
+    const on = layers[mode].framing && !moons;
+    frameSvg.toggleAttribute('hidden', !on);
+    if (!on) return;
+    const pole = framing.up === 'zenith' ? [0, 0, 1] : horizonToJ2000(frame).slice(6);
+    const o = framingOutline(framing, rotation, pole, mode === 'sky' ? skyRadius(size, height, scale) : chartRadius(size, height, scale), mode === 'sky');
+    const x = size / 2, y = height / 2, at = ([a, b]) => `${(x + a).toFixed(2)} ${(y + b).toFixed(2)}`;
+    const line = o.round ? `M${x - o.r} ${y}a${o.r} ${o.r} 0 1 0 ${2 * o.r} 0a${o.r} ${o.r} 0 1 0 ${-2 * o.r} 0Z` : `M${o.points.map(at).join('L')}Z`;
+    frameSvg.setAttribute('viewBox', `0 0 ${size} ${height}`);
+    frameLine.setAttribute('d', line);
+    // a tick at the middle of the top side
+    frameTop.setAttribute('d', o.round ? '' : `M${at(o.top)}L${at(o.mark)}`);
+    frameShade.setAttribute('d', `M0 0H${size}V${height}H0Z${line}`);
+    const reach = o.round ? o.r : Math.max(...o.points.map((p) => p[1]));
+    const text = framingText(framing), top = root.classList.contains('coelum-immersive') ? 150 : 24;
+    const bottom = height - (root.classList.contains('coelum-immersive') ? (parseFloat(root.style.getPropertyValue('--coelum-controls-height')) || 130) + 20 : 14);
+    frameText.setAttribute('x', x); frameText.setAttribute('y', Math.max(top, Math.min(bottom, y + reach + 18)));
+    if (frameText.textContent !== text) frameText.textContent = text;
+    frameSvg.dataset.reach = reach.toFixed(2);
+  };
+  const framingControlsNow = () => {
+    for (const el of root.querySelectorAll('[data-framing]')) if (el !== document.activeElement || el.tagName === 'SELECT') el.value = String(framing[el.dataset.framing]);
+    for (const el of root.querySelectorAll('[data-framing-kind]')) el.hidden = el.dataset.framingKind !== framing.kind;
+    $('[data-framing-custom]').hidden = framing.sensor !== 'custom';
+    $('[data-framing-result]').textContent = framingText(framing);
+  };
+  const chooseFraming = (changes, base = framing) => {
+    framing = framingSettings(changes, base);
+    try { localStorage.setItem('imks-coelum-framing', JSON.stringify(framing)); } catch { /* private mode */ }
+    framingControlsNow();
+  };
+  framingControlsNow();
+  // The frame, with some sky around it, fills the view
+  const framingScale = () => {
+    const wide = Math.min(170, framingExtent(framingField(framing)) * 1.5), [lo, hi] = scaleLimits(), span = Math.min(size, height);
+    const scale = mode === 'sky' ? span / (2 * skyRadius(size, height, 1) * Math.tan(wide * R / 4)) : span / (chartRadius(size, height, 1) * wide / 90);
+    return Math.max(lo, Math.min(hi, scale));
+  };
+  const zoomToFrame = () => { stopFlight(); zoom(framingScale() / currentView().scale); };
+  root.addEventListener('input', (ev) => {
+    const key = ev.target.dataset.framing;
+    if (!key || ev.target.tagName !== 'INPUT' || ev.target.value === '' || !ev.target.validity.valid) return;
+    chooseFraming({ [key]: Number(ev.target.value) }); draw();
+  });
+  // The angle between two points of the sky (angulardistance.js). An object
+  // is kept by name and followed as time runs; a free point is fixed among
+  // the stars. Values are for true directions, without refraction.
+  const measureSvg = $('.coelum-measure'), measureLine = measureSvg.querySelector('path'), measureEnds = [...measureSvg.querySelectorAll('circle')], measureLabel = measureSvg.querySelector('text');
+  const measureBar = $('.coelum-measure-bar'), measureText = measureBar.querySelector('p');
+  let measure = null, measureHinted = false;
+  const measurable = (name) => { const o = name && findObject(frame, name); return Boolean(o) && o.type !== 'constellation' && !o.lines; };
+  const measureVector = (point) => {
+    if (!point) return null;
+    if (point.name) { const o = findObject(frame, point.name), v = o && pointVector(o); return v?.every(Number.isFinite) ? v : null; }
+    const M = horizonToJ2000(frame), v = point.j2000;
+    return [0, 1, 2].map((j) => M[j] * v[0] + M[3 + j] * v[1] + M[6 + j] * v[2]);
+  };
+  const measureName = (point) => translate(point.name || 'Point');
+  const drawMeasure = (rotation, scale) => {
+    const on = Boolean(measure) && !moons;
+    measureBar.hidden = !on; measureSvg.toggleAttribute('hidden', !on);
+    if (!on) return;
+    const a = measureVector(measure.from), b = measureVector(measure.to), degrees = a && b ? separation(a, b) : null;
+    const value = degrees === null ? '' : separationText(degrees), angle = degrees === null ? null : positionAngle(a, b, horizonToJ2000(frame).slice(6));
+    const text = !measure.from ? translate('Tap the first object or point of the sky')
+      : !measure.to ? `${measureName(measure.from)}: ${translate('tap the second object or point')}`
+        : `${measureName(measure.from)} – ${measureName(measure.to)}: ${value || '—'}${angle === null ? '' : ` · ${translate('PA')}\u00a0${positionAngleText(angle)}`}`;
+    // running, the value would be read out at every step
+    measureText.setAttribute('aria-live', playing ? 'off' : 'polite');
+    if (measureText.textContent !== text) measureText.textContent = text;
+    const sky = mode === 'sky', radius = sky ? skyRadius(size, height, scale) : chartRadius(size, height, scale), air = sky && atmosphereOn();
+    const project = (v) => { const q = projectVector(air ? refractVector(v, place[2] || 0, layers.sky.atmosphereSettings) : v, rotation, sky); return { x: size / 2 + q.x * radius, y: height / 2 + q.y * radius, shown: q.z > -0.98 }; };
+    measureSvg.setAttribute('viewBox', `0 0 ${size} ${height}`);
+    const ends = [a, b].map((v) => v && project(v));
+    measureEnds.forEach((circle, i) => {
+      const p = ends[i], visible = Boolean(p?.shown);
+      circle.toggleAttribute('hidden', !visible);
+      if (visible) { circle.setAttribute('cx', p.x.toFixed(2)); circle.setAttribute('cy', p.y.toFixed(2)); }
+    });
+    // the arc stops at the rings, so what they hold stays visible
+    const points = degrees === null ? [] : greatCircle(a, b, Math.max(1e-6, Math.min(1, degrees / 32))).map(project);
+    const trim = (end) => {
+      while (points.length && Math.hypot(points[0].x - end.x, points[0].y - end.y) <= 8) points.shift();
+      if (!points.length) return;
+      const [p] = points, k = 8 / Math.hypot(p.x - end.x, p.y - end.y);
+      points.unshift({ x: end.x + (p.x - end.x) * k, y: end.y + (p.y - end.y) * k, shown: p.shown && end.shown });
+    };
+    if (points.length) { trim(ends[0]); points.reverse(); trim(ends[1]); points.reverse(); }
+    measureLine.setAttribute('d', points.map((p, i) => (p.shown ? `${points[i - 1]?.shown ? 'L' : 'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}` : '')).join(''));
+    // the value at the visible point nearest the middle of the arc
+    const middle = (points.length - 1) / 2;
+    const at = points.map((p, i) => ({ p, d: Math.abs(i - middle) })).filter(({ p }) => p.shown && p.x > 30 && p.x < size - 30 && p.y > 30 && p.y < height - 10).sort((p, q) => p.d - q.d)[0]?.p;
+    measureLabel.toggleAttribute('hidden', !at);
+    if (at) { measureLabel.setAttribute('x', at.x.toFixed(2)); measureLabel.setAttribute('y', (at.y - 12).toFixed(2)); measureLabel.textContent = value; }
+  };
+  const setMeasure = (next) => {
+    measure = next;
+    $('[data-action="measure"]').setAttribute('aria-pressed', String(Boolean(next)));
+    if (next) { detailShown = false; if (panelOpen()) showPanel(null); }
+    updateUI(true); draw();
+  };
+
   // Store playback trails only for long-press selections, in all three
   // coordinate systems at each sample's own time.
   const trajectories = new Map();
@@ -931,6 +1079,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       const coordinates = catalog ? catalogDetailCoordinates(o, frame, origin) : null;
       const displayObject=o&&{...(coordinates?.object || precisePosition.position(o,frame.matrix))};
       if(displayObject&&mode==='sky'&&atmosphereOn()&&Number.isFinite(displayObject.alt))displayObject.apparentAlt=displayObject.alt+refraction(displayObject.alt,place[2]||0,airPreferences);
+      $('[data-object-measure]').hidden = Boolean(feature) || !measurable(selected);
+      updateDetailNight(feature ? null : displayObject);
       updateDetailEvents(feature ? null : displayObject);
       const html = feature ? (feature.key.startsWith('terrain:') ? terrainFeatureDetails(feature) : feature.key.startsWith('mars:') ? marsFeatureDetails(feature) : lunarFeatureDetails(feature)) : displayObject && objectDetails(displayObject, coordinates?.frame || frame);
       // unchanged, the card stays (a tap on its button is not lost)
@@ -939,7 +1089,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         const heading=detail.querySelector(':scope > .coelum-object-head');
         $('[data-object-heading]').replaceChildren(...(heading?[heading]:[]));
       }
-    }else { precisePosition.update(null); $('[data-object-origin]').hidden = true; hideDetailEvents(); }
+    }else { precisePosition.update(null); $('[data-object-origin]').hidden = true; $('[data-object-measure]').hidden = true; hideDetailNight(); hideDetailEvents(); }
   };
   const currentView = () => (mode === 'sky' ? skyView() : views.chart);
   // The view's state, also as attributes (for tests and snapshots).
@@ -1055,7 +1205,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       frame = animator(t);
     }
     // the planet's close-up covers the view: the sky is not drawn
-    if (moons) { precipitation.update(null); hideTerrainLens(); moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
+    if (moons) { drawFraming(); drawMeasure(); precipitation.update(null); hideTerrainLens(); moonSizing.hidden = true; followMoons(); updateUI(!playing); return; }
     applyLock();
     // The air (set or forecast) and snow for this place and hour.
     layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.terrainWind = skyWind(); layers.sky.terrainLakeIce = skyLakeIce(); layers.sky.terrainSea = skySea(); layers.sky.clouds = skyClouds();
@@ -1099,6 +1249,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     updateTerrainLens();
     drawTrajectory(shown.rotation || lookAt(view.az, view.alt), view.scale);
     drawGuide(shown.rotation || lookAt(view.az, view.alt), view.scale);
+    drawFraming(shown.rotation || lookAt(view.az, view.alt), view.scale);
+    drawMeasure(shown.rotation || lookAt(view.az, view.alt), view.scale);
     updateUI(!playing && !interacting);
     if (perf && onCanvas) { if (!perf.lite) ctx.getImageData(0, 0, 1, 1); perfFrame(performance.now() - drawStart); }
     orient?.tracker.drawn(performance.now() - drawStart);
@@ -1612,6 +1764,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     moonsData();
   };
   const peakDisplay = () => !appearance.peakNames ? 'off' : appearance.peakLabels ? 'labels' : 'positions';
+  const chooseRedMode = on => {
+    setRedMode(on);
+    $('[data-action="red-mode"]').setAttribute('aria-pressed', String(on));
+  };
   const syncLayers = () => {
     const surface = observerOrigin(place) === 'topocentric';
     for (const box of root.querySelectorAll('[data-layer]')) {
@@ -2617,6 +2773,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (moonEventsList.isOpen) { ev.preventDefault(); ev.stopPropagation(); moonEventsList.close(); $('[data-action="moon-events"]').focus(); }
     else if (moons) { ev.preventDefault(); ev.stopPropagation(); closeMoons(); }
     else if (panelOpen()) { ev.preventDefault(); ev.stopPropagation(); const layersOpen = !panels.layerbar.hidden || !panels.layers.hidden; showPanel(null); if (layersOpen) layerButton.focus({ preventScroll: true }); }
+    else if (measure) { ev.preventDefault(); ev.stopPropagation(); setMeasure(null); }
     else if (immersive() && !options.standalone) { ev.preventDefault(); ev.stopPropagation(); fullscreen(false); }
   });
   root.addEventListener('change', (ev) => {
@@ -2633,11 +2790,18 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (ev.target.matches('[data-orient-level]')) { phoneLevel = ev.target.checked; try { localStorage.setItem('imks-phone-level', String(phoneLevel)); } catch { /* private mode */ } if (orient) applyPhone(); }
     if (ev.target.dataset.layer) {
       L[ev.target.dataset.layer] = ev.target.checked;
+      if (ev.target.dataset.layer === 'framing') {
+        layers.chart.framing = layers.sky.framing = ev.target.checked;
+        // a frame too small to see, or larger than the view: zoom to it
+        const ratio = framingScale() / currentView().scale;
+        if (ev.target.checked && !moons && (ratio > 4 || ratio < 0.6)) zoomToFrame();
+      }
       if (ev.target.dataset.layer === 'ground') layers.chart.ground = layers.sky.ground = ev.target.checked;
       // An explicit layer change takes precedence over earlier reveals.
       const bodies = ev.target.dataset.layer === 'minor' ? ['minor', 'comet'] : ev.target.dataset.layer === 'satellites' ? ['satellite'] : [];
       for (const name of revealed) if (bodies.includes(findObject(frame, name)?.body)) revealed.delete(name);
     }
+    if (ev.target.dataset.framing) chooseFraming(ev.target.tagName === 'SELECT' ? { [ev.target.dataset.framing]: ev.target.value } : {}); // (a refused number goes back)
     if (ev.target.matches('[data-limit]')) layers.chart.magnitude = Number(ev.target.value);
     if (ev.target.matches('[data-label-size]')) { layers.chart.labelSize = layers.sky.labelSize = Number(ev.target.value); saveLayerPreferences(); }
     if (ev.target.matches('[data-horizon]')) { chooseHorizon(ev.target.value); return; }
@@ -2813,6 +2977,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }
     const moonDetailButton = ev.target.closest('[data-moon-detail]');
     if (moonDetailButton) { await changeMoonDetail(moonDetailButton.dataset.moonDetail); return; }
+    if (ev.target.closest('[data-framing-zoom]')) {
+      layers.chart.framing = layers.sky.framing = true;
+      showPanel(null); syncLayers(); zoomToFrame(); return;
+    }
     const deepAction = ev.target.closest('[data-openngc]');
     if (deepAction) { await changeOpenNGC(deepAction.dataset.openngc); return; }
     if (ev.target.closest('[data-download="refresh"]')) { await changeFaintCatalog('refresh'); return; }
@@ -2852,7 +3020,16 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       showPanel('layerbar');
       if (!panels.layerbar.hidden && ev.detail === 0) panels.layerbar.querySelector('button:not(:disabled)').focus({ preventScroll: true });
     }
+    else if (action === 'measure') setMeasure(measure ? null : { from: measurable(selected) ? { name: selected } : null, to: null });
+    else if (action === 'measure-from') { if (measurable(selected)) setMeasure({ from: { name: selected }, to: null }); }
+    else if (action === 'measure-end') setMeasure(null);
+    else if (action === 'red-mode') {
+      chooseRedMode(!redMode());
+      say(redMode() ? 'Red night mode on. Lower the screen’s brightness too; the keyboard and system menus keep their own colours.' : 'Red night mode off.', redMode() ? 6000 : undefined);
+    }
     else if (action === 'reset-configuration') {
+      if (options.standalone) chooseRedMode(false);
+      chooseFraming({}, FRAMING_DEFAULTS);
       for (const key of Object.keys(labelPreferences)) delete labelPreferences[key];
       for (const key of Object.keys(layerColors)) delete layerColors[key];
       Object.assign(layerColors, TERRAIN_NAME_COLORS);
@@ -2930,6 +3107,38 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     const p = [...pointers.values()];
     return { x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length, distance: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0 };
   };
+  const picksAt = (p) => {
+    // Choose the nearest rendered symbol, using the same projection.
+    const nearby = mode === 'sky' ? nearbySkyObjects(drawn.objects, p)
+      : drawn.objects.map((o) => ({ o, d: Math.hypot(o.x - p.x, o.y - p.y) })).filter(({ o, d }) => d < Math.max(14, o.radius + 4)).sort((a, b) => a.d - b.d);
+    const label = drawn.hitLabels.find(({ box }) => p.x >= box[0] && p.x <= box[2] && p.y >= box[1] && p.y <= box[3]);
+    // A symbol right under the finger wins over a label lying on it.
+    const direct = nearby[0] && nearby[0].d <= (nearby[0].o.pickRadius ?? nearby[0].o.radius) + 2 ? nearby[0].o.name : null;
+    return { nearby, label, direct };
+  };
+  // While measuring, a tap sets an end: an object under it, or the point of
+  // the sky itself. The first two set both ends, the next move the second.
+  const measureAt = (p) => {
+    const { nearby, label, direct } = picksAt(p), previous = measure, near = nearby[0]?.o;
+    // well inside a large disc (the Moon zoomed in) the point itself is meant
+    const inside = drawn.objects.some((o) => o.radius > 60 && Math.hypot(o.x - p.x, o.y - p.y) > 24 && Math.hypot(o.x - p.x, o.y - p.y) < o.radius - 14);
+    const name = inside ? null : [direct, label?.name, near?.name].find(measurable);
+    let point = name && { name };
+    if (!point) {
+      const sky = mode === 'sky', radius = sky ? skyRadius(size, height, currentView().scale) : chartRadius(size, height, currentView().scale);
+      const seen = unprojectSky((p.x - size / 2) / radius, (p.y - height / 2) / radius, lensRotation, sky);
+      const v = sky && atmosphereOn() ? unrefractVector(seen, place[2] || 0, layers.sky.atmosphereSettings) : seen, M = horizonToJ2000(frame);
+      point = { j2000: [0, 1, 2].map((i) => M[3 * i] * v[0] + M[3 * i + 1] * v[1] + M[3 * i + 2] * v[2]) };
+    }
+    if (!measure.from) measure = { from: point, to: null };
+    else if (!name || name !== measure.from.name) {
+      measure = { from: measure.from, to: point };
+      if (!measureHinted) { measureHinted = true; say('Tap elsewhere to move the second end.'); }
+    }
+    // (a double tap resets the view and leaves the ends as they were)
+    lastTap = { time: performance.now(), x: p.x, y: p.y, measure: previous };
+    draw();
+  };
   const selectAt = (p,held) => {
     if (held && mode === 'sky' && !moons && drawn.terrainSurface && lensRotation) {
       const radius = skyRadius(size, height, currentView().scale);
@@ -2940,12 +3149,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         lastTap = null; updateTerrainLens(); return;
       }
     }
-    // Choose the nearest rendered symbol, using the same projection.
-    const nearby = mode === 'sky' ? nearbySkyObjects(drawn.objects, p)
-      : drawn.objects.map((o) => ({ o, d: Math.hypot(o.x - p.x, o.y - p.y) })).filter(({ o, d }) => d < Math.max(14, o.radius + 4)).sort((a, b) => a.d - b.d);
-    const label = drawn.hitLabels.find(({ box }) => p.x >= box[0] && p.x <= box[2] && p.y >= box[1] && p.y <= box[3]);
-    // A symbol right under the finger wins over a label lying on it.
-    const direct = nearby[0] && nearby[0].d <= (nearby[0].o.pickRadius ?? nearby[0].o.radius) + 2 ? nearby[0].o.name : null;
+    const { nearby, label, direct } = picksAt(p);
     const lunarDisk = drawn.objects.find((o) => o.body === 'moon');
     const onMoon = lunarDisk && Math.hypot(p.x - lunarDisk.x, p.y - lunarDisk.y) <= lunarDisk.radius;
     const marsDisk = drawn.objects.find((o) => o.body === 'mars');
@@ -3072,7 +3276,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     pointers.delete(ev.pointerId);
     if (ev.type === 'pointerup' && !moved && !longPressed && !pointers.size) {
       if (!held && lensPoint) { hideTerrainLens(); lastTap = null; }
-      else if (!held && lastTap && performance.now() - lastTap.time < 300 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 18) { fit(); lastTap = null; }
+      else if (!held && lastTap && performance.now() - lastTap.time < 300 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 18) { if (measure && lastTap.measure) measure = lastTap.measure; fit(); lastTap = null; }
+      else if (measure && !held && !moons) measureAt(p);
       else {
         selectAt(p,held);
       }
@@ -3183,6 +3388,15 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     get terrainHorizon() { return terrain; },
     // the air the sky is drawn with (set, or of the forecast for its hour)
     get air() { const { temperature, pressure } = layers.sky.atmosphereSettings; return { temperature, pressure }; },
+    // the air set by the user: what the object cards and Tonight calculate with
+    get airSettings() { return airPreferences; },
+    // the place's forecast, if on and if it can reach these times
+    nightForecast: async (from, to) => {
+      const now = Date.now() / 1000;
+      if (!airForecast || !(to > now - 86400) || from > now + 16 * 86400) return null;
+      const f = await loadForecast(place, { elevation: Number.isFinite(place[2]) ? place[2] : null });
+      return f?.time ? f : null;
+    },
     loadAlmanacTerrain: () => chooseHorizon('terrain'),
     setTime,
     setPlace: (p) => setPlace(p),

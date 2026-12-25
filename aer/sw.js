@@ -2,7 +2,7 @@
 // caches: installing or updating Aer never evicts the other apps. Forecasts,
 // map tiles and terrain are not handled here: they come from the network, the
 // browser's cache and the stores of the modules that use them.
-const VERSION = 'aer-v15';
+const VERSION = 'aer-v16';
 const FILES = ['./', 'index.html', 'aer.css', 'app.js', 'config.js', 'fields.js', 'map.js', 'pack-ahead.js', 'panorama.js', 'place-time.js', 'rain.js', 'symbols.js', 'translations.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md',
   // Shared with Terra: the map engine, the forecast pack, search and the panorama.
   '../terra/vendor/maplibre-gl.js', '../terra/vendor/maplibre-gl.css', '../terra/vendor/maplibre-LICENSE.txt', '../terra/config.js', '../terra/coordinates.js', '../terra/geology-drape-worker.js', '../terra/geology-drape.js', '../terra/geology.js', '../terra/mountain-cover-worker.js', '../terra/mountain-names-worker.js', '../terra/mountain-ring-worker.js', '../terra/mountain-worker.js', '../terra/mountains.js', '../terra/pano-overlay.js', '../terra/pano-phone.js', '../terra/pano-photo.js', '../terra/photo-place.js', '../terra/search.js', '../terra/sky.js', '../terra/stars.js', '../terra/sun.js', '../terra/terrain-source.js', '../terra/translations.js', '../terra/walking.js', '../terra/weather-layers.js', '../terra/weather-pack.js', '../terra/weather-ui.js',

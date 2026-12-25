@@ -54,7 +54,7 @@ try {
   assert.equal(await leftArrow.isVisible(), false);
   assert.equal(await rightArrow.isVisible(), false);
   assert.ok(await configure.evaluate(el => el.parentElement.classList.contains('coelum-layer-toggles')));
-  assert.equal(await bar.locator('[data-toggle-layer]:visible').count(), 14);
+  assert.equal(await bar.locator('[data-toggle-layer]:visible').count(), 15);
   const geometry = () => page.evaluate(() => {
     const bar = document.querySelector('.coelum-layerbar').getBoundingClientRect();
     const anchor = document.querySelector('[data-action="layers"]').getBoundingClientRect();
@@ -149,7 +149,7 @@ try {
   await open();
   // Topic holds open one modal, retain settings, and consume their release tap.
   const topicDialog = page.locator('.coelum-topic-dialog');
-  for (const key of ['ground', 'atmosphere', 'milkyway', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'satellites', 'labels', 'peakNames']) {
+  for (const key of ['ground', 'atmosphere', 'milkyway', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'satellites', 'framing', 'labels', 'peakNames']) {
     const button = page.locator(`[data-toggle-layer="${key}"]`);
     const previous = await button.getAttribute('aria-pressed');
     const box = await button.boundingBox();
@@ -193,15 +193,15 @@ try {
       await page.waitForFunction(() => !document.querySelector('[data-scroll-layers="1"]').disabled && document.querySelector('[data-scroll-layers="-1"]').disabled);
       assert.ok(await rightArrow.isVisible());
       assert.equal(await leftArrow.isVisible(), false);
-      const groundBox = await ground.boundingBox(), rowBox = await bar.boundingBox();
-      assert.ok(Math.abs(groundBox.x - rowBox.x - 6) < 1, 'Ground starts at the left padding with no arrow gap');
+      const first = scroller.locator(':scope > button').first(), groundBox = await first.boundingBox(), rowBox = await bar.boundingBox();
+      assert.ok(Math.abs(groundBox.x - rowBox.x - 6) < 1, 'The first button starts at the left padding with no arrow gap');
       const gearBefore = await configure.boundingBox(), viewport = await scroller.boundingBox();
       assert.ok(gearBefore.x >= viewport.x + viewport.width, 'Configure scrolls offscreen with the other buttons');
       let lastOpacity = 0;
       for (const distance of [9, 18, 36]) {
         await scroller.evaluate((el, left) => el.scrollTo({ left, behavior: 'instant' }), distance);
         await page.waitForTimeout(220);
-        const currentGround = await ground.boundingBox(), currentStrip = await scroller.boundingBox();
+        const currentGround = await first.boundingBox(), currentStrip = await scroller.boundingBox();
         assert.ok(Math.abs(currentGround.x + distance - groundBox.x) < 1, 'An appearing arrow never pushes the icons');
         assert.equal(currentStrip.width, viewport.width, 'Arrows never change the scrolling viewport');
         const opacity = await leftArrow.evaluate(el => Number(getComputedStyle(el).opacity));

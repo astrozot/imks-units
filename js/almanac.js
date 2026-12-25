@@ -7,6 +7,7 @@ import { refraction } from './coelum.js';
 import { drawPlanet, planetMap } from './skyview.js';
 import { t as translate } from './i18n.js';
 import { meteorShowers } from './meteors.js';
+import { AIDS, tonight, rankTonight, drowning, nightClouds } from './tonight.js';
 export { meteorShowers } from './meteors.js';
 
 const YEAR = 31557600;
@@ -81,16 +82,20 @@ export function visibilityIntervals(body, start, end, place, terrain = null) {
 // Before sunrise, keep the date of the night already in progress. Use the
 // first terrain emergence so later ridge occultations cannot change it back.
 // Polar dates without a sunrise use local noon as a stable night boundary.
-export function observingAlmanacDate(time, place, zone, terrain = null) {
+const localNoon = (t, zone) => {
+  const [a, b] = skyDayBounds(t, zone);
+  const parsed = parseSkyInput(`${skyTimeInput(t, zone).split(' ')[0]} 12:00`, zone);
+  return Number.isFinite(parsed) ? parsed : (a + b) / 2;
+};
+// When, in the civil day of a time, the observing night changes to the next
+export function observingNightChange(time, place, zone, terrain = null) {
   const [start, end] = skyDayBounds(time, zone);
-  const noon = t => {
-    const [a, b] = skyDayBounds(t, zone);
-    const parsed = parseSkyInput(`${skyTimeInput(t, zone).split(' ')[0]} 12:00`, zone);
-    return Number.isFinite(parsed) ? parsed : (a + b) / 2;
-  };
   const sunrise = terrain ? visibilityIntervals('sun', start, end, place, terrain).rise[0]
     : crossings('sun', start, end, place, true)[0];
-  return noon(time < (sunrise ?? noon(time)) ? start - 1 : time);
+  return sunrise ?? localNoon(time, zone);
+}
+export function observingAlmanacDate(time, place, zone, terrain = null) {
+  return localNoon(time < observingNightChange(time, place, zone, terrain) ? skyDayBounds(time, zone)[0] - 1 : time, zone);
 }
 
 const BODIES = ['moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
@@ -186,6 +191,20 @@ export async function dailyHighlights(start, end, job = {}) {
   return list.sort((a, b) => a.t - b.t);
 }
 
+const AID_NAMES = { eye: 'Naked eye', binoculars: 'Binoculars', telescope: 'Telescope' };
+const AID_KEY = 'imks-coelum-tonight-aid', TONIGHT_ROWS = 8;
+const storedAid = () => { try { const aid = localStorage.getItem(AID_KEY); return AIDS.includes(aid) ? aid : 'eye'; } catch { return 'eye'; } };
+
+// One object of the Tonight list; its time is that of its highest dark moment
+export function tonightRow(c, zone, lightPollution = 0) {
+  const { o, night: { best } } = c, clock = t => skyClock(Math.round(t / 60) * 60, zone);
+  const common = c.kind === 'double' ? '' : (o.description || '').split(' · ').find(s => /[a-z]{3}/.test(s) && !/\d/.test(s));
+  const apart = c.separation >= 120 ? `${Math.round(c.separation / 60)}′ apart` : `${Math.round(c.separation)}″ apart`;
+  const facts = c.kind === 'moon' ? [] : c.kind === 'double' ? ['double star', apart] : [o.type, `magnitude ${o.mag.toFixed(1).replace(/^-0\.0$/, '0.0').replace('-', '−')}`];
+  if (c.kind !== 'moon' && c.kind !== 'planet' && best.moon?.up) facts.push(drowning(c, lightPollution).moonlight >= 1 ? 'dimmed by moonlight' : `Moon ${Math.round(best.moon.separation)}° away`);
+  return `<button type="button" class="coelum-event" data-tonight-name="${esc(o.name)}" data-tonight-time="${best.t}"><b><span>${esc(o.name)}</span>${common ? ` · <span>${esc(common)}</span>` : ''}</b><span>${clock(best.start)}–${clock(best.end)} · ${`highest at ${clock(best.t)}, ${Math.round(best.alt)}°`}</span>${facts.length ? `<small>${esc(facts.join(' · '))}</small>` : ''}</button>`;
+}
+
 export const ALMANAC_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 18h10m-8 0a3 3 0 0 1 6 0M12 12v1m-5 1 1 1m9-1-1 1"/></svg>';
 
 export function renderAlmanac(root, explorer, zone, validTime = () => true) {
@@ -224,6 +243,21 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
   moonCanvas.className = 'almanac-moon-image';
   moonCanvas.setAttribute('role', 'img');
   const closeDetails = () => root.querySelector('[data-almanac-dialog]')?.close();
+  let aid = storedAid(), moreTonight = false, tonightList = null, tonightDraw = 0;
+  // Ranked again for each instrument; the night itself is followed only once
+  const drawTonight = async () => {
+    const list = tonightList, turn = ++tonightDraw, box = root.querySelector('[data-almanac-tonight]');
+    if (!list || !box) return;
+    const lightPollution = explorer.airSettings?.lightPollution || 0;
+    const ranked = rankTonight(list.candidates, aid, { lightPollution }), shown = [];
+    for (const c of moreTonight ? ranked : ranked.slice(0, TONIGHT_ROWS)) {
+      const refined = await list.refine(c);
+      if (turn !== tonightDraw || list !== tonightList || !root.isConnected) return;
+      if (refined?.night.best) shown.push(refined);
+    }
+    box.innerHTML = shown.length ? `<div class="almanac-tonight-list">${shown.map(c => tonightRow(c, zone, lightPollution)).join('')}</div>${!moreTonight && ranked.length > TONIGHT_ROWS ? '<button type="button" class="coelum-chip" data-tonight-more>More</button>' : ''}`
+      : `<p class="coelum-panel-note">${list.dark.length ? 'Nothing in this guide is well placed this night.' : 'It does not get dark enough this night'}</p>`;
+  };
   const render = () => {
     if (wheelRoot.open) wheelRoot.close();
     wheelRoot.hidden = true;
@@ -233,9 +267,10 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
     const previousInput = root.querySelector('[data-almanac-date]');
     if (previousInput) previousInput.onchange = null;
     if (job) job.stop = true;
-    job = {};
+    job = {}; tonightList = null; moreTonight = false;
     const currentJob = job, d = dailyAlmanac(date, explorer.place, zone);
     const terrain = explorer.terrainHorizon;
+    const now = Date.now() / 1000, tonightTitle = skyDayBounds(observingAlmanacDate(now, explorer.place, zone, terrain), zone)[0] === d.start ? 'Tonight' : 'On this night';
     const clock = (t) => skyClock(Math.round(t), zone, true), times = (a) => a.length ? a.map(clock).join(' / ') : 'None this day';
     const duration = seconds => {
       const rounded = Math.round(seconds);
@@ -247,6 +282,10 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
     const riseRows = (body, label) => `<table class="almanac-times"><thead><tr><th scope="col">Event</th><th scope="col" class="almanac-time-terrain">Local terrain</th><th scope="col" class="almanac-time-theoretical">Theoretical</th></tr></thead><tbody>${['rise', 'set'].map(event => `<tr><th scope="row">${label}${event}</th><td class="almanac-time-terrain">${terrain ? times(terrainTimes[body][event]) : '<span title="Download local terrain for these times">Unavailable</span>'}</td><td class="almanac-time-theoretical">${times(d[body][event])}</td></tr>`).join('')}${body === 'sun' ? `<tr><th scope="row">Solar noon</th><td colspan="2" class="almanac-solar-noon">${d.noon === null ? 'None this day' : clock(d.noon)}</td></tr>` : ''}</tbody></table>`;
     root.innerHTML = `<div class="almanac-wrap"><nav class="almanac-nav" aria-label="Almanac date"><button type="button" class="coelum-chip" data-almanac-step="-1" aria-label="Previous day">‹</button><div class="coelum-date-field"><input type="text" readonly data-almanac-date aria-label="Almanac date" aria-controls="${wheelRoot.id}" aria-expanded="false" aria-haspopup="dialog" placeholder="YYYY-MM-DD" value="${esc(skyTimeInput(date, zone).split(' ')[0])}" spellcheck="false" autocomplete="off"><button type="button" class="coelum-btn coelum-date-toggle" data-almanac-date-mode aria-label="Use keyboard" title="Use keyboard"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M8 15h8"/></svg></button></div><button type="button" class="coelum-chip" data-almanac-step="1" aria-label="Next day">›</button><button type="button" class="coelum-chip" data-almanac-today>Today</button></nav>
       <p class="almanac-place">${esc(explorer.placeLabel)}<span>${esc(skyTimeZone(d.mid, zone))}</span></p>
+      <section class="almanac-card almanac-tonight"><div class="almanac-chart-heading"><h4>${tonightTitle}</h4><span>${almanacNight(d.mid, zone).map(t => skyTimeInput(t, zone).split(' ')[0]).join(' → ')}</span></div>
+        <div class="coelum-seg" role="group" aria-label="Observing with">${AIDS.map(a => `<button type="button" data-tonight-aid="${a}" aria-pressed="${a === aid}">${AID_NAMES[a]}</button>`).join('')}</div>
+        <p class="coelum-panel-note" data-tonight-clouds hidden></p><div data-almanac-tonight role="status"><p class="coelum-panel-note">Finding what is well placed…</p></div>
+        <p class="coelum-panel-note">Ranked by height, hours in view, brightness and moonlight${terrain ? ', over the local skyline' : ''}. Clouds do not change the order.</p></section>
       <div class="almanac-cards"><section class="almanac-card almanac-sun"><h4>Sun</h4><p class="almanac-big almanac-daylight"><span class="almanac-time-terrain">${localDaylight}</span> ⋅ <span class="almanac-time-theoretical">${duration(d.daylight)}</span><small><span class="almanac-time-terrain">of daylight, local</span> ⋅ <span class="almanac-time-theoretical">theoretical horizon</span></small></p>${riseRows('sun', 'Sun')}<table class="almanac-times almanac-twilight"><thead><tr><th scope="col">Twilight</th><th scope="col" class="almanac-dawn">Dawn</th><th scope="col" class="almanac-dusk">Dusk</th></tr></thead><tbody>${[['Civil (−6°)', d.civil], ['Nautical (−12°)', d.nautical], ['Astronomical (−18°)', d.astronomical]].map(([label, p]) => `<tr><th scope="row">${label}</th><td class="almanac-dawn">${times(p.rise)}</td><td class="almanac-dusk">${times(p.set)}</td></tr>`).join('')}</tbody></table>${!d.sun.rise.length && !d.sun.set.length ? `<p class="coelum-panel-note">${d.daylight > 0 ? 'Sun above the horizon all day.' : 'Sun below the horizon all day.'}</p>` : ''}</section>
       <section class="almanac-card almanac-moon"><div class="almanac-moon-summary"><div><h4>Moon</h4><p class="almanac-big">${(d.phase.fraction * 100).toFixed(1)}% <small>illuminated</small></p><p class="almanac-phase" title="At midday in the selected timezone"><span>${esc(d.phaseName)}</span> · <span class="almanac-moon-age">${d.phase.age.toFixed(1)} days old</span></p></div><div data-almanac-moon></div></div>${riseRows('moon', 'Moon')}</section></div>
       <section class="almanac-card almanac-visibility"><div data-almanac-visibility role="status"><p class="coelum-panel-note">Calculating solar system visibility…</p></div>${!terrain ? `<p class="coelum-panel-note">${terrainLoading ? 'Preparing local terrain…' : 'Local terrain is not downloaded for this location.'} ${!terrainLoading ? '<button type="button" class="coelum-chip" data-almanac-terrain>Download local terrain</button>' : ''}<span data-almanac-terrain-error>${esc(terrainError)}</span></p>` : ''}</section>
@@ -300,6 +339,21 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
       }
     };
     root.onclick = (ev) => {
+      const chosenAid = ev.target.closest('[data-tonight-aid]');
+      if (chosenAid) {
+        aid = chosenAid.dataset.tonightAid; moreTonight = false;
+        try { localStorage.setItem(AID_KEY, aid); } catch { /* private mode */ }
+        for (const b of root.querySelectorAll('[data-tonight-aid]')) b.setAttribute('aria-pressed', String(b === chosenAid));
+        drawTonight();
+        return;
+      }
+      if (ev.target.closest('[data-tonight-more]')) { moreTonight = true; drawTonight(); return; }
+      const sight = ev.target.closest('[data-tonight-name]');
+      if (sight) {
+        explorer.closePanel(); explorer.setTime(Number(sight.dataset.tonightTime));
+        explorer.focus(sight.dataset.tonightName, { fit: true });
+        return;
+      }
       const planet = ev.target.closest('[data-almanac-planet]');
       if (planet) {
         const body = planet.dataset.almanacPlanet;
@@ -341,6 +395,24 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
       input.setCustomValidity(valid ? '' : translate(`Enter a valid date from ${SKY_YEARS}.`));
       if (valid) { date = parsed; render(); root.querySelector('[data-almanac-today]').focus({ preventScroll: true }); } else input.reportValidity();
     };
+    // Independent of the chart and highlights below; both hand the page back
+    setTimeout(async () => {
+      if (currentJob.stop || !root.isConnected) return;
+      const failed = () => { if (!currentJob.stop && root.isConnected) root.querySelector('[data-almanac-tonight]').textContent = 'The list could not be calculated for this date.'; };
+      let list;
+      try {
+        list = await tonight(...almanacNight(d.mid, zone), explorer.place, terrain, { settings: explorer.airSettings, stopped: () => currentJob.stop || !root.isConnected });
+        if (!list || currentJob.stop) return;
+        tonightList = list;
+        await drawTonight();
+      } catch { failed(); return; }
+      // (null with the forecast off, offline, or outside its days)
+      const forecast = await Promise.resolve(explorer.nightForecast?.(list.dark[0], list.dark.at(-1))).catch(() => null);
+      const clouds = forecast && nightClouds(forecast, list.dark), line = root.querySelector('[data-tonight-clouds]');
+      if (!clouds || currentJob.stop || !line) return;
+      line.innerHTML = `<span>${`Forecast clouds while it is dark: ${Math.round(clouds.mean)}% on average, least near ${clock(clouds.t).slice(0, 5)} (${Math.round(clouds.least)}%)`}</span> · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>`;
+      line.hidden = false;
+    }, 0);
     // Let the summary paint before the wider event search, which yields
     // between pairs. A replaced page cannot receive stale results.
     setTimeout(async () => {
