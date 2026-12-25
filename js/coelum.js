@@ -13,6 +13,7 @@ import { spaceVector, binaryState, binaryBarycentreState, binaryComponent, isBin
 import { DEEP, showDeepObject } from './deepcatalog.js';
 import { observerOrigin, barycentricObserver, heliocentric, surfaceObserver, solarDeflectionState, apparentFrame, centuries, nutation, siderealTime, topocentric, aspect, magnitude, moons, moonsInRange, moonSpan, planetOf, MOON_RADIUS, equatorial, horizontal, satellitePosition, earthShadow, moonDisk, orbitDrift, orbitRange, orbitYears } from './astro.js';
 import { satelliteLight } from './satellites.js';
+import { cometFinder, isBright } from './comets.js';
 import { EPOCHS, MINOR_PLANETS } from './minorplanets.js';
 import { skyRaster } from './skyraster.js';
 import { searchLunarFeatures, lunarFeatureState } from './lunarfeatures.js';
@@ -56,7 +57,7 @@ export function formatPlaybackSpeed(rate) {
 // than evaluating their many short or uncertain orbits at extreme rates.
 const ORBIT_DAYS = { moon: 27.32, mercury: 87.97, venus: 224.7, mars: 686.98, jupiter: 4332.59, saturn: 10759.22, uranus: 30688.5, neptune: 60182 };
 export const playbackBodyVisible = (body, rate) => Math.abs(rate) < (body === 'sun' ? 365.256 : ORBIT_DAYS[body] ?? ORBIT_DAYS.moon) * 86400;
-export const DEFAULT_LAYERS = { ground: true, milkyway: true, constellations: true, boundaries: false, ecliptic: true, horizontal: false, equatorial: false, galactic: false, deep: false, minor: false, satellites: true, framing: false, labels: true, magnitude: 6, labelSize: 14 };
+export const DEFAULT_LAYERS = { ground: true, milkyway: true, constellations: true, boundaries: false, ecliptic: true, horizontal: false, equatorial: false, galactic: false, deep: false, minor: false, comets: true, satellites: true, framing: false, labels: true, magnitude: 6, labelSize: 14 };
 export const SKY_IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 export const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const unit3 = (v) => { const n = Math.hypot(...v); return v.map((x) => x / n); };
@@ -172,6 +173,18 @@ const BUILTIN_MINOR = MINOR_PLANETS.map(([n, name, H, G, rows]) => ({
   name: !name ? `(${n})` : planetOf(name) ? `${n} ${name}` : name, number: n, H, G, orbits: rows.map(([q, e, i, node, peri, tp], k) => [EPOCHS[k], q, e, i, node, peri, EPOCHS[k] + tp]),
 }));
 let minorBodies = BUILTIN_MINOR;
+// The comets of the Minor Planet Center (comets.js): the bright ones join by
+// themselves, and the orbits of those looked up before stay up to date.
+let cometsByName = new Map(), brightComets = () => [];
+export function setComets(list) {
+  cometsByName = new Map(list.map((c) => [c.name, c]));
+  brightComets = cometFinder(list);
+}
+const minorBody = (name) => cometsByName.get(name) || minorBodies.find((m) => m.name === name);
+function minorBodiesAt(t) {
+  const known = minorBodies.map((m) => cometsByName.get(m.name) || m), names = new Set(known.map((m) => m.name));
+  return [...known, ...brightComets(t).filter((c) => !names.has(c.name))];
+}
 export function setMinorBodies(extra = []) {
   const names = new Set(BUILTIN_MINOR.map((m) => m.name));
   const numbers = new Set(BUILTIN_MINOR.map((m) => m.number));
@@ -188,7 +201,7 @@ function solarBodies(t, place, hor, rate = 0) {
   // Retain the Sun's coordinates for lighting/status, but suppress its
   // disk, label and selection target at the barycentre or once Earth's orbit is too fast.
   bodies[0].hidden = observerOrigin(place) === 'barycentric' || !playbackBodyVisible('sun', rate);
-  for (const m of playbackBodyVisible('minor', rate) ? minorBodies : []) {
+  for (const m of playbackBodyVisible('minor', rate) ? minorBodiesAt(t) : []) {
     let p, mag;
     try { p = topocentric(m, t, place); mag = magnitude(m, t, place); } catch { continue; }
     if (!Number.isFinite(p.ra) || !Number.isFinite(p.dec)) continue;
@@ -198,6 +211,7 @@ function solarBodies(t, place, hor, rate = 0) {
     // for the search and the card but not drawn.
     const range = orbitRange(m, t);
     bodies.push({ ...p, ...hor(p), name: m.name, number: m.number, body: comet ? 'comet' : 'minor', mag, type: comet ? 'comet' : 'minor planet', color: BODY_COLORS[comet ? 'comet' : 'minor'],
+      ...(comet && isBright(mag, Math.acos(clamp(dot3(vec(p.ra, p.dec), vec(bodies[0].ra, bodies[0].dec)))) / R) && { bright: true }),
       ...(range && { orbitYears: orbitYears(m), orbitOff: orbitDrift(m, t) / p.dist / R }), ...(range === 2 && { hidden: true, outOfRange: true }) });
   }
   const moon = bodies.find((o) => o.body === 'moon'), sun = bodies[0];
@@ -405,7 +419,7 @@ export function skyObjectAt(o, time, place) {
     if (!m) return null;
     p = {ra:host.ra+m.east/Math.max(1e-6,Math.cos(host.dec*R)),dec:host.dec+m.north};
   } else {
-    const body = o.satellite || (o.body==='minor'||o.body==='comet' ? minorBodies.find(m=>m.name===o.name) : o.body);
+    const body = o.satellite || (o.body==='minor'||o.body==='comet' ? minorBody(o.name) : o.body);
     if (!body) return null;
     p = topocentric(body,time,place);
   }
@@ -1175,7 +1189,7 @@ export function skyChart(frame, W = 360, H = 360, layers = DEFAULT_LAYERS, view 
   for (const o of frame.bodies) {
     if (o.hidden) continue;
     const minor = o.body === 'minor' || o.body === 'comet';
-    if (o.body === 'satellite' || minor && !opts.minor && o.name !== view.selected && !view.revealed?.has(o.name)) continue;
+    if (o.body === 'satellite' || minor && !opts.minor && !(o.bright && opts.comets) && o.name !== view.selected && !view.revealed?.has(o.name)) continue;
     const r = o.body === 'sun' || o.body === 'moon' ? 7 : minor ? Math.max(1.6, 3 - o.mag * 0.12) : Math.max(2.2, 4 - o.mag * 0.3), q = add(o, r);
     if (!q) continue;
     const disk = diskRadius(o) * pxPerDeg;
@@ -1189,7 +1203,7 @@ export function skyChart(frame, W = 360, H = 360, layers = DEFAULT_LAYERS, view 
       objects.at(-1).radius = disk;
     } else bodySymbol(p, o, q.x, q.y, r);
     const size = Math.max(r, disk);
-    labels.push({ labelKind: 'solar', ...q, name: o.name, color: o.body === 'sun' || o.body === 'moon' ? o.color : c.planet, r: o.body === 'saturn' ? size + 3 : size, priority: o.name === view.selected ? 0 : minor ? 2 : 1, important: !minor, mag: o.mag });
+    labels.push({ labelKind: 'solar', ...q, name: o.name, color: o.body === 'sun' || o.body === 'moon' ? o.color : c.planet, r: o.body === 'saturn' ? size + 3 : size, priority: o.name === view.selected ? 0 : minor && !o.bright ? 2 : 1, important: !minor || !!o.bright, mag: o.mag });
   }
   // Moons remain in the chart when their planet has left the viewport.
   for (const o of frame.bodies) {
@@ -1508,7 +1522,7 @@ export function objectDetails(o, frame = null) {
     ${Number.isFinite(o.alt) ? row('Altitude (Alt)', angle(o.alt, false, true)) : ''}
     ${Number.isFinite(o.apparentAlt) ? row('Apparent altitude', angle(o.apparentAlt, false, true)) : ''}
     ${Number.isFinite(o.az) ? row('Azimuth (Az)', angle(o.az)) : ''}
-    ${o.type === 'binary barycenter' ? row('Components', o.components.join(' · ')) : o.type === 'constellation' ? '' : row(o.magBand === 'B' ? 'Blue magnitude (B)' : 'Visual magnitude', Number.isFinite(o.mag) ? o.mag.toFixed(2) + (o.estimatedPhotometry ? ' (estimated)' : '') : 'Not available')}
+    ${o.type === 'binary barycenter' ? row('Components', o.components.join(' · ')) : o.type === 'constellation' ? '' : row(o.magBand === 'B' ? 'Blue magnitude (B)' : 'Visual magnitude', o.body === 'comet' && Number.isFinite(o.mag) ? `about ${o.mag.toFixed(1)} (forecast; comets are often a magnitude or two off)` : Number.isFinite(o.mag) ? o.mag.toFixed(2) + (o.estimatedPhotometry ? ' (estimated)' : '') : 'Not available')}
     ${apparentDiameter(o) > 0 ? row(o.body === 'saturn' ? 'Apparent diameter (globe)' : 'Apparent diameter', angleText(apparentDiameter(o))) : ''}
     ${o.size ? row('Apparent size', o.size.map((x) => `${x < 10 ? Number(x.toFixed(1)) : Math.round(x)}′`).filter((x, i, all) => !i || x !== all[0]).join(' × ')) : ''}
     ${notes.length ? row(binary ? 'System' : 'Hipparcos', notes.join(', ')) : ''}

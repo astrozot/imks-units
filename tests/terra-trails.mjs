@@ -74,16 +74,17 @@ const tile = Buffer.concat([
 
 // Hut records as TrailsProfile --huts writes them.
 function hutRecords(huts) {
-  return Buffer.concat(huts.map(({ type = 0, id, kind, ele = -2147483648, name = '', at: [x, y] }) => {
+  return Buffer.concat(huts.map(({ type = 0, id, kind, ele = -2147483648, name = '', phone = '', at: [x, y] }) => {
     const head = Buffer.alloc(14), text = Buffer.from(name), length = Buffer.alloc(2), pos = Buffer.alloc(8);
     head[0] = type; head.writeBigInt64BE(BigInt(id), 1); head[9] = kind; head.writeInt32BE(ele, 10); length.writeUInt16BE(text.length); pos.writeInt32BE(x); pos.writeInt32BE(y, 4);
-    return Buffer.concat([head, length, text, pos]);
+    const tel = Buffer.from(phone), telLength = Buffer.alloc(2); telLength.writeUInt16BE(tel.length);
+    return Buffer.concat([head, length, text, telLength, tel, pos]);
   }));
 }
 const huts = [
   { id: 11, kind: 1, ele: 2100, name: 'Rifugio Test', at: g(500, 500) },
   // The same hut mapped again as its building (an area, no name): kept once.
-  { type: 1, id: 11, kind: 1, at: g(510, 500) },
+  { type: 1, id: 11, kind: 1, phone: '+39 0464 1;+39 333 2', at: g(510, 500) },
   { id: 12, kind: 2, ele: 2900, name: 'Bivacco Test', at: g(600, 600) },
   { id: 13, kind: 3, ele: -5, at: g(700, 700) },
   { id: 14, kind: 1, name: 'Far hut', at: [(2200 * 4096 + 10) * S, (1400 * 4096 + 10) * S] },
@@ -110,7 +111,15 @@ try {
   fs.writeFileSync(path.join(dir, 'second.huts'), hutRecords([huts[0]]));
   fs.writeFileSync(officialJson, JSON.stringify({ sources: [{ name: 'switzerland', label: 'swisstopo', attribution: '© swisstopo', date: '2026-07-28', lines: 1, km: {} }] }));
   const summary = JSON.parse(execFileSync(process.execPath, [path.join(root, 'tools/trails/package.mjs'), `--official=${officialJson}`, second, input, out, 'test'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
-  assert.equal(summary.ways, 6); assert.equal(summary.graded, 1); assert.equal(summary.cells, 2); assert.equal(summary.huts, 4);
+  assert.equal(summary.ways, 6); assert.equal(summary.graded, 1); assert.equal(summary.cells, 2); assert.equal(summary.huts, 4); assert.equal(summary.hutPhones, 1);
+  {
+    const packedHuts = await T.parseHuts(arrayBuffer(fs.readFileSync(path.join(out, 'v3/135-91.huts'))));
+    assert.deepEqual(packedHuts.huts.map(h => [h.name, h.phone]), [['Rifugio Test', '+39 0464 1;+39 333 2'], ['Bivacco Test', ''], ['', '']], 'a phone tagged on the building goes to the hut');
+    // Files of areas saved before phone numbers still read.
+    const v1 = await T.parseHuts(arrayBuffer(zlib.gzipSync(Buffer.from([...Buffer.from('TRH1'), 1, 1, 0, 2, 65, 66, 20, 30]))));
+    assert.deepEqual(v1.huts, [{ kind: 1, ele: null, name: 'AB', phone: '', x: 10, y: 15 }]);
+    await assert.rejects(T.parseHuts(arrayBuffer(zlib.gzipSync(Buffer.from([...Buffer.from('TRH3'), 1, 1, 0, 2, 65, 66, 20, 30])))), /Invalid hut file/);
+  }
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'v3/manifest.json'), 'utf8'));
   assert.equal(manifest.format, 'TRW3'); assert.deepEqual(manifest.official.map(o => o.attribution), ['© swisstopo']);
   assert.deepEqual(Object.keys(manifest.cells).sort(), ['135-91', '137-87']);
@@ -211,6 +220,17 @@ for (const on of [false, true]) {
   assert.ok(ids.indexOf('huts') > ids.indexOf('outdoor-points') && ids.indexOf('huts') < ids.indexOf('peaks'));
   assert.ok(JSON.stringify(st.layers.find(l => l.id === 'outdoor-points').filter).includes('"!",["has","terra_hut"]'));
   assert.equal(styleWith({ pois: false }).layers.find(l => l.id === 'huts').layout.visibility, 'none');
+}
+// Hotels and restaurants: below every other label, with a switch of their own.
+{
+  const st = styleWith({}), ids = st.layers.map(l => l.id), layer = st.layers.find(l => l.id === 'services');
+  assert.deepEqual([layer.minzoom, layer['source-layer'], layer.layout.visibility], [14, 'poi', 'visible']);
+  for (const id of ['road-names', 'trail-numbers', 'outdoor-points', 'huts', 'peaks', 'place-names']) assert.ok(ids.indexOf('services') < ids.indexOf(id), id);
+  assert.ok(!layer.filter[1][2][1].some(kind => /hut|shelter/.test(kind)));
+  assert.equal(styleWith({ pois: false }).layers.find(l => l.id === 'services').layout.visibility, 'visible');
+  assert.ok(ids.indexOf('inns') > ids.indexOf('outdoor-points') && ids.indexOf('inns') < ids.indexOf('huts'));
+  assert.equal(styleWith({ services: false }).layers.find(l => l.id === 'inns').layout.visibility, 'none');
+  assert.equal(styleWith({ services: false }).layers.find(l => l.id === 'services').layout.visibility, 'none');
 }
 // Without the service worker nothing changes.
 const plainStyle = mapStyle({ ...base, settings: { ...DEFAULTS, trails: true } });

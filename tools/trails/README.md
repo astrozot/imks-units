@@ -138,13 +138,15 @@ OpenFreeMap shows huts only from z12–14 (by its own POI ranks), too late to
 see at a glance where one could walk to. TrailsProfile also writes every
 `tourism=alpine_hut` (kind 1), `tourism=wilderness_hut` (2: bivouacs,
 unstaffed huts) and `amenity=shelter` + `shelter_type=basic_hut` (3), as a
-node or a point on its area, with name and elevation, to `<region>.huts`.
+node or a point on its area, with name, elevation and phone numbers, to `<region>.huts`.
 package.mjs keeps each element once (and a hut mapped twice, node and
-building, once: same kind within about 30 m) and writes one small file per z8
-cell, `v3/<x>-<y>.huts` (format `TRH1`, see `parseHuts` in
+building, once: same kind within about 30 m, with the phone either has) and writes one small file per z8
+cell, `v3/<x>-<y>.huts` (format `TRH2`, see `parseHuts` in
 [terra/trails.js](../../terra/trails.js); a hut within one z14 tile of a cell
 edge is in both cells). Kept apart from the trail cells, so the map can show
-huts at low zoom without fetching the larger cells.
+huts at low zoom without fetching the larger cells. `TRH1` files (without
+phone numbers, in areas saved before) are still read, but versions of Terra
+up to v216 reject `TRH2`: publish the app first, then the files.
 
 For base tiles from z9 asked for with `?huts=1` (the app asks while Points
 of interest is on), the service worker (`addHuts`) adds the huts to the

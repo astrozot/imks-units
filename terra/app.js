@@ -21,7 +21,8 @@ import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './t
 import { holdingStore, sweepSavedTiles, migrateSavedAreas } from './saved-tiles.js';
 import { mapPixelRatio, contourCacheSize, whenMapSettles, patchTerrain } from './map-performance.js';
 import { ContourActor } from './contour-actor.js';
-import { createSearch, tileFeature, searchWorld } from './search.js';
+import { createContacts, hasContacts, hutPhones, isHut } from './contacts.js';
+import { createSearch, tileFeature, searchWorld, hutsAround, withHuts } from './search.js';
 import { watchHeading } from './orientation.js';
 import { offlineTerrainStore } from './terrain-source.js';
 import { fetchTerrainNames } from '../js/terrainnames.js';
@@ -87,9 +88,12 @@ const ONLINE_AREA = Object.freeze({ id: 'online', name: 'Online terrain', online
 const walkingArea = place => regions.find(region => region?.terrain?.version === TERRAIN_PACKAGE_VERSION && containsPosition(region.terrain.bounds, place));
 const panoramaArea = place => walkingArea(place) || (navigator.onLine ? ONLINE_AREA : null);
 // --- Search: the name catalogue around a point (offline from a saved
-// area's package when one covers it), plus names in the loaded map tiles.
+// area's package when one covers it), Terra's hut files (through the service
+// worker, which knows the saved and recently viewed ones), and names in the
+// loaded map tiles.
 const NAME_GROUPS = ['peaks', 'settlements', 'water', 'cabins'];
-const search = createSearch({ loadCatalogue: async center => {
+const readHuts = async (x, y) => { const response = await fetch(new URL(`tiles/auto/huts/8/${x}/${y}`, location.href)); return response.ok ? response.json() : []; };
+async function loadNames(center) {
   const area = walkingArea(center);
   if (area) {
     const store = await offlineTerrainStore(area.terrain.id);
@@ -97,6 +101,11 @@ const search = createSearch({ loadCatalogue: async center => {
   }
   try { return { features: (await fetchTerrainNames(center, { groups: NAME_GROUPS })).features }; }
   catch (error) { if (navigator.onLine) throw error; return { features: [], note: 'Offline outside areas saved with panoramas: only names on the loaded map are searched' }; }
+}
+const search = createSearch({ loadCatalogue: async center => {
+  const [names, huts] = await Promise.allSettled([loadNames(center), hutsAround(center, readHuts)]);
+  if (names.status === 'rejected') throw names.reason;
+  return { ...names.value, features: withHuts(names.value.features, huts.value || []) };
 }, searchWorld, scope: remembered('searchScope', 'near'), onScope: scope => remember('searchScope', scope) });
 function mapNames() {
   if (!map?.getSource('basemap')) return [];
@@ -112,6 +121,7 @@ $('open-search').onclick = () => {
     showPoint({ lat: f.lat, lon: f.lon, title: f.name, kind: f.kind, elevation: f.elevation, placeId: f.placeId });
   } });
 };
+const contactsOf = createContacts({ load: () => remembered('contacts', {}), save: value => remember('contacts', value), language: () => getLocale() || 'en' });
 document.addEventListener('keydown', event => {
   if (event.key === '/' && !search.isOpen() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) { event.preventDefault(); (viewer.isOpen() ? $('pano-search') : $('open-search')).click(); }
 });
@@ -256,7 +266,7 @@ function updateSettings() {
     $(`${key}-color`).value = color;
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'services', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('official').disabled = !settings.trails;
   $('interval').value = settings.interval;
@@ -288,7 +298,7 @@ function updateSettings() {
   if (shownLook !== look()) restyle();
   // Routes on or off: base tiles with or without the trail attributes.
   if (shellReady && map.getSource('basemap') && shownBase !== baseUrl()) { shownBase = baseUrl(); map.getSource('basemap').setTiles([shownBase]); }
-  for (const [ids, visible] of [[CONTOUR_LAYERS, settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['geology'], settings.geology && settings.geologyStyle === 'maps'], [['rocks-world-coarse', 'rocks-world', 'rocks'], settings.geology && settings.geologyStyle === 'rocks'], [['buildings'], !settings.aerial], [['outdoor-points', 'huts', 'parking'], settings.pois], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
+  for (const [ids, visible] of [[CONTOUR_LAYERS, settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['geology'], settings.geology && settings.geologyStyle === 'maps'], [['rocks-world-coarse', 'rocks-world', 'rocks'], settings.geology && settings.geologyStyle === 'rocks'], [['buildings'], !settings.aerial], [['outdoor-points', 'huts', 'parking'], settings.pois], [['services', 'inns'], settings.services], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
     for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
   }
   const terrainOn = !!map.getTerrain();
@@ -302,7 +312,7 @@ function updateSettings() {
   updatePositionMarker(null);
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline' || key === 'weather') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'services', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline' || key === 'weather') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
@@ -530,7 +540,7 @@ function routeRows(box) {
   for (const row of settings.official ? [officialRow, osmRow] : [osmRow, officialRow]) if (row) rows.push(row);
   return rows;
 }
-const PICK = ['saved-places', 'peaks', 'huts', 'outdoor-points', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
+const PICK = ['saved-places', 'peaks', 'huts', 'inns', 'outdoor-points', 'services', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
 const KIND = { path: 'Trail', track: 'Track', cycleway: 'Cycle path', footway: 'Footpath', steps: 'Steps', via_ferrata: 'Via ferrata', bridleway: 'Bridleway', pedestrian: 'Pedestrian street', peak: 'Peak', saddle: 'Mountain pass', volcano: 'Volcano', alpine_hut: 'Alpine hut', wilderness_hut: 'Bivouac / unstaffed hut', drinking_water: 'Drinking water', water_point: 'Water point', spring: 'Spring', viewpoint: 'Viewpoint', camp_site: 'Campsite', guidepost: 'Signpost', aerialway: 'Cable car / lift', motorway: 'Motorway', trunk: 'Trunk road', primary: 'Main road', secondary: 'Secondary road', tertiary: 'Local road', minor: 'Minor road', service: 'Service road', city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', suburb: 'District', river: 'River', stream: 'Stream', lake: 'Lake' };
 function describe(feature) {
   const p = feature.properties, layer = feature.layer.id;
@@ -542,7 +552,10 @@ function inspect(event) {
   const layers = PICK.filter(id => map.getLayer(id)), r = 10;
   const box = [[event.point.x - r, event.point.y - r], [event.point.x + r, event.point.y + r]];
   const features = map.queryRenderedFeatures(box, { layers });
-  features.sort((a, b) => layers.indexOf(a.layer.id) - layers.indexOf(b.layer.id));
+  // By layer, but of the icons under the finger (an inn at a pass) the closest.
+  const ICONS = ['peaks', 'huts', 'inns', 'outdoor-points', 'services'], order = f => layers.indexOf(ICONS.includes(f.layer.id) ? 'peaks' : f.layer.id);
+  const away = f => { if (!ICONS.includes(f.layer.id) || f.geometry.type !== 'Point') return 0; const p = map.project(f.geometry.coordinates); return Math.hypot(p.x - event.point.x, p.y - event.point.y); };
+  features.sort((a, b) => order(a) - order(b) || away(a) - away(b));
   const feature = features[0], route = !feature || feature.geometry.type !== 'Point' ? routeRows(box) : null;
   let lat = event.lngLat.lat, lon = event.lngLat.lng;
   if (feature?.geometry.type === 'Point') [lon, lat] = feature.geometry.coordinates;
@@ -579,7 +592,9 @@ function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = nul
   const ground = Number.isFinite(elevation) ? Promise.resolve(elevation) : elevationAt(lat, lon).catch(() => null);
   if (!Number.isFinite(elevation)) ground.then(value => { if (pointPlace?.[0] === lat) height.textContent = Number.isFinite(value) ? `≈ ${Math.round(value).toLocaleString()} m (terrain model)` : 'Unavailable offline here'; });
   pointWeather.show(lat, lon, ground);
-  add('Position', formatPlace([lat, lon]));
+  const position = add('Position', formatPlace([lat, lon]));
+  const contactKind = saved ? saved.kind : subclass || kind, hut = isHut(contactKind), staffed = hasContacts(contactKind);
+  if (hut || staffed) showContacts(position.previousElementSibling, lat, lon, saved ? null : title, { hut, staffed });
   if (geologyAvailable()) showRock(add('Rock', '…'), lat, lon);
   for (const [name, value] of rows) add(name, humanize(value));
   if (lastFix) add('Distance from you', formatDistance(distance(lastFix, [lat, lon])));
@@ -594,6 +609,24 @@ function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = nul
     const sheet = $('point-sheet').getBoundingClientRect(), at = map.project([lon, lat]);
     if (sheet.width > innerWidth * .7 && at.y > sheet.top - 50) map.panBy([0, at.y - sheet.top / 2], { duration: 300 });
   });
+}
+// Phone (tap to call) and address of a hut, hotel or restaurant, above the
+// position; a missing number is said, as many are not in OpenStreetMap.
+async function showContacts(before, lat, lon, name, { hut, staffed }) {
+  const current = () => pointPlace?.[0] === lat && pointPlace?.[1] === lon && before.isConnected;
+  const add = (label, ...content) => { const dt = node('dt', label), dd = node('dd'); dd.append(...content); before.before(dt, dd); return dd; };
+  const link = ({ text, dial }, i) => { const a = node('a', text); a.href = `tel:${dial}`; a.translate = false; return i ? [document.createElement('br'), a] : [a]; };
+  // A hut's number from Terra's hut files first: it needs no connection.
+  let phones = hut ? await hutPhones(lat, lon, readHuts).catch(() => []) : [];
+  if (!current()) return;
+  const row = phones.length ? add('Phone', ...phones.flatMap(link)) : null;
+  if (!staffed) return;
+  let found;
+  try { found = await contactsOf({ lat, lon, name, current }); }
+  catch { if (current() && !row) add('Phone', navigator.onLine ? 'Unavailable right now' : 'Needs a connection'); return; }
+  if (!current()) return;
+  if (!row) add('Phone', ...found?.phones.length ? found.phones.flatMap(link) : ['Not listed in OpenStreetMap']);
+  if (found?.address) add('Address', found.address).translate = false;
 }
 // The rock at the point (online only): type and formation, age, and on tap
 // the map's own description and its source. The row goes when no map answers.

@@ -15,6 +15,7 @@ import { CHART_STARS } from "./stardata.js";
 import { EPOCHS, MINOR_PLANETS } from "./minorplanets.js";
 import { sgp4init } from "./sgp4.js";
 import { findSatellite } from "./satellites.js";
+import { loadComets, cometStatus } from "./comets.js";
 
 // A name not known yet, or a satellite whose elements are old (refresh):
 // kind "object" or "place"
@@ -163,7 +164,6 @@ function findPlace(env, name) {
 
 // (as Aladin Lite, in the browser: CDS allows other origins)
 const SESAME = "https://cds.unistra.fr/cgi-bin/nph-sesame/-ox/SNV?";
-const COMETS = "https://www.minorplanetcenter.net/iau/MPCORB/CometEls.txt";
 const MPC = "https://minorplanetcenter.net/web_service/search_orbits?json=1&";
 const CELESTRAK = "https://celestrak.org/NORAD/elements/gp.php?FORMAT=json&";
 
@@ -214,49 +214,16 @@ async function simbad(name) {
   return parseSesame(text, name);
 }
 
-// The comets of the MPC's file (fixed columns), read once:
-// { name, keys, kind, M1, K, orbits }
-const jdOf = (y, m, d) => {
-  const a = Math.floor((14 - m) / 12), yy = y + 4800 - a, mm = m + 12 * a - 3;
-  return d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4) - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045.5;
-};
-let comets = null;
-async function cometList() {
-  if (comets) return comets;
-  let text;
-  try { text = await fetchText(COMETS, 20000); } catch (e) { throw unreachable("the Minor Planet Center", e); }
-  comets = [];
-  for (const line of text.split("\n")) {
-    if (line.length < 103) continue;
-    const col = (a, b) => line.slice(a - 1, b).trim();
-    const tp = jdOf(+col(15, 18), +col(20, 21), Math.floor(+col(23, 29))) + (+col(23, 29) % 1);
-    const ep = col(82, 89), epoch = ep ? jdOf(+ep.slice(0, 4), +ep.slice(4, 6), +ep.slice(6, 8)) : tp;
-    const name = col(103, 158);
-    // "1P/Halley": 1P, Halley; "C/2023 A3 (Tsuchinshan-ATLAS)": C/2023 A3,
-    // Tsuchinshan-ATLAS
-    const m = /^([^/(]+\/[^(]*?)\s*(?:\((.*)\))?$/.exec(name), keys = [name];
-    if (m) {
-      const [, des, paren] = m;
-      keys.push(des);
-      if (paren) keys.push(paren);
-      const p = /^(\d+[PDI])\/(.+)$/.exec(des);
-      if (p) keys.push(p[1], p[2]);
-    }
-    comets.push({
-      name, keys: keys.map(key), kind: "comet", M1: +col(92, 95), K: 2.5 * +col(97, 100),
-      orbits: [[epoch, +col(31, 39), +col(42, 49), +col(72, 79), +col(62, 69), +col(52, 59), tp]],
-    });
-  }
-  return comets;
-}
 // a comet by designation or name; of those with the name, the one whose
 // perihelion is nearest to now
 async function comet(name) {
   const k = key(name), now = Date.now() / 86400000 + 2440587.5;
-  const found = (await cometList()).filter((c) => c.keys.includes(k));
+  const list = await loadComets({ force: !cometStatus().count });
+  if (!list.length) throw new Error(cometStatus().error || "Could not reach the Minor Planet Center");
+  const found = list.filter((c) => c.designations.some((d) => key(d) === k));
   found.sort((a, b) => Math.abs(a.orbits[0][6] - now) - Math.abs(b.orbits[0][6] - now));
   if (!found.length) return null;
-  const { keys, ...c } = found[0];
+  const { designations, ...c } = found[0];
   return c;
 }
 

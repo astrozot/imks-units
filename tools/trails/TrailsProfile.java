@@ -31,7 +31,8 @@
 // areas (a point on the area). The base map shows them only from z12-14; Terra
 // shows them from z9 (terra/trails.js addHuts). Record (big endian): byte
 // element type (0 node, 1 way, 2 relation), long id, byte kind, int ele (metres,
-// HUT_NO_ELE if unknown), UTF name, int x, int y (z14 units).
+// HUT_NO_ELE if unknown), UTF name, UTF phone numbers (separated by ";", empty
+// if none), int x, int y (z14 units).
 //
 // Way record (big endian): long way id, byte rank, byte sac, byte vf, byte own
 // (1: all nodes follow), byte off, UTF refs, UTF name (empty unless own), int node count,
@@ -89,6 +90,19 @@ public class TrailsProfile implements Profile {
     double v = Double.parseDouble(m.group(1).replace(',', '.'));
     return v < -500 || v > 9000 ? HUT_NO_ELE : (int) Math.round(v);
   }
+  // Every phone number tagged, landline first, each once.
+  static String phones(SourceFeature sf) {
+    var found = new LinkedHashMap<String, String>();
+    for (String key : List.of("phone", "contact:phone", "mobile", "contact:mobile")) {
+      Object value = sf.getTag(key);
+      if (value == null) continue;
+      for (String part : value.toString().split("[;,]")) {
+        String text = part.trim(), digits = text.replaceAll("\\D", "");
+        if (digits.length() >= 5 && text.length() <= 40) found.putIfAbsent(digits, text);
+      }
+    }
+    return found.values().stream().limit(3).collect(java.util.stream.Collectors.joining(";"));
+  }
   void hut(SourceFeature sf, int kind) {
     org.locationtech.jts.geom.Coordinate c;
     try {
@@ -101,11 +115,11 @@ public class TrailsProfile implements Profile {
     String text = name == null ? "" : name.toString().trim();
     Object element = sf instanceof com.onthegomap.planetiler.reader.osm.OsmSourceFeature<?> osm ? osm.originalElement() : null;
     int type = element instanceof OsmElement.Relation ? 2 : element instanceof OsmElement.Way ? 1 : 0;
-    writeHut(type, sf.id(), kind, elevation(sf.getTag("ele")), text.length() > 200 ? text.substring(0, 200) : text, (int) Math.round(c.x * UNITS), (int) Math.round(c.y * UNITS));
+    writeHut(type, sf.id(), kind, elevation(sf.getTag("ele")), text.length() > 200 ? text.substring(0, 200) : text, phones(sf), (int) Math.round(c.x * UNITS), (int) Math.round(c.y * UNITS));
   }
-  synchronized void writeHut(int type, long id, int kind, int ele, String name, int x, int y) {
+  synchronized void writeHut(int type, long id, int kind, int ele, String name, String phone, int x, int y) {
     try {
-      huts.writeByte(type); huts.writeLong(id); huts.writeByte(kind); huts.writeInt(ele); huts.writeUTF(name); huts.writeInt(x); huts.writeInt(y);
+      huts.writeByte(type); huts.writeLong(id); huts.writeByte(kind); huts.writeInt(ele); huts.writeUTF(name); huts.writeUTF(phone); huts.writeInt(x); huts.writeInt(y);
       hutCount++;
     } catch (IOException e) { throw new UncheckedIOException(e); }
   }

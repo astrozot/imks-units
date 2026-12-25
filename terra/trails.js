@@ -447,17 +447,18 @@
   // The base map's hut features this close (z14 units, about 40 m) to one of ours are the same hut.
   const HUT_SAME = 100, HUT_TWINS = new Set(['alpine_hut', 'wilderness_hut', 'shelter']);
   const invalidHuts = () => new Error('Invalid hut file');
-  // Hut file: gzip of "TRH1", varint count, then per hut: varint kind (1-3),
+  // Hut file: gzip of "TRH2", varint count, then per hut: varint kind (1-3),
   // varint elevation (0 unknown, else zigzag metres + 1), varint name length
-  // and UTF-8 name, and its position (x, y in z14 units) as zigzag deltas from
-  // the previous hut.
+  // and UTF-8 name, varint length and UTF-8 phone numbers (separated by ";"),
+  // and its position (x, y in z14 units) as zigzag deltas from
+  // the previous hut. "TRH1" (areas saved before) has no phone numbers.
   async function parseHuts(buffer) {
     if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < 10 || buffer.byteLength > MAX_HUT_BYTES) throw invalidHuts();
     let bytes = new Uint8Array(buffer);
     if (!isGzip(bytes)) throw invalidHuts();
     try { bytes = new Uint8Array(await gunzip(bytes)); } catch { throw invalidHuts(); }
-    if (bytes.length > MAX_PAYLOAD || bytes[0] !== 84 || bytes[1] !== 82 || bytes[2] !== 72 || bytes[3] !== 49) throw invalidHuts();
-    const decoder = new TextDecoder(), huts = [];
+    if (bytes.length > MAX_PAYLOAD || bytes[0] !== 84 || bytes[1] !== 82 || bytes[2] !== 72 || (bytes[3] !== 49 && bytes[3] !== 50)) throw invalidHuts();
+    const decoder = new TextDecoder(), huts = [], phones = bytes[3] === 50;
     try {
       const r = reader(bytes, 4), count = r.varint();
       if (count > bytes.length / 4) throw invalidHuts();
@@ -466,13 +467,15 @@
         const kind = r.varint(), ele = r.varint(), n = r.varint(), at = r.pos;
         if (kind < 1 || kind > 3) throw invalidHuts();
         r.skip(n);
+        let phone = '';
+        if (phones) { const m = r.varint(), from = r.pos; r.skip(m); phone = decoder.decode(bytes.subarray(from, from + m)); }
         x += zigzag(r.varint()); y += zigzag(r.varint());
         if (x < 0 || y < 0 || x >= 2 ** 26 || y >= 2 ** 26) throw invalidHuts();
-        huts.push({ kind, ele: ele ? zigzag(ele - 1) : null, name: decoder.decode(bytes.subarray(at, at + n)), x, y });
+        huts.push({ kind, ele: ele ? zigzag(ele - 1) : null, name: decoder.decode(bytes.subarray(at, at + n)), phone, x, y });
       }
       if (!r.done) throw invalidHuts();
     } catch { throw invalidHuts(); }
-    return { huts, count: huts.length };
+    return { huts, count: huts.length, phones };
   }
 
   // Returns the tile (uncompressed MVT bytes) with the huts shown at zoom z

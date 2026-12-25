@@ -221,4 +221,31 @@ const ranked = rankResults([
   { name: 'Monte Stivo', lat: 45.92, lon: 10.963, code: 'PK', elevation: 2054 },
 ], 'rifugio', [45.92, 10.96]);
 assert.deepEqual(ranked.map(f => f.name), ['Rifugio Marchetti', 'Rifugio Altissimo']);
+// Hotels and restaurants: after the landscape; a hut also mapped as a restaurant stays a hut.
+const { tileFeature, photonFeature, searchWorld, hutsAround, withHuts } = await import('../terra/search.js');
+const poi = (name, subclass, lat, lon) => tileFeature({ sourceLayer: 'poi', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name, class: 'x', subclass } });
+const inn = poi('Albergo Rifugio Graziani', 'hotel', 45.7991, 10.8932);
+assert.deepEqual([inn.group, inn.kindLabel, inn.code], ['services', 'Hotel', null]);
+assert.equal(poi('Sport', 'sports', 45, 10), null);
+assert.deepEqual(rankResults([inn], 'graziani', [45.8, 10.9]).map(f => f.name), ['Albergo Rifugio Graziani']);
+assert.deepEqual(rankResults([poi('Fos-Ce', 'restaurant', 45.786, 10.8864), poi('Fos-Ce', 'alpine_hut', 45.7861, 10.8864)], 'fos', [45.8, 10.9]).map(f => f.code), ['HUT']);
+assert.deepEqual(rankResults([poi('Garda', 'hotel', 45.8, 10.9), { name: 'Garda', lat: 45.575, lon: 10.71, code: 'PPL' }], 'garda', [45.8, 10.9]).map(f => f.code), ['PPL', null]);
+const answer = (name, key, value, i) => ({ properties: { osm_type: 'N', osm_id: i, osm_key: key, osm_value: value, name }, geometry: { coordinates: [10 + i / 10, 45] } });
+assert.equal(photonFeature(answer('X', 'amenity', 'bank', 1)), null);
+let asked;
+const worldwide = await searchWorld('firenze', null, { fetchImpl: async url => { asked = url; return { ok: true, json: async () => ({ features: [answer('Florence', 'place', 'city', 1), answer('Firenze', 'tourism', 'hotel', 2), answer('Fidenza', 'place', 'town', 3), answer('Torre Firenze', 'natural', 'peak', 4)] }) }; } });
+assert.deepEqual(worldwide.map(f => f.name), ['Florence', 'Torre Firenze', 'Firenze', 'Fidenza']);
+const inns = await searchWorld('graziani', [45, 10], { fetchImpl: async () => ({ ok: true, json: async () => ({ features: [answer('Graziani', 'amenity', 'restaurant', 9), answer('Albergo Graziani', 'tourism', 'hotel', 1)] }) }) });
+assert.deepEqual(inns.map(f => f.name), ['Albergo Graziani', 'Graziani']);
+assert.ok(asked.searchParams.getAll('osm_tag').includes('tourism:hotel'));
+// Terra's hut files: one hut per place although two cells hold it, unnamed and far ones left out.
+const units = (lat, lon) => { const s = Math.sin(lat * Math.PI / 180); return { x: Math.round((lon + 180) / 360 * 2 ** 26), y: Math.round((.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 2 ** 26) }; };
+const cellHuts = [{ kind: 1, ele: 2060, name: 'Rifugio Altissimo "Damiano Chiesa"', ...units(45.81038, 10.89038) }, { kind: 3, ele: null, name: 'Bivacco', ...units(45.9, 10.9) }, { kind: 2, ele: null, name: '', ...units(45.91, 10.9) }, { kind: 1, ele: null, name: 'Lontano', ...units(48.5, 10.9) }];
+let cellsRead = 0;
+const huts = await hutsAround([45.8, 10.9], async () => { if (++cellsRead === 1) throw new Error('offline'); return cellHuts; });
+assert.ok(cellsRead >= 9 && cellsRead <= 25, `${cellsRead} cells`);
+assert.deepEqual(huts.map(h => [h.code, h.elevation, h.kindLabel]), [['HUT', 2060, undefined], ['SHEL', null, 'Basic hut / shelter']]);
+assert.ok(Math.abs(huts[0].lat - 45.81038) < 1e-5 && Math.abs(huts[0].lon - 10.89038) < 1e-5);
+const merged = withHuts([{ name: 'Rifugio Altissimo "D. Chiesa"', lat: 45.81033, lon: 10.89031, code: 'HUT' }, { name: 'Rifugio Altrove', lat: 45.7, lon: 10.8, code: 'HUT' }, { name: 'Monte Altissimo', lat: 45.8104, lon: 10.8904, code: 'PK' }], huts);
+assert.deepEqual(merged.map(f => f.name), ['Rifugio Altrove', 'Monte Altissimo', 'Rifugio Altissimo "Damiano Chiesa"', 'Bivacco']);
 console.log('Terra: device heading and name search checks passed.');

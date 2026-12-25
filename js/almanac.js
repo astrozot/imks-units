@@ -7,7 +7,7 @@ import { refraction } from './coelum.js';
 import { drawPlanet, planetMap } from './skyview.js';
 import { t as translate } from './i18n.js';
 import { meteorShowers } from './meteors.js';
-import { AIDS, tonight, rankTonight, drowning, nightClouds } from './tonight.js';
+import { AIDS, tonight, rankTonight, firstRows, drowning, nightClouds } from './tonight.js';
 export { meteorShowers } from './meteors.js';
 
 const YEAR = 31557600;
@@ -200,7 +200,7 @@ export function tonightRow(c, zone, lightPollution = 0) {
   const { o, night: { best } } = c, clock = t => skyClock(Math.round(t / 60) * 60, zone);
   const common = c.kind === 'double' ? '' : (o.description || '').split(' · ').find(s => /[a-z]{3}/.test(s) && !/\d/.test(s));
   const apart = c.separation >= 120 ? `${Math.round(c.separation / 60)}′ apart` : `${Math.round(c.separation)}″ apart`;
-  const facts = c.kind === 'moon' ? [] : c.kind === 'double' ? ['double star', apart] : [o.type, `magnitude ${o.mag.toFixed(1).replace(/^-0\.0$/, '0.0').replace('-', '−')}`];
+  const facts = c.kind === 'moon' ? [] : c.kind === 'double' ? ['double star', apart] : [o.type, `${c.kind === 'comet' ? 'magnitude about' : 'magnitude'} ${o.mag.toFixed(1).replace(/^-0\.0$/, '0.0').replace('-', '−')}`];
   if (c.kind !== 'moon' && c.kind !== 'planet' && best.moon?.up) facts.push(drowning(c, lightPollution).moonlight >= 1 ? 'dimmed by moonlight' : `Moon ${Math.round(best.moon.separation)}° away`);
   return `<button type="button" class="coelum-event" data-tonight-name="${esc(o.name)}" data-tonight-time="${best.t}"><b><span>${esc(o.name)}</span>${common ? ` · <span>${esc(common)}</span>` : ''}</b><span>${clock(best.start)}–${clock(best.end)} · ${`highest at ${clock(best.t)}, ${Math.round(best.alt)}°`}</span>${facts.length ? `<small>${esc(facts.join(' · '))}</small>` : ''}</button>`;
 }
@@ -250,7 +250,7 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
     if (!list || !box) return;
     const lightPollution = explorer.airSettings?.lightPollution || 0;
     const ranked = rankTonight(list.candidates, aid, { lightPollution }), shown = [];
-    for (const c of moreTonight ? ranked : ranked.slice(0, TONIGHT_ROWS)) {
+    for (const c of moreTonight ? ranked : firstRows(ranked, TONIGHT_ROWS)) {
       const refined = await list.refine(c);
       if (turn !== tonightDraw || list !== tonightList || !root.isConnected) return;
       if (refined?.night.best) shown.push(refined);

@@ -762,12 +762,12 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     clearProbe();
     const card = $('pano-card');
     if (!feature) { card.hidden = true; return; }
-    cardStart(feature.name, `${KINDS[feature.code] || 'Peak'}${feature.skyline ? ' · on the skyline' : ''}`,
+    cardStart(feature.name, `${feature.kindLabel || KINDS[feature.code] || 'Peak'}${feature.skyline ? ' · on the skyline' : ''}`,
       [['Elevation', Number.isFinite(feature.elevation) ? `${Math.round(feature.elevation).toLocaleString()} m` : '—'], ['Distance', formatKm(feature.distance)], ['Bearing', `${Math.round(feature.az)}° ${compassName(feature.az)}`]]);
     delete card.dataset.kind;
     const actions = document.createElement('div'); actions.className = 'actions';
     const map = document.createElement('button'); map.type = 'button'; map.innerHTML = '<svg aria-hidden="true"><use href="#i-map"/></svg>Show on map';
-    map.onclick = () => onShowOnMap({ ...feature, kind: KINDS[feature.code] || 'Peak' });
+    map.onclick = () => onShowOnMap({ ...feature, kind: feature.kindLabel || KINDS[feature.code] || 'Peak' });
     const there = document.createElement('button'); there.type = 'button'; there.innerHTML = '<svg aria-hidden="true"><use href="#i-mountain"/></svg>View from there';
     const target = [feature.lat, feature.lon];
     there.disabled = !resolveArea(target);
@@ -1004,7 +1004,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     if (!search) return;
     const at = eyeNow()?.place || place; if (!at) return;
     const visible = new Set((current?.labels || []).map(f => f.key));
-    search.open({ center: at, extra: (current?.labels || []).map(f => ({ ...f, group: terrainFeatureGroup(f) })), decorate: f => ({ ...f, hidden: !visible.has(f.key) && !!current }), onPick: focus,
+    search.open({ center: at, extra: (current?.labels || []).map(f => ({ ...f, group: terrainFeatureGroup(f) })), decorate: f => ({ ...f, hidden: !visible.has(f.key) && !!current && !f.key?.startsWith('hut:') }), onPick: focus,
       note: 'Find a summit, hut, town or lake: the view turns to it.' });
   };
 

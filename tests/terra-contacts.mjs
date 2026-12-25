@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { hasContacts, phoneNumbers, formatAddress, pickContacts, createContacts, hutPhones, isHut } from '../terra/contacts.js';
+for (const kind of ['alpine_hut', 'Alpine hut', 'Mountain hut', 'hotel', 'Guest house', 'restaurant']) assert.ok(hasContacts(kind), kind);
+for (const kind of ['wilderness_hut', 'Bivouac / unstaffed hut', 'Basic hut / shelter', 'shelter', 'Peak', '', undefined]) assert.ok(!hasContacts(kind), String(kind));
+assert.deepEqual(phoneNumbers({ phone: '+39 0464 867130; +39 0464 867130', 'contact:mobile': '+43 (0)664 123456', mobile: 'n/a' }), [{ text: '+39 0464 867130', dial: '+390464867130' }, { text: '+43 (0)664 123456', dial: '+43664123456' }]);
+assert.equal(formatAddress({ road: 'Via Roma', house_number: '12', postcode: '38066', town: 'Riva del Garda', country_code: 'it' }), 'Via Roma 12, 38066 Riva del Garda');
+assert.equal(formatAddress({ road: 'Rue Haute', house_number: '3', village: 'Vars', country_code: 'fr' }), '3 Rue Haute, Vars');
+assert.equal(formatAddress({ road: 'Alta Via', postcode: '38060', city: 'Brentonico' }, { hut: true }), '38060 Brentonico');
+const hut = { lat: '45.7860', lon: '10.8864', type: 'restaurant', extratags: { tourism: 'alpine_hut', phone: '+39 0464 391450' }, address: { road: 'SP3', postcode: '38060', city: 'Brentonico' } };
+assert.deepEqual(pickContacts([{ ...hut, type: 'information', extratags: { phone: '1234567' } }, hut], 45.786, 10.8864), { phones: [{ text: '+39 0464 391450', dial: '+390464391450' }], address: '38060 Brentonico' });
+assert.equal(pickContacts([hut], 45.79, 10.8864), null, 'too far');
+assert.equal(pickContacts([{ error: 'Unable to geocode' }], 45, 10), null);
+// Phones from Terra's hut files: the nearest hut, within about 100 m.
+const n = 2 ** 26, merc = (lat, lon) => ({ x: Math.round((lon + 180) / 360 * n), y: Math.round((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n) });
+const read = async (x, y) => { assert.deepEqual([x, y], [135, 91]); return [{ ...merc(45.7865, 10.8864), phone: '+39 111111' }, { ...merc(45.78601, 10.8864), phone: '+39 0464 391450;+39 333 123456' }]; };
+assert.deepEqual((await hutPhones(45.786, 10.8864, read)).map(p => p.dial), ['+390464391450', '+39333123456']);
+assert.deepEqual(await hutPhones(45.79, 10.8864, read), []);
+assert.ok(isHut('Bivouac / unstaffed hut') && isHut('wilderness_hut') && isHut('Mountain hut') && !isHut('hotel') && !isHut('Peak'));
+// One request per place, spaced; answers kept, also past their age when offline; a saved place's name is never sent.
+let store = {}, clock = 1e12, online = true; const urls = [], waits = [];
+const contacts = createContacts({ load: () => store, save: v => { store = v; }, now: () => clock, wait: async ms => { waits.push(ms); clock += ms; }, language: () => 'it', fetchImpl: async url => { if (!online) throw new Error('offline'); urls.push(url); return { ok: true, json: async () => url.pathname === '/reverse' ? hut : [hut] }; } });
+const at = { lat: 45.786, lon: 10.8864 };
+assert.equal((await contacts({ ...at, name: 'Rifugio Fos-Ce' })).phones.length, 1);
+await contacts({ ...at, name: 'Rifugio Fos-Ce' });
+assert.equal(urls.length, 1); assert.equal(urls[0].searchParams.get('q'), 'Rifugio Fos-Ce');
+await contacts({ lat: 45.7861, lon: 10.8864 });
+assert.equal(urls.length, 2); assert.ok(waits[0] > 1000 && !urls[1].searchParams.has('q') && urls[1].pathname === '/reverse');
+assert.equal(await contacts({ lat: 46, lon: 10, name: 'x', current: () => false }), null); assert.equal(urls.length, 2, 'a closed panel asks nothing');
+clock += 40 * 864e5; online = false;
+assert.equal((await contacts(at)).phones.length, 1);
+await assert.rejects(contacts({ lat: 46, lon: 10, name: 'x' }));
+console.log('Terra contacts: phone numbers, addresses, matching, request spacing and offline answers passed.');

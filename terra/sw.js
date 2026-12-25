@@ -1,7 +1,7 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
 importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'geology-tiles.js', 'trails.js', 'tile-store.js');
-const VERSION = 'terra-v216';
-const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'translations.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'coordinates.js', 'orientation.js', 'pano-phone.js', 'pano-overlay.js', 'pano-photo.js', 'photo-place.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'track-stats.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'trip-tracks.js', 'route-store.js', 'saved-routes.js', 'my-map.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'weather-layers.js', 'weather-pack.js', 'geology.js', 'geology-tiles.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'avalanche-layer.js', 'storage.js', 'storage-status.js', 'location.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'glide.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'geology-drape.js', 'geology-drape-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
+const VERSION = 'terra-v217';
+const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'translations.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'contacts.js', 'coordinates.js', 'orientation.js', 'pano-phone.js', 'pano-overlay.js', 'pano-photo.js', 'photo-place.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'track-file.js', 'track-stats.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'trip-tracks.js', 'route-store.js', 'saved-routes.js', 'my-map.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'weather-layers.js', 'weather-pack.js', 'geology.js', 'geology-tiles.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'avalanche-layer.js', 'storage.js', 'storage-status.js', 'location.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'glide.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'geology-drape.js', 'geology-drape-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/precipitation.js', '../js/i18n.js', '../js/translations.js', '../js/startup.js', '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/refraction.js', '../js/refracteddisc.js', '../js/atmosphere.js', '../js/weather.js', '../js/radar.js', '../js/radar-core.js', '../js/radar-worker.js', '../js/cloudlayer.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainosmwater.js', '../js/terrainlakes.js', '../js/lakeice.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js', '../js/lenscalibration.js', '../js/cameradevices.js', '../js/twopoint.js', '../js/photometa.js', '../js/resection.js', '../js/geomag.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
   '../js/astro.js', '../js/longterm.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../js/precision-cio-longterm.js', '../js/deltatshift.js', '../img/moon.webp'];
@@ -270,7 +270,7 @@ async function aerialTile(event, z, x, y) {
 // Viewed files are checked daily: the browser revalidates its copy (ETag), so
 // an unchanged file costs no download. A copy that cannot be read (an older
 // format) is dropped and fetched again.
-const BROWSE_TRAILS = 'terra-browse-trails', BROWSE_TRAILS_LIMIT = 120, TRAILS_REFRESH = 864e5;
+const BROWSE_TRAILS = 'terra-browse-trails', BROWSE_TRAILS_LIMIT = 160, TRAILS_REFRESH = 864e5;
 const CELL_KINDS = {
   trails: { url: TerraTrails.cellUrl, parse: TerraTrails.parseCell, saved: region => region.trailCells },
   huts: { url: TerraTrails.hutsUrl, parse: TerraTrails.parseHuts, saved: region => region.hutCells },
@@ -278,11 +278,13 @@ const CELL_KINDS = {
 const trailCells = new Map(), trailMisses = new Map();
 async function cellData(event, kind, x, y) {
   const key = TerraTrails.cellKey(x, y), { url: urlOf, parse, saved } = CELL_KINDS[kind], miss = `${kind}:${key}`;
+  // Hut files saved before they had phone numbers: only when there is no newer one.
+  let older = null;
   for (const region of await savedRegions()) {
     if (region.type !== 'tiles' || !saved(region)?.includes(key)) continue;
     const hit = await savedFile(region, kind, key);
     // Areas saved before the current format hold files it cannot read: use the network instead.
-    if (hit) try { return await parse(await hit.arrayBuffer()); } catch { /* next source */ }
+    if (hit) try { const cell = await parse(await hit.arrayBuffer()); if (kind !== 'huts' || cell.phones) return cell; older ||= cell; } catch { /* next source */ }
   }
   const url = urlOf(x, y), browse = await caches.open(BROWSE_TRAILS), cached = await browse.match(url);
   let kept = null;
@@ -299,10 +301,10 @@ async function cellData(event, kind, x, y) {
       event.waitUntil(remember(url, new Response(data, { headers: { 'x-terra-fetched': String(Date.now()) } }), BROWSE_TRAILS, BROWSE_TRAILS_LIMIT).catch(() => {}));
       return { cell };
     })().catch(() => null);
-    const answer = await preferNetwork(event, network, kept && { cell: kept });
-    if (answer) return answer.cell;
+    const answer = await preferNetwork(event, network, (kept || older) && { cell: kept || older });
+    if (answer) return answer.cell || older;
   }
-  return kept;
+  return kept || older;
 }
 function cellFile(event, kind, x, y) {
   // One request per file, shared by all its tiles; a few files stay parsed.
@@ -437,6 +439,9 @@ self.addEventListener('fetch', event => {
       event.respondWith(autoTile(event, kind, z, x, y).then(response => trails || huts ? withTrails(event, response, z, x, y, { trails, huts }) : response).catch(error => new Response(error.message, { status: 500 })));
       return;
     }
+    // A cell's huts for the search, from the same sources as the map's.
+    const huts = /^tiles\/auto\/huts\/8\/(\d+)\/(\d+)$/.exec(path);
+    if (huts) { event.respondWith(cellFile(event, 'huts', +huts[1], +huts[2]).then(file => Response.json(file?.huts || []))); return; }
     const match = /^tiles\/([a-z0-9-]+)\/(base|dem|aerial|trails)\/\d+\/\d+\/\d+$/.exec(path);
     event.respondWith((async () => {
       if (!match) return new Response('Invalid saved tile', { status: 400 });

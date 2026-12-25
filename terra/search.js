@@ -2,13 +2,21 @@
 // (map centre or panorama viewpoint). Sources: the terrain-name catalogue
 // (from a saved area's offline package, Coelum's cache or the network) plus
 // names in the map tiles already loaded. Shared by the map and the panorama.
+// Huts and bivouacs also come from Terra's hut files (see trails.js).
 // On the map, a globe switch adds worldwide names from Photon (online only).
 import { parseCoordinates, formatCoordinates } from './coordinates.js';
+import './trails.js';
+import { SERVICE_KINDS } from './model.js';
 import { t, getLocale } from '../js/i18n.js';
 import { terrainFeaturePosition, terrainFeatureGroup } from '../js/terrainfeatures.js';
 
 export const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut', PASS: 'Pass', SPR: 'Spring', H2O: 'Drinking water', VIEW: 'Viewpoint', SHEL: 'Shelter', GLC: 'Glacier' };
-const GROUP_COLORS = { peaks: '#8a5a2b', settlements: '#7a4fb0', water: '#1f6fc4', cabins: '#c3362d' };
+const GROUP_COLORS = { peaks: '#8a5a2b', settlements: '#7a4fb0', water: '#1f6fc4', cabins: '#c3362d', services: '#c8701e' };
+// Hotels and restaurants: found by name, but listed after the landscape and
+// settlements, whose names many of them borrow.
+const SERVICES = new Set(SERVICE_KINDS);
+const SERVICE_PENALTY = 60000;
+const HUT_LABELS = { wilderness_hut: 'Bivouac / unstaffed hut', basic_hut: 'Basic hut / shelter' };
 export const fold = text => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 // In the interface's language ("SW": "SO" in Italian), as in the panorama.
 const compass = az => t('N NE E SE S SW W NW').split(' ')[Math.round(((az % 360) + 360) % 360 / 45) % 8];
@@ -31,21 +39,23 @@ export function matchScore(name, query) {
   return score;
 }
 export function rankResults(features, query, center, limit = 40) {
-  const seen = new Map(), out = [];
-  for (const f of features) {
-    if (!f?.name) continue;
+  const seen = new Map(), out = [], services = [];
+  // Hotels and restaurants last: of a hut that is also mapped as a restaurant, the hut stays.
+  const add = f => {
     const score = matchScore(f.name, query);
-    if (score === null) continue;
+    if (score === null) return;
     const { distance, az } = terrainFeaturePosition(center, f.lat, f.lon);
     // Prefer near results, and summits with known elevation a little.
     const group = f.group || terrainFeatureGroup(f);
-    const rank = score * 40000 + distance - (group === 'peaks' && Number.isFinite(f.elevation) ? 2000 : 0);
+    const rank = score * 40000 + distance - (group === 'peaks' && Number.isFinite(f.elevation) ? 2000 : 0) + (group === 'services' ? SERVICE_PENALTY : 0);
     const key = fold(f.name), same = seen.get(key);
     // Catalogue and map tiles often hold the same place: keep one.
-    if (same?.some(o => terrainFeaturePosition([o.lat, o.lon], f.lat, f.lon).distance < 400)) continue;
+    if (same?.some(o => terrainFeaturePosition([o.lat, o.lon], f.lat, f.lon).distance < 400)) return;
     seen.set(key, [...(same || []), f]);
     out.push({ ...f, group, distance, az, rank });
-  }
+  };
+  for (const f of features) if (f?.name) { if (f.group === 'services') services.push(f); else add(f); }
+  services.forEach(add);
   return out.sort((a, b) => a.rank - b.rank).slice(0, limit);
 }
 // Map-tile features (OpenMapTiles) in the catalogue's shape.
@@ -58,21 +68,53 @@ export function tileFeature(f) {
   if (layer === 'mountain_peak') code = p.class === 'saddle' ? 'PASS' : 'PK';
   else if (layer === 'place') code = 'PPL';
   else if (layer === 'water_name') code = 'LK';
-  else if (layer === 'poi') code = { alpine_hut: 'HUT', wilderness_hut: 'HUT', shelter: 'SHEL', spring: 'SPR', drinking_water: 'H2O', viewpoint: 'VIEW' }[p.subclass] || { alpine_hut: 'HUT', wilderness_hut: 'HUT', shelter: 'SHEL', drinking_water: 'H2O' }[p.class];
-  if (!code) return null;
+  else if (layer === 'poi') code = { alpine_hut: 'HUT', wilderness_hut: 'HUT', shelter: 'SHEL', spring: 'SPR', drinking_water: 'H2O', viewpoint: 'VIEW' }[p.subclass] || { alpine_hut: 'HUT', wilderness_hut: 'HUT', shelter: 'SHEL', drinking_water: 'H2O' }[p.class] || null;
+  const service = !code && layer === 'poi' && SERVICES.has(p.subclass);
+  if (!code && !service) return null;
   const elevation = Number.isFinite(+p.ele) && p.ele !== null && p.ele !== '' ? +p.ele : null;
-  const group = codeGroup(code);
-  return { key: `map:${code}:${lat.toFixed(5)},${lon.toFixed(5)}`, name, lat, lon, elevation, code, group, source: 'map' };
+  const group = service ? 'services' : codeGroup(code), kindLabel = service ? humanize(p.subclass) : HUT_LABELS[p.shelter_type] || HUT_LABELS[p.subclass];
+  return { ...(kindLabel ? { kindLabel } : {}), key: `map:${code || p.subclass}:${lat.toFixed(5)},${lon.toFixed(5)}`, name, lat, lon, elevation, code, group, source: 'map' };
 }
 
 const codeGroup = code => code === 'PPL' ? 'settlements' : ['LK', 'STM', 'SEA', 'SPR', 'H2O', 'GLC'].includes(code) ? 'water' : ['HUT', 'SHEL'].includes(code) ? 'cabins' : 'peaks';
+
+// --- Huts and bivouacs from Terra's hut files, one per z8 cell. `readCell(x, y)`
+// gives a cell's huts ([] where there is none); a hut near a cell edge is in both.
+const HUT_RADIUS = 150000, Z14_UNITS = 2 ** 26, GEONAMES_SAME = 300;
+export async function hutsAround(center, readCell) {
+  const { cellsFor, HUT_KINDS } = globalThis.TerraTrails;
+  const dLat = HUT_RADIUS / 111195, north = Math.min(85, center[0] + dLat), south = Math.max(-85, center[0] - dLat);
+  const dLon = Math.min(179, dLat / Math.cos(Math.max(Math.abs(north), Math.abs(south)) * Math.PI / 180));
+  const cells = new Map(cellsFor([center[1] - dLon, south, center[1] + dLon, north]).map(c => [c.key, c]));
+  const lists = await Promise.all([...cells.values()].map(c => readCell(c.x, c.y).catch(() => [])));
+  const huts = new Map();
+  for (const { kind, ele, name, x, y } of lists.flat()) {
+    if (!name) continue;
+    const lon = x / Z14_UNITS * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / Z14_UNITS))) * 180 / Math.PI;
+    if (terrainFeaturePosition(center, lat, lon).distance > HUT_RADIUS) continue;
+    const kindLabel = HUT_LABELS[HUT_KINDS[kind]], key = `hut:${x},${y}`;
+    huts.set(key, { key, name, lat, lon, elevation: ele, code: kind === 3 ? 'SHEL' : 'HUT', group: 'cabins', source: 'OpenStreetMap', ...(kindLabel ? { kindLabel } : {}) });
+  }
+  return [...huts.values()];
+}
+// The catalogue with these huts; GeoNames' own copy of one (often spelled
+// differently) is left out.
+export function withHuts(features, huts) {
+  const grid = new Map(), cell = (lat, lon) => `${Math.floor(lat * 100)},${Math.floor(lon * 100)}`;
+  for (const h of huts) { const k = cell(h.lat, h.lon); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(h); }
+  const known = f => {
+    for (const a of [-.01, 0, .01]) for (const b of [-.01, 0, .01]) if (grid.get(cell(f.lat + a, f.lon + b))?.some(h => terrainFeaturePosition([h.lat, h.lon], f.lat, f.lon).distance < GEONAMES_SAME)) return true;
+    return false;
+  };
+  return [...features.filter(f => f.code !== 'HUT' || !known(f)), ...huts];
+}
 
 // --- Worldwide names: Photon, komoot's OpenStreetMap geocoder (CORS, word
 // prefixes, results biased towards the map centre). Public fair-use server:
 // queries wait for a typing pause and repeat queries come from memory.
 export const PHOTON_URL = 'https://photon.komoot.io/api/';
 // OSM tags Photon may return (alternatives); everything else is left out.
-const PHOTON_TAGS = ['natural', 'place', 'water', 'waterway', 'mountain_pass', 'tourism:alpine_hut', 'tourism:wilderness_hut', 'amenity:shelter', 'tourism:viewpoint', 'amenity:drinking_water'];
+const PHOTON_TAGS = ['natural', 'place', 'water', 'waterway', 'mountain_pass', 'tourism:alpine_hut', 'tourism:wilderness_hut', 'amenity:shelter', 'tourism:viewpoint', 'amenity:drinking_water', 'tourism:hotel', 'tourism:motel', 'tourism:hostel', 'tourism:guest_house', 'tourism:chalet', 'amenity:restaurant'];
 const PHOTON_CODES = {
   'natural:peak': 'PK', 'natural:volcano': 'VLC', 'natural:hill': 'HLL', 'natural:saddle': 'PASS', 'natural:water': 'LK', 'natural:spring': 'SPR', 'natural:glacier': 'GLC', 'natural:bay': 'SEA', 'natural:strait': 'SEA',
   'waterway:river': 'STM', 'waterway:stream': 'STM', 'waterway:canal': 'STM', 'place:sea': 'SEA', 'place:ocean': 'SEA',
@@ -101,8 +143,9 @@ export function photonFeature(f) {
   if (!p.name || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   const key = p.osm_key, value = p.osm_value;
   const code = PHOTON_CODES[`${key}:${value}`] || (key === 'water' ? 'LK' : key === 'mountain_pass' ? 'PASS' : key === 'place' && SETTLEMENTS.has(value) ? 'PPL' : null);
-  if (!code && !['natural', 'place', 'water', 'waterway'].includes(key)) return null;
-  const group = code ? codeGroup(code) : key === 'place' ? 'settlements' : key === 'natural' ? 'peaks' : 'water';
+  const service = ['tourism', 'amenity'].includes(key) && SERVICES.has(value);
+  if (!code && !service && !['natural', 'place', 'water', 'waterway'].includes(key)) return null;
+  const group = service ? 'services' : code ? codeGroup(code) : key === 'place' ? 'settlements' : key === 'natural' ? 'peaks' : 'water';
   const country = (p.countrycode && countryName(p.countrycode)) || p.country;
   const region = [p.state || p.county, country].filter((v, i, all) => v && all.indexOf(v) === i).join(', ');
   // Photon's extent is [west, north, east, south].
@@ -111,17 +154,21 @@ export function photonFeature(f) {
 }
 // Worldwide names for a query, near `center` first. Merges Photon's
 // duplicates (a village and its municipality, a river's segments).
-export async function searchWorld(query, center, { signal, fetchImpl = fetch, limit = 20 } = {}) {
+export async function searchWorld(query, center, { signal, fetchImpl = fetch, limit = 40 } = {}) {
   const url = new URL(PHOTON_URL);
   url.searchParams.set('q', query); url.searchParams.set('limit', limit); url.searchParams.set('lang', photonLanguage());
   if (center) { url.searchParams.set('lat', center[0].toFixed(3)); url.searchParams.set('lon', center[1].toFixed(3)); }
   for (const tag of PHOTON_TAGS) url.searchParams.append('osm_tag', tag);
   const response = await fetchImpl(url, { signal });
   if (!response.ok) throw new Error(`Photon: HTTP ${response.status}`);
+  // Hotels and restaurants go after the places that carry the name, before
+  // Photon's looser matches, nearest first. Its first answer stays: "Firenze" finds Florence.
+  const tier = (f, i) => f.group === 'services' ? 1 : i === 0 || matchScore(f.name, query) !== null ? 0 : 2;
+  const found = ((await response.json()).features || []).map(photonFeature).filter(Boolean).map((f, i) => [tier(f, i), f, center && f.group === 'services' ? terrainFeaturePosition(center, f.lat, f.lon).distance : 0]).sort((a, b) => a[0] - b[0] || a[2] - b[2]);
   const out = [];
-  for (const f of (await response.json()).features || []) {
-    const feature = photonFeature(f);
-    if (feature && !out.some(o => fold(o.name) === fold(feature.name) && o.group === feature.group && terrainFeaturePosition([o.lat, o.lon], feature.lat, feature.lon).distance < 3000)) out.push(feature);
+  for (const [, feature] of found) {
+    if (feature.group === 'services' && out.some(o => fold(o.name) === fold(feature.name) && terrainFeaturePosition([o.lat, o.lon], feature.lat, feature.lon).distance < 400)) continue;
+    if (!out.some(o => fold(o.name) === fold(feature.name) && o.group === feature.group && terrainFeaturePosition([o.lat, o.lon], feature.lat, feature.lon).distance < (feature.group === 'services' ? 400 : 3000))) out.push(feature);
   }
   return out;
 }

@@ -25,7 +25,7 @@ import { limbRadius, appendLunarLimb } from './lunarlimb.js';
 const SOLID = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']);
 const SUN_GLOW_REACH = 9;
 const FLAT = () => 0;
-export const SKY_LAYERS = { horizon: 'flat', ground: true, atmosphere: true, milkyway: true, constellations: false, boundaries: false, ecliptic: false, horizontal: false, equatorial: false, galactic: false, deep: false, minor: false, satellites: true, framing: false, labels: true, labelSize: 14, moonSize: 'magnitude' };
+export const SKY_LAYERS = { horizon: 'flat', ground: true, atmosphere: true, milkyway: true, constellations: false, boundaries: false, ecliptic: false, horizontal: false, equatorial: false, galactic: false, deep: false, minor: false, comets: true, satellites: true, framing: false, labels: true, labelSize: 14, moonSize: 'magnitude' };
 // The diagonal of the view spans 140° at scale 1.
 export const skyRadius = (W, H, scale) => Math.hypot(W, H) / 2 / Math.tan(35 * R) * scale;
 // The default direction: toward the Sun near sunrise or sunset, otherwise
@@ -357,7 +357,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   for (const o of [...frame.bodies].sort((a, b) => b.dist - a.dist)) {
     if (o.hidden) continue;
     const minor = o.body === 'minor' || o.body === 'comet';
-    if (o.body === 'satellite' || minor && !opts.minor && o.name !== view.selected && !view.revealed?.has(o.name)) continue;
+    if (o.body === 'satellite' || minor && !opts.minor && !(o.bright && opts.comets) && o.name !== view.selected && !view.revealed?.has(o.name)) continue;
     const q = xy(o);
     const pxPerRad = pxPerRadAt(q);
     const extent = diskOf(o, pxPerRad) * (o.body === 'saturn' ? 2.34 : o.body === 'moon' ? 1.01 : 1);
@@ -446,7 +446,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     objects.push({ ...o, x: q.x, y: q.y, radius: Math.max(r, 4),
       ...skyPointHit(o.mag + (opts.atmosphere ? atmosphericExtinction(o.alt, air) : 0), limit, r, resolved) });
     // Close-up disks identify themselves; omit both the name and its leader.
-    if (!SOLID.has(o.body) || o.body === 'sun' || r < 40) labels.push({ labelKind: 'solar', ...q, name: o.name, color: o.body === 'sun' || o.body === 'moon' ? '#fff1c9' : '#ffc98f', r: Math.max(r, 3), priority: o.name === view.selected ? 0 : minor ? 2 : 1, important: !minor, mag: o.mag });
+    if (!SOLID.has(o.body) || o.body === 'sun' || r < 40) labels.push({ labelKind: 'solar', ...q, name: o.name, color: o.body === 'sun' || o.body === 'moon' ? '#fff1c9' : '#ffc98f', r: Math.max(r, 3), priority: o.name === view.selected ? 0 : minor && !o.bright ? 2 : 1, important: !minor || !!o.bright, mag: o.mag });
   }
   // Test each moon against the viewport, independently of its planet.
   // Recenter the system tracer on the moon, preserving its mapped face,

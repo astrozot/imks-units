@@ -30,7 +30,8 @@ import { mountTimezoneMap } from './timezonemap.js';
 import tzlookup from './tzlookup.js';
 import { timezoneAt } from './timezoneboundaries.js';
 import { SAT_GROUPS, chosenGroups, chooseGroups, loadSatellites, onSatellites, satelliteList, satelliteStatus } from './satellites.js';
-import { stepPlaybackSpeed, formatPlaybackSpeed, setSatellites, skyObjectAt, skyFrame, createSkyAnimator, skyChart, unprojectSky, rotateSky, chartRadius, objectDetails, catalogDetailCoordinates, chartLegend, placeLabels, searchSky, searchAngularField, findObject, limitTime, pointVector, unit3, dot3, esc, R, SKY_IDENTITY, DEFAULT_LAYERS, lookAt, projectVector, refractVector, refraction, horizonToJ2000, setFaintStars, faintCount, faintDepth, faintHasRadialVelocities, setMinorBodies, hasMoons, horizontalVector, diskRadius, horizonToGalactic } from './coelum.js';
+import { BRIGHT, loadComets, onComets, cometList, cometStatus } from './comets.js';
+import { stepPlaybackSpeed, formatPlaybackSpeed, setSatellites, setComets, skyObjectAt, skyFrame, createSkyAnimator, skyChart, unprojectSky, rotateSky, chartRadius, objectDetails, catalogDetailCoordinates, chartLegend, placeLabels, searchSky, searchAngularField, findObject, limitTime, pointVector, unit3, dot3, esc, R, SKY_IDENTITY, DEFAULT_LAYERS, lookAt, projectVector, refractVector, refraction, horizonToJ2000, setFaintStars, faintCount, faintDepth, faintHasRadialVelocities, setMinorBodies, hasMoons, horizontalVector, diskRadius, horizonToGalactic } from './coelum.js';
 import { observerOrigin, riseSet, planetOf, siderealTime, deltaT, deltaTError, season, moonsInRange, moonSpan } from './astro.js';
 import { DELTA_T_SHIFTS, deltaTShift, setDeltaTShift } from './deltatshift.js';
 import { searchPlaces, fetchPlace, fetchElevation, PLACE_LOOKUP_VERSION } from './lookup.js';
@@ -195,7 +196,7 @@ const ICONS = {
 const LAYERS = [
   ['ground', 'Ground', 'chart sky'], ['atmosphere', 'Atmosphere', 'sky'], ['milkyway', 'Milky Way', 'chart sky'],
   ['constellations', 'Constellations', 'chart sky'], ['boundaries', 'Boundaries', 'chart sky'], ['ecliptic', 'Ecliptic', 'chart sky'],
-  ['horizontal', 'Alt / Az grid', 'chart sky'], ['equatorial', 'RA / Dec grid', 'chart sky'], ['galactic', 'Galactic l / b grid', 'chart sky'], ['deep', 'Deep sky', 'chart sky'], ['minor', 'Minor planets', 'chart sky'], ['satellites', 'Satellites', 'chart sky'], ['framing', 'Framing', 'chart sky'], ['labels', 'Labels', 'chart sky'], ['peakNames', 'Peaks', 'sky'],
+  ['horizontal', 'Alt / Az grid', 'chart sky'], ['equatorial', 'RA / Dec grid', 'chart sky'], ['galactic', 'Galactic l / b grid', 'chart sky'], ['deep', 'Deep sky', 'chart sky'], ['minor', 'Minor planets', 'chart sky'], ['comets', 'Bright comets', 'chart sky'], ['satellites', 'Satellites', 'chart sky'], ['framing', 'Framing', 'chart sky'], ['labels', 'Labels', 'chart sky'], ['peakNames', 'Peaks', 'sky'],
 ];
 // Layer controls use the approved 24-unit drawings at the rail’s 22 px size.
 const gridIcon = (label, tilt) => icon(`<g transform="translate(-0.5 4.5) scale(0.76)" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><g transform="rotate(${tilt} 12 12)"><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6.5q7 4 14 0M5 17.5q7-4 14 0"/></g></g><text x="25" y="5.5" text-anchor="end" fill="currentColor" stroke="none" font-family="system-ui, sans-serif" font-size="8.5" font-weight="700">${label}</text>`);
@@ -220,13 +221,14 @@ export const LAYER_ICONS = {
   horizontal: gridIcon('AZ', 0),
   equatorial: gridIcon('EQ', -25),
   galactic: gridIcon('GA', -60),
+  comets: icon('<circle cx="7.5" cy="16.5" r="3.5" fill="currentColor" stroke="none"/><path d="M7.5 10.5 18 3M11 13 21 4M13.5 16.5 21 10"/>'),
   framing: icon('<path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><circle cx="12" cy="12" r="4.5"/>'),
   measure: icon('<circle cx="4.5" cy="17.5" r="2.5"/><circle cx="19.5" cy="8.5" r="2.5"/><path d="M5.8 15.2C8.2 11 12 8.6 17 8.3"/>'),
   red: icon('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><path d="M14.8 13.6A3.3 3.3 0 1 1 11 9a2.7 2.7 0 0 0 3.8 4.6Z" fill="currentColor"/>'),
   configure: icon('<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>'),
 };
 const LAYER_COLORS = [['White', '#e6edf7'], ['Gold', '#e3b45c'], ['Red', '#ed8585'], ['Green', '#7fbf8f'], ['Blue', '#6f95e6'], ['Violet', '#c2a0d7'], ['Cyan', '#7ccbd1']];
-const CONFIGURABLE_LAYERS = ['ground', 'atmosphere', 'milkyway', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'satellites', 'framing', 'labels', 'peakNames'];
+const CONFIGURABLE_LAYERS = ['ground', 'atmosphere', 'milkyway', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'comets', 'satellites', 'framing', 'labels', 'peakNames'];
 const MODES = { chart: 'Chart', sky: 'Sky' };
 // Match the chart and Sky limits, with enough magnification for mapped
 // moons; the separate planet view remains available for their systems.
@@ -364,6 +366,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     ['galactic', 'Galactic l / b grid', 'chart sky', `${layerSwitch('galactic')}${colorChoices('galactic')}`],
     ['deep', 'Deep sky', 'chart sky', `${layerSwitch('deep')}<div class="coelum-downloads"><h3>Deep-sky catalog</h3><p class="coelum-panel-note" data-openngc-note></p><button type="button" class="coelum-chip" data-openngc="download">Download OpenNGC</button> <button type="button" class="coelum-chip" data-openngc="remove" hidden>Remove download</button></div>`],
     ['minor', 'Minor planets', 'chart sky', `${layerSwitch('minor')}`],
+    ['comets', 'Bright comets', 'chart sky', `${layerSwitch('comets')}<div class="coelum-downloads"><p data-comets-now></p><p class="coelum-panel-note">Comets to about magnitude ${BRIGHT}, within reach of binoculars in a dark sky. Their brightness is a forecast, often a magnitude or two off.</p><p class="coelum-panel-note" data-comets-note></p><button type="button" class="coelum-chip" data-comets="update">Update now</button></div>`],
     ['satellites', 'Satellites', 'chart sky', `${layerSwitch('satellites')}<div class="coelum-downloads coelum-satellites"><h3>Satellites</h3>
           <div class="coelum-switches">${SAT_GROUPS.map(([g, label]) => `<label><input type="checkbox" role="switch" data-satellite-group="${g}"><span>${label}</span></label>`).join('')}</div>
           <p class="coelum-panel-note coelum-satellite-note"></p><button type="button" class="coelum-chip" data-satellites="update">Update now</button></div>`],
@@ -779,7 +782,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   let size = 360, height = 360;
   let place = [...model.place], placeLabel = observerOrigin(place) === 'barycentric' ? 'Sun' : model.label;
   setMinorBodies(options.minorBodies?.() || []);
-  setSatellites(satelliteList());
+  setSatellites(satelliteList()); setComets(cometList());
   let t = model.t, frame = skyFrame(t, place), drawn, playing = false, last = 0, selected = null, unlitLunar = null, detailHTML = '';
   // Objects explicitly revealed by selection stay visible after the card closes.
   const revealed = new Set();
@@ -1051,6 +1054,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     const feature = [...(drawn?.lunarFeatures || []), ...(drawn?.marsFeatures || []), ...(drawn?.terrainFeatures || [])].find((f) => f.key === selected) || (selected === followTarget && findTerrainFeature(selected));
     if ((selected?.startsWith('lunar:') || selected?.startsWith('mars:') || selected?.startsWith('terrain:')) && !feature) { selected = null; unlitLunar = null; clearDetail(); }
     root.classList.toggle('coelum-has-selection', Boolean(selected));
+    if (!panels.terrain.hidden) showComets();
     root.classList.toggle('coelum-show-detail', Boolean(selected) && detailShown);
     const sun = frame.bodies[0].alt, condition = sun >= 0 ? 'Daylight' : sun >= -6 ? 'Civil twilight' : sun >= -12 ? 'Nautical twilight' : sun >= -18 ? 'Astr. twilight' : 'Night';
     const timeText = skyStatusTime(t, timeZone());
@@ -1915,6 +1919,22 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (root.isConnected) { showSatellites(); if (!playing) draw(true); }
   });
 
+  // The bright comets at the date shown, and the state of their orbits.
+  const cometsNow = $('[data-comets-now]'), cometsNote = $('[data-comets-note]'), cometsUpdate = $('[data-comets="update"]');
+  const showComets = () => {
+    const st = cometStatus(), shown = frame.bodies.filter((o) => o.bright && !o.outOfRange).sort((a, b) => a.mag - b.mag);
+    const set = (el, text) => { if (el.dataset.text !== text) { el.dataset.text = text; el.textContent = text; } };
+    set(cometsNow, !st.count ? 'The list of comets is not on this device yet.' : shown.length ? `At this date: ${shown.map((o) => `${o.name} (${o.mag.toFixed(1)})`).join(', ')}.` : 'None is that bright at this date.');
+    set(cometsNote, st.busy ? 'Getting the comets from the Minor Planet Center…'
+      : `${st.fetched ? `Orbits from the Minor Planet Center, ${new Date(st.fetched).toISOString().slice(0, 10)}. ` : ''}Updated once a day when online, kept for offline use.${st.error ? ` ${st.error}.` : ''}`);
+    cometsUpdate.disabled = st.busy;
+  };
+  const stopComets = onComets((list) => {
+    if (!root.isConnected) return;
+    if (!cometStatus().busy) { setComets(list); animator = null; if (!playing) draw(true); }
+    showComets();
+  });
+
   // Local terrain is generated in a cancellable worker and retained offline.
   const terrainNote = $('.coelum-terrain-note');
   let terrainJob = null, terrainNamesJob = null, terrainRestoreSerial = 0, terrainPhase = '';
@@ -2632,7 +2652,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       if (o.outOfRange) hidden = `Not displayed: orbital elements for ${o.orbitYears}`;
       else if (frame.deep.includes(o) && !L.deep) hidden = 'Not displayed: Deep sky layer is off';
       else if (o.type === 'constellation' && !L.constellations) hidden = 'Not displayed: Constellations layer is off';
-      else if ((o.body === 'minor' || o.body === 'comet') && !L.minor && o.name !== selected && !revealed.has(o.name)) hidden = 'Not displayed: Minor planets layer is off';
+      else if (o.bright && !L.comets && !L.minor && o.name !== selected && !revealed.has(o.name)) hidden = 'Not displayed: Bright comets layer is off';
+      else if (!o.bright && (o.body === 'minor' || o.body === 'comet') && !L.minor && o.name !== selected && !revealed.has(o.name)) hidden = 'Not displayed: Minor planets layer is off';
       else if (o.body === 'satellite' && !L.satellites && o.name !== selected && !revealed.has(o.name)) hidden = 'Not displayed: Satellites layer is off';
       else if (o.hidden) hidden = 'Not displayed in the current view';
       else if (mode === 'chart' && o.type === 'star' && !o.body && o.mag - (L.starBoost || 0) > L.magnitude) hidden = 'Not displayed: fainter than the magnitude limit';
@@ -2798,7 +2819,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       }
       if (ev.target.dataset.layer === 'ground') layers.chart.ground = layers.sky.ground = ev.target.checked;
       // An explicit layer change takes precedence over earlier reveals.
-      const bodies = ev.target.dataset.layer === 'minor' ? ['minor', 'comet'] : ev.target.dataset.layer === 'satellites' ? ['satellite'] : [];
+      const bodies = ev.target.dataset.layer === 'minor' ? ['minor', 'comet'] : ev.target.dataset.layer === 'comets' ? ['comet'] : ev.target.dataset.layer === 'satellites' ? ['satellite'] : [];
       for (const name of revealed) if (bodies.includes(findObject(frame, name)?.body)) revealed.delete(name);
     }
     if (ev.target.dataset.framing) chooseFraming(ev.target.tagName === 'SELECT' ? { [ev.target.dataset.framing]: ev.target.value } : {}); // (a refused number goes back)
@@ -2998,6 +3019,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     if (placeChoice === 'geocentric' || placeChoice === 'barycentric') { setPlace({ lat: place[0], lon: place[1], h: 0, origin: placeChoice, name: placeChoice === 'geocentric' ? 'Earth center' : 'Sun' }); return; }
     if (placeChoice === 'original') { setPlace({ lat: model.place[0], lon: model.place[1], h: model.place[2] || 0, name: model.label, origin: model.place[3] }); return; }
     if (placeChoice === 'here') { await useCurrentLocation(); return; }
+    if (ev.target.closest('[data-comets="update"]')) { loadComets({ force: true }); showComets(); return; }
     if (ev.target.closest('[data-satellites="update"]')) { loadSatellites({ force: true }); showSatellites(); return; }
     const terrainAction = ev.target.closest('[data-terrain]')?.dataset.terrain;
     if (terrainAction === 'refresh') { chooseHorizon('terrain', true); return; }
@@ -3314,10 +3336,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }
   });
   syncLayers();
-  showFaint(); showOpenNGC(); showTerrain(); showSatellites();
+  showFaint(); showOpenNGC(); showTerrain(); showSatellites(); showComets();
   layers.sky.onTerrainRedraw = () => { if (root.isConnected) draw(); };
   terrainForPlace();
-  loadSatellites();
+  loadSatellites(); loadComets();
   if (options.standalone) { root.classList.add('coelum-standalone'); fullscreen(true, false); }
   draw();
   loadOpenNGC().then(() => { if (root.isConnected) { showOpenNGC(); animator = null; draw(true); } });
@@ -3339,7 +3361,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   resize.observe($('.coelum-timebar'));
   const stopLanguage = onLanguageChange(() => { if (chosenResult && input.value) input.value = shownName(chosenResult); animator = null; detailHTML = ''; updateUI(true); draw(); });
   const lifetime = new MutationObserver(() => {
-    if (!root.isConnected) { precipitation.destroy(); stopCamera(); window.removeEventListener('pagehide', cameraPageHide); stopLanguage(); closeTimezoneMap(false); closeDateWheels(false); cancelSkyPress(); cancelTerrain(); terrainSurface = null; terrainNames = null; setTerrain(null); applyHorizon(); releaseTerrainRaster(ctx); precisePosition.destroy(); hideDetailEvents(); stopAlmanac?.(); placeMap?.destroy(); stopPageZoom(); panelDismissal.abort(); moonEventsList.close(); stopSatellites(); stopOrientation(); cancelAnimationFrame(animation); cancelAnimationFrame(flight); cancelAnimationFrame(pending); clearTimeout(idleTimer); cancelResetHold(); for (const hold of controlHolds.values()) hold.cancel(); resize.disconnect(); lifetime.disconnect(); }
+    if (!root.isConnected) { precipitation.destroy(); stopCamera(); window.removeEventListener('pagehide', cameraPageHide); stopLanguage(); closeTimezoneMap(false); closeDateWheels(false); cancelSkyPress(); cancelTerrain(); terrainSurface = null; terrainNames = null; setTerrain(null); applyHorizon(); releaseTerrainRaster(ctx); precisePosition.destroy(); hideDetailEvents(); stopAlmanac?.(); placeMap?.destroy(); stopPageZoom(); panelDismissal.abort(); moonEventsList.close(); stopSatellites(); stopComets(); stopOrientation(); cancelAnimationFrame(animation); cancelAnimationFrame(flight); cancelAnimationFrame(pending); clearTimeout(idleTimer); cancelResetHold(); for (const hold of controlHolds.values()) hold.cancel(); resize.disconnect(); lifetime.disconnect(); }
   });
   lifetime.observe(root.closest('.sheet') || document.body, { childList: true, subtree: true });
   // A selected location is stored separately from the lookup cache. Repair it

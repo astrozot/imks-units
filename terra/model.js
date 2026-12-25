@@ -1,6 +1,9 @@
 import { THEME_IDS, DEFAULT_THEME, theme } from './themes.js';
 // Path colours: null follows the map template.
-export const DEFAULTS = Object.freeze({ template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, pois: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', trails: false, official: false, radar: false, rainView: 'radar', snow: false, snowView: 'forecast', storms: false, stormView: 'forecast', wind: false, windHeight: 2500, windAnimate: false, temperature: false, cloud: false, avalanche: false, avalancheView: 'regions', terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
+export const DEFAULTS = Object.freeze({ template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, pois: true, services: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', trails: false, official: false, radar: false, rainView: 'radar', snow: false, snowView: 'forecast', storms: false, stormView: 'forecast', wind: false, windHeight: 2500, windAnimate: false, temperature: false, cloud: false, avalanche: false, avalancheView: 'regions', terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
+// The map's hotels and restaurants (OpenStreetMap types, the base map's poi subclasses).
+export const LODGING = ['hotel', 'motel', 'hostel', 'guest_house', 'bed_and_breakfast', 'chalet', 'dormitory'];
+export const SERVICE_KINDS = [...LODGING, 'restaurant'];
 export const WALKING_TIMES = ['tobler-mod', 'tobler', 'din'];
 // Geological map: one rock-type palette everywhere, or each survey's own map.
 export const GEOLOGY_STYLES = ['rocks', 'maps'];
@@ -26,7 +29,7 @@ export function preferences(value = {}) {
   // A colour equal to the template's is not a choice (older versions stored the defaults).
   const lines = theme(result.template).lines;
   for (const k of COLOR_KEYS) if (/^#[0-9a-f]{6}$/i.test(value[k]) && value[k].toLowerCase() !== lines[k]) result[k] = value[k];
-  for (const k of ['contours', 'hillshade', 'relief', 'pois', 'bike', 'aerial', 'geology', 'trails', 'official', 'radar', 'snow', 'storms', 'wind', 'windAnimate', 'temperature', 'cloud', 'avalanche', 'terrain3d', 'skyline', 'center', 'weather']) if (typeof value[k] === 'boolean') result[k] = value[k];
+  for (const k of ['contours', 'hillshade', 'relief', 'pois', 'services', 'bike', 'aerial', 'geology', 'trails', 'official', 'radar', 'snow', 'storms', 'wind', 'windAnimate', 'temperature', 'cloud', 'avalanche', 'terrain3d', 'skyline', 'center', 'weather']) if (typeof value[k] === 'boolean') result[k] = value[k];
   result.labels = { ...DEFAULTS.labels };
   for (const k of Object.keys(DEFAULTS.labels)) if (typeof value.labels?.[k] === 'boolean') result.labels[k] = value.labels[k];
   if ([20, 50, 100].includes(value.interval)) result.interval = value.interval;

@@ -54,7 +54,7 @@ try {
   assert.equal(await leftArrow.isVisible(), false);
   assert.equal(await rightArrow.isVisible(), false);
   assert.ok(await configure.evaluate(el => el.parentElement.classList.contains('coelum-layer-toggles')));
-  assert.equal(await bar.locator('[data-toggle-layer]:visible').count(), 15);
+  assert.equal(await bar.locator('[data-toggle-layer]:visible').count(), 16);
   const geometry = () => page.evaluate(() => {
     const bar = document.querySelector('.coelum-layerbar').getBoundingClientRect();
     const anchor = document.querySelector('[data-action="layers"]').getBoundingClientRect();
@@ -75,7 +75,7 @@ try {
     await button.click(); assert.deepEqual(await state(), ['clouds', 'true', true, true]);
     assert.ok(await bar.isVisible(), 'Toggling leaves the bar open');
   }
-  for (const key of ['milkyway', 'constellations', 'boundaries', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'minor', 'satellites', 'labels']) {
+  for (const key of ['milkyway', 'constellations', 'boundaries', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'minor', 'comets', 'satellites', 'labels']) {
     const button = page.locator(`[data-toggle-layer="${key}"]`), checkbox = page.locator(`[data-layer="${key}"]`);
     const before = await checkbox.isChecked();
     await button.click();
@@ -149,7 +149,7 @@ try {
   await open();
   // Topic holds open one modal, retain settings, and consume their release tap.
   const topicDialog = page.locator('.coelum-topic-dialog');
-  for (const key of ['ground', 'atmosphere', 'milkyway', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'satellites', 'framing', 'labels', 'peakNames']) {
+  for (const key of ['ground', 'atmosphere', 'milkyway', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'comets', 'satellites', 'framing', 'labels', 'peakNames']) {
     const button = page.locator(`[data-toggle-layer="${key}"]`);
     const previous = await button.getAttribute('aria-pressed');
     const box = await button.boundingBox();

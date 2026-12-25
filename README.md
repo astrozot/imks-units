@@ -968,6 +968,19 @@ standard magnitudes (`js/satmags.js`; regenerate with
 calculator knows them by CelesTrak's names (`passes("SL-16 R/B #22285",
 today)` for one of several with a name).
 
+Comets (`js/comets.js`) come from the Minor Planet Center's file of their orbits
+(`CometEls.txt`, 170 kB), fetched once a day and kept like the satellites. The
+*Bright comets* layer, on by default in both views, shows those brighter than
+about magnitude 8.5 at the date shown and at least 15° from the Sun; those to
+magnitude 11 are found by the search, and the *Minor planets* layer draws them
+too. Lost comets and fragments of a listed comet are left out, and so are dates
+too far from the orbits' epoch. Magnitudes are forecasts, M1 + 5 log Δ + K log r,
+often a magnitude or two off, more for new comets. For 2P, 7P, 10P and 104P, where
+the MPC's values are magnitudes too faint, H1 and K1 are the BAA Comet
+Section's (*Comet Prospects for 2027*). The calculator reads the same list
+(`mag("2P", now)`). `node tests/comets.mjs` and `node tests/comets-browser.mjs`
+check it, with some lines of the file in `tests/fixtures/comets.txt`.
+
 The bottom location selector also offers **Earth center** (geocentric) and
 **Sun** (the solar system barycenter; barycentric, close to heliocentric).
 These origins update positions, distances, parallax and aberration, including
@@ -1022,8 +1035,8 @@ civil time, including daylight-saving transitions. Dates with no crossing say so
 looking at from the place in that observing night, with the naked eye,
 binoculars or a small telescope (`js/tonight.js`; the choice is kept).
 Candidates are the Moon, the planets, the built-in deep-sky objects (not the
-nebulae that want a filter or a camera), 24 double stars and the comets looked
-up. The ranking adds up the height at the highest dark moment, the hours of the
+nebulae that want a filter or a camera), 24 double stars and the comets to
+magnitude 11 (a bright one within reach is always on the first page). The ranking adds up the height at the highest dark moment, the hours of the
 best time (up to four), the light to spare over the instrument's limit (magnitude
 4.8, 7.5 or 10.5; for doubles, of the fainter star) and how much there is to
 see; moonlight, *Light pollution* and nights without full darkness lower

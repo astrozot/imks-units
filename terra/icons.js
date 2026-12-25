@@ -1,6 +1,7 @@
 // Map pictograms drawn on demand with Canvas 2D, so the map needs no sprite
 // server (and works offline). Names: 'peak', 'saddle', 'poi-<subclass>',
 // 'place-<type>[-fav]' (your saved places, see places.js).
+import { LODGING } from './model.js';
 import { placeType, FAVOURITE_COLOR } from './places.js';
 const SCALE = 2;
 const KINDS = {
@@ -9,7 +10,8 @@ const KINDS = {
   camp_site: ['#3f7d3a', 'tent'], picnic_site: ['#3f7d3a', 'table'], viewpoint: ['#7448b0', 'view'],
   toilets: ['#6b6f73', 'wc'], bicycle_repair_station: ['#6a3fc1', 'bike'], bicycle_rental: ['#6a3fc1', 'bike'],
   information: ['#9a6b1f', 'info'], guidepost: ['#9a6b1f', 'post'], parking: ['#2f62a8', 'parking'],
-  waterfall: ['#2b84c6', 'wave'], cave_entrance: ['#5b4b3d', 'cave'],
+  waterfall: ['#2b84c6', 'wave'], cave_entrance: ['#5b4b3d', 'cave'], restaurant: ['#c8701e', 'fork'],
+  ...Object.fromEntries(LODGING.map(kind => [kind, ['#a3475f', 'bed']])),
 };
 export const poiColor = kind => KINDS[kind]?.[0] || '#5a6b55';
 
@@ -43,6 +45,9 @@ function glyph(g, shape, s) {
     case 'fork':
       path([-3, -6], [-3, 6]); g.stroke(); path([-5, -6], [-5, -2.5], [-1, -2.5], [-1, -6]); g.stroke();
       g.beginPath(); g.moveTo(c + 3.5 * u, c + 6 * u); g.lineTo(c + 3.5 * u, c - 6 * u); g.quadraticCurveTo(c + 6 * u, c - 3 * u, c + 3.5 * u, c); g.stroke(); break;
+    case 'bed':
+      path([-6, -4.5], [-6, 5]); g.stroke(); path([-6, 2.5], [6, 2.5], [6, 5]); g.stroke(); g.fillRect(c - 1 * u, c - 1.5 * u, 7 * u, 4 * u);
+      g.beginPath(); g.arc(c - 3.2 * u, c - .2 * u, 1.5 * u, 0, Math.PI * 2); g.fill(); break;
     case 'camera':
       g.fillRect(c - 6 * u, c - 3 * u, 12 * u, 8.5 * u); g.fillRect(c - 2.5 * u, c - 5 * u, 5 * u, 2.5 * u);
       g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(c, c + 1.2 * u, 2.4 * u, 0, Math.PI * 2); g.fill(); g.globalCompositeOperation = 'source-over'; break;

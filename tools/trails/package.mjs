@@ -10,7 +10,7 @@
 // official.mjs) in the manifest.
 //
 // Huts and bivouacs: a <name>.huts file beside a <name>.ways input (written by
-// TrailsProfile --huts) is packed into one small gzipped "TRH1" file per z8
+// TrailsProfile --huts) is packed into one small gzipped "TRH2" file per z8
 // cell, <x>-<y>.huts, read by terra/trails.js (parseHuts), apart from the
 // trail cells so the map can show huts from z9 without the larger trail cells.
 //
@@ -68,9 +68,10 @@ for (const input of inputs) {
   for (let p = 0; p < buf.length;) {
     const type = buf[p], id = buf.readBigInt64BE(p + 1), kind = buf[p + 9], ele = buf.readInt32BE(p + 10); p += 14;
     const n = buf.readUInt16BE(p); p += 2; const name = buf.toString('utf8', p, p + n); p += n;
+    const m = buf.readUInt16BE(p); p += 2; const phone = buf.toString('utf8', p, p + m); p += m;
     const x = buf.readInt32BE(p), y = buf.readInt32BE(p + 4); p += 8;
     if (type > 2 || kind < 1 || kind > 3) throw new Error(`Hut ${type}/${id}: unexpected attributes`);
-    hutsById.set(`${type}/${id}`, { kind, ele: ele === NO_ELE ? null : ele, name, x, y });
+    hutsById.set(`${type}/${id}`, { kind, ele: ele === NO_ELE ? null : ele, name, phone, x, y });
   }
 }
 const huts = [], hutGrid = new Map(), hutKey = (x, y) => `${Math.floor(x / HUT_SAME)},${Math.floor(y / HUT_SAME)}`;
@@ -79,7 +80,7 @@ for (const hut of [...hutsById.values()].sort((a, b) => score(b) - score(a))) {
   let twin = null;
   for (let dx = -1; dx <= 1 && !twin; dx++) for (let dy = -1; dy <= 1 && !twin; dy++)
     twin = (hutGrid.get(hutKey(hut.x + dx * HUT_SAME, hut.y + dy * HUT_SAME)) || []).find(h => h.kind === hut.kind && Math.hypot(h.x - hut.x, h.y - hut.y) <= HUT_SAME && (!h.name || !hut.name || h.name === hut.name));
-  if (twin) continue;
+  if (twin) { twin.phone ||= hut.phone; continue; }
   huts.push(hut);
   const k = hutKey(hut.x, hut.y); if (!hutGrid.has(k)) hutGrid.set(k, []); hutGrid.get(k).push(hut);
 }
@@ -142,12 +143,12 @@ for (const hut of huts) {
 manifest.huts = {};
 for (const [key, list] of [...hutCells].sort()) {
   list.sort((a, b) => a.kind - b.kind || a.y - b.y || a.x - b.x);
-  const out = [...Buffer.from('TRH1')];
+  const out = [...Buffer.from('TRH2')];
   varint(out, list.length);
   let px = 0, py = 0;
   for (const h of list) {
-    const name = Buffer.from(h.name);
-    varint(out, h.kind); varint(out, h.ele === null ? 0 : zz(h.ele) + 1); varint(out, name.length); out.push(...name);
+    const name = Buffer.from(h.name), phone = Buffer.from(h.phone);
+    varint(out, h.kind); varint(out, h.ele === null ? 0 : zz(h.ele) + 1); varint(out, name.length); out.push(...name); varint(out, phone.length); out.push(...phone);
     varint(out, zz(h.x - px)); varint(out, zz(h.y - py)); px = h.x; py = h.y;
   }
   const file = zlib.gzipSync(Buffer.from(out), { level: 9 });
@@ -160,4 +161,4 @@ fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
 fs.writeFileSync(path.join(publicDir, '_headers'), `/*\n  Access-Control-Allow-Origin: *\n  Cache-Control: public, max-age=86400\n`);
 const sizes = Object.values(manifest.cells).sort((a, b) => a - b), total = sizes.reduce((a, b) => a + b, 0);
 const hutBytes = Object.values(manifest.huts);
-console.log(JSON.stringify({ ways: ways.length, graded: ways.filter(w => w.off).length, huts: huts.length, hutCells: hutBytes.length, hutMaxKB: Math.round(Math.max(0, ...hutBytes) / 1e3), cells: sizes.length, totalMB: +(total / 1e6).toFixed(1), medianKB: Math.round(sizes[sizes.length >> 1] / 1e3), maxKB: Math.round(sizes.at(-1) / 1e3) }));
+console.log(JSON.stringify({ ways: ways.length, graded: ways.filter(w => w.off).length, huts: huts.length, hutPhones: huts.filter(h => h.phone).length, hutCells: hutBytes.length, hutMaxKB: Math.round(Math.max(0, ...hutBytes) / 1e3), cells: sizes.length, totalMB: +(total / 1e6).toFixed(1), medianKB: Math.round(sizes[sizes.length >> 1] / 1e3), maxKB: Math.round(sizes.at(-1) / 1e3) }));

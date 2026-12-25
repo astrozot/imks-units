@@ -1,6 +1,6 @@
 // What is worth looking at in one observing night, for the almanac: the Moon,
 // the planets, the deep-sky objects of the built-in list, some double stars
-// and the comets looked up. Each is followed through the night as on its card
+// and the comets within reach (comets.js). Each is followed through the night as on its card
 // (detailnight.js), then ranked for the eye, binoculars or a small telescope.
 import { skyFrame, findObject } from './coelum.js';
 import { horizontal } from './astro.js';
@@ -82,7 +82,8 @@ export function tonightScore(candidate, aid, lightPollution = 0) {
   if ((kind === 'galaxy' || kind === 'nebula') && o.size?.[0]) margin -= 0.7 * Math.max(0, o.mag + 2.5 * Math.log10(Math.PI / 4 * o.size[0] * (o.size[1] || o.size[0])) - 13);
   if (margin < 0) return null;
   const famous = (SHOWPIECES.has(o.name) ? 0.5 : 0) + (/^M\d/.test(o.name) ? 0.2 : 0) + (kind !== 'planet' && (o.description || '').split(' · ').some((s) => /[a-z]{3}/.test(s) && !/\d/.test(s)) ? 0.4 : 0);
-  const sight = SIGHT[aid][o.body] ?? (kind === 'comet' ? 0.8 : kind === 'double' ? 0.3 + (SHOWPIECES.has(o.name) ? 0.5 : 0) : famous);
+  // (a bright comet is rare: worth the place even low in the sky)
+  const sight = SIGHT[aid][o.body] ?? (kind === 'comet' ? (o.bright ? 1.7 : 0.8) : kind === 'double' ? 0.3 + (SHOWPIECES.has(o.name) ? 0.5 : 0) : famous);
   return 2 * sine + Math.min(1, (best.end - best.start) / 4 / 3600) + Math.min(1.2, margin / 3) + sight - 0.4 * drowned;
 }
 
@@ -96,6 +97,13 @@ export function rankTonight(candidates, aid, { lightPollution = 0, each = 4 } = 
       seen.add(c.o.name);
       return c.kind === 'planet' || c.kind === 'moon' || (count[c.kind] = (count[c.kind] || 0) + 1) <= each;
     });
+}
+
+// The first rows of the list; a bright comet is always among them, last if
+// its score alone would leave it out.
+export function firstRows(ranked, count) {
+  const rows = ranked.slice(0, count), comets = ranked.slice(count).filter((c) => c.kind === 'comet' && c.o.bright);
+  return [...rows.slice(0, count - comets.length), ...comets];
 }
 
 // Follows every candidate through the night. Fixed objects are sampled every

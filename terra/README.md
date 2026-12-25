@@ -72,8 +72,10 @@ is shared with Coelum.
 **Search** (magnifier, or `/` on a keyboard) finds summits, passes, huts,
 towns, lakes and rivers within 150 km of the map centre, ignoring accents and
 matching word beginnings, nearest first. Names come from the same catalogue as
-panorama labels (OpenStreetMap and GeoNames) plus the names in the map tiles
-already loaded. Inside an area saved with panoramas the catalogue is read
+panorama labels (OpenStreetMap and GeoNames), Terra's hut files (every mapped
+hut and bivouac in the countries they cover, with saved areas' own offline)
+and the names in the map tiles already loaded; hotels and restaurants come only
+from those tiles, and are listed after the rest. Inside an area saved with panoramas the catalogue is read
 offline from the area's package; elsewhere offline, only loaded map names are
 searched. Choosing a result centres the map and opens its details.
 
@@ -82,7 +84,8 @@ remembered). Up to three matching saved places and names on the loaded map
 stay on top, followed by [Photon](https://photon.komoot.io/) results (komoot's OpenStreetMap geocoder),
 favouring places near the map centre; each shows its region and country.
 Queries start after 3 letters and a short typing pause, and repeat queries are
-answered from memory, to stay within Photon's fair-use terms. Lakes, towns and
+answered from memory, to stay within Photon's fair-use terms. Hotels and
+restaurants come after the places that carry the searched name. Lakes, towns and
 regions are framed by their extent. The panorama's search stays local.
 
 **Saved places.** In a place's panel, **Favourite** saves a place you like
@@ -793,7 +796,21 @@ leaves out many paths, so routes appear there only on the paths it draws.
   11, the others from 12). They come from Terra's hut files (built with the
   trail cells, see [tools/trails](../tools/trails/README.md)) where these
   exist; elsewhere the base map's own huts show from zoom 12–14. Mapped water is not a guarantee of supply or
-  potability. Peaks (▲) and passes (`)(`) show their mapped elevation.
+  potability.
+- **Hotels & restaurants** (their own switch): lodging and restaurants from
+  zoom 14, names from zoom 16. They give way to every other icon and label,
+  so in towns only some show until you zoom in. Those named as mountain inns
+  (Albergo Rifugio Graziani, a hotel in OpenStreetMap) always show from zoom
+  14, with their name.
+- **Phone and address** of a staffed hut, hotel or restaurant appear in its
+  panel (tap the number to call). A hut's number comes from Terra's hut files,
+  so it also shows offline in saved areas (for areas saved before these files
+  had numbers, once a hut there has been seen online). The rest is looked up online, one place at a
+  time, with OpenStreetMap's [Nominatim](https://nominatim.org/), and kept on
+  the device, so places opened before show them offline (the last 300). About
+  half of the staffed huts and hotels have a number there; the panel says when
+  one has none. For a saved place only its position is sent, not your name for it.
+- Peaks (▲) and passes (`)(`) show their mapped elevation.
 
 **Options** offers four map styles: **Classic**, **Contrast** (deeper colours,
 stronger relief and contours, darker labels, for bright sun), **Muted** (a pale
@@ -1175,6 +1192,10 @@ EUMETNET OPERA composites (CC BY 4.0).
 Worldwide search: [Photon](https://photon.komoot.io/) public API by komoot
 (OpenStreetMap data, ODbL), fair use only; the typed query is sent to komoot.
 A self-hosted Photon needs only `PHOTON_URL` in `search.js` changed.
+
+Phone numbers and addresses: [Nominatim](https://nominatim.openstreetmap.org/)
+(OpenStreetMap data, ODbL), at most one request a second; the opened place's
+name and position are sent (`contacts.js`).
 
 Vendored browser distributions, with no runtime CDN dependency:
 

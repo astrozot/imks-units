@@ -1,4 +1,4 @@
-import { cyclingFilter, hikingFilter, footwayFilter } from './model.js';
+import { cyclingFilter, hikingFilter, footwayFilter, SERVICE_KINDS } from './model.js';
 import { theme, lineColor } from './themes.js';
 import './trails.js';
 import './geology-tiles.js';
@@ -175,6 +175,13 @@ export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrost
 
   // Labels, least important first (MapLibre draws later layers on top).
   layers.push({ id: 'contour-labels', type: 'symbol', source: 'contour', 'source-layer': 'contours', filter: ['all', ['!=', ['get', 'ele'], 0], ['>', ['get', 'level'], 0], ['==', ['%', ['get', 'ele'], 100], 0]], layout: { ...label(['to-string', ['get', 'ele']], 10, REGULAR), 'symbol-placement': 'line', 'text-padding': 12, 'text-max-angle': 25, ...visible(settings.contours) }, paint: halo(T.text.contour, 1.6, T.contourHalo) });
+  // Mountain inns mapped as hotels or restaurants (by name: "Albergo Rifugio
+  // Graziani") rank with the huts instead, below.
+  const lowerName = ['downcase', ['coalesce', ['get', 'name'], '']], mountainInn = ['any', ...['rifugio', 'malga', 'baita', 'capanna', 'hütte', 'schutzhaus', 'berghaus', 'refuge', 'refugio'].map(word => ['in', word, lowerName])];
+  // Hotels and restaurants: the first point layer, so every other label and
+  // icon takes its place before them. The base map has them from z14.
+  add('services', 'symbol', 'poi', halo(T.text.poi), { minzoom: 14, filter: ['all', match('subclass', SERVICE_KINDS), ['!', mountainInn]], layout: { 'icon-image': ['concat', 'poi-', ['get', 'subclass']], 'icon-size': zoom(14, .65, 17, .95), 'icon-padding': 3, 'symbol-sort-key': ['to-number', ['get', 'rank'], 99],
+    ...label(['step', ['zoom'], '', 16, NAME], 10.5, MEDIUM, { 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true }), ...visible(settings.services) } });
   add('waterway-names', 'symbol', 'waterway', halo(T.text.water), { minzoom: 11, filter: ['has', 'name'], layout: { ...label(NAME, 11, ITALIC), 'symbol-placement': 'line', 'text-letter-spacing': .05 } });
   add('water-names', 'symbol', 'water_name', halo(T.text.water), { layout: label(NAME, zoom(8, 11, 14, 14), ITALIC, { 'text-letter-spacing': .08 }) });
   add('road-names', 'symbol', 'transportation_name', halo(T.text.road), { minzoom: 13, filter: match('class', major), layout: { ...label(NAME, 11, REGULAR), 'symbol-placement': 'line' } });
@@ -189,6 +196,9 @@ export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrost
   const poiFilter = ['all', ['any', match('class', outdoor), match('subclass', outdoor)], ['!', ['has', 'terra_hut']]];
   add('outdoor-points', 'symbol', 'poi', halo(T.text.poi), { minzoom: 12, filter: poiFilter, layout: { 'icon-image': ['concat', 'poi-', ['coalesce', ['get', 'subclass'], ['get', 'class']]], 'icon-size': zoom(12, .7, 15, 1), 'icon-padding': 1, 'symbol-sort-key': ['match', ['get', 'subclass'], ['drinking_water', 'alpine_hut', 'wilderness_hut'], 0, ['spring', 'shelter', 'viewpoint'], 1, 2],
     ...label(['step', ['zoom'], '', 14, NAME], 10.5, MEDIUM, { 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true }), ...visible(settings.pois) } });
+  // Often at a pass, beside its symbol and signposts: drawn even where they touch.
+  add('inns', 'symbol', 'poi', halo(T.text.poi), { minzoom: 14, filter: ['all', match('subclass', SERVICE_KINDS), mountainInn], layout: { 'icon-image': ['concat', 'poi-', ['get', 'subclass']], 'icon-size': zoom(14, .8, 16, 1), 'icon-padding': 1, 'icon-allow-overlap': true,
+    ...label(NAME, 10.5, MEDIUM, { 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true }), ...visible(settings.services) } });
   // Huts, bivouacs and basic shelters from Terra's hut files (trails.js addHuts),
   // which choose the kinds per zoom: staffed huts from z9, bivouacs from z10,
   // shelters from z12. Above the other points, so they keep their place; names
