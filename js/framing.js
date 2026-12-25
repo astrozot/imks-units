@@ -13,8 +13,9 @@ export const FRAMING_DEFAULTS = Object.freeze({
   kind: 'eyepiece', telescope: 1000, eyepiece: 25, apparent: 50, barlow: 1, binoculars: 6.5,
   lens: 200, reducer: 1, sensor: 'Full frame', width: 36, height: 24, up: 'north', angle: 0,
 });
-const RANGES = { telescope: [50, 20000], eyepiece: [1, 100], apparent: [20, 120], barlow: [0.2, 10], binoculars: [0.5, 20],
+export const FRAMING_RANGES = { telescope: [50, 20000], eyepiece: [1, 100], apparent: [20, 120], barlow: [0.2, 10], binoculars: [0.5, 20],
   lens: [8, 20000], reducer: [0.2, 10], width: [1, 100], height: [1, 100], angle: [-360, 360] };
+const RANGES = FRAMING_RANGES;
 // Saved or typed values, each kept only if it makes sense
 export function framingSettings(value = {}, previous = FRAMING_DEFAULTS) {
   const out = { ...FRAMING_DEFAULTS, ...previous };
@@ -44,12 +45,12 @@ export function framingField(s) {
 }
 export const framingExtent = (f) => (f.round ? f.width : 2 * Math.atan(Math.hypot(Math.tan(f.width / 2 * R), Math.tan(f.height / 2 * R))) / R);
 
-const angleText = (x) => (x >= 10 ? `${x.toFixed(1)}°` : x >= 1 ? `${x.toFixed(2)}°` : `${(x * 60).toFixed(x * 60 >= 10 ? 0 : 1)}′`);
+export const framingFieldText = (x) => (x >= 10 ? `${x.toFixed(1)}°` : x >= 1 ? `${x.toFixed(2)}°` : `${(x * 60).toFixed(x * 60 >= 10 ? 0 : 1)}′`);
 const plain = (x) => String(Math.round(x * 100) / 100);
 export function framingText(s) {
   const f = framingField(s);
-  if (f.power) return `${plain(s.eyepiece)} mm · ${f.power < 10 ? f.power.toFixed(1) : Math.round(f.power)}× · ${angleText(f.width)}`;
-  return f.round ? angleText(f.width) : `${plain(s.lens * s.reducer)} mm · ${angleText(f.width)} × ${angleText(f.height)}`;
+  if (f.power) return `${plain(s.eyepiece)} mm · ${f.power < 10 ? f.power.toFixed(1) : Math.round(f.power)}× · ${framingFieldText(f.width)}`;
+  return f.round ? framingFieldText(f.width) : `${plain(s.lens * s.reducer)} mm · ${framingFieldText(f.width)} × ${framingFieldText(f.height)}`;
 }
 
 // The outline, in pixels from the centre of the view (y down). rotation: the
@@ -85,6 +86,7 @@ export function framingOutline(s, rotation, pole, radius, stereographic) {
 
 const field = (key, label, step) => `<label>${label} <input type="number" inputmode="decimal" data-framing="${key}" min="${RANGES[key][0]}" max="${RANGES[key][1]}" step="${step}"></label>`;
 export const framingControls = () => `<div class="coelum-selects coelum-framing-fields"><label>Equipment <select data-framing="kind"><option value="eyepiece">Telescope and eyepiece</option><option value="binoculars">Binoculars</option><option value="camera">Camera with lens or telescope</option></select></label></div>
+  <div class="coelum-equipment" data-equipment-list></div>
   <div class="coelum-selects coelum-framing-fields" data-framing-kind="eyepiece">${field('telescope', 'Telescope focal length (mm)', 'any')}${field('eyepiece', 'Eyepiece focal length (mm)', 'any')}${field('apparent', 'Apparent field of the eyepiece (°)', 'any')}${field('barlow', 'Barlow or reducer (×)', 'any')}</div>
   <div class="coelum-selects coelum-framing-fields" data-framing-kind="binoculars">${field('binoculars', 'True field (°)', 'any')}</div>
   <div class="coelum-selects coelum-framing-fields" data-framing-kind="camera">${field('lens', 'Lens or telescope focal length (mm)', 'any')}${field('reducer', 'Barlow or reducer (×)', 'any')}<label>Sensor <select data-framing="sensor">${SENSORS.map(([name, w, h]) => `<option value="${name}">${name} · ${w} × ${h} mm</option>`).join('')}<option value="custom">Custom</option></select></label><span class="coelum-framing-size" data-framing-custom>${field('width', 'Sensor width (mm)', 'any')}${field('height', 'Sensor height (mm)', 'any')}</span><label>Top of the frame <select data-framing="up"><option value="north">Celestial north</option><option value="zenith">Zenith (level camera)</option></select></label>${field('angle', 'Rotation (°, counterclockwise)', 'any')}</div>

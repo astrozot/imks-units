@@ -7,7 +7,9 @@ import { setWeatherRefraction } from './refraction.js';
 import {detailRiseSet} from './detailriseset.js';
 import { objectNight, nightMarkup, markNight } from './detailnight.js';
 import { redMode, setRedMode } from './redmode.js';
+import { skyglowAt, SKYGLOW_YEAR } from './skyglow.js';
 import { separation, positionAngle, greatCircle, unrefractVector, separationText, positionAngleText } from './angulardistance.js';
+import { storedEquipment, storeEquipment, equipmentList, equipmentMarkup, pieceNow, suggestedName, withPiece, switchable, nextPiece, inUse, typesFor } from './equipment.js';
 import { FRAMING_DEFAULTS, framingSettings, framingField, framingExtent, framingText, framingOutline, framingControls } from './framing.js';
 import {trajectoryCoordinates,relativeTrajectoryVector} from './skytrajectory.js';
 import { loadOpenNGC, downloadOpenNGC, removeOpenNGC, openNGCCount } from './deepcatalog.js';
@@ -354,7 +356,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         <p class="coelum-panel-note" data-atmosphere-forecast-note></p><div class="coelum-selects">
         <label>Pressure (hPa) <input type="number" min="0" max="1100" step="1" placeholder="Auto from elevation" data-atmosphere-setting="pressure"></label>
         <label>Temperature (°C) <input type="number" min="-80" max="60" step="1" data-atmosphere-setting="temperature"></label></div>
-        <div class="coelum-terrain-exposure">${[['humidity', 'Relative humidity', 0, 100, 1], ['aerosol', 'Aerosol haze', 0, 5, 0.1], ['lightPollution', 'Light pollution', 0, 9, 1]].map(([key, label, min, max, step]) => `<label>${label} <input type="range" min="${min}" max="${max}" step="${step}" data-atmosphere-setting="${key}"><output data-atmosphere-output="${key}"></output></label>`).join('')}</div>
+        <div class="coelum-terrain-exposure">${[['humidity', 'Relative humidity', 0, 100, 1], ['aerosol', 'Aerosol haze', 0, 5, 0.1]].map(([key, label, min, max, step]) => `<label>${label} <input type="range" min="${min}" max="${max}" step="${step}" data-atmosphere-setting="${key}"><output data-atmosphere-output="${key}"></output></label>`).join('')}</div>
+        <div class="coelum-switches"><label><input type="checkbox" role="switch" data-pollution-auto><span>Light pollution of the place</span></label></div><p class="coelum-panel-note" data-pollution-note hidden></p>
+        <div class="coelum-terrain-exposure"><label>Light pollution <input type="range" min="0" max="9" step="0.1" data-atmosphere-setting="lightPollution"><output data-atmosphere-output="lightPollution"></output></label></div>
         <p class="coelum-panel-note">From the weather forecast, pressure, temperature, humidity and haze follow the forecast for the place and the chart’s hour (Open-Meteo; haze from the Copernicus CAMS aerosol optical depth), from yesterday to 7 days ahead; at other times, and offline without a saved forecast, the values set here apply. The forecast’s cloud layers are drawn too (their heights, cover and kinds are forecast, the shapes only plausible), hiding the stars behind them and dimming the terrain’s light; with local terrain, snow lies above the snow line of the places around. Leave pressure empty to follow elevation. Aerosol haze: 0 pristine, 1 clear, 5 hazy. Light pollution: 0 dark sky, 9 inner city. Applies to Sky; rise and set calculations use standard refraction.</p>`],
     ['milkyway', 'Milky Way', 'chart sky', `${layerSwitch('milkyway')}<div class="coelum-selects"><label data-modes="chart">Stars to magnitude <select data-limit>${[3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => `<option value="${n}" ${n === 6 ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><div class="coelum-downloads coelum-star-downloads"><h3>Fainter stars</h3><p class="coelum-panel-note coelum-faint-note"></p>
           <div class="coelum-catalog-choices" role="radiogroup" aria-label="Downloaded star catalog">${Object.keys(STAR_FILES).map((k) => `<label><span><input type="radio" name="${id}-catalog" value="${k}" data-download="${k}"> ${k}</span><small data-catalog-space="${k}"></small></label>`).join('')}</div><label class="coelum-catalog-select">Magnitude limit <select data-catalog-select><option value="" disabled>Choose a catalog</option>${Object.keys(STAR_FILES).map((k) => `<option value="${k}">${k}</option>`).join('')}</select></label><button type="button" class="coelum-chip" data-download="refresh" hidden>Update star motions</button> <button type="button" class="coelum-chip" data-download="remove">Remove</button></div><div class="coelum-downloads"><h3>Moon detail</h3><p class="coelum-panel-note" data-moon-detail-note>${MOON_DETAIL_NOTE}</p><button type="button" class="coelum-chip" data-moon-detail="download">Download high resolution</button> <button type="button" class="coelum-chip" data-moon-detail="remove" hidden>Remove download</button></div>`],
@@ -392,6 +396,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       <svg class="coelum-framing" hidden aria-hidden="true"><path class="coelum-framing-shade"/><path class="coelum-framing-line"/><path class="coelum-framing-line"/><text text-anchor="middle"/></svg>
       <svg class="coelum-measure" hidden aria-hidden="true"><path/><circle r="8"/><circle r="8"/><text text-anchor="middle"/></svg>
       <div class="coelum-measure-bar" role="group" aria-label="Angular distance" hidden><p translate="no" role="status"></p><button type="button" class="coelum-btn coelum-btn-small" data-action="measure-end" aria-label="Stop measuring" title="Stop measuring">${ICONS.close}</button></div>
+      <div class="coelum-framing-bar" role="group" aria-label="Equipment" hidden><button type="button" class="coelum-btn coelum-btn-small" data-equipment="previous" aria-label="Previous equipment" title="Previous equipment">${icon('<path d="m15 18-6-6 6-6"/>')}</button><button type="button" class="coelum-framing-name" data-equipment="open" title="Framing"><span translate="no"></span></button><button type="button" class="coelum-btn coelum-btn-small" data-equipment="next" aria-label="Next equipment" title="Next equipment">${icon('<path d="m9 18 6-6-6-6"/>')}</button></div>
       <svg class="coelum-follow-guide" hidden role="img" aria-label="Find selected object">
         <g class="coelum-follow-marker"><circle/><path d="M0 0H18M10 -8L18 0 10 8"/></g>
         <text text-anchor="middle"></text>
@@ -605,6 +610,18 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   let airPreferences = atmosphereSettings();
   try { airPreferences = atmosphereSettings(JSON.parse(localStorage.getItem('imks-coelum-atmosphere') || '{}')); } catch { /* private mode */ }
   layers.sky.atmosphereSettings = airPreferences;
+  // The place's light pollution (skyglow.js), unless the user sets it: a
+  // value set before this choice existed stays.
+  let autoPollution = !airPreferences.lightPollution, glow = null, glowKey = '', glowReady = Promise.resolve();
+  try { const saved = localStorage.getItem('imks-coelum-light-pollution'); if (saved) autoPollution = saved === 'auto'; } catch { /* private mode */ }
+  const ensureGlow = () => {
+    const p = autoPollution && observerOrigin(place) === 'topocentric' ? place : null, key = p ? `${p[0].toFixed(3)},${p[1].toFixed(3)}` : '';
+    if (key === glowKey) return;
+    glowKey = key; glow = null;
+    if (p) glowReady = skyglowAt(p).then((g) => g || { outside: true }, (error) => ({ error: error.message })).then((g) => { if (glowKey === key && root.isConnected) { glow = g; draw(); } });
+  };
+  // the settings with it, where it is known
+  const withGlow = (air) => { ensureGlow(); return autoPollution && Number.isFinite(glow?.level) ? { ...air, lightPollution: glow.level } : air; };
   // Air from the forecast (weather.js): the forecast's values replace the
   // set ones (not light pollution) for the chart's hour, at the place, when
   // the forecast covers it. Snow on local terrain from the snow line of the
@@ -658,9 +675,10 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   };
   // Clear sky (atmosphere without clouds, with the forecast on): standard
   // clear air, its pressure following the elevation, with no fog, rain or
-  // snow. Light pollution stays the user's.
+  // snow. Light pollution stays.
   const clearSky = () => !cloudsShown;
-  const effectiveAir = () => {
+  const effectiveAir = () => withGlow(forecastOrSetAir());
+  const forecastOrSetAir = () => {
     forecastAir = null;
     if (!airForecast || observerOrigin(place) !== 'topocentric') return airPreferences;
     if (clearSky()) return forecastAir = atmosphereSettings({ ...ATMOSPHERE_DEFAULTS, lightPollution: airPreferences.lightPollution });
@@ -717,23 +735,29 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   };
   let airControlsKey = '';
   const airControls = () => {
-    const shown = forecastAir || airPreferences, snow = skySnow(), clouds = skyClouds();
+    const shown = withGlow(forecastAir || airPreferences), snow = skySnow(), clouds = skyClouds();
     // Each sentence (and each cloud layer) is its own element, so that the
     // page's translation (i18n.js) finds whole messages.
     const sentence = (text) => `<span>${esc(text)}</span>`;
     const cloudText = clouds ? (clouds.layers.length ? ` ${sentence('Clouds:')} ${clouds.layers.map(l => sentence(`${CLOUD_NAMES[l.kind]} ${cloudCoverPercent(l.cover)} % at ${(Math.round(l.base / 100) / 10).toLocaleString()}–${(Math.round(l.top / 100) / 10).toLocaleString()} km`)).join(', ')}.` : ` ${sentence('No clouds.')}`) : '';
-    const k = JSON.stringify([shown, !!forecastAir, airForecast, clearSky(), skyForecast?.fetched, skyForecast?.error, snow?.line, snow?.snowy, cloudText]);
+    const k = JSON.stringify([shown, autoPollution, glow, !!forecastAir, airForecast, clearSky(), skyForecast?.fetched, skyForecast?.error, snow?.line, snow?.snowy, cloudText]);
     if (k === airControlsKey) return;
     airControlsKey = k;
     for (const el of root.querySelectorAll('[data-atmosphere-setting]')) {
       el.value = shown[el.dataset.atmosphereSetting] ?? '';
-      el.disabled = !!forecastAir && el.dataset.atmosphereSetting !== 'lightPollution';
+      el.disabled = el.dataset.atmosphereSetting === 'lightPollution' ? autoPollution && Number.isFinite(glow?.level) : !!forecastAir;
     }
     for (const el of root.querySelectorAll('[data-atmosphere-output]')) {
       const key = el.dataset.atmosphereOutput;
       el.value = `${shown[key]}${key === 'humidity' ? '%' : key === 'aerosol' ? '×' : ''}`;
     }
     for (const el of root.querySelectorAll('[data-atmosphere-forecast]')) el.checked = airForecast;
+    for (const el of root.querySelectorAll('[data-pollution-auto]')) el.checked = autoPollution;
+    const atlas = `<a href="https://djlorenz.github.io/astronomy/lp/" target="_blank" rel="noopener">Light Pollution Atlas ${SKYGLOW_YEAR}</a>`;
+    const glowNote = !autoPollution || observerOrigin(place) !== 'topocentric' ? '' : !glow ? sentence('Loading the light pollution of the place…')
+      : glow.error ? `${sentence(glow.error)}. ${sentence('The value below applies.')}` : glow.outside ? `${sentence('The place is outside the atlas (65° S to 75° N).')} ${sentence('The value below applies.')}`
+        : `${sentence(`Night sky at the zenith here: about ${glow.brightness.toFixed(1)} mag/arcsec² (22.0 without artificial light).`)} ${atlas}, D. Lorenz (VIIRS, EOG).`;
+    for (const el of root.querySelectorAll('[data-pollution-note]')) { el.innerHTML = glowNote; el.hidden = !glowNote; }
     const age = skyForecast?.fetched ? Math.round((Date.now() - skyForecast.fetched) / 60000) : null;
     const snowText = snow ? ` ${sentence(snow.snowy ? `Snow on the terrain above about ${Math.round(snow.line / 50) * 50} m.` : 'No snow on the terrain.')}` : '';
     const note = !airForecast ? '' : clearSky() && forecastAir ? sentence('Clear sky: standard clear air, with pressure from the elevation; no clouds, fog, rain or snow.') : forecastAir ? `${sentence(`Forecast for this place and hour, updated ${age < 90 ? `${age} min` : `${Math.round(age / 60)} h`} ago${skyForecast.stale ? ' (saved; may be outdated)' : ''}${skyForecast.nearby ? `, from a saved forecast ${skyForecast.nearby.km.toFixed(0)} km away` : ''}.`)}${cloudText}${snowText} ${sentence(`${WEATHER_ATTRIBUTION}.`)}`
@@ -753,7 +777,16 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     airPreferences = atmosphereSettings({ ...airPreferences, [key]: ev.target.value === '' ? null : Number(ev.target.value) });
     saveAir(); updateUI(true); draw();
   });
+  const choosePollution = (auto) => {
+    autoPollution = auto;
+    try { localStorage.setItem('imks-coelum-light-pollution', auto ? 'auto' : 'set'); } catch { /* private mode */ }
+  };
   root.addEventListener('change', ev => {
+    if (ev.target.matches('[data-pollution-auto]')) {
+      // set by hand, it starts from the place's
+      if (!ev.target.checked && Number.isFinite(glow?.level)) airPreferences = atmosphereSettings({ ...airPreferences, lightPollution: glow.level });
+      choosePollution(ev.target.checked); saveAir(); updateUI(true); draw(); return;
+    }
     if (!ev.target.matches('[data-atmosphere-forecast]')) return;
     airForecast = ev.target.checked;
     try { localStorage.setItem('imks-coelum-air-forecast', String(airForecast)); } catch { /* private mode */ }
@@ -813,9 +846,56 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   let framing = framingSettings();
   try { framing = framingSettings(JSON.parse(localStorage.getItem('imks-coelum-framing') || '{}')); } catch { /* private mode */ }
   const frameSvg = $('.coelum-framing'), [frameShade, frameLine, frameTop] = frameSvg.querySelectorAll('path'), frameText = frameSvg.querySelector('text');
+  // The user's telescopes, eyepieces and cameras (equipment.js), to switch
+  // in the panel or, over the sky, with the bar's arrows
+  let equipment = storedEquipment(), savingPiece = null, removingPieces = false, equipmentHTML = '';
+  const equipmentBox = $('[data-equipment-list]'), framingBar = $('.coelum-framing-bar'), framingName = framingBar.querySelector('[data-equipment="open"] span');
+  const showEquipment = () => {
+    const html = equipmentMarkup(equipment, framing, { saving: savingPiece, removing: removingPieces });
+    if (html === equipmentHTML) return;
+    const old = equipmentBox.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
+    equipmentBox.innerHTML = equipmentHTML = html;
+    if (!old) return;
+    const buttons = [...equipmentBox.querySelectorAll('button, input')];
+    (buttons.find((b) => b.dataset.equipment === old.equipment && b.dataset.type === old.type && b.dataset.name === old.name) || buttons.find((b) => old.type && b.dataset.type === old.type) || buttons[0])?.focus({ preventScroll: true });
+  };
+  const usePiece = (p) => {
+    chooseFraming(withPiece(p, framing)); draw();
+    // fields are compared at one scale, unless this one is lost in it
+    const ratio = framingScale() / currentView().scale;
+    if (layers[mode].framing && !moons && (ratio > 4 || ratio < 0.6)) zoomToFrame();
+  };
+  const savePiece = () => {
+    const p = savingPiece && pieceNow(framing, savingPiece.type, savingPiece.name);
+    if (!p) { equipmentBox.querySelector('[data-equipment-name]')?.focus(); return; }
+    equipment = equipmentList([...equipment, p]);
+    if (!storeEquipment(equipment)) say('The list could not be saved on this device.');
+    savingPiece = null; showEquipment(); draw();
+  };
+  const equipmentClick = (button) => {
+    const action = button.dataset.equipment, chosen = equipment.find((p) => p.type === button.dataset.type && p.name === button.dataset.name);
+    if (action === 'previous' || action === 'next') { const p = nextPiece(switchable(equipment, framing), framing, action === 'next' ? 1 : -1); if (p) usePiece(p); }
+    else if (action === 'open') openLayerTopic('framing', button);
+    else if (action === 'use') { if (chosen) usePiece(chosen); }
+    else if (action === 'add') {
+      savingPiece = { type: button.dataset.type, name: suggestedName(framing, button.dataset.type) }; showEquipment();
+      const input = equipmentBox.querySelector('[data-equipment-name]'); input.focus(); input.select();
+    } else if (action === 'save') savePiece();
+    else if (action === 'cancel') { savingPiece = null; showEquipment(); }
+    else if (action === 'edit') { removingPieces = !removingPieces; savingPiece = null; showEquipment(); }
+    else if (action === 'remove') {
+      equipment = equipment.filter((p) => p !== chosen); storeEquipment(equipment);
+      if (!equipment.length) removingPieces = false;
+      showEquipment(); draw();
+    }
+  };
+  root.addEventListener('input', (ev) => { if (savingPiece && ev.target.matches('[data-equipment-name]')) savingPiece.name = ev.target.value; });
+  root.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('[data-equipment-name]')) { ev.preventDefault(); savePiece(); } });
   const drawFraming = (rotation, scale) => {
-    const on = layers[mode].framing && !moons;
+    const on = layers[mode].framing && !moons, pieces = on ? switchable(equipment, framing) : [];
     frameSvg.toggleAttribute('hidden', !on);
+    framingBar.hidden = !pieces.length;
+    if (pieces.length) { const name = pieces.find((p) => inUse(p, framing))?.name || framingText(framing); if (framingName.textContent !== name) framingName.textContent = name; }
     if (!on) return;
     const pole = framing.up === 'zenith' ? [0, 0, 1] : horizonToJ2000(frame).slice(6);
     const o = framingOutline(framing, rotation, pole, mode === 'sky' ? skyRadius(size, height, scale) : chartRadius(size, height, scale), mode === 'sky');
@@ -838,6 +918,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     for (const el of root.querySelectorAll('[data-framing-kind]')) el.hidden = el.dataset.framingKind !== framing.kind;
     $('[data-framing-custom]').hidden = framing.sensor !== 'custom';
     $('[data-framing-result]').textContent = framingText(framing);
+    if (savingPiece && !typesFor(framing.kind).includes(savingPiece.type)) savingPiece = null;
+    showEquipment();
   };
   const chooseFraming = (changes, base = framing) => {
     framing = framingSettings(changes, base);
@@ -1333,7 +1415,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
   // Fly to an object: the chart turns along a great circle (levelling its
   // horizon), the sky view pans in azimuth and altitude; both zoom in a
   // little.
-  const goTo = (o, { fit = false, field = null, apparent = false, onArrival = null } = {}) => {
+  const goTo = (o, { fit = false, field = null, exact = false, apparent = false, onArrival = null } = {}) => {
     stopCamera(); stopOrientation();
     cancelAnimationFrame(flight);
     const start = performance.now(), duration = 650, ease = (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
@@ -1355,7 +1437,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         layers.chart.magnitude = Math.max(layers.chart.magnitude, Math.ceil(o.mag - (layers.chart.starBoost || 0)));
         syncLayers();
       }
-      return Math.max(lo, Math.min(hi, Math.max(scale, pointScale)));
+      return Math.max(lo, Math.min(hi, exact ? scale : Math.max(scale, pointScale)));
     };
     if (mode === 'sky') {
       const v = skyView(), from = { ...v }; v.auto = false;
@@ -2998,6 +3080,8 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     }
     const moonDetailButton = ev.target.closest('[data-moon-detail]');
     if (moonDetailButton) { await changeMoonDetail(moonDetailButton.dataset.moonDetail); return; }
+    const equipmentButton = ev.target.closest('[data-equipment]');
+    if (equipmentButton) { equipmentClick(equipmentButton); return; }
     if (ev.target.closest('[data-framing-zoom]')) {
       layers.chart.framing = layers.sky.framing = true;
       showPanel(null); syncLayers(); zoomToFrame(); return;
@@ -3058,7 +3142,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       Object.assign(layers.chart, DEFAULT_LAYERS, { starBoost: 0 });
       Object.assign(layers.sky, SKY_LAYERS, { starBoost: 0 });
       appearance = terrainAppearance(TERRAIN_DEFAULTS); appearanceControls();
-      airPreferences = atmosphereSettings(ATMOSPHERE_DEFAULTS); showClouds(true); saveAir();
+      airPreferences = atmosphereSettings(ATMOSPHERE_DEFAULTS); choosePollution(true); showClouds(true); saveAir();
       phoneLevel = false; $('[data-orient-level]').checked = false;
       try { localStorage.setItem('imks-phone-level', 'false'); } catch { /* private mode */ }
       if (orient) applyPhone();
@@ -3411,13 +3495,26 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     // the air the sky is drawn with (set, or of the forecast for its hour)
     get air() { const { temperature, pressure } = layers.sky.atmosphereSettings; return { temperature, pressure }; },
     // the air set by the user: what the object cards and Tonight calculate with
-    get airSettings() { return airPreferences; },
+    get airSettings() { return withGlow(airPreferences); },
+    // once the place's light pollution is known, or cannot be
+    get lightPollutionReady() { ensureGlow(); return glowReady; },
     // the place's forecast, if on and if it can reach these times
     nightForecast: async (from, to) => {
       const now = Date.now() / 1000;
       if (!airForecast || !(to > now - 86400) || from > now + 16 * 86400) return null;
       const f = await loadForecast(place, { elevation: Number.isFinite(place[2]) ? place[2] : null });
       return f?.time ? f : null;
+    },
+    // the saved pieces and the telescope in use; and other settings for the
+    // framing, with an object to show in them
+    get equipment() { return { pieces: equipment, telescope: framing.telescope }; },
+    useEquipment(settings, name = null) {
+      chooseFraming(settings);
+      if (name) {
+        layers.chart.framing = layers.sky.framing = true; saveLayerPreferences(); syncLayers();
+        this.focus(name, { fit: true, field: Math.min(170, framingExtent(framingField(framing)) * 1.5), exact: true });
+      }
+      draw();
     },
     loadAlmanacTerrain: () => chooseHorizon('terrain'),
     setTime,

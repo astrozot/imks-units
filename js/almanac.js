@@ -7,7 +7,9 @@ import { refraction } from './coelum.js';
 import { drawPlanet, planetMap } from './skyview.js';
 import { t as translate } from './i18n.js';
 import { meteorShowers } from './meteors.js';
-import { AIDS, tonight, rankTonight, firstRows, drowning, nightClouds } from './tonight.js';
+import { AIDS, tonight, rankTonight, firstRows, drowning, nightClouds, wantedView } from './tonight.js';
+import { piecesFor, bestSetup } from './equipment.js';
+import { framingFieldText } from './framing.js';
 export { meteorShowers } from './meteors.js';
 
 const YEAR = 31557600;
@@ -196,13 +198,17 @@ const AID_KEY = 'imks-coelum-tonight-aid', TONIGHT_ROWS = 8;
 const storedAid = () => { try { const aid = localStorage.getItem(AID_KEY); return AIDS.includes(aid) ? aid : 'eye'; } catch { return 'eye'; } };
 
 // One object of the Tonight list; its time is that of its highest dark moment
-export function tonightRow(c, zone, lightPollution = 0) {
+// setup: the user's equipment for it (bestSetup), a button of its own
+export function tonightRow(c, zone, lightPollution = 0, setup = null) {
   const { o, night: { best } } = c, clock = t => skyClock(Math.round(t / 60) * 60, zone);
   const common = c.kind === 'double' ? '' : (o.description || '').split(' · ').find(s => /[a-z]{3}/.test(s) && !/\d/.test(s));
   const apart = c.separation >= 120 ? `${Math.round(c.separation / 60)}′ apart` : `${Math.round(c.separation)}″ apart`;
   const facts = c.kind === 'moon' ? [] : c.kind === 'double' ? ['double star', apart] : [o.type, `${c.kind === 'comet' ? 'magnitude about' : 'magnitude'} ${o.mag.toFixed(1).replace(/^-0\.0$/, '0.0').replace('-', '−')}`];
   if (c.kind !== 'moon' && c.kind !== 'planet' && best.moon?.up) facts.push(drowning(c, lightPollution).moonlight >= 1 ? 'dimmed by moonlight' : `Moon ${Math.round(best.moon.separation)}° away`);
-  return `<button type="button" class="coelum-event" data-tonight-name="${esc(o.name)}" data-tonight-time="${best.t}"><b><span>${esc(o.name)}</span>${common ? ` · <span>${esc(common)}</span>` : ''}</b><span>${clock(best.start)}–${clock(best.end)} · ${`highest at ${clock(best.t)}, ${Math.round(best.alt)}°`}</span>${facts.length ? `<small>${esc(facts.join(' · '))}</small>` : ''}</button>`;
+  const row = `<button type="button" class="coelum-event" data-tonight-name="${esc(o.name)}" data-tonight-time="${best.t}"><b><span>${esc(o.name)}</span>${common ? ` · <span>${esc(common)}</span>` : ''}</b><span>${clock(best.start)}–${clock(best.end)} · ${`highest at ${clock(best.t)}, ${Math.round(best.alt)}°`}</span>${facts.length ? `<small>${esc(facts.join(' · '))}</small>` : ''}</button>`;
+  if (!setup) return row;
+  const field = [setup.power && `${setup.power < 10 ? setup.power.toFixed(1) : Math.round(setup.power)}×`, framingFieldText(setup.field)].filter(Boolean).join(' · ');
+  return `<div class="almanac-tonight-item">${row}<button type="button" class="coelum-chip almanac-tonight-setup" data-tonight-setup="${esc(JSON.stringify(setup.settings))}"><span translate="no">${esc(setup.name)}</span> <small translate="no">${field}</small>${setup.beyond ? ' <small translate="no">·</small> <small>object larger than the field</small>' : ''}</button></div>`;
 }
 
 export const ALMANAC_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 18h10m-8 0a3 3 0 0 1 6 0M12 12v1m-5 1 1 1m9-1-1 1"/></svg>';
@@ -250,12 +256,17 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
     if (!list || !box) return;
     const lightPollution = explorer.airSettings?.lightPollution || 0;
     const ranked = rankTonight(list.candidates, aid, { lightPollution }), shown = [];
+    const { pieces = [], telescope: focal } = explorer.equipment || {}, telescopes = aid === 'telescope' && piecesFor(pieces, 'eyepiece', 'eyepiece').length ? piecesFor(pieces, 'telescope', 'eyepiece') : [];
+    const telescope = telescopes.find(p => p.focal === focal) || telescopes[0], setup = c => (aid === 'eye' ? null : bestSetup(pieces, aid, wantedView(c), telescope));
+    const suited = Boolean(telescope) || (aid === 'binoculars' && piecesFor(pieces, 'binoculars', 'binoculars').length > 0);
     for (const c of moreTonight ? ranked : firstRows(ranked, TONIGHT_ROWS)) {
       const refined = await list.refine(c);
       if (turn !== tonightDraw || list !== tonightList || !root.isConnected) return;
       if (refined?.night.best) shown.push(refined);
     }
-    box.innerHTML = shown.length ? `<div class="almanac-tonight-list">${shown.map(c => tonightRow(c, zone, lightPollution)).join('')}</div>${!moreTonight && ranked.length > TONIGHT_ROWS ? '<button type="button" class="coelum-chip" data-tonight-more>More</button>' : ''}`
+    const choice = telescopes.length > 1 ? `<div class="almanac-tonight-telescopes" role="group" aria-label="Telescope">${telescopes.map(p => `<button type="button" class="coelum-chip" data-tonight-telescope="${p.focal}" aria-pressed="${p === telescope}"><span translate="no">${esc(p.name)}</span></button>`).join('')}</div>` : '';
+    const note = aid === 'eye' || !explorer.equipment ? '' : `<p class="coelum-panel-note">${suited ? 'Under each object, what suits it best among your equipment: tap it to see the view. Apertures are not considered.' : aid === 'telescope' ? 'Save your telescope and eyepieces in Framing, in the Layers bar, to see here what suits each object best.' : 'Save your binoculars in Framing, in the Layers bar, to see here how each object fits them.'}</p>`;
+    box.innerHTML = shown.length ? `${choice}<div class="almanac-tonight-list">${shown.map(c => tonightRow(c, zone, lightPollution, setup(c))).join('')}</div>${!moreTonight && ranked.length > TONIGHT_ROWS ? '<button type="button" class="coelum-chip" data-tonight-more>More</button>' : ''}${note}`
       : `<p class="coelum-panel-note">${list.dark.length ? 'Nothing in this guide is well placed this night.' : 'It does not get dark enough this night'}</p>`;
   };
   const render = () => {
@@ -348,6 +359,20 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
         return;
       }
       if (ev.target.closest('[data-tonight-more]')) { moreTonight = true; drawTonight(); return; }
+      const telescope = ev.target.closest('[data-tonight-telescope]');
+      if (telescope) {
+        const focal = telescope.dataset.tonightTelescope;
+        explorer.useEquipment({ telescope: Number(focal) });
+        drawTonight().then(() => root.querySelector(`[data-tonight-telescope="${focal}"]`)?.focus({ preventScroll: true }));
+        return;
+      }
+      const chosenSetup = ev.target.closest('[data-tonight-setup]');
+      if (chosenSetup) {
+        const { tonightName, tonightTime } = chosenSetup.parentElement.querySelector('[data-tonight-name]').dataset;
+        explorer.closePanel(); explorer.setTime(Number(tonightTime));
+        explorer.useEquipment(JSON.parse(chosenSetup.dataset.tonightSetup), tonightName);
+        return;
+      }
       const sight = ev.target.closest('[data-tonight-name]');
       if (sight) {
         explorer.closePanel(); explorer.setTime(Number(sight.dataset.tonightTime));
@@ -403,6 +428,9 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
       try {
         list = await tonight(...almanacNight(d.mid, zone), explorer.place, terrain, { settings: explorer.airSettings, stopped: () => currentJob.stop || !root.isConnected });
         if (!list || currentJob.stop) return;
+        // (a slow connection does not hold the list)
+        await Promise.race([explorer.lightPollutionReady, new Promise(resolve => setTimeout(resolve, 3000))]);
+        if (currentJob.stop || !root.isConnected) return;
         tonightList = list;
         await drawTonight();
       } catch { failed(); return; }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { AIDS, DOUBLES, tonight, tonightCandidates, rankTonight, tonightScore, nightClouds, darkHours } from '../js/tonight.js';
+import { AIDS, DOUBLES, tonight, tonightCandidates, rankTonight, tonightScore, nightClouds, darkHours, wantedView } from '../js/tonight.js';
+import { equipmentList, bestSetup } from '../js/equipment.js';
 import { objectNight } from '../js/detailnight.js';
 import { almanacNight, tonightRow } from '../js/almanac.js';
 import { skyFrame, findObject } from '../js/coelum.js';
@@ -29,10 +30,23 @@ assert.ok(Math.abs(score(full, 'Jupiter', 'eye') - score(dark, 'Jupiter', 'eye')
 assert.equal(score(dark, 'M31', 'eye', 9), null, 'nor is M31 seen by eye from a city');
 assert.equal(score(dark, 'Castor', 'binoculars'), null, 'too close for binoculars');
 
+// The user's equipment for each object
+const kit = equipmentList([{ type: 'telescope', name: 'C8', focal: 2032 }, { type: 'telescope', name: 'ED80', focal: 600 }, { type: 'eyepiece', name: 'N31', focal: 31, apparent: 82 }, { type: 'eyepiece', name: 'P10', focal: 10, apparent: 50 },
+  { type: 'barlow', name: 'B2', factor: 2 }, { type: 'binoculars', name: '10×50', field: 6.5 }, { type: 'binoculars', name: '20×80', field: 3.2 }]);
+const suits = (name, telescope, aid = 'telescope') => bestSetup(kit, aid, wantedView(dark.candidates.find((c) => c.o.name === name) || full.candidates.find((c) => c.o.name === name)), kit.find((p) => p.name === telescope));
+assert.equal(suits('Moon', 'C8').name, 'N31'); assert.ok(suits('Moon', 'C8').field > 0.6);
+assert.equal(suits('Jupiter', 'C8').name, 'N31 + B2', '203× is more than the air allows'); assert.equal(suits('Jupiter', 'ED80').name, 'P10 + B2');
+assert.deepEqual([suits('M45', 'C8').name, suits('M45', 'C8').beyond], ['N31', true]); assert.deepEqual([suits('M45', 'ED80').name, suits('M45', 'ED80').beyond], ['N31', false]);
+assert.equal(suits('Castor', 'ED80').name, 'P10 + B2', 'a close pair'); assert.equal(suits('Mesarthim', 'ED80').name, 'P10', 'a wider one needs no Barlow');
+assert.equal(suits('M44', null, 'binoculars').name, '20×80'); assert.equal(suits('M31', null, 'binoculars').name, '10×50');
+assert.equal(suits('M31', null), null); assert.equal(bestSetup([], 'binoculars', { field: 1, most: 200 }), null); assert.equal(bestSetup(kit.filter((p) => p.type !== 'eyepiece'), 'telescope', { field: 1, most: 200 }, kit[0]), null);
+for (const c of dark.candidates) for (const p of kit.filter((p) => p.type === 'telescope')) { const s = bestSetup(kit, 'telescope', wantedView(c), p); assert.ok(s.field > 0 && s.power > 0 && s.settings.telescope === p.focal, c.o.name); }
+
 // The times shown are the card's
 const m42 = await dark.refine(dark.candidates.find((c) => c.o.name === 'M42'));
 assert.deepEqual(m42.night.best, (await objectNight(m42.o, dark.start, dark.end, place, null, { yieldTask: pause })).best);
 assert.match(tonightRow(m42, zone), /data-tonight-name="M42".*highest at \d\d:\d\d, 39°/);
+assert.match(tonightRow(m42, zone, 0, { ...suits('M42', 'C8'), name: 'N <31>' }), /N &lt;31&gt;.*66× · 1\.25°.*larger than the field/);
 assert.match(tonightRow({ ...m42, o: { ...m42.o, mag: -0.03 } }, zone), /magnitude 0\.0/);
 
 // A wall to the south takes Orion away and leaves the north

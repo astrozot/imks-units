@@ -387,7 +387,15 @@ local terrain downloads and appearance;
 Milky Way contains the fainter-star and Moon-detail downloads; Deep sky contains
 OpenNGC; Satellites contains catalog groups and updates. Atmosphere controls local pressure in hPa (empty follows elevation), temperature
 in °C, relative humidity, aerosol haze (0–5; 1 clear) and light pollution
-(0 dark sky–9 inner city). Humidity increases aerosol scattering: distant
+(0 dark sky–9 inner city). *Light pollution of the place*, on by default, sets the
+last one from David Lorenz's [Light Pollution Atlas](https://djlorenz.github.io/astronomy/lp/)
+(`js/skyglow.js`): the artificial brightness of the sky at the zenith, modelled
+from a year of VIIRS satellite images, turned into the setting that lowers the
+faintest visible star as much. The panel gives it in magnitudes per square
+arcsecond; it is not a Bortle class. It also ranks *Tonight*. A tile of 5° (about
+100 kB) is fetched for the place and kept for offline use; beyond 65° S–75° N,
+or offline without the tile, the value set by hand applies. `node tests/skyglow.mjs`
+and `node tests/skyglow-browser.mjs` check it. Humidity increases aerosol scattering: distant
 mountains lose contrast toward the sky’s own colours, sunset light is
 attenuated, and the Moon’s diffuse halo grows brighter and broader, strongest
 at full Moon. Aerosol density decreases with height; molecular scattering
@@ -1045,7 +1053,19 @@ nebulae or doubles are listed. Times are those of the object card, over the
 local skyline when it is downloaded; a tap shows the object at its highest dark
 moment. When the forecast is on and covers the night, a line gives the cloud
 cover while it is dark; it does not change the order.
-`node tests/tonight.mjs` and `node tests/tonight-browser.mjs` check it.
+
+With equipment saved in *Framing*, a button under each object names the
+binoculars, or the eyepiece (with a Barlow if it is worth the change), that suit
+it best; a tap shows the object in that field. With several telescopes, choose
+one above the list. An object with a size gets the highest magnification that
+leaves half its size of sky around it, up to 120× (150× for clusters); planets
+the highest up to 200×; double stars the lowest that sets them 8′ apart to the eye,
+from 30× to 200×; the Moon the highest that shows all of it; comets a field of
+at least 1°, up to 60×. If nothing fits, the nearest is given. Apertures are not
+known, so neither the exit pupil nor the telescope's own limits count, and the
+order of the list does not depend on the equipment.
+`node tests/tonight.mjs`, `node tests/tonight-browser.mjs` and
+`node tests/tonight-equipment-browser.mjs` check it.
 
 The card of a selected object follows it through the same observing night
 (`js/detailnight.js`): its transit, and a chart of its altitude over the
@@ -1124,6 +1144,14 @@ eyepiece is taken as its apparent field over the magnification. Drag the sky
 under the frame, or lock an object to keep it there. The equipment is saved on
 the device. `node tests/framing.mjs` checks the outline against the directions
 a camera would record, and `node tests/framing-browser.mjs` the layer.
+
+Its panel also keeps a list of your equipment (`js/equipment.js`): telescopes
+and lenses, eyepieces, Barlows and reducers, binoculars and cameras. Set the
+values, save the piece under a name, and combine the pieces at a tap; tap a
+Barlow again to take it off. With two or more eyepieces (or binoculars, or
+cameras) saved, a bar over the sky switches between them; its name opens the
+panel. The list stays on the device, and Reset all does not clear it.
+`node tests/equipment.mjs` and `node tests/equipment-browser.mjs` check it.
 
 **Angular distance** (the arc in the Layers bar, or Measure distance from here
 on an object's card; `js/angulardistance.js`) draws the great circle between two

@@ -87,6 +87,18 @@ export function tonightScore(candidate, aid, lightPollution = 0) {
   return 2 * sine + Math.min(1, (best.end - best.start) / 4 / 3600) + Math.min(1.2, margin / 3) + sight - 0.4 * drowned;
 }
 
+// The view an object asks of an eyepiece or binoculars (bestSetup in
+// equipment.js): the field (degrees) that holds it with some sky around, and
+// the magnifications worth using. A pair of stars wants to be seen 8′ apart;
+// faint glows fade when magnified; the air rarely lets more than 200× through.
+export function wantedView({ o, kind, separation }) {
+  if (kind === 'double') return { field: 0, least: Math.min(200, Math.max(30, 480 / separation)), most: 200 };
+  if (kind === 'planet') return { field: 0, most: 200 };
+  if (kind === 'moon') return { field: 0.65, most: 200 };
+  if (kind === 'comet') return { field: 1, most: 60 };
+  return { field: 1.5 * (o.size?.[0] || 0) / 60, size: (o.size?.[0] || 0) / 60, most: kind === 'cluster' ? 150 : 120 };
+}
+
 // The best of a kind, not all of them: at most `each` clusters, galaxies…
 export function rankTonight(candidates, aid, { lightPollution = 0, each = 4 } = {}) {
   const count = {}, seen = new Set();

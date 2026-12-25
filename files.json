@@ -2,20 +2,20 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v419",
-   "digest": "f98d9233f3721af3"
+   "version": "v420",
+   "digest": "d9da794bee25cde2"
   },
   "terra/sw.js": {
-   "version": "terra-v220",
-   "digest": "788275e335754ecd"
+   "version": "terra-v221",
+   "digest": "733ed40135162b0e"
   },
   "aqua/sw.js": {
    "version": "aqua-v68",
    "digest": "528f6957a406c684"
   },
   "aer/sw.js": {
-   "version": "aer-v20",
-   "digest": "50467520e8b14b94"
+   "version": "aer-v21",
+   "digest": "e90ce90f48c2e65b"
   }
  },
  "files": {
@@ -23,7 +23,7 @@
   "aer/": "c2b71eaa9e135bee",
   "aer/aer.css": "b3cc7ee50f3f93c1",
   "aer/app.js": "786235583f3fadc8",
-  "aer/config.js": "a553f109fa6199d6",
+  "aer/config.js": "2a17d4d6e4a5e5c6",
   "aer/fields.js": "92b33e12ae7af164",
   "aer/icon-180.png": "a99dd75f6d72cd2c",
   "aer/icon-192.png": "54649b2df41ce60c",
@@ -88,7 +88,7 @@
   "index.html": "39ed1a0111526a09",
   "js/aerialperspective.js": "72f873ef860321a7",
   "js/alignment.js": "a99adc58a6be33f9",
-  "js/almanac.js": "c87cfdc326781f83",
+  "js/almanac.js": "c7229090ece6d9ac",
   "js/angulardistance.js": "03813b8684c82de0",
   "js/app.js": "a75889ce98b13940",
   "js/archaeo.js": "41c53228c56837e2",
@@ -106,7 +106,7 @@
   "js/coelumphoto.js": "20d9e2c37430201a",
   "js/coelumsky.js": "3af13ea5f8194111",
   "js/coelumtime.js": "1570de2f99f616de",
-  "js/coelumui.js": "e65874d3675d63b9",
+  "js/coelumui.js": "c5cfebd5219088f2",
   "js/comets.js": "fbf268ed5b532ced",
   "js/countries.js": "e8c6801ccfd0199d",
   "js/data.js": "ce79c4d75eb653c8",
@@ -118,11 +118,12 @@
   "js/detailriseset.js": "ce11e28649f24f82",
   "js/diagnostics.js": "1c0b00847b308e12",
   "js/eclipsemap.js": "1d3aaaddd2b2673a",
+  "js/equipment.js": "26122a6eff32080b",
   "js/errorbox.js": "0e4f59b53f1e1ed7",
   "js/eventspanel.js": "f5fc6b18cba19a2f",
   "js/eventview.js": "8db4be849b70113d",
   "js/followguide.js": "8f6c3fe1710ca38f",
-  "js/framing.js": "0a98e515c38138e6",
+  "js/framing.js": "a95a3884706ad3b0",
   "js/functionhelp.js": "e2a11f9b2681280d",
   "js/geolines.js": "b6632a42922197f5",
   "js/geomag.js": "6fdf9d1d6a41f550",
@@ -198,6 +199,7 @@
   "js/skydata.js": "6aaa22a977094dd5",
   "js/skydateinput.js": "a0cf4a2a0a307bf9",
   "js/skydatewheel.js": "996bcba7bfd31614",
+  "js/skyglow.js": "afca0f176f3043f8",
   "js/skyhorizon.js": "cd471611bc838ee9",
   "js/skylinechart.js": "f9c59d76acfe4a92",
   "js/skyraster.js": "b1a8530f37ea3fce",
@@ -231,15 +233,15 @@
   "js/terrainworker.js": "4ec7c7623c17411d",
   "js/timezoneboundaries.js": "d4c4a10d32bf2c7a",
   "js/timezonemap.js": "35626bb5b04f0c83",
-  "js/tonight.js": "616e80f8f4f1aeac",
-  "js/translations.js": "d9dcdd7fdf00537b",
+  "js/tonight.js": "22f9b8a13d7ff99b",
+  "js/translations.js": "09e0a983f17ac040",
   "js/twopoint.js": "80fd2df71be86f98",
   "js/tzlookup.js": "a32a4d9db3dc71a9",
   "js/units.js": "e6dbe87ee323692d",
   "js/unum.js": "9a49931b0be4b060",
   "js/weather.js": "fcc12eb34ee23e90",
   "manifest.webmanifest": "fa1cf0c3aaf56e37",
-  "styles.css": "e8b27aaafcb65f11",
+  "styles.css": "d370944c44ce07ee",
   "terra/": "2eb01ee5840e27cb",
   "terra/aerial-coverage.js": "f11d614770d6f759",
   "terra/aerial.js": "339578bb769e651d",
@@ -247,7 +249,7 @@
   "terra/avalanche-layer.js": "28105238f6be951d",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "031bb28398b1e627",
-  "terra/config.js": "1f10542cd2e32425",
+  "terra/config.js": "71c5cda23a5e7a4e",
   "terra/contacts.js": "c010af9c099c89fe",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",

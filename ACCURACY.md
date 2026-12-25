@@ -599,7 +599,11 @@ The diffuse surface irradiance uses a hemisphere quadrature at observer height
 and an isotropic approximation for slope orientation. Exposure/tone mapping,
 natural night-sky floor, artificial skyglow and stellar limiting magnitude remain
 empirical display approximations. Light pollution is a relative 0–9 control,
-not a Bortle or SQM calibration. Refraction is ray-traced (see the Limits
+not a Bortle or SQM calibration. Taken from the place, it follows the Light
+Pollution Atlas (a model of the zenith on an average clear night, not a
+measurement) and matches the loss in limiting magnitude of Schaefer's (1990)
+relation; the drawn sky glow is then fainter than the real one, and the light
+domes of towns near the horizon are not placed. Refraction is ray-traced (see the Limits
 table). The stellar extinction fast path uses the Rozenberg airmass times the
 extinction setting, while colour transmission uses Kasten–Young: the two
 airmass models differ slightly near the horizon.
