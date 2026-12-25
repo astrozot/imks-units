@@ -72,11 +72,13 @@ is shared with Coelum.
 **Search** (magnifier, or `/` on a keyboard) finds summits, passes, huts,
 towns, lakes and rivers within 150 km of the map centre, ignoring accents and
 matching word beginnings, nearest first. Names come from the same catalogue as
-panorama labels (OpenStreetMap and GeoNames), Terra's hut files (every mapped
+panorama labels (GeoNames, completed with OpenStreetMap's passes, hamlets,
+villages and lakes in the Alps, Italy, Switzerland, Austria, Norway and New
+Zealand; elsewhere passes are GeoNames'), Terra's hut files (every mapped
 hut and bivouac in the countries they cover, with saved areas' own offline)
 and the names in the map tiles already loaded; hotels and restaurants come only
 from those tiles, and are listed after the rest. Inside an area saved with panoramas the catalogue is read
-offline from the area's package; elsewhere offline, only loaded map names are
+offline from the area's package (as it was when saved); elsewhere offline, only loaded map names are
 searched. Choosing a result centres the map and opens its details.
 
 The globe in the map's search bar switches to **worldwide** search (online;

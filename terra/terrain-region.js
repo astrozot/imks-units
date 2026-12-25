@@ -116,7 +116,7 @@ export async function downloadWalkingTerrain({ bounds, signal, progress = () => 
     for (const [x, y] of catalogueKeys(expandedBounds(bounds, Math.SQRT2 * 150000 + 5000), water.tileSize, water.south)) {
       if (water.tiles[`${x}_${y}`] === 'p') jobs.push({ kind: 'water', url: new URL(`${x}_${y}.json`, waterRoot).href });
     }
-    for (const group of ['peaks', 'settlements', 'water', 'cabins']) {
+    for (const group of ['peaks', 'settlements', 'water', 'cabins', 'passes']) {
       const root = new URL(`../data/terrain-names/${group === 'peaks' ? '' : group + '/'}`, import.meta.url), url = new URL('index.json', root).href;
       const response = await fetchTile(url, localSignal), catalogue = await response.clone().json();
       if (catalogue.version !== 2 || ![5, 10].includes(catalogue.tileDegrees) || !catalogue.tiles) throw new Error('Invalid offline name catalogue.');

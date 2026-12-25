@@ -98,7 +98,7 @@ try {
   const packageFile = url => url.endsWith('/index.json') || ['https://tiles.openfreemap.org/planet', 'https://imks.invalid/terra/lake-colours.json'].includes(url);
   assert.ok(shared.every(r => packageFile(r.url) || filesBefore.has(new URL(r.url).href)), 'Shared terrain files are stored once');
   // Each package keeps only its catalogue indexes in its own cache.
-  assert.deepEqual(await page.evaluate(async id => (await (await caches.open(`terra-terrain-${id}`)).keys()).map(r => new URL(r.url).pathname.split('/').pop()), region.terrain.id), [...Array(5).fill('index.json'), 'planet', 'lake-colours.json']); // catalogues, the water outlines' TileJSON, lake colours
+  assert.deepEqual(await page.evaluate(async id => (await (await caches.open(`terra-terrain-${id}`)).keys()).map(r => new URL(r.url).pathname.split('/').pop()), region.terrain.id), [...Array(6).fill('index.json'), 'planet', 'lake-colours.json']); // catalogues, the water outlines' TileJSON, lake colours
   // Remove every other source cache, then force a cold offline worker start.
   await page.evaluate(async () => { for (const key of await caches.keys()) if (key.startsWith('imks-data-')) await caches.delete(key); });
   offline = true; await context.setOffline(true); const before = [providerRequests, localDataRequests];

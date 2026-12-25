@@ -189,7 +189,7 @@ assert.ok(places.features.some(f => f.name === 'Riva del Garda' && f.code === 'P
 assert.ok(places.features.some(f => f.name === 'Lago di Garda' && f.code === 'LK'));
 assert.ok(places.features.some(f => /Rifugio Altissimo/.test(f.name) && f.code === 'HUT'));
 assert.ok(places.features.every(f => f.code !== 'PK'), 'Optional categories do not require peaks');
-for (const group of groups) {
+for (const group of [...groups, 'passes']) {
   const index = JSON.parse(readFileSync(new URL(`../data/terrain-names/${group}/index.json`, import.meta.url)));
   let count = 0;
   for (const [key, info] of Object.entries(index.tiles)) {
@@ -201,6 +201,12 @@ for (const group of groups) {
   }
   assert.equal(count, index.count);
 }
+// OpenStreetMap's additions, and passes for the search only.
+const added = (await fetchTerrainNames([45.8, 10.89], { groups: [...groups, 'passes'], fetchImpl: fileFetch, cacheStorage: null })).features;
+assert.ok(added.some(f => f.name === 'Bocca del Creer' && f.code === 'PASS' && f.source === 'OpenStreetMap'));
+for (const code of ['PPL', 'LK']) assert.ok(added.some(f => f.code === code && f.source === 'OpenStreetMap'), code);
+assert.equal(new Set(added.map(f => f.key)).size, added.length);
+assert.deepEqual(terrainNameGroups({ peakNames: true, settlementNames: true, waterNames: true, cabinNames: true }), ['peaks', 'settlements', 'water', 'cabins']);
 console.log('Independent ground-label categories, fixed coordinates and all supplemental catalog hashes passed');
 
 // Downloads overlap across categories, with a single four-request bound.

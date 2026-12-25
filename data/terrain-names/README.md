@@ -73,10 +73,11 @@ these tests; no survey-grade identification is claimed.
 Additional ground labels
 ------------------------
 
-`settlements/`, `water/` and `cabins/` contain independent GeoNames catalogs,
+`settlements/`, `water/` and `cabins/` contain GeoNames catalogs,
 using the same row format and hashed index, with 5° tiles. These are downloaded
 only for enabled categories. The source date and SHA-256 are in each index.
-GeoNames attribution and CC BY 4.0 apply to all three catalogs.
+GeoNames attribution and CC BY 4.0 apply to them, and © OpenStreetMap
+contributors, ODbL 1.0, to the records marked `O` (see below).
 
 * Settlements: populated-place points (`PPL`, current administrative seats,
   capitals, farm villages and populated localities), normalized to `PPL`.
@@ -102,6 +103,26 @@ python3 tools/terrain-place-names.py /tmp/allCountries.zip data/terrain-names
 The builder streams the source through a temporary SQLite index to bound memory.
 `node tests/terrain-names.mjs` verifies all supplemental tile hashes and checks
 real Riva del Garda, Lake Garda and nearby mountain-cabin coverage.
+
+Then complete them with OpenStreetMap (GeoNames lacks many hamlets, small lakes
+and nearly all passes):
+
+```
+tools/osm-names/build.sh        # the Alps, Italy, CH, LI, Austria, Norway, New Zealand
+python3 tests/terrain-osm-names.py
+```
+
+It reads Geofabrik extracts (shared with `tools/trails`) and adds, with source
+`O`, the named `place=city|town|village|hamlet` nodes and lakes (`natural=water`
+or `landuse=reservoir` areas, not rivers or basins) of which GeoNames has none
+of the same name, in any language, within 3 km (settlements) or 2 km (lakes;
+more for large ones). GeoNames records are never changed. The ids of ways and
+relations are offset by 10^11 and 2*10^11. Each index lists the regions.
+Localities and isolated dwellings are left out.
+
+`passes/` (code `PASS`) holds OSM's named `natural=saddle` and
+`mountain_pass=yes` nodes, and GeoNames' passes and saddles where OSM has none
+within 2 km. Only Terra's search reads it: it is not a ground-label category.
 
 Performance
 -----------

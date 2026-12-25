@@ -91,13 +91,25 @@ const panoramaArea = place => walkingArea(place) || (navigator.onLine ? ONLINE_A
 // area's package when one covers it), Terra's hut files (through the service
 // worker, which knows the saved and recently viewed ones), and names in the
 // loaded map tiles.
-const NAME_GROUPS = ['peaks', 'settlements', 'water', 'cabins'];
+const NAME_GROUPS = ['peaks', 'settlements', 'water', 'cabins', 'passes'], NAMES_CHECKED = 864e5;
 const readHuts = async (x, y) => { const response = await fetch(new URL(`tiles/auto/huts/8/${x}/${y}`, location.href)); return response.ok ? response.json() : []; };
+// Online, the published catalogue (a newer one is looked for once a day);
+// offline, a saved area's, else what was read before.
 async function loadNames(center) {
+  if (navigator.onLine && Date.now() - remembered('namesChecked', 0) > NAMES_CHECKED) {
+    try {
+      const { features } = await fetchTerrainNames(center, { groups: NAME_GROUPS, refresh: true, signal: AbortSignal.timeout(10000) });
+      remember('namesChecked', Date.now());
+      return { features };
+    } catch { /* the copies on this device */ }
+  }
   const area = walkingArea(center);
-  if (area) {
-    const store = await offlineTerrainStore(area.terrain.id);
-    return { features: (await fetchTerrainNames(center, { groups: NAME_GROUPS, fetchImpl: store.fetch, cacheStorage: null })).features };
+  if (!navigator.onLine && area) {
+    const store = await offlineTerrainStore(area.terrain.id), read = groups => fetchTerrainNames(center, { groups, fetchImpl: store.fetch, cacheStorage: null });
+    // Areas saved before the passes' catalogue lack it.
+    const [names, passes] = await Promise.allSettled([read(NAME_GROUPS.filter(group => group !== 'passes')), read(['passes'])]);
+    if (names.status === 'rejected') throw names.reason;
+    return { features: [...names.value.features, ...(passes.value?.features || [])] };
   }
   try { return { features: (await fetchTerrainNames(center, { groups: NAME_GROUPS })).features }; }
   catch (error) { if (navigator.onLine) throw error; return { features: [], note: 'Offline outside areas saved with panoramas: only names on the loaded map are searched' }; }
