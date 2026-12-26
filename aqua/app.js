@@ -7,6 +7,7 @@ import { declination, formatVariation } from '../js/geomag.js';
 import { distance, bearing, destination, formatNm, formatCourse, formatKn, formatPosition, formatDuration, motion, depthAt, legs, shoalCheck } from './nav.js';
 import { areaBounds, plan, estimate, saveArea, removeArea, listAreas, areaAt } from './offline.js';
 import { APP_SHELL_VERSION } from './config.js';
+import { offerUpdates } from '../js/updateoffer.js';
 import { showStorageProtection, storageProtection } from '../terra/storage-status.js';
 import { ContourActor } from '../terra/contour-actor.js';
 import { mapPixelRatio, contourCacheSize, whenMapSettles } from '../terra/map-performance.js';
@@ -723,7 +724,9 @@ document.addEventListener('wheel', event => { if (event.ctrlKey && !event.target
 // --- Start-up -------------------------------------------------------------------------------------
 async function offlineShell() {
   if (!('serviceWorker' in navigator)) return;
-  await navigator.serviceWorker.register('./sw.js');
+  const registration = navigator.serviceWorker.register('./sw.js');
+  offerUpdates(registration, { version: APP_SHELL_VERSION, box: $('update') });
+  await registration;
   await navigator.serviceWorker.ready;
   await new Promise((resolve, reject) => {
     let finished = false;

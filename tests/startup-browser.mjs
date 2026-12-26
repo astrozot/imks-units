@@ -19,7 +19,8 @@ async function site() {
       if (!it.workers && url === '/aer/sw.js') throw new Error('none');
       let target = path.join(root, url); if ((await fs.stat(target)).isDirectory()) target = path.join(target, 'index.html');
       let body = await fs.readFile(target);
-      if (it.next && ['/aer/sw.js', '/aer/config.js', '/files.json'].includes(url)) body = String(body).replace(/aer-v\d+/g, 'aer-v9999').replace(/("aer\/config\.js": *")\w+/, '$1ffffffffffffffff');
+      if (it.next && [it.next.worker, `/${it.next.config}`].includes(url)) body = String(body).replace(/^((?:export )?const (?:APP_SHELL_)?VERSION = ')[^']+/m, `$1${it.next.next}`);
+      if (it.next && url === '/files.json') { const list = JSON.parse(body); list.workers[it.next.worker.slice(1)].version = it.next.next; list.files[it.next.config] = 'f'.repeat(16); body = JSON.stringify(list); }
       if (url === '/terra/weather-pack.js' && !it.fresh) body = String(body).replace('export const entryFiles', 'const entryFiles');
       res.setHeader('Content-Type', types[path.extname(target)] || 'application/octet-stream'); res.setHeader('Cache-Control', 'max-age=600');
       res.end(body);
@@ -28,10 +29,20 @@ async function site() {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   return Object.assign(it, { server, origin: `http://127.0.0.1:${server.address().port}` });
 }
-const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] }); // intercepting requests would turn the browser's cache off
+// How each app shows it has started, and what a next version changes on the site.
+const APPS = {
+  aer: { ready: () => document.querySelector('#place-name')?.textContent, worker: '/aer/sw.js', config: 'aer/config.js', next: 'aer-v9999' },
+  terra: { ready: () => !document.querySelector('#open-settings').disabled, worker: '/terra/sw.js', config: 'terra/config.js', next: 'terra-v9999' },
+  aqua: { ready: () => !document.querySelector('#open-settings').disabled, worker: '/aqua/sw.js', config: 'aqua/config.js', next: 'aqua-v9999' },
+  '': { ready: () => document.querySelector('#pages button'), worker: '/sw.js', config: 'js/shellversion.js', next: 'v9999' },
+  coelum: { ready: () => document.querySelector('#update'), worker: '/sw.js', config: 'js/shellversion.js', next: 'v9999' },
+};
+const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'] }); // intercepting requests would turn the browser's cache off
 const deadline = setTimeout(() => { console.error('Too slow'); process.exit(1); }, 90000);
-async function visit(name, run) {
-  const s = await site(), context = await browser.newContext(), page = await context.newPage(), errors = [];
+// ONLY=text runs the visits whose name has it.
+async function visit(name, run, options = {}) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  const s = await site(), context = await browser.newContext(options), page = await context.newPage(), errors = [];
   let loads = 0;
   page.setDefaultTimeout(30000); page.on('pageerror', e => errors.push(e.message)); page.on('load', () => loads++);
   try { await run({ s, page, errors, loads: () => loads }); } catch (error) { error.message = `${name}: ${error.message}`; throw error; } finally { await context.close(); s.server.close(); }
@@ -49,14 +60,27 @@ try {
       if (workers) assert.ok(await page.evaluate(() => navigator.serviceWorker.controller.scriptURL.endsWith('/aer/sw.js')));
     })),
     // A new version while the page is open: installed, offered, and there after a tap.
-    visit('new version', async ({ s, page, errors }) => {
-      s.fresh = true; await page.goto(`${s.origin}/aer/`); await started(page);
-      await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/aer/sw.js')); await page.waitForTimeout(500);
+    ...Object.entries(APPS).map(([app, it]) => visit(`new version of ${app || 'imks'}`, async ({ s, page, errors, loads }) => {
+      s.fresh = true; await page.goto(`${s.origin.replace('127.0.0.1', 'localhost')}/${app && `${app}/`}`); await page.waitForFunction(it.ready);
+      await page.waitForFunction(worker => navigator.serviceWorker.controller?.scriptURL.endsWith(worker), it.worker); await page.waitForTimeout(500);
       assert.ok(await page.isHidden('#update'), 'nothing to offer at first');
-      s.next = true; await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-      await page.waitForSelector('#update:not([hidden])'); await Promise.all([page.waitForEvent('load'), page.click('#update-now')]); await started(page);
-      assert.equal(await page.evaluate(async () => (await import('/aer/config.js')).APP_SHELL_VERSION), 'aer-v9999'); await page.waitForTimeout(500); assert.ok(await page.isHidden('#update')); assert.deepEqual(errors, []);
-    }),
+      if (app === 'coelum') await page.click('.coelum-placepanel [data-action="close-panel"]'); // open on a first visit, over the offer
+      s.next = it;
+      // More than one look: one that overlaps the browser's own check, begun before, gets its old answer.
+      await page.evaluate(() => { const look = () => document.dispatchEvent(new Event('visibilitychange')); look(); setInterval(look, 2000); });
+      await page.waitForSelector('#update:not([hidden])'); assert.equal(loads(), 1, 'nothing reloads by itself');
+      if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `update-${app || 'imks'}.png`) });
+      await Promise.all([page.waitForEvent('load'), page.click('#update button')]); await page.waitForFunction(it.ready);
+      assert.equal(await page.evaluate(async config => (await import(`/${config}`)).APP_SHELL_VERSION, it.config), it.next); await page.waitForTimeout(500);
+      assert.ok(await page.isHidden('#update')); assert.deepEqual(errors, []);
+    }, { viewport: { width: 390, height: 844 }, locale: 'de-DE' })),
+    // iMKS, asked in About: up to date, then updated and said there after the restart.
+    visit('about imks', async ({ s, page, errors }) => {
+      s.fresh = true; await page.goto(`${s.origin.replace('127.0.0.1', 'localhost')}/`); await page.waitForFunction(() => navigator.serviceWorker.controller); await page.waitForTimeout(500);
+      await page.click('#btn-about'); await page.click('#about-update'); await page.waitForSelector('#about-status.ok'); assert.match(await page.textContent('#about-status'), /^Up to date \(build \d+\)$/);
+      s.next = APPS['']; await Promise.all([page.waitForEvent('load'), page.click('#about-update')]);
+      await page.waitForFunction(() => document.querySelector('#about-status')?.textContent === 'Updated to build 9999'); assert.deepEqual(errors, []);
+    }, { locale: 'en-GB' }),
     // A site that is really broken: one repair, then the error shows.
     visit('broken', async ({ s, page, loads }) => {
       await page.goto(`${s.origin}/aer/`); await page.waitForSelector('#error-box');

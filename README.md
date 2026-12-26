@@ -70,13 +70,17 @@ as the service worker serves the cached copy first).
 Before committing changes to any app file, run `node tools/stamp-apps.mjs`.
 It records the content hash of every file the apps keep offline in
 `files.json` and bumps the version of each app whose files changed (Terra's,
-Aqua's and Aer's `config.js` too). Installed apps then download only the changed
-files when they update. `node tools/stamp-apps.mjs --check` (also run by
-`tests/app-files.mjs`) reports an out-of-date `files.json`, and `--staged`
-checks the files staged for commit, also listing any file the apps keep
-offline that is not staged. A local `.git/hooks/pre-commit` runs `--staged`
-and stops such a commit (`git commit --no-verify` skips it). An app whose
-`files.json` was not stamped for its version downloads every file, as before.
+Aqua's and Aer's `config.js` and `js/shellversion.js` too). Installed apps
+then download only the changed files when they update. All five apps look
+for a new version at the start, on coming back to the screen and every hour,
+install it in the background and then offer **Update now**
+(`js/updateoffer.js`); the next start has it in any case. `node
+tools/stamp-apps.mjs --check` (also run by `tests/app-files.mjs`) reports an
+out-of-date `files.json`, and `--staged` checks the files staged for commit,
+also listing any file the apps keep offline that is not staged. A local
+`.git/hooks/pre-commit` runs `--staged` and stops such a commit (`git commit
+--no-verify` skips it). An app whose `files.json` was not stamped for its
+version downloads every file, as before.
 
 `coelum(now, "Rome")` shows the sky above a place, offline, in two views.
 Use `coelum(now, here)` for the device position, or omit the place to use the
@@ -1156,7 +1160,7 @@ ignore. The place is written in the file, and nothing is sent anywhere. Years
 The explorer, `js/coelumui.js`, keeps the views, the drawing, the selection and
 the panels; its other parts are modules of their own: `js/coelummarkup.js` (the
 page), `js/coelumicons.js`, `js/chartcamera.js`, `js/faintstars.js`,
-`js/appupdate.js`, and `js/coelum…` `air`, `alignment`, `detail`, `downloads`,
+`js/appupdate.js`, `js/updateoffer.js`, `js/shellversion.js`, and `js/coelum…` `air`, `alignment`, `detail`, `downloads`,
 `framing`, `gestures`, `lens`, `measure`, `moons`, `phone`, `place`, `search`,
 `terrain` and `timebar`. Each of the last group is a function called once, in
 place, with `ui`: the explorer's shared state and functions, read when used.

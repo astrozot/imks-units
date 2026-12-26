@@ -76,6 +76,7 @@ rain, but the hours, the days and the panorama work.
   minutes if there is no new forecast).
 - `sw.js` keeps the app itself offline. The map and new forecasts need a
   connection. New versions are looked for at the start, on coming back and
-  every hour; once one is installed the page offers **Update now**.
+  every hour; once one is installed the page offers **Update now**
+  (`../js/updateoffer.js`, the same in the other apps).
 - Messages are in `translations.js` (Italian, French, German, Spanish).
 - Tests: `node tests/aer.mjs`, and `node tests/aer-browser.mjs` (Playwright).

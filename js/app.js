@@ -27,6 +27,9 @@ import { STARS, CITIES } from "./catalog.js";
 import { DEEP, builtinDeepNames } from "./deepcatalog.js";
 import { MINOR_PLANETS } from "./minorplanets.js";
 import { formatUNum, formatNumber, UNum, ufuncs, MC, newSourceId, rng, normInv, lhsUniform, mcConfigure, mcStats, formatAsym } from "./unum.js";
+import { offerUpdates } from "./updateoffer.js";
+import { workerVersion } from "./appupdate.js";
+import { APP_SHELL_VERSION } from "./shellversion.js";
 
 initLanguage("imks");
 
@@ -3318,7 +3321,7 @@ function paletteChipsHTML(current) {
 
 const APP_VERSION = "2026.10";
 // set once the service worker is registered: checkForUpdate(report) calls
-// report(message, kind) as it goes; appBuild() gives the cached version
+// report(message, kind) as it goes; appBuild() gives this page's build
 let checkForUpdate = null, appBuild = null;
 
 function openAbout(status = "") {
@@ -8205,34 +8208,14 @@ async function boot() {
     if (p.state === "granted") SENSORS.here.read().then(setFixReadings).catch(() => {});
   }).catch(() => {});
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-    // Installed apps are often resumed rather than reloaded, so look for a
-    // new version at most once an hour, when the app is opened or brought to
-    // the foreground, or when asked from About. A new version is fetched in
-    // full before it replaces the cached one, so offline use is unaffected.
-    // Once it is active, reload, but not while an expression is typed. This
-    // does not rely on controllerchange, which iOS home-screen apps may miss.
+    // A new version is fetched in full before it replaces the cached one,
+    // then offered under the title (updateoffer.js, as in the other apps);
+    // About looks for one on request, and restarts with it.
     const sws = navigator.serviceWorker;
-    const hadController = Boolean(sws.controller);
-    let pending = false, asked = false;
-    const reloadIfIdle = () => {
-      if (pending && (asked || document.hidden || !state.text.trim())) location.reload();
-    };
-    const ready = () => {
-      if (!hadController || pending) return; // first install, nothing to update
-      store.set("updated", asked ? "asked" : "auto");
-      pending = true;
-      reloadIfIdle();
-    };
-    // the cache version of a worker ("imks-v33"; null from versions before 33)
-    const swVersion = (sw) => new Promise((res) => {
-      if (!sw) return res(null);
-      const ch = new MessageChannel();
-      ch.port1.onmessage = (ev) => res(ev.data);
-      sw.postMessage("version", [ch.port2]);
-      setTimeout(() => res(null), 1500);
-    });
-    const buildOf = (v) => (/^imks-v(\d+)$/.exec(v || "") || [])[1] || null;
-    appBuild = () => sws.ready.then((reg) => swVersion(sws.controller || reg.active)).then(buildOf);
+    const registered = sws.register("sw.js", { updateViaCache: "none" });
+    offerUpdates(registered, { version: APP_SHELL_VERSION, box: $("#update") });
+    const build = APP_SHELL_VERSION.slice(1);
+    appBuild = async () => build;
     // resolves once the worker is active, rejects if it fails or stalls
     const activated = (sw, ms = 60e3) => new Promise((res, rej) => {
       const check = () => {
@@ -8243,69 +8226,43 @@ async function boot() {
       setTimeout(() => rej(new Error("timeout")), ms);
       check();
     });
-    sws.addEventListener("controllerchange", ready);
     const wait = (ms) => new Promise((res) => setTimeout(res, ms));
-    sws.register("sw.js", { updateViaCache: "none" }).then((reg) => {
-      const watch = () => { if (reg.installing) activated(reg.installing).then(ready, () => {}); };
-      reg.addEventListener("updatefound", watch);
-      watch();
-      const hourly = () => {
-        if (Date.now() - store.get("updateCheck", 0) < 3600e3) return;
-        reg.update().then(() => store.set("updateCheck", Date.now())).catch(() => {});
-      };
+    registered.then((reg) => {
       checkForUpdate = async (report) => {
-        const current = await swVersion(sws.controller);
         let latest = null;
         try {
           // the published version, straight from the server
           const res = await fetch("sw.js", { cache: "no-store" });
-          if (res.ok) latest = (/const CACHE = "([^"]+)"/.exec(await res.text()) || [])[1] || null;
+          if (res.ok) latest = (/^const VERSION = 'v(\d+)'/m.exec(await res.text()) || [])[1] || null;
+          if (!latest) throw new Error("no version");
           await reg.update();
         } catch {
           return report("Cannot check for updates: are you offline?", "err");
         }
-        store.set("updateCheck", Date.now());
+        if (Number(latest) <= Number(build)) return report(`Up to date (build ${build})`, "ok");
+        report(`Downloading build ${latest}…`);
         await wait(300); // WebKit may report the new worker late
+        // none installing: already installed, and offered, while this page was open
         const sw = reg.installing || reg.waiting;
-        const stale = latest && current && latest !== current;
-        if (!sw && !stale) return report(`Up to date (build ${buildOf(current || latest) || "?"})`, "ok");
-        asked = true;
-        report(`Downloading build ${buildOf(latest) || "?"}…`);
+        store.set("updated", "asked");
         try {
           if (sw) await activated(sw);
-          else if ((await swVersion(reg.active)) === current) throw new Error("not installed");
+          else if (await workerVersion(reg.active) !== `imks-v${latest}`) throw new Error("not installed");
           report("Updated: restarting…", "ok");
-          store.set("updated", "asked");
-          await wait(800);
-          location.reload();
         } catch {
           // the service worker did not take the new version: drop it and
           // reload from the network, which installs the new one afresh
           report("Reinstalling…");
-          store.set("updated", "asked");
           await reg.unregister().catch(() => {});
-          await wait(800);
-          location.reload();
         }
+        await wait(800);
+        location.reload();
       };
-      hourly();
-      document.addEventListener("visibilitychange", () => {
-        if (document.hidden) reloadIfIdle();
-        else hourly();
-      });
-      setInterval(hourly, 3600e3);
-      // after an update, say so
+      // after an update asked for in About, say so there
       const updated = store.get("updated", null);
-      if (updated) {
-        store.set("updated", null);
-        appBuild().then((b) => {
-          const msg = `Updated to build ${b || "?"}`;
-          if (updated === "asked") openAbout(msg);
-          else toast(`iMKS Units: ${msg.toLowerCase()}`);
-        });
-      }
+      if (updated) store.set("updated", null);
+      if (updated === "asked") openAbout(`Updated to build ${build}`);
     }).catch(() => {});
-    for (const t of ["keyup", "click"]) document.addEventListener(t, reloadIfIdle);
   }
 }
 

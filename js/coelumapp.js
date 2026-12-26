@@ -15,6 +15,8 @@ import { eventsPanel } from "./eventspanel.js";
 import { photoPanel } from "./coelumphoto.js";
 import { snapshot } from "./snapshot.js";
 import { saveCalendar, inCalendar } from "./calendarexport.js";
+import { offerUpdates } from "./updateoffer.js";
+import { APP_SHELL_VERSION } from "./shellversion.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -207,26 +209,14 @@ if (!start) $('[data-action="place"]', root).click();
 
 // ---------------------------------------------------------------------
 // Offline: the worker of iMKS (sw.js), for this folder. A new version is
-// fetched in full before it replaces the cached one; the page reloads to
-// it once out of sight. Updates are looked for at most once an hour.
+// fetched in full before it replaces the cached one, then offered over the
+// sky (updateoffer.js, as in the other apps).
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-  const sws = navigator.serviceWorker, hadController = Boolean(sws.controller);
-  let pending = false;
-  sws.addEventListener("controllerchange", () => {
-    if (!hadController) return;
-    pending = true;
-    if (document.hidden) location.reload();
-  });
-  sws.register("../sw.js", { scope: "./", updateViaCache: "none" }).then((reg) => {
-    const check = () => {
-      if (Date.now() - store.get("coelumUpdateCheck", 0) < 3600e3) return;
-      reg.update().then(() => store.set("coelumUpdateCheck", Date.now())).catch(() => {});
-    };
-    check();
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden && pending) location.reload();
-      else if (!document.hidden) check();
-    });
-  }).catch(() => {});
+  const box = document.createElement("div");
+  box.id = "update"; box.className = "coelum-update coelum-hud"; box.hidden = true;
+  box.setAttribute("role", "status");
+  box.innerHTML = '<span>A new version of Coelum is ready</span><button type="button" class="coelum-chip">Update now</button>';
+  $(".coelum-viewport", root).append(box);
+  offerUpdates(navigator.serviceWorker.register("../sw.js", { scope: "./", updateViaCache: "none" }), { version: APP_SHELL_VERSION, box, worker: "../sw.js" });
 }

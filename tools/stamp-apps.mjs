@@ -9,8 +9,8 @@
 // offline (their FILES), and the version each worker was stamped for. With
 // it, an update downloads only the files that changed (see installShell in
 // the workers). A worker whose files changed gets its version bumped (and,
-// for Terra, Aqua and Aer, the APP_SHELL_VERSION in config.js that the page
-// waits for), unless the version was already changed by hand.
+// the APP_SHELL_VERSION its page compares with it, in config.js or, for
+// iMKS and Coelum, js/shellversion.js), unless the version was already changed by hand.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -20,7 +20,7 @@ import vm from 'node:vm';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const MANIFEST = path.join(ROOT, 'files.json');
 const WORKERS = {
-  'sw.js': { pattern: /^const VERSION = '([^']+)'/m },
+  'sw.js': { pattern: /^const VERSION = '([^']+)'/m, config: 'js/shellversion.js' },
   'terra/sw.js': { pattern: /^const VERSION = '([^']+)';/m, config: 'terra/config.js' },
   'aqua/sw.js': { pattern: /^const VERSION = '([^']+)';/m, config: 'aqua/config.js' },
   'aer/sw.js': { pattern: /^const VERSION = '([^']+)';/m, config: 'aer/config.js' },
@@ -114,7 +114,8 @@ for (const item of plan) {
     console.log(`${worker}: ${version} → ${next}`);
   } else console.log(`${worker}: ${version} (set by hand)`);
 }
-// Terra's and Aqua's pages wait for their worker's version (Aer's config follows).
+// The version each page was made for: Terra's and Aqua's wait for it at the
+// start, and all offer an update when their worker has another.
 for (const { worker, version } of plan) {
   const config = WORKERS[worker].config;
   if (!config) continue;

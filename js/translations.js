@@ -1756,6 +1756,8 @@ export const messages = {
   "{1} is currently beyond the Moon's visible limb.": ["{1} al momento è oltre il lembo visibile della Luna.", "{1} est actuellement au-delà du limbe visible de la Lune.", "{1} liegt derzeit jenseits des sichtbaren Mondrands.", "{1} está ahora más allá del limbo visible de la Luna."],
   "{1} and its moons": ["{1} e le sue lune", "{1} et ses lunes", "{1} und seine Monde", "{1} y sus lunas"],
   "{1} % lit": ["{1} % illuminato", "éclairé à {1} %", "zu {1} % beleuchtet", "{1} % iluminado"],
+  "A new version of iMKS Units is ready": ["È pronta una nuova versione di iMKS Units", "Une nouvelle version d’iMKS Units est prête", "Eine neue Version von iMKS Units ist bereit", "Hay una nueva versión de iMKS Units lista"],
+  "A new version of Coelum is ready": ["È pronta una nuova versione di Coelum", "Une nouvelle version de Coelum est prête", "Eine neue Version von Coelum ist bereit", "Hay una nueva versión de Coelum lista"],
   "Updated from {1}. New version: {2}.": ["Aggiornato da {1}. Nuova versione: {2}.", "Mis à jour depuis {1}. Nouvelle version : {2}.", "Aktualisiert von {1}. Neue Version: {2}.", "Actualizado desde {1}. Nueva versión: {2}."],
   "Updated from {1}. New version: {2}. Restarting…": ["Aggiornato da {1}. Nuova versione: {2}. Riavvio…", "Mis à jour depuis {1}. Nouvelle version : {2}. Redémarrage…", "Aktualisiert von {1}. Neue Version: {2}. Neustart…", "Actualizado desde {1}. Nueva versión: {2}. Reiniciando…"],
   "Checking for app updates…": ["Ricerca di aggiornamenti dell’app…", "Recherche de mises à jour de l’application…", "Suche nach App-Aktualisierungen…", "Buscando actualizaciones de la app…"],

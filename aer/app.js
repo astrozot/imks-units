@@ -18,6 +18,7 @@ import { RATES, ratePlace, rainGradient, chanceAlone, cover, ranks, inkOf, SIDE 
 import { SCALES, gradientOf, cloudColor } from './fields.js';
 import { symbol } from './symbols.js';
 import { createPanorama, openView } from './panorama.js';
+import { offerUpdates } from '../js/updateoffer.js';
 
 const $ = id => document.getElementById(id);
 const remembered = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`aer:${key}`)) ?? fallback; } catch { return fallback; } };
@@ -507,27 +508,7 @@ onLanguageChange(() => { render(); numbers(); viewNote(); legend(); });
 load();
 
 // ---- New versions ----
-// Looked for at the start, when Aer comes back to the screen and every hour.
-// The worker installs one in the background; the page then offers it.
-async function offerUpdate() {
-  const worker = navigator.serviceWorker.controller;
-  if (worker?.scriptURL !== new URL('sw.js', location.href).href) return;
-  const version = await new Promise(resolve => {
-    const channel = new MessageChannel(), timeout = setTimeout(() => resolve(null), 5000);
-    channel.port1.onmessage = event => { clearTimeout(timeout); channel.port1.close(); resolve(event.data); };
-    worker.postMessage({ type: 'shell-version' }, [channel.port2]);
-  });
-  if (typeof version === 'string') $('update').hidden = version === APP_SHELL_VERSION;
-}
-$('update-now').onclick = () => location.reload();
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.addEventListener('controllerchange', offerUpdate);
-  offerUpdate();
-  navigator.serviceWorker.register('./sw.js').then(registration => {
-    const look = () => { if (!document.hidden) registration?.update().catch(() => {}); };
-    document.addEventListener('visibilitychange', look); setInterval(look, HOUR);
-  }).catch(error => console.info('Offline copy:', error.message));
-}
+if ('serviceWorker' in navigator) offerUpdates(navigator.serviceWorker.register('./sw.js'), { version: APP_SHELL_VERSION, box: $('update') });
 // For tests.
 export { map, panorama, setTime, drawMap };
 export const state = () => ({ place, time, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded });

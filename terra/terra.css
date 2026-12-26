@@ -896,6 +896,9 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .pace-row .pace { display: flex; align-items: center; gap: 10px; flex: 1; max-width: 230px; }
 .pace-row input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent-2); }
 .pace-row output { min-width: 3.6em; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+/* A new version is ready (js/updateoffer.js): under the bar, clear of the buttons on the right. Aqua's too. */
+.update-offer { pointer-events: auto; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(480px, calc(100% - 60px)); margin-top: 6px; padding: 5px 5px 5px 14px; border-radius: 14px; background: var(--glass); box-shadow: var(--shadow); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: .85rem; line-height: 1.25; color: var(--ink); }
+.update-offer button { flex: none; height: 34px; padding: 0 12px; border-radius: 10px; background: var(--ink); color: var(--paper); font-weight: 650; }
 /* After an update: a short card in the middle of the screen that fades away (app.js announceUpdate). */
 .update-toast { position: fixed; z-index: 30; left: 50%; top: 40%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 2px; padding: 14px 22px; border-radius: 16px; background: #1d2b26f2; color: #fff; box-shadow: var(--shadow); animation: update-in .25s ease-out; transition: opacity .4s; }
 .update-toast span { font-size: .82rem; color: #cfe3da; }

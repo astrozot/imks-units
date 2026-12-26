@@ -219,6 +219,12 @@ button:focus-visible, .expr:focus-visible { outline: 2px solid var(--accent); ou
 
 .topbar .title span { color: var(--muted); font-weight: 500; }
 
+/* A new version is ready (js/updateoffer.js) */
+.app-update { flex: none; display: flex; align-items: center; gap: 10px; margin: 4px 0; padding: 5px 5px 5px 14px; border-radius: 14px; background: var(--surface-2); font-size: 14px; line-height: 1.25; }
+.app-update[hidden] { display: none; }
+.app-update span { flex: 1; }
+.app-update button { flex: none; height: 34px; padding: 0 12px; border-radius: 10px; background: var(--tab); color: var(--tab-text); font-size: 14px; font-weight: 650; }
+
 .icon-btn {
   width: 40px;
   height: 40px;
@@ -665,6 +671,11 @@ table.vals .ix.lbl { text-align: left; font-size: 13px; color: var(--text); whit
 .coelum-toast { position: absolute; z-index: 6; left: 50%; bottom: 12px; max-width: calc(100% - 32px); margin: 0; padding: 7px 12px; border-radius: 10px; background: rgba(12, 20, 38, 0.92); color: var(--c-ink); font-size: 13px; transform: translateX(-50%); pointer-events: none; }
 .coelum-toast[hidden] { display: none; }
 .coelum-immersive .coelum-toast { bottom: calc(var(--coelum-controls-height, 130px) + 8px); }
+/* A new version is ready (js/updateoffer.js): above the time bar; notes go above it. */
+.coelum-update { position: absolute; z-index: 2; left: 50%; bottom: calc(var(--coelum-controls-height, 130px) + 8px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); padding: 5px 5px 5px 14px; border: 1px solid var(--c-line); border-radius: 20px; background: rgba(12, 20, 38, 0.92); color: var(--c-ink); font-size: 13px; line-height: 1.3; }
+.coelum-update[hidden] { display: none; }
+.coelum-update .coelum-chip { flex: none; margin: 0; }
+.coelum-viewport:has(> .coelum-update:not([hidden])) .coelum-toast { bottom: calc(var(--coelum-controls-height, 130px) + 60px); }
 .coelum-spectrum { margin: 10px 0 0; }
 .coelum-detail .coelum-moons-button { display: block; margin: 10px 0 0; border-color: var(--line); background: transparent; color: inherit; }
 .coelum-immersive .coelum-detail .coelum-moons-button { border-color: var(--c-line); }

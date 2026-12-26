@@ -15,6 +15,7 @@ import './aerial.js';
 import './geology-tiles.js';
 import { mountainViewer } from './mountains.js';
 import { APP_SHELL_VERSION, WEATHER_PACK } from './config.js';
+import { offerUpdates } from '../js/updateoffer.js';
 import { weatherPack } from './weather-pack.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './terrain-source.js';
@@ -1479,7 +1480,9 @@ document.addEventListener('wheel', event => { if (event.ctrlKey && !event.target
 // --- Start-up -----------------------------------------------------------------------------
 async function offlineShell() {
   if (!('serviceWorker' in navigator)) return;
-  watchForUpdates(await navigator.serviceWorker.register('./sw.js'));
+  const registration = navigator.serviceWorker.register('./sw.js');
+  offerUpdates(registration, { version: APP_SHELL_VERSION, box: $('update') });
+  await registration;
   await navigator.serviceWorker.ready;
   await new Promise((resolve, reject) => {
     let finished = false;
@@ -1500,30 +1503,6 @@ async function offlineShell() {
     navigator.serviceWorker.addEventListener('controllerchange', changed); changed();
   });
   shellReady = true;
-}
-// A newer Terra found while this one runs (the browser checks at start and
-// now and then; Terra asks again each time it comes back to the screen): say
-// so for a moment. The new version is installed in the background and taken
-// at the next start.
-function watchForUpdates(registration) {
-  let told = false;
-  const versionOf = worker => new Promise(resolve => {
-    const channel = new MessageChannel(), timeout = setTimeout(() => { channel.port1.close(); resolve(null); }, 2000);
-    channel.port1.onmessage = event => { clearTimeout(timeout); channel.port1.close(); resolve(event.data); };
-    worker.postMessage({ type: 'shell-version' }, [channel.port2]);
-  });
-  const check = async worker => {
-    if (told || !worker) return;
-    const version = await versionOf(worker);
-    if (told || typeof version !== 'string' || version === APP_SHELL_VERSION) return;
-    told = true;
-    notice(`New version ${version.replace(/\D+/, '')} of Terra available: close and reopen Terra to update.`);
-  };
-  registration.addEventListener('updatefound', () => {
-    const worker = registration.installing;
-    worker?.addEventListener('statechange', () => { if (worker.state === 'installed' || worker.state === 'activated') check(worker); });
-  });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !told) registration.update().catch(() => {}); });
 }
 // Credits: one plain line on the map; the full list is in Credits & details (from Options).
 function creditControl() {
