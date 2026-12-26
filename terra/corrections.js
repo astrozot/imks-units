@@ -11,7 +11,7 @@ import { hasContacts, isHut, sameNumber, websiteOf } from './contacts.js';
 export const STATES = {
   place: [['closed', 'Closed for good'], ['gone', 'No longer there']],
   water: [['dry', 'No water'], ['seasonal', 'Only in some seasons'], ['undrinkable', 'Not drinkable'], ['gone', 'No longer there']],
-  trail: [['blocked', 'Blocked'], ['landslide', 'Landslide'], ['bridge', 'Bridge missing'], ['overgrown', 'Overgrown or hard to find'], ['other', 'Other…']],
+  trail: [['blocked', 'Blocked'], ['landslide', 'Landslide'], ['bridge', 'Bridge missing'], ['overgrown', 'Overgrown'], ['other', 'Other…']],
   missing: [['spring', 'Spring'], ['water', 'Drinking water'], ['hut', 'Bivouac / unstaffed hut'], ['shelter', 'Shelter'], ['signpost', 'Signpost'], ['trail', 'Trail']],
   name: [], // a peak, a lake, a village…: only its name
 };
@@ -108,14 +108,20 @@ export function correctionStore({ load, save, now = Date.now }) {
   };
 }
 
-// The trail problems a route passes, in its order: [{ record, at: [metres from
+// Whether two records (or null) say the same, whenever and wherever noted.
+const SAID = ['state', 'problem', 'website', 'newName', 'season', 'staff', 'winter', 'number', 'grade', 'avoid', 'comment'];
+export const sameCorrection = (a, b) => SAID.every(key => JSON.stringify(a?.[key] || (key === 'website' ? a?.[key] ?? null : null)) === JSON.stringify(b?.[key] || (key === 'website' ? b?.[key] ?? null : null)));
+
+// The problems a route passes, trails' and also closed places and water
+// (these a little off it, where one would have stopped), in its order: [{ record, at: [metres from
 // the start, …] }], one figure for each time it passes. `lines`: the route's
 // parts, [[lon, lat], …] each. A trail's number or grade alone is no problem.
-const PASSES = 30;
+const PASSES = { trail: 30, place: 100, water: 100 };
 export function problemsAlong(lines, corrections) {
   const found = [];
   for (const record of corrections) {
-    if (record.subject !== 'trail' || !(record.state || record.comment || record.avoid)) continue;
+    const reach = PASSES[record.subject];
+    if (!reach || !(record.state || (record.subject === 'trail' && (record.comment || record.avoid)))) continue;
     const kx = 111195 * Math.cos(record.lat * Math.PI / 180), ky = 111195, at = [];
     let travelled = 0, pass = null;
     const end = () => { if (pass) at.push(pass.at); pass = null; };
@@ -124,10 +130,10 @@ export function problemsAlong(lines, corrections) {
         const ax = (coords[i - 1][0] - record.lon) * kx, ay = (coords[i - 1][1] - record.lat) * ky;
         const dx = (coords[i][0] - coords[i - 1][0]) * kx, dy = (coords[i][1] - coords[i - 1][1]) * ky, l2 = dx * dx + dy * dy;
         const s = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0, d = Math.hypot(ax + dx * s, ay + dy * s), length = haversine(coords[i - 1], coords[i]);
-        if (d > PASSES) end();
+        if (d > reach) end();
         else if (!pass || d < pass.d) pass = { d, at: travelled + length * s };
         // (Leaving within a long segment ends the pass too.)
-        if (Math.hypot(ax + dx, ay + dy) > PASSES) end();
+        if (Math.hypot(ax + dx, ay + dy) > reach) end();
         travelled += length;
       }
     }

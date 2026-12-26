@@ -860,10 +860,13 @@ leaves out many paths, so routes appear there only on the paths it draws.
   BRouter as `nogos`; offline the ways are cut there (`buildGraph`). A leg may
   start or end on such a spot, a straight leg may cross it, and recorded trips
   ignore it. With no other way the leg says so.
-- **Problems on the route**: the route sheet lists the trail problems you noted
-  within 30 m of a planned route or an imported track, with the distance from
-  the start (each time it passes); tap one to see it. No connection needed.
-  Recorded trips list none.
+  The form is saved however it is left (the tick that replaces the
+  panel's cross, dragging the panel down, tapping elsewhere, the app going to the background), with one *Undo* for all of it.
+- **Problems on the route**: the route sheet lists what you noted along a
+  planned route or an imported track: trail problems within 30 m, and closed or
+  vanished places and water that is missing, seasonal or not drinkable within
+  100 m, with the distance from the start (each time it passes); tap one to see
+  it. No connection needed. Recorded trips list none.
 - **Options → My corrections** lists them with your phone numbers, and exports
   and imports them (GeoJSON). Terra sends nothing to OpenStreetMap: each entry
   has a link to the page there where you can add a note (closures,

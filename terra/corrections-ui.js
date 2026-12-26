@@ -1,7 +1,7 @@
 // Your corrections: the form in the place sheet, what you noted shown there,
 // their badges on the map, and the "My corrections" sheet (list, passing one
 // on to OpenStreetMap by hand, export and import). See corrections.js.
-import { STATES, MISSING, GRADES, stateLabel, subjectOf, cleanWebsite, isStale, correctionStore, correctionItems, correctionsFile, readCorrections, correctionsGeoJSON, problemsAlong, suggestion } from './corrections.js';
+import { STATES, MISSING, GRADES, stateLabel, subjectOf, cleanWebsite, isStale, normalizeCorrection, sameCorrection, correctionStore, correctionItems, correctionsFile, readCorrections, correctionsGeoJSON, problemsAlong, suggestion } from './corrections.js';
 import { formatPhone, isHut } from './contacts.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
@@ -25,7 +25,7 @@ export function correctionsUI({ notice, phones, openSheet, showPoint, refreshPoi
       navigator.storage?.persist?.();
     },
   });
-  let map = null, point = null, state = null, hut = {}, prefilled = '';
+  let map = null, point = null, state = null, hut = {}, prefilled = '', before = null;
   const attempt = run => { try { run(); return true; } catch (error) { notice(error.message); return false; } };
   const avoided = () => store.all().filter(c => c.avoid).map(c => [c.lon, c.lat]);
   let lastAvoided = JSON.stringify(avoided());
@@ -47,7 +47,7 @@ export function correctionsUI({ notice, phones, openSheet, showPoint, refreshPoi
   // shown point; `group`: what named feature it is (contacts.js); `bare`: there
   // is nothing mapped; `id`: a correction to show, whatever is there.
   function show(context) {
-    closeForm();
+    leave();
     const known = context.id && store.all().find(c => c.id === context.id);
     const subject = known?.subject || subjectOf(context.subclass, context.kind) || (context.group && context.name ? 'name' : context.bare ? 'missing' : null);
     const record = known || (subject && store.near({ ...context, subject }));
@@ -73,6 +73,7 @@ export function correctionsUI({ notice, phones, openSheet, showPoint, refreshPoi
 
   function openForm() {
     const { subject, record } = point;
+    before = record || null;
     state = record?.state || null;
     prefilled = record && record.website !== null ? record.website : point.website || '';
     $('correct-website').value = prefilled; $('correct-website').closest('label').hidden = !(subject === 'place' && point.staffed);
@@ -100,48 +101,73 @@ export function correctionsUI({ notice, phones, openSheet, showPoint, refreshPoi
     field('correct-grade', subject === 'trail'); $('correct-grade').replaceChildren(new Option('–', ''), ...GRADES.map(g => new Option(g, g))); $('correct-grade').value = record?.grade || '';
     $('correct-problem').value = record?.problem || '';
     drawStates();
-    $('point-sheet').classList.add('editing'); $('correct-form').hidden = false;
+    $('point-sheet').classList.add('editing', 'correcting'); $('correct-form').hidden = false;
   }
   const drawStates = () => {
     $('correct-problem').closest('label').hidden = state !== 'other';
     for (const b of $('correct-hut').children) { const [what, value] = HUT[b.dataset.hut]; b.setAttribute('aria-pressed', String(hut[what] === value)); }
     for (const b of $('correct-states').children) b.setAttribute('aria-pressed', String(b.dataset.state === state));
   };
-  function closeForm() { $('correct-form').hidden = true; $('point-sheet').classList.remove('editing'); }
+  function closeForm() { $('correct-form').hidden = true; $('point-sheet').classList.remove('editing', 'correcting'); }
   $('point-correct').onclick = openForm;
-  $('correct-cancel').onclick = closeForm;
-  $('correct-form').onsubmit = event => {
-    event.preventDefault();
-    const old = point.record, typed = $('correct-website').value.trim(), mapped = point.website ?? old?.mappedWebsite ?? null;
+  // The form as a record; `wrong`: what cannot be saved as typed (then as before).
+  function readForm() {
+    const old = point.record, typed = $('correct-website').value.trim(), mapped = point.website ?? old?.mappedWebsite ?? null, wrong = [];
     let website = old?.website ?? null;
     if (typed !== prefilled) {
-      website = typed && cleanWebsite(typed);
-      if (website === null) { notice('This is not a web address.'); return; }
-      if (website === (mapped || '')) website = null;
+      const clean = typed && cleanWebsite(typed);
+      if (clean === null) wrong.push(['correct-website', 'This is not a web address.', 'The web address was not valid and was left out.']);
+      else website = clean === (mapped || '') ? null : clean;
     }
-    const season = ['correct-from', 'correct-to'].map(id => +$(id).value);
-    if (!season[0] !== !season[1]) { notice('Choose both months.'); return; }
-    const problem = $('correct-problem').value.trim();
-    if (state === 'other' && !problem) { notice('Describe the problem first.'); $('correct-problem').focus(); return; }
+    let season = ['correct-from', 'correct-to'].map(id => +$(id).value);
+    if (!season[0] !== !season[1]) { wrong.push([season[0] ? 'correct-to' : 'correct-from', 'Choose both months.', 'The opening months were left out: both are needed.']); season = old?.season; }
+    let says = { state, problem: $('correct-problem').value.trim() };
+    if (state === 'other' && !says.problem) { wrong.push(['correct-problem', 'Describe the problem first.', '']); says = { state: old?.state, problem: old?.problem }; }
     const newName = $('correct-name').value.trim();
     // (A spot newly avoided is where you tapped the trail now, not where an older note was.)
     const avoid = $('correct-avoid').checked, spot = old && !(avoid && !old.avoid && !point.id) ? old : point;
-    const record = { ...old, avoid, newName: newName === (point.name || '') ? null : newName, season, ...hut, number: $('correct-number').value, grade: $('correct-grade').value, lat: spot.lat, lon: spot.lon, name: point.name || old?.name, kind: point.subject === 'missing' ? MISSING : point.kind, subclass: point.subclass, subject: point.subject,
-      state, problem, website, mappedWebsite: mapped, comment: $('correct-comment').value, osm: point.osm || old?.osm, at: undefined };
-    let saved;
-    if (!attempt(() => { saved = store.put(record); })) return;
-    refresh(); refreshPoint();
-    if (!saved && !old) return;
-    notice(saved ? 'Correction saved on this device.' : 'Correction removed.', { label: 'Undo', run: () => { if (attempt(() => { if (saved) store.remove(saved.id); if (old) store.put(old); })) { refresh(); refreshPoint(); } } });
+    return { wrong, record: { ...old, ...says, avoid, newName: newName === (point.name || '') ? null : newName, season, ...hut, number: $('correct-number').value, grade: $('correct-grade').value,
+      lat: spot.lat, lon: spot.lon, name: point.name || old?.name, kind: point.subject === 'missing' ? MISSING : point.kind, subclass: point.subclass, subject: point.subject,
+      website, mappedWebsite: mapped, comment: $('correct-comment').value, osm: point.osm || old?.osm, at: undefined } };
+  }
+  // Saves what the form says, if it says something new. False: it could not be stored.
+  function keepForm() {
+    const old = point.record, { record, wrong } = readForm(), next = normalizeCorrection(record);
+    if (!sameCorrection(old, next)) {
+      if (!attempt(() => { point.record = store.put(record); })) return { stored: false, wrong };
+      refresh();
+    }
+    return { stored: true, wrong };
+  }
+  // The form is saved however it is left: Done, the sheet closed, another place
+  // tapped. One Undo takes back all that was changed in it.
+  function leave() {
+    if ($('correct-form').hidden || !point) return;
+    const { stored, wrong } = keepForm(), old = before, saved = point.record;
+    closeForm();
+    if (!stored) return;
+    const changed = !sameCorrection(old, saved), said = [changed ? (saved ? 'Correction saved on this device.' : 'Correction removed.') : '', ...wrong.map(w => w[2])].filter(Boolean).map(text => t(text)).join(' ');
+    if (!said) return;
+    notice(said, changed ? { label: 'Undo', run: () => { if (attempt(() => { if (saved) store.remove(saved.id); if (old) store.put(old); })) { refresh(); refreshPoint(); } } } : undefined);
+  }
+  $('correct-form').onsubmit = event => {
+    event.preventDefault();
+    const [wrong] = readForm().wrong;
+    if (wrong) { notice(wrong[1]); $(wrong[0]).focus(); return; }
+    leave(); refreshPoint();
   };
+  // The phone may end the app once it is in the background.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && point && !$('correct-form').hidden) keepForm(); });
 
   // The problems the planned route passes (route.js): fills `list`; `lines` null: none.
   function alongRoute(list, lines) {
     const found = lines ? problemsAlong(lines, store.all()) : [];
     list.hidden = !found.length;
     list.replaceChildren(...found.map(({ record, at }) => {
-      const li = el('li'), text = el('span'), title = el('b', record.state ? stateLabel(record) : record.comment || 'A spot you avoid');
-      title.translate = record.state ? record.state !== 'other' : !record.comment;
+      const li = el('li'), text = el('span'), title = el('b'), what = el('span', record.state ? stateLabel(record) : record.comment || 'A spot you avoid');
+      what.translate = record.state ? record.state !== 'other' : !record.comment;
+      if (record.subject !== 'trail') { const name = el('span', record.newName || record.name || record.kind); name.translate = !(record.newName || record.name); title.append(name, ' · '); }
+      title.append(what);
       const where = at.map(m => (m / 1000).toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })).join(', ');
       text.append(title, el('small', `At ${where} km, noted ${day(record.at)}`));
       const open = btn(undefined, () => { map?.jumpTo({ center: [record.lon, record.lat], zoom: Math.max(map.getZoom(), 15) }); showPoint(pointOf(record)); });
@@ -228,7 +254,7 @@ export function correctionsUI({ notice, phones, openSheet, showPoint, refreshPoi
   onLanguageChange(() => { if (!$('corrections-sheet').hidden) renderList(); });
 
   return {
-    attach, show, found, opened: renderList,
+    attach, show, leave, found, opened: renderList,
     // Where planned routes must not pass: [[lon, lat], …].
     avoided, alongRoute,
     // Your website for the shown place: null when not corrected, '' when the mapped one is wrong.

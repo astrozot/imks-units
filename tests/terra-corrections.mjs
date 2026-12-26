@@ -1,7 +1,7 @@
 // Your corrections (terra/corrections.js): what can be corrected, storing,
 // merging with phone edits, what is passed on to OpenStreetMap, export and import.
 import assert from 'node:assert/strict';
-import { subjectOf, cleanWebsite, isStale, normalizeCorrection, correctionStore, correctionItems, phoneChanges, suggestion, problemsAlong, correctionsFile, readCorrections, correctionsGeoJSON } from '../terra/corrections.js';
+import { subjectOf, cleanWebsite, isStale, normalizeCorrection, correctionStore, correctionItems, phoneChanges, suggestion, problemsAlong, sameCorrection, correctionsFile, readCorrections, correctionsGeoJSON } from '../terra/corrections.js';
 import { phoneEdits } from '../terra/contacts.js';
 for (const [kinds, subject] of [[['alpine_hut', 'Alpine hut'], 'place'], [[null, 'Bivouac / unstaffed hut'], 'place'], [['restaurant'], 'place'], [['spring', 'Spring'], 'water'], [['drinking_water'], 'water'], [['path', 'Trail'], 'trail'], [[undefined, 'Trail'], 'trail'], [[undefined, 'Via ferrata'], 'trail'], [['peak', 'Peak'], null], [[undefined, 'Point on the map'], null], [['primary', 'Main road'], null]]) assert.equal(subjectOf(...kinds), subject, String(kinds));
 assert.equal(cleanWebsite('www.rifugio.it'), 'https://www.rifugio.it/');
@@ -56,10 +56,15 @@ assert.equal(pass({ ...kept, state: 'blocked' }).type, 'note'); assert.equal(cor
 // What a route passes, in its order; there and back it is passed twice.
 const spotAt = (lon, more) => normalizeCorrection({ ...SPOT, lat: 45, lon, ...more }), road = [[10, 45], [10.01, 45], [10.02, 45]];
 const slideAt = spotAt(10.015, { state: 'landslide' }), blockedAt = spotAt(10.005, { state: 'blocked' }), kmOf = lon => (lon - 10) * 111195 * Math.cos(Math.PI / 4);
-const along = problemsAlong([road], [slideAt, blockedAt, spotAt(10.007, { grade: 'T3' }), normalizeCorrection({ ...SPOT, lat: 45.0005, lon: 10.01, state: 'blocked' }), normalizeCorrection({ ...HUT, lat: 45, lon: 10.01, state: 'closed' })]);
+const along = problemsAlong([road], [slideAt, blockedAt, spotAt(10.007, { grade: 'T3' }), normalizeCorrection({ ...SPOT, lat: 45.0005, lon: 10.01, state: 'blocked' }), normalizeCorrection({ ...HUT, lat: 45, lon: 10.01, website: 'new.it' })]);
 assert.deepEqual(along.map(p => p.record.id), [blockedAt.id, slideAt.id]); assert.ok(Math.abs(along[1].at[0] - kmOf(10.015)) < 2);
 const back = problemsAlong([road, [...road].reverse()], [slideAt])[0].at;
 assert.ok(back.length === 2 && Math.abs(back[1] - (2 * kmOf(10.02) - kmOf(10.015))) < 3);
+// Closed huts and dry springs too, a little off the route; not a changed website or far away.
+const by = (subject, lat, more) => normalizeCorrection({ lat, lon: 10.01, subject, ...more });
+assert.equal(problemsAlong([road], [by('place', 45.0007, { state: 'closed' }), by('water', 45.0007, { state: 'dry' }), by('place', 45.002, { state: 'closed' }), by('water', 45, { comment: 'cold' })]).length, 2);
+assert.ok(sameCorrection(slideAt, { ...slideAt, at: 0, lat: 1 }) && !sameCorrection(slideAt, blockedAt) && !sameCorrection(null, slideAt) && sameCorrection(null, null));
+assert.ok(!sameCorrection(by('place', 45, { website: '', comment: 'x' }), by('place', 45, { comment: 'x' })), 'a wrong website is not none');
 assert.equal(problemsAlong([road], [spotAt(10.01, { state: 'blocked' })])[0].at.length, 1, 'at a vertex: once');
 assert.equal(problemsAlong([[[10, 45], [10.0101, 45], [10.0102, 45], [10.02, 45]]], [spotAt(10.01, { avoid: true })])[0].at.length, 1);
 // A problem in your own words.

@@ -136,7 +136,7 @@
 
   <!-- Bottom sheets (side panel on wide screens). One is open at a time. -->
   <section id="point-sheet" class="sheet compact" hidden aria-labelledby="point-title">
-    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="point-title">Place</h2><button class="icon" data-close type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="point-title">Place</h2><button id="correct-done" class="icon" type="submit" form="correct-form" aria-label="Done" title="Done"><svg aria-hidden="true"><use href="#i-check"/></svg></button><button class="icon" data-close type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
       <div class="kicker-row">
         <p id="point-kind" class="kicker"></p>
@@ -184,11 +184,7 @@
         <label>Website<input id="correct-website" inputmode="url" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="www.…" enterkeyhint="done"></label>
         <label>Comment<textarea id="correct-comment" rows="3" maxlength="1000"></textarea></label>
         <p id="correct-phones" class="hint">Phone numbers are corrected in the panel, beside each number.</p>
-        <p class="hint">Kept on this device only. Options › My corrections lists them all.</p>
-        <div class="actions pair">
-          <button id="correct-cancel" type="button">Cancel</button>
-          <button class="primary" type="submit">Save</button>
-        </div>
+        <p class="hint">Saved as you leave, on this device only. Options › My corrections lists them all.</p>
       </form>
       <form id="place-form" class="place-form" hidden>
         <div class="modes kind" role="radiogroup" aria-label="Save as">

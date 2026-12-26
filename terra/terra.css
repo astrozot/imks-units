@@ -504,9 +504,13 @@ html.short-view.pano-open { background: #16201e; }
 .place-form label, .place-form legend { display: grid; gap: 4px; font-size: .82rem; font-weight: 600; color: var(--muted); }
 .place-form input, .place-form textarea { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font: inherit; font-weight: 500; }
 .place-form textarea { resize: vertical; min-height: 66px; line-height: 1.35; }
+/* While correcting, a tick takes the place of the sheet's cross. */
+#correct-done { background: var(--accent); color: #fff; }
+#correct-done svg { stroke-width: 2.6; }
+#point-sheet:not(.correcting) #correct-done, #point-sheet.correcting [data-close] { display: none; }
 .place-form fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .place-form legend { padding: 0; margin-bottom: 4px; }
-.place-form .actions.pair { margin-top: 2px; }
+.place-form .actions.pair { position: sticky; bottom: -12px; z-index: 1; margin: 2px -18px -12px; padding: 8px 18px 14px; background: var(--paper); }
 .modes.kind { display: grid; grid-template-columns: 1fr 1fr; }
 .modes.kind button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 34px; font-size: .88rem; }
 .modes.kind svg { width: 17px; height: 17px; }
@@ -744,7 +748,7 @@ html.short-view.pano-open { background: #16201e; }
 .route-problems li + li { border-top: 1px solid var(--divider); }
 .route-problems button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 0; text-align: left; color: var(--ink); }
 .route-problems button::before { content: '!'; flex: none; width: 20px; height: 20px; border-radius: 50%; background: #d08a00; color: #fff; font-weight: 800; line-height: 20px; text-align: center; }
-.route-problems span { display: grid; min-width: 0; }
+.route-problems button > span { display: grid; min-width: 0; }
 .route-problems b { overflow-wrap: anywhere; }
 .route-problems small { color: var(--muted); }
 /* Your corrections (corrections-ui.js): in the place sheet, and their list. */

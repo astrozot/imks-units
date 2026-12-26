@@ -113,15 +113,15 @@ try {
   const shot = process.env.TERRA_CONTACTS_SCREENSHOT, snap = async name => { if (shot) await page.screenshot({ path: shot.replace('.png', `-${name}.png`) }); };
   await page.click('#point-correct');
   assert.equal(await page.inputValue('#correct-website'), 'https://www.rifugioprova.it/');
-  await page.fill('#correct-website', 'not a site'); await page.click('#correct-form [type=submit]');
+  await page.fill('#correct-website', 'not a site'); await page.click('#correct-done');
   assert.ok(await page.locator('#correct-form').isVisible(), 'not an address: still asking');
   await page.fill('#correct-website', 'nuovo.example.org'); await page.fill('#correct-comment', 'Sold in autumn');
   assert.ok(await page.locator('#point-weather').isHidden(), 'no weather while correcting');
-  await page.fill('#correct-name', 'Rifugio Nuovo'); await page.selectOption('#correct-from', '6'); await page.click('#correct-form [type=submit]');
+  await page.fill('#correct-name', 'Rifugio Nuovo'); await page.selectOption('#correct-from', '6'); await page.click('#correct-done');
   assert.ok(await page.locator('#correct-form').isVisible(), 'one month only: still asking');
   await page.selectOption('#correct-to', '9'); await page.click('[data-hut="winter"]');
   await snap('form');
-  await page.click('#correct-form [type=submit]');
+  await page.click('#correct-done');
   await page.waitForSelector('a.website[href="https://nuovo.example.org/"]');
   assert.equal(await page.textContent('#point-correction p'), 'Sold in autumn'); assert.equal(await page.textContent('#point-title'), 'Rifugio Nuovo');
   assert.match(await page.textContent('#point-correction'), /June – September/);
@@ -136,7 +136,7 @@ try {
   await page.click('.fix-actions button'); assert.ok(await page.locator('#corrections-empty').isVisible());
   await page.locator('#notice button').click(); assert.equal(await page.locator('#corrections-list > li').count(), 1, 'Undo');
   await page.click('.fix-open'); await page.waitForSelector('a.website[href="https://nuovo.example.org/"]');
-  await page.click('#point-correct'); await page.click('[data-state="closed"]'); await page.click('#correct-form [type=submit]');
+  await page.click('#point-correct'); await page.click('[data-state="closed"]'); await page.click('#correct-done');
   await page.waitForFunction(() => document.querySelector('#point-correction b')?.textContent === 'Closed for good');
   // A trail's problem: noted at the tapped point, found again by tapping its sign.
   await page.evaluate(async () => {
@@ -160,21 +160,34 @@ try {
   await waitRouted(1); assert.equal(routed[0], null);
   await page.click('#point-correct'); await page.check('#correct-avoid'); await page.waitForTimeout(300); await snap('avoid');
   const toggle = await page.locator('#correct-avoid').boundingBox(); assert.ok(toggle.width > 40 && toggle.x + toggle.width <= 390, 'the switch is whole');
-  await page.click('#correct-form [type=submit]');
+  await page.click('#correct-done');
   await waitRouted(2); assert.equal(routed[1], '10.886400,45.784500,25');
   await page.waitForTimeout(500); await snap('avoided');
   await page.locator('#notice button').click(); await page.waitForTimeout(300); assert.equal(routed.length, 2, 'the first line is still known');
   // A problem in your own words: asked for, shown as written.
   await page.click('#point-correct'); assert.ok(await page.locator('#correct-problem').isHidden());
-  await page.click('[data-state="other"]'); await page.click('#correct-form [type=submit]');
+  await page.click('[data-state="other"]'); await page.click('#correct-done');
   assert.ok(await page.locator('#correct-problem').isVisible(), 'nothing written: still asking');
-  await page.fill('#correct-problem', 'Hunting on Sundays'); await snap('other'); await page.click('#correct-form [type=submit]');
+  await page.fill('#correct-problem', 'Hunting on Sundays'); await snap('other'); await page.keyboard.press('Enter');
+  assert.ok(await page.locator('#correct-done').isHidden() && await page.locator('#point-sheet [data-close]').isVisible(), 'the cross is back');
   assert.equal(await page.textContent('#point-correction b'), 'Hunting on Sundays');
   // The route sheet names it, and a tap on it shows the spot.
   await page.click('#point-sheet [data-close]'); await page.click('#open-route');
   await page.waitForSelector('#route-problems button'); assert.match(await page.textContent('#route-problems'), /^Hunting on SundaysAt 0\.4 km, noted /);
   await page.waitForTimeout(400); await snap('route');
   await page.click('#route-problems button'); await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden && document.querySelector('#point-correction b')?.textContent === 'Hunting on Sundays');
+  // Left without Done: saved, with Undo; opened and left as it was: nothing said.
+  const comment = () => page.evaluate(() => JSON.parse(localStorage.getItem('terra:corrections')).find(c => c.id === 't1').comment);
+  await page.click('#point-correct'); assert.ok(await page.locator('#correct-done').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight), 'Done is in sight');
+  await snap('done'); await page.fill('#correct-comment', 'Until noon'); assert.ok(await page.locator('#point-sheet [data-close]').isHidden()); await page.keyboard.press('Escape');
+  assert.equal(await comment(), 'Until noon'); await page.locator('#notice button').click(); assert.equal(await comment(), '');
+  await page.click('#open-route'); await page.click('#route-problems button'); await page.click('#point-correct');
+  await page.fill('#correct-comment', 'In the background');
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; });
+  assert.equal(await comment(), 'In the background'); assert.ok(await page.locator('#correct-form').isVisible());
+  await page.fill('#correct-comment', ''); await page.evaluate(() => { document.querySelector('#notice').textContent = ''; });
+  await page.keyboard.press('Escape'); assert.equal(await comment(), ''); assert.equal(await page.textContent('#notice'), '');
+  await page.click('#open-route'); await page.click('#route-problems button');
   // The on-device router, in its worker.
   const onDevice = avoid => page.evaluate(({ from, to, avoid }) => new Promise(done => {
     const worker = new Worker('/terra/route-worker.js', { type: 'module' });
@@ -186,7 +199,7 @@ try {
   // Nothing mapped here: what is missing.
   await page.click('#point-sheet [data-close]'); await page.mouse.click(at[0] - 120, at[1] + 60);
   await page.click('#point-correct'); assert.ok(await page.locator('#correct-website').isHidden());
-  await page.click('[data-state="spring"]'); await page.fill('#correct-name', 'Fontana'); await snap('missing'); await page.click('#correct-form [type=submit]');
+  await page.click('[data-state="spring"]'); await page.fill('#correct-name', 'Fontana'); await snap('missing'); await page.click('#correct-done');
   await page.waitForFunction(() => document.querySelector('#point-title').textContent === 'Fontana');
   await page.click('#point-sheet [data-close]'); await page.click('#open-settings'); await page.click('#open-corrections');
   assert.equal(await page.locator('#corrections-list > li').count(), 3); await page.click('.fix-open >> nth=0');

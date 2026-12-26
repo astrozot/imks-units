@@ -420,6 +420,7 @@ $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
 const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet', 'corrections-sheet'];
 const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places', 'log-sheet': 'open-track' };
 function openSheet(id) {
+  if (openSheetId === 'point-sheet' && id !== 'point-sheet') corrections.leave();
   openSheetId = id;
   // (A sheet opens at its own size, however it was left.)
   for (const sheet of SHEETS) { if (sheet !== id) $(sheet).style.maxHeight = ''; $(sheet).hidden = sheet !== id; }
