@@ -1,18 +1,26 @@
-// Your own corrections of the map: a website, a hut that closed, a dry
-// spring, a landslide on a trail. They stay on this device; Terra never sends
+// Your own corrections of the map: a name, a website, a hut that closed or its
+// season, a dry spring, a landslide on a trail, something the map lacks. They stay on this device; Terra never sends
 // them. For each, suggestion() gives the page of openstreetmap.org where you
 // can pass it on yourself, and the text to paste there. (Phone numbers are
 // kept apart, by phoneEdits in contacts.js.) Pure functions apart from the
 // storage passed to correctionStore().
+import { haversine } from './route-profile.js';
 import { hasContacts, isHut, sameNumber, websiteOf } from './contacts.js';
 
 // What can be wrong, by subject: [state, label].
 export const STATES = {
   place: [['closed', 'Closed for good'], ['gone', 'No longer there']],
   water: [['dry', 'No water'], ['seasonal', 'Only in some seasons'], ['undrinkable', 'Not drinkable'], ['gone', 'No longer there']],
-  trail: [['blocked', 'Blocked'], ['landslide', 'Landslide'], ['bridge', 'Bridge missing'], ['overgrown', 'Overgrown or hard to find']],
+  trail: [['blocked', 'Blocked'], ['landslide', 'Landslide'], ['bridge', 'Bridge missing'], ['overgrown', 'Overgrown or hard to find'], ['other', 'Other…']],
+  missing: [['spring', 'Spring'], ['water', 'Drinking water'], ['hut', 'Bivouac / unstaffed hut'], ['shelter', 'Shelter'], ['signpost', 'Signpost'], ['trail', 'Trail']],
+  name: [], // a peak, a lake, a village…: only its name
 };
-export const stateLabel = ({ subject, state }) => STATES[subject]?.find(([key]) => key === state)?.[1] || '';
+export const MISSING = 'Missing from the map';
+export const GRADES = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'Via ferrata'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const month = m => Number.isInteger(m) && m >= 1 && m <= 12 ? m : null;
+// ('other' is a problem in your own words, `problem`: never translated.)
+export const stateLabel = ({ subject, state, problem }) => state === 'other' ? problem : STATES[subject]?.find(([key]) => key === state)?.[1] || '';
 const WATER = /^(drinking[_ ]water|water[_ ]point|spring)$/i;
 const TRAIL = /^(trail|path|track|footway|footpath|steps|bridleway|cycleway|cycle path|via[_ ]ferrata)\b/i;
 // The subject of a mapped type, or of Terra's text for it; null: nothing to correct.
@@ -44,9 +52,19 @@ export function normalizeCorrection(c, now = Date.now()) {
     state: STATES[c.subject].some(([key]) => key === c.state) ? c.state : null,
     website: c.subject !== 'place' || typeof c.website !== 'string' ? null : c.website && (cleanWebsite(c.website) || null),
     mappedWebsite: cleanWebsite(c.mappedWebsite || ''),
+    // Your name for it on the map; a hut's season (months), staff and winter room; a trail's number and difficulty, and whether routes keep off it here.
+    newName: c.subject !== 'trail' && line(c.newName, 120) !== line(c.name, 120) && line(c.newName, 120) || null,
+    season: c.subject === 'place' && month(c.season?.[0]) && month(c.season?.[1]) ? [c.season[0], c.season[1]] : null,
+    staff: c.subject === 'place' && ['staffed', 'unstaffed'].includes(c.staff) ? c.staff : null,
+    winter: c.subject === 'place' && ['yes', 'no'].includes(c.winter) ? c.winter : null,
+    number: c.subject === 'trail' && line(c.number, 20) || null,
+    avoid: c.subject === 'trail' && c.avoid === true,
+    grade: c.subject === 'trail' && GRADES.includes(c.grade) ? c.grade : null,
     comment: line(c.comment, 1000), osm: osmRef(c.osm), at: Number.isFinite(c.at) ? Math.min(c.at, now) : now,
   };
-  return record.state || record.website !== null || record.comment ? record : null;
+  record.problem = record.state === 'other' ? line(c.problem, 80) : '';
+  if (!record.problem && record.state === 'other') record.state = null;
+  return record.website !== null || ['state', 'newName', 'season', 'staff', 'winter', 'number', 'grade', 'avoid', 'comment'].some(key => record[key]) ? record : null;
 }
 
 const metres = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos(a.lat * Math.PI / 180)) * 111195;
@@ -55,13 +73,14 @@ export function correctionStore({ load, save, now = Date.now }) {
   const stored = load();
   let list = (Array.isArray(stored) ? stored : []).map(c => normalizeCorrection(c, now())).filter(Boolean);
   const commit = next => { save(next); list = next; };
-  // A place is known by its name and position, a trail's problem by where it is.
+  // A place is known by its name and position (a river's or lake's name can be
+  // tapped far apart), a trail's problem and what is missing by where it is.
   const near = ({ lat, lon, subject, name }) => {
     let best = null, bestD = Infinity;
     for (const c of list) {
       if (c.subject !== subject) continue;
-      const d = metres({ lat, lon }, c), named = subject !== 'trail' && name && c.name;
-      if (d < bestD && (named ? c.name === name && d < 100 : d < 30)) { best = c; bestD = d; }
+      const d = metres({ lat, lon }, c), named = !['trail', 'missing'].includes(subject) && name && c.name;
+      if (d < bestD && (named ? c.name === name && d < (subject === 'name' ? 5000 : 100) : d < 30)) { best = c; bestD = d; }
     }
     return best;
   };
@@ -87,6 +106,35 @@ export function correctionStore({ load, save, now = Date.now }) {
       return added;
     },
   };
+}
+
+// The trail problems a route passes, in its order: [{ record, at: [metres from
+// the start, …] }], one figure for each time it passes. `lines`: the route's
+// parts, [[lon, lat], …] each. A trail's number or grade alone is no problem.
+const PASSES = 30;
+export function problemsAlong(lines, corrections) {
+  const found = [];
+  for (const record of corrections) {
+    if (record.subject !== 'trail' || !(record.state || record.comment || record.avoid)) continue;
+    const kx = 111195 * Math.cos(record.lat * Math.PI / 180), ky = 111195, at = [];
+    let travelled = 0, pass = null;
+    const end = () => { if (pass) at.push(pass.at); pass = null; };
+    for (const coords of lines) {
+      for (let i = 1; i < coords.length; i++) {
+        const ax = (coords[i - 1][0] - record.lon) * kx, ay = (coords[i - 1][1] - record.lat) * ky;
+        const dx = (coords[i][0] - coords[i - 1][0]) * kx, dy = (coords[i][1] - coords[i - 1][1]) * ky, l2 = dx * dx + dy * dy;
+        const s = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0, d = Math.hypot(ax + dx * s, ay + dy * s), length = haversine(coords[i - 1], coords[i]);
+        if (d > PASSES) end();
+        else if (!pass || d < pass.d) pass = { d, at: travelled + length * s };
+        // (Leaving within a long segment ends the pass too.)
+        if (Math.hypot(ax + dx, ay + dy) > PASSES) end();
+        travelled += length;
+      }
+    }
+    end();
+    if (at.length) found.push({ record, at });
+  }
+  return found.sort((a, b) => a.at[0] - b.at[0]);
 }
 
 // The list to show: corrections, each with the phone numbers edited at the
@@ -117,10 +165,14 @@ export function phoneChanges(p) {
 export function suggestion(item, { t = text => text, formatPhone = dial => dial } = {}) {
   const { record, lat, lon, osm } = item, state = record?.state, at = `${lat.toFixed(6)}/${lon.toFixed(6)}`;
   if (state === 'dry') return null;
+  if (record?.subject === 'trail' && !state && !record.number && !record.grade && !record.comment) return null; // only avoided
   const { add, wrong } = phoneChanges(item.phones), site = record?.website ?? null, tags = { seasonal: 'seasonal=yes', undrinkable: 'drinking_water=no' };
-  const values = [...add.map(formatPhone), ...(site ? [site] : []), ...(tags[state] ? [tags[state]] : [])];
-  if (!tags[state] && (state || (record?.comment && !values.length && !wrong.length && site === null))) {
-    const text = [item.name, state ? t(stateLabel(record)) : '', record.comment].filter(Boolean).join(': ');
+  const hut = [record?.season && `opening_hours=${[...new Set(record.season.map(m => MONTHS[m - 1]))].join('-')}`, record?.staff && `tourism=${record.staff === 'staffed' ? 'alpine_hut' : 'wilderness_hut'}`, record?.winter && `winter_room=${record.winter}`].filter(Boolean);
+  const asNote = record?.subject === 'trail' || record?.subject === 'missing';
+  const values = asNote ? [] : [...(record?.newName ? [record.newName] : []), ...add.map(formatPhone), ...(site ? [site] : []), ...hut, ...(tags[state] ? [tags[state]] : [])];
+  if (!tags[state] && (state || asNote || (record?.comment && !values.length && !wrong.length && site === null))) {
+    const said = [state && (state === 'other' ? record.problem : t(stateLabel(record))), record.number && `${t('Trail number')} ${record.number}`, record.grade && `${t('Difficulty')} ${record.grade}`].filter(Boolean).join(', ');
+    const text = [record.subject === 'missing' ? t(MISSING) : '', said, record.newName || item.name, record.comment].filter(Boolean).join(': ');
     return { type: 'note', url: `https://www.openstreetmap.org/note/new#map=18/${at}`, text: `${text} (${new Date(record.at).toISOString().slice(0, 10)})` };
   }
   // (The position is given twice: OpenStreetMap's login page drops the part after #.)
@@ -134,6 +186,7 @@ export function correctionsFile(corrections, phones, options) {
     const { add, wrong } = phoneChanges(item.phones), link = suggestion(item, options);
     const said = {
       name: item.name, kind: item.kind, problem: item.record ? stateLabel(item.record) : '', website: item.record?.website, website_before: item.record?.website != null ? item.record.mappedWebsite : null,
+      new_name: item.record?.newName, season: item.record?.season?.map(m => MONTHS[m - 1]).join('-'), staff: item.record?.staff, winter_room: item.record?.winter, trail_number: item.record?.number, difficulty: item.record?.grade, avoid: item.record?.avoid || null,
       phone: add.join('; '), phone_wrong: wrong.join('; '), comment: item.record?.comment, date: item.at ? new Date(item.at).toISOString().slice(0, 10) : null,
       openstreetmap: item.osm ? `https://www.openstreetmap.org/${item.osm.type}/${item.osm.id}` : null, pass_on: link?.url,
     };
@@ -147,7 +200,10 @@ export function readCorrections(text) {
   return { corrections: parts.map(p => p.correction).filter(Boolean), phones: parts.map(p => p.phones).filter(Boolean) };
 }
 
-const BADGES = { trail: 'trail', dry: 'dry', seasonal: 'dry', undrinkable: 'dry', closed: 'closed', gone: 'closed' };
-export const correctionsGeoJSON = list => ({ type: 'FeatureCollection', features: list.filter(c => c.subject === 'trail' || c.state).map(c => ({
-  type: 'Feature', properties: { id: c.id, icon: `fix-${BADGES[c.subject === 'trail' ? 'trail' : c.state]}`, trail: c.subject === 'trail' }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
+// Trails and missing things have a sign of their own, to tap (`own`); a place
+// with a problem has a badge beside its icon; a changed name or website none.
+const BADGES = { dry: 'dry', seasonal: 'dry', undrinkable: 'dry', closed: 'closed', gone: 'closed' };
+const badge = c => c.subject === 'missing' ? 'missing' : c.avoid ? 'avoid' : c.subject === 'trail' ? (c.state || c.comment ? 'trail' : 'note') : BADGES[c.state];
+export const correctionsGeoJSON = list => ({ type: 'FeatureCollection', features: list.filter(badge).map(c => ({
+  type: 'Feature', properties: { id: c.id, icon: `fix-${badge(c)}`, own: ['trail', 'missing'].includes(c.subject) }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
 })) });

@@ -838,18 +838,37 @@ leaves out many paths, so routes appear there only on the paths it draws.
 - **Your corrections**: ✓ confirms a number (it then comes first), ✕ deletes a
   wrong one (*Undo*, or *Restore deleted* later), and *Add a number* enters
   one. They are kept on this device only (`terra:phones` in localStorage).
-- **Correct this place** (huts, hotels, restaurants, water points) and **Note a
-  problem here** (trails) record what the map has wrong: a website, closed for
-  good or no longer there, no water / seasonal / not drinkable, a trail
-  blocked, a landslide, a missing bridge, an overgrown path, with a comment.
+- **The pencil button** in a panel records what the map has wrong, with a
+  comment. *Correct this place* (huts, hotels, restaurants, water points):
+  name, website, closed for good or no longer there, no water / seasonal / not
+  drinkable; for huts also the months open, staffed or not, and a winter room.
+  *Note a problem here* (trails): blocked, a landslide, a missing bridge,
+  overgrown, or another problem in your own words (private ground, hunting…);
+  also the trail's number and difficulty. *Correct this name* (peaks,
+  passes, lakes, villages…). *Missing on the map?* (where nothing is mapped): a
+  spring, water, bivouac, shelter, signpost or trail. A corrected name shows in
+  the panel, not on the map's labels; a hut's icon does not change.
   Your website replaces the mapped one in the panel; badges on the map mark the
-  rest. Routing is unchanged. After three months the panel asks whether a
+  rest. A trail noted as blocked does
+  not change routing by itself: turn on *Avoid here when planning routes* too. After three months the panel asks whether a
   problem is still true. Kept on this device only (`terra:corrections`;
   `corrections.js`, `corrections-ui.js`).
+- **Avoid here when planning routes** (in *Note a problem here*, no-entry sign on
+  the map): planned routes of every mode do not pass within 25 m of that spot,
+  so the rest of the trail can still be used up to it. The planned route is
+  worked out again at once. Online the spots near a leg (at most 30) are sent to
+  BRouter as `nogos`; offline the ways are cut there (`buildGraph`). A leg may
+  start or end on such a spot, a straight leg may cross it, and recorded trips
+  ignore it. With no other way the leg says so.
+- **Problems on the route**: the route sheet lists the trail problems you noted
+  within 30 m of a planned route or an imported track, with the distance from
+  the start (each time it passes); tap one to see it. No connection needed.
+  Recorded trips list none.
 - **Options → My corrections** lists them with your phone numbers, and exports
   and imports them (GeoJSON). Terra sends nothing to OpenStreetMap: each entry
-  has a link to the page there where you can add a note (closures, trail
-  problems) or edit the place (phone, website, seasonal or undrinkable water),
+  has a link to the page there where you can add a note (closures,
+  trails, missing things) or edit the place (name, phone, website, hut season
+  and kind, seasonal or undrinkable water),
   and its text is copied to paste. A source without water stays private. The
   link opens the exact object only when Nominatim gave a single match;
   otherwise the editor opens at the position.

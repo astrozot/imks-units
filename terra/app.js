@@ -559,13 +559,24 @@ function routeRows(box) {
   for (const row of settings.official ? [officialRow, osmRow] : [osmRow, officialRow]) if (row) rows.push(row);
   return rows;
 }
-const PICK = ['saved-places', 'trail-corrections', 'peaks', 'huts', 'inns', 'outdoor-points', 'services', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
+const PICK = ['saved-places', 'own-corrections', 'peaks', 'huts', 'inns', 'outdoor-points', 'services', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
 const KIND = { path: 'Trail', track: 'Track', cycleway: 'Cycle path', footway: 'Footpath', steps: 'Steps', via_ferrata: 'Via ferrata', bridleway: 'Bridleway', pedestrian: 'Pedestrian street', peak: 'Peak', saddle: 'Mountain pass', volcano: 'Volcano', alpine_hut: 'Alpine hut', wilderness_hut: 'Bivouac / unstaffed hut', drinking_water: 'Drinking water', water_point: 'Water point', spring: 'Spring', viewpoint: 'Viewpoint', camp_site: 'Campsite', guidepost: 'Signpost', aerialway: 'Cable car / lift', motorway: 'Motorway', trunk: 'Trunk road', primary: 'Main road', secondary: 'Secondary road', tertiary: 'Local road', minor: 'Minor road', service: 'Service road', city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', suburb: 'District', river: 'River', stream: 'Stream', lake: 'Lake' };
 function describe(feature) {
   const p = feature.properties, layer = feature.layer.id;
   const kind = p.shelter_type === 'basic_hut' ? 'Basic hut / shelter' : KIND[p.subclass] || KIND[p.class] || humanize(p.subclass || p.class || layer);
   const bike = layer === 'cycling' ? 'Cycle path' : null;
   return { title: p['name:latin'] || p.name || p.ref || bike || kind, kind: bike && p.name ? `${kind} · cycling` : kind };
+}
+// The point of a line (as drawn) nearest to [lon, lat].
+function onLine({ type, coordinates }, [lon, lat]) {
+  const k = Math.cos(lat * Math.PI / 180); let best = [lon, lat], bestD = Infinity;
+  for (const line of type === 'LineString' ? [coordinates] : coordinates) for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1], dx = (line[i][0] - ax) * k, dy = line[i][1] - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((lon - ax) * k * dx + (lat - ay) * dy) / l2)) : 0;
+    const x = ax + (line[i][0] - ax) * t, y = ay + dy * t, d = Math.hypot((x - lon) * k, y - lat);
+    if (d < bestD) { best = [x, y]; bestD = d; }
+  }
+  return best;
 }
 function inspect(event) {
   const layers = PICK.filter(id => map.getLayer(id)), r = 10;
@@ -578,12 +589,13 @@ function inspect(event) {
   const feature = features[0], route = !feature || feature.geometry.type !== 'Point' ? routeRows(box) : null;
   let lat = event.lngLat.lat, lon = event.lngLat.lng;
   if (feature?.geometry.type === 'Point') [lon, lat] = feature.geometry.coordinates;
+  else if (feature?.geometry.type.endsWith('LineString')) [lon, lat] = onLine(feature.geometry, [lon, lat]);
   if (feature?.geometry.type !== 'Point' && mine.identify(event.point, event.lngLat)) return;
   if (!feature) { showPoint(route ? { lat, lon, title: 'Trail', kind: 'Trail', rows: route } : { lat, lon }); return; }
   if (feature.layer.id === 'saved-places') { showPoint({ placeId: feature.properties.id }); return; }
-  if (feature.layer.id === 'trail-corrections') {
-    const c = corrections.get(feature.properties.id);
-    if (c) { showPoint({ lat: c.lat, lon: c.lon, title: c.name || c.kind, kind: c.kind, subclass: c.subclass, rows: route || [] }); return; }
+  if (feature.layer.id === 'own-corrections') {
+    const c = corrections.point(feature.properties.id);
+    if (c) { showPoint({ ...c, rows: route || [] }); return; }
   }
   const { title, kind } = describe(feature), p = feature.properties;
   const rows = [...featureRows(p).filter(([name]) => !['Type', 'Detail', 'Elevation (m)'].includes(name)), ...(route || [])];
@@ -594,7 +606,7 @@ const pointWeather = weatherPanel($('point-weather'));
 let shownPoint = null;
 function showPoint(options) {
   shownPoint = options;
-  let { lat, lon, title, kind, subclass, rows = [], elevation = null, note = '', placeId } = options;
+  let { lat, lon, title, kind, subclass, rows = [], elevation = null, note = '', placeId, correction } = options;
   // A saved place (by id, or the one at this point) shows its own name and type.
   const saved = placeId ? places.get(placeId) : places.near(lat, lon);
   if (saved) { lat = saved.lat; lon = saved.lon; if (!Number.isFinite(elevation)) elevation = saved.elevation; }
@@ -623,7 +635,7 @@ function showPoint(options) {
   // A saved place is looked up by the name the map gives it, never by yours.
   const mapped = saved ? mapNameAt(lat, lon) : title && title !== kind ? title : null, group = mapped || staffed || hut ? featureGroup(subclass || saved?.kind, kind) : null;
   showMapLinks({ lat, lon, name: mapped, group });
-  corrections.show({ lat, lon, name: mapped, kind: contactKind === subclass ? kind : contactKind, subclass, staffed });
+  corrections.show({ lat, lon, name: mapped, kind: contactKind === subclass ? kind : contactKind, subclass, staffed, group, saved: !!saved, id: correction, bare: saved ? !saved.kind || saved.kind === 'Point on the map' : !title && !kind });
   if (hut || staffed || group) showContacts(position.previousElementSibling, lat, lon, mapped, { hut, staffed, group, kind: contactKind === subclass ? kind : contactKind, subclass });
   if (geologyAvailable()) showRock(add('Rock', '…'), lat, lon);
   for (const [name, value] of rows) add(name, humanize(value));
@@ -734,6 +746,7 @@ async function showContacts(before, lat, lon, name, { hut, staffed, group, kind,
   if (found) { corrections.found(found); place.mapped = osm.map(p => p.dial); place.osm = found.osm; }
   status = 'Not listed'; update();
   website(found?.website);
+  if (found?.hours) add('Opening hours', found.hours).translate = false;
   if (found?.address) add('Address', found.address).translate = false;
 }
 // The rock at the point (online only): type and formation, age, and on tap
@@ -859,7 +872,7 @@ const places = placesUI({ notice, elevationAt, formatDistance: m => formatDistan
 
 // Your corrections of the map, kept on this device.
 const corrections = correctionsUI({ notice, phones: myNumbers, openSheet, showPoint: options => showPoint(options),
-  refreshPoint: () => { if (openSheetId === 'point-sheet' && shownPoint) showPoint(shownPoint); } });
+  refreshPoint: () => { if (openSheetId === 'point-sheet' && shownPoint) showPoint(shownPoint); }, onAvoided: () => planner.avoidedChanged(), onChanged: () => planner.refresh() });
 
 // Recorded trips and saved routes, all on the map (each shown from its sheet).
 const mine = myMap({ onShow: (kind, id) => {
@@ -877,6 +890,8 @@ const planner = routePlanner({
   tileTemplate: () => shellReady ? autoUrl('base') : null,
   offlineBounds: () => regions.map(region => region.bounds),
   paces: PACES,
+  avoided: () => corrections.avoided(),
+  problems: (list, lines) => corrections.alongRoute(list, lines),
   visiblePoint: () => visiblePoint(),
   setPace: pace => { settings.pace = pace; updateSettings(); planner.refresh(); },
 });

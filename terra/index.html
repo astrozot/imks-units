@@ -174,6 +174,13 @@
       </div>
       <form id="correct-form" class="place-form" hidden>
         <fieldset><legend id="correct-legend">The problem</legend><div id="correct-states" class="place-types correct-states"></div></fieldset>
+        <label>Name<input id="correct-name" maxlength="120" autocomplete="off" spellcheck="false" enterkeyhint="done"></label>
+        <fieldset><legend>Hut</legend><div id="correct-hut" class="place-types correct-states"></div></fieldset>
+        <fieldset><legend>Open from – to</legend><div class="season"><select id="correct-from" aria-label="Open from"></select><select id="correct-to" aria-label="Open to"></select></div></fieldset>
+        <label>Describe the problem<input id="correct-problem" maxlength="80" autocomplete="off" placeholder="Private ground, hunting…" enterkeyhint="done"></label>
+        <label class="avoid"><span>Avoid here when planning routes</span><input id="correct-avoid" class="switch" type="checkbox"></label>
+        <label>Trail number<input id="correct-number" maxlength="20" autocomplete="off" autocapitalize="characters" enterkeyhint="done"></label>
+        <label>Difficulty<select id="correct-grade"></select></label>
         <label>Website<input id="correct-website" inputmode="url" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="www.…" enterkeyhint="done"></label>
         <label>Comment<textarea id="correct-comment" rows="3" maxlength="1000"></textarea></label>
         <p id="correct-phones" class="hint">Phone numbers are corrected in the panel, beside each number.</p>
@@ -216,6 +223,7 @@
         <div><dt>Time</dt><dd id="route-time">–</dd></div>
       </dl>
       <div id="route-chart" class="route-chart empty"><canvas id="route-profile" aria-label="Elevation profile. Drag along it to see the place on the map."></canvas><span id="route-readout" aria-live="polite"></span></div>
+      <ul id="route-problems" class="route-problems" aria-label="Problems you noted on this route" hidden></ul>
       <details id="route-weather" class="weather route-weather" hidden>
         <summary><span class="wx-now"></span></summary>
         <div class="rw-start">
@@ -281,7 +289,7 @@
   <section id="corrections-sheet" class="sheet" hidden aria-labelledby="corrections-title">
     <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="corrections-title">My corrections</h2><button class="icon" data-close type="button" aria-label="Close my corrections"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
-      <p id="corrections-empty" class="hint">No corrections yet. Tap a hut, hotel, restaurant, water point or trail on the map, then “Correct this place” or “Note a problem here”.</p>
+      <p id="corrections-empty" class="hint">No corrections yet. Tap something on the map, then the button with the pencil in its panel. On an empty spot it notes what the map lacks there.</p>
       <ul id="corrections-list" class="corrections-list"></ul>
       <p id="corrections-send" class="hint">Terra sends nothing. To help others too, open an entry on OpenStreetMap: its text is copied for you to paste, and you need a free account there to edit. Edits are public at once, so pass on only what you have checked yourself (you were there, you called, it is on their own website), never what you read on Google Maps or another map. Editing is easier on a computer: export the list here and import it there.</p>
       <input id="corrections-file" type="file" hidden>

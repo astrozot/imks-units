@@ -10,7 +10,7 @@ assert.equal(formatAddress({ road: 'Via Roma', house_number: '12', postcode: '38
 assert.equal(formatAddress({ road: 'Rue Haute', house_number: '3', village: 'Vars', country_code: 'fr' }), '3 Rue Haute, Vars');
 assert.equal(formatAddress({ road: 'Alta Via', postcode: '38060', city: 'Brentonico' }, { hut: true }), '38060 Brentonico');
 const hut = { lat: '45.7860', lon: '10.8864', type: 'restaurant', extratags: { tourism: 'alpine_hut', phone: '+39 0464 391450' }, address: { road: 'SP3', postcode: '38060', city: 'Brentonico' } };
-assert.deepEqual(pickContacts([{ ...hut, type: 'information', extratags: { phone: '1234567' } }, hut], 45.786, 10.8864), { phones: [{ text: '+39 0464 391450', dial: '+390464391450' }], address: '38060 Brentonico', website: null, osm: null, article: null });
+assert.deepEqual(pickContacts([{ ...hut, type: 'information', extratags: { phone: '1234567' } }, hut], 45.786, 10.8864), { phones: [{ text: '+39 0464 391450', dial: '+390464391450' }], address: '38060 Brentonico', website: null, hours: null, osm: null, article: null });
 assert.deepEqual(pickContacts([{ ...hut, osm_type: 'way', osm_id: 7 }], 45.786, 10.8864).osm, { type: 'way', id: 7 });
 assert.equal(pickContacts([{ ...hut, osm_type: 'way', osm_id: 7 }, { ...hut, osm_type: 'node', osm_id: 8 }], 45.786, 10.8864).osm, null, 'two objects: in doubt, none');
 assert.equal(pickContacts([hut], 45.79, 10.8864), null, 'too far');

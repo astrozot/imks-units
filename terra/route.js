@@ -8,6 +8,7 @@ import { routeWeather } from './route-weather.js';
 import { routeAvalanche, CLASS_COLOURS } from './avalanche.js';
 import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine, timeShape } from './route-profile.js';
 import { parseTrackFile, buildTrack, recordedSeconds } from './track-file.js';
+import { AVOID_METRES } from './route-graph.js';
 import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stats.js';
 import { assemble, believable, unbelievable, despike, fitTrace, UNCERTAIN, reach, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch, extendWaypoints } from './log-trace.js';
 import { fixesKey } from './position-log.js';
@@ -38,7 +39,7 @@ const TRACE_VERSION = 3;
 const ROUTE_CONCURRENCY = 2;
 const PACE_MODELS = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' };
 
-export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offlineBounds, remember, remembered, walking, paces = [], setPace = () => {}, visiblePoint = null,
+export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offlineBounds, remember, remembered, walking, paces = [], setPace = () => {}, visiblePoint = null, avoided = () => [], problems = () => {},
   renameTrip = null, onSaved = () => {}, tripsChanged = () => {} }) {
   let map = null, worker = null, nextId = 1, generation = 0, hoverMarker = null, lastTap = 0;
   const saved = remembered('route', {});
@@ -66,7 +67,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   const cache = new Map(), pending = new Map();
 
   // --- Legs ---------------------------------------------------------------------
-  function deviceRoute(from, to, legMode = mode) {
+  function deviceRoute(from, to, legMode = mode, avoid = []) {
     if (!worker) {
       worker = new Worker(new URL('./route-worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data }) => { pending.get(data.id)?.(data); pending.delete(data.id); };
@@ -76,7 +77,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (!template) return Promise.reject(Object.assign(new Error('On-device routing needs Terra to be served over HTTPS (or localhost)'), { code: 'no-shell' }));
     return new Promise(resolve => {
       pending.set(id, resolve);
-      worker.postMessage({ id, mode: legMode, from, to, template, allowed: online ? null : offlineBounds(), maxTiles: online ? 250 : 600 });
+      worker.postMessage({ id, mode: legMode, from, to, template, allowed: online ? null : offlineBounds(), maxTiles: online ? 250 : 600, avoid });
     }).then(data => {
       if (data.error) throw Object.assign(new Error(data.error), { code: data.code });
       return { coords: data.result.coords, brunnel: data.result.brunnel, seconds: data.result.seconds, source: 'device' };
@@ -85,21 +86,22 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // BRouter's public server turns requests away when it is busy ("operation
   // killed by thread-priority-watchdog"): those are asked again, twice, before
   // the on-device router (approximate) takes over.
-  async function brouter(from, to, legMode = mode) {
+  async function brouter(from, to, legMode = mode, avoid = []) {
     for (let attempt = 0; ; attempt++) {
-      try { return await brouterOnce(from, to, legMode); }
+      try { return await brouterOnce(from, to, legMode, avoid); }
       catch (error) {
         if (!error.busy || attempt >= 2) throw error;
         await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1) + Math.random() * 1000));
       }
     }
   }
-  async function brouterOnce(from, to, legMode) {
+  async function brouterOnce(from, to, legMode, avoid) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 25000);
     const fail = (message, busy = false) => Object.assign(new Error(message), { code: 'brouter', busy });
     try {
       const lonlats = [from, to].map(p => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join('|');
-      const response = await fetch(`${BROUTER}?lonlats=${lonlats}&profile=${PROFILE[legMode]}&alternativeidx=0&format=geojson`, { signal: controller.signal });
+      const nogos = avoid.length ? `&nogos=${avoid.map(p => `${p[0].toFixed(6)},${p[1].toFixed(6)},${AVOID_METRES}`).join('|')}` : '';
+      const response = await fetch(`${BROUTER}?lonlats=${lonlats}&profile=${PROFILE[legMode]}&alternativeidx=0&format=geojson${nogos}`, { signal: controller.signal });
       const text = await response.text();
       let json = null; try { json = JSON.parse(text); } catch { /* not a route: an error message */ }
       if (!response.ok || !json) {
@@ -116,7 +118,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // A planned leg: its line and its elevation profile (a straight one: the
   // line between its points, where the map is wrong or has no path).
   async function computeLeg(from, to, straight = false) {
-    const leg = straight ? straightLeg(from, to) : await routeLeg(from, to);
+    const leg = straight ? straightLeg(from, to) : await routeLeg(from, to, mode, avoidedNear(from, to));
     if (leg.error) return leg;
     leg.samples ||= await (leg.profiled ||= legProfile(leg));
     return leg;
@@ -126,20 +128,30 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (!cache.has(key)) cache.set(key, { coords: [from, to], brunnel: null, seconds: null, source: 'straight', length: haversine(from, to) });
     return cache.get(key);
   }
+  // The places you avoid (corrections.js) that a leg could pass; not one where
+  // the leg starts or ends: you chose that point. Only planned legs ask: a
+  // recorded trip did go where it went.
+  function avoidedNear(from, to) {
+    const middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], reach = Math.max(5000, haversine(from, to));
+    return avoided().filter(p => haversine(p, middle) < reach && haversine(p, from) > AVOID_METRES && haversine(p, to) > AVOID_METRES)
+      .sort((a, b) => haversine(a, middle) - haversine(b, middle)).slice(0, 30);
+  }
   // The line alone (a rebuilt trip needs no profile per leg: the joined track gets one).
-  async function routeLeg(from, to, legMode = mode) {
-    const key = legKey(from, to, legMode);
+  async function routeLeg(from, to, legMode = mode, avoid = []) {
+    const key = [legKey(from, to, legMode), ...avoid].join('|');
+    const cutOff = 'No route without the trails you avoid';
     if (cache.has(key)) return cache.get(key);
     const job = (async () => {
       let leg;
       if (navigator.onLine) {
-        try { leg = await brouter(from, to, legMode); }
+        try { leg = await brouter(from, to, legMode, avoid); }
         catch (online) {
-          try { leg = await deviceRoute(from, to, legMode); }
-          catch (device) { return { error: online.code === 'brouter' ? `BRouter: ${online.message}` : device.message }; }
+          try { leg = await deviceRoute(from, to, legMode, avoid); }
+          catch (device) { if (avoid.length && (device.code === 'no-route' || /restricted area|island/i.test(online.message))) return { error: cutOff };
+            return { error: online.code === 'brouter' ? `BRouter: ${online.message}` : device.message }; }
         }
       } else {
-        try { leg = await deviceRoute(from, to, legMode); } catch (error) { return { error: error.message }; }
+        try { leg = await deviceRoute(from, to, legMode, avoid); } catch (error) { return { error: avoid.length && error.code === 'no-route' ? cutOff : error.message }; }
       }
       leg.length = lineLength(leg.coords);
       return leg;
@@ -317,6 +329,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (!busy) {
       const planned = profile && !track?.log ? profile : null;
       weather.update(planned, mode);
+      // The trail problems you noted that it passes (not for a recorded trip: you were there).
+      problems($('route-problems'), planned && legs.map(l => l.coords));
       if (demTile && planned && mode !== 'car') avalanche.update(planned); else avalanche.hide();
     }
   }
@@ -1195,6 +1209,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     },
     opened() { drawProfile(); },
     refresh() { render(); },
+    // Legs the change does not touch come from the cache.
+    avoidedChanged() { if (!track && points.length > 1) compute(); else render(); },
     fit,
     hasRoute: () => points.length > 0 || !!track,
     // A planned route is shown, which can take more points (a track cannot).

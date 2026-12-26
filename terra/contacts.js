@@ -11,7 +11,7 @@ export const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/';
 export const WIKIDATA_URL = 'https://www.wikidata.org/w/api.php';
 const MAX_AGE = 30 * 864e5, KEEP = 500, NEAR = .002; // about 200 m
 // Kept answers of another version are asked again (and used when that fails).
-const VERSION = 3;
+const VERSION = 4;
 const TYPES = /^(alpine_hut|wilderness_hut|hotel|motel|hostel|guest_house|chalet|restaurant|shelter)$/;
 const UNSTAFFED = /bivouac|shelter|basic hut|wilderness_hut/i;
 const CONTACT = /\bhut\b|alpine_hut|hotel|motel|hostel|guest.house|bed.and.breakfast|chalet|dormitory|restaurant/i;
@@ -94,7 +94,7 @@ export function pickContacts(results, lat, lon) {
   const tagged = near.map(r => r.extratags || {});
   // The object to correct in OpenStreetMap: only where there is no doubt which.
   const osm = near.length === 1 && /^(node|way|relation)$/.test(near[0].osm_type) && near[0].osm_id ? { type: near[0].osm_type, id: near[0].osm_id } : null;
-  return { phones: [...phones.values()], address: formatAddress(near[0].address, { hut }), website: tagged.map(websiteOf).find(Boolean) || null, osm, article: articleOf(tagged) };
+  return { phones: [...phones.values()], address: formatAddress(near[0].address, { hut }), website: tagged.map(websiteOf).find(Boolean) || null, hours: tagged.map(e => e.opening_hours).find(Boolean)?.slice(0, 120) || null, osm, article: articleOf(tagged) };
 }
 
 // --- Wikipedia ---------------------------------------------------------------------

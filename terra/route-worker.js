@@ -27,7 +27,7 @@ async function load(template, list) {
   await Promise.all(Array.from({ length: 6 }, async () => { while (next < list.length) { const i = next++; out[i] = { ...list[i], data: await tile(template, list[i]) }; } }));
   return out;
 }
-async function routeLeg({ mode, from, to, template, allowed, maxTiles }) {
+async function routeLeg({ mode, from, to, template, allowed, maxTiles, avoid }) {
   let lastError = null;
   for (const [margin, minimum] of [[.3, 1500], [1, 5000]]) {
     let list = legTiles(from, to, margin, minimum);
@@ -37,7 +37,7 @@ async function routeLeg({ mode, from, to, template, allowed, maxTiles }) {
     const tiles = await load(template, list);
     const missing = tiles.filter(t => !t.data).length;
     try {
-      const result = route(buildGraph(tiles, mode), from, to);
+      const result = route(buildGraph(tiles, mode, avoid), from, to);
       return { ...result, tiles: tiles.length, missing };
     } catch (error) {
       if (!(error instanceof RouteError)) throw error;

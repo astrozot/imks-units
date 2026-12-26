@@ -8,6 +8,8 @@ import path from 'node:path';
 import http from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { nameHash } from '../terra/contacts.js';
+import { layer } from './terra-fixtures.mjs';
+import { toLonLat } from '../terra/route-graph.js';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
 if (!chromium) throw new Error('Playwright is required.');
@@ -53,6 +55,13 @@ try {
       : [{ category: 'tourism', type: 'alpine_hut', lat: HUT.lat, lon: HUT.lon, name: HUT.name, osm_type: 'node', osm_id: 42, extratags: { website: 'www.rifugioprova.it' }, address: { postcode: '38060', city: 'Brentonico' } }]));
   });
   await context.route('https://www.wikidata.org/**', route => route.fulfill(json({ entities: { Q3925700: { sitelinks: { enwiki: { url: 'https://en.wikipedia.org/wiki/Punta_Penia' } } } } })));
+  const routed = [];
+  await context.route('https://brouter.de/**', route => {
+    const url = new URL(route.request().url()); routed.push(url.searchParams.get('nogos'));
+    route.fulfill(json({ features: [{ geometry: { coordinates: url.searchParams.get('lonlats').split('|').map(p => [...p.split(',').map(Number), 1000]) }, properties: {} }] }));
+  });
+  const path = layer('transportation', [[2, [[500, 2000], [3500, 2000]], { class: 'path', subclass: 'path' }]]);
+  await context.route('**/test-tiles/**', route => route.fulfill({ contentType: 'application/octet-stream', body: route.request().url().endsWith('/8686/5834') ? path : Buffer.alloc(0) }));
   const page = await context.newPage(), errors = []; page.setDefaultTimeout(15000);
   page.on('pageerror', error => errors.push(error.message));
   if (process.env.TERRA_DEBUG) page.on('console', m => console.log(m.type(), m.text()));
@@ -107,10 +116,15 @@ try {
   await page.fill('#correct-website', 'not a site'); await page.click('#correct-form [type=submit]');
   assert.ok(await page.locator('#correct-form').isVisible(), 'not an address: still asking');
   await page.fill('#correct-website', 'nuovo.example.org'); await page.fill('#correct-comment', 'Sold in autumn');
+  assert.ok(await page.locator('#point-weather').isHidden(), 'no weather while correcting');
+  await page.fill('#correct-name', 'Rifugio Nuovo'); await page.selectOption('#correct-from', '6'); await page.click('#correct-form [type=submit]');
+  assert.ok(await page.locator('#correct-form').isVisible(), 'one month only: still asking');
+  await page.selectOption('#correct-to', '9'); await page.click('[data-hut="winter"]');
   await snap('form');
   await page.click('#correct-form [type=submit]');
   await page.waitForSelector('a.website[href="https://nuovo.example.org/"]');
-  assert.equal(await page.textContent('#point-correction p'), 'Sold in autumn');
+  assert.equal(await page.textContent('#point-correction p'), 'Sold in autumn'); assert.equal(await page.textContent('#point-title'), 'Rifugio Nuovo');
+  assert.match(await page.textContent('#point-correction'), /June – September/);
   await page.waitForTimeout(300); assert.equal(await page.locator('a.website').count(), 1, 'one website, yours');
   await snap('corrected');
   await page.click('#point-sheet [data-close]'); await page.click('#open-settings'); await page.click('#open-corrections');
@@ -127,10 +141,11 @@ try {
   // A trail's problem: noted at the tapped point, found again by tapping its sign.
   await page.evaluate(async () => {
     localStorage.setItem('terra:corrections', JSON.stringify([...JSON.parse(localStorage.getItem('terra:corrections')), { id: 't1', lat: 45.7845, lon: 10.8864, subject: 'trail', kind: 'Trail', subclass: 'path', state: 'landslide', at: Date.now() - 100 * 864e5 }]));
+    localStorage.setItem('terra:route', JSON.stringify({ mode: 'hike', points: [[10.8814, 45.7845], [10.8914, 45.7845]] }));
   });
   await load();
   await page.evaluate(async () => { const { map } = await import('/terra/app.js'); map.jumpTo({ center: [10.8864, 45.7845], zoom: 15 }); });
-  await page.waitForFunction(async () => { const { map } = await import('/terra/app.js'); return map.queryRenderedFeatures({ layers: ['trail-corrections'] }).length && map.queryRenderedFeatures({ layers: ['place-corrections'] }).length; });
+  await page.waitForFunction(async () => { const { map } = await import('/terra/app.js'); return map.queryRenderedFeatures({ layers: ['own-corrections'] }).length && map.queryRenderedFeatures({ layers: ['place-corrections'] }).length; });
   // (Taps count once start-up is over, and the signs fade in.)
   await page.waitForFunction(async () => !document.querySelector('#open-places').disabled && (await import('/terra/app.js')).map.loaded());
   await page.waitForTimeout(500);
@@ -140,6 +155,42 @@ try {
   await page.waitForSelector('#point-correction .still');
   await snap('trail');
   await page.click('.still button >> nth=0'); assert.equal(await page.locator('.still').count(), 0, 'still true');
+  // Avoided there: the planned route is asked for again, around the spot; undone, it is as before.
+  const waitRouted = async n => { for (let i = 0; i < 50 && routed.length < n; i++) await page.waitForTimeout(100); assert.equal(routed.length, n); };
+  await waitRouted(1); assert.equal(routed[0], null);
+  await page.click('#point-correct'); await page.check('#correct-avoid'); await page.waitForTimeout(300); await snap('avoid');
+  const toggle = await page.locator('#correct-avoid').boundingBox(); assert.ok(toggle.width > 40 && toggle.x + toggle.width <= 390, 'the switch is whole');
+  await page.click('#correct-form [type=submit]');
+  await waitRouted(2); assert.equal(routed[1], '10.886400,45.784500,25');
+  await page.waitForTimeout(500); await snap('avoided');
+  await page.locator('#notice button').click(); await page.waitForTimeout(300); assert.equal(routed.length, 2, 'the first line is still known');
+  // A problem in your own words: asked for, shown as written.
+  await page.click('#point-correct'); assert.ok(await page.locator('#correct-problem').isHidden());
+  await page.click('[data-state="other"]'); await page.click('#correct-form [type=submit]');
+  assert.ok(await page.locator('#correct-problem').isVisible(), 'nothing written: still asking');
+  await page.fill('#correct-problem', 'Hunting on Sundays'); await snap('other'); await page.click('#correct-form [type=submit]');
+  assert.equal(await page.textContent('#point-correction b'), 'Hunting on Sundays');
+  // The route sheet names it, and a tap on it shows the spot.
+  await page.click('#point-sheet [data-close]'); await page.click('#open-route');
+  await page.waitForSelector('#route-problems button'); assert.match(await page.textContent('#route-problems'), /^Hunting on SundaysAt 0\.4 km, noted /);
+  await page.waitForTimeout(400); await snap('route');
+  await page.click('#route-problems button'); await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden && document.querySelector('#point-correction b')?.textContent === 'Hunting on Sundays');
+  // The on-device router, in its worker.
+  const onDevice = avoid => page.evaluate(({ from, to, avoid }) => new Promise(done => {
+    const worker = new Worker('/terra/route-worker.js', { type: 'module' });
+    worker.onmessage = ({ data }) => { worker.terminate(); done(data.code || 'routed'); };
+    worker.postMessage({ id: 1, mode: 'hike', from, to, template: location.origin + '/test-tiles/{z}/{x}/{y}', allowed: null, maxTiles: 250, avoid });
+  }), { from: tilePoint(500), to: tilePoint(3500), avoid });
+  const tilePoint = x => toLonLat(8686 * 4096 + x, 5834 * 4096 + 2000);
+  assert.equal(await onDevice([]), 'routed'); assert.equal(await onDevice([tilePoint(2000)]), 'no-route');
+  // Nothing mapped here: what is missing.
+  await page.click('#point-sheet [data-close]'); await page.mouse.click(at[0] - 120, at[1] + 60);
+  await page.click('#point-correct'); assert.ok(await page.locator('#correct-website').isHidden());
+  await page.click('[data-state="spring"]'); await page.fill('#correct-name', 'Fontana'); await snap('missing'); await page.click('#correct-form [type=submit]');
+  await page.waitForFunction(() => document.querySelector('#point-title').textContent === 'Fontana');
+  await page.click('#point-sheet [data-close]'); await page.click('#open-settings'); await page.click('#open-corrections');
+  assert.equal(await page.locator('#corrections-list > li').count(), 3); await page.click('.fix-open >> nth=0');
+  await page.waitForFunction(() => document.querySelector('#point-title').textContent === 'Fontana'); await snap('found');
   await open(EAT.name, { world: true });
   await page.waitForSelector('.phone');
   assert.deepEqual(await numbers(), ['tel:+390464791003 Overture false'], "a restaurant's number, without the geocoder");
@@ -152,5 +203,5 @@ try {
   assert.equal(await page.locator('.phones').count(), 0, 'no phone row on a peak');
   if (process.env.TERRA_CONTACTS_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_CONTACTS_SCREENSHOT.replace('.png', '-peak.png') });
   assert.deepEqual(errors, []);
-  console.log('Terra contacts browser: both numbers, confirm, delete, undo, add, reload, website, corrections, map and Wikipedia links passed.');
+  console.log('Terra contacts browser: both numbers, confirm, delete, undo, add, reload, website, corrections, avoided spots, map and Wikipedia links passed.');
 } finally { await browser.close(); server.close(); }

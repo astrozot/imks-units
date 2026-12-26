@@ -51,6 +51,18 @@ const near = (a, b, tolerance) => assert.ok(Math.abs(a - b) <= tolerance, `${a} 
   assert.deepEqual(wayCost({ class: 'path', subclass: 'steps' }, 'bike'), [15, 15]);
 }
 
+// A place to avoid cuts the ways there: the detour is taken, a point on the
+// trail before it still routes, and without a detour there is no route.
+{
+  const path = { class: 'path', subclass: 'path' }, direct = [[[500, 2000], [3500, 2000]], path], detour = [[[500, 2000], [500, 3000], [3500, 3000], [3500, 2000]], path];
+  const spot = at(0, 2000, 2000), from = at(0, 500, 2000), to = at(0, 3500, 2000), avoiding = (...ways) => buildGraph([tile(X, Y, ...ways)], 'hike', [spot]);
+  const free = route(buildGraph([tile(X, Y, direct, detour)], 'hike'), from, to), round = route(avoiding(direct, detour), from, to);
+  assert.ok(round.length > free.length * 1.5);
+  near(route(avoiding(direct, detour), from, at(0, 1800, 2000)).length, lineLength([from, at(0, 1800, 2000)]), 2);
+  assert.throws(() => route(avoiding(direct), from, to, { snapMetres: 50 }), error => error.code === 'no-route');
+  near(route(buildGraph([tile(X, Y, direct)], 'hike', [at(0, 2000, 2200)]), from, to).length, free.length, 1);
+}
+
 // Private ways are avoided when there is a public alternative, but a point
 // on one still routes; isolated stubs do not capture a waypoint.
 {

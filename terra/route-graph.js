@@ -172,8 +172,19 @@ function clipSegment(px, py, qx, qy, E) {
 // Tiles are clipped exactly at their edges. Vertices inside a tile have integer
 // global coordinates shared by neighbouring tiles; crossings of a tile edge are
 // joined to the matching crossing of the next tile within a small tolerance.
+// `avoid`: places [lon, lat] not to pass: ways are cut within AVOID_METRES.
+export const AVOID_METRES = 25;
+// The part of segment a→b inside a circle, as [t0, t1] within 0…1, or null.
+function insideCircle(ax, ay, bx, by, { x, y, r }) {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy; if (!l2) return null;
+  const t = ((x - ax) * dx + (y - ay) * dy) / l2, off2 = (ax + dx * t - x) ** 2 + (ay + dy * t - y) ** 2;
+  if (off2 >= r * r) return null;
+  const half = Math.sqrt((r * r - off2) / l2), t0 = Math.max(0, t - half), t1 = Math.min(1, t + half);
+  return t0 < t1 ? [t0, t1] : null;
+}
 const BORDER_TOLERANCE = 6, SNAP_GAP = 4, CELL = 128;
-export function buildGraph(tiles, mode) {
+export function buildGraph(tiles, mode, avoid = []) {
+  const circles = avoid.map(p => { const [x, y] = toGlobal(p); return { x, y, r: AVOID_METRES / metresPerUnit(y) }; });
   const xs = [], ys = [], border = [], ways = [], costs = [];
   const segA = [], segB = [], segWay = [];
   const nodeOf = new Map(), borderCells = new Map();
@@ -196,6 +207,17 @@ export function buildGraph(tiles, mode) {
     const key = cx * 1e8 + cy; (borderCells.get(key) || borderCells.set(key, []).get(key)).push(id);
     return id;
   };
+  const segment = (a, b, w, from = 0) => {
+    for (let i = from; i < circles.length; i++) {
+      const cut = insideCircle(xs[a], ys[a], xs[b], ys[b], circles[i]); if (!cut) continue;
+      // The two ends left are new dead ends (as on a border: never joined to a way nearby).
+      const end = t => { xs.push(xs[a] + (xs[b] - xs[a]) * t); ys.push(ys[a] + (ys[b] - ys[a]) * t); border.push(true); return xs.length - 1; };
+      if (cut[0] > 0) segment(a, end(cut[0]), w, i + 1);
+      if (cut[1] < 1) segment(end(cut[1]), b, w, i + 1);
+      return;
+    }
+    segA.push(a); segB.push(b); segWay.push(w);
+  };
   for (const tile of tiles) {
     const data = tile.data; if (!data?.ways?.length) continue;
     const E = data.extent || EXTENT, scale = EXTENT / E, ox = tile.x * EXTENT, oy = tile.y * EXTENT;
@@ -214,7 +236,7 @@ export function buildGraph(tiles, mode) {
           const bx = ox + (px + (qx - px) * t1) * scale, by = oy + (py + (qy - py) * t1) * scale;
           const a = t0 === 0 && last >= 0 ? last : node(ax, ay, t0 > 0 || !Number.isInteger(ax) || !Number.isInteger(ay), tag);
           const b = node(bx, by, t1 < 1 || !Number.isInteger(bx) || !Number.isInteger(by), tag);
-          if (a !== b) { segA.push(a); segB.push(b); segWay.push(w); }
+          if (a !== b) segment(a, b, w);
           last = t1 === 1 ? b : -1;
         }
       }

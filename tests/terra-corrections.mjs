@@ -1,7 +1,7 @@
 // Your corrections (terra/corrections.js): what can be corrected, storing,
 // merging with phone edits, what is passed on to OpenStreetMap, export and import.
 import assert from 'node:assert/strict';
-import { subjectOf, cleanWebsite, isStale, normalizeCorrection, correctionStore, correctionItems, phoneChanges, suggestion, correctionsFile, readCorrections, correctionsGeoJSON } from '../terra/corrections.js';
+import { subjectOf, cleanWebsite, isStale, normalizeCorrection, correctionStore, correctionItems, phoneChanges, suggestion, problemsAlong, correctionsFile, readCorrections, correctionsGeoJSON } from '../terra/corrections.js';
 import { phoneEdits } from '../terra/contacts.js';
 for (const [kinds, subject] of [[['alpine_hut', 'Alpine hut'], 'place'], [[null, 'Bivouac / unstaffed hut'], 'place'], [['restaurant'], 'place'], [['spring', 'Spring'], 'water'], [['drinking_water'], 'water'], [['path', 'Trail'], 'trail'], [[undefined, 'Trail'], 'trail'], [[undefined, 'Via ferrata'], 'trail'], [['peak', 'Peak'], null], [[undefined, 'Point on the map'], null], [['primary', 'Main road'], null]]) assert.equal(subjectOf(...kinds), subject, String(kinds));
 assert.equal(cleanWebsite('www.rifugio.it'), 'https://www.rifugio.it/');
@@ -42,4 +42,34 @@ assert.throws(() => readCorrections('{}'), /not a file/); assert.throws(() => re
 assert.equal(phones2.merge([{ lat: 'x' }, null, { lat: 1, lon: 1, added: [{ text: '<b>' }], confirmed: [{}] }]), 0);
 const [entry] = phones.entries(); phones.drop(entry); assert.equal(phones.entries().length, 0); phones.merge([entry]); assert.deepEqual(phones.get(place), { confirmed: [], deleted: entry.deleted, added: entry.added });
 assert.deepEqual(correctionsGeoJSON(store.all()).features.map(f => f.properties.icon), ['fix-trail'], 'a website has no badge');
+// Names, a hut's season and kind, a trail's number and grade, what is missing.
+const pass = record => suggestion({ ...normalizeCorrection(record), record: normalizeCorrection(record), phones: null, osm: null });
+assert.equal(pass({ ...HUT, newName: 'Rifugio Nuovo', season: [6, 9], staff: 'unstaffed', winter: 'yes' }).text, 'Rifugio Nuovo\nopening_hours=Jun-Sep\ntourism=wilderness_hut\nwinter_room=yes');
+assert.equal(pass({ ...HUT, season: [7, 7] }).text, 'opening_hours=Jul');
+assert.equal(normalizeCorrection({ ...HUT, newName: HUT.name, season: [6, 0], staff: 'x' }), null);
+const trail = pass({ ...SPOT, number: '705', grade: 'T3' }), missing = pass({ lat: 45, lon: 10, subject: 'missing', state: 'spring', newName: 'Fontana' });
+assert.equal(trail.type, 'note'); assert.match(trail.text, /^Trail number 705, Difficulty T3 \(/);
+assert.equal(missing.type, 'note'); assert.match(missing.text, /^Missing from the map: Spring: Fontana \(/);
+const kept = normalizeCorrection({ ...SPOT, avoid: true });
+assert.ok(kept.avoid && !normalizeCorrection({ ...HUT, avoid: true })); assert.equal(pass(kept), null, 'only for your routes');
+assert.equal(pass({ ...kept, state: 'blocked' }).type, 'note'); assert.equal(correctionsGeoJSON([kept]).features[0].properties.icon, 'fix-avoid');
+// What a route passes, in its order; there and back it is passed twice.
+const spotAt = (lon, more) => normalizeCorrection({ ...SPOT, lat: 45, lon, ...more }), road = [[10, 45], [10.01, 45], [10.02, 45]];
+const slideAt = spotAt(10.015, { state: 'landslide' }), blockedAt = spotAt(10.005, { state: 'blocked' }), kmOf = lon => (lon - 10) * 111195 * Math.cos(Math.PI / 4);
+const along = problemsAlong([road], [slideAt, blockedAt, spotAt(10.007, { grade: 'T3' }), normalizeCorrection({ ...SPOT, lat: 45.0005, lon: 10.01, state: 'blocked' }), normalizeCorrection({ ...HUT, lat: 45, lon: 10.01, state: 'closed' })]);
+assert.deepEqual(along.map(p => p.record.id), [blockedAt.id, slideAt.id]); assert.ok(Math.abs(along[1].at[0] - kmOf(10.015)) < 2);
+const back = problemsAlong([road, [...road].reverse()], [slideAt])[0].at;
+assert.ok(back.length === 2 && Math.abs(back[1] - (2 * kmOf(10.02) - kmOf(10.015))) < 3);
+assert.equal(problemsAlong([road], [spotAt(10.01, { state: 'blocked' })])[0].at.length, 1, 'at a vertex: once');
+assert.equal(problemsAlong([[[10, 45], [10.0101, 45], [10.0102, 45], [10.02, 45]]], [spotAt(10.01, { avoid: true })])[0].at.length, 1);
+// A problem in your own words.
+const own = normalizeCorrection({ ...SPOT, state: 'other', problem: ' Private ground ' });
+assert.equal(own.problem, 'Private ground'); assert.equal(normalizeCorrection({ ...SPOT, state: 'other', problem: ' ' }), null);
+assert.match(suggestion({ ...own, record: own, phones: null, osm: null }, { t: () => 'translated' }).text, /^Private ground \(/);
+assert.equal(readCorrections(correctionsFile([own], [])).corrections[0].problem, 'Private ground');
+const PEAK = { lat: 46.4345, lon: 11.8513, subject: 'name', name: 'Punta Pena', kind: 'Peak', newName: 'Punta Penia' };
+assert.deepEqual([pass(PEAK).type, pass(PEAK).text], ['edit', 'Punta Penia']);
+assert.deepEqual(correctionsGeoJSON([PEAK, { ...SPOT, grade: 'T3' }, { ...SPOT, subject: 'missing', state: 'spring' }].map(c => normalizeCorrection(c))).features.map(f => f.properties.icon), ['fix-note', 'fix-missing']);
+const river = correctionStore({ load: () => [{ ...PEAK, name: 'Avisio', newName: 'Avìsio' }], save: () => {} });
+assert.ok(river.near({ ...PEAK, name: 'Avisio', lat: PEAK.lat + .02 }) && !river.near({ ...PEAK, name: 'Avisio', lat: PEAK.lat + .1 }));
 console.log('Terra corrections: subjects, storing, stale problems, phone edits, notes and edits for OpenStreetMap, export and import passed.');

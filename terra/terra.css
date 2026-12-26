@@ -499,7 +499,7 @@ html.short-view.pano-open { background: #16201e; }
 #point-actions .actions.pair + .actions.pair { margin-top: 6px; }
 #point-actions .wide { grid-column: 1 / -1; }
 #point-favourite svg { color: #e0245e; }
-#point-sheet.editing :is(#point-actions, .map-links, #point-rows, #point-comment, #point-note, #point-correct, #point-correction) { display: none; }
+#point-sheet.editing :is(#point-actions, .map-links, #point-rows, #point-comment, #point-note, #point-correct, #point-correction, #point-weather) { display: none; }
 .place-form { display: grid; gap: 10px; margin: 2px 0 4px; }
 .place-form label, .place-form legend { display: grid; gap: 4px; font-size: .82rem; font-weight: 600; color: var(--muted); }
 .place-form input, .place-form textarea { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font: inherit; font-weight: 500; }
@@ -738,9 +738,24 @@ html.short-view.pano-open { background: #16201e; }
 .phone-form input { flex: 1; min-width: 0; min-height: 34px; padding: 0 10px; font-size: 16px; }
 .rows dd .website { overflow-wrap: anywhere; }
 .rows dd .website + small { color: var(--muted); font-weight: 400; font-size: .74rem; }
+/* The problems you noted that the route passes. */
+.route-problems { list-style: none; margin: 6px 0; padding: 2px 12px; border-radius: 12px; background: var(--note); font-size: .88rem; }
+.route-problems[hidden] { display: none; }
+.route-problems li + li { border-top: 1px solid var(--divider); }
+.route-problems button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 0; text-align: left; color: var(--ink); }
+.route-problems button::before { content: '!'; flex: none; width: 20px; height: 20px; border-radius: 50%; background: #d08a00; color: #fff; font-weight: 800; line-height: 20px; text-align: center; }
+.route-problems span { display: grid; min-width: 0; }
+.route-problems b { overflow-wrap: anywhere; }
+.route-problems small { color: var(--muted); }
 /* Your corrections (corrections-ui.js): in the place sheet, and their list. */
 .point-correct { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin: 2px 0; color: var(--accent); font-size: .84rem; font-weight: 600; }
-.point-correct[hidden], .point-correction[hidden], .place-form label[hidden] { display: none; }
+.point-correct[hidden], .point-correction[hidden], .place-form label[hidden], .place-form fieldset[hidden] { display: none; }
+.place-form label.avoid:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; font-size: .9rem; color: var(--ink); }
+.place-form label.avoid input { flex: none; width: 50px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 15px; background: var(--switch-off); }
+.place-form label.avoid input:checked { background: var(--accent-2); }
+.season { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.season select, #correct-grade { width: 100%; min-height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font: inherit; font-weight: 500; }
+.point-correction .fix-change { font-size: .88rem; }
 .point-correct svg { width: 16px; height: 16px; }
 .point-correction { margin: 0 0 8px; padding: 7px 10px; border-radius: 10px; background: var(--note); font-size: .9rem; }
 .point-correction b { margin-right: 8px; }

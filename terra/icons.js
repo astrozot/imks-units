@@ -89,7 +89,9 @@ export function placeIconCanvas(typeKey, favourite, size = 24) {
 }
 
 // Your corrections: a warning triangle on a trail, a small badge at the corner
-// of a place's own icon (a cross: closed; a struck drop: water).
+// of a place's own icon (a cross: closed; a struck drop: water),
+// a plus where the map lacks something, a pencil dot for a trail's number or grade,
+// no entry where routes keep off it.
 function drawFixIcon(badge) {
   const S = SCALE, s = 24 * S, canvas = new OffscreenCanvas(s, s), g = canvas.getContext('2d'), c = s / 2;
   g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#fff';
@@ -98,6 +100,14 @@ function drawFixIcon(badge) {
     g.lineWidth = 4 * S; g.stroke(); g.fillStyle = g.strokeStyle = '#d08a00'; g.lineWidth = 1.5 * S; g.stroke(); g.fill();
     g.strokeStyle = g.fillStyle = '#fff'; g.lineWidth = 2.2 * S; g.beginPath(); g.moveTo(c, 9 * S); g.lineTo(c, 13.5 * S); g.stroke();
     g.beginPath(); g.arc(c, 17 * S, 1.3 * S, 0, Math.PI * 2); g.fill();
+  } else if (badge === 'avoid') {
+    g.beginPath(); g.arc(c, c, 9 * S, 0, Math.PI * 2); g.fillStyle = '#c62f2f'; g.fill(); g.lineWidth = 1.5 * S; g.stroke();
+    g.lineWidth = 3 * S; g.beginPath(); g.moveTo(c - 4.5 * S, c); g.lineTo(c + 4.5 * S, c); g.stroke();
+  } else if (badge === 'missing' || badge === 'note') {
+    g.beginPath(); g.arc(c, c, 8 * S, 0, Math.PI * 2); g.fillStyle = badge === 'missing' ? '#2f62a8' : '#1f4a3f'; g.fill(); g.lineWidth = 1.5 * S; g.stroke();
+    g.lineWidth = 2 * S; const d = 4 * S; g.beginPath();
+    if (badge === 'missing') { g.moveTo(c - d, c); g.lineTo(c + d, c); g.moveTo(c, c - d); g.lineTo(c, c + d); } else { g.moveTo(c - 3 * S, c + 3 * S); g.lineTo(c + 3 * S, c - 3 * S); }
+    g.stroke();
   } else {
     g.beginPath(); g.arc(c, c, 7 * S, 0, Math.PI * 2); g.fillStyle = badge === 'dry' ? '#d08a00' : '#4a4f4c'; g.fill(); g.lineWidth = 1.5 * S; g.stroke();
     if (badge === 'dry') { g.save(); g.translate(c - 7 * S, c - 7 * S); glyph(g, 'drop', 14 * S); g.restore(); g.strokeStyle = '#7a3b00'; }
