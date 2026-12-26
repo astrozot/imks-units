@@ -29,6 +29,7 @@ export function placeTime(lat, lon) {
     hour: t => String(Math.floor(wall(t) % DAY / HOUR)).padStart(2, '0'),
     weekday: t => format(t, { weekday: 'short' }),
     date: t => format(t, { day: 'numeric', month: 'short' }),
+    fullDay: t => format(t, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
     day: t => format(t, { weekday: 'short', day: 'numeric', month: 'short' }),
   };
 }

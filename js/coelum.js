@@ -1,5 +1,5 @@
 import { t } from "./i18n.js";
-import { refractionAt } from './refraction.js';
+import { refraction } from './refraction.js';
 import { BINARY_SYSTEMS } from './binarydata.js';
 import { parseSkyCoordinates } from './skycoordinates.js';
 // Offline whole-sky chart. Positions in this drawing are apparent (without
@@ -520,16 +520,7 @@ export function projectVector(point, rotation, stereographic = false) {
 }
 export const pointVector = (p) => p.vector || horizontalVector(p.alt, p.az);
 
-// Refraction (degrees) to add to a true altitude, by ray tracing
-// (refraction.js) for an eye at `height` metres with the configured local
-// pressure and temperature (by default pressure follows height), or the
-// forecast's profile (setWeatherRefraction) toward azimuth az (degrees,
-// optional: low objects over sea or land). Below −3° it fades out, so the
-// sky below the horizon stays continuous.
-export function refraction(alt, height = 0, settings = null, az = null) {
-  const r = refractionAt(Math.max(alt, -3), height, settings, az);
-  return alt >= -3 ? r : r * Math.max(0, (alt + 10) / 7);
-}
+export { refraction };
 // A horizontal vector raised by the refraction (the apparent direction).
 export function refractVector(v, height = 0, settings = null) {
   const alt = Math.asin(clamp(v[2])) / R, apparent = Math.min(90, alt + refraction(alt, height, settings, Math.atan2(v[0], v[1]) / R));

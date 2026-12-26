@@ -170,6 +170,26 @@ try {
   // A tap on the map.
   await view('map'); await settle(() => A.map?.isStyleLoaded()); await page.mouse.click(120, 200); await settle(() => A.state().place.lat !== 46.07 && A.state().hours.length); assert.equal((await state()).place.name, null); assert.match(await text('place-name'), /\d/);
 
+  // The almanac: the Sun and the Moon alone, from day to day, over the skyline
+  // kept from before (none can be made here), 10° high with a peak in the south.
+  await page.evaluate(() => localStorage.setItem('aer:skylines', JSON.stringify({ [`${(45.8835).toFixed(3)},${(10.8415).toFixed(3)}`]: { ground: 70, profile: Array.from({ length: 3600 }, (_, i) => Math.abs(i - 1800) < 80 ? 50 : 10) } })));
+  await page.click('#open-search'); await page.fill('#search-input', '45.8835, 10.8415'); await page.click('#search-results button'); await settle(() => A.state().place.lat === 45.8835 && A.state().hours.length);
+  await view('almanac'); assert.ok(await page.isVisible('#almanac') && !await page.isVisible('#view') && !await page.isVisible('#map') && !await page.isVisible('#hours') && !await page.isVisible('#days'));
+  const day = () => page.inputValue('#almanac-day'), today = await page.evaluate(() => new Date(Date.now()).toLocaleDateString('sv', { timeZone: 'Europe/Rome' })); assert.equal(await day(), today);
+  await page.click('#day-after'); assert.equal(await day(), new Date(Date.parse(today) + 864e5).toISOString().slice(0, 10)); await page.click('#to-today'); assert.equal(await day(), today);
+  await page.fill('#almanac-day', '2026-11-12'); assert.match(await text('almanac-date'), /12 Nov 2026/);
+  const table = () => page.$$eval('#almanac dl div', all => Object.fromEntries(all.map(e => [...e.children].map(c => c.textContent)))), expected = await page.evaluate(async () => {
+    const { dailyAlmanac } = await import('/js/dayalmanac.js'), { skylineTimes } = await import('/aer/almanac.js'), here = [45.8835, 10.8415, 70], d = dailyAlmanac(Date.UTC(2026, 10, 12, 11) / 1000, here, 'Europe/Rome'), [sun, moon] = ['sun', 'moon'].map(body => skylineTimes(body, d.start, d.end, here, az => Math.abs(az - 180) < 8 ? 50 : 10)), at = s => new Date(Math.round(s / 60) * 6e4).toLocaleTimeString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
+    return { 'Civil dawn': at(d.civil.rise[0]), Sunrise: at(sun.rise[0]), 'Solar noon': at(d.noon), Sunset: at(sun.set[0]), 'Civil dusk': at(d.civil.set[0]), Moonrise: at(moon.rise[0]), Moonset: at(moon.set[0]) };
+  });
+  const { 'Sun in view': inView, 'Behind the mountains': behind, ...rest } = await table(); assert.deepEqual(rest, { ...expected, 'First quarter': 'Tue 17 Nov', 'Full Moon': 'Tue 24 Nov', 'Last quarter': 'Tue 1 Dec', 'New Moon': 'Wed 9 Dec' }); assert.match(inView, /^\d h \d\d min$/); assert.match(behind, /^1\d:\d\d–1\d:\d\d$/); assert.match(await text('almanac-note'), /own skyline/); assert.match(await text('almanac-cards'), /Waxing crescent\d+% illuminated3\.\d days old/);
+  // The Moon three days old: lit on the right, dark on the left.
+  await settle(() => { const c = document.querySelector('.phase canvas'), g = c.getContext('2d'), at = x => g.getImageData(x, 126, 1, 1).data[0]; return at(246) > at(60) + 40; });
+  if (process.env.SHOTS) for (const [scheme, width, height] of [['light', 390, 844], ['dark', 390, 844], ['light', 1280, 800]]) { await page.emulateMedia({ colorScheme: scheme }); await page.setViewportSize({ width, height }); await page.waitForTimeout(200); await page.screenshot({ path: `${process.env.SHOTS}/almanac-${scheme}-${width}.png` }); }
+  await page.emulateMedia({ colorScheme: 'light' }); await page.setViewportSize({ width: 390, height: 844 });
+  // Without a skyline there are no such times, and it says why; the rest stays.
+  await page.click('#here'); await settle(() => A.state().place.lat === 46.07 && /could not be prepared/.test(document.querySelector('#almanac-note').textContent)); const without = await table(); assert.equal(without.Sunrise, '–'); assert.equal(without.Moonset, '–'); assert.match(without['Civil dawn'], /^\d\d:\d\d$/);
+
   await view('forecast');
   // Languages: words change at once, the clear sky is not "erase".
   await page.click('#open-options'); await page.selectOption('#language', 'it'); await page.click('#options .icon');
@@ -177,11 +197,11 @@ try {
   assert.match(await text('days'), /Oggi/); assert.match(await text('days'), /Più avanti/);
 
   // Nothing is wider than the screen, on a phone or a computer, and the place is remembered.
-  for (const [width, height] of [[360, 640], [1280, 800]]) { await page.setViewportSize({ width, height }); for (const name of ['map', 'forecast']) { await view(name); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth && document.documentElement.scrollWidth <= innerWidth), `${width} px, ${name}`); } }
+  for (const [width, height] of [[360, 640], [1280, 800]]) { await page.setViewportSize({ width, height }); for (const name of ['map', 'almanac', 'forecast']) { await view(name); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth && document.documentElement.scrollWidth <= innerWidth), `${width} px, ${name}`); } }
   const chosen = (await state()).place; await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); await settle(() => A.state().hours.length); assert.deepEqual((await state()).place, chosen);
   // Without the pack the map says so; the place's own forecast still shows.
   await context.route('**/latest.json*', route => route.abort()); await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); });
   await view('map'); await settle(() => A.state().shown === 'failed' && A.state().hours.length); assert.equal(await text('legend'), 'Le previsioni non sono state caricate'); assert.match(await text('now-number'), /°/);
   assert.deepEqual(errors, []);
-  console.log('Aer page: hours, rain and its chance, wind, far days, search, tap, languages, sizes.');
+  console.log('Aer page: hours, rain and its chance, wind, far days, search, tap, almanac, languages, sizes.');
 } finally { clearTimeout(deadline); await browser.close(); server.close(); }

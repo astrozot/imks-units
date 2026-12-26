@@ -1,7 +1,7 @@
 // Aer: a place's own skyline under the sky to come, and the weather on a
 // quiet map. One time for everything: the panorama, the numbers and the map
 // all show the hour under the needle of the strip.
-import { addMessages, initLanguage, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
+import { addMessages, initLanguage, getLanguage, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
 import { messages as terraMessages, translatedParts } from '../terra/translations.js';
 import { messages } from './translations.js';
 import { loadForecast, loadModelTemperatures, loadModelForecast, withMedian, withModel, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
@@ -11,13 +11,14 @@ import { rainAt } from '../terra/weather-pack.js';
 import { searchWorld, KINDS } from '../terra/search.js';
 import { parseCoordinates, formatCoordinates } from '../terra/coordinates.js';
 import { APP_SHELL_VERSION, WEATHER_PACK } from './config.js';
-import { placeTime, HOUR } from './place-time.js';
+import { placeTime, HOUR, DAY } from './place-time.js';
 import { packAhead } from './pack-ahead.js';
 import { weatherMap, viewOf } from './map.js';
 import { RATES, ratePlace, rainGradient, chanceAlone, cover, ranks, inkOf, SIDE } from './rain.js';
 import { SCALES, gradientOf, cloudColor } from './fields.js';
 import { symbol } from './symbols.js';
 import { createPanorama, openView } from './panorama.js';
+import { almanacCards } from './almanac.js';
 import { offerUpdates } from '../js/updateoffer.js';
 
 const $ = id => document.getElementById(id);
@@ -75,8 +76,44 @@ function showView(name) {
   document.body.dataset.view = name;
   for (const b of $('views').children) b.setAttribute('aria-current', String(b.dataset.view === name));
   if (mapShown()) openMap();
+  if (almanacShown()) { almanacDay = live ? null : clock.dayOf(moment); showAlmanac(); }
 }
 $('views').onclick = event => { const b = event.target.closest('[data-view]'); if (b) showView(b.dataset.view); };
+// ---- The almanac ----
+// It opens on the day shown elsewhere, then goes from day to day on its own.
+// `almanacDay`: that day (clock.dayOf), or null for today, whichever it is.
+// Rise and set need the skyline: the panorama's, or the one kept from an
+// earlier visit until (or in case) that is not there.
+let almanacDay = null, almanacKey = '', keptSkyline = null, skylineFailed = false;
+const KEEP_SKYLINES = 12;
+const skylineNow = () => panorama.surface ? { profile: panorama.surface.profile, ground: panorama.surface.eye - 2 } : keptSkyline;
+function keepSkyline() {
+  const { profile, ground } = skylineNow(), all = { ...remembered('skylines', {}) }; delete all[keyOf(place)];
+  // Hundredths of a degree: two seconds of the Sun's way.
+  keptSkyline = { profile: Array.from(profile, v => Math.round(v * 100) / 100), ground: Math.round(ground) };
+  remember('skylines', Object.fromEntries([...Object.entries(all).slice(1 - KEEP_SKYLINES), [keyOf(place), keptSkyline]]));
+}
+const almanacShown = () => document.body.dataset.view === 'almanac';
+function showAlmanac() {
+  if (!almanacShown()) return;
+  const skyline = skylineNow(), from = !skyline ? skylineFailed ? 'failed' : 'building' : panorama.surface ? 'panorama' : 'kept';
+  const day = almanacDay ?? clock.dayOf(Date.now()), key = JSON.stringify([day, place, from, getLanguage()]), field = $('almanac-day'), value = new Date(day * DAY).toISOString().slice(0, 10);
+  if (key === almanacKey) return;
+  almanacKey = key;
+  $('almanac-place').textContent = nameOf(place);
+  $('almanac-date').textContent = clock.fullDay(clock.at(day, 12));
+  if (field.value !== value) field.value = value;
+  $('almanac-cards').replaceChildren(...almanacCards({ day, clock, place: [place.lat, place.lon, skyline?.ground ?? 0], profile: skyline?.profile ?? null, say }));
+  $('almanac-note').textContent = t(skyline ? 'Rise and set are over the place’s own skyline, without trees and buildings.' : skylineFailed ? 'The skyline of this place could not be prepared: no rise and set times.' : 'Preparing the skyline, for the rise and set times…');
+}
+const showDay = day => { almanacDay = day; showAlmanac(); };
+const stepDay = by => { const day = (almanacDay ?? clock.dayOf(Date.now())) + by, text = new Date(day * DAY).toISOString().slice(0, 10), { min, max } = $('almanac-day'); if (text >= min && text <= max) showDay(day); };
+$('day-before').onclick = () => stepDay(-1);
+$('day-after').onclick = () => stepDay(1);
+$('to-today').onclick = () => showDay(null);
+$('almanac-day').onclick = event => { try { event.target.showPicker(); } catch { /* the field itself is enough */ } };
+$('almanac-day').onchange = ({ target }) => { if (target.value && target.validity.valid) showDay(Date.parse(target.value) / DAY); };
+
 let retry = 0;
 async function drawMap() {
   clearTimeout(retry);
@@ -177,7 +214,9 @@ const panorama = createPanorama({ onState: ({ kind, message }) => {
   if (kind === 'error') { note = navigator.onLine === false ? 'The panorama needs a connection' : 'No panorama here right now'; console.warn('Panorama:', message); }
   if (kind === 'ready') { azimuth = remembered('azimuths', {})[keyOf(place)] ?? openView(panorama.surface.profile); }
   if (kind === 'ready' || kind === 'weather') { drawView(); drawDays(); }
-  viewNote();
+  if (kind === 'ready') { keepSkyline(); if (!hours.length) note = ''; }
+  skylineFailed = kind === 'error';
+  showAlmanac(); viewNote();
 } });
 // `moving`: 'pan' while it is turned, 'time' while time runs.
 function drawView(moving = false) {
@@ -426,7 +465,7 @@ async function load({ keepTime = false } = {}) {
   hours = []; azimuth = null; note = '';
   for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
   noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
-  clock = placeTime(...at); render(); numbers(); viewNote();
+  clock = placeTime(...at); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); numbers(); viewNote();
   $('now-number').textContent = ''; $('now-sky').textContent = t('Loading the forecast…'); $('now-more').textContent = '';
   let forecast;
   try { forecast = await forecastFor(at); } catch (error) {
@@ -434,12 +473,13 @@ async function load({ keepTime = false } = {}) {
     console.warn('Forecast:', error);
     $('now-sky').textContent = t('The forecast did not load'); $('now-more').textContent = t(navigator.onLine === false ? 'No connection' : 'Tap Now to try again');
     if (mapShown()) brieflyNote('The forecast did not load');
-    loaded = 0; return;
+    // The almanac needs the terrain alone.
+    loaded = 0; panorama.open(at, null); return;
   }
   if (mine !== visit) return;
   hours = hoursOf(forecast);
   loaded = thisHour();
-  if (!hours.length) { $('now-sky').textContent = t('No forecast here'); return; }
+  if (!hours.length) { $('now-sky').textContent = t('No forecast here'); panorama.open(at, null); return; }
   if (!keepTime) live = true;
   render(); sameTime();
   showKept(mine);
@@ -478,6 +518,7 @@ async function refresh() {
 // The present goes on: the sky, and the strip under its needle, every minute.
 function tick() {
   if (live && hours.length && !document.hidden && !playing && grip === null) toNow({ still: true });
+  showAlmanac();
   refresh();
 }
 setInterval(tick, 60e3);
@@ -523,7 +564,7 @@ function find() {
 }
 input.oninput = find;
 input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); $('search-results').querySelector('button')?.click(); } };
-$('open-search').onclick = $('place-name').onclick = () => { input.value = ''; dialog.showModal(); find(); input.focus(); };
+$('open-search').onclick = $('place-name').onclick = $('almanac-place').onclick = () => { input.value = ''; dialog.showModal(); find(); input.focus(); };
 $('open-options').onclick = () => $('options').showModal();
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', event => { if (event.target === d) d.close(); });
 // The same from the bar at the top and from the search.
@@ -535,7 +576,7 @@ $('here').onclick = $('locate').onclick = () => {
     () => { busy(false); brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
 };
 
-onLanguageChange(() => { render(); numbers(); viewNote(); legend(); });
+onLanguageChange(() => { render(); numbers(); viewNote(); legend(); showAlmanac(); });
 load();
 
 // ---- New versions ----

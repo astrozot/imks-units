@@ -299,6 +299,16 @@ export function refractionAt(alt, height = 0, settings = null, az = null) {
   const w = Math.max(0, Math.min(1, (alt - 4) / 2));
   return (low * (1 - w) + general * w) / D2R;
 }
+// Refraction (degrees) to add to a true altitude, by ray tracing
+// for an eye at `height` metres with the configured local
+// pressure and temperature (by default pressure follows height), or the
+// forecast's profile (setWeatherRefraction) toward azimuth az (degrees,
+// optional: low objects over sea or land). Below −3° it fades out, so the
+// sky below the horizon stays continuous.
+export function refraction(alt, height = 0, settings = null, az = null) {
+  const r = refractionAt(Math.max(alt, -3), height, settings, az);
+  return alt >= -3 ? r : r * Math.max(0, (alt + 10) / 7);
+}
 // The refraction coefficient for terrain seen toward an azimuth (blended).
 export function refractionCoefficient(height = 0, settings = null, az = null) {
   if (!weather || az == null) return currentTable(height, settings).k;

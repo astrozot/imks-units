@@ -3,6 +3,14 @@
 // those already there are not repeated. Same rules: whole messages, {n} for
 // substituted parts, typographic apostrophes.
 export const messages = {
+  "Almanac": ["Almanacco", "Almanach", "Almanach", "Almanaque"],
+  "Rise and set are over the place’s own skyline, without trees and buildings.": ["Gli orari sono riferiti al profilo dell’orizzonte del luogo, senza alberi ed edifici.", "Les levers et couchers sont ceux au-dessus de la ligne d’horizon du lieu, sans arbres ni bâtiments.", "Auf- und Untergang gelten für die Horizontlinie des Ortes, ohne Bäume und Gebäude.", "Las salidas y puestas son sobre el horizonte real del lugar, sin árboles ni edificios."],
+  "Preparing the skyline, for the rise and set times…": ["Preparazione del profilo dell’orizzonte, per gli orari di alba e tramonto…", "Préparation de la ligne d’horizon, pour les heures de lever et de coucher…", "Die Horizontlinie für die Auf- und Untergangszeiten wird vorbereitet…", "Preparando el horizonte del lugar, para las horas de salida y puesta…"],
+  "The skyline of this place could not be prepared: no rise and set times.": ["Non è stato possibile preparare il profilo dell’orizzonte di questo luogo: mancano gli orari di alba e tramonto.", "La ligne d’horizon de ce lieu n’a pas pu être préparée : pas d’heures de lever et de coucher.", "Die Horizontlinie dieses Ortes konnte nicht vorbereitet werden: keine Auf- und Untergangszeiten.", "No se pudo preparar el horizonte de este lugar: no hay horas de salida y puesta."],
+  "Behind the mountains": ["Dietro le montagne", "Derrière les montagnes", "Hinter den Bergen", "Tras las montañas"],
+  "Sun behind the mountains all day.": ["Sole dietro le montagne tutto il giorno.", "Soleil derrière les montagnes toute la journée.", "Sonne den ganzen Tag hinter den Bergen.", "Sol tras las montañas todo el día."],
+  "Sun in view": ["Sole in vista", "Soleil visible", "Sonne sichtbar", "Sol a la vista"],
+  "Next phases": ["Prossime fasi", "Prochaines phases", "Nächste Phasen", "Próximas fases"],
   "Choose a place": ["Scegli un luogo", "Choisir un lieu", "Ort wählen", "Elegir un lugar"],
   "Map layer": ["Livello della mappa", "Couche de la carte", "Kartenebene", "Capa del mapa"],
   "Weather map. Tap to choose a place.": ["Mappa meteo. Tocca per scegliere un luogo.", "Carte météo. Toucher pour choisir un lieu.", "Wetterkarte. Zum Wählen eines Ortes tippen.", "Mapa del tiempo. Toca para elegir un lugar."],

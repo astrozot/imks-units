@@ -3,9 +3,10 @@
 Each place's own skyline under the sky to come, and the weather on a quiet map
 of Europe. No account, no key, no advertising.
 
-**Two views**, chosen in the bar at the bottom. **Forecast**: the panorama,
+**Three views**, chosen in the bar at the bottom. **Forecast**: the panorama,
 always at the top, and under it the hours and the days, which scroll. **Map**:
-the map on the whole screen, with the time under it. Aer opens on the forecast;
+the map on the whole screen, with the time under it. **Almanac**: the Sun and
+the Moon of a day. Aer opens on the forecast;
 the map is loaded only when asked for.
 
 **One time for everything.** Scroll the strip of hours and the map, the
@@ -38,6 +39,16 @@ with whole degrees on it. The number of a place is another: see Model.
 low cloud. **Snow**: the depth on the ground, in centimetres. Like the wind,
 these reach about a week ahead.
 
+**Almanac**: for the place and any day, to the minute, sunrise and sunset, the
+beginning and the end of civil twilight (Sun 6° below the horizon), solar noon
+and how long the Sun is in view; moonrise and moonset, the Moon's phase, how
+much of it is lit and its age at noon, and the dates of the next phases. Rise
+and set are over the panorama's skyline, without trees and buildings: the
+first and the last sight of the upper edge. When a ridge hides the Sun or the
+Moon in between, for two minutes or more, that is a line of its own. It opens
+on the day shown in the forecast. The skylines of the last 12 places are kept
+on the device, and there it works without a connection.
+
 **Model** (place): the temperature is the median of the models that have the
 hour, of eight (ICON-CH1, AROME HD, ICON-CH2, ICON-2I, ICON-D2, ICON-EU, IFS,
 GFS), with the lowest and the highest of them under it. With fewer than two,
@@ -67,7 +78,8 @@ rain, but the hours, the days and the panorama work.
   made by `../tools/weather-pack.mjs`) with files fetched ahead: the chance of
   rain whole, then two days of rain, of the layer shown and of the last one
   looked at;
-  `panorama.js` the skyline; `place-time.js` the place's clock; `symbols.js`.
+  `panorama.js` the skyline; `almanac.js` the almanac, with the times of Coelum's
+  (`../js/dayalmanac.js`); `place-time.js` the place's clock; `symbols.js`.
 - Numbers, clouds and snow line of a place come from Open-Meteo directly
   (`../js/weather.js`), one place at a time, kept for an hour. The
   temperatures of all models are one request more, a chosen model another.

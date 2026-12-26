@@ -14,7 +14,8 @@ a{color:var(--accent)}
 /* The panorama is 4:3, but never more than 46% of a wide or low screen. */
 body{display:grid;grid-template:min(75vw,46%) minmax(0,1fr) auto/minmax(0,1fr)}
 body[data-view=map]{grid-template-rows:minmax(0,1fr) auto auto}
-[data-view=forecast]>#map,[data-view=forecast] :is(#layers,#map-note,#legend,#map-credit),[data-view=map]>#view,[data-view=map] :is(#days,#model-row,.credit){display:none}
+body[data-view=almanac]{grid-template-rows:calc(env(safe-area-inset-top) + 60px) minmax(0,1fr) auto}
+[data-view=forecast]>#map,[data-view=forecast] :is(#layers,#map-note,#legend,#map-credit),[data-view=map]>#view,[data-view=map] :is(#days,#model-row,.credit),[data-view=almanac]>:is(#map,#view),[data-view=almanac] :is(#layers,#legend,#map-credit,.time,#days,.credit),body:not([data-view=almanac]) :is(#almanac,#almanac-place){display:none}
 #map,#view{grid-area:1/1;min-height:0}
 #views{grid-area:3/1;z-index:1;display:flex;justify-content:center;background:var(--sheet);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 #views button{flex:1;max-width:160px;height:52px;display:grid;place-content:center;justify-items:center;gap:1px;font-size:12px;color:var(--soft)}
@@ -24,8 +25,8 @@ body[data-view=map]{grid-template-rows:minmax(0,1fr) auto auto}
 header{position:absolute;z-index:2;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;pointer-events:none}
 header>*{pointer-events:auto}
 .bar{grid-area:1/2;display:flex;gap:8px}
-/* Clear of the panorama, solid over the map. */
-.bar .icon{width:40px;height:40px;border-radius:50%;color:#fff;background:#0005}[data-view=map] .bar .icon{color:inherit;background:var(--glass);box-shadow:0 1px 4px #0003}
+/* Clear of the panorama, solid elsewhere. */
+.bar .icon{width:40px;height:40px;border-radius:50%;color:#fff;background:#0005}body:not([data-view=forecast]) .bar .icon{color:inherit;background:var(--glass);box-shadow:0 1px 4px #0003}
 #here:disabled{animation:seeking 1s ease-in-out infinite alternate}@keyframes seeking{to{opacity:.4}}
 .icon{flex:none;width:44px;height:44px;display:grid;place-items:center}.icon svg{width:22px;height:22px}#open-options svg{stroke-width:3.5}
 #layers{grid-area:1/1;display:flex;gap:6px;justify-self:start;max-width:100%;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}#layers::-webkit-scrollbar{display:none}
@@ -39,6 +40,19 @@ header>*{pointer-events:auto}
 .swatches canvas{width:30px;height:16px;border-radius:3px;box-shadow:0 0 0 1px var(--line)}.swatches svg{width:22px;height:22px}
 main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background:var(--sheet);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px #0003;scrollbar-width:thin;overscroll-behavior:contain}
 [data-view=map]>main{overflow:visible}
+/* The almanac: a page of its own, under the place and the buttons. */
+[data-view=almanac]>main{margin-top:0;border-radius:0;box-shadow:none}
+#almanac-place{grid-area:1/1;justify-self:start;max-width:100%;height:40px;padding:0 6px;font-size:18px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#almanac{max-width:760px;margin:auto;padding:4px 16px 16px}
+.dates{display:flex;align-items:center;gap:8px}.dates button{flex:none;height:40px;min-width:40px;padding:0 9px;border-radius:20px;background:var(--line);font-size:14px;display:grid;place-items:center}.dates svg{width:20px}
+/* The date in the app's language, and over it, unseen, the field that changes it. */
+.date{position:relative;flex:1;min-width:0;height:40px;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:var(--glass);white-space:nowrap;font-variant-numeric:tabular-nums}.date:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.date input{position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;font-size:16px;opacity:0;cursor:pointer}
+#almanac-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px;margin-top:12px}
+.card{padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--glass)}.card h2{font-size:17px;margin:0 0 4px}
+.card dl{margin:0}.card dl div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}.card dt{color:var(--soft)}.card dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.phase{display:flex;align-items:center;gap:14px;padding:4px 0 12px}.phase canvas{flex:none;width:84px;height:84px}.phase b,.phase span{display:block}.phase span{color:var(--soft);font-size:14px}
+.card h3{font-size:14px;margin:14px 0 6px}.card p,#almanac-note{margin:4px 0 10px;font-size:13px;color:var(--soft)}#almanac-note{margin:12px 2px 0}
 #update{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 16px;font-size:14px}#update[hidden]{display:none}#update span{flex:1}#update button{height:36px;padding:0 14px;border-radius:18px;background:var(--ink);color:var(--sheet);font-size:14px;font-weight:600}
 #view{position:relative;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overflow:hidden;background:linear-gradient(#7d97ab,#b9c8d0 62%,#6d7a80 62%,#5a666c);color:#fff}
 #view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -54,7 +68,7 @@ main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background
 #place-name{display:block;max-width:100%;padding:1px 0 3px;font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .moment>button{height:34px;min-width:46px;padding:0 13px;border-radius:18px;background:var(--line);font-size:14px;display:grid;place-items:center}
 .moment svg{width:18px;fill:currentColor;stroke:none}#play .stop,#play.on .go{display:none}#play.on .stop{display:block}
-.ribbon{position:relative}
+.ribbon{position:relative;isolation:isolate;margin-top:7px}
 #hours{display:flex;overflow-x:auto;scrollbar-width:none;padding:2px 50% 5px;min-height:153px;border-bottom:1px solid var(--line)}#hours::-webkit-scrollbar{display:none}
 .h{flex:none;width:44px;text-align:center;position:relative;padding-top:16px;font-size:14px;line-height:1.2;font-variant-numeric:tabular-nums;cursor:pointer}
 .h em{position:absolute;top:0;left:0;white-space:nowrap;font-style:normal;font-weight:600;font-size:12px;padding-left:6px;border-left:1px solid var(--soft)}
@@ -72,7 +86,12 @@ main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background
 .wx-uv,.wx-aq{min-width:18px;height:15px;padding:0 2px;border-radius:4px;font-size:11px;line-height:15px;font-weight:600;color:#fff;background:var(--c,none);text-shadow:0 0 2px #0009}.wx-uv:empty,.wx-aq:empty{display:none}
 #rows{position:absolute;left:0;top:2px;width:auto;min-width:50px;padding:16px 6px 0 10px;text-align:left;color:var(--soft);background:var(--sheet);cursor:default;pointer-events:none}
 #rows>*{font-size:11px;font-weight:400;color:inherit;text-shadow:none;margin-left:0;width:auto}#rows svg{width:0}#rows u{justify-content:start;align-items:center}#rows u::before{content:none}#rows>span{line-height:17px}#rows>.badges{line-height:18px;display:block}#rows:empty{display:none}
-.needle{position:absolute;left:50%;top:17px;bottom:3px;width:46px;margin-left:-23px;border:2px solid var(--accent);border-radius:10px;pointer-events:none}
+/* The time shown: a triangle over the hours and a faint line behind them.
+   On a whole px, with both widths odd, so that rounding to the screen's
+   pixels cannot part their centres. */
+.needle{position:absolute;left:calc(50% - 6.5px);left:round(down,calc(50% - 6.5px),1px);width:13px;top:-7px;bottom:0;pointer-events:none}
+.needle::before{content:"";position:absolute;top:0;left:0;width:13px;height:9px;background:var(--accent);clip-path:polygon(0 0,100% 0,50% 100%)}
+.needle::after{content:"";position:absolute;z-index:-1;top:8px;bottom:1px;left:6px;width:1px;background:var(--accent);opacity:.45}
 .d{display:grid;grid-template-columns:62px 96px 34px 1fr auto;gap:10px;align-items:center;width:100%;min-height:61px;text-align:left;padding:7px 16px;border-bottom:1px solid var(--line)}
 .d[aria-current=true]{background:var(--pick)}
 .d .thumb{width:96px;height:46px;border-radius:7px;background:var(--line) center/cover;display:block}

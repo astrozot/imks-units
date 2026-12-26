@@ -7,6 +7,9 @@ import { heatColor, depthColor, cloudColor, SCALES, paintField, numbersOf } from
 import { placeTime, HOUR, DAY } from '../aer/place-time.js';
 import { packAhead, filesFor } from '../aer/pack-ahead.js';
 import { openView, lookUp, nightGain } from '../aer/panorama.js';
+import { toMinute, duration, skylineTimes, skylineAt } from '../aer/almanac.js';
+import { dailyAlmanac } from '../js/dayalmanac.js';
+import { horizontal } from '../js/astro.js';
 import { messages } from '../aer/translations.js';
 import { messages as shared } from '../js/translations.js';
 import { messages as terra } from '../terra/translations.js';
@@ -60,6 +63,29 @@ assert.equal(rome.zone, 'Europe/Rome'); assert.equal(rome.clock(t), '00:30'); as
 assert.equal(rome.dayOf(t), rome.dayOf(t + HOUR)); assert.notEqual(rome.dayOf(t), rome.dayOf(t - HOUR));
 for (const day of [Date.UTC(2027, 0, 5), Date.UTC(2027, 2, 28), Date.UTC(2027, 9, 31)].map(x => x / DAY)) for (const hour of [0, 12]) { const at = rome.at(day, hour); assert.equal(rome.dayOf(at), day); assert.equal(rome.hourOf(at), hour); }
 
+// The almanac: to the nearest minute, never of the next day, on the place's days.
+assert.equal(toMinute(3629, 86400), 3600e3); assert.equal(toMinute(3631, 86400), 3660e3); assert.equal(toMinute(86390, 86400), 86340e3);
+assert.equal(duration(31499), '8 h 45 min'); assert.equal(duration(3599), '1 h 00 min'); assert.equal(duration(86400), '24 h 00 min');
+{
+  const day = Date.UTC(2026, 10, 12) / DAY, d = dailyAlmanac(rome.at(day, 12) / 1000, [45.4642, 9.19, 120], rome.zone), shown = s => rome.clock(toMinute(s, d.end));
+  assert.equal(d.start * 1000, rome.at(day)); assert.equal(d.end * 1000, rome.at(day + 1));
+  assert.equal(shown(d.sun.rise[0]), '07:18'); assert.equal(shown(d.sun.set[0]), '16:56');
+  assert.ok(d.civil.rise[0] < d.sun.rise[0] && d.civil.set[0] > d.sun.set[0]);
+  // Over a skyline: later out and sooner gone behind 10° all around; a peak in
+  // the south hides the Sun for a while, without a second sunrise.
+  const at = [45.4642, 9.19, 120], over = (body, f, s = d.start, e = d.end) => skylineTimes(body, s, e, at, skylineAt(Float32Array.from({ length: 3600 }, (_, i) => f(i / 10))));
+  // (The skyline's refraction is that of the Sun's centre, not of its edge: up to half a minute.)
+  assert.ok(Math.abs(skylineAt([0, 10, 20, 30])(-45) - 15) < 1e-9, 'joins at north');
+  const level = over('sun', () => 0), high = over('sun', () => 10), peak = over('sun', az => Math.abs(az - 180) < 10 ? 50 : 0);
+  assert.ok(Math.abs(level.rise[0] - d.sun.rise[0]) < 30 && Math.abs(level.set[0] - d.sun.set[0]) < 30); assert.ok(high.rise[0] > level.rise[0] + 3000 && high.set[0] < level.set[0] - 3000);
+  assert.ok(Math.abs(high.seen - (high.set[0] - high.rise[0])) < 1);
+  assert.deepEqual([peak.rise.length, peak.set.length, peak.hidden.length], [1, 1, 1]); assert.ok(peak.hidden[0][0] < d.noon && peak.hidden[0][1] > d.noon && Math.abs(peak.rise[0] - level.rise[0]) < 1);
+  assert.deepEqual(over('sun', () => 60), { rise: [], set: [], hidden: [], seen: 0 });
+  // The Moon behind a peak at midnight neither sets nor rises there.
+  const night = rome.at(Date.UTC(2026, 10, 25) / DAY) / 1000, az = horizontal('moon', night, at).az, before = over('moon', x => Math.abs(x - az) < 6 ? 85 : 0, night - 86400, night), after = over('moon', x => Math.abs(x - az) < 6 ? 85 : 0, night, night + 86400);
+  assert.ok(before.set.every(s => s < night - 7200) && after.rise.every(s => s > night + 7200)); assert.equal(before.hidden.at(-1)[1], night); assert.equal(after.hidden[0][0], night);
+}
+
 // Files fetched ahead: those of the finest model first, each once, the
 // chance whole; other layers for two days; nothing with a data saver.
 const T0 = 1_800_000_000, times = (n, every = 1) => Array.from({ length: n }, (_, i) => T0 + i * every * 3600), made = (path, n, every, perFile) => ({ path, times: times(n, every), perFile, planes: 1, grid });
@@ -92,8 +118,8 @@ for (const [key, list] of Object.entries(messages)) {
   assert.equal(list.length, 4, key); assert.ok(!(key in shared) && !(key in terra), `already there: ${key}`);
   for (const text of list) { assert.ok(text.trim(), key); assert.deepEqual(holes(text), holes(key), key); }
 }
-const source = await readFile(new URL('../aer/app.js', import.meta.url), 'utf8'), known = key => key in messages || key in shared || key in terra;
+const source = (await Promise.all(['app.js', 'almanac.js'].map(name => readFile(new URL(`../aer/${name}`, import.meta.url), 'utf8')))).join('\n'), known = key => key in messages || key in shared || key in terra;
 for (const [, body] of source.matchAll(/(?:\bt|say)\(((?:[^()]|\([^()]*\))*)\)/g)) for (const [, key] of body.matchAll(/'([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);
 const page = (await readFile(new URL('../aer/index.html', import.meta.url), 'utf8')).split(/<body[^>]*>/)[1].replace(/<(\w+)[^>]*translate="no"[^>]*>.*?<\/\1>/gs, '');
 for (const [, key] of [...page.matchAll(/(?:aria-label|title|placeholder)="([^"]+)"/g), ...page.matchAll(/>([^<>]*[A-Za-z][^<>]*)</g)]) assert.ok(known(key.trim()), `not translated: ${key}`);
-console.log('Aer: rain colours, irregular texture and its share, place clock, files ahead, view direction and messages.');
+console.log('Aer: rain colours, irregular texture and its share, place clock, almanac, files ahead, view direction and messages.');

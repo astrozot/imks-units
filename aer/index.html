@@ -36,6 +36,7 @@
       <button type="button" data-layer="wind" role="radio" aria-checked="false">Wind</button>
       <button type="button" data-layer="snow" role="radio" aria-checked="false">Snow</button>
     </div>
+    <button id="almanac-place" type="button" translate="no"></button>
     <p id="map-note" role="status"></p>
   </header>
 
@@ -43,6 +44,11 @@
     <div id="legend" translate="no"></div>
     <p id="map-credit" translate="no">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
     <div id="update" role="status" hidden><span>A new version of Aer is ready</span><button id="update-now" type="button">Update now</button></div>
+    <section id="almanac" aria-label="Almanac">
+      <div class="dates"><button id="day-before" type="button" aria-label="Previous day" title="Previous day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" stroke-linejoin="round"/></svg></button><div class="date"><b id="almanac-date" translate="no"></b><input id="almanac-day" type="date" min="1900-01-01" max="2100-12-31" aria-label="Almanac date"></div><button id="day-after" type="button" aria-label="Next day" title="Next day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke-linejoin="round"/></svg></button><button id="to-today" type="button">Today</button></div>
+      <div id="almanac-cards" translate="no"></div>
+      <p id="almanac-note" role="status" translate="no"></p>
+    </section>
     <section class="time">
       <div class="moment"><div class="where" translate="no"><b id="when"></b><button id="place-name" type="button"></button></div><button id="play" type="button" aria-label="Play" title="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M8 5v14l11-7Z"/><path class="stop" d="M7 5h4v14H7Zm6 0h4v14h-4Z"/></svg></button><button id="to-now" type="button">Now</button></div>
       <div class="ribbon" translate="no"><div id="hours" tabindex="0" role="slider" aria-valuemin="0" aria-valuenow="0"></div><i class="needle"></i><div id="rows" class="h" aria-hidden="true"></div></div>
@@ -54,6 +60,7 @@
   <nav id="views" aria-label="View">
     <button type="button" data-view="forecast" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16.5" cy="7" r="3"/><path d="m2 19 6-9 4 6 3-4 7 7Z" stroke-linejoin="round"/></svg><span>Forecast</span></button>
     <button type="button" data-view="map" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14" stroke-linejoin="round"/></svg><span>Map</span></button>
+    <button type="button" data-view="almanac" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h20M6 18a6 6 0 0 1 12 0M12 5v3M4.200 9.200l2 2M19.800 9.200l-2 2M8 22h8" stroke-linejoin="round"/></svg><span>Almanac</span></button>
   </nav>
 
   <dialog id="search" aria-label="Choose a place">
