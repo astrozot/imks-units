@@ -8,7 +8,8 @@ import { drawPlanet, planetMap } from './skyview.js';
 import { t as translate } from './i18n.js';
 import { meteorShowers } from './meteors.js';
 import { AIDS, tonight, rankTonight, firstRows, drowning, nightClouds, wantedView } from './tonight.js';
-import { piecesFor, bestSetup } from './equipment.js';
+import { calendarRow, calendarAll, calendarButton, inCalendar, rowText, saveCalendar } from './calendarexport.js';
+import { piecesFor, pieceSettings, bestSetup } from './equipment.js';
 import { framingFieldText } from './framing.js';
 export { meteorShowers } from './meteors.js';
 
@@ -255,18 +256,22 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
     const list = tonightList, turn = ++tonightDraw, box = root.querySelector('[data-almanac-tonight]');
     if (!list || !box) return;
     const lightPollution = explorer.airSettings?.lightPollution || 0;
-    const ranked = rankTonight(list.candidates, aid, { lightPollution }), shown = [];
-    const { pieces = [], telescope: focal } = explorer.equipment || {}, telescopes = aid === 'telescope' && piecesFor(pieces, 'eyepiece', 'eyepiece').length ? piecesFor(pieces, 'telescope', 'eyepiece') : [];
-    const telescope = telescopes.find(p => p.focal === focal) || telescopes[0], setup = c => (aid === 'eye' ? null : bestSetup(pieces, aid, wantedView(c), telescope));
-    const suited = Boolean(telescope) || (aid === 'binoculars' && piecesFor(pieces, 'binoculars', 'binoculars').length > 0);
+    const { pieces = [], telescope: focal, aperture = 0 } = explorer.equipment || {}, saved = aid === 'telescope' ? piecesFor(pieces, 'telescope', 'eyepiece') : [], eyepieces = piecesFor(pieces, 'eyepiece', 'eyepiece').length > 0;
+    // (without eyepieces, an aperture still says what is within reach)
+    const telescopes = eyepieces || saved.some(p => p.aperture) ? saved : [];
+    const telescope = telescopes.find(p => p.focal === focal && (p.aperture || 0) === aperture) || telescopes.find(p => p.focal === focal) || telescopes[0], setup = c => (aid === 'eye' ? null : bestSetup(pieces, aid, wantedView(c), telescope));
+    // a larger telescope has more of each kind to show, after the first page
+    const reach = telescope?.aperture || 0, each = !moreTonight || reach < 150 ? 4 : reach < 250 ? 6 : 8;
+    const ranked = rankTonight(list.candidates, aid, { lightPollution, aperture: reach, each }), shown = [];
+    const suited = Boolean(telescope && eyepieces) || (aid === 'binoculars' && piecesFor(pieces, 'binoculars', 'binoculars').length > 0);
     for (const c of moreTonight ? ranked : firstRows(ranked, TONIGHT_ROWS)) {
       const refined = await list.refine(c);
       if (turn !== tonightDraw || list !== tonightList || !root.isConnected) return;
       if (refined?.night.best) shown.push(refined);
     }
-    const choice = telescopes.length > 1 ? `<div class="almanac-tonight-telescopes" role="group" aria-label="Telescope">${telescopes.map(p => `<button type="button" class="coelum-chip" data-tonight-telescope="${p.focal}" aria-pressed="${p === telescope}"><span translate="no">${esc(p.name)}</span></button>`).join('')}</div>` : '';
-    const note = aid === 'eye' || !explorer.equipment ? '' : `<p class="coelum-panel-note">${suited ? 'Under each object, what suits it best among your equipment: tap it to see the view. Apertures are not considered.' : aid === 'telescope' ? 'Save your telescope and eyepieces in Framing, in the Layers bar, to see here what suits each object best.' : 'Save your binoculars in Framing, in the Layers bar, to see here how each object fits them.'}</p>`;
-    box.innerHTML = shown.length ? `${choice}<div class="almanac-tonight-list">${shown.map(c => tonightRow(c, zone, lightPollution, setup(c))).join('')}</div>${!moreTonight && ranked.length > TONIGHT_ROWS ? '<button type="button" class="coelum-chip" data-tonight-more>More</button>' : ''}${note}`
+    const choice = telescopes.length > 1 ? `<div class="almanac-tonight-telescopes" role="group" aria-label="Telescope">${telescopes.map(p => `<button type="button" class="coelum-chip" data-tonight-telescope="${esc(p.name)}" aria-pressed="${p === telescope}"><span translate="no">${esc(p.name)}</span></button>`).join('')}</div>` : '';
+    const note = aid === 'eye' || !explorer.equipment ? '' : `<p class="coelum-panel-note">${suited ? `Under each object, what suits it best among your equipment: tap it to see the view.${telescope ? telescope.aperture ? ' The list is for the aperture of the telescope.' : ' Save the aperture of the telescope too, in Framing, for a list of what it can show.' : ''}` : aid === 'telescope' ? 'Save your telescope and eyepieces in Framing, in the Layers bar, to see here what suits each object best.' : 'Save your binoculars in Framing, in the Layers bar, to see here how each object fits them.'}</p>`;
+    box.innerHTML = shown.length ? `${choice}<div class="almanac-tonight-list">${shown.map(c => tonightRow(c, zone, lightPollution, setup(c))).join('')}</div>${!moreTonight && ranked.length > TONIGHT_ROWS ? '<button type="button" class="coelum-chip" data-tonight-more>More</button>' : ''}${list.dark.length && inCalendar(list.dark[0]) ? '<button type="button" class="coelum-chip" data-add-calendar="tonight">Add to calendar</button>' : ''}${note}`
       : `<p class="coelum-panel-note">${list.dark.length ? 'Nothing in this guide is well placed this night.' : 'It does not get dark enough this night'}</p>`;
   };
   const render = () => {
@@ -305,7 +310,7 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
       <section class="almanac-card"><h4>Meteor showers</h4>${meteorShowers(d.mid, zone).map((s) => {
         const peakDay = skyDayBounds(s.peak, zone)[0] === d.start;
         const when = skyTimeInput(Math.round(s.peak / 3600) * 3600, zone).replace(' ', ' · about ');
-        return `<p class="almanac-shower"><b>${esc(s.name)}${peakDay ? ' · Peaks today' : ''}</b><span>${s.broad ? 'Broad maximum near' : 'Expected peak'} ${esc(when)}</span><span>Moon ${(moonPhase(s.peak).fraction * 100).toFixed(0)}% illuminated at maximum</span></p>`;
+        return `<p class="almanac-shower" data-shower-name="${esc(s.name)}" data-shower-peak="${s.peak}"><b>${esc(s.name)}${peakDay ? ' · Peaks today' : ''}${calendarButton('shower')}</b><span>${s.broad ? 'Broad maximum near' : 'Expected peak'} ${esc(when)}</span><span>Moon ${(moonPhase(s.peak).fraction * 100).toFixed(0)}% illuminated at maximum</span></p>`;
       }).join('') || `<p class="coelum-panel-note">${new Date(d.mid * 1000).getUTCFullYear() < 2000 || new Date(d.mid * 1000).getUTCFullYear() > 2100 ? 'Meteor peak estimates are available for 2000–2100.' : 'No major shower active in this guide.'}</p>`}</section>
       </div><dialog class="almanac-dialog" data-almanac-dialog aria-label="Planet visibility details"><div class="almanac-dialog-head"><h4 data-almanac-dialog-title tabindex="-1"></h4><button type="button" class="coelum-btn coelum-wheel-action" data-almanac-dialog-close aria-label="Close planet details" title="Close"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div data-almanac-dialog-body></div></dialog></div>`;
     root.append(wheelRoot);
@@ -349,7 +354,24 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
         if (input.checkValidity()) input.blur();
       }
     };
+    const addToCalendar = (button) => {
+      const place = { place: explorer.place, placeLabel: explorer.placeLabel }, line = (el) => el.textContent.replace(/\s+/g, ' ').trim(), what = button.dataset.addCalendar;
+      if (what === 'tonight') {
+        // one entry for the dark hours, with the list in it
+        if (!tonightList) return;
+        const rows = [...root.querySelectorAll('[data-tonight-name]')].map((row) => [...[...row.children].map(line), ...[...row.parentElement.querySelectorAll('[data-tonight-setup]')].map(line)].join('\n'));
+        saveCalendar([{ key: `night-${aid}`, title: `${translate('Observing plan')} · ${translate(AID_NAMES[aid])}`, start: tonightList.dark[0], end: tonightList.dark.at(-1), note: rows.join('\n\n'), ...place }]);
+      } else if (what === 'shower') {
+        const box = button.closest('[data-shower-name]'), name = box.dataset.showerName;
+        saveCalendar([{ key: `meteors-${name}`, title: `${translate('Meteor showers')}: ${translate(name)}`, start: Number(box.dataset.showerPeak), note: [...box.children].slice(1).map(line).join('\n') }]);
+      } else {
+        const rows = [...(what === 'all' ? root.querySelector('[data-almanac-highlights]') : button.parentElement).querySelectorAll('[data-almanac-time]')];
+        saveCalendar(rows.map((row) => ({ key: `day-${row.dataset.body}${row.dataset.other || ''}`, ...rowText(row), start: Number(row.dataset.almanacTime) })));
+      }
+    };
     root.onclick = (ev) => {
+      const add = ev.target.closest('[data-add-calendar]');
+      if (add) { addToCalendar(add); return; }
       const chosenAid = ev.target.closest('[data-tonight-aid]');
       if (chosenAid) {
         aid = chosenAid.dataset.tonightAid; moreTonight = false;
@@ -361,9 +383,10 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
       if (ev.target.closest('[data-tonight-more]')) { moreTonight = true; drawTonight(); return; }
       const telescope = ev.target.closest('[data-tonight-telescope]');
       if (telescope) {
-        const focal = telescope.dataset.tonightTelescope;
-        explorer.useEquipment({ telescope: Number(focal) });
-        drawTonight().then(() => root.querySelector(`[data-tonight-telescope="${focal}"]`)?.focus({ preventScroll: true }));
+        const name = telescope.dataset.tonightTelescope, piece = explorer.equipment.pieces.find(p => p.type === 'telescope' && p.name === name);
+        if (!piece) return;
+        explorer.useEquipment(pieceSettings(piece, 'eyepiece'));
+        drawTonight().then(() => [...root.querySelectorAll('[data-tonight-telescope]')].find(b => b.dataset.tonightTelescope === name)?.focus({ preventScroll: true }));
         return;
       }
       const chosenSetup = ev.target.closest('[data-tonight-setup]');
@@ -462,7 +485,7 @@ export function renderAlmanac(root, explorer, zone, validTime = () => true) {
       try {
         const events = await dailyHighlights(d.start, d.end, currentJob);
         if (!events || currentJob.stop || !root.isConnected) return;
-        root.querySelector('[data-almanac-highlights]').innerHTML = events.map((e) => `<button type="button" class="coelum-event" data-almanac-time="${e.t}" data-body="${e.body}"${e.other ? ` data-other="${esc(e.other)}"` : ''}><b>${esc(e.name)}</b><span>${clock(e.t)} · Show in sky</span>${e.note ? `<small>${esc(e.note)}</small>` : ''}</button>`).join('') || '<p class="coelum-panel-note">No events in the categories covered today.</p>';
+        root.querySelector('[data-almanac-highlights]').innerHTML = events.map((e, i) => calendarRow(`<button type="button" class="coelum-event" data-almanac-time="${e.t}" data-body="${e.body}"${e.other ? ` data-other="${esc(e.other)}"` : ''}><b>${esc(e.name)}</b><span>${clock(e.t)} · Show in sky</span>${e.note ? `<small>${esc(e.note)}</small>` : ''}</button>`, i, e.t)).join('') + (events.length > 1 && inCalendar(d.start) ? calendarAll : '') || '<p class="coelum-panel-note">No events in the categories covered today.</p>';
       } catch { if (!currentJob.stop && root.isConnected) root.querySelector('[data-almanac-highlights]').textContent = 'Highlights could not be calculated for this date.'; }
     }, 0);
   };

@@ -25,7 +25,7 @@ const url = `http://localhost:${server.address().port}/coelum/`;
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
   const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
-  await context.route('https://**', route => route.abort());
+  await context.route(/^https:/, route => route.abort());
   // Ceres below the horizon is not drawn either: the times are when it is up
   const { skyFrame } = await import('../js/coelum.js');
   const place = [45.4642, 9.19, 120], up = (name, day) => {

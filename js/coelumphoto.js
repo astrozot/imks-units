@@ -13,7 +13,7 @@ import { deviceTimeZone } from './coelumtime.js';
 import { skyWcs, avmPacket, withXmp, orientationMap, storedSize } from './avm.js';
 import { project, unproject } from './platesolve.js';
 import { skyFrame, horizonToJ2000, horizontalVector, faintDepth, SOLAR_BODIES, skyGrid, gridLabelAt, pointVector, refraction } from './coelum.js';
-import { LAYER_ICONS, icon } from './coelumui.js';
+import { LAYER_ICONS, icon } from './coelumicons.js';
 import { prepareTerrain } from './skyterrain.js';
 import { prepareTerrainNames } from './terrainnames.js';
 import { terrainFeatureGroup } from './terrainfeatures.js';
@@ -30,7 +30,7 @@ const MAX_PIXELS = 16.7e6;
 const ZOOMS = [[5, 0], [10, 8], [20, 9.5]];
 const ZOOM_KEY = 'imks-coelum-photo-zoom';
 const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M8 5l1.5-2h5L16 5"/><path d="m8.5 15.5 3-4.5 3 2.5 1.5-1.5"/><path d="M8 10h.01M16.5 9h.01M12.5 8.5h.01"/></svg>';
-// The viewer's layers, with the symbols of Coelum's own (coelumui.js); the
+// The viewer's layers, with the symbols of Coelum's own (coelumicons.js); the
 // Alt/Az grid, the horizon and the peaks need the photo's time and place.
 const MATCH_ICON = icon('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/>');
 const UNPIN_ICON = icon('<path d="M6 6l12 12M18 6 6 18"/>');
@@ -43,7 +43,7 @@ const VIEW_LAYERS = [
 const GRIDS = [['horizontal', '#7fbf8f'], ['equatorial', '#6f95e6'], ['galactic', '#c2a0d7']];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const apply = (M, v) => [0, 1, 2].map(r => M[3 * r] * v[0] + M[3 * r + 1] * v[1] + M[3 * r + 2] * v[2]);
-// The depth of the fainter stars Coelum keeps (coelumui.js: the same cache
+// The depth of the fainter stars Coelum keeps (faintstars.js: the same cache
 // and key; the variant, 8 to 12, is their magnitude limit). The worker reads
 // them from there too. faintDepth() alone can lag: a large file is still
 // being read for the explorer when the panel opens.

@@ -10,10 +10,11 @@ export const SENSORS = [
   ['IMX455', 36, 24], ['IMX571', 23.5, 15.7], ['IMX294', 19.1, 13], ['IMX533', 11.31, 11.31], ['IMX585', 11.2, 6.3], ['IMX678', 7.7, 4.3], ['IMX662', 5.6, 3.2],
 ];
 export const FRAMING_DEFAULTS = Object.freeze({
-  kind: 'eyepiece', telescope: 1000, eyepiece: 25, apparent: 50, barlow: 1, binoculars: 6.5,
+  kind: 'eyepiece', telescope: 1000, aperture: 0, eyepiece: 25, apparent: 50, barlow: 1, binoculars: 6.5,
   lens: 200, reducer: 1, sensor: 'Full frame', width: 36, height: 24, up: 'north', angle: 0,
 });
-export const FRAMING_RANGES = { telescope: [50, 20000], eyepiece: [1, 100], apparent: [20, 120], barlow: [0.2, 10], binoculars: [0.5, 20],
+// (an aperture of 0 is not known)
+export const FRAMING_RANGES = { telescope: [50, 20000], aperture: [20, 2000], eyepiece: [1, 100], apparent: [20, 120], barlow: [0.2, 10], binoculars: [0.5, 20],
   lens: [8, 20000], reducer: [0.2, 10], width: [1, 100], height: [1, 100], angle: [-360, 360] };
 const RANGES = FRAMING_RANGES;
 // Saved or typed values, each kept only if it makes sense
@@ -25,6 +26,7 @@ export function framingSettings(value = {}, previous = FRAMING_DEFAULTS) {
     const x = value?.[key];
     if (typeof x === 'number' && x >= min && x <= max) out[key] = x;
   }
+  if (value?.aperture === 0) out.aperture = 0;
   out.angle = ((out.angle % 360) + 360) % 360;
   if (value?.sensor === 'custom' || SENSORS.some(([name]) => name === value?.sensor)) out.sensor = value.sensor;
   const chip = SENSORS.find(([name]) => name === out.sensor);
@@ -51,6 +53,15 @@ export function framingText(s) {
   const f = framingField(s);
   if (f.power) return `${plain(s.eyepiece)} mm · ${f.power < 10 ? f.power.toFixed(1) : Math.round(f.power)}× · ${framingFieldText(f.width)}`;
   return f.round ? framingFieldText(f.width) : `${plain(s.lens * s.reducer)} mm · ${framingFieldText(f.width)} × ${framingFieldText(f.height)}`;
+}
+
+// The exit pupil (mm) of a telescope of known aperture, with what is wrong with
+// it: wider than a dark-adapted eye, or too narrow to show anything more
+export function exitPupilText(s) {
+  const { power } = framingField(s);
+  if (s.kind !== 'eyepiece' || !s.aperture) return '';
+  const pupil = s.aperture / power, text = `Exit pupil ${pupil.toFixed(1)} mm`;
+  return pupil > 7 ? `${text}: wider than the eye’s, some light is lost` : pupil < 0.5 ? `${text}: more magnification than the telescope can use` : text;
 }
 
 // The outline, in pixels from the centre of the view (y down). rotation: the
@@ -87,8 +98,8 @@ export function framingOutline(s, rotation, pole, radius, stereographic) {
 const field = (key, label, step) => `<label>${label} <input type="number" inputmode="decimal" data-framing="${key}" min="${RANGES[key][0]}" max="${RANGES[key][1]}" step="${step}"></label>`;
 export const framingControls = () => `<div class="coelum-selects coelum-framing-fields"><label>Equipment <select data-framing="kind"><option value="eyepiece">Telescope and eyepiece</option><option value="binoculars">Binoculars</option><option value="camera">Camera with lens or telescope</option></select></label></div>
   <div class="coelum-equipment" data-equipment-list></div>
-  <div class="coelum-selects coelum-framing-fields" data-framing-kind="eyepiece">${field('telescope', 'Telescope focal length (mm)', 'any')}${field('eyepiece', 'Eyepiece focal length (mm)', 'any')}${field('apparent', 'Apparent field of the eyepiece (°)', 'any')}${field('barlow', 'Barlow or reducer (×)', 'any')}</div>
+  <div class="coelum-selects coelum-framing-fields" data-framing-kind="eyepiece">${field('telescope', 'Telescope focal length (mm)', 'any')}${field('aperture', 'Telescope aperture (mm, optional)', 'any')}${field('eyepiece', 'Eyepiece focal length (mm)', 'any')}${field('apparent', 'Apparent field of the eyepiece (°)', 'any')}${field('barlow', 'Barlow or reducer (×)', 'any')}</div>
   <div class="coelum-selects coelum-framing-fields" data-framing-kind="binoculars">${field('binoculars', 'True field (°)', 'any')}</div>
   <div class="coelum-selects coelum-framing-fields" data-framing-kind="camera">${field('lens', 'Lens or telescope focal length (mm)', 'any')}${field('reducer', 'Barlow or reducer (×)', 'any')}<label>Sensor <select data-framing="sensor">${SENSORS.map(([name, w, h]) => `<option value="${name}">${name} · ${w} × ${h} mm</option>`).join('')}<option value="custom">Custom</option></select></label><span class="coelum-framing-size" data-framing-custom>${field('width', 'Sensor width (mm)', 'any')}${field('height', 'Sensor height (mm)', 'any')}</span><label>Top of the frame <select data-framing="up"><option value="north">Celestial north</option><option value="zenith">Zenith (level camera)</option></select></label>${field('angle', 'Rotation (°, counterclockwise)', 'any')}</div>
-  <p class="coelum-framing-result" data-framing-result translate="no" role="status"></p><button type="button" class="coelum-chip" data-framing-zoom>Zoom to the frame</button>
+  <p class="coelum-framing-result" data-framing-result translate="no" role="status"></p><p class="coelum-panel-note" data-framing-pupil hidden></p><button type="button" class="coelum-chip" data-framing-zoom>Zoom to the frame</button>
   <p class="coelum-panel-note">The frame stays at the centre of the view: drag the sky under it, or lock an object there. An eyepiece’s true field is its apparent field divided by the magnification, right to about 10%.</p>`;

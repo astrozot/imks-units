@@ -612,6 +612,7 @@ function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = nul
   if (saved) add('Saved', new Date(saved.updated).toLocaleDateString(getLocale()));
   $('point-note').textContent = note;
   places.show({ lat, lon, title: saved ? null : title, kind, subclass, elevation: pointElevation }, saved);
+  drawRouteButton();
   const area = panoramaArea([lat, lon]);
   $('point-panorama').disabled = !area;
   $('point-panorama').title = area ? '' : 'Needs a connection or an offline area with panorama terrain';
@@ -669,6 +670,45 @@ $('point-panorama').onclick = async () => {
   const [lat, lon] = pointPlace, model = pointElevation === null ? null : await elevationAt(lat, lon);
   openPanorama(pointElevation !== null && (!Number.isFinite(model) || pointElevation >= model - 5) ? [lat, lon, pointElevation] : pointPlace, $('point-title').textContent);
 };
+// Route here: from your position to the place, or the place added at the end
+// of the planned route on the map.
+let routeAsk = 0;
+function drawRouteButton() {
+  routeAsk++;
+  const b = $('point-route'), extend = planner.extendable();
+  b.disabled = false; b.lastChild.textContent = extend ? 'Add to route' : 'Route here';
+  b.title = extend ? 'Add this place at the end of the route' : 'Plan a route from your position to this place';
+}
+$('point-route').onclick = async () => {
+  if (!pointPlace) return;
+  const [lat, lon] = pointPlace, b = $('point-route');
+  if (planner.extendable()) { openSheet('route-sheet'); planner.extend([lon, lat]); return; }
+  const ask = ++routeAsk;
+  b.disabled = true; b.lastChild.textContent = 'Finding your position…';
+  let from;
+  try { from = await currentPosition(); }
+  catch (error) {
+    if (ask !== routeAsk) return;
+    drawRouteButton();
+    notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.');
+    return;
+  }
+  // Another place opened, or the sheet closed, while waiting: not wanted any more.
+  if (ask !== routeAsk) return;
+  drawRouteButton();
+  if (openSheetId !== 'point-sheet') return;
+  openSheet('route-sheet');
+  const undo = planner.start([from[1], from[0]], [lon, lat]);
+  if (undo) notice('New route from your position.', { label: 'Undo', run: undo });
+};
+// Your position now, [lat, lon]: the map's own fix when recent, else asked of the device.
+function currentPosition() {
+  if (lastFix && Date.now() - lastFix.time < 30000) return Promise.resolve(lastFix);
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) { reject(new Error('No location')); return; }
+    navigator.geolocation.getCurrentPosition(({ coords }) => resolve([coords.latitude, coords.longitude]), reject, { enableHighAccuracy: true, timeout: 20000 });
+  });
+}
 $('point-copy').onclick = async () => {
   const text = formatCoordinates(pointPlace);
   try { await navigator.clipboard.writeText(text); notice('Coordinates copied.'); } catch { notice(text); }

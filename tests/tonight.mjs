@@ -42,6 +42,15 @@ assert.equal(suits('M44', null, 'binoculars').name, '20×80'); assert.equal(suit
 assert.equal(suits('M31', null), null); assert.equal(bestSetup([], 'binoculars', { field: 1, most: 200 }), null); assert.equal(bestSetup(kit.filter((p) => p.type !== 'eyepiece'), 'telescope', { field: 1, most: 200 }, kit[0]), null);
 for (const c of dark.candidates) for (const p of kit.filter((p) => p.type === 'telescope')) { const s = bestSetup(kit, 'telescope', wantedView(c), p); assert.ok(s.field > 0 && s.power > 0 && s.settings.telescope === p.focal, c.o.name); }
 
+// What an aperture brings within reach, and the magnification it bears
+const at = (aperture, light = 0) => rankTonight(dark.candidates, 'telescope', { aperture, lightPollution: light, each: 99 }), found = (aperture) => new Set(names(at(aperture)));
+assert.deepEqual(names(at(80)), names(at(0)), '80 mm is the telescope assumed');
+assert.ok(found(60).size < found(80).size && found(80).size < found(200).size && found(200).size < found(400).size);
+assert.ok(!found(80).has('NGC 40') && found(300).has('NGC 40')); assert.ok(!found(40).has('Izar') && !found(50).has('Izar'));
+const small = { ...kit.find((p) => p.name === 'ED80'), aperture: 80 }, view = (name) => wantedView(dark.candidates.find((c) => c.o.name === name));
+assert.equal(bestSetup(kit, 'telescope', view('Jupiter'), small).power, 120); assert.equal(bestSetup(kit, 'telescope', view('Jupiter'), { ...small, aperture: 50 }).power, 60);
+for (const c of dark.candidates) { const v = wantedView(c), s = bestSetup(kit, 'telescope', v, small); assert.ok(s.power <= 80 / (v.pupil || 0.5) || s.power < 20, `${c.o.name}: ${s.power}`); }
+
 // The times shown are the card's
 const m42 = await dark.refine(dark.candidates.find((c) => c.o.name === 'M42'));
 assert.deepEqual(m42.night.best, (await objectNight(m42.o, dark.start, dark.end, place, null, { yieldTask: pause })).best);

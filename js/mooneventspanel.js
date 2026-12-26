@@ -5,6 +5,8 @@ import { moonEvents } from "./astro.js";
 import {mountEphemerisSwitch} from './precisionui.js';
 import {NATIVE_SYSTEMS} from './precisioncatalog.js';
 import { MOONS } from "./moons.js";
+import { calendarRow, calendarAll, rowText, saveCalendar } from './calendarexport.js';
+import { t as translate } from './i18n.js';
 
 const DAY = 86400;
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -45,8 +47,8 @@ function moonEventsPanel(body, { formatTime, timeZone=()=> 'device', onSelect, o
       <h3>Events of ${esc(s.planet[0].toUpperCase() + s.planet.slice(1))}'s moons</h3>
       <div data-moon-precision-slot></div>
       <p class="coelum-panel-note">Times in ${esc(zone)}. After ${esc(times.date(s.from))} ${esc(times.clock(s.from))}. Dates refer to event midpoints. First to last contact, as seen from Earth's center. Eclipses and shadows include the penumbra. Tap an event to show the system at its midpoint.${s.preciseList?` <span>Native orbits; adopted radii and poles, smooth limbs and finite Sun.</span>${s.preciseClock?.startsWith('Modelled')?' <span>Times use modelled ΔT.</span>':''} <span>Atmospheres and mutual moon events are not included. Displayed seconds are resolution, not an accuracy guarantee.</span>`:''}</p>
-      <div class="coelum-event-list">${events.slice(0, s.shown).map((e, i) => `<button type="button" class="coelum-event" data-moon-event="${i}"><b>${esc(e.moon)} ${LABEL[e.kind]}</b><span class="coelum-event-date">${esc(times.date(e.t))}</span><span>${esc(times.clock(e.begin,e.t))} – ${esc(times.clock(e.end,e.t))}</span>${e.begin < s.from ? '<small>Already in progress</small>' : ''}${full(e)}</button>`).join("")}
-      ${s.busy ? `<p class="coelum-panel-note" role="status">Searching… ${Math.round(100 * (job?.done || 0))}%</p>` : error ? `<p class="coelum-panel-note" role="status">${esc(error)}</p>` : `${events.length ? '' : `<p class="coelum-panel-note">None within ${days === 1 ? 'a day' : `${days} days`}.</p>`}<button type="button" class="coelum-chip" data-moon-events-more>${s.preciseList&&s.shown>=events.length?'Next day':'More'}</button>`}</div>`;
+      <div class="coelum-event-list">${events.slice(0, s.shown).map((e, i) => calendarRow(`<button type="button" class="coelum-event" data-moon-event="${i}"><b>${esc(e.moon)} ${LABEL[e.kind]}</b><span class="coelum-event-date">${esc(times.date(e.t))}</span><span>${esc(times.clock(e.begin,e.t))} – ${esc(times.clock(e.end,e.t))}</span>${e.begin < s.from ? '<small>Already in progress</small>' : ''}${full(e)}</button>`, i, e.begin)).join("")}
+      ${s.busy ? `<p class="coelum-panel-note" role="status">Searching… ${Math.round(100 * (job?.done || 0))}%</p>` : error ? `<p class="coelum-panel-note" role="status">${esc(error)}</p>` : `${events.length ? '' : `<p class="coelum-panel-note">None within ${days === 1 ? 'a day' : `${days} days`}.</p>`}<button type="button" class="coelum-chip" data-moon-events-more>${s.preciseList&&s.shown>=events.length?'Next day':'More'}</button>${events.length > 1 ? calendarAll : ''}`}</div>`;
     if(s.controls){body.querySelector('[data-moon-precision-slot]').replaceWith(s.controls);s.controls.hidden=s.busy||s.days>1;}
   };
   const search = async () => {
@@ -77,6 +79,12 @@ function moonEventsPanel(body, { formatTime, timeZone=()=> 'device', onSelect, o
       const loaded = state.shown < (state.preciseList??state.list).length;
       state.shown += 10;
       if (loaded) render(); else search();
+      return;
+    }
+    const add = ev.target.closest('[data-add-calendar]');
+    if (add && state) {
+      const rows = add.dataset.addCalendar === 'all' ? [...body.querySelectorAll('[data-moon-event]')] : [add.parentElement.querySelector('[data-moon-event]')], list = state.preciseList ?? state.list, name = state.planet[0].toUpperCase() + state.planet.slice(1);
+      saveCalendar(rows.map((row) => { const e = list[Number(row.dataset.moonEvent)], { title, note } = rowText(row); return { key: `moons-${e.moon}-${e.kind}`, title: `${translate(name)}: ${title}`, note, start: e.begin, end: e.end }; }));
       return;
     }
     const row = ev.target.closest('[data-moon-event]'), event = row && (state?.preciseList??state?.list)?.[Number(row.dataset.moonEvent)];

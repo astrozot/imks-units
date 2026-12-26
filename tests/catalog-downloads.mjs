@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const source = fs.readFileSync(new URL('../js/coelumui.js', import.meta.url), 'utf8');
-const code = source.slice(source.indexOf('const appFile ='), source.indexOf('// The sky view\'s camera'))
-  .replace('import.meta.url', "'https://example.test/js/coelumui.js'");
+const source = fs.readFileSync(new URL('../js/faintstars.js', import.meta.url), 'utf8');
+const code = source.slice(source.indexOf('const appFile =')).replace(/^export /gm, '')
+  .replace('import.meta.url', "'https://example.test/js/faintstars.js'");
 const file = fs.readFileSync(new URL('../data/stars-8.bin', import.meta.url));
 for (const headerSize of [Math.floor(file.length / 3), file.length, null]) {
   const percentages = [], stored = [];

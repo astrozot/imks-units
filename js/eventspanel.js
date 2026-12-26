@@ -18,7 +18,8 @@
 // is drawn with (sky, eventsky.js) decide what is seen, what is hidden all
 // the time is left out, and what is hidden for a part says so.
 // A pass tapped is shown in the sky; the other events go to the app,
-// host.open(kind, event, place or null, explorer): Coelum draws them in a
+// host.open(kind, event, place or null, explorer, sky, its entry for the
+// calendar): Coelum draws them in a
 // sheet, iMKS computes them. host: { store, utc, formatTime, open, opens
 // (what a tap on those gives, for the note) }.
 import { observerOrigin, solarEclipse, solarLocal, solarPhase, lunarEclipse, horizontal, satellitePasses, nextPhase, moonPhase, conjunction, opposition, season, greatestElongation } from "./astro.js";
@@ -28,6 +29,7 @@ import { horizonEvent, lunarStandstill, standstillAzimuths } from "./archaeo.js"
 import { heliacalEvent, HELIACAL_KINDS } from "./heliacal.js";
 import { findObject } from "./lookup.js";
 import { eventSky, eventSkyKey, HIDDEN } from "./eventsky.js";
+import { calendarRow, calendarAll, eventTimes, rowText, saveCalendar, inCalendar } from "./calendarexport.js";
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const DAY = 86400;
@@ -388,6 +390,16 @@ const SLOW = {
 // occultations, then artificial satellites. Keep this independent of how
 // each category is computed (SEARCHES versus SLOW).
 const CATEGORY_ORDER = ["seasons", "standstills", "phases", "conjunctions", "oppositions", "elongations", "heliacal", "solar", "lunar", "occultations", "passes"];
+// The rows of a list, each with its button for the calendar (calendarexport.js)
+const calendarRows = (kind, list, row) => list.map((x, i) => calendarRow(row(x, i), `${kind}:${i}`, x.t ?? x.from)).join("");
+const allButton = (list) => (list.filter((x) => inCalendar(x.t ?? x.from)).length > 1 ? calendarAll : "");
+function calendarEvent(row, explorer) {
+  const kind = row.dataset.event, x = found[kind].list[Number(row.dataset.index)], { title, note } = rowText(row);
+  const { start, end, contacts = [], alarm } = eventTimes(kind, x);
+  return { key: `${kind}-${x.body || x.s?.name || x.name || ""}${x.other || ""}`, title, start, end, alarm,
+    note: [note, ...contacts.map(([name, t]) => `${name} ${clock(t)}`)].filter(Boolean).join("\n"),
+    ...(found.at && { place: found.at, placeLabel: explorer.placeLabel }) };
+}
 function renderEvents(body, explorer, expanded = new Set()) {
   for (const kind of Object.keys(jobs)) stopSearch(kind);
   const place = explorer.place, from = explorer.time, surface = observerOrigin(place) === 'topocentric';
@@ -407,9 +419,9 @@ function renderEvents(body, explorer, expanded = new Set()) {
     if (!box || !x) return;
     const missing = k.missing();
     if (missing) { box.innerHTML = `<p class="coelum-panel-note">${missing}</p>`; return; }
-    const rows = x.list.slice(0, x.shown).map(k.row).join("");
+    const seen = x.list.slice(0, x.shown), rows = calendarRows(kind, seen, k.row);
     box.innerHTML = (rows || (x.busy ? "" : `<p class="coelum-panel-note">${k.none(x.span / DAY)}</p>`))
-      + (x.busy ? `<p class="coelum-panel-note">Searching… ${Math.round(100 * (jobs[kind]?.done || 0))}%</p>` : `<button type="button" class="coelum-chip" data-more="${kind}">More</button>`)
+      + (x.busy ? `<p class="coelum-panel-note">Searching… ${Math.round(100 * (jobs[kind]?.done || 0))}%</p>` : `<button type="button" class="coelum-chip" data-more="${kind}">More</button>${allButton(seen)}`)
       + (x.busy || !x.list.length ? "" : `<p class="coelum-panel-note">${k.note}</p>`);
   };
   // the next span of a slow list, from start
@@ -436,8 +448,8 @@ function renderEvents(body, explorer, expanded = new Set()) {
       else fillSlow(kind);
     } else {
       found[kind] ??= SEARCHES[kind][0](from, at, 4, sky);
-      const box = section.querySelector("[data-list]"), rows = found[kind].list.map(SEARCHES[kind][1]).join("");
-      box.innerHTML = (rows || `<p class="coelum-panel-note">None seen here in the next decades.</p>`) + (found[kind].list.length ? `<button type="button" class="coelum-chip" data-more="${kind}">More</button>` : "");
+      const box = section.querySelector("[data-list]"), rows = calendarRows(kind, found[kind].list, SEARCHES[kind][1]);
+      box.innerHTML = (rows || `<p class="coelum-panel-note">None seen here in the next decades.</p>`) + (found[kind].list.length ? `<button type="button" class="coelum-chip" data-more="${kind}">More</button>${allButton(found[kind].list)}` : "");
     }
   };
   // Let the expanded section paint before starting its computation. A close
@@ -482,6 +494,12 @@ function renderEvents(body, explorer, expanded = new Set()) {
       fill(more);
       return;
     }
+    const add = ev.target.closest("[data-add-calendar]");
+    if (add) {
+      const rows = add.dataset.addCalendar === "all" ? [...add.closest("[data-list]").querySelectorAll("[data-event]")] : [add.parentElement.querySelector("[data-event]")];
+      saveCalendar(rows.map((row) => calendarEvent(row, explorer)));
+      return;
+    }
     const row = ev.target.closest("[data-event]"), kind = row?.dataset.event, x = row && found[kind].list[Number(row.dataset.index)];
     if (kind === "passes") showPass(x, explorer);
     else if (kind === "heliacal") { explorer.closePanel(); explorer.setTime(x.best); explorer.focus(x.body, { fit: true }); }
@@ -491,7 +509,7 @@ function renderEvents(body, explorer, expanded = new Set()) {
       if (kind === "conjunctions") explorer.focusPair(KIND(x.body), KIND(x.other));
       else explorer.focus(KIND(x.body), { fit: true });
     }
-    else if (kind) { explorer.closePanel(); host.open(kind, x, found.at, explorer, found.sky); }
+    else if (kind) { const event = calendarEvent(row, explorer); explorer.closePanel(); host.open(kind, x, found.at, explorer, found.sky, event); }
   };
   body.onchange = (ev) => {
     if (!ev.target.matches("[data-local-horizon]")) return;

@@ -42,7 +42,11 @@ The route's buttons stay at the bottom of its panel however low it is, and
 **Tap anything on the map** — a peak, hut, spring, trail, road or empty
 ground — for its name, type, mapped details, coordinates and elevation (mapped
 elevation for summits, the terrain model elsewhere), plus **Panorama** (from that place)
-and **Coordinates** (copies them).
+and **Coordinates** (copies them). **Route here** plans a route from your
+position to the place; when a planned route is already on the map the button
+reads **Add to route** and adds the place as its last point. (An imported
+track or a recorded trip cannot be extended: a new route takes its place, and
+*Undo* in the notice brings back an unsaved track.)
 
 **Rock.** Online, the panel also says what the ground is made of: rock type
 in English, the formation's name and its age (stage names and millions of

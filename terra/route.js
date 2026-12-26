@@ -396,19 +396,42 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // A saved route (route-store.js record) in place of what is shown. Returns
   // a function that brings back what was shown, when that was not saved.
   function open(record) {
-    const lost = routed() && !track?.log && !isSaved();
-    const before = lost ? { mode, points, loop, track, name, savedId, savedAt, savedSig } : null;
+    const undo = restorer();
     dropTrack();
     showMode(record.mode);
     if (record.track) { track = validTrack({ name: record.name, segments: record.track.segments, joined: record.track.joined || undefined, recorded: record.track.recorded ?? undefined }); points = []; loop = false; }
     else { points = record.points.map(p => point(p[0], p[1], p[2] === 1)); loop = record.loop; name = record.name; }
     savedId = record.id; savedAt = record.updated ?? record.created ?? null; savedSig = signature();
     compute(); fit();
-    return before && (() => {
+    return undo;
+  }
+  // Brings back what is shown now, once something else has taken its place
+  // (null when nothing would be lost: a recorded trip, or a saved route).
+  function restorer() {
+    if (!routed() || track?.log || isSaved()) return null;
+    const before = { mode, points, loop, track, name, savedId, savedAt, savedSig };
+    return () => {
       dropTrack(); showMode(before.mode);
       ({ points, loop, track, name, savedId, savedAt, savedSig } = before);
       compute(); fit();
-    });
+    };
+  }
+  // "Route here" in the place sheet: a new route between two [lon, lat], in
+  // place of any track shown. Returns what open() does.
+  function start(from, to) {
+    const undo = restorer();
+    dropTrack(); points = [point(...from), point(...to)]; loop = false;
+    compute(); fit();
+    return undo;
+  }
+  // "Add to route": the place as the planned route's last point (an edit,
+  // while it is being edited). False when it is full.
+  function extend(to) {
+    if (points.length >= 60) { notice('A route can have up to 60 points.'); return false; }
+    const next = [...points, point(...to)];
+    if (editing) edit({ points: next, loop }); else { points = next; compute(); }
+    fit();
+    return true;
   }
 
   // --- What a track with times says about your walking ---------------------------
@@ -1174,6 +1197,9 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     refresh() { render(); },
     fit,
     hasRoute: () => points.length > 0 || !!track,
+    // A planned route is shown, which can take more points (a track cannot).
+    extendable: () => !track && points.length > 0,
+    start, extend,
     rebuild,
     open,
     // A saved route was removed: what is shown is no longer saved.

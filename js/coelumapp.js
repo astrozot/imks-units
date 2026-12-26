@@ -14,6 +14,7 @@ import { mountLunar, mountMap } from "./eventview.js";
 import { eventsPanel } from "./eventspanel.js";
 import { photoPanel } from "./coelumphoto.js";
 import { snapshot } from "./snapshot.js";
+import { saveCalendar, inCalendar } from "./calendarexport.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -71,12 +72,15 @@ function toast(msg, ms = 2600) {
 // The sheet, over the sky: the drawings of the events
 
 const sheet = $("#sheet");
-let sheetBody = $("#sheet-body"), sheetShare = null, onResize = null;
-function openSheet(title, render, share = null) {
+let sheetBody = $("#sheet-body"), sheetShare = null, sheetEvent = null, onResize = null;
+// event: its entry for the calendar
+function openSheet(title, render, share = null, event = null) {
   $("#sheet-title").textContent = title;
   sheetShare = share;
   onResize = null;
+  sheetEvent = event && inCalendar(event.start) ? event : null;
   $("#sheet-share").hidden = !share;
+  $("#sheet-calendar").hidden = !sheetEvent;
   // a fresh element, so that listeners added by earlier sheets go away
   const fresh = sheetBody.cloneNode(false);
   sheetBody.replaceWith(fresh);
@@ -92,6 +96,7 @@ function closeSheet() {
 sheet.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-close]")) closeSheet();
   else if (ev.target.closest("#sheet-share")) shareSheet();
+  else if (ev.target.closest("#sheet-calendar") && sheetEvent) saveCalendar([sheetEvent]);
 });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !sheet.hidden) { ev.stopPropagation(); closeSheet(); } }, true);
 window.addEventListener("resize", () => { if (onResize && !sheet.hidden) onResize(); });
@@ -139,7 +144,7 @@ const sheetHost = (explorer, eventSky = null) => ({
 // An occultation in the sheet: its map, where on the Earth it is seen (as
 // occultation() in iMKS), the place's contacts; computed after the sheet
 // opens
-function openOccultation(x, place, explorer, sky) {
+function openOccultation(x, place, explorer, sky, event) {
   const head = `<p class="coelum-sheet-when">${esc(formatTime(x.t))}${place ? ` · seen from ${esc(explorer.placeLabel)}` : ""}</p>`, caption = [`${translate(`${x.name} behind the Moon`)}, ${formatTime(x.t)}`];
   let view = null;
   openSheet("Occultation", (root) => {
@@ -149,13 +154,13 @@ function openOccultation(x, place, explorer, sky) {
       const occ = { target: x.target, front: "moon", names: [x.name, "Moon"], covers: x.e ? x.e.covers : x.covers };
       view = mountMap(root, { ...occultationTrack(x.target, "moon", x.e ? x.e.max : x.max), ...(place && { place: [...place] }), occ }, sheetHost(explorer, sky), { head, caption });
     }, 0));
-  }, () => view?.share());
+  }, () => view?.share(), event);
 }
 
 const KIND = (k) => k[0].toUpperCase() + k.slice(1);
 // An eclipse in the sheet: the map of a solar eclipse (computed after the
 // sheet opens: it takes a moment), the drawing of a lunar one
-function openEvent(kind, x, place, explorer, sky) {
+function openEvent(kind, x, place, explorer, sky, event) {
   const host = sheetHost(explorer, sky);
   const title = `${KIND(kind === "solar" && x.l ? x.l.kind : x.e.kind)} ${kind} eclipse`;
   const head = `<p class="coelum-sheet-when">${esc(formatTime(x.t))}${place ? ` · seen from ${esc(explorer.placeLabel)}` : ""}</p>`, caption = [`${translate(title)}, ${formatTime(x.t)}`];
@@ -167,7 +172,7 @@ function openEvent(kind, x, place, explorer, sky) {
       if (!root.isConnected) return;
       view = mountMap(root, { ...eclipseTrack(x.e.max), ...(place && { place: [...place] }) }, host, { head, caption });
     }, 0));
-  }, () => view?.share());
+  }, () => view?.share(), event);
 }
 
 // ---------------------------------------------------------------------

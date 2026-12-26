@@ -497,6 +497,7 @@ html.short-view.pano-open { background: #16201e; }
 #point-kind .place-icon { margin: -4px 6px -2px 0; }
 .place-comment { margin: 0 0 8px; padding: 7px 10px; border-radius: 10px; background: var(--note); font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow-y: auto; }
 #point-actions .actions.pair + .actions.pair { margin-top: 6px; }
+#point-actions .wide { grid-column: 1 / -1; }
 #point-favourite svg { color: #e0245e; }
 #point-sheet.editing :is(#point-actions, #point-rows, #point-comment, #point-note) { display: none; }
 .place-form { display: grid; gap: 10px; margin: 2px 0 4px; }

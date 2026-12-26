@@ -40,13 +40,13 @@ try {
   await mount([{type: 'telescope', name: 'C8', focal: 2032}, {type: 'telescope', name: 'ED80', focal: 600}, {type: 'eyepiece', name: 'Nagler 31', focal: 31, apparent: 82}, {type: 'eyepiece', name: 'Plössl 10', focal: 10, apparent: 50}, {type: 'barlow', name: 'Barlow 2×', factor: 2}, {type: 'binoculars', name: '10×50', field: 6.5}]);
   await open(); if (await page.locator('[data-tonight-aid="telescope"]').getAttribute('aria-pressed') !== 'true') await aid('telescope');
   assert.equal(await setups.count(), await rows.count(), 'one for each');
-  assert.equal(await page.locator('[data-tonight-telescope="600"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('[data-tonight-telescope="ED80"]').getAttribute('aria-pressed'), 'true');
   assert.match(await setup('Jupiter').textContent(), /Plössl 10 \+ Barlow 2×.*120× · 25′/);
   const order = await rows.evaluateAll(all => all.map(e => e.dataset.tonightName));
-  await page.click('[data-tonight-telescope="2032"]');
-  await page.waitForFunction(() => document.activeElement?.dataset.tonightTelescope === '2032' && document.activeElement.getAttribute('aria-pressed') === 'true');
+  await page.click('[data-tonight-telescope="C8"]');
+  await page.waitForFunction(() => document.activeElement?.dataset.tonightTelescope === 'C8' && document.activeElement.getAttribute('aria-pressed') === 'true');
   const fill = focal => page.locator(`[data-tonight-telescope="${focal}"]`).evaluate(e => getComputedStyle(e).backgroundColor);
-  assert.notEqual(await fill(2032), await fill(600), 'the chosen telescope stands out');
+  assert.notEqual(await fill('C8'), await fill('ED80'), 'the chosen telescope stands out');
   assert.deepEqual(await rows.evaluateAll(all => all.map(e => e.dataset.tonightName)), order, 'the order stays');
   assert.match(await setup('Jupiter').textContent(), /Nagler 31 \+ Barlow 2×.*131× · 38′/);
   await page.locator('.almanac-tonight').scrollIntoViewIfNeeded(); await shot('list');
@@ -71,12 +71,27 @@ try {
     assert.ok(await page.locator('.coelum-framing').isVisible() && reach > 100 && reach < 195, `${name}: the frame fills the view (${reach})`);
     await shot(name);
   }
-  await open(); await aid('binoculars');
+  // an aperture, added in the panel to the telescope saved without one
+  await page.evaluate(() => explorer.useEquipment({kind: 'eyepiece', telescope: 2032, aperture: 0}));
+  await page.locator('.coelum-framing-bar [data-equipment="open"]').click();
+  const field = page.locator('[data-framing="aperture"]'), pupil = page.locator('[data-framing-pupil]');
+  assert.equal(await field.inputValue(), ''); assert.equal(await pupil.isVisible(), false);
+  await field.fill('203'); assert.match(await pupil.textContent(), /^Exit pupil \d\.\d mm$/); await pupil.scrollIntoViewIfNeeded(); await shot('aperture');
+  await field.fill(''); await field.blur(); assert.equal(await field.inputValue(), ''); assert.equal(await pupil.isVisible(), false, 'it can be taken back');
+  await field.fill('203'); await page.locator('[data-equipment="add"][data-type="telescope"]').click();
+  assert.equal(await page.locator('[data-equipment-name]').inputValue(), 'C8', 'the same telescope'); await page.locator('[data-equipment-name]').press('Enter');
+  assert.deepEqual(await page.evaluate(() => explorer.equipment.pieces.filter(p => p.type === 'telescope').map(p => [p.name, p.aperture ?? null])), [['ED80', null], ['C8', 203]]);
+  await page.keyboard.press('Escape');
+  const all = async () => { if (await page.locator('[data-tonight-more]').count()) { await page.click('[data-tonight-more]'); await page.waitForFunction(() => !document.querySelector('[data-tonight-more]')); } return rows.evaluateAll(all => all.map(e => e.dataset.tonightName)); };
+  await open(); assert.match(await box.textContent(), /The list is for the aperture/); const more = await all();
+  await page.click('[data-tonight-telescope="ED80"]'); await page.waitForFunction(() => /Save the aperture/.test(document.querySelector('[data-almanac-tonight]').textContent));
+  const fewer = await all(); assert.ok(fewer.length < more.length && more.some(name => !fewer.includes(name)), 'more within reach of a known, larger aperture'); assert.equal(await field.inputValue(), '');
+  await aid('binoculars');
   assert.match(await setups.first().textContent(), /10×50 6\.50°/); assert.equal(await page.locator('[data-tonight-telescope]').count(), 0);
   await aid('eye'); assert.equal(await setups.count(), 0);
   await page.evaluate(async () => (await import('/js/i18n.js')).setLanguage('it', {persist: false}));
   await aid('telescope'); await still();
-  assert.doesNotMatch(await page.locator('.almanac-tonight').textContent(), /Under|equipment|larger|field|highest/);
+  assert.doesNotMatch(await page.locator('.almanac-tonight').textContent(), /Under|equipment|larger|field|highest|aperture/);
   await mount([]); await open(); await still();
   assert.doesNotMatch(await box.textContent(), /Save|Framing/);
   assert.deepEqual(errors, []);

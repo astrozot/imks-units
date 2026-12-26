@@ -8,7 +8,7 @@ const KEY = 'imks-coelum-equipment', MOST = 80;
 export const EQUIPMENT = [['telescope', 'Telescopes and lenses'], ['eyepiece', 'Eyepieces'], ['barlow', 'Barlows and reducers'], ['binoculars', 'Binoculars'], ['camera', 'Cameras']];
 // The settings each type fills, by kind of framing: { setting: the piece's value }
 const FILLS = {
-  eyepiece: { telescope: { telescope: 'focal' }, eyepiece: { eyepiece: 'focal', apparent: 'apparent' }, barlow: { barlow: 'factor' } },
+  eyepiece: { telescope: { telescope: 'focal', aperture: 'aperture' }, eyepiece: { eyepiece: 'focal', apparent: 'apparent' }, barlow: { barlow: 'factor' } },
   binoculars: { binoculars: { binoculars: 'field' } },
   camera: { telescope: { lens: 'focal' }, camera: { sensor: 'sensor', width: 'width', height: 'height' }, barlow: { reducer: 'factor' } },
 };
@@ -25,6 +25,8 @@ function piece(value) {
     if (typeof value[key] !== 'number' || !(value[key] >= min && value[key] <= max)) return null;
     out[key] = value[key];
   }
+  // a telescope's aperture (mm) may be left out
+  if (out.type === 'telescope' && typeof value.aperture === 'number' && value.aperture >= RANGES.aperture[0] && value.aperture <= RANGES.aperture[1]) out.aperture = value.aperture;
   if (out.type === 'camera') out.sensor = SENSORS.some(([sensor, w, h]) => sensor === value.sensor && w === out.width && h === out.height) ? value.sensor : 'custom';
   return out;
 }
@@ -52,8 +54,8 @@ export function storeEquipment(list) {
 export function pieceSettings(p, kind) {
   const fills = FILLS[kind][p.type];
   if (!fills) return null;
-  for (const [setting, key] of Object.entries(fills)) if (RANGES[setting] && !(p[key] >= RANGES[setting][0] && p[key] <= RANGES[setting][1])) return null;
-  return Object.fromEntries(Object.entries(fills).map(([setting, key]) => [setting, p[key]]));
+  for (const [setting, key] of Object.entries(fills)) if (RANGES[setting] && key !== 'aperture' && !(p[key] >= RANGES[setting][0] && p[key] <= RANGES[setting][1])) return null;
+  return Object.fromEntries(Object.entries(fills).map(([setting, key]) => [setting, p[key] ?? 0]));
 }
 export const inUse = (p, framing) => { const s = pieceSettings(p, framing.kind); return Boolean(s) && Object.entries(s).every(([key, x]) => framing[key] === x); };
 export const piecesFor = (list, type, kind) => list.filter((p) => p.type === type && pieceSettings(p, kind));
@@ -62,8 +64,11 @@ export function pieceNow(framing, type, name) {
   const fills = FILLS[framing.kind][type];
   return fills ? piece({ type, name, ...Object.fromEntries(Object.entries(fills).map(([setting, key]) => [key, framing[setting]])) }) : null;
 }
-export function suggestedName(framing, type) {
+export function suggestedName(framing, type, list = []) {
   const p = pieceNow(framing, type, '-');
+  // an aperture added to a telescope saved without: the same telescope
+  const known = p?.aperture && list.find((q) => q.type === type && q.focal === p.focal && !q.aperture);
+  if (known) return known.name;
   return !p ? '' : type === 'telescope' ? `${p.focal} mm` : type === 'eyepiece' ? `${p.focal} mm ${p.apparent}°` : type === 'barlow' ? `${p.factor}×` : type === 'binoculars' ? `${p.field}°`
     : p.sensor === 'custom' ? `${p.width} × ${p.height} mm` : p.sensor;
 }
@@ -85,7 +90,7 @@ export function nextPiece(pieces, framing, step) {
 }
 
 // Which binoculars, or which eyepiece (and Barlow, if it is worth the change)
-// at a telescope, suits a view of { field, least, most, size } (wantedView in
+// at a telescope, suits a view of { field, least, most, size, pupil } (wantedView in
 // tonight.js): { name, settings, field, power, beyond }, or null without any.
 // beyond: the object is larger than the field.
 export function bestSetup(list, aid, view, telescope = null) {
@@ -101,16 +106,17 @@ export function bestSetup(list, aid, view, telescope = null) {
   }
   if (!telescope) return null;
   const eyepieces = piecesFor(list, 'eyepiece', kind), barlows = piecesFor(list, 'barlow', kind).filter((p) => p.factor !== 1);
-  const least = view.least || 0;
+  // pupil: the narrowest exit pupil (mm) worth using, where the aperture is known
+  const most = Math.min(view.most, telescope.aperture ? telescope.aperture / (view.pupil || 0.5) : Infinity), least = Math.min(view.least || 0, most);
   // the lowest power that is enough where one is asked for, or the highest
   // the field and the object allow; failing that, whatever comes nearest
   const best = (all) => {
-    const up = [...all].sort((a, b) => a.power - b.power || a.field - b.field), fits = up.filter((s) => s.field >= view.field), usable = fits.filter((s) => s.power <= view.most);
+    const up = [...all].sort((a, b) => a.power - b.power || a.field - b.field), fits = up.filter((s) => s.field >= view.field), usable = fits.filter((s) => s.power <= most);
     if (usable.length) return (least && usable.find((s) => s.power >= least)) || usable.at(-1);
     return fits[0] || [...up].sort((a, b) => b.field - a.field)[0] || null;
   };
   // how far a setup is from what is wanted, as a factor
-  const lack = (s) => Math.max(1, view.field / s.field) * Math.max(1, s.power / view.most) * Math.max(1, (least || view.most) / s.power);
+  const lack = (s) => Math.max(1, view.field / s.field) * Math.max(1, s.power / most) * Math.max(1, (least || most) / s.power);
   const plain = best(eyepieces.map((p) => setup([telescope, p]))), changed = best(eyepieces.flatMap((p) => barlows.map((b) => setup([telescope, p, b]))));
   // (never more power at the price of an object that no longer fits)
   const cuts = changed && changed.field < view.field && changed.field < plain.field;
@@ -130,7 +136,7 @@ export function equipmentMarkup(list, framing, { saving = null, removing = false
       : `<button type="button" class="coelum-chip" data-equipment="use" data-type="${type}" data-name="${esc(p.name)}" aria-pressed="${inUse(p, framing)}"><span translate="no">${esc(p.name)}</span></button>`)).join('');
     const save = saving?.type === type
       ? `<span class="coelum-equipment-name"><input type="text" maxlength="40" autocomplete="off" data-equipment-name aria-label="Name of this item" value="${esc(saving.name)}"><button type="button" class="coelum-chip" data-equipment="save">Save</button><button type="button" class="coelum-chip" data-equipment="cancel">Cancel</button></span>`
-      : removing || current || nothing ? '' : `<button type="button" class="coelum-chip coelum-equipment-add" data-equipment="add" data-type="${type}"><span aria-hidden="true">+ </span><span>Save</span> <span translate="no">${esc(suggestedName(framing, type))}</span></button>`;
+      : removing || current || nothing ? '' : `<button type="button" class="coelum-chip coelum-equipment-add" data-equipment="add" data-type="${type}"><span aria-hidden="true">+ </span><span>Save</span> <span translate="no">${esc(suggestedName(framing, type, list))}</span></button>`;
     return chips || save ? `<div class="coelum-equipment-row" role="group" aria-label="${EQUIPMENT.find(([t]) => t === type)[1]}"><h4>${EQUIPMENT.find(([t]) => t === type)[1]}</h4>${chips}${save}</div>` : '';
   }).join('');
   return `<h3>My equipment</h3>${rows}${any ? `<button type="button" class="coelum-chip coelum-equipment-edit" data-equipment="edit" aria-pressed="${removing}">${removing ? 'Done' : 'Remove items…'}</button>` : ''}`;

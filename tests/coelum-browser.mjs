@@ -989,7 +989,7 @@ try {
   });
   assert.deepEqual(resetHold, { updates: 1, heldTime: 1794002400, shortTime: 1793998800 });
   const appRefresh = await page.evaluate(async () => {
-    const { forceAppUpdate } = await import('./js/coelumui.js');
+    const { forceAppUpdate } = await import('./js/appupdate.js');
     const reg = await navigator.serviceWorker.ready;
     const data = await caches.open('imks-data-update-test');
     await data.put(new Request(new URL('saved-catalog', location.href)), new Response('keep me'));

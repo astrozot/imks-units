@@ -676,6 +676,32 @@ try {
   await page.uncheck('#route-saved-map');
   await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
   await page.locator('#route-sheet [data-close]').click();
+  // Route here: from your position to the tapped place; with a route on the map, one more point.
+  const routePoints = () => page.evaluate(() => JSON.parse(localStorage.getItem('terra:route'))?.points ?? []);
+  const canvasBox = await page.locator('#map canvas').first().boundingBox();
+  const tapMap = async (dx, dy) => {
+    await page.evaluate(() => new Promise(resolve => { const m = window.terraTestMap; if (m.isMoving()) m.once('moveend', resolve); else resolve(); }));
+    await page.mouse.click(canvasBox.x + canvasBox.width / 2 + dx, canvasBox.y + canvasBox.height / 2 + dy);
+    await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden);
+  };
+  await context.setGeolocation({ latitude: 46.501, longitude: 11.351, accuracy: 8 });
+  await tapMap(120, 60);
+  assert.equal((await page.textContent('#point-route')).trim(), 'Route here');
+  if (process.env.TERRA_ROUTE_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_ROUTE_SCREENSHOT });
+  await page.click('#point-route');
+  await page.waitForFunction(() => !document.querySelector('#route-sheet').hidden && JSON.parse(localStorage.getItem('terra:route')).points.length === 2);
+  const firstPoints = await routePoints();
+  assert.ok(Math.abs(firstPoints[0][0] - 11.351) < 1e-3 && Math.abs(firstPoints[0][1] - 46.501) < 1e-3, `starts at your position: ${firstPoints[0]}`);
+  await page.locator('#route-sheet [data-close]').click();
+  await page.waitForTimeout(700);
+  await tapMap(60, 120);
+  assert.equal((await page.textContent('#point-route')).trim(), 'Add to route');
+  await page.click('#point-route');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('terra:route')).points.length === 3);
+  assert.deepEqual((await routePoints()).slice(0, 2), firstPoints, 'the place is added at the end');
+  assert.ok(await page.isVisible('#route-sheet'));
+  await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
+  await page.locator('#route-sheet [data-close]').click();
   // Phones: a sheet is dragged lower by its header (and stays open, its
   // actions in reach), a tap on the header brings it back, dragged away it closes.
   await page.setViewportSize({ width: 390, height: 844 });

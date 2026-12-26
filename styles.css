@@ -1947,6 +1947,9 @@ body.coelum-app { background: #000; }
 .coelum-event span { color: var(--c-ink); font-size: 13px; font-variant-numeric: tabular-nums; }
 .coelum-event small { color: var(--c-muted); font-size: 12px; }
 .coelum-event-list > .coelum-chip { justify-self: start; }
+/* an event and its button for the calendar (js/calendarexport.js) */
+.coelum-event-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.coelum-add-calendar { background: none; border-color: transparent; color: var(--c-muted); }
 .coelum-sheet-when { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
 
 .coelum-mars-head h3 { color: #a44c26; }

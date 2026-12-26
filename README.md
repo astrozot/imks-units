@@ -1043,7 +1043,7 @@ civil time, including daylight-saving transitions. Dates with no crossing say so
 looking at from the place in that observing night, with the naked eye,
 binoculars or a small telescope (`js/tonight.js`; the choice is kept).
 Candidates are the Moon, the planets, the built-in deep-sky objects (not the
-nebulae that want a filter or a camera), 24 double stars and the comets to
+nebulae that want a filter or a camera; to magnitude 14, with a large telescope), 24 double stars and the comets to
 magnitude 11 (a bright one within reach is always on the first page). The ranking adds up the height at the highest dark moment, the hours of the
 best time (up to four), the light to spare over the instrument's limit (magnitude
 4.8, 7.5 or 10.5; for doubles, of the fainter star) and how much there is to
@@ -1061,9 +1061,15 @@ one above the list. An object with a size gets the highest magnification that
 leaves half its size of sky around it, up to 120× (150× for clusters); planets
 the highest up to 200×; double stars the lowest that sets them 8′ apart to the eye,
 from 30× to 200×; the Moon the highest that shows all of it; comets a field of
-at least 1°, up to 60×. If nothing fits, the nearest is given. Apertures are not
-known, so neither the exit pupil nor the telescope's own limits count, and the
-order of the list does not depend on the equipment.
+at least 1°, up to 60×. If nothing fits, the nearest is given. The
+telescope's aperture may be saved too. The list is then for that telescope: its
+limit is magnitude 10.5 for 80 mm (assumed where the aperture is not known) and
+5 log₁₀(D/80 mm) more for another, double stars must be 150″/D(mm) apart, *More*
+shows up to six (from 150 mm) or eight (from 250 mm) of each kind, and the exit
+pupil stays above 0.5 mm (1 mm for clusters, 1.5 mm for galaxies and nebulae,
+2 mm for comets) where an eyepiece allows. The panel gives the exit pupil and
+says when it is over 7 mm or under 0.5 mm. These are rules of thumb: optics,
+central obstruction and eyesight are not considered.
 `node tests/tonight.mjs`, `node tests/tonight-browser.mjs` and
 `node tests/tonight-equipment-browser.mjs` check it.
 
@@ -1131,6 +1137,31 @@ occultations as a table. On the same site
 they share their storage (the places and objects looked up, the downloaded
 fainter stars, the UTC setting) and `sw.js`, registered for each folder with
 a cache of its own.
+
+**Add to calendar** (`js/calendarexport.js`) makes a calendar file (iCalendar,
+`.ics`) of an event, with the button beside it, or of all those listed: in the
+Events panel, in the sheet of an eclipse or occultation, in the almanac (*On this
+day*, the meteor maxima, and the *Tonight* list as one entry for the dark hours)
+and in the events of a planet's moons. The file goes to the share menu of a
+phone that accepts it, or is saved. Times are in UTC, so the calendar shows them
+in its own zone; the text is in the language of the page, with the contacts of an
+eclipse. An eclipse or occultation lasts from its first contact to its last (a
+lunar one, its umbral part), or while it is in view over the local skyline; an
+instant, such as a phase, lasts one minute. Seen from the place, passes carry a
+notice 10 minutes before, occultations 30 and eclipses 60, which some calendars
+ignore. The place is written in the file, and nothing is sent anywhere. Years
+1800–9998. `node tests/calendarexport.mjs` and
+`node tests/calendarexport-browser.mjs` check it.
+
+The explorer, `js/coelumui.js`, keeps the views, the drawing, the selection and
+the panels; its other parts are modules of their own: `js/coelummarkup.js` (the
+page), `js/coelumicons.js`, `js/chartcamera.js`, `js/faintstars.js`,
+`js/appupdate.js`, and `js/coelum…` `air`, `alignment`, `detail`, `downloads`,
+`framing`, `gestures`, `lens`, `measure`, `moons`, `phone`, `place`, `search`,
+`terrain` and `timebar`. Each of the last group is a function called once, in
+place, with `ui`: the explorer's shared state and functions, read when used.
+A new module goes in the list of `sw.js` too; `node tests/offline-modules.mjs`
+fails if one is left out, as the app would then not start offline.
 
 **Framing** (a layer of the chart and the sky view: tap it in the Layers bar,
 hold it to choose the equipment; `js/framing.js`) outlines at the centre of the

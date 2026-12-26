@@ -1,7 +1,7 @@
 // The saved equipment (js/equipment.js)
 import assert from 'node:assert/strict';
 import { equipmentList, pieceSettings, inUse, piecesFor, pieceNow, suggestedName, withPiece, switchable, nextPiece, equipmentMarkup, typesFor } from '../js/equipment.js';
-import { framingSettings, framingText } from '../js/framing.js';
+import { framingSettings, framingText, exitPupilText } from '../js/framing.js';
 
 const list = equipmentList([
   { type: 'telescope', name: ' C8  ', focal: 2032 }, { type: 'telescope', name: 'ED80', focal: 600 }, { type: 'telescope', name: 'Wide lens', focal: 24 },
@@ -38,6 +38,18 @@ for (const kind of ['eyepiece', 'binoculars', 'camera']) for (const type of type
   assert.ok(p.name && inUse(p, now), `${kind}: ${type}`); assert.deepEqual(equipmentList([p]), [p]);
 }
 assert.equal(suggestedName(framingSettings(), 'eyepiece'), '25 mm 50°'); assert.equal(pieceNow(s, 'camera', 'x'), null); assert.equal(pieceNow(s, 'eyepiece', '  '), null);
+// An aperture, if known, goes with the telescope
+{
+  const kit = equipmentList([{ type: 'telescope', name: 'C8', focal: 2032 }, { type: 'telescope', name: 'Dob', focal: 2032, aperture: 300 }, { type: 'telescope', name: 'Bad', focal: 500, aperture: 5 }]), [c8, dob] = ['C8', 'Dob'].map((n) => kit.find((p) => p.name === n));
+  assert.ok(!('aperture' in kit.find((p) => p.name === 'Bad')));
+  const with300 = withPiece(dob, framingSettings()); assert.equal(with300.aperture, 300); assert.ok(inUse(dob, with300) && !inUse(c8, with300));
+  assert.equal(withPiece(c8, with300).aperture, 0, 'nothing is left of the other’s'); assert.equal(withPiece(dob, framingSettings({ kind: 'camera' })).lens, 2032);
+  const typed = framingSettings({ telescope: 2032, aperture: 203 }); assert.equal(suggestedName(typed, 'telescope', kit), 'C8'); assert.equal(suggestedName(typed, 'telescope'), '2032 mm');
+  assert.equal(equipmentList([...kit, pieceNow(typed, 'telescope', 'C8')]).find((p) => p.name === 'C8').aperture, 203);
+  assert.equal(framingSettings({ aperture: 0 }, typed).aperture, 0); assert.equal(framingSettings({ aperture: 5 }, typed).aperture, 203);
+  assert.equal(exitPupilText(framingSettings({ telescope: 2032, aperture: 203.2, eyepiece: 31 })), 'Exit pupil 3.1 mm'); assert.equal(exitPupilText(framingSettings()), '');
+  assert.match(exitPupilText(framingSettings({ telescope: 1200, aperture: 300, eyepiece: 40 })), /10\.0 mm: wider/); assert.match(exitPupilText(framingSettings({ telescope: 2000, aperture: 80, eyepiece: 5 })), /0\.2 mm: more/);
+}
 // The switch over the sky
 assert.deepEqual(names(switchable(list, s)), ['nagler 31', 'Plössl 10', 'Zoom <8>']);
 assert.equal(nextPiece(switchable(list, s), s, 1).name, 'Plössl 10'); assert.equal(nextPiece(switchable(list, s), s, -1).name, 'Zoom <8>');

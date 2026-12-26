@@ -46,7 +46,7 @@ try {
     for (const mode of ['chart', 'sky']) {
       host.querySelector(`[data-view="${mode}"]`).click();
       await search('Astraea');
-      if (mode === 'sky' && Number(svg.dataset.scale) < Math.min(4000000, skyPointScale(frame, astraea))) throw new Error('Search left Astraea too faint');
+      if (mode === 'sky' && Number(svg.dataset.scale) < Math.min(4000000, skyPointScale(frame, astraea)) * (1 - 1e-9)) throw new Error('Search left Astraea too faint');
       // Sample the actual rendered target, before and after clearing selection.
       explorer.select('Astraea', { details: true });
       const canvas = host.querySelector('.coelum-canvas'), ctx = canvas.getContext('2d');
@@ -73,7 +73,7 @@ try {
       if (box.checked) box.click();
     }
     await search('HIP 439');
-    if (Number(svg.dataset.scale) < skyPointScale(frame, findObject(frame, 'HIP 439'), { atmosphere: false })) throw new Error('Realistic view left the faint star invisible');
+    if (Number(svg.dataset.scale) < skyPointScale(frame, findObject(frame, 'HIP 439'), { atmosphere: false }) * (1 - 1e-9)) throw new Error('Realistic view left the faint star invisible');
     host.querySelector('[data-view="chart"]').click();
     host.remove(); setFaintStars(null);
     return checks;

@@ -23,7 +23,7 @@ let browser;
 try {
   browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await context.route('https://**', (route) => route.abort());
+  await context.route(/^https:/, (route) => route.abort());
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const url = `http://localhost:${server.address().port}/coelum/`;

@@ -10,7 +10,10 @@ import { forecastAt } from './weather.js';
 
 export const AIDS = ['eye', 'binoculars', 'telescope'];
 // The faintest magnitude worth trying, in a dark sky
-const LIMITS = { eye: 4.8, binoculars: 7.5, telescope: 10.5 };
+const LIMITS = { eye: 4.8, binoculars: 7.5, telescope: 10.5 }, FAINTEST = 14;
+// The telescope's is for an aperture of 80 mm; another (mm, 0 if not known)
+// gathers light with its area
+const reach = (aid, aperture) => LIMITS[aid] + (aid === 'telescope' && aperture ? 5 * Math.log10(aperture / 80) : 0);
 
 // [name, separation (arcseconds), magnitudes]: easy or colourful pairs, their
 // last measures in the Washington Double Star Catalog (WDS, December 2026).
@@ -50,7 +53,7 @@ export function tonightCandidates(frame) {
   const list = frame.bodies.filter((o) => (o.body === 'moon' || PLANETS.includes(o.body) || o.body === 'comet') && !o.outOfRange && Number.isFinite(o.mag))
     .map((o) => ({ o, kind: kindOf(o) }));
   for (const o of frame.deep) {
-    if (!builtinDeepNames.has(o.name) || !Number.isFinite(o.mag) || o.mag > LIMITS.telescope || skipped(o)) continue;
+    if (!builtinDeepNames.has(o.name) || !Number.isFinite(o.mag) || o.mag > FAINTEST || skipped(o)) continue;
     list.push({ o, kind: kindOf(o) });
   }
   for (const [name, separation, first, second] of DOUBLES) {
@@ -70,14 +73,16 @@ export function drowning({ kind, night }, lightPollution = 0) {
 
 // How good a sight it is, or null where it cannot be seen that way. Height
 // and hours count for all; light is measured against what the instrument shows.
-export function tonightScore(candidate, aid, lightPollution = 0) {
+export function tonightScore(candidate, aid, lightPollution = 0, aperture = 0) {
   const { o, kind, separation, magnitudes, night } = candidate, { best } = night;
   const wanderer = kind === 'moon' || kind === 'planet' || kind === 'comet';
   if (!best || best.alt < (wanderer ? 5 : 10)) return null;
   if (kind === 'double' && (separation < SPLIT[aid][0] || separation > SPLIT[aid][1])) return null;
+  // (a little more than the Dawes limit, 116″ over the aperture)
+  if (kind === 'double' && aid === 'telescope' && aperture && separation < 150 / aperture) return null;
   const sine = Math.max(0.05, Math.sin(best.alt * Math.PI / 180));
   const drowned = drowning(candidate, lightPollution).total;
-  let margin = LIMITS[aid] - (magnitudes ? magnitudes[1] : o.mag) - 0.2 * (1 / sine - 1) - drowned;
+  let margin = reach(aid, aperture) - (magnitudes ? magnitudes[1] : o.mag) - 0.2 * (1 / sine - 1) - drowned;
   // light spread thin: magnitudes per square arcminute above 13
   if ((kind === 'galaxy' || kind === 'nebula') && o.size?.[0]) margin -= 0.7 * Math.max(0, o.mag + 2.5 * Math.log10(Math.PI / 4 * o.size[0] * (o.size[1] || o.size[0])) - 13);
   if (margin < 0) return null;
@@ -91,18 +96,19 @@ export function tonightScore(candidate, aid, lightPollution = 0) {
 // equipment.js): the field (degrees) that holds it with some sky around, and
 // the magnifications worth using. A pair of stars wants to be seen 8′ apart;
 // faint glows fade when magnified; the air rarely lets more than 200× through.
+// pupil: the narrowest exit pupil (mm) that still shows it well.
 export function wantedView({ o, kind, separation }) {
   if (kind === 'double') return { field: 0, least: Math.min(200, Math.max(30, 480 / separation)), most: 200 };
   if (kind === 'planet') return { field: 0, most: 200 };
   if (kind === 'moon') return { field: 0.65, most: 200 };
-  if (kind === 'comet') return { field: 1, most: 60 };
-  return { field: 1.5 * (o.size?.[0] || 0) / 60, size: (o.size?.[0] || 0) / 60, most: kind === 'cluster' ? 150 : 120 };
+  if (kind === 'comet') return { field: 1, most: 60, pupil: 2 };
+  return { field: 1.5 * (o.size?.[0] || 0) / 60, size: (o.size?.[0] || 0) / 60, ...(kind === 'cluster' ? { most: 150, pupil: 1 } : { most: 120, pupil: 1.5 }) };
 }
 
 // The best of a kind, not all of them: at most `each` clusters, galaxies…
-export function rankTonight(candidates, aid, { lightPollution = 0, each = 4 } = {}) {
+export function rankTonight(candidates, aid, { lightPollution = 0, aperture = 0, each = 4 } = {}) {
   const count = {}, seen = new Set();
-  return candidates.map((c) => ({ ...c, score: tonightScore(c, aid, lightPollution) })).filter((c) => c.score !== null && c.score >= 2)
+  return candidates.map((c) => ({ ...c, score: tonightScore(c, aid, lightPollution, aperture) })).filter((c) => c.score !== null && c.score >= 2)
     .sort((a, b) => b.score - a.score || a.o.name.localeCompare(b.o.name))
     .filter((c) => {
       if (seen.has(c.o.name)) return false;

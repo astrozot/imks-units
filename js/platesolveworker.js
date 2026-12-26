@@ -18,7 +18,7 @@ import { grayImage, detectStars, solveZoom, catalogStars, horizonSky, hintFor, s
 import { CHART_STARS } from './stardata.js';
 import { readStars, skyFrame, horizonToJ2000 } from './coelum.js';
 
-// The fainter stars Coelum keeps (coelumui.js: the same cache and key).
+// The fainter stars Coelum keeps (faintstars.js: the same cache and key).
 const STAR_CACHE = 'imks-data-stars', STAR_KEY = new URL('../coelum-faint-stars.bin', import.meta.url).href;
 async function storedStars() {
   try {

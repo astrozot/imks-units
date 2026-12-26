@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const source = fs.readFileSync(new URL('../js/coelumui.js', import.meta.url), 'utf8');
-const code = source.slice(source.indexOf('const workerVersion ='), source.indexOf('// Kept separate')).replace('export async function', 'async function');
+const source = fs.readFileSync(new URL('../js/appupdate.js', import.meta.url), 'utf8');
+const code = source.slice(source.indexOf('const workerVersion =')).replace(/^export /gm, '');
 for (const scope of ['/', '/coelum/']) {
   // The worker as stamped now (VERSION), and as before 35247a6 (in CACHE).
   for (const variant of ['same', 'new', 'offline', 'failed', 'unknown', 'same-legacy', 'new-legacy']) {
