@@ -1,11 +1,13 @@
 // The place panel's contacts in the browser: a hut's numbers from OpenStreetMap
 // and Overture, confirming, deleting (with Undo), adding, all kept after a
-// reload; its website; the links to other maps; a peak's Wikipedia link.
+// reload; its website; corrections and their list; a restaurant's number from Overture; the links to other maps; a peak's Wikipedia link.
 // Every outside service is mocked. CHROME=… PLAYWRIGHT=… node tests/terra-contacts-browser.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
+import { gzipSync } from 'node:zlib';
+import { nameHash } from '../terra/contacts.js';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
 if (!chromium) throw new Error('Playwright is required.');
@@ -25,6 +27,11 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const HUT = { lat: 45.786, lon: 10.8864, name: 'Rifugio Prova' }, PEAK = { lat: 46.4345, lon: 11.8513, name: 'Punta Penia' };
 const units = ({ lat, lon }) => [Math.round((lon + 180) / 360 * 2 ** 26), Math.round((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** 26)];
 const [x, y] = units(HUT), json = body => ({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
+// place-phones.bin with one restaurant (its format is in tools/trails/place-phones.py).
+const EAT = { lat: 45.8856, lon: 10.8411, name: 'Ristorante Prova' }, [ex, ey] = units(EAT), tag = nameHash(EAT.name) << 4 | 1, at = (ex & 4095) << 12 | ey & 4095;
+const varint = v => { const out = []; do { out.push(v % 128 | (v > 127 ? 128 : 0)); v = Math.floor(v / 128); } while (v); return out; };
+const record = [at >> 16, at >> 8 & 255, at & 255, tag >> 8, tag & 255, ...varint(390464791003)];
+const placePhones = gzipSync(Buffer.from([...Buffer.from('TPP1'), ...varint(ey >> 12), ...varint(ex >> 12), ...varint(record.length), ...record]));
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
   // No service worker, so the hut tiles can be mocked here.
@@ -33,23 +40,26 @@ try {
   await context.route('**/weather-data/**', route => route.fulfill({ status: 404 }));
   await context.route('**/tiles/auto/huts/8/**', route => route.fulfill(json([{ kind: 1, ele: 1500, name: HUT.name, phone: '+39 0464 391450', x, y }])));
   await context.route('**/hut-phones.json*', route => route.fulfill(json({ huts: [[x, y, '+393331234567']] })));
+  await context.route('**/place-phones.bin*', route => route.fulfill({ contentType: 'application/octet-stream', body: placePhones }));
   await context.route('https://photon.komoot.io/**', route => {
-    const q = new URL(route.request().url()).searchParams.get('q') || '', p = /penia/i.test(q) ? PEAK : HUT;
-    route.fulfill(json({ features: [{ geometry: { coordinates: [p.lon, p.lat] }, properties: { name: p.name, osm_key: p === PEAK ? 'natural' : 'tourism', osm_value: p === PEAK ? 'peak' : 'alpine_hut', osm_id: 1, osm_type: 'N' } }] }));
+    const q = new URL(route.request().url()).searchParams.get('q') || '', p = /penia/i.test(q) ? PEAK : /ristorante/i.test(q) ? EAT : HUT;
+    route.fulfill(json({ features: [{ geometry: { coordinates: [p.lon, p.lat] }, properties: { name: p.name, osm_key: p === PEAK ? 'natural' : p === EAT ? 'amenity' : 'tourism', osm_value: p === PEAK ? 'peak' : p === EAT ? 'restaurant' : 'alpine_hut', osm_id: 1, osm_type: 'N' } }] }));
   });
   const asked = [];
   await context.route('https://nominatim.openstreetmap.org/**', route => {
     const url = new URL(route.request().url()); asked.push(url);
+    if (/ristorante/i.test(url.searchParams.get('q'))) { route.abort(); return; } // as offline
     route.fulfill(json(/penia/i.test(url.searchParams.get('q')) ? [{ category: 'natural', type: 'peak', lat: PEAK.lat, lon: PEAK.lon, name: PEAK.name, extratags: { wikidata: 'Q3925700' } }]
-      : [{ category: 'tourism', type: 'alpine_hut', lat: HUT.lat, lon: HUT.lon, name: HUT.name, extratags: { website: 'www.rifugioprova.it' }, address: { postcode: '38060', city: 'Brentonico' } }]));
+      : [{ category: 'tourism', type: 'alpine_hut', lat: HUT.lat, lon: HUT.lon, name: HUT.name, osm_type: 'node', osm_id: 42, extratags: { website: 'www.rifugioprova.it' }, address: { postcode: '38060', city: 'Brentonico' } }]));
   });
   await context.route('https://www.wikidata.org/**', route => route.fulfill(json({ entities: { Q3925700: { sitelinks: { enwiki: { url: 'https://en.wikipedia.org/wiki/Punta_Penia' } } } } })));
-  const page = await context.newPage(), errors = [];
+  const page = await context.newPage(), errors = []; page.setDefaultTimeout(15000);
   page.on('pageerror', error => errors.push(error.message));
   if (process.env.TERRA_DEBUG) page.on('console', m => console.log(m.type(), m.text()));
-  const open = async name => {
+  const open = async (name, { world = false } = {}) => {
     if (await page.locator('#point-sheet').isVisible()) await page.locator('#point-sheet [data-close]').click();
     await page.click('#open-search');
+    if (world) await page.click('#search-scope');
     await page.locator('input[type="search"]:visible').fill(name);
     await page.locator(`button:visible:has-text("${name}")`).first().click();
     await page.waitForFunction(n => document.querySelector('#point-title').textContent === n, name);
@@ -89,6 +99,52 @@ try {
   assert.equal(asked.length, 1, 'the website too');
   await page.click('text=Restore deleted');
   assert.equal((await numbers()).length, 3);
+  assert.deepEqual(await page.$$eval('.phone a', all => all.map(a => a.textContent)), ['+39 333 1234567', '+39 06 7654321', '+39 0464 391450']);
+  // A correction: the website replaced, the hut closed; then the list, its link, and Undo.
+  const shot = process.env.TERRA_CONTACTS_SCREENSHOT, snap = async name => { if (shot) await page.screenshot({ path: shot.replace('.png', `-${name}.png`) }); };
+  await page.click('#point-correct');
+  assert.equal(await page.inputValue('#correct-website'), 'https://www.rifugioprova.it/');
+  await page.fill('#correct-website', 'not a site'); await page.click('#correct-form [type=submit]');
+  assert.ok(await page.locator('#correct-form').isVisible(), 'not an address: still asking');
+  await page.fill('#correct-website', 'nuovo.example.org'); await page.fill('#correct-comment', 'Sold in autumn');
+  await snap('form');
+  await page.click('#correct-form [type=submit]');
+  await page.waitForSelector('a.website[href="https://nuovo.example.org/"]');
+  assert.equal(await page.textContent('#point-correction p'), 'Sold in autumn');
+  await page.waitForTimeout(300); assert.equal(await page.locator('a.website').count(), 1, 'one website, yours');
+  await snap('corrected');
+  await page.click('#point-sheet [data-close]'); await page.click('#open-settings'); await page.click('#open-corrections');
+  assert.equal(await page.locator('#corrections-list > li').count(), 1, 'phones and website of a place together');
+  assert.match(await page.getAttribute('.fix-actions a', 'href'), /edit\?node=42#map=19\/45\.78/);
+  assert.match(await page.textContent('#corrections-list'), /rifugioprova\.it → nuovo\.example\.org/);
+  assert.ok(await page.$$eval('#corrections-sheet *', all => all.every(e => e.getBoundingClientRect().right <= innerWidth + 1)), 'the list fits a phone');
+  await snap('list');
+  await page.click('.fix-actions button'); assert.ok(await page.locator('#corrections-empty').isVisible());
+  await page.locator('#notice button').click(); assert.equal(await page.locator('#corrections-list > li').count(), 1, 'Undo');
+  await page.click('.fix-open'); await page.waitForSelector('a.website[href="https://nuovo.example.org/"]');
+  await page.click('#point-correct'); await page.click('[data-state="closed"]'); await page.click('#correct-form [type=submit]');
+  await page.waitForFunction(() => document.querySelector('#point-correction b')?.textContent === 'Closed for good');
+  // A trail's problem: noted at the tapped point, found again by tapping its sign.
+  await page.evaluate(async () => {
+    localStorage.setItem('terra:corrections', JSON.stringify([...JSON.parse(localStorage.getItem('terra:corrections')), { id: 't1', lat: 45.7845, lon: 10.8864, subject: 'trail', kind: 'Trail', subclass: 'path', state: 'landslide', at: Date.now() - 100 * 864e5 }]));
+  });
+  await load();
+  await page.evaluate(async () => { const { map } = await import('/terra/app.js'); map.jumpTo({ center: [10.8864, 45.7845], zoom: 15 }); });
+  await page.waitForFunction(async () => { const { map } = await import('/terra/app.js'); return map.queryRenderedFeatures({ layers: ['trail-corrections'] }).length && map.queryRenderedFeatures({ layers: ['place-corrections'] }).length; });
+  // (Taps count once start-up is over, and the signs fade in.)
+  await page.waitForFunction(async () => !document.querySelector('#open-places').disabled && (await import('/terra/app.js')).map.loaded());
+  await page.waitForTimeout(500);
+  await snap('map');
+  const at = await page.evaluate(async () => { const { map } = await import('/terra/app.js'), p = map.project([10.8864, 45.7845]), r = map.getCanvas().getBoundingClientRect(); return [p.x + r.left, p.y + r.top]; });
+  await page.mouse.click(...at);
+  await page.waitForSelector('#point-correction .still');
+  await snap('trail');
+  await page.click('.still button >> nth=0'); assert.equal(await page.locator('.still').count(), 0, 'still true');
+  await open(EAT.name, { world: true });
+  await page.waitForSelector('.phone');
+  assert.deepEqual(await numbers(), ['tel:+390464791003 Overture false'], "a restaurant's number, without the geocoder");
+  assert.equal(await page.textContent('.phone a'), '+39 0464 791003');
+  if (process.env.TERRA_CONTACTS_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_CONTACTS_SCREENSHOT.replace('.png', '-eat.png') });
   await open(PEAK.name);
   await page.waitForSelector('#point-wikipedia:not([hidden])');
   assert.equal(await page.getAttribute('#point-wikipedia', 'href'), 'https://en.wikipedia.org/wiki/Punta_Penia');
@@ -96,5 +152,5 @@ try {
   assert.equal(await page.locator('.phones').count(), 0, 'no phone row on a peak');
   if (process.env.TERRA_CONTACTS_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_CONTACTS_SCREENSHOT.replace('.png', '-peak.png') });
   assert.deepEqual(errors, []);
-  console.log('Terra contacts browser: both numbers, confirm, delete, undo, add, reload, website, map and Wikipedia links passed.');
+  console.log('Terra contacts browser: both numbers, confirm, delete, undo, add, reload, website, corrections, map and Wikipedia links passed.');
 } finally { await browser.close(); server.close(); }

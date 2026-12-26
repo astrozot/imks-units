@@ -21,7 +21,7 @@ import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './t
 import { holdingStore, sweepSavedTiles, migrateSavedAreas } from './saved-tiles.js';
 import { mapPixelRatio, contourCacheSize, whenMapSettles, patchTerrain } from './map-performance.js';
 import { ContourActor } from './contour-actor.js';
-import { createContacts, featureGroup, hasContacts, hutPhones, isHut, listNumbers, mapLinks, overturePhones, phoneEdits } from './contacts.js';
+import { createContacts, featureGroup, formatPhone, hasContacts, hutPhones, isHut, listNumbers, mapLinks, openPlacePhones, overturePhones, phoneEdits } from './contacts.js';
 import { createSearch, tileFeature, searchWorld, hutsAround, catalogueLoader } from './search.js';
 import { watchHeading } from './orientation.js';
 import { offlineTerrainStore } from './terrain-source.js';
@@ -35,6 +35,7 @@ import { myMap } from './my-map.js';
 import { savedRoutes } from './saved-routes.js';
 import { dataSources, SOURCE_KINDS } from './sources-map.js';
 import { placeTitle, placeLabel } from './places.js';
+import { correctionsUI } from './corrections-ui.js';
 import { weatherPanel } from './weather-ui.js';
 import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { loadForecastGrid, deleteForecastGrid, deleteAreaSeasonTemperatures } from '../js/weather.js';
@@ -137,6 +138,8 @@ const contactsOf = createContacts({ load: () => remembered('contacts', {}), save
 const myNumbers = phoneEdits({ load: () => remembered('phones', []), save: value => remember('phones', value) });
 let overtureHuts = null;
 const loadOvertureHuts = () => overtureHuts ||= fetch(new URL('hut-phones.json', import.meta.url)).then(r => { if (!r.ok) throw new Error('No hut numbers'); return r.json(); }).then(d => d.huts).catch(() => { overtureHuts = null; return []; });
+let overturePlaces = null;
+const loadOverturePlaces = () => overturePlaces ||= fetch(new URL('place-phones.bin', import.meta.url)).then(r => { if (!r.ok) throw new Error('No numbers'); return r.arrayBuffer(); }).then(openPlacePhones).catch(() => { overturePlaces = null; return () => []; });
 document.addEventListener('keydown', event => {
   if (event.key === '/' && !search.isOpen() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) { event.preventDefault(); (viewer.isOpen() ? $('pano-search') : $('open-search')).click(); }
 });
@@ -414,7 +417,7 @@ $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
 }));
 
 // --- Sheets --------------------------------------------------------------------
-const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet'];
+const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet', 'corrections-sheet'];
 const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places', 'log-sheet': 'open-track' };
 function openSheet(id) {
   openSheetId = id;
@@ -429,6 +432,7 @@ function openSheet(id) {
   document.body.classList.toggle('routing', id === 'route-sheet');
   if (id === 'route-sheet') { planner.opened(); saved.opened(); }
   if (id === 'places-sheet') places.opened();
+  if (id === 'corrections-sheet') corrections.opened();
   if (id === 'log-sheet') positions.opened();
   showCenter();
 }
@@ -555,7 +559,7 @@ function routeRows(box) {
   for (const row of settings.official ? [officialRow, osmRow] : [osmRow, officialRow]) if (row) rows.push(row);
   return rows;
 }
-const PICK = ['saved-places', 'peaks', 'huts', 'inns', 'outdoor-points', 'services', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
+const PICK = ['saved-places', 'trail-corrections', 'peaks', 'huts', 'inns', 'outdoor-points', 'services', 'place-names', 'water-names', 'waterway-names', 'cycling', 'hiking', 'steps', 'tracks', 'footways', 'aerialway', 'rail', 'roads', 'bridges', 'waterway', 'water'];
 const KIND = { path: 'Trail', track: 'Track', cycleway: 'Cycle path', footway: 'Footpath', steps: 'Steps', via_ferrata: 'Via ferrata', bridleway: 'Bridleway', pedestrian: 'Pedestrian street', peak: 'Peak', saddle: 'Mountain pass', volcano: 'Volcano', alpine_hut: 'Alpine hut', wilderness_hut: 'Bivouac / unstaffed hut', drinking_water: 'Drinking water', water_point: 'Water point', spring: 'Spring', viewpoint: 'Viewpoint', camp_site: 'Campsite', guidepost: 'Signpost', aerialway: 'Cable car / lift', motorway: 'Motorway', trunk: 'Trunk road', primary: 'Main road', secondary: 'Secondary road', tertiary: 'Local road', minor: 'Minor road', service: 'Service road', city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', suburb: 'District', river: 'River', stream: 'Stream', lake: 'Lake' };
 function describe(feature) {
   const p = feature.properties, layer = feature.layer.id;
@@ -577,13 +581,20 @@ function inspect(event) {
   if (feature?.geometry.type !== 'Point' && mine.identify(event.point, event.lngLat)) return;
   if (!feature) { showPoint(route ? { lat, lon, title: 'Trail', kind: 'Trail', rows: route } : { lat, lon }); return; }
   if (feature.layer.id === 'saved-places') { showPoint({ placeId: feature.properties.id }); return; }
+  if (feature.layer.id === 'trail-corrections') {
+    const c = corrections.get(feature.properties.id);
+    if (c) { showPoint({ lat: c.lat, lon: c.lon, title: c.name || c.kind, kind: c.kind, subclass: c.subclass, rows: route || [] }); return; }
+  }
   const { title, kind } = describe(feature), p = feature.properties;
   const rows = [...featureRows(p).filter(([name]) => !['Type', 'Detail', 'Elevation (m)'].includes(name)), ...(route || [])];
   const water = ['drinking_water', 'water_point', 'spring'].includes(p.subclass) || ['drinking_water', 'water_point', 'spring'].includes(p.class);
   showPoint({ lat, lon, title, kind, subclass: p.subclass || p.class, rows, elevation: Number.isFinite(+p.ele) && p.ele !== null && p.ele !== '' ? +p.ele : null, note: water ? 'Mapped water point: current supply and potability are not verified.' : '' });
 }
 const pointWeather = weatherPanel($('point-weather'));
-function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = null, note = '', placeId }) {
+let shownPoint = null;
+function showPoint(options) {
+  shownPoint = options;
+  let { lat, lon, title, kind, subclass, rows = [], elevation = null, note = '', placeId } = options;
   // A saved place (by id, or the one at this point) shows its own name and type.
   const saved = placeId ? places.get(placeId) : places.near(lat, lon);
   if (saved) { lat = saved.lat; lon = saved.lon; if (!Number.isFinite(elevation)) elevation = saved.elevation; }
@@ -612,7 +623,8 @@ function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = nul
   // A saved place is looked up by the name the map gives it, never by yours.
   const mapped = saved ? mapNameAt(lat, lon) : title && title !== kind ? title : null, group = mapped || staffed || hut ? featureGroup(subclass || saved?.kind, kind) : null;
   showMapLinks({ lat, lon, name: mapped, group });
-  if (hut || staffed || group) showContacts(position.previousElementSibling, lat, lon, mapped, { hut, staffed, group });
+  corrections.show({ lat, lon, name: mapped, kind: contactKind === subclass ? kind : contactKind, subclass, staffed });
+  if (hut || staffed || group) showContacts(position.previousElementSibling, lat, lon, mapped, { hut, staffed, group, kind: contactKind === subclass ? kind : contactKind, subclass });
   if (geologyAvailable()) showRock(add('Rock', '…'), lat, lon);
   for (const [name, value] of rows) add(name, humanize(value));
   if (lastFix) add('Distance from you', formatDistance(distance(lastFix, [lat, lon])));
@@ -643,13 +655,13 @@ function showMapLinks(place) {
 }
 const PHONE_SOURCE = { user: 'Your own', osm: 'OpenStreetMap', overture: 'Overture' };
 // Phones (tap to call), website and address of a hut, hotel or restaurant, above
-// the position, and any feature's Wikipedia link. OpenStreetMap's numbers and,
-// for huts, Overture's where different, each with its source; you can confirm,
+// the position, and any feature's Wikipedia link. OpenStreetMap's numbers and
+// Overture's where different, each with its source; you can confirm,
 // delete or add one.
-async function showContacts(before, lat, lon, name, { hut, staffed, group }) {
+async function showContacts(before, lat, lon, name, { hut, staffed, group, kind, subclass }) {
   const current = () => pointPlace?.[0] === lat && pointPlace?.[1] === lon && before.isConnected;
   const add = (label, ...content) => { const dt = node('dt', label), dd = node('dd'); dd.append(...content); before.before(dt, dd); return dd; };
-  const place = { lat, lon, name };
+  const place = { lat, lon, name, kind, subclass };
   let osm = [], overture = [], status = staffed ? '…' : '', row = null, adding = false;
   const button = (label, icon, run, className) => { const b = node('button', undefined, className); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = `<svg aria-hidden="true"><use href="#${icon}"/></svg>`; b.onclick = run; return b; };
   const edited = (message, run) => {
@@ -662,7 +674,7 @@ async function showContacts(before, lat, lon, name, { hut, staffed, group }) {
     if (!staffed && !numbers.length && !hidden) { row?.previousElementSibling.remove(); row?.remove(); row = null; return; }
     row ||= add('Phone'); row.className = 'phones'; row.replaceChildren();
     for (const { text, dial, source, confirmed } of numbers) {
-      const line = node('div', undefined, 'phone'), a = node('a', text), from = node('small', PHONE_SOURCE[source]);
+      const line = node('div', undefined, 'phone'), a = node('a', formatPhone({ text, dial })), from = node('small', PHONE_SOURCE[source]);
       a.href = `tel:${dial}`; a.translate = false;
       const ok = button(confirmed ? 'Confirmed by you: tap to undo' : 'Confirm this number', 'i-check', () => edited('', () => myNumbers.confirm(place, dial, !confirmed)), 'phone-ok');
       ok.setAttribute('aria-pressed', confirmed);
@@ -689,13 +701,27 @@ async function showContacts(before, lat, lon, name, { hut, staffed, group }) {
     };
     return f;
   };
+  // The mapped website, or yours instead ('': you noted that it is wrong).
+  let site = null;
+  const website = mapped => {
+    const own = corrections.website(), url = own ?? mapped;
+    site?.previousElementSibling.remove(); site?.remove(); site = null;
+    if (!url) return;
+    const a = node('a', new URL(url).hostname.replace(/^www\./, ''));
+    a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.translate = false; a.className = 'website';
+    site = add('Website', a);
+    if (own) site.append(' ', node('small', PHONE_SOURCE.user));
+  };
   // What arrives while you type a number must not take the field away.
   const update = () => { if (!adding) draw(); };
-  // A hut's numbers from Terra's own files first: they need no connection.
+  // The numbers in Terra's own files first: they need no connection.
   if (hut || staffed) {
     if (hut) [osm, overture] = await Promise.all([hutPhones(lat, lon, readHuts).catch(() => []), staffed ? loadOvertureHuts().then(huts => overturePhones(lat, lon, huts)) : []]);
+    else overture = (await loadOverturePlaces())(place);
     if (!current()) return;
+    if (osm.length) place.mapped = osm.map(p => p.dial);
     draw();
+    if (staffed) website(null);
   }
   if (!group) return;
   let found;
@@ -705,12 +731,9 @@ async function showContacts(before, lat, lon, name, { hut, staffed, group }) {
   if (found?.wiki) { $('point-wikipedia').href = found.wiki; $('point-wikipedia').hidden = false; }
   if (!staffed) return;
   if (!osm.length) osm = found?.phones || [];
+  if (found) { corrections.found(found); place.mapped = osm.map(p => p.dial); place.osm = found.osm; }
   status = 'Not listed'; update();
-  if (found?.website) {
-    const a = node('a', new URL(found.website).hostname.replace(/^www\./, ''));
-    a.href = found.website; a.target = '_blank'; a.rel = 'noopener'; a.translate = false; a.className = 'website';
-    add('Website', a);
-  }
+  website(found?.website);
   if (found?.address) add('Address', found.address).translate = false;
 }
 // The rock at the point (online only): type and formation, age, and on tap
@@ -833,6 +856,10 @@ async function elevationAt(lat, lon) {
 // --- Saved places: favourites and your own markers ------------------------------------
 const places = placesUI({ notice, elevationAt, formatDistance: m => formatDistance(m), showPoint: options => showPoint(options), openSheet, closeSheet: () => closeSheet(),
   center: () => { const c = map ? map.getCenter() : { lat: 0, lng: 0 }; return [c.lat, c.lng]; } });
+
+// Your corrections of the map, kept on this device.
+const corrections = correctionsUI({ notice, phones: myNumbers, openSheet, showPoint: options => showPoint(options),
+  refreshPoint: () => { if (openSheetId === 'point-sheet' && shownPoint) showPoint(shownPoint); } });
 
 // Recorded trips and saved routes, all on the map (each shown from its sheet).
 const mine = myMap({ onShow: (kind, id) => {
@@ -1575,7 +1602,7 @@ function createMap() {
   map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } inspect(event); });
   map.on('error', () => {});
   map.on('load', () => {
-    addOverlays(); mine.attach(map); planner.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
+    addOverlays(); mine.attach(map); planner.attach(map); corrections.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
   map.on('idle', () => { coverageStatus(); showCenter(); });
   addEventListener('resize', showCenter);
   // (Sheets change size as they open, fill or are dragged.)

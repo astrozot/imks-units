@@ -499,7 +499,7 @@ html.short-view.pano-open { background: #16201e; }
 #point-actions .actions.pair + .actions.pair { margin-top: 6px; }
 #point-actions .wide { grid-column: 1 / -1; }
 #point-favourite svg { color: #e0245e; }
-#point-sheet.editing :is(#point-actions, .map-links, #point-rows, #point-comment, #point-note) { display: none; }
+#point-sheet.editing :is(#point-actions, .map-links, #point-rows, #point-comment, #point-note, #point-correct, #point-correction) { display: none; }
 .place-form { display: grid; gap: 10px; margin: 2px 0 4px; }
 .place-form label, .place-form legend { display: grid; gap: 4px; font-size: .82rem; font-weight: 600; color: var(--muted); }
 .place-form input, .place-form textarea { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font: inherit; font-weight: 500; }
@@ -720,6 +720,7 @@ html.short-view.pano-open { background: #16201e; }
 .map-links a, .map-links button { display: grid; place-items: center; width: 30px; height: 28px; color: var(--muted); }
 .map-links a[hidden] { display: none; }
 .map-links svg { width: 16px; height: 16px; stroke: none; }
+.map-links #point-wikipedia svg { width: 19px; height: 19px; }
 .map-links #point-route { color: var(--accent); }
 .map-links #point-route svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.2; }
 .rows dd.phones { min-width: 0; }
@@ -736,6 +737,30 @@ html.short-view.pano-open { background: #16201e; }
 .phone-form { display: flex; align-items: center; gap: 4px; margin: 2px 0 4px; }
 .phone-form input { flex: 1; min-width: 0; min-height: 34px; padding: 0 10px; font-size: 16px; }
 .rows dd .website { overflow-wrap: anywhere; }
+.rows dd .website + small { color: var(--muted); font-weight: 400; font-size: .74rem; }
+/* Your corrections (corrections-ui.js): in the place sheet, and their list. */
+.point-correct { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin: 2px 0; color: var(--accent); font-size: .84rem; font-weight: 600; }
+.point-correct[hidden], .point-correction[hidden], .place-form label[hidden] { display: none; }
+.point-correct svg { width: 16px; height: 16px; }
+.point-correction { margin: 0 0 8px; padding: 7px 10px; border-radius: 10px; background: var(--note); font-size: .9rem; }
+.point-correction b { margin-right: 8px; }
+.point-correction small { color: var(--muted); }
+.point-correction p, .corrections-list p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.point-correction .still { display: flex; align-items: center; gap: 14px; margin-top: 2px; }
+.point-correction .still button { min-height: 36px; padding: 0 4px; color: var(--accent); font-weight: 650; }
+.correct-states button { padding: 0 12px; }
+.correct-states button[aria-pressed="true"] { border-color: var(--accent-2); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-2); }
+.corrections-list { list-style: none; margin: 0; padding: 0; font-size: .88rem; }
+.corrections-list li { padding: 8px 0; border-top: 1px solid var(--divider); }
+.corrections-list .fix-open { display: grid; width: 100%; padding: 2px 0; text-align: left; color: var(--ink); }
+.corrections-list small { color: var(--muted); font-size: .8rem; }
+.fix-change { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.fix-change > :first-child { color: var(--muted); }
+.fix-change > :last-child { min-width: 0; overflow-wrap: anywhere; }
+.fix-change > :first-child:has(+ :empty) { color: var(--ink); font-weight: 600; }
+.fix-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fix-actions a, .fix-actions button { display: inline-flex; align-items: center; min-height: 38px; font-weight: 600; font-size: .84rem; }
+.fix-actions button { flex: none; color: var(--warn); }
 .rows dd.rock { font-weight: 400; min-width: 0; }
 .rows dd.rock summary { cursor: pointer; list-style: none; padding: 0; color: var(--ink); font-size: inherit; }
 .rows dd.rock summary::-webkit-details-marker { display: none; }

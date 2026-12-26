@@ -825,9 +825,34 @@ leaves out many paths, so routes appear there only on the paths it draws.
   [hut-phones.py](../tools/trails/hut-phones.py)): 2,059 of the 4,176 staffed
   huts, 862 of them without a number in OpenStreetMap. Where the two differ
   both are shown, each with its source; either may be out of date.
+- **Hotels' and restaurants' numbers** come from Overture too
+  (`place-phones.bin`, 1.2 MB, always offline, made by
+  [place-phones.py](../tools/trails/place-phones.py)), in the same countries:
+  122,777 of the 182,986 on the map, 70,209 of them without a number in
+  OpenStreetMap. The panel finds a place there by its name and position.
+- Numbers are written as country code, area or mobile code, number (+39 0464
+  791003; `formatPhone` in contacts.js) for Italy, San Marino, Switzerland,
+  Liechtenstein, Austria, Norway, New Zealand, France, Slovenia, Spain and
+  North America; other countries' stay as mapped, and so do numbers without a
+  country code.
 - **Your corrections**: ✓ confirms a number (it then comes first), ✕ deletes a
   wrong one (*Undo*, or *Restore deleted* later), and *Add a number* enters
   one. They are kept on this device only (`terra:phones` in localStorage).
+- **Correct this place** (huts, hotels, restaurants, water points) and **Note a
+  problem here** (trails) record what the map has wrong: a website, closed for
+  good or no longer there, no water / seasonal / not drinkable, a trail
+  blocked, a landslide, a missing bridge, an overgrown path, with a comment.
+  Your website replaces the mapped one in the panel; badges on the map mark the
+  rest. Routing is unchanged. After three months the panel asks whether a
+  problem is still true. Kept on this device only (`terra:corrections`;
+  `corrections.js`, `corrections-ui.js`).
+- **Options → My corrections** lists them with your phone numbers, and exports
+  and imports them (GeoJSON). Terra sends nothing to OpenStreetMap: each entry
+  has a link to the page there where you can add a note (closures, trail
+  problems) or edit the place (phone, website, seasonal or undrinkable water),
+  and its text is copied to paste. A source without water stays private. The
+  link opens the exact object only when Nominatim gave a single match;
+  otherwise the editor opens at the position.
 - **Small links** beside a place's type open it in Google Maps and Apple Maps:
   a hut, hotel or restaurant is searched there by name, anything else is a pin
   at its coordinates. A **Wikipedia** link appears when a named feature (peak,

@@ -4,14 +4,14 @@
 // one request a second, only for a place the user opens:
 // https://operations.osmfoundation.org/policies/nominatim/), then Wikidata for
 // the article in the user's language. Answers stay on the device, so a place
-// opened before shows them offline. Huts' numbers also come from Overture Maps
-// (hut-phones.json, made by tools/trails/hut-phones.py), and the user can
-// confirm, delete and add numbers.
+// opened before shows them offline. Numbers also come from Overture Maps
+// (hut-phones.json and place-phones.bin, made by tools/trails/hut-phones.py and
+// place-phones.py), and the user can confirm, delete and add numbers.
 export const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/';
 export const WIKIDATA_URL = 'https://www.wikidata.org/w/api.php';
 const MAX_AGE = 30 * 864e5, KEEP = 500, NEAR = .002; // about 200 m
 // Kept answers of another version are asked again (and used when that fails).
-const VERSION = 2;
+const VERSION = 3;
 const TYPES = /^(alpine_hut|wilderness_hut|hotel|motel|hostel|guest_house|chalet|restaurant|shelter)$/;
 const UNSTAFFED = /bivouac|shelter|basic hut|wilderness_hut/i;
 const CONTACT = /\bhut\b|alpine_hut|hotel|motel|hostel|guest.house|bed.and.breakfast|chalet|dormitory|restaurant/i;
@@ -23,14 +23,45 @@ const NUMBER_FIRST = new Set(['fr', 'gb', 'ie', 'us', 'ca', 'au', 'nz', 'lu']);
 export function phoneNumbers(tags = {}) {
   const found = new Map();
   for (const key of ['phone', 'contact:phone', 'mobile', 'contact:mobile']) for (const part of String(tags[key] || '').split(/[;,]/)) {
-    const text = part.trim(), dial = text.replace(/\(0\)/, '').replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+    const text = part.trim();
+    // "+43 (0)664": the 0 is not dialled from abroad, except in Italy.
+    const dial = (/^(\+|00)39/.test(text) ? text : text.replace(/\(0\)/, '')).replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '').replace(/^00(?=[1-9])/, '+');
     if (dial.replace('+', '').length >= 5 && dial.length <= 17 && !found.has(dial)) found.set(dial, text);
   }
   return [...found].map(([dial, text]) => ({ text, dial }));
 }
-// The same number, however written ("0461 1234567", "+39 0461 1234567").
+// The same number, however written ("0461 1234567", "+39 0461 1234567"), or
+// with an extension ("+43 5583 2311-0").
 const tail = dial => dial.replace(/\D/g, '').slice(-7);
-export const sameNumber = (a, b) => tail(a) === tail(b);
+const extended = (a, b) => a.length > 9 && a.startsWith('+') && b.startsWith(a) && b.length - a.length <= 3;
+export const sameNumber = (a, b) => tail(a) === tail(b) || extended(a, b) || extended(b, a);
+// How numbers are written: country code, area or mobile code, number. By
+// country, the patterns of the national part, the first that fits (each group
+// is a piece). Only countries whose area codes follow a short rule.
+const TWOS = /^(\d\d)(\d\d)(\d\d)(\d\d)$/;
+const WRITTEN = {
+  39: [/^(0[26])(\d{4,9})$/, /^(0[13-57-9][0159])(\d{4,8})$/, /^(0\d{3})(\d{3,8})$/, /^([138]\d\d)(\d{3,8})$/],
+  378: [/^(0549)(\d{6})$/],
+  41: [/^(8[04]\d|90\d)(\d{3})(\d{3})$/, /^(\d\d)(\d{3})(\d\d)(\d\d)$/],
+  43: [/^(1|5[079])(\d{4,12})$/, /^(316|46\d|512|732|65[0-35-79]|6[6-9]\d|[78][0-2]0)(\d{3,10})$/, /^([2-7]\d{3})(\d{3,9})$/],
+  47: [/^([489]\d\d)(\d\d)(\d{3})$/, TWOS],
+  64: [/^(2\d)(\d{3})(\d{3,5})$/, /^([589]0[08])(\d{3})(\d{3,4})$/, /^([34679])(\d{3})(\d{4})$/],
+  423: [/^(\d{3})(\d\d)(\d\d)$/],
+  33: [/^(\d)(\d\d)(\d\d)(\d\d)(\d\d)$/],
+  34: [/^(\d{3})(\d{3})(\d{3})$/],
+  386: [/^(3[01]|4[01]|5[19]|6[4-9]|7[01])(\d{3})(\d{3})$/, /^([1-57])(\d{3})(\d\d)(\d\d)$/, /^(\d\d)(\d{3})(\d{3})$/],
+  49: [/^(1[5-7]\d)(\d{7,8})$/],
+  1: [/^(\d{3})(\d{3})(\d{4})$/],
+};
+// "+39 0464 791003". Elsewhere, and without a country code, as it was written
+// (with a space after the country code if it had none at all).
+export function formatPhone({ text, dial }) {
+  if (!dial.startsWith('+') || /\p{L}/u.test(text)) return text;
+  const code = /^\+(1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{3})/.exec(dial)?.[1], rest = code && dial.slice(code.length + 1);
+  const parts = code && WRITTEN[code]?.map(pattern => pattern.exec(rest)).find(Boolean);
+  if (parts) return `+${code} ${parts.slice(1).join(' ')}`;
+  return rest && /^\+\d+$/.test(text) ? `+${code} ${rest}` : text;
+}
 export function websiteOf(tags = {}) {
   for (const key of ['website', 'contact:website', 'url']) {
     const text = String(tags[key] || '').split(';')[0].trim();
@@ -61,7 +92,9 @@ export function pickContacts(results, lat, lon) {
   const phones = new Map(near.flatMap(r => phoneNumbers(r.extratags || {})).map(p => [p.dial, p]));
   const hut = near.some(r => /_hut$/.test(r.type) || /_hut$/.test(r.extratags?.tourism));
   const tagged = near.map(r => r.extratags || {});
-  return { phones: [...phones.values()], address: formatAddress(near[0].address, { hut }), website: tagged.map(websiteOf).find(Boolean) || null, article: articleOf(tagged) };
+  // The object to correct in OpenStreetMap: only where there is no doubt which.
+  const osm = near.length === 1 && /^(node|way|relation)$/.test(near[0].osm_type) && near[0].osm_id ? { type: near[0].osm_type, id: near[0].osm_id } : null;
+  return { phones: [...phones.values()], address: formatAddress(near[0].address, { hut }), website: tagged.map(websiteOf).find(Boolean) || null, osm, article: articleOf(tagged) };
 }
 
 // --- Wikipedia ---------------------------------------------------------------------
@@ -157,14 +190,51 @@ export async function hutPhones(lat, lon, readCell) {
 export function overturePhones(lat, lon, huts) {
   let best = null, [x, y, reach] = units(lat, lon);
   for (const hut of huts) { const d = Math.hypot(hut[0] - x, hut[1] - y); if (d < reach) { best = hut; reach = d; } }
-  return best ? phoneNumbers({ phone: best[2] }).map(p => ({ ...p, text: p.text.replace(/^(\+(?:39|41|43|47|64|423))(?=\d)/, '$1 ') })) : [];
+  return best ? phoneNumbers({ phone: best[2] }) : [];
+}
+// A hash of a name's letters and digits, as name_hash in place-phones.py.
+export function nameHash(name) {
+  let h = 0;
+  for (const c of String(name).normalize('NFKD').toLowerCase()) if (c.length === 1 && /[\p{L}\p{N}]/u.test(c)) h = (h * 31 + c.charCodeAt(0)) % 65521;
+  return h % 4096;
+}
+// Overture's numbers for hotels and restaurants, from place-phones.bin (its
+// format is in place-phones.py) → find({ lat, lon, name }): those of the place
+// with that name within about 100 m, or, without a name, of the one right there.
+export async function openPlacePhones(packed) {
+  const bytes = new Uint8Array(await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'TPP1') throw new Error('Not a file of phone numbers');
+  let p = 4;
+  const varint = () => { let value = 0, scale = 1, byte; do { byte = bytes[p++]; value += (byte & 127) * scale; scale *= 128; } while (byte & 128); return value; };
+  const blocks = new Map();
+  for (let row = 0, column = 0; p < bytes.length;) {
+    const down = varint(), across = varint(), length = varint();
+    row += down; column = down ? across : column + across;
+    blocks.set(`${column},${row}`, [p, p + length]); p += length;
+  }
+  return ({ lat, lon, name }) => {
+    const [x, y, wide] = units(lat, lon), hash = name && nameHash(name), found = [];
+    let reach = name ? wide : wide * .08;
+    for (let row = Math.floor((y - reach) / 4096); row <= Math.floor((y + reach) / 4096); row++) for (let column = Math.floor((x - reach) / 4096); column <= Math.floor((x + reach) / 4096); column++) {
+      const [from, to] = blocks.get(`${column},${row}`) || [0, 0];
+      for (p = from; p < to;) {
+        const at = bytes[p] << 16 | bytes[p + 1] << 8 | bytes[p + 2], tag = bytes[p + 3] << 8 | bytes[p + 4]; p += 5;
+        const numbers = Array.from({ length: tag & 15 }, varint);
+        const d = Math.hypot(column * 4096 + (at >> 12) - x, row * 4096 + (at & 4095) - y);
+        if (d < reach && (!name || tag >> 4 === hash)) { reach = d; found.splice(0, found.length, ...numbers); }
+      }
+    }
+    return phoneNumbers({ phone: found.map(n => `+${n}`).join(';') });
+  };
 }
 
 // --- The user's own numbers ------------------------------------------------------------
 // Per place: numbers confirmed, deleted (by their digits) and added. A place is
 // known by its position and, where the map gives one, its name: a hotel and a
-// restaurant can share a building.
-export function phoneEdits({ load, save }) {
+// restaurant can share a building. With them are kept, for the list of
+// corrections, when, the place's `kind`, `subclass` and OpenStreetMap object
+// (`osm`), and the numbers mapped there (`mapped`), as far as known.
+export function phoneEdits({ load, save, now = Date.now }) {
   const all = () => { const list = load(); return Array.isArray(list) ? list.filter(e => Number.isFinite(e?.lat) && Number.isFinite(e?.lon)) : []; };
   const nearest = (list, { lat, lon, name }) => {
     let best = null, bestD = Infinity;
@@ -175,13 +245,30 @@ export function phoneEdits({ load, save }) {
     return best;
   };
   const clean = e => ({ confirmed: e?.confirmed || [], deleted: e?.deleted || [], added: e?.added || [] });
+  const says = e => e.confirmed.length || e.deleted.length || e.added.length;
   const change = (place, edit) => {
-    const list = all(), old = nearest(list, place), next = { lat: place.lat, lon: place.lon, name: place.name || null, ...old, ...edit(clean(old)) };
+    const list = all(), old = nearest(list, place), next = { lat: place.lat, lon: place.lon, name: place.name || null, ...old, ...edit(clean(old)), at: now() };
+    for (const key of ['kind', 'subclass', 'osm', 'mapped']) if (place[key]) next[key] = place[key];
     const rest = list.filter(e => e !== old);
-    save(next.confirmed.length || next.deleted.length || next.added.length ? [...rest, next] : rest);
+    save(says(next) ? [...rest, next] : rest);
   };
   const without = (dials, dial) => dials.filter(d => !sameNumber(d, dial));
   return {
+    entries: () => all().map(e => ({ ...e, ...clean(e) })).filter(says),
+    drop: entry => save(all().filter(e => !(e.lat === entry.lat && e.lon === entry.lon && (e.name || null) === (entry.name || null)))),
+    // Adds entries put aside by drop(), or imported; returns how many were new.
+    merge(entries) {
+      const dials = list => (Array.isArray(list) ? list : []).filter(d => /^\+?\d{5,17}$/.test(d));
+      const list = all(), added = [];
+      for (const e of Array.isArray(entries) ? entries : []) {
+        if (!Number.isFinite(e?.lat) || !Number.isFinite(e?.lon) || nearest([...list, ...added], e)) continue;
+        const text = value => typeof value === 'string' ? value.slice(0, 120) : null;
+        const next = { lat: e.lat, lon: e.lon, name: text(e.name), kind: text(e.kind), subclass: text(e.subclass), osm: e.osm || null, mapped: Array.isArray(e.mapped) ? dials(e.mapped) : null, at: Number.isFinite(e.at) ? Math.min(e.at, now()) : 0, confirmed: dials(e.confirmed), deleted: dials(e.deleted), added: phoneNumbers({ phone: (Array.isArray(e.added) ? e.added : []).map(p => p?.text).join(';') }) };
+        if (says(next)) added.push(next);
+      }
+      if (added.length) save([...list, ...added]);
+      return added.length;
+    },
     get: place => clean(nearest(all(), place)),
     confirm: (place, dial, on = true) => change(place, e => ({ ...e, confirmed: on ? [...without(e.confirmed, dial), dial] : without(e.confirmed, dial) })),
     // A number you added goes; one from the data is remembered as wrong.

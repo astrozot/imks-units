@@ -1,6 +1,7 @@
 // Map pictograms drawn on demand with Canvas 2D, so the map needs no sprite
 // server (and works offline). Names: 'peak', 'saddle', 'poi-<subclass>',
-// 'place-<type>[-fav]' (your saved places, see places.js).
+// 'place-<type>[-fav]' (your saved places, see places.js), 'fix-<badge>' (your
+// corrections, see corrections.js).
 import { LODGING } from './model.js';
 import { placeType, FAVOURITE_COLOR } from './places.js';
 const SCALE = 2;
@@ -87,7 +88,27 @@ export function placeIconCanvas(typeKey, favourite, size = 24) {
   return canvas;
 }
 
+// Your corrections: a warning triangle on a trail, a small badge at the corner
+// of a place's own icon (a cross: closed; a struck drop: water).
+function drawFixIcon(badge) {
+  const S = SCALE, s = 24 * S, canvas = new OffscreenCanvas(s, s), g = canvas.getContext('2d'), c = s / 2;
+  g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#fff';
+  if (badge === 'trail') {
+    g.beginPath(); g.moveTo(c, 3 * S); g.lineTo(s - 2.5 * S, s - 4 * S); g.lineTo(2.5 * S, s - 4 * S); g.closePath();
+    g.lineWidth = 4 * S; g.stroke(); g.fillStyle = g.strokeStyle = '#d08a00'; g.lineWidth = 1.5 * S; g.stroke(); g.fill();
+    g.strokeStyle = g.fillStyle = '#fff'; g.lineWidth = 2.2 * S; g.beginPath(); g.moveTo(c, 9 * S); g.lineTo(c, 13.5 * S); g.stroke();
+    g.beginPath(); g.arc(c, 17 * S, 1.3 * S, 0, Math.PI * 2); g.fill();
+  } else {
+    g.beginPath(); g.arc(c, c, 7 * S, 0, Math.PI * 2); g.fillStyle = badge === 'dry' ? '#d08a00' : '#4a4f4c'; g.fill(); g.lineWidth = 1.5 * S; g.stroke();
+    if (badge === 'dry') { g.save(); g.translate(c - 7 * S, c - 7 * S); glyph(g, 'drop', 14 * S); g.restore(); g.strokeStyle = '#7a3b00'; }
+    g.lineWidth = 1.8 * S; const d = 3.2 * S;
+    g.beginPath(); g.moveTo(c - d, c - d); g.lineTo(c + d, c + d); if (badge !== 'dry') { g.moveTo(c + d, c - d); g.lineTo(c - d, c + d); } g.stroke();
+  }
+  return { image: g.getImageData(0, 0, s, s), pixelRatio: S };
+}
+
 export function drawIcon(name) {
+  if (name.startsWith('fix-')) return drawFixIcon(name.slice(4));
   if (name.startsWith('place-')) { const [, type, fav] = name.match(/^place-(\w+?)(-fav)?$/) || []; return drawPlaceIcon(type, !!fav); }
   if (name === 'peak' || name === 'saddle') {
     const s = 16 * SCALE, canvas = new OffscreenCanvas(s, s), g = canvas.getContext('2d');
@@ -112,7 +133,7 @@ export function drawIcon(name) {
 
 export function installIcons(map) {
   map.on('styleimagemissing', ({ id }) => {
-    if (map.hasImage(id) || !(id === 'peak' || id === 'saddle' || id.startsWith('poi-') || id.startsWith('place-'))) return;
+    if (map.hasImage(id) || !(id === 'peak' || id === 'saddle' || id.startsWith('poi-') || id.startsWith('place-') || id.startsWith('fix-'))) return;
     const { image, pixelRatio } = drawIcon(id);
     map.addImage(id, { width: image.width, height: image.height, data: new Uint8Array(image.data.buffer) }, { pixelRatio });
   });

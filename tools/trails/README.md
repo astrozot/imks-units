@@ -175,6 +175,22 @@ It needs `duckdb` (`pip install duckdb`) and reads Overture's public bucket for
 a few minutes. Release 2026-12-16.0: 4,176 huts, 1,776 with a number in
 OpenStreetMap; Overture has one for 2,059: 862 new, 826 the same, 371 different.
 
+[place-phones.py](place-phones.py) does the same for the named hotels and
+restaurants in the extracts (`tourism=hotel|motel|hostel|guest_house|bed_and_breakfast|chalet`,
+`amenity=restaurant`; nodes and ways) and writes `terra/place-phones.bin` (1.2 MB, its format is
+in the script). In towns the next business is a few metres away, so the rules
+are stricter and the app looks a place up by a hash of its name too:
+
+```sh
+python3 tools/trails/place-phones.py --release 2026-12-16.0 --out terra/place-phones.bin --report matches.tsv "$TERRA_TRAILS_WORK"/osm/{italy,switzerland,liechtenstein,austria,norway,new-zealand}.osm.pbf
+node tools/stamp-apps.mjs
+```
+
+It also needs `osmium` and `phonenumbers`, which drops invalid numbers.
+Release 2026-12-16.0: 182,986 places, 72,036 with a number in OpenStreetMap;
+Overture has a valid one for 122,777: 70,209 new, 43,436 the same, 9,132
+different (often a mobile against a landline).
+
 Default regions, build of 2026-12-08: 10,170 huts (Italy 4,111, Switzerland 986, Austria 1,730, Norway 1,613, New Zealand 2,007, before removing the ones in two extracts) in 243 files, 183 KB in all, the largest 12 KB.
 
 ## Cell files
