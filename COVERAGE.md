@@ -110,7 +110,8 @@ South Tyrol publishes route numbers but no grades (noted in
 
 Without hut files a place loses: huts at zoom 9–12, huts missing from the
 loaded map in local search, and hut phone numbers offline (online they are
-looked up in Nominatim).
+looked up in Nominatim), Overture's included (`terra/hut-phones.json`, same
+countries).
 
 ### Names (search and panorama labels)
 

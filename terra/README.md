@@ -42,9 +42,9 @@ The route's buttons stay at the bottom of its panel however low it is, and
 **Tap anything on the map** — a peak, hut, spring, trail, road or empty
 ground — for its name, type, mapped details, coordinates and elevation (mapped
 elevation for summits, the terrain model elsewhere), plus **Panorama** (from that place)
-and **Coordinates** (copies them). **Route here** plans a route from your
-position to the place; when a planned route is already on the map the button
-reads **Add to route** and adds the place as its last point. (An imported
+and **Coordinates** (copies them). **Route here** (the route icon beside the place's type) plans a route from your
+position to the place; when a planned route is already on the map the icon
+has a small +, **Add to route**, and adds the place as its last point. (An imported
 track or a recorded trip cannot be extended: a new route takes its place, and
 *Undo* in the notice brings back an unsaved track.)
 
@@ -811,13 +811,28 @@ leaves out many paths, so routes appear there only on the paths it draws.
   (Albergo Rifugio Graziani, a hotel in OpenStreetMap) always show from zoom
   14, with their name.
 - **Phone and address** of a staffed hut, hotel or restaurant appear in its
-  panel (tap the number to call). A hut's number comes from Terra's hut files,
+  panel (tap the number to call), with its website. A hut's number comes from Terra's hut files,
   so it also shows offline in saved areas (for areas saved before these files
   had numbers, once a hut there has been seen online). The rest is looked up online, one place at a
   time, with OpenStreetMap's [Nominatim](https://nominatim.org/), and kept on
-  the device, so places opened before show them offline (the last 300). About
+  the device, so places opened before show them offline (the last 500, with the
+  Wikipedia links below). About
   half of the staffed huts and hotels have a number there; the panel says when
-  one has none. For a saved place only its position is sent, not your name for it.
+  one has none. For a saved place its position, or the map's own name for
+  what is there, is sent, never your name for it.
+- **More hut numbers** come from [Overture Maps](https://overturemaps.org/)
+  (`hut-phones.json`, always offline, made by
+  [hut-phones.py](../tools/trails/hut-phones.py)): 2,059 of the 4,176 staffed
+  huts, 862 of them without a number in OpenStreetMap. Where the two differ
+  both are shown, each with its source; either may be out of date.
+- **Your corrections**: ✓ confirms a number (it then comes first), ✕ deletes a
+  wrong one (*Undo*, or *Restore deleted* later), and *Add a number* enters
+  one. They are kept on this device only (`terra:phones` in localStorage).
+- **Small links** beside a place's type open it in Google Maps and Apple Maps:
+  a hut, hotel or restaurant is searched there by name, anything else is a pin
+  at its coordinates. A **Wikipedia** link appears when a named feature (peak,
+  pass, lake, river, town, hut…) has an article, in your language if there is one,
+  found through Nominatim and Wikidata when the panel opens.
 - Peaks (▲) and passes (`)(`) show their mapped elevation.
 
 **Options** offers four map styles: **Classic**, **Contrast** (deeper colours,

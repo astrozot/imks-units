@@ -686,7 +686,7 @@ try {
   };
   await context.setGeolocation({ latitude: 46.501, longitude: 11.351, accuracy: 8 });
   await tapMap(120, 60);
-  assert.equal((await page.textContent('#point-route')).trim(), 'Route here');
+  assert.equal(await page.getAttribute('#point-route', 'aria-label'), 'Route here');
   if (process.env.TERRA_ROUTE_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_ROUTE_SCREENSHOT });
   await page.click('#point-route');
   await page.waitForFunction(() => !document.querySelector('#route-sheet').hidden && JSON.parse(localStorage.getItem('terra:route')).points.length === 2);
@@ -695,7 +695,7 @@ try {
   await page.locator('#route-sheet [data-close]').click();
   await page.waitForTimeout(700);
   await tapMap(60, 120);
-  assert.equal((await page.textContent('#point-route')).trim(), 'Add to route');
+  assert.equal(await page.getAttribute('#point-route', 'aria-label'), 'Add to route');
   await page.click('#point-route');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('terra:route')).points.length === 3);
   assert.deepEqual((await routePoints()).slice(0, 2), firstPoints, 'the place is added at the end');

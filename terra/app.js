@@ -21,7 +21,7 @@ import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './t
 import { holdingStore, sweepSavedTiles, migrateSavedAreas } from './saved-tiles.js';
 import { mapPixelRatio, contourCacheSize, whenMapSettles, patchTerrain } from './map-performance.js';
 import { ContourActor } from './contour-actor.js';
-import { createContacts, hasContacts, hutPhones, isHut } from './contacts.js';
+import { createContacts, featureGroup, hasContacts, hutPhones, isHut, listNumbers, mapLinks, overturePhones, phoneEdits } from './contacts.js';
 import { createSearch, tileFeature, searchWorld, hutsAround, catalogueLoader } from './search.js';
 import { watchHeading } from './orientation.js';
 import { offlineTerrainStore } from './terrain-source.js';
@@ -132,7 +132,11 @@ $('open-search').onclick = () => {
     showPoint({ lat: f.lat, lon: f.lon, title: f.name, kind: f.kind, elevation: f.elevation, placeId: f.placeId });
   } });
 };
-const contactsOf = createContacts({ load: () => remembered('contacts', {}), save: value => remember('contacts', value), language: () => getLocale() || 'en' });
+const contactsOf = createContacts({ load: () => remembered('contacts', {}), save: value => remember('contacts', value), language: () => (getLocale() || 'en').slice(0, 2) });
+// The numbers you confirmed, deleted or added, by place.
+const myNumbers = phoneEdits({ load: () => remembered('phones', []), save: value => remember('phones', value) });
+let overtureHuts = null;
+const loadOvertureHuts = () => overtureHuts ||= fetch(new URL('hut-phones.json', import.meta.url)).then(r => { if (!r.ok) throw new Error('No hut numbers'); return r.json(); }).then(d => d.huts).catch(() => { overtureHuts = null; return []; });
 document.addEventListener('keydown', event => {
   if (event.key === '/' && !search.isOpen() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) { event.preventDefault(); (viewer.isOpen() ? $('pano-search') : $('open-search')).click(); }
 });
@@ -605,7 +609,10 @@ function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = nul
   pointWeather.show(lat, lon, ground);
   const position = add('Position', formatPlace([lat, lon]));
   const contactKind = saved ? saved.kind : subclass || kind, hut = isHut(contactKind), staffed = hasContacts(contactKind);
-  if (hut || staffed) showContacts(position.previousElementSibling, lat, lon, saved ? null : title, { hut, staffed });
+  // A saved place is looked up by the name the map gives it, never by yours.
+  const mapped = saved ? mapNameAt(lat, lon) : title && title !== kind ? title : null, group = mapped || staffed || hut ? featureGroup(subclass || saved?.kind, kind) : null;
+  showMapLinks({ lat, lon, name: mapped, group });
+  if (hut || staffed || group) showContacts(position.previousElementSibling, lat, lon, mapped, { hut, staffed, group });
   if (geologyAvailable()) showRock(add('Rock', '…'), lat, lon);
   for (const [name, value] of rows) add(name, humanize(value));
   if (lastFix) add('Distance from you', formatDistance(distance(lastFix, [lat, lon])));
@@ -622,22 +629,88 @@ function showPoint({ lat, lon, title, kind, subclass, rows = [], elevation = nul
     if (sheet.width > innerWidth * .7 && at.y > sheet.top - 50) map.panBy([0, at.y - sheet.top / 2], { duration: 300 });
   });
 }
-// Phone (tap to call) and address of a hut, hotel or restaurant, above the
-// position; a missing number is said, as many are not in OpenStreetMap.
-async function showContacts(before, lat, lon, name, { hut, staffed }) {
+// The map's own name for what is at a point, if its tiles are loaded.
+function mapNameAt(lat, lon) {
+  let best = null, reach = 40;
+  for (const f of mapNames()) { const d = distance([lat, lon], [f.lat, f.lon]); if (d < reach) { best = f.name; reach = d; } }
+  return best;
+}
+// Small links to the place in other maps, and to its Wikipedia article once found.
+function showMapLinks(place) {
+  const { google, apple } = mapLinks(place);
+  $('point-google').href = google; $('point-apple').href = apple;
+  $('point-wikipedia').hidden = true; $('point-wikipedia').removeAttribute('href');
+}
+const PHONE_SOURCE = { user: 'Your own', osm: 'OpenStreetMap', overture: 'Overture' };
+// Phones (tap to call), website and address of a hut, hotel or restaurant, above
+// the position, and any feature's Wikipedia link. OpenStreetMap's numbers and,
+// for huts, Overture's where different, each with its source; you can confirm,
+// delete or add one.
+async function showContacts(before, lat, lon, name, { hut, staffed, group }) {
   const current = () => pointPlace?.[0] === lat && pointPlace?.[1] === lon && before.isConnected;
   const add = (label, ...content) => { const dt = node('dt', label), dd = node('dd'); dd.append(...content); before.before(dt, dd); return dd; };
-  const link = ({ text, dial }, i) => { const a = node('a', text); a.href = `tel:${dial}`; a.translate = false; return i ? [document.createElement('br'), a] : [a]; };
-  // A hut's number from Terra's hut files first: it needs no connection.
-  let phones = hut ? await hutPhones(lat, lon, readHuts).catch(() => []) : [];
-  if (!current()) return;
-  const row = phones.length ? add('Phone', ...phones.flatMap(link)) : null;
-  if (!staffed) return;
+  const place = { lat, lon, name };
+  let osm = [], overture = [], status = staffed ? '…' : '', row = null, adding = false;
+  const button = (label, icon, run, className) => { const b = node('button', undefined, className); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = `<svg aria-hidden="true"><use href="#${icon}"/></svg>`; b.onclick = run; return b; };
+  const edited = (message, run) => {
+    const old = myNumbers.get(place);
+    run(); draw();
+    if (message) notice(message, { label: 'Undo', run: () => { myNumbers.put(place, old); if (current()) draw(); } });
+  };
+  const draw = () => {
+    const { numbers, hidden } = listNumbers({ osm, overture, edits: myNumbers.get(place) });
+    if (!staffed && !numbers.length && !hidden) { row?.previousElementSibling.remove(); row?.remove(); row = null; return; }
+    row ||= add('Phone'); row.className = 'phones'; row.replaceChildren();
+    for (const { text, dial, source, confirmed } of numbers) {
+      const line = node('div', undefined, 'phone'), a = node('a', text), from = node('small', PHONE_SOURCE[source]);
+      a.href = `tel:${dial}`; a.translate = false;
+      const ok = button(confirmed ? 'Confirmed by you: tap to undo' : 'Confirm this number', 'i-check', () => edited('', () => myNumbers.confirm(place, dial, !confirmed)), 'phone-ok');
+      ok.setAttribute('aria-pressed', confirmed);
+      line.append(a, from, ok, button('Delete this number', 'i-close', () => edited('Number deleted.', () => myNumbers.remove(place, dial))));
+      row.append(line);
+    }
+    if (!numbers.length && status) row.append(node('div', status, 'phone-status'));
+    if (adding) { row.append(form()); return; }
+    const more = node('div', undefined, 'phone-more'), plus = node('button', 'Add a number');
+    plus.type = 'button'; plus.onclick = () => { adding = true; draw(); row.querySelector('input').focus(); };
+    more.append(plus);
+    if (hidden) { const back = node('button', 'Restore deleted'); back.type = 'button'; back.onclick = () => edited('', () => myNumbers.restore(place)); more.append(back); }
+    row.append(more);
+  };
+  const form = () => {
+    const f = node('form', undefined, 'phone-form'), input = node('input');
+    input.type = 'tel'; input.maxLength = 40; input.autocomplete = 'off'; input.placeholder = '+39 …'; input.setAttribute('aria-label', 'Phone number');
+    const save = button('Save', 'i-check', undefined); save.type = 'submit';
+    f.append(input, save, button('Cancel', 'i-close', () => { adding = false; draw(); }));
+    f.onsubmit = event => {
+      event.preventDefault();
+      if (!myNumbers.add(place, input.value)) { notice('This is not a phone number.'); return; }
+      adding = false; draw();
+    };
+    return f;
+  };
+  // What arrives while you type a number must not take the field away.
+  const update = () => { if (!adding) draw(); };
+  // A hut's numbers from Terra's own files first: they need no connection.
+  if (hut || staffed) {
+    if (hut) [osm, overture] = await Promise.all([hutPhones(lat, lon, readHuts).catch(() => []), staffed ? loadOvertureHuts().then(huts => overturePhones(lat, lon, huts)) : []]);
+    if (!current()) return;
+    draw();
+  }
+  if (!group) return;
   let found;
-  try { found = await contactsOf({ lat, lon, name, current }); }
-  catch { if (current() && !row) add('Phone', navigator.onLine ? 'Unavailable right now' : 'Needs a connection'); return; }
+  try { found = await contactsOf({ lat, lon, name, group, current }); }
+  catch { if (current() && staffed) { status = navigator.onLine ? 'Unavailable right now' : 'Needs a connection'; update(); } return; }
   if (!current()) return;
-  if (!row) add('Phone', ...found?.phones.length ? found.phones.flatMap(link) : ['Not listed in OpenStreetMap']);
+  if (found?.wiki) { $('point-wikipedia').href = found.wiki; $('point-wikipedia').hidden = false; }
+  if (!staffed) return;
+  if (!osm.length) osm = found?.phones || [];
+  status = 'Not listed'; update();
+  if (found?.website) {
+    const a = node('a', new URL(found.website).hostname.replace(/^www\./, ''));
+    a.href = found.website; a.target = '_blank'; a.rel = 'noopener'; a.translate = false; a.className = 'website';
+    add('Website', a);
+  }
   if (found?.address) add('Address', found.address).translate = false;
 }
 // The rock at the point (online only): type and formation, age, and on tap
@@ -676,7 +749,8 @@ let routeAsk = 0;
 function drawRouteButton() {
   routeAsk++;
   const b = $('point-route'), extend = planner.extendable();
-  b.disabled = false; b.lastChild.textContent = extend ? 'Add to route' : 'Route here';
+  b.disabled = false; b.setAttribute('aria-label', extend ? 'Add to route' : 'Route here');
+  b.querySelector('use').setAttribute('href', extend ? '#i-route-add' : '#i-route');
   b.title = extend ? 'Add this place at the end of the route' : 'Plan a route from your position to this place';
 }
 $('point-route').onclick = async () => {
@@ -684,7 +758,7 @@ $('point-route').onclick = async () => {
   const [lat, lon] = pointPlace, b = $('point-route');
   if (planner.extendable()) { openSheet('route-sheet'); planner.extend([lon, lat]); return; }
   const ask = ++routeAsk;
-  b.disabled = true; b.lastChild.textContent = 'Finding your position…';
+  b.disabled = true; notice('Finding your position…');
   let from;
   try { from = await currentPosition(); }
   catch (error) {
@@ -699,7 +773,7 @@ $('point-route').onclick = async () => {
   if (openSheetId !== 'point-sheet') return;
   openSheet('route-sheet');
   const undo = planner.start([from[1], from[0]], [lon, lat]);
-  if (undo) notice('New route from your position.', { label: 'Undo', run: undo });
+  if (undo) notice('New route from your position.', { label: 'Undo', run: undo }); else notice('');
 };
 // Your position now, [lat, lon]: the map's own fix when recent, else asked of the device.
 function currentPosition() {

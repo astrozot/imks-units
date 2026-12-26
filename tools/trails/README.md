@@ -157,6 +157,24 @@ kind); the base map's own hut or shelter within about 40 m of one of them is
 left out. The style draws them in a layer of their own (`huts`) above the
 other points.
 
+### More phone numbers (Overture Maps)
+
+[hut-phones.py](hut-phones.py) matches the staffed huts (kind 1) in the
+`.huts` files to [Overture's places](https://docs.overturemaps.org/guides/places)
+by name and distance and writes `terra/hut-phones.json`, which the app keeps
+offline whole (74 KB, 28 KB compressed). It is apart from the `.huts` files, so
+OpenStreetMap's data and Overture's stay distinct and no file format changes.
+Run it after a build, with a recent Overture release:
+
+```sh
+python3 tools/trails/hut-phones.py --release 2026-12-16.0 --out terra/hut-phones.json --report matches.tsv "$TERRA_TRAILS_WORK"/*.huts
+node tools/stamp-apps.mjs
+```
+
+It needs `duckdb` (`pip install duckdb`) and reads Overture's public bucket for
+a few minutes. Release 2026-12-16.0: 4,176 huts, 1,776 with a number in
+OpenStreetMap; Overture has one for 2,059: 862 new, 826 the same, 371 different.
+
 Default regions, build of 2026-12-08: 10,170 huts (Italy 4,111, Switzerland 986, Austria 1,730, Norway 1,613, New Zealand 2,007, before removing the ones in two extracts) in 243 files, 183 KB in all, the largest 12 KB.
 
 ## Cell files

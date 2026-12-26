@@ -499,7 +499,7 @@ html.short-view.pano-open { background: #16201e; }
 #point-actions .actions.pair + .actions.pair { margin-top: 6px; }
 #point-actions .wide { grid-column: 1 / -1; }
 #point-favourite svg { color: #e0245e; }
-#point-sheet.editing :is(#point-actions, #point-rows, #point-comment, #point-note) { display: none; }
+#point-sheet.editing :is(#point-actions, .map-links, #point-rows, #point-comment, #point-note) { display: none; }
 .place-form { display: grid; gap: 10px; margin: 2px 0 4px; }
 .place-form label, .place-form legend { display: grid; gap: 4px; font-size: .82rem; font-weight: 600; color: var(--muted); }
 .place-form input, .place-form textarea { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font: inherit; font-weight: 500; }
@@ -714,6 +714,28 @@ html.short-view.pano-open { background: #16201e; }
 .av-assumed { color: var(--muted); font-size: .78rem; }
 .route-avalanche .av-source { margin: 4px 12px 10px; font-size: .76rem; }
 /* Rock row in the place sheet: a one-line summary that opens the map's text. */
+.kicker-row { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; min-height: 28px; }
+.kicker-row .kicker { flex: 1; min-width: 0; margin: 0; }
+.map-links { flex: none; display: flex; margin: 0 -6px 0 auto; }
+.map-links a, .map-links button { display: grid; place-items: center; width: 30px; height: 28px; color: var(--muted); }
+.map-links a[hidden] { display: none; }
+.map-links svg { width: 16px; height: 16px; stroke: none; }
+.map-links #point-route { color: var(--accent); }
+.map-links #point-route svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.2; }
+.rows dd.phones { min-width: 0; }
+.phone { display: flex; align-items: center; gap: 0 6px; line-height: 1.3; }
+.phone a { white-space: nowrap; }
+.phone small { flex: 1; min-width: 0; color: var(--muted); font-weight: 400; font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone button, .phone-form button { flex: none; display: grid; place-items: center; width: 34px; height: 20px; color: var(--muted); }
+.phone-form button { height: 34px; }
+.phone svg, .phone-form svg { width: 15px; height: 15px; }
+.phone-ok[aria-pressed="true"] { color: var(--accent); }
+.phone-ok[aria-pressed="true"] svg { stroke-width: 3.2; }
+.phone-more { display: flex; gap: 16px; }
+.phone-more button { padding: 1px 0 2px; color: var(--accent); font-size: .8rem; font-weight: 550; }
+.phone-form { display: flex; align-items: center; gap: 4px; margin: 2px 0 4px; }
+.phone-form input { flex: 1; min-width: 0; min-height: 34px; padding: 0 10px; font-size: 16px; }
+.rows dd .website { overflow-wrap: anywhere; }
 .rows dd.rock { font-weight: 400; min-width: 0; }
 .rows dd.rock summary { cursor: pointer; list-style: none; padding: 0; color: var(--ink); font-size: inherit; }
 .rows dd.rock summary::-webkit-details-marker { display: none; }
