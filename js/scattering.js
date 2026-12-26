@@ -143,10 +143,15 @@ export function integrateScattering(m,height,view,source,{distance=Infinity,step
 // isotropic unit radiance scattered back toward the point. Orders form a
 // geometric series, so the isotropic source radiance is L2/(1-f). Its
 // angular distribution is isotropic; order one keeps the full phase functions.
-export function prepareScattering(m) {
+// budget: ms after which to stop, to go on at the next call with the same
+// medium; m.multiple is null until the table is complete.
+export function prepareScattering(m,budget=Infinity) {
   if(m.multiple)return m;
-  const data=new Float32Array(MW*MH*4),sun=[0,0,0];
-  for(let j=0;j<MH;j++)for(let i=0;i<MW;i++) {
+  const {data}=m.partial||={data:new Float32Array(MW*MH*4),row:0},sun=[0,0,0],start=performance.now();
+  for(let first=true;m.partial.row<MH;m.partial.row++,first=false){
+  if(!first&&performance.now()-start>budget)return m;
+  const j=m.partial.row;
+  for(let i=0;i<MW;i++) {
     const h=(j/(MH-1))**2*ATMOSPHERE_HEIGHT,r=EARTH_RADIUS+h,q=2*i/(MW-1)-1,mus=Math.sign(q)*q*q,S=[Math.sqrt(Math.max(0,1-mus*mus)),0,mus];
     const o=4*(j*MW+i),N=32,L2=[0,0,0],f=[0,0,0];
     for(let d=0;d<N;d++) {
@@ -161,7 +166,8 @@ export function prepareScattering(m) {
     }
     for(let k=0;k<3;k++)data[o+k]=L2[k]/(1-Math.min(f[k],0.98));
   }
-  m.multiple=data;return m;
+  }
+  m.multiple=data;m.partial=null;return m;
 }
 const skyCache=new Map();
 export function physicalSky(settings,height,sun,moon=null) {

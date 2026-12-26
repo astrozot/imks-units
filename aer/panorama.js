@@ -4,12 +4,13 @@
 import { createTerrainRenderer } from '../js/terrainrender.js';
 import { precipitationState } from '../js/precipitation.js';
 import { cloudLight } from '../js/cloudlayer.js';
+import { scatteringMedium, prepareScattering } from '../js/scattering.js';
 import { refractionCoefficient } from '../js/refraction.js';
 import { loadCloudProfile, cloudLayersSmooth, cloudDrift, snowForecasts, snowLineFrom, atmosphereFromForecast, forecastAt } from '../js/weather.js';
 import { computeWalkingView, cameraRotation } from '../terra/mountains.js';
 import { createSky } from '../terra/sky.js';
 
-const RAD = Math.PI / 180, HOUR = 3600e3, FOV = 70;
+const RAD = Math.PI / 180, HOUR = 3600e3, FOV = 70, MOST_PIXELS = 1.6e6;
 // Which way to look: the most open view towards the south, where the Sun
 // is by day. `profile`: the skyline's altitude every tenth of a degree from
 // north. Also how high to look, higher where mountains stand close.
@@ -28,22 +29,45 @@ export const nightGain = sunAltitude => 1 + 1.6 * Math.max(0, Math.min(1, (-3 - 
 export function createPanorama({ onState = () => {} } = {}) {
   const canvas = document.createElement('canvas');
   let renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, height = 4, latitudeLongitude = null, failed = false;
-  let main = null, queue = [], frame = 0, job = null, tries = 0;
+  let main = null, queue = [], frame = 0, job = null, tries = 0, held = 0;
+  // While it turns ('pan') or time runs ('time') the picture keeps its full
+  // quality, unless the device proves too slow for that: the mean time
+  // between frames, ms, and whether it was too long.
+  let pace = { pan: 16, time: 16 }, slow = {};
+  const timed = (kind, gap) => { if (document.hidden) return; pace[kind] = .8 * pace[kind] + .2 * Math.min(gap, 150); if (pace[kind] > 55) slow[kind] = true; };
 
-  const weather = date => {
-    const hour = Math.round(+date / HOUR) * HOUR, a = forecast && atmosphereFromForecast(forecast, hour);
-    const air = a && { temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? null : Math.round(a.pressure), ...(a.aerosol == null ? {} : { aerosol: Math.round(a.aerosol * 20) / 20 }), ...(a.dust ? { dust: Math.round(a.dust * 20) / 20 } : {}) };
+  // The snow line, between those of the hours before and after.
+  const snowAt = date => {
+    const h = Math.floor(+date / HOUR) * HOUR, f = (+date - h) / HOUR, a = snowLineFrom(snow, h), b = f ? snowLineFrom(snow, h + HOUR) : a;
+    return a && b ? { ...a, line: Math.round(a.line + (b.line - a.line) * f), width: Math.round(a.width + (b.width - a.width) * f) } : a || b;
+  };
+  const airAt = date => {
+    const a = forecast && atmosphereFromForecast(forecast, date);
+    return a && { temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? null : Math.round(a.pressure), ...(a.aerosol == null ? {} : { aerosol: Math.round(a.aerosol * 20) / 20 }), ...(a.dust ? { dust: Math.round(a.dust * 20) / 20 } : {}) };
+  };
+  // New air takes a tenth of a second to prepare. While time runs that is
+  // spread over the frames, hour by hour; until it is ready the last air stays.
+  let lastAir = null;
+  const airFor = (date, running) => {
+    if (!running || !lastAir) return lastAir = airAt(date);
+    const next = airAt(Math.round(+date / HOUR) * HOUR);
+    if (next && prepareScattering(scatteringMedium(next, surface.eye), 5).multiple) lastAir = next;
+    return lastAir;
+  };
+  const weather = (date, running) => {
+    const air = airFor(date, running);
     const layers = profile || forecast ? cloudLayersSmooth(profile, forecast, date, ground) : null;
     const local = forecast ? forecastAt(forecast, date) : null;
-    return { air, local, clouds: layers?.length ? { layers, origin: surface.place, drift: profile ? cloudDrift(profile, date) : null, cover: null } : null, snow: snow && snowLineFrom(snow, hour),
+    return { air, local, clouds: layers?.length ? { layers, origin: surface.place, drift: profile ? cloudDrift(profile, date) : null, cover: null } : null, snow: snow && snowAt(date),
       wind: local && Number.isFinite(local.wind) ? { speed: Math.round(local.wind / 3.6 * 4) / 4, direction: Number.isFinite(local.windDirection) ? Math.round(local.windDirection / 5) * 5 : null, gusts: Number.isFinite(local.gusts) ? Math.round(local.gusts / 3.6 * 2) / 2 : null } : null };
   };
   // One frame of a picture; true when nothing is left to refine.
-  function paint({ date, W, H, az, scale, moving }) {
-    const { air, local, clouds, snow: snowLine, wind } = weather(date), rotation = cameraRotation(az, height), radius = W / (2 * Math.tan(FOV * RAD / 4)), eye = surface.eye;
+  function paint({ date, W, H, az, scale, moving, light = !!slow[moving] }) {
+    const rough = moving && light, resolution = rough ? 0 : Math.min(scale, Math.sqrt(MOST_PIXELS / (W * H)));
+    const { air, local, clouds, snow: snowLine, wind } = weather(date, moving === 'time'), rotation = cameraRotation(az, height), radius = W / (2 * Math.tan(FOV * RAD / 4)), eye = surface.eye;
     sky.update(date, surface.place, eye, air, clouds, null);
-    const { sun, moon, physical } = sky.lighting(), backdrop = sky.draw({ W, H, radius, rotation, moving, planetNames: false, scale: moving ? undefined : scale });
-    const result = renderer.draw({ W, H, radius, rotation, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [.13, .32, .72], horizon: [.6, .73, .88] } : null, exposure: 2 ** .7,
+    const { sun, moon, physical } = sky.lighting(), backdrop = sky.draw({ W, H, radius, rotation, moving: rough, planetNames: false, scale: rough ? undefined : scale });
+    const result = renderer.draw({ W, H, radius, rotation, moving: rough, resolution, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [.13, .32, .72], horizon: [.6, .73, .88] } : null, exposure: 2 ** .7,
       nearField: surface.metrics.nearField, eyeElevation: eye, lift: 0, refraction: refractionCoefficient(eye, air, az), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow: snowLine,
       precipitation: precipitationState(local), clouds: clouds && { ...clouds, light: physical ? cloudLight(clouds.layers, physical) : null },
       noiseOrigin: [(surface.place[1] * 111320 * Math.cos(surface.place[0] * RAD)) % 100000, (surface.place[0] * 110574) % 100000], detail: scale, wind, lakeIce: null, sea: null });
@@ -52,13 +76,16 @@ export function createPanorama({ onState = () => {} } = {}) {
   }
   const ready = () => renderer && surface && sky;
   const wake = () => { if (!frame && ready() && (main || queue.length)) frame = requestAnimationFrame(pump); };
-  function pump() {
+  function pump(now) {
     frame = 0;
     if (!ready()) return;
+    // The small pictures wait until the large view is still.
+    if (!main && now < held) { wake(); return; }
     // The large view first; then the small pictures, one after another.
     const next = main || queue[0];
     if (!next) return;
     if (next !== job) { job = next; tries = 0; }
+    if (next.moving) { held = now + 400; if (!slow[next.moving]) requestAnimationFrame(later => timed(next.moving, later - now)); }
     try {
       const { drawn, done, gain, view } = paint(next), settled = done || next.moving || ++tries > 400;
       if (drawn && (next === main || settled)) next.show(canvas, { gain, view, done: settled && !next.moving });
@@ -114,12 +141,13 @@ export function createPanorama({ onState = () => {} } = {}) {
       if (failed) return this.open(place, next);
       forecast = next; onState({ kind: 'weather' }); above(place, place.join());
     },
-    // The large view: { date, W, H, az, scale, moving, show(canvas, info) }.
+    // The large view: { date, W, H, az, scale, moving, show(canvas, info) };
+    // moving: 'pan', 'time' or false.
     draw(request) { main = request; wake(); },
     // The small pictures, replacing those not yet drawn.
     pictures(list) { queue = list; wake(); },
     close() {
-      abort?.abort(); abort = null; failed = false; surface = forecast = profile = snow = null; main = null; queue = []; job = null;
+      abort?.abort(); abort = null; failed = false; surface = forecast = profile = snow = lastAir = null; main = null; queue = []; job = null;
       cancelAnimationFrame(frame); frame = 0;
     },
   };

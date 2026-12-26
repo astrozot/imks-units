@@ -9,8 +9,9 @@ the map on the whole screen, with the time under it. Aer opens on the forecast;
 the map is loaded only when asked for.
 
 **One time for everything.** Scroll the strip of hours and the map, the
-panorama and the numbers follow. Tap a day for its noon, ▶ to let time run,
-**Now** to come back. Hours are those of the place.
+panorama and the numbers follow: the sky to the minute, the numbers and the
+map by the nearest hour. Tap a day for its noon, ▶ to let time run, **Now** to
+come back to the present, which the sky then follows every minute. Hours are those of the place.
 
 **Hours**: under each one, as in Terra, the temperature and how warm it feels,
 the rain and its chance, the wind and its gusts, the UV index and the European
@@ -55,7 +56,7 @@ turning is only sideways. The night is drawn brighter than it is. Pictures are k
 the device and show at once the next time, while the terrain is prepared.
 
 **Place**: search a name or coordinates (Photon, OpenStreetMap), tap the map,
-or use your position (◎ in the search). The name of the place is under the time. Outside Europe there is no map forecast and no chance of
+or use your position (◎ at the top, or in the search). The name of the place is under the time. Outside Europe there is no map forecast and no chance of
 rain, but the hours, the days and the panorama work.
 
 ## How it works

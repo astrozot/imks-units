@@ -44,8 +44,9 @@ const site = `http://127.0.0.1:${server.address().port}`, browser = await chromi
 const deadline = setTimeout(() => { console.error('Too slow'); process.exit(1); }, 80000);
 try {
   let asked = 0, meteoDown = false;
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'America/New_York', serviceWorkers: 'block' }), errors = [];
-  await context.addInitScript(() => { globalThis.IMKS_WEATHER_ONLINE = true; });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'America/New_York', serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: 46.07, longitude: 11.12 } }), errors = [];
+  // The page's clock starts ten minutes into the hour, whenever the test runs.
+  await context.addInitScript(from => { globalThis.IMKS_WEATHER_ONLINE = true; Date.now = () => Math.round(from + performance.now()); }, start * 1000 + 6e5);
   await context.route(url => url.origin !== site, route => {
     const url = route.request().url(), headers = { 'Access-Control-Allow-Origin': '*' };
     if (/open-meteo\.com/.test(url) && meteoDown) return route.abort();
@@ -74,7 +75,7 @@ try {
 
   // The hours of the place (Rome's), wherever the reader is, and its numbers.
   const now = await state(), rome = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
-  assert.equal(now.first, start * 1000); assert.ok((await text('when')).endsWith(rome(start * 1000)));
+  assert.equal(now.first, start * 1000); assert.ok((await text('when')).endsWith(rome(await page.evaluate(() => A.state().moment))));
   assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−3 – 16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm · 60% chance of rain · Wind 18 km/h W, gusts 33');
   assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
 
@@ -115,6 +116,9 @@ try {
   await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 30 + 22; });
   await settle(() => A.state().time === A.state().hours[30].t && A.state().shown.chance && !A.state().shown.amount);
   assert.doesNotMatch(await text('legend'), /Rain, mm/);
+  // Between two hours the sky's time runs on; the numbers keep the nearest hour.
+  await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 30 + 33; });
+  await settle(() => A.state().moment === A.state().hours[30].t + 9e5); assert.ok(await page.evaluate(() => A.state().time === A.state().hours[30].t && !A.state().live)); assert.ok((await text('when')).endsWith(':15'));
   // Far ahead: no sky, no temperature.
   await page.evaluate(i => A.setTime(A.state().hours[i + 3].t), now.maybe);
   await settle(() => document.querySelector('#view').classList.contains('far'));
@@ -124,6 +128,9 @@ try {
   await view('forecast');
   await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-current'), 'true');
   await page.click('#to-now'); assert.equal((await state()).time, now.first);
+  // Now is the present, to the minute, and goes on with it.
+  assert.ok(await page.evaluate(() => A.state().live && Math.abs(A.state().moment - Date.now()) < 5e3));
+  assert.ok(await page.evaluate(() => { const real = Date.now, before = A.state().moment; Date.now = () => real() + 5 * 6e4; document.dispatchEvent(new Event('visibilitychange')); const gone = A.state().moment - before; Date.now = real; return gone >= 5 * 6e4 && A.state().live; })); await page.click('#to-now');
   // Playing advances, and stops.
   await page.click('#play'); await settle(() => A.state().time > A.state().hours[0].t); await page.click('#play'); const held = (await state()).time; await page.waitForTimeout(900); assert.equal((await state()).time, held);
 
@@ -154,12 +161,14 @@ try {
   await page.click('#open-search'); await page.fill('#search-input', 'athi'); await page.waitForSelector('#search-results button');
   assert.equal(await page.textContent('#search-results b'), 'Athína <b>'); await page.click('#search-results button');
   await settle(() => A.state().place.lat === 37.98 && A.state().hours.length);
-  assert.equal(await text('place-name'), 'Athína <b>'); assert.ok(new Date((await state()).time).toLocaleTimeString('en-GB', { timeZone: 'Europe/Athens', hour: '2-digit', minute: '2-digit' }) === (await text('when')).slice(-5));
+  assert.equal(await text('place-name'), 'Athína <b>'); assert.ok(new Date(await page.evaluate(() => A.state().moment)).toLocaleTimeString('en-GB', { timeZone: 'Europe/Athens', hour: '2-digit', minute: '2-digit' }) === (await text('when')).slice(-5));
   // Coordinates, and recent places when nothing is typed.
   await page.click('#open-search'); assert.equal(await page.textContent('#search-hint'), 'Recent places');
   await page.fill('#search-input', '45.8835, 10.8415'); await page.click('#search-results button'); await settle(() => A.state().place.lat === 45.8835 && A.state().hours.length);
+  // Here, from the bar at the top.
+  await page.click('#here'); await settle(() => A.state().place.lat === 46.07 && A.state().hours.length); assert.equal(await text('place-name'), 'My location'); assert.ok(await page.isEnabled('#here'));
   // A tap on the map.
-  await view('map'); await settle(() => A.map?.isStyleLoaded()); await page.mouse.click(120, 200); await settle(() => A.state().place.lat !== 45.8835 && A.state().hours.length); assert.equal((await state()).place.name, null); assert.match(await text('place-name'), /\d/);
+  await view('map'); await settle(() => A.map?.isStyleLoaded()); await page.mouse.click(120, 200); await settle(() => A.state().place.lat !== 46.07 && A.state().hours.length); assert.equal((await state()).place.name, null); assert.match(await text('place-name'), /\d/);
 
   await view('forecast');
   // Languages: words change at once, the clear sky is not "erase".

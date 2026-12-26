@@ -26,6 +26,7 @@ header>*{pointer-events:auto}
 .bar{grid-area:1/2;display:flex;gap:8px}
 /* Clear of the panorama, solid over the map. */
 .bar .icon{width:40px;height:40px;border-radius:50%;color:#fff;background:#0005}[data-view=map] .bar .icon{color:inherit;background:var(--glass);box-shadow:0 1px 4px #0003}
+#here:disabled{animation:seeking 1s ease-in-out infinite alternate}@keyframes seeking{to{opacity:.4}}
 .icon{flex:none;width:44px;height:44px;display:grid;place-items:center}.icon svg{width:22px;height:22px}#open-options svg{stroke-width:3.5}
 #layers{grid-area:1/1;display:flex;gap:6px;justify-self:start;max-width:100%;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}#layers::-webkit-scrollbar{display:none}
 #layers button{flex:none;height:38px;padding:0 15px;border-radius:19px;background:var(--glass);box-shadow:0 1px 4px #0003;font-size:14px}
@@ -48,7 +49,7 @@ main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background
 .now strong{font-size:46px;line-height:1;font-weight:600;letter-spacing:-.02em}
 .degrees{display:grid;justify-items:center;gap:2px}#now-range{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}#now-range:empty{display:none}
 .now b,.now span{display:block}.now b{font-size:17px}.now span{font-size:14px}
-#view-note{position:absolute;top:calc(env(safe-area-inset-top) + 20px);left:60px;right:60px;margin:0;text-align:center;font-size:13px;font-weight:600;text-shadow:0 1px 4px #000a;pointer-events:none}#view.far #view-note{top:42%;font-size:15px}
+#view-note{position:absolute;top:calc(env(safe-area-inset-top) + 60px);left:16px;right:16px;margin:0;text-align:center;font-size:13px;font-weight:600;text-shadow:0 1px 4px #000a;pointer-events:none}#view.far #view-note{top:42%;font-size:15px}
 .moment{display:flex;align-items:center;gap:8px;padding:8px 16px 0}.where{flex:1;min-width:0;line-height:1.15}.where b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
 #place-name{display:block;max-width:100%;padding:1px 0 3px;font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .moment>button{height:34px;min-width:46px;padding:0 13px;border-radius:18px;background:var(--line);font-size:14px;display:grid;place-items:center}

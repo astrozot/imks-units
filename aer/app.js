@@ -46,7 +46,9 @@ let place = remembered('place', START), clock = placeTime(place.lat, place.lon),
 const IN_PACK = { meteoswiss_icon_ch1: ['icon-ch1'], italia_meteo_arpae_icon_2i: ['icon-2i'], ecmwf_ifs: ['ecmwf', 'ecmwf-aloft'] };
 const modelOf = id => PLACE_MODELS.find(m => m.id === id);
 let model = modelOf(remembered('model', '')) ? remembered('model', '') : '';
-let hours = [], time = Date.now(), loaded = 0, visit = 0, shown = null;
+// `moment` is the time of the sky, to the minute; `time` the forecast hour
+// nearest to it, of the numbers and the map. `live`: the moment is the present.
+let hours = [], time = Date.now(), moment = time, live = true, loaded = 0, visit = 0, shown = null;
 const { pack, ahead } = packAhead(WEATHER_PACK);
 const samePlace = (a, b) => Math.abs(a.lat - b.lat) < .001 && Math.abs(a.lon - b.lon) < .001;
 const keyOf = p => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
@@ -177,8 +179,9 @@ const panorama = createPanorama({ onState: ({ kind, message }) => {
   if (kind === 'ready' || kind === 'weather') { drawView(); drawDays(); }
   viewNote();
 } });
+// `moving`: 'pan' while it is turned, 'time' while time runs.
 function drawView(moving = false) {
-  const h = nearest(time), box = $('view').getBoundingClientRect(), mine = place, at = time;
+  const h = nearest(time), box = $('view').getBoundingClientRect(), mine = place, at = moment;
   if (!panorama.surface || !h || h.maybe || !box.width) { if (h?.maybe || !box.width) falling.update(null); return; }
   panorama.draw({ date: new Date(at), W: box.width, H: box.height, az: azimuth, scale: heroScale(), moving, show: (source, { gain, view, done }) => {
     if (mine !== place) return;
@@ -213,7 +216,7 @@ function drawDays() {
   } })));
 }
 async function showKept(mine) {
-  const view = await keptPicture(pictureKey('view', time));
+  const view = await keptPicture(pictureKey('view', moment));
   if (view && mine === visit && !panorama.surface) {
     const image = await createImageBitmap(view.blob).catch(() => null);
     if (image && mine === visit && !panorama.surface) { pano.width = image.width; pano.height = image.height; pano.getContext('2d').drawImage(image, 0, 0); pano.style.setProperty('--gain', view.gain); pano.classList.add('drawn'); }
@@ -224,7 +227,7 @@ async function showKept(mine) {
 function turn(degrees, done) {
   if (azimuth === null) return;
   azimuth = (azimuth + degrees + 360) % 360;
-  drawView(!done);
+  drawView(done ? false : 'pan');
   if (!done) return;
   const all = { ...remembered('azimuths', {}) }; delete all[keyOf(place)];
   remember('azimuths', Object.fromEntries([...Object.entries(all).slice(-60), [keyOf(place), Math.round(azimuth * 10) / 10]]));
@@ -241,17 +244,29 @@ new ResizeObserver(() => drawView()).observe($('view'));
 const WIDTH = 44, strip = $('hours');
 const nearest = when => hours.length ? hours.reduce((a, b) => Math.abs(b.t - when) < Math.abs(a.t - when) ? b : a) : null;
 let quiet = 0, drawing = 0;
-function setTime(when, scroll = true) {
+// The middle of a cell of the strip is its hour; between two, the time runs
+// evenly. Cells are counted from 0, with fractions.
+const cellOf = when => { const i = Math.max(0, hours.findLastIndex(h => h.t <= when)), next = hours[i + 1]; return next ? i + Math.max(0, when - hours[i].t) / (next.t - hours[i].t) : i; };
+const timeOf = cell => { const c = Math.max(0, Math.min(hours.length - 1, cell)), i = Math.floor(c), next = hours[i + 1]; return next ? hours[i].t + (c - i) * (next.t - hours[i].t) : hours[i].t; };
+// `scroll`: move the strip too; `now`: from here on follow the present;
+// `running`: one of many small steps; `still`: no movement to be seen.
+function setTime(when, { scroll = true, now = false, running = false, still = false } = {}) {
   const h = nearest(when); if (!h) return;
-  time = h.t; numbers(); viewNote();
-  if (scroll) { quiet = performance.now() + 150; strip.scrollLeft = hours.indexOf(h) * WIDTH + WIDTH / 2; }
-  clearTimeout(drawing); drawing = setTimeout(drawMap, 60);
-  drawView(true); clearTimeout(settle); settle = setTimeout(() => drawView(), 220);
+  const same = running && h.t === time;
+  live = now; time = h.t; moment = Math.max(hours[0].t, Math.min(hours.at(-1).t, when));
+  if (same) showWhen(); else { numbers(); viewNote(); clearTimeout(drawing); drawing = setTimeout(drawMap, 60); }
+  if (scroll) { quiet = performance.now() + 150; strip.scrollLeft = cellOf(moment) * WIDTH + WIDTH / 2; }
+  clearTimeout(settle);
+  if (still) drawView(); else { drawView('time'); settle = setTimeout(() => drawView(), 220); }
 }
+const toNow = options => setTime(Date.now(), { ...options, now: true });
+// The same time again, after the hours have changed.
+const sameTime = () => live ? toNow() : setTime(moment);
+function showWhen() { $('when').textContent = nearest(time) ? `${clock.day(moment)}, ${clock.clock(moment)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
 function numbers() {
   const h = nearest(time);
-  $('when').textContent = h ? `${clock.day(time)}, ${clock.clock(time)}` : '';
-  strip.setAttribute('aria-label', t('Time')); strip.setAttribute('aria-valuetext', $('when').textContent); strip.setAttribute('aria-valuemax', String(Math.max(0, hours.length - 1))); strip.setAttribute('aria-valuenow', String(Math.max(0, hours.indexOf(h))));
+  showWhen();
+  strip.setAttribute('aria-label', t('Time')); strip.setAttribute('aria-valuemax', String(Math.max(0, hours.length - 1))); strip.setAttribute('aria-valuenow', String(Math.max(0, hours.indexOf(h))));
   const spread = Object.values(h?.models ?? {}).map(v => Math.round(v)), range = $('now-range');
   range.textContent = spread.length > 1 ? rangeText(Math.min(...spread), Math.max(...spread)) : '';
   range.title = t('Lowest and highest of the models'); range.setAttribute('aria-label', `${range.title}: ${range.textContent}`);
@@ -300,18 +315,28 @@ $('model').onchange = async event => {
 };
 strip.onscroll = () => {
   if (performance.now() < quiet || !hours.length) return;
-  const h = hours[Math.max(0, Math.min(hours.length - 1, Math.floor(strip.scrollLeft / WIDTH)))];
-  if (h.t !== time) setTime(h.t, false);
+  const cell = strip.scrollLeft / WIDTH - .5;
+  // Less than a pixel is rounding, not a movement.
+  if (Math.abs(Math.max(0, cell) - cellOf(moment)) * WIDTH > 1) setTime(timeOf(cell), { scroll: false, running: true });
 };
+strip.onpointerdown = () => { if (playing) stop(); };
 strip.onclick = event => { const cell = event.target.closest('.h'); if (cell) setTime(hours[[...strip.children].indexOf(cell)].t); };
 strip.onkeydown = event => { const s = { ArrowLeft: -1, ArrowRight: 1 }[event.key], next = s && hours[hours.indexOf(nearest(time)) + s]; if (next) { event.preventDefault(); setTime(next.t); } };
 $('days').onclick = event => { const row = event.target.closest('.d'); if (row) setTime(pictureTime(+row.dataset.day)); };
-$('to-now').onclick = () => { stop(); if (hours.length) setTime(hours[0].t); };
+$('to-now').onclick = () => { stop(); toNow(); };
+// Played, a cell of the strip lasts this long.
+const CELL_MS = 700;
 let playing = 0;
-function stop() { clearInterval(playing); playing = 0; $('play').classList.remove('on'); $('play').setAttribute('aria-label', 'Play'); $('play').title = 'Play'; }
+function stop() { cancelAnimationFrame(playing); playing = 0; $('play').classList.remove('on'); $('play').setAttribute('aria-label', 'Play'); $('play').title = 'Play'; }
 $('play').onclick = () => {
   if (playing) return stop();
-  playing = setInterval(() => { const next = hours[hours.indexOf(nearest(time)) + 1]; if (next && !document.hidden) setTime(next.t); else stop(); }, 700);
+  let before = performance.now();
+  const step = now => {
+    const cell = cellOf(moment) + Math.max(0, Math.min(100, now - before)) / CELL_MS; before = now;
+    if (cell >= hours.length - 1 || document.hidden) { if (hours.length) setTime(timeOf(cell)); return stop(); }
+    setTime(timeOf(cell), { running: true }); playing = requestAnimationFrame(step);
+  };
+  playing = requestAnimationFrame(step);
   $('play').classList.add('on'); $('play').setAttribute('aria-label', 'Pause'); $('play').title = 'Pause';
 };
 
@@ -325,7 +350,7 @@ const ROWS = {
 let rows = remembered('rows', []).filter(name => name in ROWS);
 for (const box of document.querySelectorAll('[data-row]')) {
   box.checked = rows.includes(box.dataset.row);
-  box.onchange = () => { rows = Object.keys(ROWS).filter(name => document.querySelector(`[data-row="${name}"]`).checked); remember('rows', rows); render(); setTime(time); };
+  box.onchange = () => { rows = Object.keys(ROWS).filter(name => document.querySelector(`[data-row="${name}"]`).checked); remember('rows', rows); render(); sameTime(); };
 }
 const extra = value => rows.map(name => `<small>${value(ROWS[name])}</small>`).join('');
 const amountText = mm => mm < .1 ? t('Dry') : `${mm < 10 ? mm.toFixed(1) : Math.round(mm)} mm`;
@@ -415,12 +440,12 @@ async function load({ keepTime = false } = {}) {
   hours = hoursOf(forecast);
   loaded = thisHour();
   if (!hours.length) { $('now-sky').textContent = t('No forecast here'); return; }
-  if (!keepTime) time = hours[0].t;
-  render(); setTime(time);
+  if (!keepTime) live = true;
+  render(); sameTime();
   showKept(mine);
   panorama.open(at, forecast);
   try { await addChance(hours, mine); } catch (error) { console.warn('Chance of rain:', error); }
-  if (mine === visit) { render(); setTime(time); }
+  if (mine === visit) { render(); sameTime(); }
 }
 $('to-now').addEventListener('click', () => { if (!loaded) load(); });
 // A new hour, while Aer is on screen or when it comes back to it: the hours
@@ -430,17 +455,16 @@ $('to-now').addEventListener('click', () => { if (!loaded) load(); });
 const TRY_AGAIN = 5 * 60e3;
 let tried = 0;
 function swap(next) {
-  const now = time <= hours[0].t;
   hours = next;
   for (const [d, p] of noonPictures) if (d < clock.dayOf(hours[0].t)) { URL.revokeObjectURL(p.url); noonPictures.delete(d); }
-  render(); setTime(now ? hours[0].t : Math.max(time, hours[0].t));
+  render(); sameTime();
 }
 async function refresh() {
   const start = thisHour();
   if (document.hidden || !loaded || start <= loaded || playing || grip !== null || Date.now() - tried < TRY_AGAIN) return;
   tried = Date.now();
   const left = hours.filter(h => h.t >= start);
-  if (!left.some(h => !h.maybe)) { load({ keepTime: time > start }); settled(); return; }
+  if (!left.some(h => !h.maybe)) { load({ keepTime: !live }); settled(); return; }
   if (left.length < hours.length) { swap(left); settled(); }
   const mine = ++visit, at = [place.lat, place.lon], forecast = await forecastFor(at).catch(() => null);
   if (mine !== visit || !forecast || forecast.stale) return;
@@ -451,8 +475,13 @@ async function refresh() {
   loaded = start; tried = 0;
   swap(next); panorama.refresh(at, forecast); settled();
 }
-setInterval(refresh, 60e3);
-document.addEventListener('visibilitychange', refresh);
+// The present goes on: the sky, and the strip under its needle, every minute.
+function tick() {
+  if (live && hours.length && !document.hidden && !playing && grip === null) toNow({ still: true });
+  refresh();
+}
+setInterval(tick, 60e3);
+document.addEventListener('visibilitychange', tick);
 addEventListener('online', () => { tried = 0; if (!loaded) load(); else refresh(); settled(); });
 
 // ---- Choosing a place ----
@@ -497,11 +526,13 @@ input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault()
 $('open-search').onclick = $('place-name').onclick = () => { input.value = ''; dialog.showModal(); find(); input.focus(); };
 $('open-options').onclick = () => $('options').showModal();
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', event => { if (event.target === d) d.close(); });
-$('locate').onclick = () => {
-  if (!navigator.geolocation) return;
-  dialog.close(); $('locate').disabled = true;
-  navigator.geolocation.getCurrentPosition(({ coords }) => { $('locate').disabled = false; choose({ name: t('My location'), lat: +coords.latitude.toFixed(4), lon: +coords.longitude.toFixed(4) }); },
-    () => { $('locate').disabled = false; brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
+// The same from the bar at the top and from the search.
+$('here').onclick = $('locate').onclick = () => {
+  if (!navigator.geolocation) return brieflyNote('Your position is not available');
+  const busy = on => { $('here').disabled = $('locate').disabled = on; };
+  dialog.close(); busy(true);
+  navigator.geolocation.getCurrentPosition(({ coords }) => { busy(false); choose({ name: t('My location'), lat: +coords.latitude.toFixed(4), lon: +coords.longitude.toFixed(4) }); },
+    () => { busy(false); brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
 };
 
 onLanguageChange(() => { render(); numbers(); viewNote(); legend(); });
@@ -511,4 +542,4 @@ load();
 if ('serviceWorker' in navigator) offerUpdates(navigator.serviceWorker.register('./sw.js'), { version: APP_SHELL_VERSION, box: $('update') });
 // For tests.
 export { map, panorama, setTime, drawMap };
-export const state = () => ({ place, time, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded });
+export const state = () => ({ place, time, moment, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded });

@@ -2,48 +2,48 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v423",
-   "digest": "b104552cd871831c"
+   "version": "v424",
+   "digest": "cd9299f5632a8b5b"
   },
   "terra/sw.js": {
-   "version": "terra-v240",
-   "digest": "7570cc3ad7f8b783"
+   "version": "terra-v241",
+   "digest": "e7b509e30f078931"
   },
   "aqua/sw.js": {
-   "version": "aqua-v82",
-   "digest": "43de2a63a714bf3d"
+   "version": "aqua-v83",
+   "digest": "7b2a75071397d2f4"
   },
   "aer/sw.js": {
-   "version": "aer-v35",
-   "digest": "ec5e3dda41ea1171"
+   "version": "aer-v36",
+   "digest": "d7bf94845fcef364"
   }
  },
  "files": {
   "": "bfccac56aac72696",
-  "aer/": "c2b71eaa9e135bee",
-  "aer/aer.css": "b3cc7ee50f3f93c1",
-  "aer/app.js": "07e3a41aff1098ab",
-  "aer/config.js": "5725a6b9138f9e34",
+  "aer/": "e1c874dc4569e4b3",
+  "aer/aer.css": "40cfb7e2561130ef",
+  "aer/app.js": "2f0bd06653db8b50",
+  "aer/config.js": "3398c71e520c61ff",
   "aer/fields.js": "92b33e12ae7af164",
   "aer/icon-180.png": "a99dd75f6d72cd2c",
   "aer/icon-192.png": "54649b2df41ce60c",
   "aer/icon-512.png": "ac246480e0ac028b",
   "aer/icon-maskable-512.png": "e2579bc1c659e1e1",
   "aer/icon.svg": "552e4649ec6a38c7",
-  "aer/index.html": "c2b71eaa9e135bee",
+  "aer/index.html": "e1c874dc4569e4b3",
   "aer/manifest.webmanifest": "cc160d85f327b46e",
   "aer/map.js": "c2d3a6e12a031cc5",
   "aer/pack-ahead.js": "4da9fd8b04fef888",
-  "aer/panorama.js": "5a2f3db8ae8bc90b",
+  "aer/panorama.js": "3dbb16e83ae79a9b",
   "aer/place-time.js": "d4449880007f3f88",
   "aer/rain.js": "07c2b6ce978361e9",
-  "aer/README.md": "7277adc2f5624f0b",
+  "aer/README.md": "742e629f95bd2a4b",
   "aer/symbols.js": "c7f73ae1979299c1",
   "aer/translations.js": "7ba53d9dec6015db",
   "aqua/": "d33efea52aab2d43",
   "aqua/app.js": "027d3a08ba26e396",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "0ae8b5f940508629",
+  "aqua/config.js": "92c389fc3b4f9b0d",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -212,10 +212,10 @@
   "js/resection.js": "a10a5063787b210f",
   "js/satellites.js": "3996c4b4ab58b330",
   "js/satmags.js": "5d6a188129f980aa",
-  "js/scattering.js": "9f3ba3af06b1b6d3",
+  "js/scattering.js": "0ed0868e41a5810e",
   "js/sensors.js": "8d5a6c90d91b7fb5",
   "js/sgp4.js": "7511d4b9455c77a6",
-  "js/shellversion.js": "327b86ac1d05b1ea",
+  "js/shellversion.js": "1436cfef7f4ec213",
   "js/sky.js": "9e4c9ef2b98ecdc4",
   "js/skycoordinates.js": "1e5202f2d3a240aa",
   "js/skydata.js": "6aaa22a977094dd5",
@@ -248,7 +248,7 @@
   "js/terrainnamesworker.js": "fd5cda9a36fe5693",
   "js/terrainosmwater.js": "80955e4505ced2da",
   "js/terrainraster.js": "ae7a163fbb73fb86",
-  "js/terrainrender.js": "ff535488f90b9808",
+  "js/terrainrender.js": "d8adadcab864694c",
   "js/terrainringworker.js": "025bdf386da4e1da",
   "js/terraintiles.js": "e6888a0ad5df315b",
   "js/terrainwater.js": "d87a4495dffab513",
@@ -272,7 +272,7 @@
   "terra/avalanche-layer.js": "28105238f6be951d",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "031bb28398b1e627",
-  "terra/config.js": "b01e1412dfd5f165",
+  "terra/config.js": "860a8192fd2c376f",
   "terra/contacts.js": "28732d52eab38c20",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
