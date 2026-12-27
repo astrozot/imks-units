@@ -296,13 +296,18 @@ try {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/favourites-almanac.png` });
   await page.click('#almanac-name .star'); await view('forecast'); assert.deepEqual(await row(), [['Athína <b>', 'false']]); await page.click('#to-now');
 
-  // Their landscapes: the last four used are kept, those of places removed are not.
+  // Landscapes: those of the last four favourites used and of the last two other places are kept.
   assert.deepEqual(await page.evaluate(async () => {
     const L = await import('/aer/landscapes.js'), one = n => ({ n, profile: new Float32Array(1000).fill(n) }), out = [], there = async () => { const db = await new Promise(r => { const q = indexedDB.open('aer-landscapes', 1); q.onsuccess = () => r(q.result); }), keys = await new Promise(r => { const q = db.transaction('landscapes').objectStore('landscapes').getAllKeys(); q.onsuccess = () => r(q.result); }); db.close(); return keys.join(''); };
-    for (const [i, k] of [...'abcd'].entries()) await L.saveLandscape(k, one(i));
-    out.push((await L.restoreLandscape('a')).profile[999], await L.restoreLandscape('z')); await L.saveLandscape('e', one(4)); out.push(await there());
-    await L.saveLandscape('f', one(5), () => false); out.push(await there()); await L.retainLandscapes(['a', 'e']); out.push(await there()); await L.forgetLandscape('a'); out.push(await there(), await L.restoreLandscape('a')); await L.retainLandscapes([]); return out;
-  }), [0, null, 'acde', 'acde', 'ae', 'e', null]);
+    let mine = 'abcdef'; const fav = k => mine.includes(k), save = async all => { for (const k of all) await L.saveLandscape(k, one(k.charCodeAt(0)), fav); };
+    await L.trimLandscapes(() => false); for (const k of JSON.parse(localStorage['aer:landscapes'])) await L.forgetLandscape(k);
+    // Four favourites; one opened again stays; two others, which take no favourite's room.
+    await save('abcd'); out.push((await L.restoreLandscape('a', fav)).profile[999], await L.restoreLandscape('z', fav)); await save('e'); out.push(await there());
+    await save('xyz'); out.push(await there()); await save('f'); out.push(await there());
+    // No longer a favourite: among the others, by when it was seen. And the reverse.
+    mine = 'acde'; await L.trimLandscapes(fav); out.push(await there()); mine = 'aez'; await L.trimLandscapes(fav); out.push(await there());
+    await L.forgetLandscape('a'); out.push(await there(), await L.restoreLandscape('a', fav)); mine = ''; for (const k of 'defz') await L.forgetLandscape(k); out.push(await there()); return out;
+  }), [97, null, 'acde', 'acdeyz', 'adefyz', 'adefz', 'adefz', 'defz', null, '']);
 
   // The last picture of a place, of another hour, is there before its forecast; as none can be drawn here, it goes.
   await page.evaluate(async () => {

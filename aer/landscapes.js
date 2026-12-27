@@ -1,9 +1,10 @@
-// The finished landscapes of the favourites, kept on the device (IndexedDB),
-// so that their panorama needs neither a download nor the terrain's making: 25 to
-// 30 MB each, 9 to 13 compressed. Those of the last KEEP favourites used stay.
+// Finished landscapes, kept on the device (IndexedDB), so that their panorama needs neither a download nor the terrain's making: 25 to
+// 30 MB each, 9 to 13 compressed. Those of the last KEEP favourites
+// used stay, and of the last KEEP_OTHERS other places seen: neither takes the
+// other's room. `favourite(key)`, below, says which is which at that moment.
 // Every failure here means only that the landscape is made anew.
 const DATABASE = 'aer-landscapes', STORE = 'landscapes', USED = 'aer:landscapes';
-export const KEEP = 4;
+export const KEEP = 4, KEEP_OTHERS = 2;
 export const landscapeKey = p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
 
 // A landscape as its arrays, one after another and compressed, and the rest
@@ -48,39 +49,44 @@ const transaction = (mode, act, ms) => inTime(open().then(db => new Promise((yes
 // The keys of those kept, the last used at the end.
 const used = () => { try { const list = JSON.parse(localStorage.getItem(USED)); return Array.isArray(list) ? list : []; } catch { return []; } };
 const setUsed = list => { try { localStorage.setItem(USED, JSON.stringify(list)); } catch { /* private mode */ } };
-const touch = key => setUsed([...used().filter(k => k !== key), key].slice(-KEEP));
+const trimmed = (list, favourite) => {
+  let own = KEEP, others = KEEP_OTHERS;
+  return [...list].reverse().filter(key => (favourite(key) ? own-- : others--) > 0).reverse();
+};
+const touch = (key, favourite) => setUsed(trimmed([...used().filter(k => k !== key), key], favourite));
 // Deletes all but those listed.
 const prune = () => transaction('readwrite', store => {
   const request = store.getAllKeys(), keep = used();
   request.onsuccess = () => { for (const key of request.result) if (!keep.includes(key)) store.delete(key); };
 }, 10000);
 
-export async function restoreLandscape(key) {
+export async function restoreLandscape(key, favourite) {
   if (!used().includes(key)) return null;
   try {
     const kept = await transaction('readonly', store => store.get(key), 5000), surface = kept && await unpack(kept);
-    if (surface) { touch(key); return surface; }
+    if (surface) { touch(key, favourite); return surface; }
   } catch (error) { console.warn('Kept landscape:', error); }
   setUsed(used().filter(k => k !== key));
   return null;
 }
 const saving = new Set();
-// `wanted`: whether it is still to be kept, asked once it is compressed.
-export async function saveLandscape(key, surface, wanted = () => true) {
+export async function saveLandscape(key, surface, favourite) {
   if (saving.has(key) || used().includes(key)) return;
   saving.add(key);
   try {
     const packed = await pack(surface);
-    if (!wanted()) return;
     // Room for it first: the oldest goes before the new one comes.
-    touch(key); await prune();
+    touch(key, favourite); await prune();
     await transaction('readwrite', store => { if (used().includes(key)) store.put(packed, key); }, 20000);
   } catch (error) { console.warn('Landscape not kept:', error); setUsed(used().filter(k => k !== key)); }
   finally { saving.delete(key); }
 }
-// Only these places' landscapes stay: the favourites, when one is removed.
-export async function retainLandscapes(keys) {
-  setUsed(used().filter(k => keys.includes(k)));
+// After a favourite was added or removed: the place counts among the others.
+export async function trimLandscapes(favourite) {
+  setUsed(trimmed(used(), favourite));
   try { await prune(); } catch { /* at the next change */ }
 }
-export async function forgetLandscape(key) { await retainLandscapes(used().filter(k => k !== key)); }
+export async function forgetLandscape(key) {
+  setUsed(used().filter(k => k !== key));
+  try { await prune(); } catch { /* at the next change */ }
+}

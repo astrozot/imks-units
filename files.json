@@ -14,8 +14,8 @@
    "digest": "e25bac3bd333f57f"
   },
   "aer/sw.js": {
-   "version": "aer-v71",
-   "digest": "245badcf8385407a"
+   "version": "aer-v72",
+   "digest": "1d3c73bc3158507e"
   }
  },
  "files": {
@@ -23,8 +23,8 @@
   "aer/": "bdd1abd6e61d2025",
   "aer/aer.css": "31cde865c70d130c",
   "aer/almanac.js": "3919c95bf2613fe6",
-  "aer/app.js": "88293d7cd71c74ac",
-  "aer/config.js": "f2fcf94b5c1f28c8",
+  "aer/app.js": "e9aa5b8d9a4c3ce8",
+  "aer/config.js": "d264a5afba1c7693",
   "aer/fields.js": "fc298a1b627f7e90",
   "aer/icon-180.png": "a99dd75f6d72cd2c",
   "aer/icon-192.png": "54649b2df41ce60c",
@@ -32,7 +32,7 @@
   "aer/icon-maskable-512.png": "e2579bc1c659e1e1",
   "aer/icon.svg": "552e4649ec6a38c7",
   "aer/index.html": "bdd1abd6e61d2025",
-  "aer/landscapes.js": "c3408bd209047acf",
+  "aer/landscapes.js": "309193da00b1cda1",
   "aer/lightning.js": "fd1978c5b8b8f775",
   "aer/manifest.webmanifest": "cc160d85f327b46e",
   "aer/map.js": "815082e8e3849f46",
@@ -42,7 +42,7 @@
   "aer/place-time.js": "6f3e797004947ad6",
   "aer/pressure.js": "83bf7b56781e8225",
   "aer/rain.js": "07c2b6ce978361e9",
-  "aer/README.md": "837888c64474afb6",
+  "aer/README.md": "96f07d2749070e62",
   "aer/satellite.js": "664c46b6a1b7ad15",
   "aer/symbols.js": "c7f73ae1979299c1",
   "aer/translations.js": "8cc83ad047d4960a",

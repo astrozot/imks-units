@@ -24,7 +24,7 @@ import { radarFrames } from '../js/radar.js';
 import { legendGradient, LEGEND_RATES, legendPosition, PAST as RADAR_NOW } from '../js/radar-core.js';
 import { createPanorama, openView } from './panorama.js';
 import { almanacCards } from './almanac.js';
-import { landscapeKey, restoreLandscape, saveLandscape, retainLandscapes, forgetLandscape } from './landscapes.js';
+import { landscapeKey, restoreLandscape, saveLandscape, trimLandscapes, forgetLandscape } from './landscapes.js';
 import { offerUpdates } from '../js/updateoffer.js';
 
 const $ = id => document.getElementById(id);
@@ -361,15 +361,15 @@ function brieflyNote(text) {
   note = text; viewNote(); $('map-note').textContent = t(text);
   setTimeout(() => { $('map-note').textContent = ''; if (note === text) { note = ''; viewNote(); } }, 4000);
 }
-// The landscapes of the favourites are kept, for exactly their points.
+// The landscapes of the last favourites and of the last other places are kept,
+// for exactly their points.
 const isFavourite = key => favourites().some(p => landscapeKey(p) === key);
 async function keptLandscape([lat, lon]) {
-  const key = landscapeKey({ lat, lon }), surface = isFavourite(key) ? await restoreLandscape(key) : null;
+  const key = landscapeKey({ lat, lon }), surface = await restoreLandscape(key, isFavourite);
   return surface && { surface, forget: () => forgetLandscape(key) };
 }
 function keepLandscape() {
-  const key = landscapeKey(place);
-  if (panorama.whole && isFavourite(key)) saveLandscape(key, panorama.whole, () => isFavourite(key));
+  if (panorama.whole) saveLandscape(landscapeKey(place), panorama.whole, isFavourite);
 }
 const panorama = createPanorama({ kept: keptLandscape, onState: ({ kind, message }) => {
   if (kind === 'whole') return keepLandscape();
@@ -823,7 +823,7 @@ function toggleFavourite() {
     rest.push({ name: place.name, lat: place.lat, lon: place.lon });
   }
   remember('favourites', rest); showFavourites();
-  if (rest.length < all.length) retainLandscapes(rest.map(landscapeKey)); else keepLandscape();
+  trimLandscapes(isFavourite);
 }
 for (const b of document.querySelectorAll('.star')) b.onclick = toggleFavourite;
 // The places found by searching, the last first; not those tapped on the map.
