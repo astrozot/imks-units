@@ -3,15 +3,19 @@
 Each place's own skyline under the sky to come, and the weather on a quiet map
 of Europe. No account, no key, no advertising.
 
-**Three views**, chosen in the bar at the bottom. **Forecast**: the panorama,
+**Four views**, chosen in the bar at the bottom. **Forecast**: the panorama,
 always at the top, and under it the hours and the days, which scroll. **Map**:
 the map on the whole screen, with the time under it. **Almanac**: the Sun and
-the Moon of a day. Aer opens on the forecast;
+the Moon of a day. **Options**: the language, more rows under the hours, and
+the **Credits** page, with the sources and how to read the forecast. Aer opens on the forecast;
 the map is loaded only when asked for.
 
 **One time for everything.** Scroll the strip of hours and the map, the
-panorama and the numbers follow: the sky to the minute, the numbers and the
-map by the nearest hour. Tap a day for its noon, ▶ to let time run, **Now** to
+panorama and the numbers follow: the sky to the minute, the numbers by the
+nearest hour. With the map the strip
+stops only at the times that map has: every hour, every 3 for the totals of 24
+hours and the snow, every 3 or 6 further ahead (`findStops`); the other hours
+are faint. Tap a day for its noon, ▶ to let time run, **Now** to
 come back to the present, which the sky then follows every minute. Hours are those of the place.
 
 **Hours**: under each one, as in Terra, the temperature and how warm it feels,
@@ -23,18 +27,33 @@ differs from it in temperature (a chosen model's own is used where it has one).
 
 **Rain** (map): the colours are the amounts expected by the finest forecast
 that fills the view, from a light blue at 0.1 mm/h to red at 50. The holes are
-the uncertainty: certain rain is solid, and the fewer of ECMWF's 51 forecasts
-have rain, the more holes there are. The ground covered goes from nothing at a
+the uncertainty: certain rain is solid, and the fewer of an ensemble's forecasts
+have rain, the more holes there are. Around the Alps these are MeteoSwiss's, hour
+by hour, averaged over about 10 km: 11 of ICON-CH1 for a day and a half, then 21
+of ICON-CH2 up to five days; elsewhere and later ECMWF's 51, every 3 or 6 hours. The ground covered goes from nothing at a
 chance of 10 % to all at 95 %; rain of the finest forecast keeps at least 35 %.
 Where rain is possible but that forecast is dry, the colour is the lightest
 blue. After about a week there are no amounts any more, only the chance, up to
 15 days ahead. The percentages of a place are read from the same forecasts.
 
+**Rain in 24 hours**, **Fresh snow in 24 hours** (map): the totals of the 24
+hours from the time shown, with numbers; the legend says which. Fresh snow is
+0.7 cm for each mm of water, as it falls: it settles and melts later. Up to
+about six days ahead.
+
+**Thunderstorms** (map): possible, likely or expected within about 10 km, by
+Terra's rule (`stormLevel`): the lightning index of ICON-2I, for three days,
+and storm energy where rain is expected; ECMWF, after it and outside its map,
+has only the latter.
+
+**Gusts** (map): the strongest of the hour before, in km/h, from 20 with numbers.
+
 **Wind** (map): arrows at 10 m above the ground, longer and darker for
 stronger wind.
 
 **Temperature** (map): 2 m above the ground of the forecast's own terrain,
-with whole degrees on it. The number of a place is another: see Model.
+with whole degrees on it. On all maps the mountains are faintly shaded
+(Mapterhorn's elevations). The number of a place is another: see Model.
 **Clouds**: a veil as dense as the cover, darker for
 low cloud. **Snow**: the depth on the ground, in centimetres. Like the wind,
 these reach about a week ahead.

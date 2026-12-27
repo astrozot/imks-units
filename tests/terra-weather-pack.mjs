@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { rainCode, rainOf, speedCode, speedOf, differences, undoDifferences, stepsAround, weatherPack, rainAt, mercatorRows, chanceCode, chanceOf, temperatureCode, temperatureOf, coverCode, snowCode, snowOf, visibilityCode, visibilityOf, groundCode, groundOf, entriesFor, entryFiles, NONE, PACK_FORMAT } from '../terra/weather-pack.js';
-import { windAtHeight, toVector, plainGrid, turnedGrid, reducedGrid, wantedRuns, layersOf, MODELS } from '../tools/weather-pack.mjs';
+import { windAtHeight, toVector, plainGrid, turnedGrid, reducedGrid, wantedRuns, layersOf, MODELS, around, highest, DAY_WINDOWS } from '../tools/weather-pack.mjs';
 
 assert.deepEqual([0, .05, NaN].map(rainCode), [0, 0, NONE]);
 assert.ok(Number.isNaN(rainOf(NONE)) && Number.isNaN(chanceOf(chanceCode(NaN))));
@@ -112,8 +112,23 @@ for (const [id, m] of Object.entries(MODELS)) {
   const from = m.from(), [w, s, e, n] = m.bounds;
   for (let q = 0; q <= 1; q += .05) for (const [lat, lon] of [[s, w + q * (e - w)], [n, w + q * (e - w)], [s + q * (n - s), w], [s + q * (n - s), e]]) assert.ok(from.at(lat, lon) >= 0, `${id}: nothing at ${lat}, ${lon}`);
 }
-assert.deepEqual(layersOf(MODELS['icon-ch1']), ['rain', 'wind0', 'temperature', 'cloud', 'snow', 'ground']);
+assert.deepEqual(layersOf(MODELS['icon-ch1']), ['rain', 'wind0', 'temperature', 'cloud', 'snow', 'ground', 'rain24']);
+assert.ok(['rain24', 'fresh24', 'storm'].every(l => layersOf(MODELS['icon-2i']).includes(l) && layersOf(MODELS.ecmwf).includes(l)));
 assert.ok(layersOf(MODELS['ecmwf-aloft']).includes('ground') && layersOf(MODELS.ecmwf).includes('fog'));
+// Chances averaged around each place: an even field stays, a single shower
+// spreads without loss, evenly to all sides, and missing places do not count.
+const [tall, places] = [21, 31], spike = new Float32Array(tall * places); spike[10 * places + 15] = 100;
+const spread = around(spike, [tall, places], 2), beside = (y, x) => spread[(10 + y) * places + 15 + x];
+assert.ok(Math.abs(spread.reduce((a, b) => a + b) - 100) < 1e-3 && beside(0, 0) === Math.max(...spread) && beside(5, 0) === 0);
+assert.ok([[2, 1], [-2, 1], [1, 2], [1, -2]].every(([y, x]) => Math.abs(beside(y, x) - beside(1, 2)) < 1e-6));
+const even = new Float32Array(tall * places).fill(40); even[3] = NaN; assert.ok(around(even, [tall, places], 2).every(v => Math.abs(v - 40) < 1e-4));
+assert.deepEqual(['chance-ch1', 'chance-ch2', 'ecmwf-chance'].map(id => MODELS[id].members), [11, 21, 51]);
+assert.deepEqual(Object.keys(MODELS).filter(id => MODELS[id].chance), ['chance-ch1', 'chance-ch2', 'ecmwf-chance'], 'finest first');
+// The highest around a place, and never where there is no forecast.
+assert.deepEqual([...highest(Uint8Array.from([0, 0, 0, 0, 80, 0, 0, NONE, 0, 0, 0, 0]), 4, 1)], [80, 80, 0, 0, 80, 80, 0, NONE, 80, 80, 0, 0]);
+// Windows of 24 hours every three hours, only where the run has both ends: hourly for two days, then every three.
+const hourly = [...Array.from({ length: 49 }, (_, i) => i), 51, 54].map(h => h * 36e5), windows = DAY_WINDOWS(hourly, 0).map(([a, b]) => [hourly[a] / 36e5, hourly[b] / 36e5]);
+assert.deepEqual(windows, Array.from({ length: 11 }, (_, i) => [i * 3, i * 3 + 24]));
 // A short run keeps the last long one for the days after it.
 const at = h => `2026-12-24T${h}:00:00Z`, hoursOf = runs => runs.map(r => new Date(r).toISOString().slice(8, 13));
 assert.deepEqual(hoursOf(wantedRuns(MODELS.ecmwf, at('12'))), ['24T12']);

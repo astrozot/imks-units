@@ -5,19 +5,20 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { rainCode, chanceCode, speedCode, temperatureCode, coverCode, snowCode, differences, PACK_FORMAT } from '../terra/weather-pack.js';
+import { rainCode, chanceCode, speedCode, temperatureCode, coverCode, snowCode, stormCode, differences, PACK_FORMAT } from '../terra/weather-pack.js';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
 if (!chromium) throw new Error('Install Playwright or set PLAYWRIGHT.');
 
 // Rain of 4 mm/h east of 11° E for 24 hours, a chance of 60 % for ten days,
-// wind from the west. The place's own forecast lasts seven days.
+// wind from the west, storms every half hour. The place's own forecast lasts seven days.
 const start = Math.floor(Date.now() / 36e5) * 3600, grid = { west: 0, south: 38, dLon: .25, dLat: .25, nx: 97, ny: 65 };
 const plane = f => differences(Uint8Array.from({ length: grid.nx * grid.ny }, (_, k) => f(grid.west + (k % grid.nx) * grid.dLon)), grid.nx), file = (planes, n) => gzipSync(Buffer.concat(Array(n).fill(planes).flat()));
 const layer = (name, planes, n, every) => ({ path: `w/${name}`, times: Array.from({ length: n }, (_, i) => start + i * 3600 * every), perFile: n, planes, grid });
 const files = { 'w/rain/0.bin': file([plane(lon => rainCode(lon > 11 ? 4 : 0))], 25), 'w/chance/0.bin': file([plane(() => chanceCode(60))], 41), 'w/wind0/0.bin': file([30, 0, 50].map(v => plane(() => speedCode(v))), 25),
   'w/temperature/0.bin': file([plane(() => temperatureCode(-7))], 25), 'w/cloud/0.bin': file([plane(() => coverCode(90)), plane(() => coverCode(30))], 25), 'w/snow/0.bin': file([plane(lon => snowCode(lon > 11 ? 40 : 0))], 9),
-  'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), temperature: layer('temperature', 1, 25, 1), cloud: layer('cloud', 2, 25, 1), snow: layer('snow', 1, 9, 3), chance: layer('chance', 1, 41, 6) } }] }) };
+  'w/rain24/0.bin': file([plane(lon => rainCode(lon > 11 ? 30 : 0))], 9), 'w/fresh24/0.bin': file([plane(() => 0)], 9), 'w/storm/0.bin': file([plane(lon => stormCode(lon > 11 ? 2 : 0))], 25),
+  'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), temperature: layer('temperature', 1, 25, 1), cloud: layer('cloud', 2, 25, 1), snow: layer('snow', 1, 9, 3), rain24: layer('rain24', 1, 9, 3), fresh24: layer('fresh24', 1, 9, 3), storm: layer('storm', 1, 25, .5), chance: layer('chance', 1, 41, 6) } }] }) };
 const VALUES = { temperature_2m: 12, relative_humidity_2m: 60, weather_code: 61, precipitation: .4, rain: .4, is_day: 1, wind_speed_10m: 18, wind_gusts_10m: 33, wind_direction_10m: 270, surface_pressure: 1000, apparent_temperature: 7, uv_index: 4, freezing_level_height: 2340, visibility: 7400, european_aqi: 45, european_aqi_pm10: 45, pm10: 30 };
 // Three models, the finest for ten hours only; alone, it has no weather code.
 const MODEL_T = { icon_d2: 16, icon_eu: 9, ecmwf_ifs: -3 }, SHORT = i => i < 34;
@@ -64,7 +65,7 @@ try {
   // The forecast first, without a map; the panorama stays where it is while the page under it scrolls.
   await page.waitForFunction(() => A.state().hours.some(h => h.maybe));
   const view = name => page.click(`#views [data-view="${name}"]`), box = id => page.evaluate(id => { const { top, bottom, width } = document.querySelector(id).getBoundingClientRect(); return { top, bottom, width }; }, id);
-  assert.equal(await page.evaluate(() => A.map), null); assert.ok(!await page.isVisible('#map') && !await page.isVisible('#layers'));
+  assert.equal(await page.evaluate(() => A.map), null); assert.ok(!await page.isVisible('#map') && !await page.isVisible('#open-maps'));
   const fixed = await box('#view'); assert.equal(fixed.top, 0); assert.ok(Math.abs(fixed.bottom - 390 * .75) < 2);
   assert.ok(await page.evaluate(() => { const m = document.querySelector('main'); m.scrollTop = 200; return m.scrollTop > 100; })); assert.deepEqual(await box('#view'), fixed); await page.evaluate(() => { document.querySelector('main').scrollTop = 0; });
   // The map on request, on the whole screen but the time and the bar.
@@ -75,7 +76,11 @@ try {
 
   // The hours of the place (Rome's), wherever the reader is, and its numbers.
   const now = await state(), rome = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
-  assert.equal(now.first, start * 1000); assert.ok((await text('when')).endsWith(rome(await page.evaluate(() => A.state().moment))));
+  assert.equal(now.first, start * 1000); assert.ok((await text('when')).endsWith(rome(now.time)));
+  // One button names the map; its list has them all, by touch or by keyboard, and closes on a choice or outside.
+  assert.equal(await text('map-name'), 'Rain'); await page.click('#open-maps'); assert.equal(await page.locator('#layers [role=radio]').count(), 9);
+  assert.ok(await page.evaluate(() => { const { bottom, right } = document.querySelector('#maps').getBoundingClientRect(), d = document.querySelector('#maps'); return bottom < innerHeight && right <= innerWidth && d.scrollHeight <= d.clientHeight && document.activeElement.dataset.layer === 'rain'; }));
+  await page.keyboard.press('ArrowDown'); assert.equal(await page.evaluate(() => document.activeElement.dataset.layer), 'rain24'); await page.mouse.click(380, 700); assert.ok(!await page.isVisible('#maps')); assert.equal((await state()).layer, 'rain');
   assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−3 – 16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm · 60% chance of rain · Wind 18 km/h W, gusts 33');
   assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
 
@@ -86,7 +91,8 @@ try {
   assert.deepEqual(await column('#hours .h:nth-child(3)'), ['9°', '4°', '60%', '18/33', '445']); assert.deepEqual(await column('#rows'), ['°C', 'feels', 'chance', 'km/h', 'UV · air']);
   // Three more on request, remembered.
   const low = (await box('.ribbon')).bottom - (await box('.ribbon')).top; assert.ok(low < 160, `${low} px`);
-  await page.click('#open-options'); for (const name of ['visibility', 'freezing', 'humidity']) await page.check(`[data-row="${name}"]`); await page.click('#options .icon');
+  await view('options'); assert.ok(await page.isVisible('#options') && !await page.isVisible('#credits') && !await page.isVisible('header') && !await page.isVisible('#hours')); for (const name of ['visibility', 'freezing', 'humidity']) await page.check(`[data-row="${name}"]`);
+  await page.click('#open-credits'); assert.ok(await page.isVisible('#credits .sources') && !await page.isVisible('#options')); assert.equal(await page.getAttribute('#views [data-view="options"]', 'aria-current'), 'true'); await page.click('#close-credits'); assert.ok(await page.isVisible('#options')); await view('forecast');
   assert.deepEqual((await column('#hours .h:nth-child(3)')).slice(5), ['2350', '60', '7.4']); assert.deepEqual((await column('#rows')).slice(5), ['0 °C, m', 'humid. %', 'visib. km']); assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage['aer:rows'])), ['freezing', 'humidity', 'visibility']); assert.equal((await state()).time, now.first);
   const tops = id => page.$$eval(`${id} > :not(em)`, all => all.map(e => Math.round(e.getBoundingClientRect().top))), rows = await tops('#rows'), cells = await tops('#hours .h:nth-child(3)'); assert.ok(rows.length === cells.length && rows.every((y, i) => Math.abs(y - cells[i]) <= 1), `${rows} / ${cells}`);
   assert.ok((await box('#rows')).width < 75, 'the labels leave the hours in sight');
@@ -106,6 +112,8 @@ try {
   await page.selectOption('#model', ''); await settle(() => A.state().hours[0].temperature === 9); await page.click('#to-now');
 
   await view('map'); await settle(() => A.state().shown?.amount);
+  // The mountains are over the colours, but under the clouds (below).
+  const under = (a, b) => page.evaluate(([a, b]) => { const ids = A.map.getStyle().layers.map(l => l.id); return ids.indexOf(a) < ids.indexOf(b); }, [a, b]); assert.ok(await under('picture', 'relief'));
   // Rain is drawn east of 11° E, and its texture is thinner over the west.
   const share = () => page.evaluate(() => { const c = A.map.getSource('picture').getCanvas(), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, b = A.map.getBounds(), sum = [0, 0], n = [0, 0], blue = [0, 0]; for (let i = 0; i < d.length; i += 4) { const lon = b.getWest() + (i / 4 % c.width) / c.width * (b.getEast() - b.getWest()), k = lon > 11.3 ? 1 : lon < 10.7 ? 0 : -1; if (k < 0) continue; n[k]++; if (d[i + 3] > 110) { sum[k]++; blue[k] += d[i]; } } return { west: sum[0] / n[0], east: sum[1] / n[1], red: blue.map((v, k) => v / sum[k]) }; });
   const wet = await share();
@@ -116,7 +124,14 @@ try {
   await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 30 + 22; });
   await settle(() => A.state().time === A.state().hours[30].t && A.state().shown.chance && !A.state().shown.amount);
   assert.doesNotMatch(await text('legend'), /Rain, mm/);
+  // The maps are hourly: with the map the strip stops on the hours, and so does the time.
+  await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 20 + 33; });
+  await settle(() => A.state().moment === A.state().hours[20].t && document.querySelector('#hours').scrollLeft === 44 * 20 + 22); assert.ok((await text('when')).endsWith(':00'));
+  // Where the map has fewer times (the chance, every 6 hours), it stops at those only.
+  await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 34 + 22; }); await settle(() => A.state().mapTime === A.state().hours[0].t + 36 * 36e5 && document.querySelector('#hours').scrollLeft === 44 * 36 + 22);
+  assert.deepEqual(await page.$$eval('#hours .h', all => [24, 25, 30, 34, 36].map(i => all[i].classList.contains('off'))), [false, true, false, true, false]);
   // Between two hours the sky's time runs on; the numbers keep the nearest hour.
+  await view('forecast'); await page.waitForTimeout(200);
   await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 30 + 33; });
   await settle(() => A.state().moment === A.state().hours[30].t + 9e5); assert.ok(await page.evaluate(() => A.state().time === A.state().hours[30].t && !A.state().live)); assert.ok((await text('when')).endsWith(':15'));
   // Far ahead: no sky, no temperature.
@@ -135,17 +150,29 @@ try {
   await page.click('#play'); await settle(() => A.state().time > A.state().hours[0].t); await page.click('#play'); const held = (await state()).time; await page.waitForTimeout(900); assert.equal((await state()).time, held);
 
   // Wind.
+  const pick = async name => { await page.click('#open-maps'); await page.click(`[data-layer="${name}"]`); assert.ok(!await page.isVisible('#maps')); };
   await view('map');
-  await page.click('[data-layer="wind"]'); await settle(() => A.state().shown?.wind);
+  await pick('wind'); await settle(() => A.state().shown?.wind);
   assert.equal(await page.evaluate(() => A.map.getLayoutProperty('picture', 'visibility')), 'none'); assert.match(await text('legend'), /Wind, km\/h/);
   // Temperature and snow with numbers, clouds without; the legend follows.
   const figures = () => page.evaluate(async () => A.map.getLayoutProperty('numbers', 'visibility') === 'none' ? null : [...new Set((await A.map.getSource('numbers').getData()).features.map(f => f.properties.text))]);
-  await page.click('[data-layer="temperature"]'); await settle(() => A.state().shown?.layer === 'temperature'); assert.deepEqual(await figures(), ['-7°']); assert.match(await text('legend'), /Temperature, °C−20.*WIDE/);
-  await page.click('[data-layer="cloud"]'); await settle(() => A.state().shown?.layer === 'cloud'); assert.equal(await figures(), null); assert.match(await text('legend'), /Low cloud.*Middle and high cloud/);
-  await page.click('[data-layer="snow"]'); await settle(() => A.state().shown?.layer === 'snow'); assert.ok((await figures()).every(v => +v > 0 && +v <= 40)); assert.match(await text('legend'), /Snow, cm/);
+  await pick('temperature'); await settle(() => A.state().shown?.layer === 'temperature'); assert.deepEqual(await figures(), ['-7°']); assert.match(await text('legend'), /Temperature, °C−20.*WIDE/);
+  await pick('cloud'); await settle(() => A.state().shown?.layer === 'cloud'); assert.equal(await figures(), null); assert.match(await text('legend'), /Low cloud.*Middle and high cloud/); assert.ok(await under('relief', 'picture'));
+  await pick('snow'); await settle(() => A.state().shown?.layer === 'snow'); assert.ok((await figures()).every(v => +v > 0 && +v <= 40)); assert.match(await text('legend'), /Snow, cm/);
+  // Gusts from the wind's files; the totals say their 24 hours; storms by their risk, or that there are none.
+  await pick('gusts'); await settle(() => A.state().shown?.layer === 'gusts'); assert.deepEqual(await figures(), ['50']); assert.match(await text('legend'), /Gusts, km\/h.*WIDE/); assert.equal(await text('map-name'), 'Gusts');
+  await pick('rain24'); await settle(() => A.state().shown?.layer === 'rain24'); assert.ok((await figures()).every(v => +v > 0 && +v <= 30)); assert.match(await text('legend'), /Rain, mm.*(\w{3} \d\d:00) – (?!\1)\w{3} \d\d:00WIDE/);
+  await pick('fresh24'); await settle(() => A.state().shown?.layer === 'fresh24'); assert.match(await text('legend'), /Fresh snow, cm.*No fresh snow here/);
+  await pick('storm'); await settle(() => A.state().shown?.layer === 'storm'); assert.equal(await figures(), null); assert.match(await text('legend'), /PossibleLikelyExpected.*WIDE/); assert.doesNotMatch(await text('legend'), /No thunder/);
   assert.equal(await page.evaluate(() => A.map.getLayoutProperty('wind', 'visibility')), 'none');
+  // Snow every 3 hours, storms every half hour: the strip, the arrows and the time shown follow the map's own.
+  const stands = () => page.evaluate(() => (A.state().mapTime - A.state().hours[0].t) / 36e5), at = () => page.$eval('#hours', e => (e.scrollLeft - 22) / 44), arrow = async () => { await page.focus('#hours'); await page.keyboard.press('ArrowRight'); };
+  await pick('snow'); await settle(() => A.state().shown?.layer === 'snow'); await page.evaluate(() => A.setTime(A.state().hours[7].t)); assert.equal(await stands(), 6); await arrow(); assert.equal(await stands(), 9); assert.equal(await at(), 9);
+  await pick('storm'); await settle(() => A.state().shown?.layer === 'storm'); await arrow(); assert.equal(await stands(), 9.5); assert.ok((await text('when')).endsWith(':30')); assert.equal(await at(), 9.5);
+  await page.waitForTimeout(200); await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 3.4 + 22; }); await settle(() => A.state().mapTime === A.state().hours[0].t + 3.5 * 36e5); await settle(() => document.querySelector('#hours').scrollLeft === 44 * 3.5 + 22);
+  await pick('snow'); await settle(() => A.state().shown?.layer === 'snow'); assert.equal(await stands(), 3); await page.click('#to-now');
   await page.evaluate(() => A.setTime(A.state().hours.at(-1).t)); await settle(() => /Only the chance/.test(document.querySelector('#legend').textContent)); await page.click('#to-now');
-  await page.click('[data-layer="rain"]'); await settle(() => A.state().shown?.amount || A.state().shown?.chance);
+  await pick('rain'); await settle(() => A.state().shown?.amount || A.state().shown?.chance);
 
   // An hour later, back on screen: the hours move on without clearing the page; a later time stays.
   const later = async () => { await page.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 3600e3; window.cleared = false; new MutationObserver(() => { window.cleared ||= !document.querySelector('#hours .h'); }).observe(document.querySelector('#hours'), { childList: true }); document.dispatchEvent(new Event('visibilitychange')); }); };
@@ -192,12 +219,12 @@ try {
 
   await view('forecast');
   // Languages: words change at once, the clear sky is not "erase".
-  await page.click('#open-options'); await page.selectOption('#language', 'it'); await page.click('#options .icon');
+  await view('options'); await page.selectOption('#language', 'it'); await view('forecast');
   await settle(() => A.state().hours.length); assert.equal(await page.textContent('[data-layer="rain"]'), 'Pioggia'); assert.match(await text('now-more'), /probabilità di pioggia 60%.*raffiche 33/);
   assert.match(await text('days'), /Oggi/); assert.match(await text('days'), /Più avanti/);
 
   // Nothing is wider than the screen, on a phone or a computer, and the place is remembered.
-  for (const [width, height] of [[360, 640], [1280, 800]]) { await page.setViewportSize({ width, height }); for (const name of ['map', 'almanac', 'forecast']) { await view(name); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth && document.documentElement.scrollWidth <= innerWidth), `${width} px, ${name}`); } }
+  for (const [width, height] of [[360, 640], [1280, 800]]) { await page.setViewportSize({ width, height }); for (const name of ['map', 'almanac', 'options', 'credits', 'forecast']) { if (name === 'credits') await page.click('#open-credits'); else await view(name); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth && document.documentElement.scrollWidth <= innerWidth), `${width} px, ${name}`); } }
   const chosen = (await state()).place; await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); await settle(() => A.state().hours.length); assert.deepEqual((await state()).place, chosen);
   // Without the pack the map says so; the place's own forecast still shows.
   await context.route('**/latest.json*', route => route.abort()); await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); });

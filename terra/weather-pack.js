@@ -4,7 +4,7 @@
 //
 // <base>/latest.json, the manifest: { format, entries, kept }. Each entry is
 //   one run of one model, finest model first: { model, name, run, bounds,
-//   layers: { <layer>: { path, times, perFile, planes, grid } } }, with
+//   members (how many forecasts an ensemble has), layers: { <layer>: { path, times, perFile, planes, grid } } }, with
 //   times in Unix seconds and grid { west, south, dLon, dLat, nx, ny }. A
 //   model can have a second, older entry that reaches further ahead. `kept`
 //   lists files of the last manifest still there for pages that use it.
@@ -19,7 +19,9 @@
 // planes, coverCode: the whole sky, and low cloud alone), `snow` (depth on
 // the ground), `fog` (visibility) and `ground` (one step: the elevations of
 // the model that `snow` is for, on the same grid). A layer may be missing
-// from a model. This module is shared by the page and the packing tool.
+// from a model. Aer's own: `rain24` (rainCode, but mm) and `fresh24` (snowCode:
+// fresh snow) are totals of the 24 hours from their time on, `storm`
+// (stormCode) the risk of thunderstorms. This module is shared by the page and the packing tool.
 export const PACK_FORMAT = 2;
 export const NONE = 255; // rain and chance: no forecast there
 
@@ -28,6 +30,9 @@ export const NONE = 255; // rain and chance: no forecast there
 const RAIN_MIN = .1, RAIN_MAX = 200, RAIN_SPAN = Math.log(RAIN_MAX / RAIN_MIN);
 export const rainCode = mm => Number.isNaN(mm) ? NONE : !(mm >= RAIN_MIN) ? 0 : 1 + Math.round(Math.min(1, Math.log(mm / RAIN_MIN) / RAIN_SPAN) * 253);
 export const rainOf = code => code === NONE ? NaN : code ? RAIN_MIN * Math.exp((code - 1) / 253 * RAIN_SPAN) : 0;
+// Risk of thunderstorms (0 none to 3 expected, stormLevel in weather-layers.js) ↔ byte, with room between.
+export const stormCode = level => level * 80;
+export const stormOf = code => code === NONE ? NaN : code / 80;
 export const chanceCode = percent => Number.isFinite(percent) ? Math.max(0, Math.min(100, Math.round(percent))) : NONE;
 export const chanceOf = code => code === NONE ? NaN : code;
 // Wind component (km/h) ↔ byte: 2 km/h a step, 0 where there is none.
@@ -148,7 +153,7 @@ export function weatherPack(base, { fetch: get = (...a) => fetch(...a) } = {}) {
       const entry = entryAt(layer, t, view), l = entry?.layers[layer], at = l && stepsAround(l.times, t);
       if (!at) return null;
       const i = at[1], hours = i ? (l.times[i] - l.times[i - 1]) / 3600 : (l.times[1] - l.times[0]) / 3600 || 1;
-      return { grid: l.grid, codes: (await planes(l, i))[0], of: layer === 'chance' ? chanceOf : rainOf, hours, name: entry.name, run: Date.parse(entry.run) };
+      return { grid: l.grid, codes: (await planes(l, i))[0], of: layer === 'chance' ? chanceOf : rainOf, hours, members: entry.members ?? 51, name: entry.name, run: Date.parse(entry.run) };
     },
     // Any other layer at a time: { grid, planes, name, run }, one array of
     // bytes a plane, in proportion between two steps; or null.

@@ -20,7 +20,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { PACK_FORMAT, NONE, rainCode, chanceCode, speedCode, temperatureCode, coverCode, snowCode, visibilityCode, groundCode, differences, entryFiles } from '../terra/weather-pack.js';
+import { PACK_FORMAT, NONE, rainCode, chanceCode, speedCode, temperatureCode, coverCode, snowCode, visibilityCode, groundCode, stormCode, differences, entryFiles } from '../terra/weather-pack.js';
+import { stormLevel } from '../terra/weather-layers.js';
 
 const BUCKET = 'https://openmeteo.s3.amazonaws.com', HOUR = 3600e3, RAD = Math.PI / 180;
 const FILES_AT_ONCE = 6, HEIGHTS = [1500, 2000, 2500, 3000, 3500, 4000];
@@ -94,10 +95,46 @@ export function reducedGrid(n, [south, north]) {
   } };
 }
 
+// The mean of a field (rows × places) over the squares of 2·radius + 1 cells
+// around each place, twice, which makes them nearly round. Few forecasts of
+// a fine model never put a shower in the same valley: what they say of a
+// place is what they have around it.
+export function around(field, [ny, nx], radius) {
+  for (const [lines, n, line, step] of [[ny, nx, nx, 1], [nx, ny, 1, nx], [ny, nx, nx, 1], [nx, ny, 1, nx]]) {
+    const out = new Float32Array(field.length), sum = new Float64Array(n + 1), count = new Int32Array(n + 1);
+    for (let l = 0; l < lines; l++) {
+      for (let i = 0; i < n; i++) { const v = field[l * line + i * step], ok = Number.isFinite(v); sum[i + 1] = sum[i] + (ok ? v : 0); count[i + 1] = count[i] + ok; }
+      for (let i = 0; i < n; i++) { const a = Math.max(0, i - radius), b = Math.min(n, i + radius + 1), k = count[b] - count[a]; out[l * line + i * step] = k ? (sum[b] - sum[a]) / k : NaN; }
+    }
+    field = out;
+  }
+  return field;
+}
+
+// The highest byte within `radius` cells (rows of nx): a storm is never
+// forecast to the place. Places without a forecast stay so.
+export function highest(codes, nx, radius) {
+  const ny = codes.length / nx;
+  return codes.map((code, k) => {
+    if (code === NONE) return NONE;
+    let top = code; const x = k % nx, y = (k - x) / nx;
+    for (let j = Math.max(0, y - radius); j <= Math.min(ny - 1, y + radius); j++) for (let i = Math.max(0, x - radius); i <= Math.min(nx - 1, x + radius); i++) { const c = codes[j * nx + i]; if (c !== NONE && c > top) top = c; }
+    return top;
+  });
+}
+// Totals of 24 hours: [[index of the first step, of the last], …] for a
+// window every 3 hours of a run, where the steps have both its ends.
+export const DAY_WINDOWS = (times, run) => times.flatMap((t, a) => { const b = times.indexOf(t + 24 * HOUR); return b < 0 || (t - run) % (3 * HOUR) ? [] : [[a, b]]; });
+// Fresh snow, in cm, of a mm of water.
+const FLUFF = .7;
+
 // ---- Models, finest first ----
 // `hours`: how far ahead; `long`: the runs (UTC) that reach that far, when
 // others stop earlier (the last long one is then kept too); `bounds`: where
-// all of the screen can be the model's; `layers`: grids on the map.
+// all of the screen can be the model's; `members`: the forecasts of an
+// ensemble; `day`: the grid of the 24-hour totals, `flakes` also of snow;
+// `storm`: that of the thunderstorms, `lightning` if the model has the index,
+// `reach` the cells of about 10 km; `around`: the cells its chances are averaged over (around()).
 const EUROPE = [-11, 33.1, 37, 70.9];
 const grid = (west, south, east, north, dLon, dLat) => ({ west, south, dLon, dLat, nx: Math.floor((east - west) / dLon + 1e-6) + 1, ny: Math.floor((north - south) / dLat + 1e-6) + 1 });
 // Layers of plain values: the model's fields, one a plane, as bytes. Every
@@ -113,25 +150,31 @@ export const MODELS = {
   'icon-ch1': { source: 'meteoswiss_icon_ch1', name: 'ICON-CH1', hours: 33, bounds: [1.4, 43, 16, 49.4],
     from: () => turnedGrid({ lat0: 47, lon0: 10, west: -6.46, south: -4.06, dLon: .01, dLat: .01, nx: 1089, ny: 705 }),
     rain: grid(1.25, 42.6, 16.85, 49.78, .015, .01), wind: grid(1.25, 42.6, 16.85, 49.78, .06, .04), parts: uv,
-    fields: { temperature: grid(1.25, 42.6, 16.85, 49.78, .03, .02), cloud: grid(1.25, 42.6, 16.85, 49.78, .03, .02), snow: grid(1.25, 42.6, 16.85, 49.78, .03, .02) }, every: { snow: 3 } },
+    fields: { temperature: grid(1.25, 42.6, 16.85, 49.78, .03, .02), cloud: grid(1.25, 42.6, 16.85, 49.78, .03, .02), snow: grid(1.25, 42.6, 16.85, 49.78, .03, .02) }, every: { snow: 3 }, day: grid(1.25, 42.6, 16.85, 49.78, .03, .02) },
   'icon-2i': { source: 'italia_meteo_arpae_icon_2i', name: 'ICON-2I', hours: 72, bounds: [3, 33.7, 22, 48.9],
     from: () => plainGrid({ west: 3, south: 33.7, dLon: .025, dLat: .02, nx: 761, ny: 761 }),
     rain: grid(3, 33.7, 22, 48.9, .025, .02), wind: grid(3, 33.7, 22, 48.9, .075, .06), aloft: grid(3, 33.7, 22, 48.9, .075, .06), levels: [925, 850, 700, 500], aloftEvery: 3, parts: { speed: 'wind_speed_', direction: 'wind_direction_' },
-    fields: { temperature: grid(3, 33.7, 22, 48.9, .05, .04), cloud: grid(3, 33.7, 22, 48.9, .05, .04), snow: grid(3, 33.7, 22, 48.9, .05, .04) }, every: { snow: 3 } },
+    fields: { temperature: grid(3, 33.7, 22, 48.9, .05, .04), cloud: grid(3, 33.7, 22, 48.9, .05, .04), snow: grid(3, 33.7, 22, 48.9, .05, .04) }, every: { snow: 3 },
+    day: grid(3, 33.7, 22, 48.9, .05, .04), flakes: true, storm: grid(3, 33.7, 22, 48.9, .05, .04), lightning: true, reach: 2 },
   ecmwf: { source: 'ecmwf_ifs', name: 'ECMWF', hours: 168, long: [0, 12], bounds: EUROPE,
     from: () => reducedGrid(1280, [33, 71]),
     rain: grid(...EUROPE, .1, .07), wind: grid(...EUROPE, .2, .14), parts: uv,
-    fields: { temperature: grid(...EUROPE, .1, .07), cloud: grid(...EUROPE, .2, .14), fog: grid(...EUROPE, .2, .14) } },
+    fields: { temperature: grid(...EUROPE, .1, .07), cloud: grid(...EUROPE, .2, .14), fog: grid(...EUROPE, .2, .14) },
+    day: grid(...EUROPE, .1, .07), flakes: true, storm: grid(...EUROPE, .1, .07), reach: 1 },
   'ecmwf-aloft': { source: 'ecmwf_ifs025', name: 'ECMWF', hours: 168, long: [0, 12], bounds: EUROPE,
     from: () => plainGrid({ west: -180, south: -90, dLon: .25, dLat: .25, nx: 1440, ny: 721 }, EUROPE),
     aloft: grid(-11, 33.25, 37, 70.75, .25, .25), levels: [925, 850, 700, 600, 500], parts: uv,
     fields: { snow: grid(-11, 33.25, 37, 70.75, .25, .25) } },
-  'ecmwf-chance': { source: 'ecmwf_ifs025_ensemble', name: 'ECMWF', hours: 360, long: [0, 12], bounds: EUROPE,
+  'chance-ch1': { source: 'meteoswiss_icon_ch1_ensemble', name: 'ICON-CH1', hours: 33, members: 11, around: 5, bounds: [1.4, 43, 16, 49.4],
+    from: () => turnedGrid({ lat0: 47, lon0: 10, west: -6.46, south: -4.06, dLon: .01, dLat: .01, nx: 1089, ny: 705 }), chance: grid(1.25, 42.6, 16.85, 49.78, .06, .04) },
+  'chance-ch2': { source: 'meteoswiss_icon_ch2_ensemble', name: 'ICON-CH2', hours: 120, members: 21, around: 3, bounds: [1.4, 43, 16, 49.4],
+    from: () => turnedGrid({ lat0: 47, lon0: 10, west: -6.46, south: -4.06, dLon: .02, dLat: .02, nx: 545, ny: 353 }), chance: grid(1.25, 42.6, 16.85, 49.78, .06, .04) },
+  'ecmwf-chance': { source: 'ecmwf_ifs025_ensemble', name: 'ECMWF', hours: 360, members: 51, long: [0, 12], bounds: EUROPE,
     from: () => plainGrid({ west: -180, south: -90, dLon: .25, dLat: .25, nx: 1440, ny: 721 }, EUROPE),
     chance: grid(-11, 33.25, 37, 70.75, .25, .25) },
 };
 // The layers a run of a model has in the pack.
-export const layersOf = m => [...(m.rain ? ['rain'] : []), ...(m.chance ? ['chance'] : []), ...(m.wind ? ['wind0'] : []), ...(m.aloft ? HEIGHTS.map(h => `wind${h}`) : []), ...Object.keys(m.fields ?? {}), ...(m.fields?.snow ? ['ground'] : [])];
+export const layersOf = m => [...(m.rain ? ['rain'] : []), ...(m.chance ? ['chance'] : []), ...(m.wind ? ['wind0'] : []), ...(m.aloft ? HEIGHTS.map(h => `wind${h}`) : []), ...Object.keys(m.fields ?? {}), ...(m.fields?.snow ? ['ground'] : []), ...(m.day ? ['rain24'] : []), ...(m.flakes ? ['fresh24'] : []), ...(m.storm ? ['storm'] : [])];
 const stamp = time => new Date(time).toISOString().slice(0, 13).replace(/[-T]/g, '');
 const runFolder = run => { const t = new Date(run).toISOString(); return `${t.slice(0, 10).replaceAll('-', '/')}/${t.slice(11, 13)}00Z`; };
 // The runs of a model to have, newest first, given its newest one.
@@ -167,7 +210,11 @@ async function build(id, model, run, reader, out) {
   if (model.wind) add('wind0', model.wind, 6, 3);
   if (model.aloft) for (const h of HEIGHTS) add(`wind${h}`, model.aloft, 8, 2);
   for (const [name, g] of Object.entries(model.fields ?? {})) add(name, g, name === 'snow' ? 8 : 6, FIELDS[name].from.length);
-  const at = Object.fromEntries(['rain', 'chance', 'wind', 'aloft'].filter(k => model[k]).map(k => [k, places(model[k])])), fieldAt = Object.fromEntries(Object.entries(model.fields ?? {}).map(([name, g]) => [name, places(g)]));
+  if (model.day) add('rain24', model.day, 4, 1);
+  if (model.flakes) add('fresh24', model.day, 4, 1);
+  if (model.storm) add('storm', model.storm, 6, 1);
+  const fell = [], snowed = []; // mm of water since the step before, on the grid of the totals
+  const at = Object.fromEntries(['rain', 'chance', 'wind', 'aloft', 'day', 'storm'].filter(k => model[k]).map(k => [k, places(model[k])])), fieldAt = Object.fromEntries(Object.entries(model.fields ?? {}).map(([name, g]) => [name, places(g)]));
   const ground = (model.aloft || model.fields?.snow) && await part(await open(`${BUCKET}/data/${model.source}/static/HSURF.om`));
 
   if (model.fields?.snow) {
@@ -178,10 +225,13 @@ async function build(id, model, run, reader, out) {
   async function step(time, i) {
     if (!i && !model.wind && !model.aloft && !model.fields) return; // nothing at the run's start (nor a file)
     const file = await open(`${BUCKET}/data_spatial/${model.source}/${runFolder(run)}/${new Date(time).toISOString().slice(0, 16).replace(':', '')}.om`);
-    const field = async name => {
-      const v = await retry(() => file.getChildByName(name));
-      if (!v) throw new Error(`${id}: no ${name} at ${new Date(time).toISOString()}`);
-      return part(v);
+    const read = new Map(), field = name => { // each once
+      if (!read.has(name)) read.set(name, (async () => {
+        const v = await retry(() => file.getChildByName(name));
+        if (!v) throw new Error(`${id}: no ${name} at ${new Date(time).toISOString()}`);
+        return part(v);
+      })());
+      return read.get(name);
     };
     // The wind at a level as a function of the place's index → [east, north] km/h.
     const wind = async level => {
@@ -192,7 +242,11 @@ async function build(id, model, run, reader, out) {
     const jobs = [], since = i ? (time - times[i - 1]) / HOUR : 0;
     // Totals since the step before: none at the run's start.
     if (model.rain && since) jobs.push(field('precipitation').then(f => put('rain', [Uint8Array.from(at.rain, k => k < 0 ? 255 : rainCode(f[k] / since))])));
-    if (model.chance && since) jobs.push(field('precipitation_probability').then(f => put('chance', [Uint8Array.from(at.chance, k => k < 0 ? 255 : chanceCode(f[k]))])));
+    if (model.day && since) jobs.push(field('precipitation').then(f => { fell[i] = Float32Array.from(at.day, k => k < 0 ? NaN : f[k]); }));
+    if (model.flakes && since) jobs.push(field('snowfall_water_equivalent').then(f => { snowed[i] = Float32Array.from(at.day, k => k < 0 ? NaN : f[k]); }));
+    if (model.storm && since) jobs.push(Promise.all([field('cape'), field('precipitation'), model.lightning ? field('lightning_potential') : null]).then(([cape, rain, lightning]) =>
+      put('storm', [highest(Uint8Array.from(at.storm, k => k < 0 ? NONE : stormCode(stormLevel({ cape: cape[k], precipitation: rain[k] / since, lightning: lightning?.[k] ?? null }))), model.storm.nx, model.reach)])));
+    if (model.chance && since) jobs.push(field('precipitation_probability').then(f => model.around ? around(f, from.dims, model.around) : f).then(f => put('chance', [Uint8Array.from(at.chance, k => k < 0 ? 255 : chanceCode(f[k]))])));
     if (model.wind) jobs.push(Promise.all([wind('10m'), field('wind_gusts_10m').catch(error => { if (since) throw error; return null; })]).then(([w, gusts]) => {
       const winds = Array.from(at.wind, k => k < 0 ? [NaN, NaN] : w(k));
       put('wind0', [Uint8Array.from(winds, x => speedCode(x[0])), Uint8Array.from(winds, x => speedCode(x[1])), Uint8Array.from(at.wind, k => k < 0 || !gusts ? 0 : speedCode(gusts[k] * 3.6))]);
@@ -219,8 +273,13 @@ async function build(id, model, run, reader, out) {
     while (next < times.length && !failed) { const i = next++; try { await step(times[i], i); } catch (error) { failed ||= error; } }
   }));
   if (failed) throw failed;
+  for (const [name, steps, code] of [['rain24', fell, rainCode], ['fresh24', snowed, mm => snowCode(mm * FLUFF)]]) if (layers[name]) for (const [a, b] of DAY_WINDOWS(times, run)) {
+    const sum = new Float32Array(at.day.length);
+    for (let i = a + 1; i <= b; i++) for (let k = 0; k < sum.length; k++) sum[k] += steps[i][k];
+    layers[name].steps.push({ time: times[a] / 1000, planes: [Uint8Array.from(sum, v => Number.isNaN(v) ? NONE : code(v))] });
+  }
 
-  const zip = promisify(gzip), entry = { model: id, name: model.name, run: new Date(run).toISOString(), bounds: model.bounds, layers: {} };
+  const zip = promisify(gzip), entry = { model: id, name: model.name, run: new Date(run).toISOString(), bounds: model.bounds, ...(model.members && { members: model.members }), layers: {} };
   let bytes = 0;
   for (const [name, l] of Object.entries(layers)) {
     const steps = l.steps.filter(Boolean), dir = `${id}/${stamp(run)}/${name}`;

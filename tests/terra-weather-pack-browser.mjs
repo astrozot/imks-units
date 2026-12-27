@@ -42,7 +42,7 @@ const server = http.createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
-  const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, serviceWorkers: 'block' }), meteo = [];
+  const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, serviceWorkers: 'allow' }), meteo = [];
   await context.route('**/*', route => { const url = route.request().url(); if (url.includes('api.open-meteo.com')) meteo.push(url); return url.startsWith(origin) || url.startsWith('blob:') ? route.continue() : route.abort(); });
   await context.addInitScript(() => { globalThis.IMKS_WEATHER_ONLINE = true; localStorage.setItem('terra:camera', JSON.stringify({ center: [12, 44], zoom: 5 })); });
   const page = await context.newPage(), errors = [];

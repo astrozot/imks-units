@@ -1,12 +1,13 @@
-// The map: plain land, water, borders and names, so that the weather is what
-// one sees. Rain lies under the shores, borders and names; wind over them.
+// The map: plain land, water, faint mountains, borders and names, so that the
+// weather is what one sees. Its colours lie under the relief, which shades
+// them (clouds hide it), the shores, borders and names; wind over them.
 import { windFeatures } from '../terra/weather-layers.js';
 import { paintRain } from './rain.js';
-import { paintField, numbersOf } from './fields.js';
+import { paintField, numbersOf, gustField } from './fields.js';
 
 const COLORS = {
-  light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff' },
-  dark: { land: '#20282f', water: '#12181e', shore: '#53626d', border: '#7d8b95', river: '#2b3944', text: '#dfe6ea', halo: '#171d23' },
+  light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff', shadow: 'rgba(38,48,66,.36)', light: 'rgba(255,255,255,.35)' },
+  dark: { land: '#20282f', water: '#12181e', shore: '#53626d', border: '#7d8b95', river: '#2b3944', text: '#dfe6ea', halo: '#171d23', shadow: 'rgba(0,4,10,.75)', light: 'rgba(214,228,240,.2)' },
 };
 const NAME = ['coalesce', ['get', 'name:latin'], ['get', 'name'], ['get', 'name_en'], ''];
 export function mapStyle(theme) {
@@ -14,10 +15,11 @@ export function mapStyle(theme) {
   const names = (id, filter, size, minzoom, maxzoom, font) => ({ id, type: 'symbol', source: 'base', 'source-layer': 'place', filter, minzoom, maxzoom,
     layout: { 'text-field': NAME, 'text-font': [font], 'text-size': size, 'text-padding': 14, 'symbol-sort-key': ['get', 'rank'] }, paint: { 'text-color': C.text, 'text-halo-color': C.halo, 'text-halo-width': 1.4 } });
   const border = (level, extra = []) => ['all', ['==', ['get', 'admin_level'], level], ['!=', ['get', 'maritime'], 1], ...extra];
-  return { version: 8, sources: { base: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } }, layers: [
+  return { version: 8, sources: { base: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }, dem: { type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], encoding: 'terrarium', tileSize: 512, maxzoom: 12 } }, layers: [
     { id: 'land', type: 'background', paint: { 'background-color': C.land } },
     { id: 'water', type: 'fill', source: 'base', 'source-layer': 'water', paint: { 'fill-color': C.water } },
     { id: 'rivers', type: 'line', source: 'base', 'source-layer': 'waterway', minzoom: 7, filter: ['==', ['get', 'class'], 'river'], paint: { 'line-color': C.river, 'line-width': 1 } },
+    { id: 'relief', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 4, .3, 7, .4, 12, .3], 'hillshade-shadow-color': C.shadow, 'hillshade-highlight-color': C.light, 'hillshade-accent-color': 'rgba(0,0,0,0)', 'hillshade-illumination-anchor': 'map' } },
     { id: 'shores', type: 'line', source: 'base', 'source-layer': 'water', paint: { 'line-color': C.shore, 'line-width': .8 } },
     { id: 'regions', type: 'line', source: 'base', 'source-layer': 'boundary', minzoom: 6, filter: border(4), paint: { 'line-color': C.border, 'line-width': .6, 'line-dasharray': [3, 3], 'line-opacity': .6 } },
     { id: 'borders', type: 'line', source: 'base', 'source-layer': 'boundary', filter: border(2), paint: { 'line-color': C.border, 'line-width': 1.2 } },
@@ -31,8 +33,8 @@ export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); r
 
 const PLACES = ['cities', 'towns', 'villages'], NEAR = 24;
 // `pack`: a weatherPack. draw({ layer, time }) shows a layer at a time and
-// resolves with what it shows: { layer, amount, chance, wind, field }, each a field
-// or null; or null when a later draw replaced it.
+// resolves with what it shows: { layer, amount, chance, wind, field, empty }, each
+// a field or null, `empty` when a field has nothing to show in the view; or null when a later draw replaced it.
 export function weatherMap({ maplibregl, container, theme, center, zoom, pack, onPick }) {
   const map = new maplibregl.Map({ container, style: mapStyle(theme), center, zoom, minZoom: 3, maxZoom: 12, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, maxTileCacheSize: 64 });
   map.touchZoomRotate.disableRotation();
@@ -46,11 +48,14 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d'), image = ctx.createImageData(W, H);
     paint(image.data, { W, H, bounds, zoom: map.getZoom(), theme });
+    let empty = true;
+    for (let i = 3; empty && i < image.data.length; i += 4) empty = image.data[i] < 40;
     ctx.putImageData(image, 0, 0);
     const coordinates = [[w, n], [e, n], [e, s], [w, s]], source = map.getSource('picture');
     // A canvas source takes its canvas again when played.
     if (source) { source.setCoordinates(coordinates); source.play(); source.pause(); }
-    else { map.addSource('picture', { type: 'canvas', canvas, animate: false, coordinates }); map.addLayer({ id: 'picture', type: 'raster', source: 'picture', paint: { 'raster-fade-duration': 0 } }, 'shores'); }
+    else { map.addSource('picture', { type: 'canvas', canvas, animate: false, coordinates }); map.addLayer({ id: 'picture', type: 'raster', source: 'picture', paint: { 'raster-fade-duration': 0 } }, 'relief'); }
+    return empty;
   }
   function numbers(field, layer) {
     const data = numbersOf(field, layer, viewOf(map).bounds, map.getZoom()), C = COLORS[theme];
@@ -87,18 +92,21 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
       const mine = ++round;
       await pack.open();
       if (mine !== round || !map.getLayer('shores')) return null;
-      const view = { ...viewOf(map), prefer }, wet = layer === 'rain', windy = layer === 'wind';
-      const [amount, chance, wind, field] = await Promise.all([wet ? pack.rain(time, view) : null, wet ? pack.rain(time, view, 'chance') : null, windy ? pack.wind(time, 0, view) : null, wet || windy ? null : pack.field(layer, time, view)]);
+      const view = { ...viewOf(map), prefer }, wet = layer === 'rain', windy = layer === 'wind', blowing = layer === 'gusts';
+      const [amount, chance, air, plain] = await Promise.all([wet ? pack.rain(time, view) : null, wet ? pack.rain(time, view, 'chance') : null, windy || blowing ? pack.wind(time, 0, view) : null, wet || windy || blowing ? null : pack.field(layer, time, view)]);
       if (mine !== round) return null;
+      const wind = windy ? air : null, field = blowing ? air?.gusts && gustField(air) : plain;
       // Two pixels a point are enough for the rain's texture, on any screen;
       // the other fields are smooth.
       if (amount || chance) picture((out, view) => paintRain(out, { ...view, amount, chance }), 2);
-      if (field) picture((out, view) => paintField(out, { ...view, layer, field }), 1);
-      const figures = field && layer !== 'cloud';
+      const empty = !!field && picture((out, view) => paintField(out, { ...view, layer, field }), 1);
+      const figures = field && layer !== 'cloud' && layer !== 'storm';
+      // The mountains shade the colours, but clouds are above them.
+      if (map.getLayer('picture')) map.moveLayer('picture', layer === 'cloud' ? 'shores' : 'relief');
       if (figures) numbers(field, layer);
       if (wind) arrows(wind);
       show('picture', !!(amount || chance || field)); show('wind', !!wind); show('numbers', !!figures);
-      return { layer, amount, chance, wind, field };
+      return { layer, amount, chance, wind, field, empty };
     },
     place({ lat, lon }, move) {
       marker.setLngLat([lon, lat]).addTo(map);

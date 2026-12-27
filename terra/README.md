@@ -558,9 +558,11 @@ finest first:
 
 | Model | Where | Ahead | Runs a day | Layers |
 |---|---|---|---|---|
-| ICON-CH1 (MeteoSwiss, 1 km) | Alps, northern Italy | 33 h | 8 | rain, ground wind, temperature, clouds, snow |
-| ICON-2I (ItaliaMeteo–ARPAE, 2 km) | Italy and around | 3 days | 2 | rain, ground wind, wind aloft, temperature, clouds, snow |
-| ECMWF (9 km; aloft and snow 0.25°) | Europe | 7 days | 4 | rain, ground wind, wind aloft, temperature, clouds, visibility, snow |
+| ICON-CH1 (MeteoSwiss, 1 km) | Alps, northern Italy | 33 h | 8 | rain, ground wind, temperature, clouds, snow, 24-hour rain |
+| ICON-2I (ItaliaMeteo–ARPAE, 2 km) | Italy and around | 3 days | 2 | rain, ground wind, wind aloft, temperature, clouds, snow, 24-hour rain and fresh snow, storms |
+| ECMWF (9 km; aloft and snow 0.25°) | Europe | 7 days | 4 | rain, ground wind, wind aloft, temperature, clouds, visibility, snow, 24-hour rain and fresh snow, storms |
+| ICON-CH1 ensemble (1 km, 11 forecasts) | Alps, northern Italy | 33 h | 8 | chance of rain |
+| ICON-CH2 ensemble (2 km, 21 forecasts) | Alps, northern Italy | 5 days | 4 | chance of rain |
 | ECMWF ensemble (0.25°, 51 forecasts) | Europe | 15 days | 4 | chance of rain |
 
 ECMWF's 06 and 18 UTC runs stop after six days, so the last 00 or 12 UTC run
@@ -568,9 +570,11 @@ is kept beside them. The map never mixes models: at each time it shows the
 finest one that fills (90 % of) the view, and names it with its run in the
 bar (`entriesFor`). With a pack, the **Rain radar** bar has two more views:
 **Forecast**, in the radar's colours, for a week, and **Chance**, the share of the
-ensemble with at least 0.1 mm/h as a mean over the step (3 hours, 6 after six
-days), Open-Meteo's `precipitation_probability`. To add a country's model,
-add it to `MODELS` with its grid. Aer (`../aer/`) reads the same pack. A run packed before a layer was added
+ensemble with at least 0.1 mm/h as a mean over the step (an hour for MeteoSwiss;
+for ECMWF 3, 6 after six days), Open-Meteo's `precipitation_probability`.
+MeteoSwiss's few forecasts at 1 to 2 km would give a speckled chance, so it is
+averaged over about 10 km (`around`). To add a country's model,
+add it to `MODELS` with its grid. Aer (`../aer/`) reads the same pack; the 24-hour totals and the storms are only for it. A run packed before a layer was added
 to the tool is made again. To make a pack:
 
 ```sh

@@ -15,7 +15,7 @@ import { placeTime, HOUR, DAY } from './place-time.js';
 import { packAhead } from './pack-ahead.js';
 import { weatherMap, viewOf } from './map.js';
 import { RATES, ratePlace, rainGradient, chanceAlone, cover, ranks, inkOf, SIDE } from './rain.js';
-import { SCALES, gradientOf, cloudColor } from './fields.js';
+import { SCALES, gradientOf, cloudColor, riskColor } from './fields.js';
 import { symbol } from './symbols.js';
 import { createPanorama, openView } from './panorama.js';
 import { almanacCards } from './almanac.js';
@@ -37,14 +37,26 @@ const compass = degrees => t('N NE E SE S SW W NW').split(' ')[Math.round(((degr
 // "Clear" is elsewhere a command (to erase), with another translation.
 const skyWords = code => { const { label } = weatherKind(code); return t(label === 'Clear' ? 'Clear sky' : label); };
 
-// The map's layers and theirs in the pack.
-const LAYERS = { rain: 'rain', cloud: 'cloud', temperature: 'temperature', wind: 'wind0', snow: 'snow' };
+// The maps, in the order of their list: each one's name, its layer in the pack
+// and its sign. rain24 and fresh24 are totals of the 24 hours from the time shown.
+const MAPS = {
+  rain: ['Rain', 'rain', '<path d="M12 3c4 5 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2-6 6-11Z"/>'],
+  rain24: ['Rain in 24 hours', 'rain24', '<path d="M6 4v13a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V4M6 12h12M10 8h4"/>'],
+  storm: ['Thunderstorms', 'storm', '<path d="m13 3-7 11h5l-1 7 8-12h-6Z"/>'],
+  cloud: ['Clouds', 'cloud', '<path d="M7 19a4.500 4.500 0 0 1 0-9 6 6 0 0 1 11.500 1A4 4 0 0 1 18 19Z"/>'],
+  temperature: ['Temperature', 'temperature', '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM12 9v8"/>'],
+  wind: ['Wind', 'wind0', '<path d="M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h7"/>'],
+  gusts: ['Gusts', 'wind0', '<path d="M6 21V4l13 2.500v5L6 14M12.500 5.500v7"/>'],
+  fresh24: ['Fresh snow in 24 hours', 'fresh24', '<path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9"/>'],
+  snow: ['Snow depth', 'snow', '<path d="M3 20h18M4 16c3-4 5-4 8-1s5 1 8-2M12 3v6M9.500 6.500 12 9l2.500-2.500"/>'],
+};
+const signOf = name => `<svg viewBox="0 0 24 24" stroke-linejoin="round" aria-hidden="true">${MAPS[name][2]}</svg>`;
 const START = { name: 'Riva del Garda', lat: 45.8835, lon: 10.8415 };
 const darkScheme = matchMedia('(prefers-color-scheme: dark)'), theme = () => darkScheme.matches ? 'dark' : 'light';
-let place = remembered('place', START), clock = placeTime(place.lat, place.lon), layer = LAYERS[remembered('layer', 'rain')] ? remembered('layer', 'rain') : 'rain';
+let place = remembered('place', START), clock = placeTime(place.lat, place.lon), layer = Object.hasOwn(MAPS, remembered('layer', 'rain')) ? remembered('layer', 'rain') : 'rain';
 // The model chosen for the place, or '' for the median of all; and those of
 // the map's pack that are the same.
-const IN_PACK = { meteoswiss_icon_ch1: ['icon-ch1'], italia_meteo_arpae_icon_2i: ['icon-2i'], ecmwf_ifs: ['ecmwf', 'ecmwf-aloft'] };
+const IN_PACK = { meteoswiss_icon_ch1: ['icon-ch1'], italia_meteo_arpae_icon_2i: ['icon-2i'], ecmwf_ifs: ['ecmwf', 'ecmwf-aloft', 'ecmwf-chance'] };
 const modelOf = id => PLACE_MODELS.find(m => m.id === id);
 let model = modelOf(remembered('model', '')) ? remembered('model', '') : '';
 // `moment` is the time of the sky, to the minute; `time` the forecast hour
@@ -73,12 +85,17 @@ function openMap() {
 }
 // The bar at the bottom: one button for each view.
 function showView(name) {
+  if (name !== document.body.dataset.view) document.querySelector('main').scrollTop = 0;
   document.body.dataset.view = name;
-  for (const b of $('views').children) b.setAttribute('aria-current', String(b.dataset.view === name));
+  // The credits are a page of the options.
+  for (const b of $('views').children) b.setAttribute('aria-current', String(b.dataset.view === (name === 'credits' ? 'options' : name)));
+  if (hours.length) { placeStrip(); showWhen(); }
   if (mapShown()) openMap();
   if (almanacShown()) { almanacDay = live ? null : clock.dayOf(moment); showAlmanac(); }
 }
 $('views').onclick = event => { const b = event.target.closest('[data-view]'); if (b) showView(b.dataset.view); };
+$('open-credits').onclick = () => { showView('credits'); $('close-credits').focus(); };
+$('close-credits').onclick = () => { showView('options'); $('open-credits').focus(); };
 // ---- The almanac ----
 // It opens on the day shown elsewhere, then goes from day to day on its own.
 // `almanacDay`: that day (clock.dayOf), or null for today, whichever it is.
@@ -119,12 +136,14 @@ async function drawMap() {
   clearTimeout(retry);
   if (!map || !mapShown()) return;
   try {
-    const got = await weather.draw({ layer, time, prefer: IN_PACK[model] });
+    await pack.open(); findStops();
+    const got = await weather.draw({ layer, time: mapTime, prefer: IN_PACK[model] });
     if (got) { shown = pack.ready ? got : 'failed'; legend(); }
   } catch (error) { console.warn('Forecast', error); shown = 'failed'; legend(); }
   // The pack asks again a minute after a failure.
   clearTimeout(retry); if (shown === 'failed') retry = setTimeout(settled, 61e3);
 }
+const NOTHING = { storm: 'No thunderstorms expected', rain24: 'No rain here', fresh24: 'No fresh snow here' };
 function legend() {
   const box = $('legend');
   box.replaceChildren();
@@ -132,10 +151,14 @@ function legend() {
   if (shown === 'failed') { box.append(node('small', t(navigator.onLine === false ? 'The map needs a connection' : 'The forecast did not load'))); return; }
   const { amount, chance, wind } = shown, field = amount || wind || chance || shown.field, scale = shown.field && SCALES[shown.layer];
   if (scale) {
-    const snowy = shown.layer === 'snow', ramp = node('i'), marks = node('div', '', 'rates inner');
+    const ramp = node('i'), marks = node('div', '', 'rates inner');
     ramp.style.background = gradientOf(shown.layer, theme());
     for (const v of scale.marks) { const mark = node('span', String(v).replace('-', '−')); mark.style.left = `${scale.place(v) * 100}%`; marks.append(mark); }
-    box.append(node('b', t(snowy ? 'Snow, cm' : 'Temperature, °C')), ramp, marks);
+    box.append(node('b', t(scale.title)), ramp, marks);
+  } else if (shown.layer === 'storm' && shown.field) {
+    const levels = node('div', '', 'levels');
+    ['Possible', 'Likely', 'Expected'].forEach((words, i) => { const level = node('span'), dot = node('i'); dot.style.background = `rgb(${riskColor(i + 1).slice(0, 3)})`; level.append(dot, t(words)); levels.append(level); });
+    box.append(levels);
   } else if (shown.field) for (const [words, low] of [['Low cloud', 100], ['Middle and high cloud', 0]]) {
     const veil = node('i', '', 'veil'), color = (cover, [r, g, b, a] = cloudColor(cover, low && cover, theme())) => `rgba(${r},${g},${b},${a / 255})`;
     veil.style.background = `linear-gradient(90deg,${color(0)},${color(100)})`;
@@ -160,21 +183,33 @@ function legend() {
     swatch.append(String(speed)); swatches.append(swatch);
   }
   if (swatches.childElementCount) box.append(node('b', t(chance ? 'Chance' : 'Wind, km/h')), swatches);
+  if (shown.empty && NOTHING[shown.layer]) box.append(node('small', t(NOTHING[shown.layer]), 'none'));
+  // The 24 hours of a total.
+  const stamp = when => `${clock.weekday(when)} ${clock.clock(when)}`;
+  if (shown.field && /24$/.test(shown.layer)) box.append(node('small', `${stamp(mapTime)} – ${stamp(mapTime + DAY)}`, 'span'));
   box.append(node('small', field ? say('{1}, run of {2}', field.name, `${clock.weekday(field.run)} ${clock.clock(field.run)}`) : t(tooFar() ? 'Only the chance of rain reaches this far' : 'No forecast here at this time')));
 }
 const mapView = () => ({ ...viewOf(map), prefer: IN_PACK[model] });
 // Whether the time is past the end of the layer (and not outside its map).
-const tooFar = () => { const last = pack.times(LAYERS[layer], mapView()).at(-1); return last !== undefined && time > last; };
+const tooFar = () => { const last = pack.times(MAPS[layer][1], mapView()).at(-1); return last !== undefined && mapTime > last; };
 // Rain comes ahead for everyone; of the other layers the one shown, then
 // the one looked at before it.
-const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')])].map(name => LAYERS[name]).filter(Boolean);
+const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')].map(name => MAPS[name]?.[1]).filter(Boolean))];
 const settled = () => drawMap().then(() => { if (map && mapShown()) ahead(mapView(), wanted()); });
 darkScheme.addEventListener('change', () => { if (map) { weather.setTheme(theme()); map.once('idle', drawMap); } });
-function showLayer() { for (const b of $('layers').children) b.setAttribute('aria-checked', String(b.dataset.layer === layer)); }
+// One button names the map shown and opens the list of all.
+$('layers').innerHTML = Object.entries(MAPS).map(([name, [words]]) => `<button type="button" role="radio" data-layer="${name}">${signOf(name)}<span>${words}</span></button>`).join('');
+function showLayer() {
+  for (const b of $('layers').children) b.setAttribute('aria-checked', String(b.dataset.layer === layer));
+  $('map-sign').innerHTML = signOf(layer); $('map-name').textContent = MAPS[layer][0];
+}
+$('open-maps').onclick = () => { $('maps').showModal(); $('layers').querySelector('[aria-checked=true]').focus(); };
+$('layers').onkeydown = event => { const s = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key], all = [...$('layers').children]; if (s) { event.preventDefault(); all[(all.indexOf(document.activeElement) + s + all.length) % all.length].focus(); } };
 $('layers').onclick = event => {
   const b = event.target.closest('[data-layer]'); if (!b) return;
   if (b.dataset.layer !== layer) remember('before', layer);
-  layer = b.dataset.layer; remember('layer', layer); b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  $('maps').close();
+  layer = b.dataset.layer; remember('layer', layer);
   showLayer(); settled();
 };
 showLayer();
@@ -287,21 +322,49 @@ let quiet = 0, drawing = 0;
 // evenly. Cells are counted from 0, with fractions.
 const cellOf = when => { const i = Math.max(0, hours.findLastIndex(h => h.t <= when)), next = hours[i + 1]; return next ? i + Math.max(0, when - hours[i].t) / (next.t - hours[i].t) : i; };
 const timeOf = cell => { const c = Math.max(0, Math.min(hours.length - 1, cell)), i = Math.floor(c), next = hours[i + 1]; return next ? hours[i].t + (c - i) * (next.t - hours[i].t) : hours[i].t; };
+// With the map the strip stops only at the times the map shown has: every
+// hour, or 3 or 6 further ahead, or for totals; it depends on the view too.
+// Past its last one, at every hour (there is no map, and the legend says so).
+// `stops`: those times; `mapTime`: the one shown, the nearest to `moment`.
+let stops = [], mapTime = time;
+const nearestStop = when => stops.length ? stops.reduce((a, b) => Math.abs(b - when) < Math.abs(a - when) ? b : a) : nearest(when)?.t ?? when;
+function findStops() {
+  if (!hours.length || !map) return;
+  let at = pack.times(MAPS[layer][1], mapView());
+  if (layer === 'rain') { const last = at.at(-1) ?? -Infinity; at = [...at, ...pack.times('chance', mapView()).filter(t => t > last)]; }
+  at = at.filter(t => t >= hours[0].t && t <= hours.at(-1).t);
+  const last = at.at(-1) ?? -Infinity, next = [...at, ...hours.map(h => h.t).filter(t => t > last)];
+  if (next.join() === stops.join()) return;
+  stops = next; mapTime = nearestStop(moment);
+  markStops(); if (mapShown()) { placeStrip(); showWhen(); }
+}
+// What the strip snaps to, inside its cells; hours without a map are faint.
+function markStops() {
+  for (const old of strip.querySelectorAll('.stop')) old.remove();
+  for (const cell of strip.children) cell.classList.toggle('off', stops.length > 0);
+  for (const t of stops) {
+    const at = cellOf(t), i = Math.floor(at), mark = node('s', '', 'stop');
+    mark.style.left = `${(at - i + .5) * WIDTH}px`; strip.children[i]?.querySelector('.hour').append(mark);
+    if (at === i) strip.children[i]?.classList.remove('off');
+  }
+}
+function placeStrip() { quiet = performance.now() + 150; strip.scrollLeft = cellOf(mapShown() ? mapTime : moment) * WIDTH + WIDTH / 2; }
 // `scroll`: move the strip too; `now`: from here on follow the present;
 // `running`: one of many small steps; `still`: no movement to be seen.
 function setTime(when, { scroll = true, now = false, running = false, still = false } = {}) {
-  const h = nearest(when); if (!h) return;
-  const same = running && h.t === time;
-  live = now; time = h.t; moment = Math.max(hours[0].t, Math.min(hours.at(-1).t, when));
+  if (!hours.length) return;
+  if (mapShown() && !now) when = nearestStop(when);
+  const h = nearest(when), stop = nearestStop(when), same = running && h.t === time && stop === mapTime;
+  live = now; time = h.t; mapTime = stop; moment = Math.max(hours[0].t, Math.min(hours.at(-1).t, when));
   if (same) showWhen(); else { numbers(); viewNote(); clearTimeout(drawing); drawing = setTimeout(drawMap, 60); }
-  if (scroll) { quiet = performance.now() + 150; strip.scrollLeft = cellOf(moment) * WIDTH + WIDTH / 2; }
+  if (scroll) placeStrip();
   clearTimeout(settle);
   if (still) drawView(); else { drawView('time'); settle = setTimeout(() => drawView(), 220); }
 }
 const toNow = options => setTime(Date.now(), { ...options, now: true });
 // The same time again, after the hours have changed.
 const sameTime = () => live ? toNow() : setTime(moment);
-function showWhen() { $('when').textContent = nearest(time) ? `${clock.day(moment)}, ${clock.clock(moment)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
+function showWhen() { const at = mapShown() ? mapTime : moment; $('when').textContent = nearest(time) ? `${clock.day(at)}, ${clock.clock(at)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
 function numbers() {
   const h = nearest(time);
   showWhen();
@@ -355,12 +418,13 @@ $('model').onchange = async event => {
 strip.onscroll = () => {
   if (performance.now() < quiet || !hours.length) return;
   const cell = strip.scrollLeft / WIDTH - .5;
+  if (mapShown()) { const stop = nearestStop(timeOf(cell)); if (stop !== mapTime) setTime(stop, { scroll: false, running: true }); return; }
   // Less than a pixel is rounding, not a movement.
   if (Math.abs(Math.max(0, cell) - cellOf(moment)) * WIDTH > 1) setTime(timeOf(cell), { scroll: false, running: true });
 };
 strip.onpointerdown = () => { if (playing) stop(); };
 strip.onclick = event => { const cell = event.target.closest('.h'); if (cell) setTime(hours[[...strip.children].indexOf(cell)].t); };
-strip.onkeydown = event => { const s = { ArrowLeft: -1, ArrowRight: 1 }[event.key], next = s && hours[hours.indexOf(nearest(time)) + s]; if (next) { event.preventDefault(); setTime(next.t); } };
+strip.onkeydown = event => { const s = { ArrowLeft: -1, ArrowRight: 1 }[event.key], next = s && (mapShown() && stops.length ? stops[stops.indexOf(mapTime) + s] : hours[hours.indexOf(nearest(time)) + s]?.t); if (next) { event.preventDefault(); setTime(next); } };
 $('days').onclick = event => { const row = event.target.closest('.d'); if (row) setTime(pictureTime(+row.dataset.day)); };
 $('to-now').onclick = () => { stop(); toNow(); };
 // Played, a cell of the strip lasts this long.
@@ -371,6 +435,11 @@ $('play').onclick = () => {
   if (playing) return stop();
   let before = performance.now();
   const step = now => {
+    // Over the map, from one of its times to the next.
+    if (mapShown()) {
+      if (now - before >= CELL_MS) { before = now; const next = stops[stops.indexOf(mapTime) + 1]; if (!next || document.hidden) return stop(); setTime(next); }
+      playing = requestAnimationFrame(step); return;
+    }
     const cell = cellOf(moment) + Math.max(0, Math.min(100, now - before)) / CELL_MS; before = now;
     if (cell >= hours.length - 1 || document.hidden) { if (hours.length) setTime(timeOf(cell)); return stop(); }
     setTime(timeOf(cell), { running: true }); playing = requestAnimationFrame(step);
@@ -400,6 +469,8 @@ function render() {
     return h.maybe ? `<div class="h maybe">${top}<u style="--mm:${chance * .6}px"></u><b>${chance}%</b></div>`
       : `<div class="h">${top}${symbol(h.code, h.day)}<span>${Math.round(h.temperature)}°</span><small>${h.apparent == null ? '' : `${Math.round(h.apparent)}°`}</small><u style="--mm:${h.precipitation < .1 ? 0 : Math.min(14, 3 + h.precipitation * 3)}px"></u><b>${chance >= 10 ? `${chance}%` : ''}</b><span class="wind">${h.wind == null ? '' : Math.round(h.wind)}<i>${h.gusts == null ? '' : `/${Math.round(h.gusts)}`}</i></span><span class="badges">${uvCell(h.uv)}${airCell(h)}</span>${extra(([, of]) => of(h))}</div>`;
   }).join('');
+  // Other hours: the map's times among them.
+  stops = []; findStops();
   // What each row is, in front of the hours.
   $('rows').innerHTML = `<small class="hour"></small><svg></svg><span>°C</span><small>${t('feels')}</small><u>mm</u><b>${t('chance')}</b><span class="wind">km/h</span><span class="badges">UV · ${t('air')}</span>${extra(([label]) => label())}`;
   const days = new Map(), today = clock.dayOf(Date.now());
@@ -565,7 +636,6 @@ function find() {
 input.oninput = find;
 input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); $('search-results').querySelector('button')?.click(); } };
 $('open-search').onclick = $('place-name').onclick = $('almanac-place').onclick = () => { input.value = ''; dialog.showModal(); find(); input.focus(); };
-$('open-options').onclick = () => $('options').showModal();
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', event => { if (event.target === d) d.close(); });
 // The same from the bar at the top and from the search.
 $('here').onclick = $('locate').onclick = () => {
@@ -583,4 +653,4 @@ load();
 if ('serviceWorker' in navigator) offerUpdates(navigator.serviceWorker.register('./sw.js'), { version: APP_SHELL_VERSION, box: $('update') });
 // For tests.
 export { map, panorama, setTime, drawMap };
-export const state = () => ({ place, time, moment, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded });
+export const state = () => ({ place, time, moment, mapTime, stops, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded });

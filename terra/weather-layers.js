@@ -874,7 +874,8 @@ export function rainForecastOverlay(map, { pack, view = 'forecast', under = [], 
   function words() {
     const c = map.getCenter(), value = field && rainAt(field, c.lng, c.lat), hours = field && Math.round(field.hours);
     ui.text(!field ? '' : view === 'chance' ? chanceText(value) : rainText(value));
-    ui.$('.rain-note').textContent = !field ? '' : view === 'chance' ? `Out of 51 forecasts, how many have at least 0.1 mm/h of rain or melted snow over the ${hours} hours before the time shown.`
+    ui.$('.rain-note').textContent = !field ? '' : view === 'chance' ? hours > 1 ? `Out of ${field.members} forecasts, how many have at least 0.1 mm/h of rain or melted snow over the ${hours} hours before the time shown.`
+      : `Out of ${field.members} forecasts, how many have at least 0.1 mm of rain or melted snow in the hour before the time shown, averaged over about 10 km.`
       : hours > 1 ? `Rain, or melted snow: the mean over the ${hours} hours before the time shown.` : 'Rain, or melted snow, in the hour before the time shown.';
     ui.$('.model-note').textContent = field ? modelText(field) : '';
   }
@@ -1273,15 +1274,17 @@ export const heatColor = (c, theme = 'light') => Number.isNaN(c) ? [0, 0, 0, 0] 
 const mercatorY = lat => .5 - Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * RAD / 2)) / (2 * Math.PI), latitudeOf = y => (Math.atan(Math.exp((.5 - y) * 2 * Math.PI)) - Math.PI / 4) * 2 / RAD;
 // Numbers on the map, `cell` pixels apart and fixed to the ground: whole
 // degrees, or centimetres where there is snow; wider apart for a tilted view
-// that reaches far, at most about `max`. Also Aer's.
-export function numbersOf(field, layer, [west, south, east, north], zoom, { cell = 84, max = 900 } = {}) {
-  const features = [], read = { grid: field.grid, codes: field.planes[0], of: layer === 'temperature' ? temperatureOf : snowOf };
+// that reaches far, at most about `max`. Also Aer's, which gives other layers
+// with `of` (byte → value) and `text` (value → text, or null for none).
+export function numbersOf(field, layer, [west, south, east, north], zoom, { cell = 84, max = 900, of = layer === 'temperature' ? temperatureOf : snowOf,
+  text = v => layer === 'temperature' ? `${Math.round(v) || 0}°` : v < 1 ? null : String(v < 10 ? Math.round(v) : Math.round(v / 5) * 5) } = {}) {
+  const features = [], read = { grid: field.grid, codes: field.planes[0], of };
   let step = cell / (512 * 2 ** (Math.round(zoom * 2) / 2));
   while ((east - west) / 360 / step * (mercatorY(south) - mercatorY(north)) / step > max) step *= 2;
   for (let j = Math.ceil(mercatorY(north) / step); j * step < mercatorY(south); j++) for (let i = Math.ceil((west / 360 + .5) / step); i * step < east / 360 + .5; i++) {
-    const lon = ((i + (j % 2 ? .5 : 0)) * step - .5) * 360, lat = latitudeOf(j * step), v = rainAt(read, lon, lat);
-    if (v === null || layer === 'snow' && v < 1) continue;
-    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { text: layer === 'temperature' ? `${Math.round(v) || 0}°` : String(v < 10 ? Math.round(v) : Math.round(v / 5) * 5) } });
+    const lon = ((i + (j % 2 ? .5 : 0)) * step - .5) * 360, lat = latitudeOf(j * step), v = rainAt(read, lon, lat), words = v === null ? null : text(v);
+    if (words === null) continue;
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { text: words } });
   }
   return { type: 'FeatureCollection', features };
 }

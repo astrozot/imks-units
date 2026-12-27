@@ -14,8 +14,9 @@ a{color:var(--accent)}
 /* The panorama is 4:3, but never more than 46% of a wide or low screen. */
 body{display:grid;grid-template:min(75vw,46%) minmax(0,1fr) auto/minmax(0,1fr)}
 body[data-view=map]{grid-template-rows:minmax(0,1fr) auto auto}
+body:is([data-view=options],[data-view=credits]){grid-template-rows:env(safe-area-inset-top,0px) minmax(0,1fr) auto}
 body[data-view=almanac]{grid-template-rows:calc(env(safe-area-inset-top) + 60px) minmax(0,1fr) auto}
-[data-view=forecast]>#map,[data-view=forecast] :is(#layers,#map-note,#legend,#map-credit),[data-view=map]>#view,[data-view=map] :is(#days,#model-row,.credit),[data-view=almanac]>:is(#map,#view),[data-view=almanac] :is(#layers,#legend,#map-credit,.time,#days,.credit),body:not([data-view=almanac]) :is(#almanac,#almanac-place){display:none}
+[data-view=forecast]>#map,[data-view=forecast] :is(#open-maps,#map-note,#legend,#map-credit),[data-view=map]>#view,[data-view=map] :is(#days,#model-row,.credit),[data-view=almanac]>:is(#map,#view),[data-view=almanac] :is(#open-maps,#legend,#map-credit,.time,#days,.credit),body:not([data-view=almanac]) :is(#almanac,#almanac-place),body:not([data-view=options]) #options,body:not([data-view=credits]) #credits,body:is([data-view=options],[data-view=credits]) :is(#map,#view,header,#legend,#map-credit,.time,#days,.credit){display:none}
 #map,#view{grid-area:1/1;min-height:0}
 #views{grid-area:3/1;z-index:1;display:flex;justify-content:center;background:var(--sheet);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 #views button{flex:1;max-width:160px;height:52px;display:grid;place-content:center;justify-items:center;gap:1px;font-size:12px;color:var(--soft)}
@@ -28,20 +29,23 @@ header>*{pointer-events:auto}
 /* Clear of the panorama, solid elsewhere. */
 .bar .icon{width:40px;height:40px;border-radius:50%;color:#fff;background:#0005}body:not([data-view=forecast]) .bar .icon{color:inherit;background:var(--glass);box-shadow:0 1px 4px #0003}
 #here:disabled{animation:seeking 1s ease-in-out infinite alternate}@keyframes seeking{to{opacity:.4}}
-.icon{flex:none;width:44px;height:44px;display:grid;place-items:center}.icon svg{width:22px;height:22px}#open-options svg{stroke-width:3.5}
-#layers{grid-area:1/1;display:flex;gap:6px;justify-self:start;max-width:100%;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}#layers::-webkit-scrollbar{display:none}
-#layers button{flex:none;height:38px;padding:0 15px;border-radius:19px;background:var(--glass);box-shadow:0 1px 4px #0003;font-size:14px}
-#layers [aria-checked=true]{background:var(--ink);color:var(--sheet);font-weight:600}
+.icon{flex:none;width:44px;height:44px;display:grid;place-items:center}.icon svg{width:22px;height:22px}
+/* The map shown, and the list of all of them under it. */
+#open-maps{grid-area:1/1;justify-self:start;max-width:100%;height:40px;padding:0 10px 0 12px;display:flex;align-items:center;gap:8px;border-radius:20px;background:var(--glass);box-shadow:0 1px 4px #0003;font-size:15px;font-weight:600}
+#open-maps svg{display:block;flex:none;width:20px;height:20px}#map-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#maps{margin-left:10px;width:max-content;min-width:240px;max-width:calc(100vw - 20px);padding:6px}
+#layers button{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:0 16px 0 12px;border-radius:11px;text-align:left;font-size:16px}#layers svg{flex:none;width:22px;height:22px;stroke-width:1.8;color:var(--soft)}
+#layers [aria-checked=true]{background:var(--pick);font-weight:600}#layers [aria-checked=true] svg{color:var(--accent)}
 #legend{position:absolute;left:10px;bottom:calc(100% + 10px);padding:6px 10px;border-radius:9px;background:var(--glass);font-size:12px;display:grid;grid-template-columns:auto 150px;gap:2px 8px;align-items:center;pointer-events:none}
 #legend:empty{display:none}
-#legend i{height:7px;border-radius:4px}#legend .veil{height:11px}#legend small{grid-column:1/-1;color:var(--soft);font-size:11px}
+#legend i{height:7px;border-radius:4px}#legend .veil{height:11px}#legend .levels{grid-column:1/-1;display:flex;gap:12px}#legend .levels span{display:flex;align-items:center;gap:5px}#legend .levels i{width:12px;height:12px}#legend .span,#legend .none{color:inherit;font-weight:600}#legend small{grid-column:1/-1;color:var(--soft);font-size:11px}
 #legend .rates{grid-column:2;position:relative;height:16px}.rates span{position:absolute;transform:translateX(-50%)}.rates span:first-child{transform:none}.rates span:last-child{transform:translateX(-100%)}#legend .inner span{transform:translateX(-50%)}
 #legend .swatches{display:flex;justify-content:space-between}.swatches span{display:grid;justify-items:center;gap:1px}
 .swatches canvas{width:30px;height:16px;border-radius:3px;box-shadow:0 0 0 1px var(--line)}.swatches svg{width:22px;height:22px}
 main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background:var(--sheet);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px #0003;scrollbar-width:thin;overscroll-behavior:contain}
 [data-view=map]>main{overflow:visible}
 /* The almanac: a page of its own, under the place and the buttons. */
-[data-view=almanac]>main{margin-top:0;border-radius:0;box-shadow:none}
+body:is([data-view=almanac],[data-view=options],[data-view=credits])>main{margin-top:0;border-radius:0;box-shadow:none}
 #almanac-place{grid-area:1/1;justify-self:start;max-width:100%;height:40px;padding:0 6px;font-size:18px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #almanac{max-width:760px;margin:auto;padding:4px 16px 16px}
 .dates{display:flex;align-items:center;gap:8px}.dates button{flex:none;height:40px;min-width:40px;padding:0 9px;border-radius:20px;background:var(--line);font-size:14px;display:grid;place-items:center}.dates svg{width:20px}
@@ -81,7 +85,7 @@ main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background
 .h.maybe u{height:69px}.h.maybe u::before{background:var(--maybe)}
 #model-row{display:flex;align-items:center;gap:10px;padding:4px 16px;border-bottom:1px solid var(--line);font-size:14px}#model-row span{color:var(--soft)}#model{flex:1;min-width:0;height:36px;padding:0 10px;font:16px system-ui,sans-serif;color:inherit;background:var(--glass);border:1px solid var(--line);border-radius:12px;text-overflow:ellipsis}
 /* Under the map the hours are only times and rain. */
-[data-view=map] .h>:not(em,.hour,u),[data-view=map] #rows{display:none}[data-view=map] #hours{min-height:0;border:0}[data-view=map] .h.maybe u{height:22px}[data-view=map] .h.maybe u::before{height:calc(var(--mm)*.36)}
+[data-view=map] .h>:not(em,.hour,u),[data-view=map] #rows{display:none}[data-view=map] #hours{min-height:0;border:0;scroll-snap-type:x mandatory}.stop{position:absolute;top:0;width:2px;height:1px;margin-left:-1px}[data-view=map] .stop{scroll-snap-align:center}[data-view=map] .h.off .hour{opacity:.35}[data-view=map] .h.maybe u{height:22px}[data-view=map] .h.maybe u::before{height:calc(var(--mm)*.36)}
 .h>.badges{display:flex;justify-content:center;gap:2px;height:18px;align-items:center}
 .wx-uv,.wx-aq{min-width:18px;height:15px;padding:0 2px;border-radius:4px;font-size:11px;line-height:15px;font-weight:600;color:#fff;background:var(--c,none);text-shadow:0 0 2px #0009}.wx-uv:empty,.wx-aq:empty{display:none}
 #rows{position:absolute;left:0;top:2px;width:auto;min-width:50px;padding:16px 6px 0 10px;text-align:left;color:var(--soft);background:var(--sheet);cursor:default;pointer-events:none}
@@ -103,13 +107,19 @@ main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background
 .dot{width:16px;height:16px;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 1px 5px #0007;pointer-events:none}
 dialog{width:min(520px,calc(100vw - 20px));max-height:calc(100dvh - env(safe-area-inset-top) - 20px);margin:calc(env(safe-area-inset-top) + 10px) auto auto;padding:12px 16px 16px;border:0;border-radius:16px;background:var(--sheet);color:var(--ink);box-shadow:0 8px 40px #0006;overflow-y:auto}
 dialog::backdrop{background:#0006}
-dialog form{display:flex;align-items:center;gap:6px}dialog form .icon:last-child{margin-right:-10px}dialog h2{flex:1;font-size:18px;margin:0}dialog h3{font-size:15px;margin:16px 0 2px}dialog p{margin:4px 0}
+dialog form{display:flex;align-items:center;gap:6px}dialog form .icon:last-child{margin-right:-10px}
 #search-input{flex:1;min-width:0;height:44px;padding:0 12px;font:16px system-ui,sans-serif;color:inherit;background:var(--glass);border:1px solid var(--line);border-radius:12px}
 #search-hint{color:var(--soft);font-size:13px;margin:8px 2px}#search-hint:empty{display:none}
 #search-results{list-style:none;margin:0;padding:0}#search-results button{width:100%;min-height:48px;padding:5px 2px;text-align:left;border-bottom:1px solid var(--line)}#search-results small{display:block;color:var(--soft)}
-#options label{display:flex;justify-content:space-between;align-items:center;margin-top:8px}#options select{font:16px system-ui,sans-serif;height:44px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--glass);color:inherit}
+#options,#credits{max-width:760px;margin:auto;padding:14px 16px 20px}#options h2,#credits h2{font-size:22px;margin:0 0 8px}#options h3,#credits h3{font-size:15px;margin:20px 0 2px}#credits p{margin:4px 0}
+#options label,#open-credits{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:48px;border-bottom:1px solid var(--line)}#open-credits{margin-top:20px;border-top:1px solid var(--line)}#open-credits svg,#close-credits svg{width:20px;height:20px}
+#close-credits{display:flex;align-items:center;gap:2px;height:44px;margin:-8px 0 0 -6px;color:var(--accent)}
+#options select{font:16px system-ui,sans-serif;height:44px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--glass);color:inherit}
 #options input{width:22px;height:22px;accent-color:var(--accent)}
 .sources{font-size:13px;color:var(--soft)}
+/* On a phone the legend is above the map's credit, not beside it. */
+@media(max-width:599px){#legend{bottom:calc(100% + 32px)}}
+@media(max-width:359px){#open-maps{grid-area:1/1/auto/-1}[data-view=map] .bar{grid-area:2/2;flex-direction:column}}
 @media(min-width:800px){
   .moment,#model-row,#days,.credit,#update{width:100%;max-width:760px;margin-inline:auto}
 }

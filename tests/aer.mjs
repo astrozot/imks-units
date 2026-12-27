@@ -1,9 +1,9 @@
 // Aer's parts without a browser. node tests/aer.mjs
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { rainCode, chanceCode, temperatureCode, snowCode, coverCode, NONE } from '../terra/weather-pack.js';
+import { rainCode, chanceCode, temperatureCode, snowCode, stormCode, coverCode, NONE } from '../terra/weather-pack.js';
 import { rainColor, ratePlace, RATES, cover, LEAST, ranks, inkOf, SIDE, paintRain, mercatorY, latitudeOf } from '../aer/rain.js';
-import { heatColor, depthColor, cloudColor, SCALES, paintField, numbersOf } from '../aer/fields.js';
+import { gustColor, soakColor, freshColor, riskColor, gustField, heatColor, depthColor, cloudColor, SCALES, paintField, numbersOf } from '../aer/fields.js';
 import { placeTime, HOUR, DAY } from '../aer/place-time.js';
 import { packAhead, filesFor } from '../aer/pack-ahead.js';
 import { openView, lookUp, nightGain } from '../aer/panorama.js';
@@ -56,6 +56,15 @@ assert.equal(dot('snow', field(0))[3], 0); assert.equal(dot('temperature', field
 const figures = (layer, code) => numbersOf(field(code), layer, [5, 44, 9, 47], 7).features.map(f => f.properties.text);
 assert.ok(figures('temperature', temperatureCode(-.5)).length > 10 && figures('temperature', temperatureCode(-.4)).every(v => v === '0°' || v === '-1°'));
 assert.deepEqual(new Set(figures('snow', snowCode(42))), new Set(['40'])); assert.deepEqual(figures('snow', 0), []);
+
+// Gusts, 24-hour totals and storms: nothing for little, then their colours and round numbers.
+assert.deepEqual([gustColor(5), soakColor(.2), freshColor(.3), riskColor(0)].map(c => c[3]), [0, 0, 0, 0]);
+assert.ok(gustColor(80)[3] > 200 && soakColor(40)[3] > 200 && freshColor(30)[3] > 200 && riskColor(3)[3] > riskColor(1)[3]);
+const blow = gustField({ shape: grid, gusts: new Float32Array(grid.nx * grid.ny).fill(63), name: 'X', run: 0 });
+assert.deepEqual(dot('gusts', blow), gustColor(64)); assert.deepEqual(new Set(numbersOf(blow, 'gusts', [5, 44, 9, 47], 7).features.map(f => f.properties.text)), new Set(['65']));
+assert.equal(dot('gusts', gustField({ shape: grid, gusts: new Float32Array(grid.nx * grid.ny).fill(NaN) }))[3], 0);
+assert.deepEqual([new Set(figures('rain24', rainCode(43))), new Set(figures('fresh24', snowCode(8))), figures('rain24', rainCode(.4))], [new Set(['45']), new Set(['8']), []]);
+assert.deepEqual(dot('storm', field(stormCode(2))), riskColor(2));
 
 // The place's clock, also across the changes of March and October.
 const rome = placeTime(45.88, 10.84), athens = placeTime(37.98, 23.73), t = Date.UTC(2027, 0, 5, 23, 30);
