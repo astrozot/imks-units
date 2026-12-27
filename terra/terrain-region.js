@@ -5,6 +5,8 @@ import { sharedTiles, savedWriter, savedKey, savedMapVersions, reuseMapTile } fr
 import { decodeWaterTile } from '../js/terrainwater.js';
 import { LANDCOVER_SCHEMES } from '../js/terrainlandcover.js';
 import { decodeTerrainNameResponse, validateTerrainNameRows } from '../js/terrainnames.js';
+import { HEIGHTS_INDEX_URL, heightTiles } from '../js/buildingheights.js';
+import { LAMP_RINGS } from '../js/nightlights.js';
 import { OSM_WATER_RINGS, OSM_WATER_TILEJSON, decodeWater, rasterizeWaterTile } from '../js/terrainosmwater.js';
 import { TILE_RELAY } from './config.js';
 // OpenFreeMap's per-download limits (download.js MAX_BASE_TILES, MAX_BASE_BYTES).
@@ -75,7 +77,7 @@ export async function downloadWalkingTerrain({ bounds, signal, progress = () => 
     const data = await response.arrayBuffer(); fetched += data.byteLength;
     record(job.url, await into.put(job.url, data, response.headers, response.status), true);
   };
-  const step = () => progress(`Downloading walking terrain… ${++done}/${jobs.length + 6} · ${(fetched / 1e6).toFixed(1)} MB${reused ? ` · ${reused} already saved` : ''}`);
+  const step = () => progress(`Downloading walking terrain… ${++done}/${jobs.length + 7} · ${(fetched / 1e6).toFixed(1)} MB${reused ? ` · ${reused} already saved` : ''}`);
   const read = async job => {
     localSignal.throwIfAborted();
     const kept = await shared.reuse(job.url, { okOnly: false });
@@ -127,6 +129,14 @@ export async function downloadWalkingTerrain({ bounds, signal, progress = () => 
         jobs.push({ kind: 'names', info, url: new URL(`${key}.json.gz?v=${info.sha256}`, root).href });
       }
     }
+    // The heights of its buildings, where there are any (best effort: without
+    // them they are guessed).
+    try {
+      const response = await fetchTile(HEIGHTS_INDEX_URL, localSignal), index = await response.clone().json(), z = OSM_WATER_RINGS[LAMP_RINGS - 1].zoom;
+      const found = heightTiles(index, sourceTiles(expandedBounds(bounds, Math.SQRT2 * PANORAMA_RINGS[LAMP_RINGS - 1][1] + 1000), z));
+      if (found.length) { await save({ url: HEIGHTS_INDEX_URL }, response, catalogues); for (const { url } of found) jobs.push({ kind: 'heights', url }); }
+    } catch (error) { localSignal.throwIfAborted(); console.info('Building heights not saved:', error.message); }
+    done++;
     // OpenStreetMap water outlines for the views' inner rings: OpenFreeMap
     // tiles of the current snapshot, saved under their own URLs (as the
     // saved map's, which they mostly are: those are reused). New ones come

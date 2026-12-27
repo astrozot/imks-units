@@ -1181,13 +1181,19 @@ within 4 km, where ESA WorldCover has built-up ground, and farther out are
 spread over the built-up ground itself. Terrain hides them, and so do
 the OpenStreetMap buildings within 4 km, also where these are not shown. Shown
 (from dusk, or by day too), they stand solid in the view, in the light of the
-Sun, the sky and the Moon and in the mountains' and clouds' shadow, but cast
-none themselves, with flat roofs and doors toward the street,
+Sun, the sky and the Moon and in the mountains' and clouds' shadow, and cast
+their own on each other and on the ground (within about 1 km), with roofs whose shape is a guess from the
+outline (`js/roofs.js`: gables, hips, some flat) and doors toward the street,
 and the names of what is behind them are left out (not over the camera). Their
 colours, windows and doors are invented; their walls and the streets catch the light of the lamps near them, and
 within some 200 m the walls have windows (regular rows: no map has the real
 ones), lit by the hour like the others. Most have
-no height in OpenStreetMap; it is then estimated from the known heights within
+no height in OpenStreetMap. In Trentino they get it from EUBUCCO
+(`js/buildingheights.js`, `data/building-heights/`): first the Province's own
+survey, to the top of the roof, for about two thirds of the outlines; then
+OpenStreetMap's; then EUBUCCO's estimate for that building. Saved areas keep
+these files too (those saved before need **Update panoramas**). Elsewhere the
+height is estimated from the known heights within
 some 150 m and from how densely the ground is built (two floors where houses
 stand apart, four in a dense centre, one for sheds). Where a kept landscape
 has no outlines, invisible houses strewn over the built-up ground hide a

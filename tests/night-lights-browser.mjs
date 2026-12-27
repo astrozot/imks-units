@@ -42,12 +42,20 @@ try{
   // The rain's haze takes a house where it is, not where the sky behind is.
   const wallUnder=extra=>{r.setLights(null,box(0,50,45,60));r.draw({W:600,H:400,radius:500,rotation:lookAt(0,20),sun:{az:180,alt:40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:0,lift:0,buildings:'always',...extra});const g=c.getContext('webgl2'),p=new Uint8Array(4);g.readPixels(Math.round(c.width/2)+3,Math.round(c.height/2)+3,1,1,g.RGBA,g.UNSIGNED_BYTE,p);return[...p.slice(0,3)];};
   const veil={clear:wallUnder({}),rain:wallUnder({precipitation:{active:true,visibility:3000}})};
-  return{when,veil,open:seen(null),behind:seen(box(0,100,10,10)),aside:seen(box(40,100,10,10)),above:seen(box(0,100,10,10),30),low:seen(box(0,100,10,-1)),inside:seen(box(3,2,10,10)),own:seen(box(0,1010,10,10)),turned:seen(box(0,100,10,10),0,20),torn:covered({walls:Float32Array.from([5,-20,-4000,-20,-7,.0001,-2,-2,0,0]),reach:4000,mapped:true}),rooms:{evening:front(.6),night:front(.05),error:0}};
+  // The shadow of a house 60 m north, the Sun in the south at 40°: on the
+  // ground behind it, on a house there, and nowhere else.
+  const shade=(options={},alt=40)=>{const a=box(0,60,10,14),b=box(0,100,8,14),town={...a,walls:Float32Array.from([...a.walls,...b.walls])};r.setLights(null,town);const R=lookAt(0,-40),i=r.draw({W:600,H:400,radius:400,rotation:R,sun:{az:180,alt},moon:{az:180,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:true,eyeElevation:70,lift:70,buildings:'always',...options});
+   const g=c.getContext('webgl2'),p=new Uint8Array(4),d=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],at=q=>{const w=Math.hypot(...q)+d(q,R.slice(6,9));g.readPixels(Math.round((.5-400*d(q,R.slice(0,3))/w/300)*c.width/2+c.width/4),Math.round((.5+400*d(q,R.slice(3,6))/w/200)*c.height/2+c.height/4),1,1,g.RGBA,g.UNSIGNED_BYTE,p);return p[0]+p[1]+p[2];};
+   return{behind:at([0,80,-72]),beside:at([30,80,-72]),before:at([0,44,-72]),error:i.glError||g.getError()};};
+  const shadow={day:shade(),off:shade({shadows:false}),hidden:shade({buildings:'off'}),low:shade({},.3)};
+  return{shadow,when,veil,open:seen(null),behind:seen(box(0,100,10,10)),aside:seen(box(40,100,10,10)),above:seen(box(0,100,10,10),30),low:seen(box(0,100,10,-1)),inside:seen(box(3,2,10,10)),own:seen(box(0,1010,10,10)),turned:seen(box(0,100,10,10),0,20),torn:covered({walls:Float32Array.from([5,-20,-4000,-20,-7,.0001,-2,-2,0,0]),reach:4000,mapped:true}),rooms:{evening:front(.6),night:front(.05),error:0}};
  });
  console.log(JSON.stringify(out));
- const{when,veil}=out;delete out.when;delete out.veil;
+ const{shadow,when,veil}=out;delete out.shadow;delete out.when;delete out.veil;
  assert(veil.clear.every((v,k)=>Math.abs(v-veil.rain[k])<12),`rain hazes a house by its own distance (${JSON.stringify(veil)})`);
- for(const v of [...Object.values(out),...Object.values(when)])assert.equal(v.error,0);
+ assert(shadow.day.behind<shadow.day.beside*.8&&Math.abs(shadow.day.before-shadow.day.beside)<25,`a house's shadow falls behind it (${JSON.stringify(shadow)})`);
+ for(const k of ['off','hidden'])assert(Math.abs(shadow[k].behind-shadow[k].beside)<25,`no shadow (${k}, ${JSON.stringify(shadow[k])})`);
+ for(const v of [...Object.values(shadow),...Object.values(out),...Object.values(when)])assert.equal(v.error,0);
  assert.deepEqual(Object.entries(when).filter(([,v])=>v.houses).map(([k])=>k),['dayAlways','night','dark'],'when buildings show');
  assert(Math.abs(when.dayAlways.sum/when.day.sum-1)>.02,'a building by day changes the picture');
  assert(when.dark.sum<when.night.sum*.7,`without lights no windows are lit (${when.dark.sum}, ${when.night.sum})`);

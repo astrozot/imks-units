@@ -3,8 +3,9 @@
 import { providers, tilesFor, tileSampler, tileXY } from './terrainmodel.js';
 import { terrainHeights, commitTerrainHeights } from './terrainheights.js';
 import { loadWaterMask, waterLevels, WATER_TOLERANCE } from './terrainwater.js';
-import { loadOsmWater, osmWaterTemplate, decodeLayer, OSM_WATER_RINGS } from './terrainosmwater.js';
+import { loadOsmWater, osmWaterTemplate, decodeLayer, osmWaterTiles, OSM_WATER_RINGS } from './terrainosmwater.js';
 import { roadLamps, litRoad, buildingWindows, buildingOutlines, streetLines, groundStreet, litBuilding, BUILDING_LAYER, LAMP_LAYER, LAMP_RINGS } from './nightlights.js';
+import { loadHeights } from './buildingheights.js';
 import { findLakes, nearbyPalette, lakeMemory, paletteFromTable, LAKE_TABLE_URL } from './terrainlakes.js';
 import { PANORAMA_RINGS, TERRAIN_GEOMETRY_REVISION, TERRAIN_SURFACE_VERSION, nearFieldFor, EYE_HEIGHT, TERRAIN_GRID_SIZES, TERRAIN_DIVISIONS, meshHorizon } from './terrainmesh.js';
 import { terrainTileStore } from './terraintiles.js';
@@ -151,14 +152,16 @@ self.onmessage = async ({ data }) => {
     // them the rings keep the DEM contour.
     const osmTask = (async () => {
       try {
-        const template = data.options?.osmWaterTemplate || await osmWaterTemplate(offline ? store.fetch : undefined);
+        // The buildings' heights, where there are any (else they are guessed).
+        const heightsTask = loadHeights(OSM_WATER_RINGS.slice(0, LAMP_RINGS).flatMap(({ zoom }, k) => osmWaterTiles(place, rings[k][1], zoom).map(t => ({ z: zoom, x: t.ux, y: t.y }))), offline ? store.fetch : undefined).catch(() => null);
+        const template = data.options?.osmWaterTemplate || await osmWaterTemplate(offline ? store.fetch : undefined), known = await heightsTask;
         // The same tiles' streets give the lamps (nightlights.js), as far out
         // as all tiles were read. A failure there never costs the water.
         const lamps = Array.from({ length: LAMP_RINGS }, () => []), windows = lamps.map(() => []), buildings = lamps.map(() => []), streets = lamps.map(() => []);
         const onTile = ({ ring, z, ux, y }, buffer) => {
           if (!lamps[ring]) return;
           const area = { place, inner: ring ? rings[ring - 1][1] : 0, extent: rings[ring][1] }, tile = { z, x: ux, y };
-          try { roadLamps(lamps[ring], area, tile, decodeLayer(buffer, LAMP_LAYER, litRoad, 2)); const houses = decodeLayer(buffer, BUILDING_LAYER, litBuilding); buildingWindows(windows[ring], area, tile, houses); buildingOutlines(buildings[ring], area, tile, houses);
+          try { roadLamps(lamps[ring], area, tile, decodeLayer(buffer, LAMP_LAYER, litRoad, 2)); const houses = decodeLayer(buffer, BUILDING_LAYER, litBuilding); buildingWindows(windows[ring], area, tile, houses, known); buildingOutlines(buildings[ring], area, tile, houses, known);
             streetLines(streets[ring], area, ring, tile, decodeLayer(buffer, LAMP_LAYER, groundStreet, 2)); streetLines(streets[ring], area, ring, tile, decodeLayer(buffer, LAMP_LAYER, p => p.subclass === 'pedestrian'), true); }
           catch { lamps[ring] = null; }
         };
