@@ -442,20 +442,22 @@ async function showKept(mine) {
   showLast(mine);
   for (const d of forecastDays()) { const kept = await keptPicture(pictureKey('day', pictureTime(d))); if (mine !== visit) return; if (kept && !noonPictures.has(d)) setPicture(d, kept.blob, kept.gain); }
 }
-// Turning the view sideways; the direction is kept for the place.
+// Turning the view sideways; the direction is kept for the place. The days'
+// small pictures follow once it has been still for some seconds.
 function turn(degrees, done) {
   if (azimuth === null) return;
   azimuth = (azimuth + degrees + 360) % 360;
   drawView(done ? false : 'pan');
   if (!done) return;
+  panorama.hold();
   const all = { ...remembered('azimuths', {}) }; delete all[keyOf(place)];
   remember('azimuths', Object.fromEntries([...Object.entries(all).slice(-60), [keyOf(place), Math.round(azimuth * 10) / 10]]));
   drawDays();
 }
-let grip = null;
-pano.onpointerdown = event => { grip = event.clientX; pano.setPointerCapture(event.pointerId); };
-pano.onpointermove = event => { if (grip === null) return; const dx = event.clientX - grip; grip = event.clientX; if (dx) turn(-dx * 70 / pano.clientWidth, false); };
-pano.onpointerup = pano.onpointercancel = () => { if (grip !== null) { grip = null; turn(0, true); } };
+let grip = null, turned = false;
+pano.onpointerdown = event => { grip = event.clientX; turned = false; panorama.hold(Infinity); pano.setPointerCapture(event.pointerId); };
+pano.onpointermove = event => { if (grip === null) return; const dx = event.clientX - grip; grip = event.clientX; if (dx) { turned = true; turn(-dx * 70 / pano.clientWidth, false); } };
+pano.onpointerup = pano.onpointercancel = () => { if (grip === null) return; grip = null; if (turned) turn(0, true); else panorama.hold(); };
 pano.onkeydown = event => { const s = { ArrowLeft: -5, ArrowRight: 5 }[event.key]; if (s) { event.preventDefault(); turn(s, true); } };
 new ResizeObserver(() => drawView()).observe($('view'));
 

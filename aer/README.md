@@ -144,7 +144,8 @@ forecast's clouds, haze, snow line and rain. The kind, height and amount of
 the clouds are forecast, their shapes are not. It first looks to the most open
 side towards the south; drag it sideways to turn, and the direction is kept
 for that place. The height of the view is one for all directions of a place, so
-turning is only sideways. The night is drawn brighter than it is. Pictures are kept on
+turning is only sideways. The days' small pictures turn with it, once it has been
+still for four seconds. The night is drawn brighter than it is. Pictures are kept on
 the device and show at once the next time, while the terrain is prepared.
 
 **Place**: search a name or coordinates (Photon, OpenStreetMap; the lens widens

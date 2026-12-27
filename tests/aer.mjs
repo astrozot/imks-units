@@ -6,7 +6,7 @@ import { rainColor, ratePlace, RATES, cover, LEAST, ranks, inkOf, SIDE, paintRai
 import { breezeColor, breezeField, gustColor, soakColor, freshColor, riskColor, gustField, heatColor, depthColor, cloudColor, SCALES, paintField } from '../aer/fields.js';
 import { placeTime, HOUR, DAY } from '../aer/place-time.js';
 import { packAhead, filesFor } from '../aer/pack-ahead.js';
-import { openView, lookUp, nightGain } from '../aer/panorama.js';
+import { openView, lookUp, nightGain, createQuality, QUALITIES } from '../aer/panorama.js';
 import { toMinute, duration, skylineTimes, skylineAt } from '../aer/almanac.js';
 import { dailyAlmanac } from '../js/dayalmanac.js';
 import { horizontal } from '../js/astro.js';
@@ -193,5 +193,15 @@ for (const [, key] of [...page.matchAll(/(?:aria-label|title|placeholder)="([^"]
   assert.deepEqual([at(5.8), at(8), at(5.2)].map(c => c[3]), [waveColor(2)[3], waveColor(2)[3], 0]); assert.deepEqual(at(5.8).slice(0, 3), waveColor(2).slice(0, 3));
   // Arrows all alike, whatever the height, and none on land.
   const { field: high, way } = waveFields({ grid, planes: [shore, flat(speed(60)).codes, flat(speed(-80)).codes], name: 'A' }); assert.equal(high.planes.length, 1); assert.ok(Number.isNaN(way.u[0])); assert.deepEqual([way.u[8], way.v[8]].map(Math.round), [12, -16]);
+}
+{
+  // The panorama's quality while it moves: lower by steps on a slow device,
+  // unmoved by a few long frames, higher again when there is time to spare.
+  const q = createQuality(), run = (n, gap) => { for (let i = 0; i < n; i++) q.add(gap); return q.share; };
+  assert.equal(run(40, 17), 1); for (let i = 0; i < 10; i++) { run(3, 150); run(9, 17); } assert.equal(q.share, 1);
+  assert.equal(run(12, 90), QUALITIES[1]); assert.equal(run(24, 90), QUALITIES[2]); assert.ok(q.lowest);
+  assert.equal(run(12, 17), QUALITIES[1]); assert.equal(run(12, 17), 1);
+  // Time in proportion to the pixels: it settles instead of going up and down.
+  const seen = []; for (let i = 0; i < 300; i++) { q.add(70 * q.share ** 2); seen.push(q.share); } assert.equal(new Set(seen.slice(50)).size, 1); assert.equal(q.share, QUALITIES[1]);
 }
 console.log('Aer: rain colours, irregular texture and its share, place clock, almanac, files ahead, view direction and messages.');
