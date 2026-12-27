@@ -119,6 +119,13 @@ assert.ok(openView(skyline(20)) >= 110, 'never towards the north');
 assert.equal(lookUp(new Float32Array(3600), 180), 4); assert.ok(lookUp(skyline(20), 180) > 10);
 assert.equal(nightGain(20), 1); assert.equal(nightGain(-3), 1); assert.ok(nightGain(-20) > 2);
 
+// A landscape kept: the same after packing, NaN and odd lengths included, and smaller.
+{
+  const { pack, unpack } = await import('../aer/landscapes.js'), same = new Uint8Array([1, 2, 3]), surface = { place: [45, 11], none: NaN, gone: undefined, meshes: [{ positions: new Float32Array(5000).fill(.5), classes: same, water: null }, { classes: same, heights: new Uint16Array(new Uint16Array([9, 8, 7, 6]).buffer, 2, 2) }] };
+  const packed = await pack(surface), back = await unpack(structuredClone(packed)); assert.deepEqual(back, surface); assert.ok(packed.data.byteLength < 2000); assert.equal(packed.arrays.length, 3);
+  await assert.rejects(unpack({ ...packed, arrays: packed.arrays.slice(1) }));
+}
+
 // Messages: all four languages, same values; every one the app uses is there.
 const holes = text => [...text.matchAll(/\{\d+\}/g)].map(m => m[0]).sort();
 for (const [key, list] of Object.entries(messages)) {

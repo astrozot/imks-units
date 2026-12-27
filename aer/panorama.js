@@ -7,7 +7,7 @@ import { cloudLight } from '../js/cloudlayer.js';
 import { scatteringMedium, prepareScattering } from '../js/scattering.js';
 import { refractionCoefficient } from '../js/refraction.js';
 import { loadCloudProfile, cloudLayersSmooth, cloudDrift, snowForecasts, snowLineFrom, atmosphereFromForecast, forecastAt } from '../js/weather.js';
-import { computeWalkingView, cameraRotation } from '../terra/mountains.js';
+import { computeWalkingView, validMountainView, cameraRotation } from '../terra/mountains.js';
 import { createSky } from '../terra/sky.js';
 
 const RAD = Math.PI / 180, HOUR = 3600e3, FOV = 70, MOST_PIXELS = 1.6e6;
@@ -25,10 +25,15 @@ export const lookUp = (profile, az) => { const n = profile.length; let top = 0; 
 // factor on the finished picture that comes in through dusk.
 export const nightGain = sunAltitude => 1 + 1.6 * Math.max(0, Math.min(1, (-3 - sunAltitude) / 7));
 
-// `onState({ kind: 'building' | 'ready' | 'error', message })`.
-export function createPanorama({ onState = () => {} } = {}) {
+// Nothing of it is missing, so that it can be kept for good: also the ground's
+// colours, the lakes and their outlines.
+export const wholeLandscape = surface => !!validMountainView({ surface, labels: [] }) && !surface.metrics.water.osm?.error && !surface.metrics.water.osm?.failed && !surface.metrics.landCover.lakes?.error;
+
+// `onState({ kind: 'building' | 'ready' | 'weather' | 'whole' | 'error', message })`;
+// whole: the landscape just made can be kept. `kept(place)`: the one kept, or null.
+export function createPanorama({ onState = () => {}, kept = async () => null } = {}) {
   const canvas = document.createElement('canvas');
-  let renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, height = 4, latitudeLongitude = null, failed = false;
+  let renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, height = 4, latitudeLongitude = null, failed = false, whole = false, early = null;
   let main = null, queue = [], frame = 0, job = null, tries = 0, held = 0;
   // While it turns ('pan') or time runs ('time') the picture keeps its full
   // quality, unless the device proves too slow for that: the mean time
@@ -106,16 +111,31 @@ export function createPanorama({ onState = () => {} } = {}) {
   canvas.addEventListener('webglcontextrestored', () => { renderer = createTerrainRenderer(canvas); if (surface) renderer.setMeshes(surface.meshes); wake(); });
 
   return {
+    // Before the forecast is there: reads the landscape kept for the place, if
+    // any, and compiles what draws it. That holds the page up, so it waits for
+    // `shown`: the last picture on screen.
+    prepare(place, shown) {
+      const reading = kept(place);
+      early = { key: place.join(), landscape: shown.then(() => reading) };
+      early.landscape.then(old => { if (old) renderer ||= createTerrainRenderer(canvas); }).catch(() => { /* said by open */ });
+    },
     get surface() { return surface; },
+    // The landscape, once nothing of it is missing.
+    get whole() { return whole ? surface : null; },
     // Builds the skyline from a place; `weatherForecast` is its forecast.
     async open(place, weatherForecast) {
-      this.close();
+      const ahead = early;
+      this.close(); early = ahead;
       const mine = abort = new AbortController(), key = place.join();
       latitudeLongitude = key; forecast = weatherForecast;
       onState({ kind: 'building' });
       above(place, key);
       try {
-        const data = await computeWalkingView({ online: true }, place, { signal: mine.signal });
+        let old = await (early?.key === key ? early.landscape : kept(place));
+        early = null;
+        if (abort !== mine) return;
+        if (old && !validMountainView({ surface: old.surface, labels: [] })) { old.forget(); old = null; }
+        const data = old || await computeWalkingView({ online: true }, place, { signal: mine.signal });
         if (abort !== mine) { data.cancelCover?.(); return; }
         surface = data.surface; ground = surface.eye - 2;
         // One height for all directions, so that turning is only sideways.
@@ -127,10 +147,14 @@ export function createPanorama({ onState = () => {} } = {}) {
         onState({ kind: 'ready' });
         // The colours of the ground come after its shape.
         const cover = await data.cover;
-        if (abort !== mine || !cover?.cover) return;
-        surface.meshes.forEach((m, i) => { m.cover = cover.cover[i]; });
-        renderer.setCover(cover.cover);
-        onState({ kind: 'weather' });
+        if (abort !== mine) return;
+        if (cover) surface.metrics.landCover = cover.coverMetrics;
+        if (cover?.cover) {
+          surface.meshes.forEach((m, i) => { m.cover = cover.cover[i]; });
+          renderer.setCover(cover.cover);
+          onState({ kind: 'weather' });
+        }
+        if (!old && wholeLandscape(surface)) { whole = true; onState({ kind: 'whole' }); }
       } catch (error) {
         if (abort === mine) { failed = true; onState({ kind: 'error', message: error.message }); }
       }
@@ -147,7 +171,7 @@ export function createPanorama({ onState = () => {} } = {}) {
     // The small pictures, replacing those not yet drawn.
     pictures(list) { queue = list; wake(); },
     close() {
-      abort?.abort(); abort = null; failed = false; surface = forecast = profile = snow = lastAir = null; main = null; queue = []; job = null;
+      abort?.abort(); abort = null; failed = whole = false; early = null; surface = forecast = profile = snow = lastAir = null; main = null; queue = []; job = null;
       cancelAnimationFrame(frame); frame = 0;
     },
   };

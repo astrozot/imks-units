@@ -296,6 +296,25 @@ try {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/favourites-almanac.png` });
   await page.click('#almanac-name .star'); await view('forecast'); assert.deepEqual(await row(), [['Athína <b>', 'false']]); await page.click('#to-now');
 
+  // Their landscapes: the last four used are kept, those of places removed are not.
+  assert.deepEqual(await page.evaluate(async () => {
+    const L = await import('/aer/landscapes.js'), one = n => ({ n, profile: new Float32Array(1000).fill(n) }), out = [], there = async () => { const db = await new Promise(r => { const q = indexedDB.open('aer-landscapes', 1); q.onsuccess = () => r(q.result); }), keys = await new Promise(r => { const q = db.transaction('landscapes').objectStore('landscapes').getAllKeys(); q.onsuccess = () => r(q.result); }); db.close(); return keys.join(''); };
+    for (const [i, k] of [...'abcd'].entries()) await L.saveLandscape(k, one(i));
+    out.push((await L.restoreLandscape('a')).profile[999], await L.restoreLandscape('z')); await L.saveLandscape('e', one(4)); out.push(await there());
+    await L.saveLandscape('f', one(5), () => false); out.push(await there()); await L.retainLandscapes(['a', 'e']); out.push(await there()); await L.forgetLandscape('a'); out.push(await there(), await L.restoreLandscape('a')); await L.retainLandscapes([]); return out;
+  }), [0, null, 'acde', 'acde', 'ae', 'e', null]);
+
+  // The last picture of a place, of another hour, is there before its forecast; as none can be drawn here, it goes.
+  await page.evaluate(async () => {
+    const { lat, lon } = A.state().place, canvas = new OffscreenCanvas(8, 6); canvas.getContext('2d').fillRect(0, 0, 8, 6); const blob = await canvas.convertToBlob({ type: 'image/jpeg' });
+    const cache = await caches.open('aer-pictures'); for (const back of [30, 5]) await cache.put(`https://aer.invalid/${lat.toFixed(3)},${lon.toFixed(3)}/view/${Math.round(Date.now() / 36e5) - back}`, new Response(blob, { headers: { 'X-Gain': String(back) } }));
+  });
+  let answer; const wait = new Promise(r => { answer = r; }), hold = async route => { await wait; await route.fallback(); };
+  await page.evaluate(async () => { for (const k of await caches.keys()) if (/weather|forecast/i.test(k)) await caches.delete(k); });
+  await context.route(/open-meteo/, hold); await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); });
+  await settle(() => document.querySelector('#pano.drawn')?.style.getPropertyValue('--gain') === '5' && !A.state().hours.length); answer();
+  await settle(() => A.state().hours.length && !document.querySelector('#pano.drawn')); await context.unroute(/open-meteo/, hold);
+
   // The almanac: the Sun and the Moon alone, from day to day, over the skyline
   // kept from before (none can be made here), 10° high with a peak in the south.
   await page.evaluate(() => localStorage.setItem('aer:skylines', JSON.stringify({ [`${(45.8835).toFixed(3)},${(10.8415).toFixed(3)}`]: { ground: 70, profile: Array.from({ length: 3600 }, (_, i) => Math.abs(i - 1800) < 80 ? 50 : 10) } })));

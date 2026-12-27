@@ -153,7 +153,10 @@ or use your position (◎ at the top, or in the search). The name of the place i
 The star beside it adds it to the **favourites**, or removes it; a place without a
 name asks for one. They are a row over the hours of the forecast, where a tap
 changes place and keeps the time, and come first in the empty search. They are
-kept in this browser, apart from Terra's. Outside Europe there is no map forecast and no chance of
+kept in this browser, apart from Terra's. The finished landscapes of the last 4
+favourites used are kept too (`landscapes.js`, about 10 MB each): their panorama
+needs no download. Any place seen before shows its last picture at once, even of
+another hour, until the new one is drawn. Outside Europe there is no map forecast and no chance of
 rain, but the hours, the days and the panorama work.
 
 ## How it works

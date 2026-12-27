@@ -24,6 +24,7 @@ import { radarFrames } from '../js/radar.js';
 import { legendGradient, LEGEND_RATES, legendPosition, PAST as RADAR_NOW } from '../js/radar-core.js';
 import { createPanorama, openView } from './panorama.js';
 import { almanacCards } from './almanac.js';
+import { landscapeKey, restoreLandscape, saveLandscape, retainLandscapes, forgetLandscape } from './landscapes.js';
 import { offerUpdates } from '../js/updateoffer.js';
 
 const $ = id => document.getElementById(id);
@@ -360,13 +361,25 @@ function brieflyNote(text) {
   note = text; viewNote(); $('map-note').textContent = t(text);
   setTimeout(() => { $('map-note').textContent = ''; if (note === text) { note = ''; viewNote(); } }, 4000);
 }
-const panorama = createPanorama({ onState: ({ kind, message }) => {
+// The landscapes of the favourites are kept, for exactly their points.
+const isFavourite = key => favourites().some(p => landscapeKey(p) === key);
+async function keptLandscape([lat, lon]) {
+  const key = landscapeKey({ lat, lon }), surface = isFavourite(key) ? await restoreLandscape(key) : null;
+  return surface && { surface, forget: () => forgetLandscape(key) };
+}
+function keepLandscape() {
+  const key = landscapeKey(place);
+  if (panorama.whole && isFavourite(key)) saveLandscape(key, panorama.whole, () => isFavourite(key));
+}
+const panorama = createPanorama({ kept: keptLandscape, onState: ({ kind, message }) => {
+  if (kind === 'whole') return keepLandscape();
   if (kind === 'building') note = 'Drawing the panorama…';
   if (kind === 'error') { note = navigator.onLine === false ? 'The panorama needs a connection' : 'No panorama here right now'; console.warn('Panorama:', message); }
   if (kind === 'ready') { azimuth = remembered('azimuths', {})[keyOf(place)] ?? openView(panorama.surface.profile); }
   if (kind === 'ready' || kind === 'weather') { drawView(); drawDays(); }
   if (kind === 'ready') { keepSkyline(); if (!hours.length) note = ''; }
   skylineFailed = kind === 'error';
+  if (skylineFailed || kind === 'ready' && !hours.length) giveBack();
   showAlmanac(); viewNote();
 } });
 // `moving`: 'pan' while it is turned, 'time' while time runs.
@@ -378,7 +391,7 @@ function drawView(moving = false) {
     if (pano.width !== source.width || pano.height !== source.height) { pano.width = source.width; pano.height = source.height; }
     pano.getContext('2d').drawImage(source, 0, 0);
     pano.style.setProperty('--gain', gain.toFixed(2));
-    pano.classList.add('drawn');
+    pano.classList.add('drawn'); borrowed = false;
     falling.update(nearest(time)?.maybe ? null : { forecast: view.local, W: view.W, H: view.H, radius: view.radius, rotation: view.rotation, light: view.light });
     if (note) { note = ''; viewNote(); }
     if (done) keepPicture(pictureKey('view', at), pano, gain);
@@ -405,12 +418,28 @@ function drawDays() {
     keepPicture(pictureKey('day', pictureTime(d)), copy, gain);
   } })));
 }
+// The last pictures of the place are there at once, before its forecast and its
+// terrain: the view of the hour nearest the one shown, until the new one is
+// drawn. `borrowed`: it is of another hour, and goes if none can be drawn.
+let borrowed = false;
+async function showLast(mine) {
+  if (!globalThis.caches) return;
+  const start = pictureKey('view', 0).slice(0, -1), hour = Math.round(moment / HOUR);
+  let nearest = null;
+  try {
+    for (const { url } of await (await caches.open(PICTURES)).keys()) if (url.startsWith(start)) { const h = +url.slice(start.length); if (nearest === null || Math.abs(h - hour) < Math.abs(nearest - hour)) nearest = h; }
+  } catch { return; }
+  if (nearest === null || mine !== visit) return;
+  const view = await keptPicture(start + nearest), image = view && await createImageBitmap(view.blob).catch(() => null);
+  if (!image || mine !== visit || panorama.surface || skylineFailed) return;
+  pano.width = image.width; pano.height = image.height; pano.getContext('2d').drawImage(image, 0, 0);
+  pano.style.setProperty('--gain', view.gain); pano.classList.add('drawn'); borrowed = nearest !== hour;
+}
+// After what is awaited has been drawn on the screen; soon in any case (a hidden page draws nothing).
+const painted = work => Promise.race([work.then(() => new Promise(done => requestAnimationFrame(() => setTimeout(done)))), new Promise(done => setTimeout(done, document.hidden ? 0 : 1000))]);
+const giveBack = () => { if (borrowed) pano.classList.remove('drawn'); borrowed = false; };
 async function showKept(mine) {
-  const view = await keptPicture(pictureKey('view', moment));
-  if (view && mine === visit && !panorama.surface) {
-    const image = await createImageBitmap(view.blob).catch(() => null);
-    if (image && mine === visit && !panorama.surface) { pano.width = image.width; pano.height = image.height; pano.getContext('2d').drawImage(image, 0, 0); pano.style.setProperty('--gain', view.gain); pano.classList.add('drawn'); }
-  }
+  showLast(mine);
   for (const d of forecastDays()) { const kept = await keptPicture(pictureKey('day', pictureTime(d))); if (mine !== visit) return; if (kept && !noonPictures.has(d)) setPicture(d, kept.blob, kept.gain); }
 }
 // Turning the view sideways; the direction is kept for the place.
@@ -689,7 +718,7 @@ async function load({ keepTime = false } = {}) {
   hours = []; azimuth = null; note = '';
   for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
   noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
-  clock = placeTime(...at); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); showFavourites(); numbers(); viewNote();
+  clock = placeTime(...at); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); showFavourites(); numbers(); viewNote(); borrowed = false; panorama.prepare(at, painted(showLast(mine)));
   $('now-number').textContent = ''; $('now-sky').textContent = t('Loading the forecast…'); $('now-more').textContent = '';
   let forecast;
   try { forecast = await forecastFor(at); } catch (error) {
@@ -794,6 +823,7 @@ function toggleFavourite() {
     rest.push({ name: place.name, lat: place.lat, lon: place.lon });
   }
   remember('favourites', rest); showFavourites();
+  if (rest.length < all.length) retainLandscapes(rest.map(landscapeKey)); else keepLandscape();
 }
 for (const b of document.querySelectorAll('.star')) b.onclick = toggleFavourite;
 // The places found by searching, the last first; not those tapped on the map.
