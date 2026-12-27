@@ -50,6 +50,8 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
     <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4.5" ry="9"/><path d="M3 12h18"/></symbol>
     <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Z"/><path d="M9 4v14m6-12v14"/></symbol>
+    <symbol id="i-share-apple" viewBox="0 0 24 24"><path d="M12 15V2.500M8.500 6 12 2.500 15.500 6"/><path d="M8.500 9h-2A1.500 1.500 0 0 0 5 10.500v9A1.500 1.500 0 0 0 6.500 21h11a1.500 1.500 0 0 0 1.500-1.500v-9A1.500 1.500 0 0 0 17.500 9h-2"/></symbol>
+    <symbol id="i-share-link" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.500"/><circle cx="6" cy="12" r="2.500"/><circle cx="18" cy="19" r="2.500"/><path d="m8.200 10.700 7.600-4.400M8.200 13.300l7.600 4.400"/></symbol>
     <symbol id="i-route-add" viewBox="0 0 24 24"><circle cx="5" cy="19" r="2.2"/><path d="M7.2 19H15a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h2.500M18 2.500v9M13.500 7h9"/></symbol>
     <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
@@ -62,6 +64,8 @@
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z"/><path d="M12 7v5m-2.5-2.5h5"/></symbol>
     <symbol id="i-places" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4Z"/><path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></symbol>
+    <symbol id="i-sound-off" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4Z"/><path d="m16 9.500 5 5m0-5-5 5"/></symbol>
     <symbol id="i-log" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
     <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.6" fill="currentColor"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
@@ -81,6 +85,13 @@
       <button id="open-search" type="button" aria-label="Search summits, huts and places" title="Search"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
     </div>
     <div id="update" class="update-offer" role="status" hidden><span>A new version of Terra is ready</span><button type="button">Update now</button></div>
+    <section id="follow-card" class="follow-card" hidden aria-label="Following the route">
+      <svg class="follow-arrow" viewBox="0 0 24 24" aria-hidden="true"><path id="follow-arrow"/></svg>
+      <div class="follow-turn"><p><b id="follow-distance">–</b> <span id="follow-next"></span></p><p id="follow-what"></p><p hidden><small>then: <span id="follow-then"></span></small></p></div>
+      <div class="follow-buttons"><button id="follow-sound" type="button" aria-pressed="true" aria-label="Spoken turns and sounds" title="Spoken turns and sounds"><svg aria-hidden="true"><use href="#i-sound"/></svg></button><button id="follow-stop" type="button" aria-label="Stop following" title="Stop following"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <p class="follow-rest"><span>Left:</span> <span id="follow-left"></span> <span class="follow-eta"><svg aria-hidden="true"><use href="#i-clock"/></svg><span id="follow-arrival"></span></span></p>
+      <p id="follow-weak" class="follow-rest" hidden>Your position is uncertain here.</p>
+    </section>
     <button id="rec-chip" class="rec-chip" type="button" hidden aria-label="Track recording"><span class="rec-dot" aria-hidden="true"></span><span id="rec-chip-text"></span></button>
     <span id="terrain-status" class="sr-only" aria-live="polite"></span>
   </header>
@@ -145,6 +156,7 @@
           <a id="point-wikipedia" target="_blank" rel="noopener" title="Wikipedia" aria-label="Wikipedia" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.09 13.119c-.936 1.932-2.217 4.548-2.853 5.728-.616 1.074-1.127.931-1.532.029-1.406-3.321-4.293-9.144-5.651-12.409-.251-.601-.441-.987-.619-1.139-.181-.15-.554-.24-1.122-.271C.103 5.033 0 4.982 0 4.898v-.455l.052-.045c.924-.005 5.401 0 5.401 0l.051.045v.434c0 .119-.075.176-.225.176l-.564.031c-.485.029-.727.164-.727.436 0 .135.053.33.166.601 1.082 2.646 4.818 10.521 4.818 10.521l.136.046 2.411-4.81-.482-1.067-1.658-3.264s-.318-.654-.428-.872c-.728-1.443-.712-1.518-1.447-1.617-.207-.023-.313-.05-.313-.149v-.468l.06-.045h4.292l.113.037v.451c0 .105-.076.15-.227.15l-.308.047c-.792.061-.661.381-.136 1.422l1.582 3.252 1.758-3.504c.293-.64.233-.801.111-.947-.07-.084-.305-.22-.812-.24l-.201-.021c-.052 0-.098-.015-.145-.051-.045-.031-.067-.076-.067-.129v-.427l.061-.045c1.247-.008 4.043 0 4.043 0l.059.045v.436c0 .121-.059.178-.193.178-.646.03-.782.095-1.023.439-.12.186-.375.589-.646 1.039l-2.301 4.273-.065.135 2.792 5.712.17.048 4.396-10.438c.154-.422.129-.722-.064-.895-.197-.172-.346-.273-.857-.295l-.42-.016c-.061 0-.105-.014-.152-.045-.043-.029-.072-.075-.072-.119v-.436l.059-.045h4.961l.041.045v.437c0 .119-.074.18-.209.18-.648.03-1.127.18-1.443.421-.314.255-.557.616-.736 1.067 0 0-4.043 9.258-5.426 12.339-.525 1.007-1.053.917-1.503-.031-.571-1.171-1.773-3.786-2.646-5.71l.053-.036z"/></svg></a>
           <a id="point-apple" target="_blank" rel="noopener" title="Apple Maps" aria-label="Apple Maps"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.800 2c.1 1.300-.4 2.500-1.100 3.400-.8.9-1.900 1.500-3 1.400-.1-1.200.4-2.500 1.100-3.300.8-.9 2-1.500 3-1.500ZM19.600 17.200c-.5 1.200-.8 1.700-1.500 2.800-.9 1.400-2.200 2-3.300 2-1.200 0-1.500-.8-3-.8s-1.900.8-3 .8c-1.200 0-2.300-1-3.200-2.400-2.500-3.700-2.700-8.100-1.200-10.400C5.500 7.500 7.200 6.600 8.800 6.600c1.600 0 2.600.9 4 .9 1.300 0 2.100-.9 4-.9 1.400 0 2.900.8 3.900 2.100-3.400 1.900-2.900 6.800-1.100 8.500Z"/></svg></a>
           <a id="point-google" target="_blank" rel="noopener" title="Google Maps" aria-label="Google Maps"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285f4" d="M12 2a7 7 0 0 1 7 7H12Z"/><path fill="#ea4335" d="M12 2a7 7 0 0 0-7 7h7Z"/><path fill="#fbbc04" d="M5 9c0 4 3.500 7.500 7 13V9Z"/><path fill="#34a853" d="M19 9c0 4-3.500 7.500-7 13V9Z"/><circle cx="12" cy="9" r="2.600" fill="#fff"/></svg></a>
+          <button id="point-share" type="button" title="Share this place" aria-label="Share this place"><svg aria-hidden="true"><use href="#i-share-link"/></svg></button>
           <button id="point-route" type="button" title="Route here" aria-label="Route here"><svg aria-hidden="true"><use href="#i-route"/></svg></button>
         </nav>
       </div>
@@ -204,7 +216,7 @@
   </section>
 
   <section id="route-sheet" class="sheet compact route" hidden aria-labelledby="route-title">
-    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="route-title">Route</h2>
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="route-title">Route</h2><button id="route-share" class="share" type="button" title="Share this route" aria-label="Share this route" hidden><svg aria-hidden="true"><use href="#i-share-link"/></svg></button>
       <div id="route-modes" class="modes" role="radiogroup" aria-label="Travel mode"><button type="button" role="radio" data-mode="hike" aria-checked="true">Hike</button><button type="button" role="radio" data-mode="bike" aria-checked="false">Bike</button><button type="button" role="radio" data-mode="car" aria-checked="false">Car</button></div>
       <button class="icon" data-close type="button" aria-label="Close route"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
@@ -219,6 +231,7 @@
         <div><dt>Descent</dt><dd id="route-down">–</dd></div>
         <div><dt>Time</dt><dd id="route-time">–</dd></div>
       </dl>
+      <button id="route-follow" class="route-follow" type="button" hidden><svg aria-hidden="true"><use href="#i-follow"/></svg><span>Follow this route</span></button>
       <div id="route-chart" class="route-chart empty"><canvas id="route-profile" aria-label="Elevation profile. Drag along it to see the place on the map."></canvas><span id="route-readout" aria-live="polite"></span></div>
       <ul id="route-problems" class="route-problems" aria-label="Problems you noted on this route" hidden></ul>
       <details id="route-weather" class="weather route-weather" hidden>

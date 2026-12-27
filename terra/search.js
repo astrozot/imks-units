@@ -4,6 +4,7 @@
 // names in the map tiles already loaded. Shared by the map and the panorama.
 // Huts and bivouacs also come from Terra's hut files (see trails.js).
 // On the map, a globe switch adds worldwide names from Photon (online only).
+import { readLink } from './share.js';
 import { parseCoordinates, formatCoordinates } from './coordinates.js';
 import './trails.js';
 import { SERVICE_KINDS } from './model.js';
@@ -272,7 +273,12 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
       li.append(b); list.append(li);
     }
   };
-  input.addEventListener('input', () => { requestWorld(); render(); });
+  input.addEventListener('input', () => {
+    // A pasted Terra link opens what it shares (and is not looked up online).
+    const link = context?.onLink && readLink(input.value);
+    if (link) { const { onLink } = context; close(); onLink(link); return; }
+    requestWorld(); render();
+  });
   scopeButton.onclick = () => {
     scope = scope === 'world' ? 'near' : 'world'; onScope(scope);
     showScope(); requestWorld(); render(); input.focus();
@@ -281,8 +287,9 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
   document.getElementById('search-close').onclick = () => close();
   function close() { if (!context) return; clearTimeout(worldTimer); worldJob?.abort(); worldJob = null; worldPending = false; root.hidden = true; context = null; input.blur(); document.body.classList.remove('searching'); }
   // `world`: offer the worldwide switch (the map; not the panorama).
-  async function open({ center, extra: more = [], onPick, decorate = f => f, note = 'Summits, huts, towns, lakes and rivers within 150 km.', world: worldOffered = false }) {
-    context = { center, onPick, decorate, note, offlineNote: '', world: worldOffered };
+  // `onLink`: takes a pasted Terra link (share.js).
+  async function open({ center, extra: more = [], onPick, onLink = null, decorate = f => f, note = 'Summits, huts, towns, lakes and rivers within 150 km.', world: worldOffered = false }) {
+    context = { center, onPick, onLink, decorate, note, offlineNote: '', world: worldOffered };
     extra = more; root.hidden = false; document.body.classList.add('searching');
     input.value = ''; showScope(); render(); input.focus();
     // Catalogue around this point, reused while the centre moves < ~15 km.

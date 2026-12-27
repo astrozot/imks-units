@@ -13,6 +13,7 @@ import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stat
 import { assemble, believable, unbelievable, despike, fitTrace, UNCERTAIN, reach, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch, extendWaypoints } from './log-trace.js';
 import { fixesKey } from './position-log.js';
 import { loadTripTrack, saveTripTrack } from './trip-tracks.js';
+import { routeLink, sendLink } from './share.js';
 import { saveRoute, loadRoute, overviewLines } from './route-store.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
@@ -40,7 +41,7 @@ const ROUTE_CONCURRENCY = 2;
 const PACE_MODELS = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' };
 
 export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offlineBounds, remember, remembered, walking, paces = [], setPace = () => {}, visiblePoint = null, avoided = () => [], problems = () => {},
-  renameTrip = null, onSaved = () => {}, tripsChanged = () => {} }) {
+  renameTrip = null, onSaved = () => {}, tripsChanged = () => {}, onRoute = () => {} }) {
   let map = null, worker = null, nextId = 1, generation = 0, hoverMarker = null, lastTap = 0;
   const saved = remembered('route', {});
   let mode = PROFILE[saved.mode] ? saved.mode : 'hike';
@@ -321,6 +322,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     $('route-loop').disabled = !!track || points.length < 2;
     $('route-loop').setAttribute('aria-pressed', String(loop));
     $('route-gpx').disabled = !profile;
+    $('route-share').hidden = !shareable();
     drawNaming(busy);
     drawStops();
     drawRecord(busy);
@@ -333,6 +335,35 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       problems($('route-problems'), planned && legs.map(l => l.coords));
       if (demTile && planned && mode !== 'car') avalanche.update(planned); else avalanche.hide();
     }
+    onRoute(routed() && mode !== 'car');
+  }
+  // What follow-ui.js follows: the whole line, with elevations and times. Not
+  // while it is being routed or edited, and not for cars (no traffic rules).
+  function followable() {
+    if (mode === 'car' || editing || !profile || !legs.length || legs.some(l => l.pending || l.error || !l.coords)) return null;
+    return { mode, file: !!track, samples: profile.samples, parts: legs.map((l, i) => ({ coords: l.coords, straight: l.source === 'straight', gap: !!track && i > 0 && !track.joined?.[i] })) };
+  }
+  // What a link to this route holds (share.js): a planned route's points, or a
+  // track's line. Never its times, nor the day a trip without a name goes by.
+  function shareable() {
+    if (!track) return points.length > 1 ? { mode, name, points, loop } : null;
+    if (!profile || !legs.length || legs.some(l => l.pending || l.error || !l.coords)) return null;
+    const parts = [];
+    legs.forEach((l, i) => { if (i && track.joined?.[i]) parts.at(-1).push(...l.coords); else parts.push([...l.coords]); });
+    return { mode, name: track.log ? track.custom || '' : track.name, parts };
+  }
+  $('route-share').onclick = async () => {
+    const what = shareable();
+    if (!what) return;
+    const { url, tolerance } = routeLink(new URL('./', location.href).href, what), metres = Math.round(tolerance);
+    const done = await sendLink(url, what.name || 'Terra');
+    if (done === 'failed') notice('The link could not be copied.');
+    else if (done !== 'cancelled' && metres > 10) notice(done === 'copied' ? `Link copied. Its track is simplified to within ${metres} m: Export sends all of it.` : `The track in the link is simplified to within ${metres} m: Export sends all of it.`);
+    else if (done === 'copied') notice('Link copied.');
+  };
+  // A route from a link, in place of what is shown; returns what open() does.
+  function openShared(what) {
+    return open({ id: null, mode: what.mode, name: what.name || (what.parts ? 'Imported track' : ''), ...(what.parts ? { track: { segments: what.parts.map(part => part.map(([lon, lat]) => [lon, lat, null, null])) } } : { points: what.points, loop: what.loop }) });
   }
   // --- Name, times, and saving ------------------------------------------------------
   // The name field renames what is shown: a planned route, an imported track or
@@ -1196,8 +1227,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       addEventListener('mouseup', onUp);
       map.on('touchcancel', () => { drag = null; setPreview(null); });
       setMode(mode);
-      // A trip opened before the map had loaded: show it now.
-      if (track && !$('route-sheet').hidden) fit();
+      // A route or trip opened before the map had loaded: show it now.
+      if (routed() && !$('route-sheet').hidden) fit();
     },
     add(lngLat) {
       if (Date.now() - lastTap < 400 || (editing && track)) return;
@@ -1207,8 +1238,10 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       if (editing) { edit({ points: [...points, point(lngLat.lng, lngLat.lat)], loop }); return; }
       points.push(point(lngLat.lng, lngLat.lat)); compute();
     },
-    opened() { drawProfile(); },
+    // (The route kept from last time, when the map is still waiting for its tiles.)
+    opened() { if (!map && routed() && !legs.length) compute(); else drawProfile(); },
     refresh() { render(); },
+    followable, openShared,
     // Legs the change does not touch come from the cache.
     avoidedChanged() { if (!track && points.length > 1) compute(); else render(); },
     fit,

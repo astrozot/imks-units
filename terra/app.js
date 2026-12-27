@@ -29,6 +29,8 @@ import { offlineTerrainStore } from './terrain-source.js';
 import { fetchTerrainNames, refreshTerrainNames } from '../js/terrainnames.js';
 import { routePlanner } from './route.js';
 import { placesUI } from './places-ui.js';
+import { followRoute } from './follow-ui.js';
+import { placeLink, readLink, sendLink } from './share.js';
 import { positionLog } from './log-ui.js';
 import { validLog } from './position-log.js';
 import { logPositionAt } from './photo-place.js';
@@ -127,7 +129,7 @@ function mapNames() {
 $('open-search').onclick = () => {
   if (!map) return;
   const c = visibleCenter();
-  search.open({ center: [c.lat, c.lng], extra: [...places.searchable(), ...mapNames()], world: true, onPick: f => {
+  search.open({ center: [c.lat, c.lng], extra: [...places.searchable(), ...mapNames()], world: true, onLink: openLink, onPick: f => {
     // Worldwide lakes, towns and regions come with their extent.
     if (f.bounds) map.fitBounds(f.bounds, { padding: 40, maxZoom: f.group === 'settlements' ? 13 : 14, duration: 0 });
     else map.jumpTo({ center: [f.lon, f.lat], zoom: Math.max(map.getZoom(), f.group === 'settlements' ? 13 : 14) });
@@ -605,11 +607,11 @@ function inspect(event) {
   }
   const { title, kind } = describe(feature), p = feature.properties;
   const rows = [...featureRows(p).filter(([name]) => !['Type', 'Detail', 'Elevation (m)'].includes(name)), ...(route || [])];
-  const water = ['drinking_water', 'water_point', 'spring'].includes(p.subclass) || ['drinking_water', 'water_point', 'spring'].includes(p.class);
-  showPoint({ lat, lon, title, kind, subclass: p.subclass || p.class, rows, elevation: Number.isFinite(+p.ele) && p.ele !== null && p.ele !== '' ? +p.ele : null, note: water ? 'Mapped water point: current supply and potability are not verified.' : '' });
+  showPoint({ lat, lon, title, kind, subclass: p.subclass || p.class, rows, elevation: Number.isFinite(+p.ele) && p.ele !== null && p.ele !== '' ? +p.ele : null, note: waterNote(p.subclass) || waterNote(p.class) });
 }
+const waterNote = type => ['drinking_water', 'water_point', 'spring'].includes(type) ? 'Mapped water point: current supply and potability are not verified.' : '';
 const pointWeather = weatherPanel($('point-weather'));
-let shownPoint = null;
+let shownPoint = null, sharedPlace = null;
 function showPoint(options) {
   shownPoint = options;
   let { lat, lon, title, kind, subclass, rows = [], elevation = null, note = '', placeId, correction } = options;
@@ -641,6 +643,9 @@ function showPoint(options) {
   // A saved place is looked up by the name the map gives it, never by yours.
   const mapped = saved ? mapNameAt(lat, lon) : title && title !== kind ? title : null, group = mapped || staffed || hut ? featureGroup(subclass || saved?.kind, kind) : null;
   showMapLinks({ lat, lon, name: mapped, group });
+  // What a link to this place says: its name (yours, for a saved one), the map's type and its height; never your comment.
+  const label = saved ? saved.name : title !== kind ? title : '', mapKind = saved ? saved.kind : kind;
+  sharedPlace = { lat, lon, name: label, type: Object.hasOwn(KIND, subclass ?? '') ? subclass : Object.keys(KIND).find(type => KIND[type] === mapKind) || '', elevation: pointElevation };
   corrections.show({ lat, lon, name: mapped, kind: contactKind === subclass ? kind : contactKind, subclass, staffed, group, saved: !!saved, id: correction, bare: saved ? !saved.kind || saved.kind === 'Point on the map' : !title && !kind });
   if (hut || staffed || group) showContacts(position.previousElementSibling, lat, lon, mapped, { hut, staffed, group, kind: contactKind === subclass ? kind : contactKind, subclass });
   if (geologyAvailable()) showRock(add('Rock', '…'), lat, lon);
@@ -825,6 +830,39 @@ function currentPosition() {
     navigator.geolocation.getCurrentPosition(({ coords }) => resolve([coords.latitude, coords.longitude]), reject, { enableHighAccuracy: true, timeout: 20000 });
   });
 }
+// The share symbol people know from their device: Apple's (iPads say they are Macs), or the one of Android and the web.
+if (/Mac|iPhone|iPad|iPod/.test(navigator.platform)) for (const use of document.querySelectorAll('use[href="#i-share-link"]')) use.setAttribute('href', '#i-share-apple');
+$('point-share').onclick = async () => {
+  if (!sharedPlace) return;
+  const done = await sendLink(placeLink(new URL('./', location.href).href, sharedPlace), sharedPlace.name || 'Terra');
+  if (done === 'copied') notice('Link copied.'); else if (done === 'failed') notice('The link could not be copied.');
+};
+// A place or route from a link (share.js): the page's own address, or one
+// pasted in the search.
+function openLink(link) {
+  if (viewer.isOpen()) viewer.close();
+  if (search.isOpen()) search.close();
+  if (link.kind === 'broken') { notice('This link is not complete: ask for it again.'); return; }
+  if (link.kind === 'place') {
+    const { lat, lon, name, elevation } = link, type = Object.hasOwn(KIND, link.type) ? link.type : undefined;
+    map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 14) });
+    showPoint({ lat, lon, title: name || KIND[type], kind: KIND[type], subclass: type, elevation, note: waterNote(type) });
+    return;
+  }
+  follow.stop(); openSheet('route-sheet');
+  // (The planner shows the whole route above the sheet once the map is ready.)
+  const all = link.points || link.parts.flat(), lons = all.map(p => p[0]), lats = all.map(p => p[1]);
+  map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 50, maxZoom: 15, duration: 0 });
+  const undo = planner.openShared(link);
+  notice('Route opened from a link.', undo ? { label: 'Undo', run: undo } : undefined);
+}
+// The address is cleaned once read: a reload shows what you did since.
+function openAddress() {
+  const link = readLink(location.hash);
+  if (!link) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  openLink(link);
+}
 $('point-copy').onclick = async () => {
   const text = formatCoordinates(pointPlace);
   try { await navigator.clipboard.writeText(text); notice('Coordinates copied.'); } catch { notice(text); }
@@ -885,11 +923,13 @@ const mine = myMap({ onShow: (kind, id) => {
   if (kind === 'trip') positions.show(id);
   else { openSheet('route-sheet'); saved.open(id); }
 } });
+let follow = null;
 const planner = routePlanner({
   notice, elevationAt, demTile, remember, remembered,
   renameTrip: (id, name) => positions.rename(id, name),
   onSaved: () => saved.refresh(),
   tripsChanged: () => positions.tracksChanged(),
+  onRoute: exists => follow?.routeChanged(exists),
   walking: () => ({ model: settings.walking, pace: settings.pace }),
   // The same vector tiles as the map, through the service worker (saved areas
   // first). Without the service worker only online routing is available.
@@ -901,6 +941,10 @@ const planner = routePlanner({
   visiblePoint: () => visiblePoint(),
   setPace: pace => { settings.pace = pace; updateSettings(); planner.refresh(); },
 });
+// Following the route shown, on the map.
+follow = followRoute({ notice, remember, remembered, route: () => planner.followable(), closeSheet: () => closeSheet(),
+  showPosition: () => showPosition(), keepAwake: on => keepAwake(on, 'follow'),
+  tileTemplate: () => shellReady ? autoUrl('base') : null, offlineBounds: () => regions.map(region => region.bounds) });
 // --- Track recorder: fixes taken only while Terra is open --------------------------
 const positions = positionLog({ notice, remember, remembered, openSheet, mine,
   showTrip: trip => { openSheet('route-sheet'); planner.rebuild(trip); },
@@ -1168,13 +1212,15 @@ function progressReporter() {
   };
 }
 function downloadFinished() { areaController = null; keepAwake(busyDownload()); $('cancel-area').hidden = true; $('area-bar').hidden = true; updateFrame(); }
-// The screen stays on while a download runs: a phone that locks suspends the
-// page, and the download with it. The lock lapses when the page is hidden and
+// The screen stays on while a download runs or a route is followed: a phone
+// that locks suspends the page, and the download or the positions with it. The lock lapses when the page is hidden and
 // is taken again when it is shown.
 let wakeLock = null, wakeWanted = false;
-async function keepAwake(on) {
-  wakeWanted = on;
-  if (!on) { const lock = wakeLock; wakeLock = null; await lock?.release().catch(() => {}); return; }
+const wakeReasons = new Set();
+async function keepAwake(on, reason = 'download') {
+  if (on) wakeReasons.add(reason); else wakeReasons.delete(reason);
+  wakeWanted = wakeReasons.size > 0;
+  if (!wakeWanted) { const lock = wakeLock; wakeLock = null; await lock?.release().catch(() => {}); return; }
   if (wakeLock || document.hidden || !navigator.wakeLock) return;
   try {
     const lock = await navigator.wakeLock.request('screen');
@@ -1182,7 +1228,7 @@ async function keepAwake(on) {
     wakeLock = lock; lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
   } catch { /* not allowed (e.g. battery saver): the download simply runs without it */ }
 }
-document.addEventListener('visibilitychange', () => { if (wakeWanted && !document.hidden) keepAwake(true); });
+document.addEventListener('visibilitychange', () => { if (wakeWanted && !document.hidden) keepAwake(true, [...wakeReasons][0]); });
 $('area-form').onsubmit = async event => {
   event.preventDefault(); if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
   areaController = new AbortController(); const { signal } = areaController; keepAwake(true);
@@ -1399,6 +1445,15 @@ $('locate').onclick = () => {
   if (state === 'OFF' || !state) { positions.asked(); compass = !COMPASS_ASKS; startHeading(); }
   geolocate.trigger(); setTimeout(locateState, 0);
 };
+// The map shows your position and follows it (a route is being followed),
+// whatever the location button's state. (The control needs a moment to be ready
+// when Terra has just started.)
+function showPosition(tries = 20) {
+  if (!geolocate?._setup) { if (tries) setTimeout(() => showPosition(tries - 1), 500); return; }
+  const state = geolocate._watchState;
+  if (state === 'OFF' || !state) $('locate').onclick();
+  else if (state === 'BACKGROUND') { geolocate.trigger(); setTimeout(locateState, 0); }
+}
 // North button, three states like the location button: a turned map turns
 // north up; north up, the map turns with the phone (the compass, button
 // green); a tap then turns it north up again. Rotating the map by hand stops
@@ -1601,7 +1656,7 @@ function createMap() {
   map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } inspect(event); });
   map.on('error', () => {});
   map.on('load', () => {
-    addOverlays(); mine.attach(map); planner.attach(map); corrections.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
+    addOverlays(); mine.attach(map); planner.attach(map); follow.attach(map); corrections.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
   map.on('idle', () => { coverageStatus(); showCenter(); });
   addEventListener('resize', showCenter);
   // (Sheets change size as they open, fill or are dragged.)
@@ -1627,6 +1682,9 @@ async function start() {
     await sweepSavedTiles();
   }).catch(error => console.warn('Offline storage update', error));
   createMap();
+  // A link opens at once: the map is only ready when all its tiles have come,
+  // which can take long on a weak signal (and they should be the link's).
+  openAddress(); addEventListener('hashchange', openAddress);
   coverageStatus();
   for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-track', 'open-places']) $(id).disabled = false;
   positions.start();

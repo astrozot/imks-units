@@ -195,6 +195,67 @@ otherwise in straight lines between its points. With the sheets closed, a tap
 on these lines lists the routes and trips that pass there, the first
 highlighted (others light up as you point at them); tap one to open it.
 
+### Following a route
+
+*Follow this route* (in the route sheet, for hiking and biking) guides you
+along the route shown: a planned one, a saved one, an imported track or a
+recorded trip. A card under the top bar shows the next turn with its distance,
+the climb and descent to it and the time it takes, and, below, the same for the
+rest of the route with the time of arrival. Climb and time come from the
+planner (your walking pace in Options, without breaks), not from how fast you
+have been going. The next turn is also marked on the map.
+
+Terra says each turn some 20 seconds ahead (between 40 and 150 m), in the
+language of the interface if the device has a voice for it, after a tone. It
+also warns you when you leave the route (beyond about 35 m, 45 m for an
+imported track, plus the uncertainty of the position, and only after several
+positions over ten seconds or more), then shows how far the route is and in
+which direction; again if you go 50 m farther; and when you are going back
+along it. The speaker button turns voice and tones off. Android phones also
+vibrate; iPhones do not let web apps do that.
+
+- **Terra must stay open with the screen on**: web apps get no position in the
+  background. Terra keeps the screen on while you follow a route, which uses
+  more battery; if you lock the phone, following goes on when you come back.
+- If Terra is closed or reloaded on the way, it takes the same route up again
+  within 12 hours (sound needs a tap first).
+- Turns are found in the map (where the route meets other ways), so they work
+  offline inside a saved area. Where the map is not on the device a notice says
+  that the turns are not known; the line and the warnings still work. Paths
+  missing from the map give no turn, and stretches drawn as straight lines have
+  none.
+- Leaving the route does not compute a new one.
+- There is nothing of the kind for cars.
+
+The code: follow.js (position along the route, warnings), follow-turns.js
+(junctions, computed in route-worker.js) and follow-ui.js (card, voice, map).
+
+### Sharing a place or a route
+
+The small share symbol (Apple's on its devices, the three dots elsewhere), beside *Route* in the route sheet and among the small
+links of a place, makes a link that opens the same thing in Terra. On phones it
+goes to the share sheet, elsewhere it is copied. The link carries everything
+itself, after the `#`, which browsers do not send to the server: nothing is
+stored anywhere, and only who has the link can read it.
+
+- A **place**: its position, name (yours, for a saved place), type and mapped
+  height. Your comment is not in it. For your own position, tap it on the map
+  (or the coordinates in the top bar for the middle of the map) and share that.
+- A **planned route**: its points, straight legs, loop, mode and name. It is
+  routed again where it is opened, so it can differ a little if the map has
+  changed, if the other device is offline, or if you noted places to avoid.
+- An **imported track** or a **recorded trip**: the line itself, without times
+  or elevations, simplified to at most about 400 points (a notice says how
+  closely when it is more than 10 m off). *Export* sends the whole GPX.
+
+Opening a route link replaces the route shown; *Undo* in the notice brings
+back one you had not saved. Any route being followed stops.
+
+On iPhones a link opens in the browser, not in Terra on the home screen, which
+keeps its own saved areas and routes: to open it there, copy the link and paste
+it in Terra's **search**. This works everywhere, also with the message around
+the link. The code: share.js.
+
 ### Track recorder
 
 **Track** (in the dock) records trips. *Start recording* begins a trip; while
@@ -1239,8 +1300,7 @@ Failed or canceled downloads do not appear as saved regions.
 Once saved, the region's map, relief and contours appear automatically
 wherever it covers the map, online or offline (it has no panorama terrain;
 use a downloaded area for offline panoramas). The geolocation button uses device GPS;
-it does not require the map server. There is no turn-by-turn navigation or
-activity recording in this version.
+it does not require the map server.
 
 Regions can be switched, exported back to two original PMTiles files, and
 removed. Browser quotas and eviction policies still apply: Terra requests
@@ -1343,12 +1403,16 @@ node tests/terra-relay.mjs
 node tests/terra-walking.mjs
 node tests/terra-map-performance.mjs
 node tests/terra-route.mjs
+node tests/terra-follow.mjs
+node tests/terra-share.mjs
 node tests/terra-places.mjs
 node tests/radar.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-download-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-walking-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-map-performance-browser.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-follow-browser.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-share-browser.mjs
 ```
 
 The browser check uses synthetic vector and elevation archives and blocks

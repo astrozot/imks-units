@@ -2,6 +2,7 @@
 // (saved areas first; no network requests while offline), decoded once and
 // kept for the next legs.
 import { decodeTransportation, buildGraph, route, legTiles, tileBounds, RouteError } from './route-graph.js';
+import { routeLine, lineTiles, routeTurns } from './follow-turns.js';
 
 const decoded = new Map(), LIMIT = 700;
 const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
@@ -22,9 +23,10 @@ async function tile(template, t) {
   if (!missing) { decoded.set(key, data); if (decoded.size > LIMIT) decoded.delete(decoded.keys().next().value); }
   return data;
 }
-async function load(template, list) {
+// (`partial`: a tile that cannot be read is left out.)
+async function load(template, list, partial = false) {
   const out = new Array(list.length); let next = 0;
-  await Promise.all(Array.from({ length: 6 }, async () => { while (next < list.length) { const i = next++; out[i] = { ...list[i], data: await tile(template, list[i]) }; } }));
+  await Promise.all(Array.from({ length: 6 }, async () => { while (next < list.length) { const i = next++; out[i] = { ...list[i], data: await tile(template, list[i]).catch(error => { if (partial) return null; throw error; }) }; } }));
   return out;
 }
 async function routeLeg({ mode, from, to, template, allowed, maxTiles, avoid }) {
@@ -47,7 +49,16 @@ async function routeLeg({ mode, from, to, template, allowed, maxTiles, avoid }) 
   }
   throw lastError;
 }
+// The turns of a route being followed (follow-ui.js). `missing`: tiles that
+// could not be read, where no turn is known.
+async function turnsOf({ parts, mode, template, allowed, maxTiles, tolerance }) {
+  const line = routeLine(parts), all = lineTiles(line);
+  const list = all.filter(t => !allowed || allowed.some(b => overlaps(tileBounds(t), b))).slice(0, maxTiles);
+  const tiles = await load(template, list, true);
+  const read = tiles.filter(t => t.data);
+  return { turns: read.length ? routeTurns(buildGraph(read, mode), line, { tolerance }) : [], missing: all.length - read.length, tiles: all.length };
+}
 self.onmessage = async ({ data }) => {
-  try { self.postMessage({ id: data.id, result: await routeLeg(data) }); }
+  try { self.postMessage({ id: data.id, result: data.parts ? await turnsOf(data) : await routeLeg(data) }); }
   catch (error) { self.postMessage({ id: data.id, error: error.message, code: error.code || 'error' }); }
 };
