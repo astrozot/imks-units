@@ -1,7 +1,7 @@
 // Temperature, clouds, snow, gusts, 24-hour totals and storms on the map: whole fields of a forecast pack
-// as smooth colours, and numbers a constant distance apart on them.
+// as smooth colours.
 import { temperatureOf, snowOf, rainOf, stormOf, NONE } from '../terra/weather-pack.js';
-import { mixStops, numbersOf as mapNumbers } from '../terra/weather-layers.js';
+import { mixStops } from '../terra/weather-layers.js';
 import { sampler, mercatorY, latitudeOf } from './rain.js';
 
 // °C → colour, in clear steps of hue: violet and blue for frost, a pale turn
@@ -57,9 +57,6 @@ const palette = (layer, theme) => palettes[layer + theme] ||= Array.from({ lengt
 // A speed (km/h) of the pack's wind as a field of bytes, 2 km/h a step: its gusts, or the mean.
 const speedField = ({ shape, name, run }, values) => ({ grid: shape, planes: [Uint8Array.from(values, v => Number.isNaN(v) ? NONE : Math.min(254, Math.round(v / 2)))], name, run });
 export const gustField = wind => speedField(wind, wind.gusts), breezeField = wind => speedField(wind, Float32Array.from(wind.u, (u, i) => Math.hypot(u, wind.v[i])));
-// The numbers on the maps of totals and snow: from one on, and round when large.
-export const NUMBERED = ['rain24', 'fresh24', 'snow'];
-export const numbersOf = (field, layer, bounds, zoom) => mapNumbers(field, layer, bounds, zoom, { of: OF[layer], text: v => v < 1 ? null : String(v < (layer === 'snow' ? 10 : 20) ? Math.round(v) : Math.round(v / 5) * 5) });
 // The picture (RGBA, W × H) of a view, as paintRain's: `field` from the
 // pack ({ grid, planes }).
 export function paintField(out, { W, H, bounds: [west, south, east, north], layer, field, theme = 'light' }) {

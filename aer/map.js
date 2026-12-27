@@ -3,7 +3,7 @@
 // them (clouds hide it), the shores, borders and names; wind over them.
 import { windFeatures, windParticles } from '../terra/weather-layers.js';
 import { paintRain } from './rain.js';
-import { paintField, numbersOf, gustField, breezeField, NUMBERED } from './fields.js';
+import { paintField, gustField, breezeField } from './fields.js';
 
 const COLORS = {
   light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff', drift: 'rgba(30,44,62,.75)', shadow: 'rgba(38,48,66,.36)', light: 'rgba(255,255,255,.35)' },
@@ -57,13 +57,6 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
     else { map.addSource('picture', { type: 'canvas', canvas, animate: false, coordinates }); map.addLayer({ id: 'picture', type: 'raster', source: 'picture', paint: { 'raster-fade-duration': 0 } }, 'relief'); }
     return empty;
   }
-  function numbers(field, layer) {
-    const data = numbersOf(field, layer, viewOf(map).bounds, map.getZoom()), C = COLORS[theme];
-    if (map.getSource('numbers')) { map.getSource('numbers').setData(data); return; }
-    map.addSource('numbers', { type: 'geojson', data });
-    // Under the names, which come first where they meet.
-    map.addLayer({ id: 'numbers', type: 'symbol', source: 'numbers', layout: { 'text-field': ['get', 'text'], 'text-font': ['Bold'], 'text-size': 14, 'text-padding': 4 }, paint: { 'text-color': C.text, 'text-halo-color': C.halo, 'text-halo-width': 1.6 } }, 'villages');
-  }
   function arrows(field) {
     const data = windFeatures(field, viewOf(map).bounds, map.getZoom(), { cell: 46 });
     if (map.getSource('wind')) { map.getSource('wind').setData(data); return; }
@@ -97,8 +90,8 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
     async draw({ layer, time, prefer }) {
       const mine = ++round;
       if (layer !== 'motion') drift(null);
-      // The radar has layers of its own.
-      if (layer === 'radar') { for (const id of ['picture', 'wind', 'numbers']) show(id, false); return { layer }; }
+      // The radar and the satellite have layers of their own.
+      if (layer === 'radar' || layer === 'satellite') { show('picture', false); show('wind', false); return { layer }; }
       await pack.open();
       if (mine !== round || !map.getLayer('shores')) return null;
       const view = { ...viewOf(map), prefer }, wet = layer === 'rain', windy = layer === 'wind', blowing = layer === 'gusts' || layer === 'motion';
@@ -109,13 +102,11 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
       // the other fields are smooth.
       if (amount || chance) picture((out, view) => paintRain(out, { ...view, amount, chance }), 2);
       const empty = !!field && picture((out, view) => paintField(out, { ...view, layer, field }), 1);
-      const figures = field && NUMBERED.includes(layer);
       // The mountains shade the colours, but clouds are above them.
       if (map.getLayer('picture')) map.moveLayer('picture', layer === 'cloud' ? 'shores' : 'relief');
-      if (figures) numbers(field, layer);
       if (wind) arrows(wind);
       if (layer === 'motion') drift(air);
-      show('picture', !!(amount || chance || field)); show('wind', !!wind); show('numbers', !!figures);
+      show('picture', !!(amount || chance || field)); show('wind', !!wind);
       return { layer, amount, chance, wind, field, empty };
     },
     // Out of sight.

@@ -71,12 +71,16 @@ assert.deepEqual(hail, [true, false, true, false, false, false]);
 assert.equal(riskAt(hailGrid, stormLevels(hailGrid, (base + 4 * hour) * 1000), [46, 9.2], hail).text, 'Thunderstorms expected here, with hail');
 assert.equal(riskAt(grid, levels, [46, 9.2], [false, false, false]).text, 'Thunderstorms expected here');
 
-// Live lightning: about ten minutes late, in five-minute steps; the last hour merged in one request.
+// Live lightning: 15 minutes late, in five-minute steps; the last hour in two lists of times that miss and repeat none, short enough for the server.
 const w = liveWindow(Date.UTC(2026, 11, 19, 18, 52, 30));
-assert.equal(new Date(w.to).toISOString(), '2026-12-19T18:40:00.000Z');
+assert.equal(new Date(w.to).toISOString(), '2026-12-19T18:35:00.000Z');
 assert.equal(w.to - w.from, 3600e3);
 assert.equal(w.to - w.recent, 900e3);
-assert.ok(lightningTiles(w.from, w.to).endsWith('&bbox={bbox-epsg-3857}&time=2026-12-19T17:40:00Z%2F2026-12-19T18:40:00Z'));
+assert.ok(lightningTiles(w.recent, w.to).endsWith('&bbox={bbox-epsg-3857}&time=2026-12-19T18:25:00Z,2026-12-19T18:30:00Z,2026-12-19T18:35:00Z'));
+{
+  const lists = [[w.from, w.recent], [w.recent, w.to]].map(([a, b]) => lightningTiles(a, b).split('&time=')[1].split(',').map(Date.parse));
+  assert.deepEqual(lists.map(l => l.length), [9, 3]); assert.deepEqual(lists.flat(), Array.from({ length: 12 }, (_, i) => w.from + (i + 1) * 300e3));
+}
 
 // A weekday is enough for the next days; a week ahead the date is needed.
 const dated = days => /\b31\b/.test(when(Date.UTC(2026, 11, 31, 12), Date.UTC(2026, 11, 31 - days, 12)));

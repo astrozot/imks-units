@@ -41,8 +41,23 @@ minutes, and 90 minutes ahead along the rain's motion (`../js/radar.js`,
 described in Terra's README), with a strip of times of its own; **Now** is the
 latest measure. The time of the other maps stays what it was.
 
+**Satellite** (map): what Meteosat saw in the last two hours, every 10 minutes
+and about half an hour late, on the same strip. EUMETSAT's GeoColour: natural
+colours by day (snow is as white as cloud); by night high cloud in white, fog
+and low cloud in blue, over a fixed picture of the towns' lights. EUMETView
+slows down a client after some twenty requests, so each moment is one picture
+a little larger than the view, not many tiles. The Americas, eastern Asia and
+the poles are out of its sight.
+
+**Lightning** (over the radar and the satellite): crosses where Meteosat saw
+flashes, red in the 10 minutes before the time shown, orange in the 20 before
+those; none on the radar's forecast. It comes about 15 minutes late, so the
+radar's latest picture has the lightning there is. One small picture for every
+10 minutes, of two times in a list: EUMETView merges a list (up to about ten
+times), but of an interval `a/b` it gives only the first.
+
 **Rain in 24 hours**, **Fresh snow in 24 hours** (map): the totals of the 24
-hours from the time shown, with numbers; the legend says which. Fresh snow is
+hours from the time shown; the legend says which. Fresh snow is
 0.7 cm for each mm of water, as it falls: it settles and melts later. Up to
 about six days ahead.
 
@@ -100,7 +115,9 @@ rain, but the hours, the days and the panorama work.
 
 - `app.js` the page (`showView`: the body's `data-view` is the view shown, and
   the style sheet hides what is not in it); `map.js` the map; `rain.js` colours, texture and picture
-  of the rain; `fields.js` those of the other maps; `radar.js` the rain radar's strip; `pack-ahead.js` the forecast pack (`../terra/weather-pack.js`,
+  of the rain; `fields.js` those of the other maps; `observed.js` the strip of
+  the radar and the satellite, `satellite.js` the latter's pictures, `lightning.js` the crosses over
+  both; `pack-ahead.js` the forecast pack (`../terra/weather-pack.js`,
   made by `../tools/weather-pack.mjs`) with files fetched ahead: the chance of
   rain whole, then two days of rain, of the layer shown and of the last one
   looked at;

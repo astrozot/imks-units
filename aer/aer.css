@@ -40,7 +40,7 @@ header>*{pointer-events:auto}
 #legend{padding:6px 0 6px 10px;min-width:0;font-size:12px;display:grid;grid-template-columns:auto 150px;gap:2px 8px;align-items:center}
 #legend-box:has(#legend:empty),.folded #legend{display:none}
 #fold-legend{flex:none;width:38px;height:38px;display:grid;place-items:center;color:var(--soft);pointer-events:auto}#fold-legend svg{width:20px;height:20px}.folded #fold-legend svg{transform:scaleY(-1)}
-#legend i{height:7px;border-radius:4px}#legend .veil{height:11px}#legend .levels{grid-column:1/-1;display:flex;gap:12px}#legend .levels span{display:flex;align-items:center;gap:5px}#legend .levels i{width:12px;height:12px}#legend .span,#legend .none{color:inherit;font-weight:600}#legend small{grid-column:1/-1;color:var(--soft);font-size:11px}
+#legend i{height:7px;border-radius:4px}#legend .veil{height:11px}#legend .levels{grid-column:1/-1;display:flex;gap:12px}#legend .levels span{display:flex;align-items:center;gap:5px}#legend .levels i{width:12px;height:12px}#legend .levels svg{width:12px;height:12px;fill:none;stroke-linecap:round}#legend .span,#legend .none{color:inherit;font-weight:600}#legend small{grid-column:1/-1;color:var(--soft);font-size:11px}
 #legend .rates{grid-column:2;position:relative;height:16px}.rates span{position:absolute;transform:translateX(-50%)}.rates span:first-child{transform:none}.rates span:last-child{transform:translateX(-100%)}#legend .inner span{transform:translateX(-50%)}
 #legend .swatches{display:flex;justify-content:space-between}.swatches span{display:grid;justify-items:center;gap:1px}
 .swatches canvas{width:30px;height:16px;border-radius:3px;box-shadow:0 0 0 1px var(--line)}.swatches svg{width:22px;height:22px}
@@ -75,11 +75,11 @@ body:is([data-view=almanac],[data-view=options],[data-view=credits])>main{margin
 .moment>button{height:34px;min-width:46px;padding:0 13px;border-radius:18px;background:var(--line);font-size:14px;display:grid;place-items:center}
 .moment svg{width:18px;fill:currentColor;stroke:none}#play .stop,#play.on .go{display:none}#play.on .stop{display:block}
 .ribbon{position:relative;isolation:isolate;margin-top:7px}
-#hours,#radar-times{display:flex;overflow-x:auto;scrollbar-width:none;padding:2px 50% 5px;min-height:153px;border-bottom:1px solid var(--line)}#hours::-webkit-scrollbar,#radar-times::-webkit-scrollbar{display:none}body:not([data-radar]) #radar-times,[data-radar] #hours{display:none}
+#hours,#observed-times{display:flex;overflow-x:auto;scrollbar-width:none;padding:2px 50% 5px;min-height:153px;border-bottom:1px solid var(--line)}#hours::-webkit-scrollbar,#observed-times::-webkit-scrollbar{display:none}body:not([data-observed]) #observed-times,[data-observed] #hours{display:none}
 .h{flex:none;width:44px;text-align:center;position:relative;padding-top:16px;font-size:14px;line-height:1.2;font-variant-numeric:tabular-nums;cursor:pointer}
 .h em{position:absolute;top:0;left:0;white-space:nowrap;font-style:normal;font-weight:600;font-size:12px;padding-left:6px;border-left:1px solid var(--soft)}
 .wind-particles{position:absolute;top:0;left:0;pointer-events:none}.wind-particles[hidden]{display:none}
-#radar-times .h{height:52px;font-variant-numeric:tabular-nums}#radar-times .ahead .hour{color:var(--maybe)}
+#observed-times .h{height:52px;font-variant-numeric:tabular-nums}#observed-times .ahead .hour{color:var(--maybe)}
 .h small{display:block;color:var(--soft);font-size:12px}
 .h>small:not(.hour){height:14px;font-size:11px}.h>.hour{height:14px}.h>span{display:block;height:17px}.h i{font-style:normal;font-size:11px;color:var(--soft)}.h>.wind{white-space:nowrap;font-size:13px}
 .h svg{width:24px;height:24px}.d svg{width:26px;height:26px}
@@ -89,7 +89,7 @@ body:is([data-view=almanac],[data-view=options],[data-view=credits])>main{margin
 .h.maybe u{height:69px}.h.maybe u::before{background:var(--maybe)}
 #model-row{display:flex;align-items:center;gap:10px;padding:4px 16px;border-bottom:1px solid var(--line);font-size:14px}#model-row span{color:var(--soft)}#model{flex:1;min-width:0;height:36px;padding:0 10px;font:16px system-ui,sans-serif;color:inherit;background:var(--glass);border:1px solid var(--line);border-radius:12px;text-overflow:ellipsis}
 /* Under the map the hours are only times and rain. */
-[data-view=map] .h>:not(em,.hour,u),[data-view=map] #rows{display:none}[data-view=map] :is(#hours,#radar-times){min-height:0;border:0;scroll-snap-type:x mandatory}.stop{position:absolute;top:0;width:2px;height:1px;margin-left:-1px}[data-view=map] .stop{scroll-snap-align:center}[data-view=map] .h.off .hour{opacity:.35}[data-view=map] .h.maybe u{height:22px}[data-view=map] .h.maybe u::before{height:calc(var(--mm)*.36)}
+[data-view=map] .h>:not(em,.hour,u),[data-view=map] #rows{display:none}[data-view=map] :is(#hours,#observed-times){min-height:0;border:0;scroll-snap-type:x mandatory}.stop{position:absolute;top:0;width:2px;height:1px;margin-left:-1px}[data-view=map] .stop{scroll-snap-align:center}[data-view=map] .h.off .hour{opacity:.35}[data-view=map] .h.maybe u{height:22px}[data-view=map] .h.maybe u::before{height:calc(var(--mm)*.36)}
 .h>.badges{display:flex;justify-content:center;gap:2px;height:18px;align-items:center}
 .wx-uv,.wx-aq{min-width:18px;height:15px;padding:0 2px;border-radius:4px;font-size:11px;line-height:15px;font-weight:600;color:#fff;background:var(--c,none);text-shadow:0 0 2px #0009}.wx-uv:empty,.wx-aq:empty{display:none}
 #rows{position:absolute;left:0;top:2px;width:auto;min-width:50px;padding:16px 6px 0 10px;text-align:left;color:var(--soft);background:var(--sheet);cursor:default;pointer-events:none}

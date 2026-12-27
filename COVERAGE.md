@@ -38,8 +38,9 @@ There are three kinds of limit:
 | Forecast packs | Terra, Aer | Europe; finer around Italy and the Alps | Terra: small grids; Aer: no map | ours |
 | Temperature layer | Terra | Europe (packs only) | none | ours |
 | Rain forecast and chance on the map | Terra, Aer | Europe (packs only) | none | ours |
-| Rain radar | Terra, Aqua | Europe | none | source |
-| Live lightning | Terra | 70° S–70° N, 70° W–70° E | none | source |
+| Rain radar | Terra, Aqua, Aer | Europe | none | source |
+| Satellite pictures | Aer | 70° S–72° N, 65° W–65° E | none, and says so | source |
+| Live lightning | Terra, Aer | 70° S–70° N, 70° W–70° E | none | source |
 | Lightning index in the storm forecast | Terra | central Europe, about 2 days | instability and rain only | source |
 | Model choice and median | Aer | up to 8 models in the Alps | 3 in outer Europe, 2 outside Europe | source |
 | Depths | Aqua | European seas | no depths | source |

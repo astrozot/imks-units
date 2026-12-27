@@ -521,16 +521,19 @@ export function riskAt(forecasts, levels, place, hail = []) {
   const withHail = here ? hailHere : near ? hailNear : false;
   return { here, near: Math.max(here, near), hail: withHail, text: withHail ? `${text}, with hail` : text };
 }
-// The window of the live view at a moment: lightning arrives about 10–15
-// minutes late, in five-minute steps.
+// The window of the live view at a moment: lightning arrives 10–15 minutes
+// late, in five-minute steps. Never sooner: for a time EUMETView has not yet,
+// it gives the latest it has, to be kept for a week.
 export function liveWindow(now = Date.now()) {
-  const to = Math.floor((now - 10 * 60e3) / LIVE_EVERY) * LIVE_EVERY;
+  const to = Math.floor((now - 15 * 60e3) / LIVE_EVERY) * LIVE_EVERY;
   return { from: to - HOUR, recent: to - 15 * 60e3, to };
 }
 const iso = t => new Date(t).toISOString().replace('.000Z', 'Z');
-// EUMETView's Lightning Imager accumulated flash area, flashes merged over
-// [from, to]; `scheme`: a recolouring protocol (lightningColors) or https.
-export const lightningTiles = (from, to, scheme = 'https') => `${scheme}://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&layers=mtg_fd%3Ali_afa&styles=&format=image%2Fpng&transparent=true&crs=EPSG%3A3857&width=256&height=256&bbox={bbox-epsg-3857}&time=${iso(from)}%2F${iso(to)}`;
+// EUMETView's Lightning Imager accumulated flash area, the flashes after
+// `from` up to `to`, merged: a list of every five minutes, as of an interval
+// from/to it gives only the first five. At most nine worked (twelve fail), so
+// the hour is asked in two parts, up to `recent` and after it. `scheme`: a recolouring protocol (lightningColors) or https.
+export const lightningTiles = (from, to, scheme = 'https') => `${scheme}://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&layers=mtg_fd%3Ali_afa&styles=&format=image%2Fpng&transparent=true&crs=EPSG%3A3857&width=256&height=256&bbox={bbox-epsg-3857}&time=${Array.from({ length: Math.round((to - from) / LIVE_EVERY) }, (_, i) => iso(from + (i + 1) * LIVE_EVERY)).join()}`;
 
 // EUMETView's palette runs from near white (one flash in five minutes)
 // through orange to dark red (20 and more), unreadable on a light map. Each
@@ -565,7 +568,7 @@ export function lightningOverlay(map, { prefix, under = [], onWindow = () => {} 
   let enabled = false, to = 0, timer = null;
   for (const [kind, scheme] of Object.entries(LIGHTNING_SCHEMES)) recolorProtocol(scheme, (data, w, h) => lightningPixels(data, w, h, LIGHTNING_COLORS[kind]));
   const scheme = i => globalThis.maplibregl ? Object.values(LIGHTNING_SCHEMES)[i] : 'https';
-  const spans = w => [[w.from, w.to, .85], [w.recent, w.to, 1]];
+  const spans = w => [[w.from, w.recent, .85], [w.recent, w.to, 1]];
   function ensureLayers() {
     if (!enabled || map.getLayer(ids[0])) return;
     try {
@@ -645,7 +648,7 @@ export function crossFeatures(l, hour, recent, sub = CROSS_SUB) {
   return { type: 'FeatureCollection', features };
 }
 // A × in a colour with a dark rim, to read over any rain colour.
-function crossImage([r, g, b], ratio = 2) {
+export function crossImage([r, g, b], ratio = 2) {
   const s = 11 * ratio, canvas = document.createElement('canvas');
   canvas.width = canvas.height = s;
   const ctx = canvas.getContext('2d'), a = 2.5 * ratio, z = s - a;
@@ -656,7 +659,7 @@ function crossImage([r, g, b], ratio = 2) {
   }
   return { image: ctx.getImageData(0, 0, s, s), ratio };
 }
-async function imagePixels(url, signal) {
+export async function imagePixels(url, signal) {
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bitmap = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
@@ -689,14 +692,16 @@ export function lightningCrosses(map, { prefix, under = [] } = {}) {
     const signal = ctl.signal;
     busy = true;
     try {
-      const [hour, recent] = await Promise.all([lightningImage(w.from, w.to, l), lightningImage(w.recent, w.to, l)].map(url => imagePixels(url, signal)));
+      const [hour, recent] = await Promise.all([lightningImage(w.from, w.recent, l), lightningImage(w.recent, w.to, l)].map(url => imagePixels(url, signal)));
       if (!signal.aborted && enabled) map.getSource(id)?.setData(crossFeatures(l, hour, recent));
     } catch {
       if (!signal.aborted) shownKey = '';
     } finally { if (!signal.aborted) busy = false; }
   }
   const moved = () => { clearTimeout(wait); wait = setTimeout(update, 250); };
-  map.on('styledata', ensureLayers);
+  // Said while the map draws, when a layer of symbols added at once would be
+  // placed before it is ready: just after, then.
+  map.on('styledata', () => queueMicrotask(ensureLayers));
   map.on('moveend', () => { if (enabled) moved(); });
   return {
     setEnabled(on) {

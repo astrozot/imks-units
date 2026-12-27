@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { rainCode, chanceCode, temperatureCode, snowCode, stormCode, coverCode, NONE } from '../terra/weather-pack.js';
 import { rainColor, ratePlace, RATES, cover, LEAST, ranks, inkOf, SIDE, paintRain, mercatorY, latitudeOf } from '../aer/rain.js';
-import { breezeColor, breezeField, gustColor, soakColor, freshColor, riskColor, gustField, heatColor, depthColor, cloudColor, SCALES, paintField, numbersOf } from '../aer/fields.js';
+import { breezeColor, breezeField, gustColor, soakColor, freshColor, riskColor, gustField, heatColor, depthColor, cloudColor, SCALES, paintField } from '../aer/fields.js';
 import { placeTime, HOUR, DAY } from '../aer/place-time.js';
 import { packAhead, filesFor } from '../aer/pack-ahead.js';
 import { openView, lookUp, nightGain } from '../aer/panorama.js';
@@ -54,8 +54,6 @@ const field = (...codes) => ({ grid, planes: codes.map(c => flat(c).codes) }), d
 assert.deepEqual(dot('temperature', field(temperatureCode(12))), heatColor(12)); assert.deepEqual(dot('cloud', field(coverCode(80), coverCode(40))), cloudColor(80, 40));
 assert.equal(dot('snow', field(0))[3], 0); assert.equal(dot('temperature', field(temperatureCode(12)), [30, 44, 34, 47])[3], 0, 'outside the forecast');
 assert.ok([1.2, 2].every(cm => depthColor(cm)[3] < 60) && depthColor(100)[3] > 190 && depthColor(100, 'dark')[0] > depthColor(100)[0], 'thin snow melts into the map');
-const figures = (layer, code) => numbersOf(field(code), layer, [5, 44, 9, 47], 7).features.map(f => f.properties.text);
-assert.deepEqual(new Set(figures('snow', snowCode(42))), new Set(['40'])); assert.deepEqual(figures('snow', 0), []);
 
 // Gusts, 24-hour totals and storms: nothing for little, then their colours and round numbers.
 assert.deepEqual([gustColor(5), soakColor(.2), freshColor(.3), riskColor(0)].map(c => c[3]), [0, 0, 0, 0]);
@@ -63,7 +61,7 @@ assert.ok(gustColor(80)[3] > 200 && soakColor(40)[3] > 200 && freshColor(30)[3] 
 const blow = gustField({ shape: grid, gusts: new Float32Array(grid.nx * grid.ny).fill(63), name: 'X', run: 0 });
 assert.deepEqual(dot('gusts', blow), gustColor(64)); const air = breezeField({ shape: grid, u: new Float32Array(grid.nx * grid.ny).fill(30), v: new Float32Array(grid.nx * grid.ny).fill(-40), name: 'X', run: 0 }); assert.deepEqual(dot('motion', air), breezeColor(50));
 assert.equal(dot('gusts', gustField({ shape: grid, gusts: new Float32Array(grid.nx * grid.ny).fill(NaN) }))[3], 0);
-assert.deepEqual([new Set(figures('rain24', rainCode(43))), new Set(figures('fresh24', snowCode(8))), figures('rain24', rainCode(.4))], [new Set(['45']), new Set(['8']), []]);
+
 assert.deepEqual(dot('storm', field(stormCode(2))), riskColor(2));
 
 // The place's clock, also across the changes of March and October.
@@ -131,4 +129,20 @@ const source = (await Promise.all(['app.js', 'almanac.js'].map(name => readFile(
 for (const [, body] of source.matchAll(/(?:\bt|say)\(((?:[^()]|\([^()]*\))*)\)/g)) for (const [, key] of body.matchAll(/'([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);
 const page = (await readFile(new URL('../aer/index.html', import.meta.url), 'utf8')).split(/<body[^>]*>/)[1].replace(/<(\w+)[^>]*translate="no"[^>]*>.*?<\/\1>/gs, '');
 for (const [, key] of [...page.matchAll(/(?:aria-label|title|placeholder)="([^"]+)"/g), ...page.matchAll(/>([^<>]*[A-Za-z][^<>]*)</g)]) assert.ok(known(key.trim()), `not translated: ${key}`);
+// The satellite: one picture a little larger than the view, no finer than what it sees, and only where it sees.
+{
+  const { latestTime, pictureFor, stillGood, pictureUrl } = await import('../aer/satellite.js'), alps = [7, 44, 14, 48.5];
+  assert.equal(latestTime('<Dimension name="time" default="2026-12-27T00:30:00Z" units="ISO8601">'), Date.UTC(2026, 11, 27, 0, 30)); assert.ok(Number.isNaN(latestTime('<html>')));
+  const p = pictureFor(alps, 390, 3), fine = pictureFor([10.8, 45.8, 10.9, 45.9], 390, 3), wide = pictureFor([-90, 0, 120, 80], 2000, 2);
+  assert.ok(Math.abs(p.W - 390 * 1.4 * 2) <= 2 && p.box[0] < 7 * 111319 && p.box[2] > 14 * 111319, JSON.stringify(p));
+  assert.ok(fine.W < 60 && wide.W <= 2400 && wide.H <= 2400 && wide.box[0] > -90 * 111319); assert.equal(pictureFor([-120, 30, -100, 45], 390), null);
+  assert.ok(stillGood(p, [7.5, 44.3, 14.5, 48.8], 390, 3) && !stillGood(p, [10, 44, 17, 48.5], 390, 3) && stillGood(p, [10, 45.5, 11, 46], 390, 3) && !stillGood(pictureFor(alps, 390), [10, 45.5, 11, 46], 390) && !stillGood(null, alps, 390, 3) && stillGood(null, [-120, 30, -100, 45], 390, 3));
+  assert.match(pictureUrl(p, Date.UTC(2026, 11, 27)), /time=2026-12-27T00:00:00Z$/);
+}
+// Lightning: three times ten minutes, never sooner than the server has them, and times in a list.
+{
+  const { slotsFor, slotUrl } = await import('../aer/lightning.js'), noon = Date.UTC(2026, 11, 27, 12), minutes = (time, now) => slotsFor(time, now).map(t => (t - noon) / 6e4);
+  assert.deepEqual([minutes(noon, noon + 36e5), minutes(noon, noon + 7 * 6e4)], [[0, -10, -20], [-10, -20, -30]]);
+  assert.match(slotUrl({ cols: 10, rows: 20, minx: 0, miny: 0, maxx: 1, maxy: 2 }, noon), /width=30&height=60&bbox=0\.0,0\.0,1\.0,2\.0&time=2026-12-27T11:55:00Z,2026-12-27T12:00:00Z$/);
+}
 console.log('Aer: rain colours, irregular texture and its share, place clock, almanac, files ahead, view direction and messages.');

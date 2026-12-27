@@ -510,12 +510,13 @@ dock (remembered):
 - **Live**: lightning seen from space by the Lightning Imager on Meteosat
   Third Generation (EUMETSAT's [EUMETView](https://view.eumetsat.int/) map
   service, layer `mtg_fd:li_afa`, accumulated flash area, no key): one
-  request merges the last hour of five-minute products, and another the last
-  15 minutes, drawn on top. EUMETView draws a single flash near white, so
+  request merges the five-minute products of the last 15 minutes, and another
+  the 45 minutes before. Each lists its times (nine work, twelve fail): of an
+  interval `from/to` EUMETView gives only the first five minutes. EUMETView draws a single flash near white, so
   the tiles are recoloured in the page (`lightningPixels`): the last hour
   orange, the last 15 minutes red, deeper with more flashes, each spot
-  widened by a pixel so it stays visible zoomed out. Data arrive about
-  10–15 minutes late; the window moves every five minutes. Needs a
+  widened by a pixel so it stays visible zoomed out. Data arrive
+  10–15 minutes late, so the window ends 15 minutes ago; it moves every five minutes. Needs a
   connection. With the **Rain radar** on, the same lightning is drawn on top
   of the rain as small crosses (`lightningCrosses`), so the rain shows
   between them: one × (orange, red for the last 15 minutes, with a dark rim)

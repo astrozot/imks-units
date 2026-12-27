@@ -379,6 +379,7 @@ try {
   for (let k = 0; k < 100 && eumetsat.length < 2; k++) await page.waitForTimeout(50);
   assert.ok(eumetsat.length >= 2, 'the last hour and the last 15 minutes');
   assert.ok(eumetsat.every(u => !u.includes('{bbox') && /width=\d+&height=\d+/.test(u)), 'a picture of the view, not tiles');
+  assert.deepEqual([...new Set(eumetsat.map(u => u.split('&time=')[1].split(',').length))].sort(), [3, 9], 'lists of times, not intervals');
   assert.match(await page.textContent('#map-credit'), /Radar DPC, OPERA · Lightning © EUMETSAT/);
   // Snow, forecast view: a fake 7×7 grid whose places above 1,800 m are snowy.
   const meteo = [];
@@ -459,8 +460,8 @@ try {
   await page.waitForFunction(() => window.terraTestMap.getSource('storm-live-recent')?.tiles);
   const live = await page.evaluate(() => { const map = window.terraTestMap; return { order: map.getStyle().layers.map(l => l.id).filter(id => id.startsWith('storm-')), tiles: ['storm-live-hour', 'storm-live-recent'].map(id => map.getSource(id).tiles[0]) }; });
   assert.deepEqual(live.order, ['storm-live-hour', 'storm-live-recent']);
-  const spans = live.tiles.map(url => { const [from, to] = decodeURIComponent(new URL(url.replace('{bbox-epsg-3857}', '0,0,1,1')).searchParams.get('time')).split('/').map(Date.parse); assert.ok(url.includes('layers=mtg_fd%3Ali_afa')); return (to - from) / 60e3; });
-  assert.deepEqual(spans, [60, 15]);
+  const times = live.tiles.map(url => { assert.ok(url.includes('layers=mtg_fd%3Ali_afa')); return url.split('&time=')[1].split(',').map(Date.parse); });
+  assert.deepEqual(times.map(l => l.length), [9, 3]); assert.equal(times[1][0] - times[0][8], 300e3);
   assert.match(await page.textContent('.storm-bar .layer-text'), /^Lightning to /);
   assert.match(await page.textContent('#map-credit'), /EUMETSAT/);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).stormView), 'live');
