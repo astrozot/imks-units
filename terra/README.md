@@ -1185,9 +1185,13 @@ Sun, the sky and the Moon and in the mountains' and clouds' shadow, and cast
 their own on each other and on the ground (within about 1 km), with roofs whose shape is a guess from the
 outline (`js/roofs.js`: gables, hips, some flat) and doors toward the street,
 and the names of what is behind them are left out (not over the camera). Their
-colours, windows and doors are invented; their walls and the streets catch the light of the lamps near them, and
-within some 200 m the walls have windows (regular rows: no map has the real
-ones), lit by the hour like the others. Most have
+fronts (`js/facades.js`) are invented, in the style of the building's kind and
+place: old towns, houses, blocks of flats, works, churches, sheds, greenhouses
+and public buildings differ in colours, windows, shutters, shops and balconies,
+and the few colours in OpenStreetMap are kept. Storeys are OpenStreetMap's
+where it has them (some 10,000 in Trentino, in the files of the heights), else
+as high as they usually are there. The windows are lit by the hour like the
+others, and walls and streets catch the light of the lamps near them. Most have
 no height in OpenStreetMap. In Trentino they get it from EUBUCCO
 (`js/buildingheights.js`, `data/building-heights/`): first the Province's own
 survey, to the top of the roof, for about two thirds of the outlines; then

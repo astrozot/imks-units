@@ -11,6 +11,7 @@ import { localXY } from './terrainosmwater.js';
 import { RAD } from './terrainmodel.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
 import { shrinkOutline } from './roofs.js';
+import { frontOf, givenColour, packKnown, roofingOf, storeysOf, styleOf } from './facades.js';
 
 // The water rings whose tiles have the small streets (z14, z13).
 export const LAMP_RINGS = 2;
@@ -36,7 +37,7 @@ export const groundStreet = p => !!surfaceOf(p);
 const AREA_PER_LAMP = 2200, AREA_LAMP = 130, BLOCK = 31, MOST = 40000, LAMP_HEIGHT = 8;
 export const LAMP_VALUES = 8;
 // A façade has a room that may be lit every so many metres on each floor.
-const ROOM = 18, FLOOR = 3.3, WINDOW = 30, WINDOWS_PER_LAMP = 2.5, TILE_WINDOWS = 4000, MOST_WINDOWS = 40000;
+const ROOM = 18, FLOOR = 3.7, WINDOW = 30, WINDOWS_PER_LAMP = 2.5, TILE_WINDOWS = 4000, MOST_WINDOWS = 40000;
 export const BUILDING_LAYER = 'building', litBuilding = p => !p.hide_3d;
 // How a light shines (its `facing`): a street lamp, or many windows together;
 // else a window, by the azimuth it faces (radians from north).
@@ -155,7 +156,8 @@ export function streetGrids(surface) {
 // drawn toward the median of the known heights within some 150 m; sheds and
 // garages one floor. All heights are to the top of the roof.
 // A courtyard has its house's height. → metres, per feature and ring of a tile;
-// `lookup`: of buildingheights.js, or null.
+// `lookup`: of buildingheights.js, or null. The array's `known` has what else
+// is known of each (facades.js packKnown).
 const CELL = 100, ROOF_RISE = 2.5, heightsOf = new WeakMap();
 export function buildingHeights(tile, mpp, lookup = null) {
   if (heightsOf.has(tile)) return heightsOf.get(tile);
@@ -163,7 +165,7 @@ export function buildingHeights(tile, mpp, lookup = null) {
   const all = tile.features.map(f => f.rings.map(ring => {
     let area = 0, x = 0, y = 0;
     for (let i = 0; i < ring.length; i += 2) { const j = (i + 2) % ring.length; area += ring[i] * ring[j + 1] - ring[j] * ring[i + 1]; x += ring[i]; y += ring[i + 1]; }
-    const h = f.props.render_height, size = area / 2 * mpp * mpp, given = size > 0 && lookup?.(ring, size), osm = h > 0 && h !== 5 ? h : 0, r = { area: size, i: at(x * 2 / ring.length), j: at(y * 2 / ring.length), height: given?.surveyed ? given.height : osm, likely: given?.height || 0 }, cell = cells[r.j * n + r.i];
+    const h = f.props.render_height, size = area / 2 * mpp * mpp, given = size > 0 && lookup?.(ring, size), osm = h > 0 && h !== 5 ? h : 0, r = { area: size, i: at(x * 2 / ring.length), j: at(y * 2 / ring.length), height: given?.surveyed ? given.height : osm, likely: given?.height || 0, known: packKnown(given?.kind, given?.storeys, givenColour(f.props.colour)) }, cell = cells[r.j * n + r.i];
     cell.area += r.area; if (r.height && r.area > 40) cell.known.push(r.height);
     return r;
   }));
@@ -174,19 +176,22 @@ export function buildingHeights(tile, mpp, lookup = null) {
     return known.length ? (3 * dense + known.length * known.sort((a, b) => a - b)[known.length >> 1]) / (3 + known.length) : dense;
   });
   const heights = all.map(rings => { let whole = 0; return rings.map(r => r.area <= 0 && whole ? whole : whole = r.height || r.likely || (r.area > 0 && r.area < 40 ? 3 : usual[r.j * n + r.i])); });
+  heights.known = all.map(rings => rings.map(r => r.known));
   heightsOf.set(tile, heights);
   return heights;
 }
 
-// One tile's buildings, appended to `out`, each ring as [corners, height,
-// height of its underside (passages), then east, north per corner].
+// One tile's buildings, appended to `out`, each ring as [corners + CORNERS ·
+// what is known of it (packKnown), height, height of its underside (passages),
+// then east, north per corner].
+const CORNERS = 4096;
 export function buildingOutlines(out, { place, inner = 0, extent }, { z, x, y }, tile, known = null) {
   const n = 2 ** z, mpp = 40075017 * Math.cos(place[0] * RAD) / n / tile.extent, heights = buildingHeights(tile, mpp, known?.({ z, x, y }, tile.extent, mpp));
   tile.features.forEach((f, k) => f.rings.forEach((ring, r) => {
     const corners = []; let e = 0, m = 0;
     for (let i = 0; i < ring.length; i += 2) { const q = localXY(place, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + ring[i + 1] / tile.extent) / n))) / RAD, (x + ring[i] / tile.extent) / n * 360 - 180); corners.push(q[0], q[1]); e += q[0]; m += q[1]; }
     const far = Math.max(Math.abs(e), Math.abs(m)) * 2 / ring.length;
-    if (ring.length >= 6 && far >= inner && far < extent) { out.push(ring.length / 2, heights[k][r], f.props.render_min_height || 0); for (const c of corners) out.push(c); }
+    if (ring.length >= 6 && ring.length < 2 * CORNERS && far >= inner && far < extent) { out.push(ring.length / 2 + CORNERS * heights.known[k][r], heights[k][r], f.props.render_min_height || 0); for (const c of corners) out.push(c); }
   }));
 }
 
@@ -196,7 +201,7 @@ export function buildingOutlines(out, { place, inner = 0, extent }, { z, x, y },
 export function buildingWindows(out, { place, inner = 0, extent }, { z, x, y }, tile, known = null) {
   const n = 2 ** z, mpp = 40075017 * Math.cos(place[0] * RAD) / n / tile.extent, walls = [], heights = buildingHeights(tile, mpp, known?.({ z, x, y }, tile.extent, mpp)); let rooms = 0;
   tile.features.forEach((f, k) => f.rings.forEach((ring, r) => {
-    const floors = Math.max(1, Math.min(25, Math.round((heights[k][r] - (heights[k][r] > 5 ? ROOF_RISE : 0)) / FLOOR)));
+    const floors = Math.min(25, heights.known[k][r] >> 3 & 31 || storeysOf(heights[k][r]));
     for (let i = 0; i < ring.length; i += 2) {
       const j = (i + 2) % ring.length, dx = ring[j] - ring[i], dy = ring[j + 1] - ring[i + 1], count = Math.hypot(dx, dy) * mpp / ROOM * floors;
       if (count) { walls.push(ring[i], ring[i + 1], dx, dy, floors, count); rooms += count; }
@@ -312,7 +317,8 @@ export function nightLights(surface) {
 // What hides the lights, and stands there at night: the walls of the
 // buildings, WALL_VALUES numbers each (from east, north to east, north, seen
 // from outside running to the right; bottom and top, heights as nightLights;
-// the ground at either end; how many doors; a random number of the building),
+// the ground at either end; how many doors; a random number of the building;
+// then what facades.js frontOf has of it, zeros where it is not mapped),
 // known out to `reach` m; the roofs of those near, three corners to a triangle,
 // clockwise from outside: east, north, height and ROOF_VALUES' last, what it
 // is (roofCode, or −1 − the number of the wall that goes up into a gable);
@@ -320,7 +326,7 @@ export function nightLights(surface) {
 // surface, houses are strewn over the built-up land around the eye: which
 // light is hidden is then a guess, how many are not, and the houses never
 // show (mapped: false).
-export const WALL_VALUES = 10, ROOF_VALUES = 4, ROOF_CODES = 4096;
+export const WALL_VALUES = 16, ROOF_VALUES = 4, ROOF_CODES = 4096;
 const HOUSE = 7, HOUSES = 1500, CLEAR = 25, ROOFS = 1200, DOORS = 400, townsOf = new WeakMap();
 const signedArea = p => { let a = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1]; } return a / 2; };
 // The triangles of an outline (clockwise) with holes (the other way): each
@@ -351,15 +357,17 @@ export function triangulate(outer, holes = []) {
   return out;
 }
 // Which way a roof falls (128 directions, clockwise from north), how steeply
-// (in tenths, 0 to 7) and which of four shades it has, as one number.
+// (in tenths, 0 to 7) and which of four shades it has, as one number
+// (level, but to the south: the underside of the eaves, SOFFIT).
 export const roofCode = (east, north, pitch, shade) => (Math.round(Math.atan2(east, north) / (2 * Math.PI) * 128) + 128) % 128 + 128 * Math.min(7, Math.round(pitch * 10)) + 1024 * shade;
 // The roofs of `houses` ({ ring, holes, first: the first wall of each ring,
-// top, height, seed }), appended to `roofs` and `ridges`; their walls end at
+// top, height, seed, style }), appended to `roofs` and `ridges`; their walls end at
 // the eaves then. No open data tells most roofs' shapes, so they follow the
 // house: gables toward the houses it touches; standing alone, gables or hips
 // as often as OpenStreetMap has them between Riva and Trento, some flat. High
 // blocks are flat, and so are roofs nearer the equator than SNOWLESS.
-const PITCH = .4, STEEPEST = 4.5, SNOWLESS = 35;
+const chances = seed => k => seed * (311 + 172 * k) % 1;
+const EAVES = .5, EAVES_NEAR = 500, SOFFIT = 64, PITCH = .4, STEEPEST = 4.5, SNOWLESS = 35;
 function pitchRoofs(houses, walls, roofs, ridges, latitude) {
   // The walls near each place, by the way they run: a house wall to wall has
   // one there that runs the other way.
@@ -367,8 +375,8 @@ function pitchRoofs(houses, walls, roofs, ridges, latitude) {
   const along = (ring, i, step, f) => { const j = (i + 2) % ring.length, dx = ring[j] - ring[i], dy = ring[j + 1] - ring[i + 1], L = Math.hypot(dx, dy), n = Math.max(1, Math.floor(L / step)), way = Math.round(Math.atan2(dx, dy) / Math.PI * 8) + 16; for (let k = 0; k < n; k++) f(ring[i] + dx * (k + .5) / n, ring[i + 1] + dy * (k + .5) / n, way, n); };
   for (const { ring } of houses) for (let i = 0; i < ring.length; i += 2) along(ring, i, 1.2, (x, y, way) => sides.add(key(x, y, way)));
   const touches = (ring, i) => { let met = 0, all = 0; along(ring, i, 2.5, (x, y, way, n) => { all = n; near: for (let turn = 7; turn < 10; turn++) for (const [u, v] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (sides.has(key(x + u * 1.5, y + v * 1.5, way + turn))) { met++; break near; } }); return met > .6 * all; };
-  for (const { ring, holes, first, top, height, seed } of houses) {
-    const n = ring.length / 2, shade = Math.floor(seed * 977) % 4, chance = k => seed * (311 + 172 * k) % 1;
+  for (const { ring, holes, first, top, height, seed, style } of houses) {
+    const n = ring.length / 2, chance = chances(seed), shade = roofingOf(style, chance);
     let roof = null, rise = 0;
     if (height > 2.6 && !(Math.abs(latitude) < SNOWLESS)) {
       const joined = Array.from({ length: n }, (_, i) => touches(ring, 2 * i)), gables = [...joined], alone = !joined.includes(true);
@@ -377,7 +385,7 @@ function pitchRoofs(houses, walls, roofs, ridges, latitude) {
       const broad = Math.min(...u.filter(v => v[2] > 3).map(v => v[2]));
       if (chance(1) < (broad < 8 ? .9 : broad < 25 ? .55 : .3)) for (let i = 0; i < n; i++) { const p = (i + n - 1) % n, q = (i + 1) % n; if (!joined[p] && !joined[q] && u[p][0] * u[q][0] + u[p][1] * u[q][1] < -.95 && u[p][0] * u[i][1] - u[p][1] * u[i][0] < 0 && u[i][2] < Math.min(u[p][2], u[q][2])) gables[i] = true; }
       if (gables.includes(false)) roof = shrinkOutline([ring, ...holes], [gables]) ?? shrinkOutline([ring, ...holes]);
-      if (roof && (height > 25 && roof.reach > 6 || chance(2) < (!alone ? .05 : roof.reach < 12 ? .13 : .35))) roof = null;
+      if (roof && (style !== 'church' && (height > 25 && roof.reach > 6 || chance(2) < (style === 'works' ? .6 : style === 'old' || !alone ? .05 : roof.reach < 12 ? .13 : .35)))) roof = null;
       if (roof) rise = Math.min(PITCH * roof.reach, STEEPEST, .4 * height);
       if (rise < .3) roof = null;
     }
@@ -386,15 +394,21 @@ function pitchRoofs(houses, walls, roofs, ridges, latitude) {
     [ring, ...holes].forEach((r, k) => { for (let i = 0; i < r.length / 2; i++) walls[(first[k] + i) * WALL_VALUES + 5] = eaves; });
     for (const [r, i, ax, ay, bx, by, cx, cy, dx, dy, low, high] of roof.pieces) {
       const w = (first[r] + i) * WALL_VALUES, x = walls[w + 2] - walls[w], y = walls[w + 3] - walls[w + 1], L = Math.hypot(x, y), gable = Math.abs((cx + dx - ax - bx) * y - (cy + dy - ay - by) * x) < .02 * L * (high - low);
-      const code = gable ? -1 - first[r] - i : roofCode(-y, x, pitch, shade), a = eaves + pitch * low, b = eaves + pitch * high;
+      const code = gable ? -1 - first[r] - i : roofCode(-y, x, pitch, shade), hang = !gable && !low && high > .1 && Math.hypot(ax, ay) < EAVES_NEAR && style !== 'greenhouse' ? EAVES : 0, a = eaves + pitch * low, b = eaves + pitch * high;
       if (Math.hypot(bx - ax, by - ay) > .01) roofs.push(ax, ay, a, code, bx, by, a, code, dx, dy, b, code);
+      if (hang) {
+        // The eaves: the slope goes on beyond the wall, the corners as they run.
+        const out = (px, py, qx, qy) => { const k = Math.min(hang / high, 1.5 * hang / (Math.hypot(qx - px, qy - py) || 1)); return [px - (qx - px) * k, py - (qy - py) * k]; };
+        const [ex, ey] = out(ax, ay, cx, cy), [fx, fy] = out(bx, by, dx, dy), c = a - pitch * hang;
+        roofs.push(ex, ey, c, code, fx, fy, c, code, bx, by, a, code, ex, ey, c, code, bx, by, a, code, ax, ay, a, code, ex, ey, c, SOFFIT, bx, by, c, SOFFIT, fx, fy, c, SOFFIT, ex, ey, c, SOFFIT, ax, ay, c, SOFFIT, bx, by, c, SOFFIT);
+      }
       if (Math.hypot(dx - cx, dy - cy) > .01) { roofs.push(ax, ay, a, code, dx, dy, b, code, cx, cy, b, code); if (!gable && high > .7 * roof.reach) ridges.push(cx, cy, dx, dy, b, walls[w], walls[w + 1]); }
     }
   }
 }
 export function nightBuildings(surface) {
   if (townsOf.has(surface)) return townsOf.get(surface);
-  const rings = surface.meshes.filter(m => m.grid), known = surface.lamps?.buildings, walls = [], roofs = [], ridges = [], houses = [];
+  const rings = surface.meshes.filter(m => m.grid), known = surface.lamps?.buildings, walls = [], roofs = [], ridges = [], houses = [], all = [];
   if (!rings.length) return null;
   const ground = (x, y) => { const far = Math.max(Math.abs(x), Math.abs(y)), m = rings.find(r => far < r.grid.extent); return m ? groundAt(m.grid, x, y) : NaN; };
   if (known) {
@@ -405,9 +419,12 @@ export function nightBuildings(surface) {
       for (let i = c; i + 3 < k; i += 2) { const dx = lines[i + 2] - lines[i], dy = lines[i + 3] - lines[i + 1], many = Math.ceil(Math.hypot(dx, dy) / 5) || 1; for (let j = 0; j <= many; j++) { const x = lines[i] + dx * j / many, y = lines[i + 1] + dy * j / many; if (Math.abs(x) < DOORS + 30 && Math.abs(y) < DOORS + 30) streets.add(cell(x, y)); } }
     }
     const onStreet = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (streets.has(cell(x + i * 8, y + j * 8))) return true; return false; };
+    // The share of the ground that is built on, in cells of 40 m.
+    const crowds = new Map(), block = (x, y) => Math.round(x / 40) * 65536 + Math.round(y / 40);
+    const crowdAt = (x, y) => { let area = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) area += crowds.get(block(x + i * 40, y + j * 40)) || 0; return area / 14400; };
     let outer = null;
     for (let k = 0; k < known.length;) {
-      const n = known[k], height = known[k + 1], under = known[k + 2], c = k + 3, ring = Array.from(known.subarray(c, c + 2 * n)); let e = 0, m = 0; k = c + 2 * n;
+      const n = known[k] % CORNERS, told = Math.floor(known[k] / CORNERS), height = known[k + 1], under = known[k + 2], c = k + 3, ring = Array.from(known.subarray(c, c + 2 * n)); let e = 0, m = 0; k = c + 2 * n;
       for (let i = 0; i < ring.length; i += 2) { e += ring[i] / n; m += ring[i + 1] / n; }
       const h = ground(e, m), away = Math.hypot(e, m), whole = signedArea(ring) < 0;
       if (whole) outer = null;
@@ -422,12 +439,18 @@ export function nightBuildings(surface) {
           if (onStreet((ax + bx) / 2 - (by - ay) / L * 7, (ay + by) / 2 + (bx - ax) / L * 7)) doors += many = Math.max(1, Math.round(L / 18));
         }
         const ga = ground(ax, ay), gb = ground(bx, by);
-        walls.push(ax, ay, bx, by, under > 0 ? h + under : Math.min(h, ga || h, gb || h) - 5, top, Number.isFinite(ga) ? ga : h, Number.isFinite(gb) ? gb : h, many, seed);
+        walls.push(ax, ay, bx, by, under > 0 ? h + under : Math.min(h, ga || h, gb || h) - 5, top, Number.isFinite(ga) ? ga : h, Number.isFinite(gb) ? gb : h, many, seed, 0, 0, 0, 0, 0, 0);
       }
       if (!doors && longest >= first) walls[longest + 8] = 1;
-      if (whole) { if (away < ROOFS) houses.push(outer = { ring, holes: [], first: [first / WALL_VALUES], top, height, seed }); } else if (outer) { outer.holes.push(ring); outer.first.push(first / WALL_VALUES); }
+      const area = -signedArea(ring); crowds.set(block(e, m), (crowds.get(block(e, m)) || 0) + area);
+      if (whole) { all.push(outer = { ring, holes: [], first: [first / WALL_VALUES], top, height, seed, told, area, e, m, h }); if (away < ROOFS) houses.push(outer); } else if (outer) { outer.holes.push(ring); outer.first.push(first / WALL_VALUES); }
     }
+    for (const b of all) { b.crowd = crowdAt(b.e, b.m); b.style = styleOf({ kind: b.told & 7, area: b.area, height: b.height, crowd: b.crowd }, chances(b.seed)); }
     pitchRoofs(houses, walls, roofs, ridges, surface.place?.[0]);
+    for (const b of all) {
+      const front = frontOf(b.told, { ...b, eaves: walls[b.first[0] * WALL_VALUES + 5] - b.h }, chances(b.seed));
+      [b.ring, ...b.holes].forEach((r, i) => { for (let w = 0; w < r.length / 2; w++) front.forEach((v, f) => { walls[(b.first[i] + w) * WALL_VALUES + 10 + f] = v; }); });
+    }
     const town = { walls: Float32Array.from(walls), roofs: Float32Array.from(roofs), ridges: Float32Array.from(ridges), reach: surface.lamps.extent, mapped: true };
     townsOf.set(surface, town);
     return town;
@@ -438,7 +461,7 @@ export function nightBuildings(surface) {
     const x = (i + .3 + .4 * hash(i, j, 21)) * BLOCK, y = (j + .3 + .4 * hash(i, j, 22)) * BLOCK, m = rings.find(r => Math.max(Math.abs(x), Math.abs(y)) < r.grid.extent);
     if (!m || Math.hypot(x, y) < CLEAR || !builtAt(m.cover, m.grid.extent, x, y)) continue;
     const h = groundAt(m.grid, x, y), top = h + 6.5 + 4 * hash(i, j, 23), box = [x - HOUSE, y - HOUSE, x - HOUSE, y + HOUSE, x + HOUSE, y + HOUSE, x + HOUSE, y - HOUSE];
-    if (Number.isFinite(h)) for (let k = 0; k < 8; k += 2) walls.push(box[k], box[k + 1], box[(k + 2) % 8], box[(k + 3) % 8], h - 5, top, h, h, 0, 0);
+    if (Number.isFinite(h)) for (let k = 0; k < 8; k += 2) walls.push(box[k], box[k + 1], box[(k + 2) % 8], box[(k + 3) % 8], h - 5, top, h, h, 0, 0, 0, 0, 0, 0, 0, 0);
   }
   return { walls: Float32Array.from(walls), roofs: new Float32Array(), ridges: new Float32Array(), reach, mapped: false };
 }

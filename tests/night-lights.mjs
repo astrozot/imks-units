@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { decodeHeights, heightLookup, heightTiles, loadHeights } from '../js/buildingheights.js';
 import { shrinkOutline } from '../js/roofs.js';
+import { storeysOf, frontOf, styleOf, packKnown, givenColour, CIVIL, SHED, STYLES } from '../js/facades.js';
 import { roadLamps, buildingWindows, buildingHeights, buildingOutlines, nightBuildings, nightLights, triangulate, ROOF_VALUES, townHorizon, streetLines, streetGrids, WALL_VALUES, windowShare, hourNear, litRoad, LAMP, LAMP_VALUES } from '../js/nightlights.js';
 import { tileXY } from '../js/terrainmodel.js';
 
@@ -78,20 +79,30 @@ assert(dense[0] > 11.5 && dense[0] <= 15.5 && dense[1] > 17 && dense[1] < 20, `a
   assert.deepEqual([h[0], h[1], h[2]], [[17, 17], [9], [12]]); assert(h[3][0] > 8.5 && h[3][0] < 17, 'unknown: from those around');
   // Points of a tile of zoom 11, seen from one of zoom 14: a surveyed house, an
   // estimated one beside it, and one that is part of a larger block.
-  const points = [[1000, 1000, 48, 10 | 128], [1400, 1000, 30, 10], [3000, 3000, 60, 60 | 128]], n = points.length, bytes = new ArrayBuffer(6 * n);
-  points.forEach(([px, py, height, size], k) => { new Uint16Array(bytes, 0, n)[k] = px; new Uint16Array(bytes, 2 * n, n)[k] = py; new Uint8Array(bytes, 4 * n)[k] = height; new Uint8Array(bytes, 5 * n)[k] = size; });
+  const points = [[1000, 1000, 48, 10 | 128, 2 | 3 << 3], [1400, 1000, 30, 10, 0], [3000, 3000, 60, 60 | 128, 1]], n = points.length, bytes = new ArrayBuffer(7 * n);
+  points.forEach(([px, py, height, size, what], k) => { new Uint16Array(bytes, 0, n)[k] = px; new Uint16Array(bytes, 2 * n, n)[k] = py; new Uint8Array(bytes, 4 * n)[k] = height; new Uint8Array(bytes, 5 * n)[k] = size; new Uint8Array(bytes, 6 * n)[k] = what; });
   const look = heightLookup(decodeHeights(bytes), 11, { z: 14, x: 8, y: 16 }, 4096, .41), around = (px, py, w) => [px / 2 - w, py / 2 - w, px / 2 + w, py / 2 - w, px / 2 + w, py / 2 + w, px / 2 - w, py / 2 + w], area = w => (2 * w * .41) ** 2;
-  assert.deepEqual(look(around(1000, 1000, 12), area(12)), { height: 12, surveyed: true });
-  assert.deepEqual(look(around(1400, 1000, 12), area(12)), { height: 7.5, surveyed: false });
-  assert.deepEqual(look(around(3040, 3000, 12), area(12)), { height: 15, surveyed: true }, 'beside the point of its block');
+  assert.deepEqual(look(around(1000, 1000, 12), area(12)), { height: 12, surveyed: true, kind: 2, storeys: 3 });
+  assert.deepEqual(look(around(1400, 1000, 12), area(12)), { height: 7.5, surveyed: false, kind: 0, storeys: 0 });
+  assert.deepEqual(look(around(3040, 3000, 12), area(12)), { height: 15, surveyed: true, kind: 1, storeys: 0 }, 'beside the point of its block');
   assert.equal(look(around(6000, 6000, 12), area(12)), null);
   // The files: those listed, whole, and the Torre Civica of Trento in them.
   const root = new URL('../data/building-heights/', import.meta.url), index = JSON.parse(readFileSync(new URL('index.json', root)));
   for (const [key, hash] of Object.entries(index.tiles)) assert.equal(createHash('sha256').update(readFileSync(new URL(`${key}.bin`, root))).digest('hex').slice(0, 12), hash);
   const file = async url => { const p = fileURLToPath(String(url).split('?')[0]); return new Response(readFileSync(p)); }, N = 2 ** 14, tx = (11.12195 + 180) / 360 * N, ty = (1 - Math.asinh(Math.tan(46.06745 * Math.PI / 180)) / Math.PI) / 2 * N;
   const at = { z: 14, x: Math.floor(tx), y: Math.floor(ty) }, known = await loadHeights([at], file), u = (tx % 1) * 4096, v = (ty % 1) * 4096, tower = known(at, 4096, .41)([u - 9, v - 9, u + 9, v - 9, u + 9, v + 9, u - 9, v + 9], 54);
-  assert.deepEqual(tower, { height: 43.5, surveyed: true });
+  assert.equal(tower.height, 43.5); assert(tower.surveyed);
   assert.deepEqual(heightTiles(index, [{ z: 14, x: 0, y: 0 }]), []);
+}
+// What houses look like: storeys as high as they are, by kind and place.
+{
+  assert.deepEqual([12, 15.5, 20.5].map(h => storeysOf(h)), [2, 3, 5]); assert.equal(storeysOf(17.5, .5), 3, 'an old centre: higher storeys');
+  const chance = k => .37 * (k + 1) % 1, look = (known, b) => frontOf(known, { height: b.eaves + 2, crowd: .1, ...b }, chance);
+  const [style, count, storey, attic] = look(packKnown(CIVIL, 3), { style: 'old', eaves: 15.5 }); assert(style === STYLES.old && count === 3 && storey > 4 && Math.abs(3 * storey + attic - 15.5) < .7, `three storeys given (${storey}, ${attic})`);
+  assert(look(packKnown(CIVIL, 9), { style: 'house', eaves: 6.5 })[1] === 2, 'no more than fit');
+  assert.equal(styleOf({ kind: CIVIL, area: 150, height: 15, crowd: .5 }, chance), 'old'); assert.equal(styleOf({ kind: CIVIL, area: 150, height: 9, crowd: .1 }, chance), 'house'); assert.equal(styleOf({ kind: SHED, area: 150, height: 9, crowd: .5 }, chance), 'shed');
+  assert(givenColour('white') && givenColour('#c04030') && givenColour('white') !== givenColour('#c04030') && !givenColour(undefined) && !givenColour('nonsense'), 'mapped colours');
+  const told = []; buildingOutlines(told, { place, extent: 1e5 }, { z, x, y }, { extent: 4096, features: [{ props: { render_height: 20, colour: '#c04030' }, rings: [box(X, X, 40)] }] }); assert.equal(told[0] % 4096, 4); assert.equal(Math.floor(told[0] / 4096), packKnown(0, 0, givenColour('#c04030')));
 }
 const outlines = []; buildingOutlines(outlines, { place, extent: 1e5 }, { z, x, y }, { extent: 4096, features: [of(20, box(X, X, 40))] });
 assert.equal(outlines.length, 3 + 8); assert.equal(outlines[1], 20);
@@ -122,8 +133,8 @@ assert.deepEqual(slopes([[0, 0, 0, 30, 30, 30, 30, 0], [10, 10, 20, 10, 20, 20, 
   assert(codes.has(4) && codes.has(6) && !codes.has(5) && !codes.has(7), `gables where they touch (${[...codes]})`); assert(Math.abs(high - eaves - 2.4) < .6, `slopes of 6 m (${high - eaves})`);
   const flatRoofs = nightBuildings({ place: [30, 31], meshes: [mesh(1000)], lamps: { extent: 1000, points: new Float32Array(), buildings: Float32Array.from(row) } }); assert(flatRoofs.roofs.every((v, k) => k % ROOF_VALUES !== 3 || v >= 0 && Math.floor(v / 128) % 8 === 0), 'flat in the south'); }
 // What a house 100 m north, 20 m high, hides.
-const flat = { walls: Float32Array.from([-10, 100, 10, 100, -5, 20, 0, 0, 1, 0]), reach: 1000, mapped: true }, toward = (az, alt) => [Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt)];
-{ const back = { ...flat, walls: Float32Array.from([10, 100, -10, 100, -5, 20, 0, 0, 1, 0]) }, hides = townHorizon(back, {});
+const flat = { walls: Float32Array.from([-10, 100, 10, 100, -5, 20, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]), reach: 1000, mapped: true }, toward = (az, alt) => [Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt)];
+{ const back = { ...flat, walls: Float32Array.from([10, 100, -10, 100, -5, 20, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]) }, hides = townHorizon(back, {});
   assert(hides(toward(0, .15), 5e4) && !hides(toward(0, .25), 5e4) && !hides(toward(.3, .15), 5e4) && !hides(toward(0, .15), 90), 'behind it, not above, beside or before');
   assert(!townHorizon(back, { lift: 60 })(toward(0, .15), 5e4) && !townHorizon(flat, {})(toward(0, .15), 5e4), 'not from above it, nor by a wall seen from inside'); }
 // A street 5.5 m wide on the ground.

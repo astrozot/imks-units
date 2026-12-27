@@ -7,6 +7,7 @@ import { LAKE_PALETTE } from './terrainlakes.js';
 import { ICE_ALTITUDES, ICE_DEPTHS } from './lakeice.js';
 import { CLOUD_GLSL, cloudUniforms, setCloudUniforms, cloudShade } from './cloudlayer.js';
 import { LAMP_VALUES, WALL_VALUES, ROOF_VALUES, ROOF_CODES } from './nightlights.js';
+import { STYLES } from './facades.js';
 // Geometry only carries shape. Shading normals and Sun/Moon shadows are
 // per-pixel lookups into per-ring textures derived from the height grids, so
 // triangle edges and mesh simplification never show in the lighting.
@@ -1310,7 +1311,7 @@ vec3 lampTint(){
 // wallData has them) or ROOF + a roof's roofCode. It depends on where the eye is, not where it
 // looks. Lights a little behind a wall still show: they hang on it, or stand
 // by it.
-const TOWN_WIDTH = 2048, TOWN_HEIGHT = 1024, ROOF = 65536 - ROOF_CODES, TOWN_WALLS = ROOF - 1, WALL_ROW = 512;
+const TOWN_WIDTH = 2048, TOWN_HEIGHT = 1024, ROOF = 65536 - ROOF_CODES, TOWN_WALLS = ROOF - 1, WALL_ROW = 512, VIEW_UNITS = [17, 18];
 const TOWN_FACES = [[[0, 1, 0], [1, 0, 0]], [[1, 0, 0], [0, -1, 0]], [[0, -1, 0], [-1, 0, 0]], [[-1, 0, 0], [0, 1, 0]], [[0, 0, 1], [1, 0, 0]], [[0, 0, -1], [1, 0, 0]]];
 const townVertex = `#version 300 es
 precision highp float;
@@ -1319,7 +1320,8 @@ layout(location=1) in vec2 rise;
 layout(location=2) in vec4 corner; // w: the number
 uniform float bend,lift;
 uniform vec2 shift;
-uniform vec3 face,across;
+uniform vec3 face,across,over;
+uniform vec2 wide;
 uniform bool roofs;
 out vec3 at;
 flat out uint number;
@@ -1342,8 +1344,7 @@ void main(){
   behind=(away?0.4:0.0)+0.1*fract(float(gl_InstanceID)*0.618034);
   at=vec3(p,(gl_VertexID<2?rise.x:rise.y)-lift-bend*dot(p,p)/(2.0*6371008.8));
  }
- vec3 over=abs(face.z)>0.5?vec3(0,1,0):vec3(0,0,1);
- gl_Position=vec4(dot(at,across),dot(at,over),0,dot(at,face));
+ gl_Position=vec4(dot(at,across)/wide.x,dot(at,over)/wide.y,0,dot(at,face));
 }`;
 const townFragment = `#version 300 es
 precision highp float;
@@ -1354,6 +1355,18 @@ out uint wall;
 void main(){wall=number;gl_FragDepth=log2(1.0+length(at)+behind)/14.0;}`;
 const TOWN_GLSL = `
 uniform highp sampler2DArray town;
+// The same for what is in view, as finely as the picture: a plane before the
+// eye, viewWide from its middle to its sides (0: none).
+uniform highp sampler2D townView;
+uniform vec3 viewRight,viewUp,viewForward;
+uniform vec2 viewWide;
+bool inTownView(vec3 P,out vec2 at){
+ float z=dot(P,viewForward);at=vec2(0);
+ if(z<=0.0||viewWide.x<=0.0)return false;
+ at=vec2(dot(P,viewRight),dot(P,viewUp))/(z*viewWide);
+ if(max(abs(at.x),abs(at.y))>=0.999)return false;
+ at=at*0.5+0.5;return true;
+}
 uniform float townReach;   // m; 0: no buildings known
 // Where the map has the direction of P (z: the face).
 vec3 townAt(vec3 P){
@@ -1366,74 +1379,156 @@ vec3 townAt(vec3 P){
 // Metres to the first building toward P.
 float townWall(vec3 P){
  if(townReach<=0.0)return 1e9;
- float code=textureLod(town,townAt(P),0.0).r;
+ vec2 at;float code=inTownView(P,at)?textureLod(townView,at,0.0).r:textureLod(town,townAt(P),0.0).r;
  return code>=1.0?1e9:exp2(code*14.0)-1.0;
 }
 bool hiddenByTown(vec3 P){return townWall(P)<length(P)*0.996-2.5;}
 // Whether a building so far away shows before the ground there.
 bool standsBefore(float wall,float ground){return wall<ground*0.998-0.2;}`;
 // The front of a house toward v (a unit vector), from its wall itself: how
-// far, which way it faces, its colour (invented: usual ones, by the house),
-// its windows, rows of them by the floor from the eaves down, and doors.
+// far, which way it faces, its colour, its windows, rows of them by the storey
+// from the eaves down, and doors, in the style facades.js gives it (0, not
+// mapped: a plain one).
 // pane, door: how much of the pixel is one; room: random numbers of the room
 // behind the window. → 0 nothing known, 1 a roof (n: how far it leans which
 // way; or a far wall seen from its inside, over the near one), 2 a front.
-const WINDOWS_NEAR = 160, WINDOWS_FAR = 260;
+// Windows are drawn, or are points of light, by how many metres a pixel is.
+const WINDOWS_NEAR = .4, WINDOWS_FAR = .8;
 const FRONT_GLSL = `
 uniform highp usampler2DArray wallNumbers;
+uniform highp usampler2D viewNumbers;
 uniform highp sampler2D wallData;
-struct Front{float far,pane,door,down;vec2 n;vec3 room,paint;};
+struct Front{float far,pane,door,down,tone;vec2 n;vec3 room,paint;};
 float roomHash(ivec4 k){uint h=uint(k.x)*0x9e3779b1u^uint(k.y)*0x85ebca77u^uint(k.z)*0xc2b2ae3du^uint(k.w)*0x27d4eb2fu;h=(h^h>>15)*0x2c1b3c6du;h=(h^h>>12)*0x297a2d39u;return float((h^h>>15)>>8)/16777216.0;}
+// Smooth random stains, 0 to 1.
+float stain(vec2 p){ivec2 i=ivec2(floor(p));vec2 f=p-floor(p);f*=f*(3.0-2.0*f);return mix(mix(roomHash(ivec4(i,1,7)),roomHash(ivec4(i+ivec2(1,0),1,7)),f.x),mix(roomHash(ivec4(i+ivec2(0,1),1,7)),roomHash(ivec4(i+ivec2(1),1,7)),f.x),f.y);}
+// The share of a pixel w wide at x that lies within h of 0.
+float over(float x,float h,float w){return clamp((min(h,x+0.5*w)-max(-h,x-0.5*w))/w,0.0,1.0);}
+vec3 unpackColour(float c){return vec3(floor(c/65536.0),floor(mod(c,65536.0)/256.0),mod(c,256.0))/170.0;}
 const vec3 PAINT[6]=vec3[6](vec3(1.12,0.97,0.70),vec3(1.12,1.04,0.88),vec3(1.10,0.88,0.76),vec3(0.95,0.94,0.92),vec3(1.15,1.12,1.06),vec3(1.05,0.86,0.62));
-const vec3 ROOFS[4]=vec3[4](vec3(1.0),vec3(1.18,1.05,0.98),vec3(0.86,0.9,0.95),vec3(1.1,0.92,0.82));
+const vec3 ROOFS[4]=vec3[4](vec3(1.16,1.03,0.95),vec3(0.98,0.98,1.0),vec3(0.74,0.80,0.86),vec3(0.80,1.18,1.52));
 int houseFront(vec3 v,float bendBy,float liftBy,vec2 shiftBy,float perPixel,out Front f){
- f=Front(1e9,0.0,0.0,0.0,vec2(0),vec3(1),vec3(1));
- vec3 at=townAt(v);ivec3 size=textureSize(wallNumbers,0);
- int id=int(texelFetch(wallNumbers,ivec3(clamp(ivec2(at.xy*vec2(size.xy)),ivec2(0),size.xy-1),int(at.z)),0).r)-1;
+ f=Front(1e9,0.0,0.0,0.0,0.0,vec2(0),vec3(1),vec3(1));
+ vec2 near2;int id;
+ if(inTownView(v,near2))id=int(texelFetch(viewNumbers,ivec2(near2*vec2(textureSize(viewNumbers,0))),0).r)-1;
+ else{vec3 at=townAt(v);ivec3 size=textureSize(wallNumbers,0);id=int(texelFetch(wallNumbers,ivec3(clamp(ivec2(at.xy*vec2(size.xy)),ivec2(0),size.xy-1),int(at.z)),0).r)-1;}
  if(id<0)return 0;
  if(id>=${ROOF - 1}){
   int code=id-${ROOF - 1};float way=float(code%128)*${(2 * Math.PI / 128).toFixed(8)},steep=atan(float(code/128%8)*0.1);
   f.n=vec2(sin(way),cos(way))*sin(steep);
-  // Tiles, by the house; gravel or sheet metal where it is flat.
-  f.paint=code/128%8==0?vec3(0.95,1.4,1.75):ROOFS[code/1024];
+  // Tiles, by the house; gravel or sheet metal where it is flat; the wood
+  // under the eaves.
+  bool level=code/128%8==0;
+  if(level&&code%128==64){f.tone=-1.0;f.paint=vec3(0.9,1.0,0.95);}else f.paint=level?vec3(0.95,1.4,1.75):ROOFS[code/1024];
   return 1;
  }
- ivec2 cell=ivec2(id%${WALL_ROW}*3,id/${WALL_ROW});
- vec4 ab=texelFetch(wallData,cell,0),rise=texelFetch(wallData,cell+ivec2(1,0),0);vec2 more=texelFetch(wallData,cell+ivec2(2,0),0).xy,a=ab.xy-shiftBy,t=ab.zw-ab.xy;
+ ivec2 cell=ivec2(id%${WALL_ROW}*4,id/${WALL_ROW});
+ vec4 ab=texelFetch(wallData,cell,0),rise=texelFetch(wallData,cell+ivec2(1,0),0),more=texelFetch(wallData,cell+ivec2(2,0),0),look=texelFetch(wallData,cell+ivec2(3,0),0);
+ vec2 a=ab.xy-shiftBy,t=ab.zw-ab.xy;
  float L=length(t);if(L<0.01)return 0;
- t/=L;f.n=vec2(-t.y,t.x);f.paint=PAINT[int(more.y*5.999)]*(0.85+0.3*fract(more.y*37.7));
+ int style=int(more.z+0.5),rows=style==0?99:int(more.w+0.5);
+ t/=L;f.n=vec2(-t.y,t.x);f.tone=fract(more.y*61.7);
+ f.paint=style==0?PAINT[int(more.y*5.999)]*(0.85+0.3*fract(more.y*37.7)):unpackColour(look.z);
  float facing=dot(v.xy,f.n);if(facing>-1e-4){f.n=vec2(0);f.paint=vec3(1);return 1;}
  f.far=dot(a,f.n)/facing;
- if(f.far>${WINDOWS_FAR.toFixed(1)})return 2;
+ if(f.far*perPixel>${WINDOWS_FAR.toFixed(1)})return 2;
  vec2 p=v.xy*f.far,wide=vec2(f.far*perPixel/max(-facing,0.05),f.far*perPixel*1.1);
- float z=v.z*f.far+liftBy+bendBy*dot(p,p)/(2.0*6371008.8),along=clamp(dot(p-a,t),0.0,L),near=1.0-smoothstep(${WINDOWS_NEAR.toFixed(1)},${WINDOWS_FAR.toFixed(1)},f.far);
+ float z=v.z*f.far+liftBy+bendBy*dot(p,p)/(2.0*6371008.8),along=clamp(dot(p-a,t),0.0,L),near=1.0-smoothstep(${WINDOWS_NEAR.toFixed(1)},${WINDOWS_FAR.toFixed(1)},f.far*perPixel);
+ float below=rise.y-z,low=z-mix(rise.z,rise.w,along/L),s=style==0?3.3:look.x,attic=style==0?0.4:look.y;
+ bool OLD=style==${STYLES.old},HOUSE=style==${STYLES.house},FLATS=style==${STYLES.flats},WORKS=style==${STYLES.works},CHURCH=style==${STYLES.church},SHED=style==${STYLES.shed},GLASS=style==${STYLES.greenhouse},PUBLIC=style==${STYLES.public};
+ vec3 second=unpackColour(look.w),plain=f.paint;
+ if(style>0){
+  // Weather and age: stains, a stone or darker foot, dirt above the ground.
+  float fine=1.0-smoothstep(0.4,3.0,max(wide.x,wide.y));vec2 q=vec2(along+97.0*more.y,z);
+  f.paint*=1.0+(OLD||SHED||CHURCH?0.34:0.13)*fine*(0.6*stain(q*0.4)+0.4*stain(q*vec2(1.9,1.1))-0.5);
+  float foot=OLD||CHURCH||PUBLIC?0.9:0.35;
+  if(!SHED&&!GLASS)f.paint=mix(f.paint,vec3(0.70,0.67,0.61),0.7*near*clamp((foot-low)/wide.y+0.5,0.0,1.0));
+  f.paint*=1.0-0.22*near*exp(-max(low,0.0)/0.6);
+  // Boards, or sheets with ribs.
+  if(WORKS||SHED){float w=WORKS?0.6:0.24;f.paint*=1.0-0.35*near*over(fract(along/w)*w-0.5*w,0.03,wide.x);}
+  // A band between the ground floor and the others.
+  if((OLD||PUBLIC)&&rows>1)f.paint*=1.0+0.14*near*over(below-attic-float(rows-1)*s,0.11,wide.y);
+ }
  // The nearest door, standing on the ground there.
- float doorAt=-1e3,sill=-1e6;
- if(more.x>0.5){
+ float doorAt=-1e3,sill=-1e6;vec2 leaf=WORKS?vec2(1.8,3.4):CHURCH?vec2(1.0,2.9):SHED?vec2(1.1,2.1):vec2(0.65,2.25);
+ leaf.y=min(leaf.y,max(rise.y-max(rise.z,rise.w)-0.4,1.5));
+ if(more.x>0.5&&!GLASS){
   float apart=L/more.x;doorAt=(min(floor(along/apart),more.x-1.0)+0.5)*apart;sill=mix(rise.z,rise.w,doorAt/L);
   float x=abs(along-doorAt),y=z-sill;
   // Two leaves, in a frame of stone.
-  vec2 in2=clamp((vec2(0.65,2.25)-vec2(x,y))/wide+0.5,0.0,1.0);
+  vec2 in2=clamp((leaf-vec2(x,y))/wide+0.5,0.0,1.0);
   float gap=clamp((0.02-x)/wide.x+0.5,0.0,1.0)*min(1.0,0.04/wide.x);
   f.door=in2.x*in2.y*(1.0-0.6*gap)*near;
-  vec2 frame=clamp((vec2(0.83,2.43)-vec2(x,y))/wide+0.5,0.0,1.0);
+  vec2 frame=clamp((leaf+0.18-vec2(x,y))/wide+0.5,0.0,1.0);
   f.paint*=1.0+0.3*max(frame.x*frame.y-in2.x*in2.y,0.0)*near;
  }
- float columns=floor(L/2.8);if(columns<1.0)return 2;
- float gap=L/columns,column=min(floor(along/gap),columns-1.0),middle=(column+0.5)*gap,top=rise.y-z-0.4,row=max(floor(top/3.3),0.0),foot=rise.y-0.4-row*3.3-2.2;
- if(foot<mix(rise.z,rise.w,middle/L)+0.7||foot<rise.x+0.5||(abs(middle-doorAt)<1.5&&foot<sill+2.6))return 2;
- float x=abs(along-middle),y=top-row*3.3;f.down=clamp((y-0.7)/1.5,0.0,1.0);
- vec2 in2=clamp((vec2(0.55,0.75)-vec2(x,abs(y-1.45)))/wide+0.5,0.0,1.0);
- // The bar between its two wings.
- float bar=clamp((0.04-x)/wide.x+0.5,0.0,1.0)*min(1.0,0.08/wide.x);
- f.pane=in2.x*in2.y*(1.0-0.8*bar)*near;
+ if(SHED)return 2;
+ if(GLASS){f.paint*=1.0-0.45*near*max(over(fract(along)-0.5,0.04,wide.x),over(fract(below/1.2)*1.2-0.6,0.04,wide.y));return 2;}
+ ivec2 here=ivec2(floor(ab.xy*4.0));
+ if(WORKS){
+  // A ribbon of windows high up.
+  if(rise.y-max(rise.z,rise.w)<4.5||L<6.0)return 2;
+  float in1=over(below-1.5,0.55,wide.y)*over(along-0.5*L,0.5*L-0.8,wide.x);
+  f.pane=in1*(1.0-0.8*over(fract(along/1.5)*1.5-0.75,0.05,wide.x))*near;f.down=clamp((below-0.9)/1.2,0.0,1.0);
+  ivec4 k=ivec4(here,int(along/6.0),0);f.room=vec3(roomHash(k),roomHash(k.yxzw+7),roomHash(k.zwxy+13));
+  return 2;
+ }
+ float columns=floor(L/(OLD?2.9:HOUSE?3.5:FLATS?3.4:CHURCH?5.0:PUBLIC?2.7:2.8));if(columns<1.0){if(style==0||L<1.9)return 2;columns=1.0;}
+ float gap=L/columns,column=min(floor(along/gap),columns-1.0),middle=(column+0.5)*gap,top=below-attic,x=abs(along-middle);
+ if(style>0&&top<0.0){
+  // Small windows of the attic.
+  if((OLD||HOUSE)&&attic>1.1&&fract(more.y*23.3)<0.65){f.pane=over(x,0.3,wide.x)*over(below-attic*0.62,0.24,wide.y)*near;f.room=vec3(1,0.5,0.3);}
+  return 2;
+ }
+ float row=max(floor(top/s),0.0);
+ if(int(row)>=rows)return 2;
+ bool ground=int(row)==rows-1;
+ // Half a window, and how far its middle is below the storey's top.
+ vec2 half2=style==0?vec2(0.55,0.75):OLD?vec2(0.5,clamp(0.24*s,0.65,1.0)):HOUSE?vec2(0.55,0.68):FLATS?vec2(0.8,0.7):CHURCH?vec2(0.5,min(0.2*s,1.9)):vec2(0.62,clamp(0.26*s,0.7,1.1));
+ float centre=style==0?1.45:CHURCH?0.32*s:s-0.95-half2.y,one=roomHash(ivec4(here,int(column),style)),y=top-row*s;
+ // Balconies: some columns of a block of flats; along the top floor of a house.
+ bool long2=FLATS&&!ground&&L>7.0&&one<0.45,wood=HOUSE&&row==0.0&&rows>1&&L>6.0&&fract(more.y*17.9)<0.5;
+ if(long2||wood){half2=vec2(FLATS?0.9:0.6,1.08);centre=s-1.1;}
+ else if((HOUSE&&one<0.16)||(OLD&&one<0.07))return 2;
+ float foot=rise.y-attic-row*s-centre-half2.y;
+ if(OLD&&ground&&more.x>0.5&&one<0.6&&abs(middle-doorAt)>1.9){
+  // Shops, under arches in some houses.
+  float r=min(1.05,0.5*gap-0.3),spring=min(1.75,s-r-0.5),level=z-mix(rise.z,rise.w,middle/L),in1=fract(more.y*41.3)<0.5?(level<spring?r-x:r-length(vec2(x,level-spring))):min(r-x,spring+0.7-level);
+  float w=max(wide.x,wide.y),hole=clamp(in1/w+0.5,0.0,1.0)*step(0.0,level)*near;
+  f.paint=mix(f.paint,vec3(0.95,0.91,0.82),0.7*clamp((in1+0.2)/w+0.5,0.0,1.0)*near);
+  f.pane=hole*(1.0-0.7*over(level-0.45,0.04,wide.y));f.down=0.3;f.tone=f.tone;
+  ivec4 k=ivec4(here,int(column),77);f.room=vec3(roomHash(k),roomHash(k.yxzw+7),roomHash(k.zwxy+13));
+  return 2;
+ }
+ if(foot<mix(rise.z,rise.w,middle/L)+(long2||wood?1.5:0.7)||foot<rise.x+0.5||(abs(middle-doorAt)<leaf.x+half2.x+0.3&&foot<sill+leaf.y+0.35))return 2;
+ f.down=clamp((y-centre+half2.y)/(2.0*half2.y),0.0,1.0);
+ float up=centre-y,tall=half2.y;
+ // Round at the top in a church.
+ if(CHURCH&&up>half2.y-half2.x)tall=half2.y-half2.x+sqrt(max(half2.x*half2.x-x*x,0.0));
+ float in1=over(x,half2.x,wide.x),in3=over(up,tall,wide.y),bar=over(x,0.04,wide.x);
  // Two windows to a room.
- ivec4 k=ivec4(ivec2(floor(ab.xy*4.0)),int(column)/2,int(row));
+ ivec4 k=ivec4(here,int(column)/2,int(row));
  f.room=vec3(roomHash(k),roomHash(k.yxzw+7),roomHash(k.zwxy+13));
+ f.pane=in1*in3*(1.0-0.8*bar)*near;
+ if(OLD||PUBLIC||CHURCH)f.paint=mix(f.paint,vec3(1.18,1.13,1.03),0.6*near*max(over(x,half2.x+0.13,wide.x)*over(up,tall+0.13,wide.y)-in1*in3,0.0));
+ // Shutters, open beside the window or closed over it.
+ if((OLD&&fract(more.y*13.7)<0.85)||(HOUSE&&!wood&&fract(more.y*13.7)<0.65)){
+  float w=0.5*half2.x,shut=over(x-half2.x-w-0.03,w,wide.x)*over(up,half2.y,wide.y);
+  if(roomHash(ivec4(here,int(column),int(row)+50))<0.14){shut+=in1*in3;f.pane=0.0;}
+  float slats=1.0-0.25*over(fract(y/0.12)*0.12-0.06,0.025,wide.y);
+  f.paint=mix(f.paint,second*slats,min(shut,1.0)*near);
+ }
+ if(long2||wood){
+  float across=long2?over(x,0.5*gap-0.12,wide.x):1.0,rail=over(y-s+0.5,0.5,wide.y)*across*near;
+  // In the shade of the balcony above; the front of this one.
+  f.paint*=1.0-0.22*across*near*(1.0-rail)*(1.0-0.6*y/s);
+  vec3 front=wood?vec3(0.40,0.26,0.16)*(1.0-0.45*over(fract(along/0.16)*0.16-0.08,0.02,wide.x)):second*(1.0-0.12*over(y-s+0.98,0.05,wide.y));
+  f.paint=mix(f.paint,front,rail);f.pane*=1.0-rail;
+ }
  return 2;
 }
 // How much light front f sends back, of what its wall would unpainted.
-vec3 frontColour(Front f){return f.paint*mix(mix(vec3(1),vec3(0.25)/f.paint,f.pane),mix(vec3(0.42,0.24,0.13),vec3(0.18,0.26,0.20),step(0.72,fract(f.paint.g*61.7)))/f.paint,f.door);}`;
+vec3 frontColour(Front f){return mix(mix(f.paint,mix(vec3(0.13,0.15,0.17),vec3(0.36,0.35,0.32),f.room.z*f.room.z),f.pane),mix(vec3(0.42,0.24,0.13),vec3(0.18,0.26,0.20),step(0.72,f.tone)),f.door);}`;
 // The shadows of the buildings: the town as the Sun, or the Moon once it is
 // the light, sees it, in three maps around the eye (half their width in m), each
 // the depth of the first wall or roof. Places are in the town's own frame
@@ -1502,7 +1597,7 @@ void main(){
  vec2 frame=vec2(textureSize(depth,0)),at=(ndc*0.5+0.5)*frame;
  if(any(greaterThan(abs(ndc),vec2(1.1))))return;
  // Windows close by are drawn on their walls (houseFragment).
- if(mapped&&!street&&lamp.y<8.0)candela*=smoothstep(${WINDOWS_NEAR.toFixed(1)},${WINDOWS_FAR.toFixed(1)},d);
+ if(mapped&&!street&&lamp.y<8.0&&max(abs(place.x),abs(place.y))<townReach)candela*=smoothstep(${WINDOWS_NEAR.toFixed(1)},${WINDOWS_FAR.toFixed(1)},d/(radius*scale));
  if(candela<=0.0||hiddenByTown(P))return;
  // Beyond the known buildings, others hide most lamps seen from low down.
  float down=max(-P.z/d,0.0);
@@ -1672,8 +1767,10 @@ void main(){
  if(!standsBefore(wall,ground))discard;
  Front f;int kind=houseFront(v,bend,lift,shift,1.0/(radius*scale),f);
  vec3 P=v*wall,on=v*(kind==2?f.far:wall);
- vec3 n=vec3(f.n,kind==2?0.0:sqrt(max(1.0-dot(f.n,f.n),0.0))),albedo=kind==2?0.42*frontColour(f):vec3(0.24,0.15,0.11)*f.paint;
+ vec3 n=vec3(f.n,kind==2?0.0:f.tone<0.0?-1.0:sqrt(max(1.0-dot(f.n,f.n),0.0))),albedo=kind==2?0.42*frontColour(f):vec3(0.24,0.15,0.11)*f.paint;
  float open=litAt(P.xy+shift),high=eyeElevation+P.z;
+ // Older and newer tiles, moss.
+ if(kind==1&&f.tone>=0.0){vec2 m=vec2(dot(P.xy+shift,vec2(-f.n.y,f.n.x)/max(length(f.n),1e-4)),P.z+lift)*vec2(1,2.2);if(dot(f.n,f.n)<1e-4)m=P.xy+shift;float fine=1.0-smoothstep(0.4,1.5,wall/(radius*scale));albedo*=1.0+0.42*fine*(0.55*stain(m*0.35)+0.45*stain(m*1.4)-0.5);}
  // (The map of the town has its texels: a roof is seen at a stair of them.)
  float lit=open*pastTown(vec3(on.xy+shift,on.z+lift+bend*dot(on.xy,on.xy)/(2.0*6371008.8)),n,kind==2?0.05:0.05+0.002*wall);
  vec3 T,air=aerialAt(P,T);
@@ -1872,7 +1969,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   const transport=scatteringUniforms(gl,scene),aerial=createAerialPerspective(gl);
   const waterPass = program(gl, screenVertex, waterFragment), cloudMirrorPass = program(gl, screenVertex, cloudMirrorFragment);
   // Made with the first lights.
-  let lampPass = null, streakPass = null, townPass = null, poolPass = null, housePass = null, houseDepthPass = null, shadePass = null, groundShadePass = null, townShade = null, pools = null, town = null, townMap = null, lamps = null, streaks = null, lampRevision = 0;
+  let lampPass = null, streakPass = null, townPass = null, poolPass = null, housePass = null, houseDepthPass = null, shadePass = null, groundShadePass = null, townShade = null, townView = null, pools = null, town = null, townMap = null, lamps = null, streaks = null, lampRevision = 0;
   const normalPass = program(gl, screenVertex, normalFragment), shadowPass = program(gl, screenVertex, shadowFragment), skyPass = program(gl, screenVertex, skyFragment), fetchPass = program(gl, screenVertex, fetchFragment), swellPass = program(gl, screenVertex, swellFragment), featuresPass = program(gl, screenVertex, featuresFragment), ceilingPass = program(gl, screenVertex, ceilingFragment);
   // Shadow ceilings need half-float render targets; without them the air is unshadowed.
   const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
@@ -2044,15 +2141,38 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     for (const unit of [2, 14]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); }
     gl.useProgram(townPass); gl.bindVertexArray(town.vao); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); gl.viewport(0, 0, townMap.width, TOWN_HEIGHT);
     gl.uniform1f(u(townPass, 'lift'), lift); gl.uniform1f(u(townPass, 'bend'), bend); gl.uniform2fv(u(townPass, 'shift'), shift);
-    TOWN_FACES.forEach(([face, across], k) => {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, townMap.faces[k]); gl.clear(gl.DEPTH_BUFFER_BIT); gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0]); gl.uniform3fv(u(townPass, 'face'), face); gl.uniform3fv(u(townPass, 'across'), across);
-      gl.bindVertexArray(town.vao); gl.uniform1i(u(townPass, 'roofs'), 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, town.count);
-      // Roofs show from outside only: an eye under its own sees out. (The map
-      // upward is the only one that is not mirrored.)
-      if (town.roofs) { gl.enable(gl.CULL_FACE); gl.cullFace(k === 4 ? gl.BACK : gl.FRONT); gl.bindVertexArray(town.roofs.vao); gl.uniform1i(u(townPass, 'roofs'), 1); gl.drawArrays(gl.TRIANGLES, 0, town.roofs.count); gl.disable(gl.CULL_FACE); }
-    });
+    TOWN_FACES.forEach(([face, across], k) => drawTown(townMap.faces[k], face, across, face[2] ? [0, 1, 0] : [0, 0, 1], [1, 1]));
     gl.disable(gl.DEPTH_TEST);
   }
+  // The walls and roofs toward `face`, `wide` from the middle to the sides.
+  function drawTown(target, face, across, over, wide) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.clear(gl.DEPTH_BUFFER_BIT); gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0]);
+      for (const [name, v] of Object.entries({ face, across, over })) gl.uniform3fv(u(townPass, name), v); gl.uniform2fv(u(townPass, 'wide'), wide);
+      gl.bindVertexArray(town.vao); gl.uniform1i(u(townPass, 'roofs'), 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, town.count);
+      // Roofs show from outside only: an eye under its own sees out. (Some of
+      // the maps are mirrored.)
+      const mirrored = (across[1] * over[2] - across[2] * over[1]) * face[0] + (across[2] * over[0] - across[0] * over[2]) * face[1] + (across[0] * over[1] - across[1] * over[0]) * face[2] < 0;
+      if (town.roofs) { gl.enable(gl.CULL_FACE); gl.cullFace(mirrored ? gl.FRONT : gl.BACK); gl.bindVertexArray(town.roofs.vao); gl.uniform1i(u(townPass, 'roofs'), 1); gl.drawArrays(gl.TRIANGLES, 0, town.roofs.count); gl.disable(gl.CULL_FACE); }
+  }
+  // What of the town is in view, w × h pixels: the maps around the eye are too
+  // coarse to zoom in. (By straight lines, unlike the picture: a little larger.)
+  function mapView({ shift, lift, bend, rotation, W, H, radius, gnomonic, w, h }) {
+    const x = W / 2 / radius, y = H / 2 / radius, q = gnomonic ? 0 : Math.min(.75, x * x + y * y), wide = [x, y].map(v => Math.min(2.2, 2 * v / (1 - q)) * 1.01);
+    const most = gl.getParameter(gl.MAX_TEXTURE_SIZE), size = [w, h].map((v, k) => Math.min(most, 4096, Math.ceil(v * Math.min(1.5, wide[k] / (k ? 2 * y : 2 * x)) / 64) * 64)), key = [lampRevision, lift, ...shift, bend, ...rotation, ...wide, ...size].join();
+    if (townView && size.some((v, k) => v > townView.size[k])) dropView();
+    if (!townView) {
+      townView = { size, target: gl.createFramebuffer(), depth: texture(gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, ...size), numbers: texture(gl.R16UI, gl.RED_INTEGER, gl.UNSIGNED_SHORT, ...size), key: null };
+      gl.bindFramebuffer(gl.FRAMEBUFFER, townView.target); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, townView.depth, 0); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, townView.numbers, 0);
+    }
+    if (townView.key === key) return;
+    Object.assign(townView, { key, wide, right: rotation.slice(0, 3), up: rotation.slice(3, 6), forward: rotation.slice(6, 9) });
+    for (const unit of VIEW_UNITS) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); }
+    gl.useProgram(townPass); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); gl.viewport(0, 0, ...townView.size);
+    gl.uniform1f(u(townPass, 'lift'), lift); gl.uniform1f(u(townPass, 'bend'), bend); gl.uniform2fv(u(townPass, 'shift'), shift);
+    drawTown(townView.target, townView.forward, townView.right, townView.up, wide);
+    gl.disable(gl.DEPTH_TEST);
+  }
+  function dropView() { if (townView) { gl.deleteFramebuffer(townView.target); gl.deleteTexture(townView.depth); gl.deleteTexture(townView.numbers); } townView = null; }
   // The town as the light sees it (SHADE_GLSL), around the eye at `shift`.
   function shadeTown(light, shift) {
     const near = shift.map(v => Math.round(v / 10) * 10), key = [lampRevision, ...light, ...near].join();
@@ -2248,9 +2368,9 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         for (const [i, n, at] of [[0, 4, 0], [1, 2, 16]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, V * 4, at); gl.vertexAttribDivisor(i, 1); }
         gl.bindVertexArray(null);
         // The nearest by their number, for houseFront.
-        const kept = Math.min(TOWN_WALLS, walls.length / V), rows = Math.ceil(kept / WALL_ROW), table = new Float32Array(rows * WALL_ROW * 12), data = gl.createTexture();
-        for (let k = 0; k < kept; k++) table.set(walls.subarray(k * V, k * V + V), k * 12);
-        gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, data); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, WALL_ROW * 3, rows, 0, gl.RGBA, gl.FLOAT, table);
+        const kept = Math.min(TOWN_WALLS, walls.length / V), rows = Math.ceil(kept / WALL_ROW), table = new Float32Array(rows * WALL_ROW * WALL_VALUES), data = gl.createTexture();
+        for (let k = 0; k < kept; k++) table.set(walls.subarray(k * V, k * V + V), k * V);
+        gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, data); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, WALL_ROW * 4, rows, 0, gl.RGBA, gl.FLOAT, table);
         for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
         gl.bindTexture(gl.TEXTURE_2D, null);
         // A gable is drawn as part of its wall.
@@ -2530,7 +2650,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // frame (the general mirror is too coarse for points of light).
       const shadeLights=(f,strip)=>{
       if(!lightsOn&&!houseShare)return;
-      if(town)mapTown(shift,lift,1-refraction);
+      if(town){mapTown(shift,lift,1-refraction);mapView({shift,lift,bend:1-refraction,rotation,W,H,radius,gnomonic,w:f.width,h:f.height});}
       const shades=!!houseShare&&shadows&&mapLight[2]>.01;
       if(shades)shadeTown(mapLight,shift);
       gl.bindFramebuffer(gl.FRAMEBUFFER,f.colourTarget);gl.viewport(0,0,f.width,f.height);gl.disable(gl.DEPTH_TEST);
@@ -2539,8 +2659,9 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D_ARRAY,town?townMap.texture:null);
       gl.activeTexture(gl.TEXTURE14);gl.bindTexture(gl.TEXTURE_2D_ARRAY,town?townMap.numbers:null);gl.activeTexture(gl.TEXTURE15);gl.bindTexture(gl.TEXTURE_2D,town?.data??null);
+      [town&&townView.depth,town&&townView.numbers].forEach((t,k)=>{gl.activeTexture(gl.TEXTURE0+VIEW_UNITS[k]);gl.bindTexture(gl.TEXTURE_2D,t);});
       const use=p=>{
-        gl.useProgram(p);gl.uniform1i(u(p,'depth'),0);gl.uniform1i(u(p,'town'),2);gl.uniform1f(u(p,'townReach'),town?.reach??0);gl.uniform1i(u(p,'wallNumbers'),14);gl.uniform1i(u(p,'wallData'),15);gl.uniform1i(u(p,'mapped'),houseShare>0);gl.uniform1f(u(p,'brightened'),brightened);
+        gl.useProgram(p);gl.uniform1i(u(p,'depth'),0);gl.uniform1i(u(p,'town'),2);gl.uniform1f(u(p,'townReach'),town?.reach??0);gl.uniform1i(u(p,'wallNumbers'),14);gl.uniform1i(u(p,'townView'),VIEW_UNITS[0]);gl.uniform1i(u(p,'viewNumbers'),VIEW_UNITS[1]);gl.uniform2fv(u(p,'viewWide'),town?townView.wide:[0,0]);if(town)for(const [name,v] of [['viewRight',townView.right],['viewUp',townView.up],['viewForward',townView.forward]])gl.uniform3fv(u(p,name),v);gl.uniform1i(u(p,'wallData'),15);gl.uniform1i(u(p,'mapped'),houseShare>0);gl.uniform1f(u(p,'brightened'),brightened);
         for(const [name,v] of Object.entries({right:rotation.slice(0,3),up:rotation.slice(3,6),forward:rotation.slice(6,9),rayleigh:RAYLEIGH.map(v=>v*physical.medium.molecular),haze:physical.medium.haze}))gl.uniform3fv(u(p,name),v);
         gl.uniform2f(u(p,'size'),W,H);gl.uniform2fv(u(p,'shift'),shift);gl.uniform1i(u(p,'gnomonic'),gnomonic);
         for(const [name,v] of Object.entries({radius,lift,eyeElevation,bend:1-refraction,scale:f.width/W,exposure:exposure*physical.exposure,sunAlt:sun.alt,windows:windowsLit}))gl.uniform1f(u(p,name),v);
@@ -2592,7 +2713,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         use(houseDepthPass);gl.bindFramebuffer(gl.FRAMEBUFFER,f.target);gl.colorMask(false,false,false,false);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.bindVertexArray(empty);gl.drawArrays(gl.TRIANGLES,0,3);
         gl.disable(gl.DEPTH_TEST);gl.colorMask(true,true,true,true);
       }
-      for(const [unit,target] of [[2,gl.TEXTURE_2D_ARRAY],[14,gl.TEXTURE_2D_ARRAY],[15,gl.TEXTURE_2D],[SHADE_UNIT,gl.TEXTURE_2D_ARRAY]]){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(target,null);}
+      for(const [unit,target] of [[2,gl.TEXTURE_2D_ARRAY],[14,gl.TEXTURE_2D_ARRAY],[15,gl.TEXTURE_2D],[SHADE_UNIT,gl.TEXTURE_2D_ARRAY],...VIEW_UNITS.map(k=>[k,gl.TEXTURE_2D])]){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(target,null);}
       };
       const shadeWater=(f,strip=null)=>{
       if(!mirror)return;
@@ -2796,6 +2917,6 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       for (let i = 0; i < values.length; i++) { values[i] = rgba[i * 4]; distance[i] = rgba[i * 4 + 1] * 1000; }
       return { size: n, extent: meshes.filter(m => m.grid)[k].grid.extent, values, distance };
     },
-    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); dropLights(); if (townMap) { gl.deleteTexture(townMap.texture); gl.deleteTexture(townMap.numbers); townMap.faces.forEach(f => gl.deleteFramebuffer(f)); } if (townShade) { gl.deleteTexture(townShade.texture); townShade.layers.forEach(f => gl.deleteFramebuffer(f)); } for (const p of [lampPass, streakPass, townPass, poolPass, housePass, houseDepthPass, shadePass, groundShadePass]) if (p) gl.deleteProgram(p); [scene, post, cloudPass, waterPass, cloudMirrorPass, normalPass, shadowPass, skyPass, fetchPass, swellPass, featuresPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
+    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); dropLights(); if (townMap) { gl.deleteTexture(townMap.texture); gl.deleteTexture(townMap.numbers); townMap.faces.forEach(f => gl.deleteFramebuffer(f)); } dropView(); if (townShade) { gl.deleteTexture(townShade.texture); townShade.layers.forEach(f => gl.deleteFramebuffer(f)); } for (const p of [lampPass, streakPass, townPass, poolPass, housePass, houseDepthPass, shadePass, groundShadePass]) if (p) gl.deleteProgram(p); [scene, post, cloudPass, waterPass, cloudMirrorPass, normalPass, shadowPass, skyPass, fetchPass, swellPass, featuresPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
   };
 }
