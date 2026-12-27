@@ -154,7 +154,7 @@ for (const [, key] of [...page.matchAll(/(?:aria-label|title|placeholder)="([^"]
 }
 // Pressure: closed round lines at their distance from the centre of a high, one going around a low, letters, missing places.
 {
-  const { contour, centres, rounded, pressureFeatures, smoothField } = await import('../aer/pressure.js'), { pressureCode, pressureOf } = await import('../terra/weather-pack.js');
+  const { contour, centres, rounded, pressureNow, pressureFeatures, smoothField } = await import('../aer/pressure.js'), { pressureCode, pressureOf } = await import('../terra/weather-pack.js');
   const g = { west: -11, south: 33, dLon: .25, dLat: .25, nx: 193, ny: 151 }, far = (k, lon, lat) => Math.hypot((g.west + k % g.nx * g.dLon - lon) * Math.cos(50 * Math.PI / 180), g.south + Math.floor(k / g.nx) * g.dLat - lat);
   const hill = Float32Array.from({ length: g.nx * g.ny }, (_, k) => 1035 - far(k, 5, 50)), rings = contour(g, hill, 1030);
   assert.equal(rings.length, 1); assert.deepEqual(rings[0][0], rings[0].at(-1)); assert.ok(rings[0].every(([lon, lat]) => Math.abs(Math.hypot((lon - 5) * Math.cos(50 * Math.PI / 180), lat - 50) - 5) < .02));
@@ -168,6 +168,11 @@ for (const [, key] of [...page.matchAll(/(?:aria-label|title|placeholder)="([^"]
   assert.deepEqual(points.map(f => [f.properties.letter, ...f.geometry.coordinates.map(Math.round)]).sort(), [['H', 0, 45], ['T', 25, 58]]);
   assert.ok(features.length > 20 && features.some(f => f.properties.text === '1020' && f.properties.main) && features.some(f => f.properties.text === '1018' && !f.properties.main));
   const smooth = smoothField({ grid: g, planes: [codes] }).planes[0]; assert.equal(smooth[0], NONE); assert.ok(Math.abs(pressureOf(smooth[60 * g.nx + 100]) - pressureOf(codes[60 * g.nx + 100])) <= 1);
+  // A part of it: the same lines there, and no others.
+  const some = pressureFeatures({ grid: g, planes: [codes] }, 'HT', [-6, 40, 8, 51]).features; assert.deepEqual(some.filter(f => f.properties.letter).map(f => f.properties.letter), ['H']); assert.ok(some.length > 4 && some.length < features.length && some.filter(f => f.properties.text).every(f => f.geometry.coordinates.every(([lon, lat]) => lon >= -7 && lon <= 9 && lat >= 39 && lat <= 52)));
+  // Between two steps the lines and the centres are on their way: a high moving 2° east is 1° on at half time.
+  const highAt = lon => [Uint8Array.from({ length: g.nx * g.ny }, (_, k) => pressureCode(1013 + 25 * Math.exp(-((far(k, lon, 50) / 6) ** 2))))], place = share => pressureNow({ grid: g, planes: highAt(0), between: [{ time: 1, planes: highAt(0) }, { time: 2, planes: highAt(2) }], share, name: 'A', run: 1 });
+  assert.deepEqual([0, .5, 1].map(q => { const [c] = centres(g, place(q)); return Math.round(c.lon * 5) / 5; }), [0, 1, 2]);
   assert.equal(centres(g, new Float32Array(g.nx * g.ny).fill(1013)).length, 0);
 }
 // Air, dust, pollen and the sea: nothing where there is nothing; the sea reaches the coast and stops there, and a calm one is seen.

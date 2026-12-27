@@ -111,8 +111,12 @@ export function fogField(cloud, seen) {
 }
 // The waves' field as their height and their way, for arrows all alike ({ shape, u, v }, as the wind's).
 export function waveFields({ grid, planes: [height, east, north], ...rest }) {
-  const u = Float32Array.from(east, speedOf), v = Float32Array.from(north, speedOf);
-  for (let k = 0; k < u.length; k++) { const long = height[k] === NONE ? NaN : Math.hypot(u[k], v[k]); u[k] *= 20 / long; v[k] *= 20 / long; }
+  const u = new Float32Array(height.length), v = new Float32Array(height.length);
+  for (let k = 0; k < u.length; k++) {
+    if (height[k] === NONE) { u[k] = v[k] = NaN; continue; }
+    const x = speedOf(east[k]), y = speedOf(north[k]), long = Math.sqrt(x * x + y * y);
+    u[k] = x * 20 / long; v[k] = y * 20 / long;
+  }
   return { field: { ...rest, grid, planes: [height] }, way: { shape: { ...grid, east: grid.west + (grid.nx - 1) * grid.dLon, north: grid.south + (grid.ny - 1) * grid.dLat }, u, v } };
 }
 // The sea's fields end at the coast: there, the mean of the places that have a

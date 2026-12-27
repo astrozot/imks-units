@@ -36,6 +36,14 @@ Where rain is possible but that forecast is dry, the colour is the lightest
 blue. After about a week there are no amounts any more, only the chance, up to
 15 days ahead. The percentages of a place are read from the same forecasts.
 
+**Time on the map**: under a finger, or played, the time runs freely; let go
+or paused, it rests at one of the times of the map. Maps that change smoothly
+(`BLENDED` in `app.js`: temperature, freezing level, wind, pressure, snow
+depth, air quality, sea) are drawn in proportion between two steps up to 3
+hours apart (12 for the sea temperature), and rest at every hour too; the hours
+without a step of their own are a little fainter. The others show their nearest
+step: between two, a shower would fade in one place and appear in another.
+
 **Rain radar** (map): what radars measured in the last two hours, every 10
 minutes, and 90 minutes ahead along the rain's motion (`../js/radar.js`,
 described in Terra's README), with a strip of times of its own; **Now** is the

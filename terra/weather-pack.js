@@ -180,13 +180,18 @@ export function weatherPack(base, { fetch: get = (...a) => fetch(...a) } = {}) {
       return { grid: l.grid, codes: (await planes(l, i))[0], of: layer === 'chance' ? chanceOf : rainOf, hours, members: entry.members ?? 51, name: entry.name, run: Date.parse(entry.run) };
     },
     // Any other layer at a time: { grid, planes, name, run }, one array of
-    // bytes a plane, in proportion between two steps; or null.
+    // bytes a plane, in proportion between two steps (`between`: those, each
+    // { time, planes }, with the second's `share`); or null.
     async field(layer, t, view) {
       const entry = entryAt(layer, t, view), l = entry?.layers[layer], at = l && stepsAround(l.times, t);
       if (!at) return null;
       const [a, b] = await Promise.all([planes(l, at[0]), planes(l, at[1])]), q = at[2];
-      const mix = q ? a.map((p, k) => p.map((x, i) => x === NONE || b[k][i] === NONE ? NONE : Math.round(x + (b[k][i] - x) * q))) : a;
-      return { grid: l.grid, planes: mix, name: entry.name, run: Date.parse(entry.run), entry };
+      const mix = q ? a.map((from, k) => {
+        const to = b[k], out = new Uint8Array(from.length);
+        for (let i = 0; i < out.length; i++) out[i] = from[i] === NONE || to[i] === NONE ? NONE : from[i] + (to[i] - from[i]) * q + .5;
+        return out;
+      }) : a;
+      return { grid: l.grid, planes: mix, between: [a, b].map((planes, k) => ({ time: l.times[at[k]], planes })), share: q, name: entry.name, run: Date.parse(entry.run), entry };
     },
     // The elevations of a field's model, on the field's grid, or null.
     async ground({ entry }) {

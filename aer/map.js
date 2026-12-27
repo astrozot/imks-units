@@ -34,8 +34,8 @@ export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); r
 
 const PLACES = ['cities', 'towns', 'villages'], NEAR = 24;
 const ISOBARS = ['isobars-fine', 'isobars', 'isobar-fine-names', 'isobar-names', 'centres'], FINE = 5.5;
-// `pack`: a weatherPack; onRest(on): the moving wind rests. draw({ layer, time, height, kind, letters }) shows a layer at a time (the wind at a height, m; 0 the ground; one `kind`
-// of pollen; `letters` for highs and lows) and
+// `pack`: a weatherPack; onRest(on): the moving wind rests. draw({ layer, time, height, kind, letters, quick }) shows a layer at a time (the wind at a height, m; 0 the ground; one `kind`
+// of pollen; `letters` for highs and lows; `quick`: the time is moving, so coarser colours and no numbers on the lines) and
 // resolves with what it shows: { layer, amount, chance, wind, field, empty }, each
 // a field or null, `empty` when a field has nothing to show in the view; or null when a later draw replaced it.
 export function weatherMap({ maplibregl, container, theme, center, zoom, pack, onPick, onRest = () => {} }) {
@@ -74,11 +74,11 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
   }
   // Lines of equal pressure, twice as many from near, and the centres.
   let lines = '';
-  function isobars(field, time, letters) {
-    const key = [time, field.name, field.run, letters].join(), there = map.getSource('isobars');
+  function isobars(field, time, letters, bounds) {
+    const key = [time, field.name, field.run, letters, bounds].join(), there = map.getSource('isobars');
     if (there && key === lines) return;
     lines = key;
-    const data = pressureFeatures(field, letters), C = COLORS[theme];
+    const data = pressureFeatures(field, letters, bounds), C = COLORS[theme];
     if (there) { there.setData(data); return; }
     map.addSource('isobars', { type: 'geojson', data });
     const line = ['==', ['geometry-type'], 'LineString'], main = ['get', 'main'], round = { 'line-join': 'round', 'line-cap': 'round' };
@@ -107,7 +107,7 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
   });
   return {
     map,
-    async draw({ layer, time, prefer, height = 0, kind = '', letters = 'HL' }) {
+    async draw({ layer, time, prefer, height = 0, kind = '', letters = 'HL', quick = false }) {
       const mine = ++round;
       if (layer !== 'motion') drift(null);
       // The radar and the satellite have layers of their own.
@@ -122,13 +122,13 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
       // Two pixels a point are enough for the rain's texture, on any screen;
       // the other fields are smooth.
       if (amount || chance) picture((out, view) => paintRain(out, { ...view, amount, chance }), 2);
-      const empty = !!field && picture((out, view) => paintField(out, { ...view, layer, field }), 1);
+      const empty = !!field && picture((out, view) => paintField(out, { ...view, layer, field }), quick ? .5 : 1);
       // The mountains shade the colours, but clouds and fog are above them.
       if (map.getLayer('picture')) map.moveLayer('picture', layer === 'cloud' || layer === 'fog' ? 'shores' : 'relief');
       if (wind || sea) arrows(wind ?? sea.way);
-      if (lined) isobars(plain, time, letters);
+      if (lined) isobars(plain, time, letters, quick ? view.bounds : null);
       if (layer === 'motion') drift(air);
-      show('picture', !!(amount || chance || field)); show('wind', !!(wind || sea)); ISOBARS.forEach(id => show(id, !!lined));
+      show('picture', !!(amount || chance || field)); show('wind', !!(wind || sea)); ISOBARS.forEach(id => show(id, !!lined && !(quick && id.endsWith('names'))));
       return { layer, amount, chance, wind, field, empty };
     },
     // Out of sight.

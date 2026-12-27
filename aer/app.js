@@ -113,6 +113,8 @@ function openMap() {
 }
 // The bar at the bottom: one button for each view.
 function showView(name) {
+  // What still runs comes to rest first.
+  if (dragging) { held = false; land(); }
   if (name !== document.body.dataset.view) document.querySelector('main').scrollTop = 0;
   document.body.dataset.view = name;
   // The credits are a page of the options.
@@ -210,17 +212,33 @@ function radarLegend(box) {
 }
 
 let retry = 0;
-async function drawMap() {
+async function drawMap(quick = false) {
   clearTimeout(retry);
   if (!map || !mapShown()) return;
   if (observing()) { const got = await weather.draw({ layer }); if (got) { shown = got; legend(); } return; }
   try {
     await pack.open(); findStops();
-    const got = await weather.draw({ layer, time: mapTime, height, kind: layer === 'pollen' ? kind : '', letters: t('HL'), prefer: IN_PACK[model] });
-    if (got) { shown = pack.ready ? got : 'failed'; legend(); }
+    const got = await weather.draw({ layer, time: mapTime, height, kind: layer === 'pollen' ? kind : '', letters: t('HL'), prefer: IN_PACK[model], quick });
+    if (got) { const same = quick && ['layer', 'empty'].every(k => got[k] === shown?.[k]) && got.field?.name === shown?.field?.name; shown = pack.ready ? got : 'failed'; if (!same) legend(); }
   } catch (error) { console.warn('Forecast', error); shown = 'failed'; legend(); }
   // The pack asks again a minute after a failure.
   clearTimeout(retry); if (shown === 'failed') retry = setTimeout(settled, 61e3);
+}
+// The map while the time moves: one drawing after the other, each of the
+// latest time, never two at once.
+let following = false, again = false;
+async function follow() {
+  again = true;
+  if (following) return;
+  following = true;
+  try {
+    while (again) {
+      again = false; const from = performance.now(); await drawMap(true);
+      // As long for the rest of the page, so that the strip glides on.
+      const until = performance.now() * 2 - from;
+      do await new Promise(requestAnimationFrame); while (performance.now() < until);
+    }
+  } finally { following = false; }
 }
 const LEVELS = { storm: { words: ['Possible', 'Likely', 'Expected'], color: riskColor }, fog: { words: ['Low overcast', 'Poor visibility', 'Fog'], color: fogColor }, pollen: { words: ['Weak', 'Medium', 'Strong', 'Very strong'], color: pollenColor, middle: .5 } };
 const NOTHING = { fog: 'No fog here', storm: 'No thunderstorms expected', rain24: 'No rain here', fresh24: 'No fresh snow here', sun24: 'No sunshine here', dust: 'No dust here', pollen: 'No pollen here', waves: 'No sea here', sea: 'No sea here' };
@@ -282,7 +300,7 @@ const tooFar = () => [packed(layer)[0], 'rain'].every(name => mapTime > pack.tim
 // the one looked at before it.
 const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')].flatMap(packed))];
 const settled = () => drawMap().then(() => { if (map && mapShown() && !observing()) ahead(mapView(), wanted()); });
-darkScheme.addEventListener('change', () => { if (map) { weather.setTheme(theme()); map.once('idle', drawMap); } });
+darkScheme.addEventListener('change', () => { if (map) { weather.setTheme(theme()); map.once('idle', () => drawMap()); } });
 // One button names the map shown and opens the list of all.
 $('layers').innerHTML = Object.entries(MAPS).map(([name, [words]]) => `${GROUPS[name] ? `<h3>${GROUPS[name]}</h3>` : ''}<button type="button" role="radio" data-layer="${name}">${signOf(name)}<span>${words}</span></button>`).join('');
 const layerButtons = [...$('layers').querySelectorAll('button')];
@@ -420,41 +438,56 @@ let quiet = 0, drawing = 0;
 // evenly. Cells are counted from 0, with fractions.
 const cellOf = when => { const i = Math.max(0, hours.findLastIndex(h => h.t <= when)), next = hours[i + 1]; return next ? i + Math.max(0, when - hours[i].t) / (next.t - hours[i].t) : i; };
 const timeOf = cell => { const c = Math.max(0, Math.min(hours.length - 1, cell)), i = Math.floor(c), next = hours[i + 1]; return next ? hours[i].t + (c - i) * (next.t - hours[i].t) : hours[i].t; };
-// With the map the strip stops only at the times the map shown has: every
-// hour, or 3 or 6 further ahead, or for totals; it depends on the view too.
-// Past its last one, at every hour (there is no map, and the legend says so).
-// `stops`: those times; `mapTime`: the one shown, the nearest to `moment`.
-let stops = [], mapTime = time;
+// With the map the strip comes to rest only at the times the map shown has:
+// every hour, or 3 or 6 further ahead, or for totals; it depends on the view
+// too. Maps that change smoothly (BLENDED: over gaps of so many hours) have
+// the hours in between as well, and while the time moves, all times. The
+// others show the nearest of theirs: between two, a shower would fade away
+// in one place and appear in another. Past the last one, every hour (there is
+// no map, and the legend says so).
+// `own`: the map's times; `stops`: where the strip rests; `mapTime`: the time shown.
+const BLENDED = { temperature: 3, zero: 3, wind: 3, motion: 3, pressure: 3, snow: 3, air: 3, waves: 3, sea: 12 };
+let own = [], stops = [], stopsKey = '', mapTime = time;
+const between = when => { const i = own.findLastIndex(t => t <= when), gap = own[i + 1] - own[i]; return own[i] !== when && gap <= (BLENDED[layer] ?? 0) * HOUR; };
+const timeShown = when => between(when) ? when : nearestStop(when);
+// The strip under a finger or still running on, and the time that plays.
+let dragging = false, held = false, landing = 0, playing = 0, halt = null;
+const moving = () => dragging || playing > 0;
 const nearestStop = when => stops.length ? stops.reduce((a, b) => Math.abs(b - when) < Math.abs(a - when) ? b : a) : nearest(when)?.t ?? when;
 function findStops() {
   if (!hours.length || !map || Object.hasOwn(OBSERVED, layer)) return;
   let at = pack.times(packed(layer)[0], mapView());
   if (layer === 'rain') { const last = at.at(-1) ?? -Infinity; at = [...at, ...pack.times('chance', mapView()).filter(t => t > last)]; }
   at = at.filter(t => t >= hours[0].t && t <= hours.at(-1).t);
-  const last = at.at(-1) ?? -Infinity, next = [...at, ...hours.map(h => h.t).filter(t => t > last)];
-  if (next.join() === stops.join()) return;
-  stops = next; mapTime = nearestStop(moment);
-  markStops(); if (mapShown()) { placeStrip(); showWhen(); }
+  own = at;
+  const last = at.at(-1) ?? -Infinity, next = [...at, ...hours.map(h => h.t).filter(t => t > last || between(t))].sort((a, b) => a - b), key = [at, next].join('|');
+  if (key === stopsKey) return;
+  stopsKey = key; stops = next; mapTime = moving() ? timeShown(moment) : nearestStop(moment);
+  markStops(); if (mapShown()) { if (!moving()) placeStrip(); showWhen(); }
 }
-// What the strip snaps to, inside its cells; hours without a map are faint.
+// What the strip snaps to, inside its cells; hours without a map are faint, those in between a little.
 function markStops() {
   for (const old of strip.querySelectorAll('.stop')) old.remove();
-  for (const cell of strip.children) cell.classList.toggle('off', stops.length > 0);
+  const real = new Set(own);
+  for (const cell of strip.children) { cell.classList.toggle('off', stops.length > 0); cell.classList.remove('between'); }
   for (const t of stops) {
     const at = cellOf(t), i = Math.floor(at), mark = node('s', '', 'stop');
     mark.style.left = `${(at - i + .5) * WIDTH}px`; strip.children[i]?.querySelector('.hour').append(mark);
-    if (at === i) strip.children[i]?.classList.remove('off');
+    if (at === i) { strip.children[i]?.classList.remove('off'); strip.children[i]?.classList.toggle('between', !real.has(t) && t < own.at(-1)); }
   }
 }
-function placeStrip() { quiet = performance.now() + 150; strip.scrollLeft = cellOf(mapShown() ? mapTime : moment) * WIDTH + WIDTH / 2; }
+function placeStrip() { quiet = performance.now() + 150; strip.scrollLeft = cellOf(mapShown() && !moving() ? mapTime : moment) * WIDTH + WIDTH / 2; }
 // `scroll`: move the strip too; `now`: from here on follow the present;
-// `running`: one of many small steps; `still`: no movement to be seen.
-function setTime(when, { scroll = true, now = false, running = false, still = false } = {}) {
+// `running`: one of many small steps; `free`: between the map's times too; `still`: no movement to be seen.
+function setTime(when, { scroll = true, now = false, running = false, still = false, free = false } = {}) {
   if (!hours.length) return;
-  if (mapShown() && !now) when = nearestStop(when);
-  const h = nearest(when), stop = nearestStop(when), same = running && h.t === time && stop === mapTime;
+  if (!free) { dragging = false; again = false; }
+  if (mapShown() && !now && !free) when = nearestStop(when);
+  const h = nearest(when), stop = free ? timeShown(when) : nearestStop(when), hour = h.t !== time, other = stop !== mapTime;
   live = now; time = h.t; mapTime = stop; moment = Math.max(hours[0].t, Math.min(hours.at(-1).t, when));
-  if (same) showWhen(); else { numbers(); viewNote(); clearTimeout(drawing); drawing = setTimeout(drawMap, 60); }
+  if (running && !hour) showWhen(); else { numbers(); viewNote(); }
+  if (free && between(when)) { clearTimeout(drawing); follow(); }
+  else if (!running || hour || other) { clearTimeout(drawing); drawing = setTimeout(drawMap, 60); }
   if (scroll) placeStrip();
   clearTimeout(settle);
   if (still) drawView(); else { drawView('time'); settle = setTimeout(() => drawView(), 220); }
@@ -516,31 +549,51 @@ $('model').onchange = async event => {
 strip.onscroll = () => {
   if (performance.now() < quiet || !hours.length) return;
   const cell = strip.scrollLeft / WIDTH - .5;
-  if (mapShown()) { const stop = nearestStop(timeOf(cell)); if (stop !== mapTime) setTime(stop, { scroll: false, running: true }); return; }
+  // Over the map it moves freely, and comes to rest on one of the map's times.
+  if (mapShown()) {
+    if (!dragging && Math.abs(Math.max(0, cell) - cellOf(mapTime)) * WIDTH <= 1) return;
+    dragging = true; setTime(timeOf(cell), { scroll: false, running: true, free: true }); landSoon();
+    return;
+  }
   // Less than a pixel is rounding, not a movement.
   if (Math.abs(Math.max(0, cell) - cellOf(moment)) * WIDTH > 1) setTime(timeOf(cell), { scroll: false, running: true });
 };
-strip.onpointerdown = () => { if (playing) stop(); };
+function land() { clearTimeout(landing); if (dragging && !held) setTime(moment); }
+function landSoon() { clearTimeout(landing); landing = setTimeout(land, 180); }
+strip.addEventListener('touchstart', () => { held = true; }, { passive: true });
+for (const end of ['touchend', 'touchcancel']) strip.addEventListener(end, () => { held = false; landSoon(); });
+strip.addEventListener('scrollend', () => { if (dragging) landSoon(); });
+strip.onpointerdown = () => { if (!playing) return; const at = moment; stop(); if (mapShown()) { moment = at; dragging = true; landSoon(); } };
 strip.onclick = event => { const cell = event.target.closest('.h'); if (cell) setTime(hours[[...strip.children].indexOf(cell)].t); };
 strip.onkeydown = event => { const s = { ArrowLeft: -1, ArrowRight: 1 }[event.key], next = s && (mapShown() && stops.length ? stops[stops.indexOf(mapTime) + s] : hours[hours.indexOf(nearest(time)) + s]?.t); if (next) { event.preventDefault(); setTime(next); } };
 $('days').onclick = event => { const row = event.target.closest('.d'); if (row) setTime(pictureTime(+row.dataset.day)); };
 $('to-now').onclick = () => { if (observing()) return watched().latest(); stop(); toNow(); };
 // Played, a cell of the strip lasts this long.
 const CELL_MS = 700;
-let playing = 0;
 function playButton(on) { $('play').classList.toggle('on', on); $('play').title = on ? 'Pause' : 'Play'; $('play').setAttribute('aria-label', $('play').title); }
-function stop() { cancelAnimationFrame(playing); playing = 0; playButton(false); }
+function stop() {
+  if (playing && mapShown()) moment = mapTime = nearestStop(moment);
+  cancelAnimationFrame(playing); playing = 0; halt = null; strip.classList.remove('gliding'); playButton(false);
+}
 $('play').onclick = () => {
   if (observing()) return watched().toggle();
-  if (playing) return stop();
+  // Over the map a pause runs on to the next of its times; pressed again before that, it goes on.
+  if (playing && !mapShown()) return stop();
+  if (playing) { halt = halt === null ? stops.find(t => t >= moment) ?? moment : null; playButton(halt === null); return; }
+  if (mapShown()) { dragging = false; moment = mapTime; strip.classList.add('gliding'); }
   let before = performance.now();
   const step = now => {
-    // Over the map, from one of its times to the next.
+    const passed = Math.max(0, Math.min(100, now - before)) / CELL_MS; before = now;
+    // Over the map an hour lasts as long, or for those with times of their own only, the way from one to the next.
     if (mapShown()) {
-      if (now - before >= CELL_MS) { before = now; const next = stops[stops.indexOf(mapTime) + 1]; if (!next || document.hidden) return stop(); setTime(next); }
-      playing = requestAnimationFrame(step); return;
+      const i = stops.findLastIndex(t => t <= moment), next = stops[i + 1], end = halt ?? stops.at(-1);
+      const cell = next === undefined ? Infinity : cellOf(moment) + passed * (BLENDED[layer] ? 1 : cellOf(next) - cellOf(stops[i] ?? moment));
+      if (!(cell < cellOf(end)) || document.hidden) { const last = document.hidden ? moment : end; stop(); return setTime(last ?? moment); }
+      strip.classList.add('gliding'); setTime(timeOf(cell), { running: true, free: true }); playing = requestAnimationFrame(step); return;
     }
-    const cell = cellOf(moment) + Math.max(0, Math.min(100, now - before)) / CELL_MS; before = now;
+    if (halt !== null) return stop();
+    strip.classList.remove('gliding');
+    const cell = cellOf(moment) + passed;
     if (cell >= hours.length - 1 || document.hidden) { if (hours.length) setTime(timeOf(cell)); return stop(); }
     setTime(timeOf(cell), { running: true }); playing = requestAnimationFrame(step);
   };
@@ -570,7 +623,7 @@ function render() {
       : `<div class="h">${top}${symbol(h.code, h.day)}<span>${Math.round(h.temperature)}°</span><small>${h.apparent == null ? '' : `${Math.round(h.apparent)}°`}</small><u style="--mm:${h.precipitation < .1 ? 0 : Math.min(14, 3 + h.precipitation * 3)}px"></u><b>${chance >= 10 ? `${chance}%` : ''}</b><span class="wind">${h.wind == null ? '' : Math.round(h.wind)}<i>${h.gusts == null ? '' : `/${Math.round(h.gusts)}`}</i></span><span class="badges">${uvCell(h.uv)}${airCell(h)}</span>${extra(([, of]) => of(h))}</div>`;
   }).join('');
   // Other hours: the map's times among them.
-  stops = []; findStops();
+  stops = own = []; stopsKey = ''; findStops();
   // What each row is, in front of the hours.
   $('rows').innerHTML = `<small class="hour"></small><svg></svg><span>°C</span><small>${t('feels')}</small><u>mm</u><b>${t('chance')}</b><span class="wind">km/h</span><span class="badges">UV · ${t('air')}</span>${extra(([label]) => label())}`;
   const days = new Map(), today = clock.dayOf(Date.now());
@@ -672,7 +725,7 @@ function swap(next) {
 }
 async function refresh() {
   const start = thisHour();
-  if (document.hidden || !loaded || start <= loaded || playing || grip !== null || Date.now() - tried < TRY_AGAIN) return;
+  if (document.hidden || !loaded || start <= loaded || moving() || grip !== null || Date.now() - tried < TRY_AGAIN) return;
   tried = Date.now();
   const left = hours.filter(h => h.t >= start);
   if (!left.some(h => !h.maybe)) { load({ keepTime: !live }); settled(); return; }
@@ -688,7 +741,7 @@ async function refresh() {
 }
 // The present goes on: the sky, and the strip under its needle, every minute.
 function tick() {
-  if (live && hours.length && !document.hidden && !playing && grip === null) toNow({ still: true });
+  if (live && hours.length && !document.hidden && !moving() && grip === null) toNow({ still: true });
   showAlmanac();
   refresh();
 }

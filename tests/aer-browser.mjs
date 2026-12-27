@@ -177,10 +177,10 @@ try {
   await pick('motion'); await settle(() => A.state().shown?.layer === 'motion'); assert.match(await text('legend'), /Wind, km\/h.*WIDE/); await page.waitForTimeout(500); assert.ok(await drifting());
   await view('forecast'); assert.ok(!await drifting()); await view('map'); await page.waitForTimeout(700); assert.ok(await drifting());
   // The wind at a height: its own arrows, every 3 hours, for both maps of the wind, and remembered; the other maps have no heights.
-  await page.selectOption('#variant', '3000'); await settle(() => A.state().stops[1] - A.state().stops[0] === 3 * 36e5); await pick('wind');
+  await page.selectOption('#variant', '3000'); await settle(() => document.querySelectorAll('#hours .between').length === 16); assert.equal(await page.evaluate(() => A.state().stops[1] - A.state().stops[0]), 36e5); await pick('wind');
   await settle(async () => (await A.map.getSource('wind').getData()).features.every(f => Math.abs(f.properties.speed - 80) < 2)); assert.deepEqual(await page.evaluate(() => [localStorage['aer:height'], document.querySelector('#variant').selectedOptions[0].textContent]), ['3000', '3,000 m']);
   await pick('fog'); await settle(() => A.state().shown?.layer === 'fog'); assert.ok(!await page.isVisible('#variant')); assert.match(await text('legend'), /^Low overcastPoor visibilityFogWIDE/); assert.ok(await under('relief', 'picture'));
-  await pick('motion'); assert.ok(await page.isVisible('#variant')); await page.selectOption('#variant', '0'); await settle(() => A.state().shown?.layer === 'motion' && A.state().stops[1] - A.state().stops[0] === 36e5);
+  await pick('motion'); assert.ok(await page.isVisible('#variant')); await page.selectOption('#variant', '0'); await settle(() => A.state().shown?.layer === 'motion' && !document.querySelector('#hours .between'));
   await pick('zero'); await settle(() => A.state().shown?.layer === 'zero'); assert.match(await text('legend'), /^Freezing level, m500.*3500WIDE/); assert.ok(await under('picture', 'relief'));
   await pick('sun24'); await settle(() => A.state().shown?.layer === 'sun24'); assert.match(await text('legend'), /^Sunshine, h.*(\w{3} \d\d:00) – (?!\1)\w{3} \d\d:00WIDE/); await pick('motion'); await settle(() => A.state().shown?.layer === 'motion');
   // Pressure: lines from south to north, every 2 hPa, the fine ones from near, gone with another map; and the letters of the language.
@@ -229,12 +229,27 @@ try {
   await pick('fresh24'); await settle(() => A.state().shown?.layer === 'fresh24'); assert.match(await text('legend'), /Fresh snow, cm.*No fresh snow here/);
   await pick('storm'); await settle(() => A.state().shown?.layer === 'storm'); assert.match(await text('legend'), /PossibleLikelyExpected.*WIDE/); assert.doesNotMatch(await text('legend'), /No thunder/);
   assert.equal(await page.evaluate(() => A.map.getLayoutProperty('wind', 'visibility')), 'none');
-  // Snow every 3 hours, storms every half hour: the strip, the arrows and the time shown follow the map's own.
+  // Pressure every 3 hours, with the hours in between a little fainter: they are drawn too, in proportion.
+  await pick('pressure'); await settle(() => A.state().shown?.layer === 'pressure'); await page.evaluate(() => A.setTime(A.state().hours[7].t));
+  assert.deepEqual(await page.evaluate(() => [(A.state().mapTime - A.state().hours[0].t) / 36e5, ...[6, 7, 8, 9, 30].map(i => document.querySelectorAll('#hours .h')[i].classList.contains('between'))]), [7, false, true, true, false, false]);
+  // Under a finger the time runs freely, and the map with it, without the lines' numbers; let go, it goes to the nearest hour. Held still, it stays.
+  const finger = type => page.evaluate(type => document.querySelector('#hours').dispatchEvent(new Event(type)), type), drag = async cell => page.evaluate(cell => { const e = document.querySelector('#hours'); e.style.scrollSnapType = 'none'; e.scrollLeft = 44 * cell + 22; }, cell), unhand = () => page.evaluate(() => { document.querySelector('#hours').style.scrollSnapType = ''; });
+  await page.waitForTimeout(200); await finger('touchstart'); await drag(7.4); await settle(() => A.state().shown?.layer === 'pressure' && A.map.getLayoutProperty('isobar-names', 'visibility') === 'none'); await page.waitForTimeout(300);
+  const free = await page.evaluate(() => (A.state().mapTime - A.state().hours[0].t) / 36e5); assert.ok(Math.abs(free - 7.4) < .03, String(free)); assert.match(await text('when'), /:2\d$/);
+  await finger('touchend'); await unhand(); await settle(() => A.state().mapTime === A.state().hours[7].t && document.querySelector('#hours').scrollLeft === 44 * 7 + 22 && A.map.getLayoutProperty('isobar-names', 'visibility') === 'visible');
+  // Played, it glides; a pause runs on to the next hour.
+  const seen = await page.evaluate(async () => { const times = []; document.querySelector('#play').click(); for (const from = performance.now(); performance.now() - from < 1000;) { await new Promise(requestAnimationFrame); times.push((A.state().mapTime - A.state().hours[0].t) / 36e5); } document.querySelector('#play').click(); return times; });
+  assert.ok(seen.filter(v => v % 1).length > 5 && seen.every((v, i) => !i || v >= seen[i - 1] && v - seen[i - 1] < .3), seen.join()); assert.equal(await page.getAttribute('#play', 'aria-label'), 'Play');
+  await settle(() => !document.querySelector('#hours').classList.contains('gliding')); const rested = await page.evaluate(() => [(A.state().mapTime - A.state().hours[0].t) / 36e5, (document.querySelector('#hours').scrollLeft - 22) / 44]); assert.ok(rested[0] % 1 === 0 && rested[0] === Math.ceil(seen.at(-1)) && rested[1] === rested[0], rested.join());
+  // The maps that are not blended show one of their own times all the way, under a cursor just as free.
+  await pick('rain24'); await settle(() => A.state().shown?.layer === 'rain24'); await page.evaluate(() => A.setTime(A.state().hours[3].t)); await page.waitForTimeout(200); await finger('touchstart'); await drag(4.8); await page.waitForTimeout(300);
+  assert.deepEqual(await page.evaluate(() => [(A.state().mapTime - A.state().hours[0].t) / 36e5, Math.round((document.querySelector('#hours').scrollLeft - 22) / 4.4) / 10]), [6, 4.8]); await finger('touchend'); await unhand(); await settle(() => document.querySelector('#hours').scrollLeft === 44 * 6 + 22);
+  // Fresh snow every 3 hours, storms every half hour: the strip, the arrows and the time shown follow the map's own.
   const stands = () => page.evaluate(() => (A.state().mapTime - A.state().hours[0].t) / 36e5), at = () => page.$eval('#hours', e => (e.scrollLeft - 22) / 44), arrow = async () => { await page.focus('#hours'); await page.keyboard.press('ArrowRight'); };
-  await pick('snow'); await settle(() => A.state().shown?.layer === 'snow'); await page.evaluate(() => A.setTime(A.state().hours[7].t)); assert.equal(await stands(), 6); await arrow(); assert.equal(await stands(), 9); assert.equal(await at(), 9);
+  await pick('fresh24'); await settle(() => A.state().shown?.layer === 'fresh24'); await page.evaluate(() => A.setTime(A.state().hours[7].t)); assert.equal(await stands(), 6); await arrow(); assert.equal(await stands(), 9); assert.equal(await at(), 9);
   await pick('storm'); await settle(() => A.state().shown?.layer === 'storm'); await arrow(); assert.equal(await stands(), 9.5); assert.ok((await text('when')).endsWith(':30')); assert.equal(await at(), 9.5);
   await page.waitForTimeout(200); await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 3.4 + 22; }); await settle(() => A.state().mapTime === A.state().hours[0].t + 3.5 * 36e5); await settle(() => document.querySelector('#hours').scrollLeft === 44 * 3.5 + 22);
-  await pick('snow'); await settle(() => A.state().shown?.layer === 'snow'); assert.equal(await stands(), 3); await page.click('#to-now');
+  await pick('snow'); await settle(() => A.state().shown?.layer === 'snow' && A.state().mapTime === A.state().hours[3].t); await page.click('#to-now');
   await page.evaluate(() => A.setTime(A.state().hours.at(-1).t)); await settle(() => /Only the chance/.test(document.querySelector('#legend').textContent)); await page.click('#to-now');
   await pick('rain'); await settle(() => A.state().shown?.amount || A.state().shown?.chance);
 

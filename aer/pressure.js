@@ -2,6 +2,7 @@
 // from a field of the pack ({ grid, planes }, pressureCode).
 import { pressureOf, NONE } from '../terra/weather-pack.js';
 
+const short = v => Math.round(v * 1e4) / 1e4; // degrees
 // The field in hPa, smoothed: the bytes are half a hPa apart, and over the
 // mountains the pressure at sea level is made up and rough.
 export function smoothPressure({ grid: { nx, ny }, planes: [codes] }, passes = 5) {
@@ -18,14 +19,30 @@ export function smoothPressure({ grid: { nx, ny }, planes: [codes] }, passes = 5
   }
   return values;
 }
+// The same at the field's time: its two steps, each smoothed once, in
+// proportion. The bytes in proportion would make the lines tremble.
+const steps = new Map();
+export function pressureNow(field) {
+  if (!field.between) return smoothPressure(field);
+  const [a, b] = field.between.map(({ time, planes }) => {
+    const key = [field.name, field.run, time].join();
+    if (!steps.has(key)) steps.set(key, smoothPressure({ grid: field.grid, planes }));
+    return steps.get(key);
+  });
+  while (steps.size > 8) steps.delete(steps.keys().next().value);
+  return field.share ? a.map((v, k) => v + (b[k] - v) * field.share) : a;
+}
 // The lines where a field is `level`, as lists of [lon, lat]: a crossing on
 // each side of a cell, followed from cell to cell. Sides: 2k from place k
-// eastwards, 2k + 1 northwards.
-export function contour({ west, south, dLon, dLat, nx, ny }, values, level) {
+// eastwards, 2k + 1 northwards. `part`: only these cells, [i0, j0, i1, j1].
+export function contour({ west, south, dLon, dLat, nx, ny }, values, level, [i0, j0, i1, j1] = [0, 0, nx - 1, ny - 1]) {
   const high = k => values[k] >= level, links = new Map();
   const join = (a, b) => { for (const [x, y] of [[a, b], [b, a]]) links.has(x) ? links.get(x).push(y) : links.set(x, [y]); };
-  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-    const k = j * nx + i, corners = [k, k + 1, k + nx + 1, k + nx];
+  for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+    // Most cells have no line: this first, without making anything.
+    const k = j * nx + i, above = high(k) + high(k + 1) + high(k + nx) + high(k + nx + 1);
+    if (above === 0 || above === 4) continue;
+    const corners = [k, k + 1, k + nx + 1, k + nx];
     if (corners.some(c => Number.isNaN(values[c]))) continue;
     const sides = [2 * k, 2 * (k + 1) + 1, 2 * (k + nx), 2 * k + 1], cut = sides.filter((_, s) => high(corners[s]) !== high(corners[(s + 1) % 4]));
     if (cut.length === 2) join(...cut);
@@ -34,7 +51,7 @@ export function contour({ west, south, dLon, dLat, nx, ny }, values, level) {
   }
   const point = side => {
     const k = side >> 1, up = side & 1, a = values[k], b = values[k + (up ? nx : 1)], q = (level - a) / (b - a);
-    return [+(west + (k % nx + (up ? 0 : q)) * dLon).toFixed(4), +(south + (Math.floor(k / nx) + (up ? q : 0)) * dLat).toFixed(4)];
+    return [short(west + (k % nx + (up ? 0 : q)) * dLon), short(south + (Math.floor(k / nx) + (up ? q : 0)) * dLat)];
   };
   const lines = [], used = new Set();
   const follow = start => {
@@ -49,11 +66,11 @@ export function contour({ west, south, dLon, dLat, nx, ny }, values, level) {
 }
 // Highs and lows: the highest or lowest place within about 450 km, by at
 // least 1 hPa over the edge of that circle's mean.
-export function centres({ west, south, dLon, dLat, nx, ny }, values, km = 450) {
+export function centres({ west, south, dLon, dLat, nx, ny }, values, [i0, j0, i1, j1] = [0, 0, nx, ny], km = 450) {
   const found = [], rows = Math.round(km / 111 / dLat);
-  for (let j = rows; j < ny - rows; j++) {
+  for (let j = Math.max(j0, rows); j < Math.min(j1, ny - rows); j++) {
     const cols = Math.round(km / 111 / dLon / Math.cos((south + j * dLat) * Math.PI / 180));
-    for (let i = cols; i < nx - cols; i++) {
+    for (let i = Math.max(i0, cols); i < Math.min(i1, nx - cols); i++) {
       const k = j * nx + i, v = values[k];
       if (Number.isNaN(v)) continue;
       const side = Math.sign(v - values[k - 3]) || Math.sign(v - values[k + 3]);
@@ -65,7 +82,9 @@ export function centres({ west, south, dLon, dLat, nx, ny }, values, km = 450) {
         if (d < 0 || (d === 0 && (y < 0 || (y === 0 && x < 0)))) { top = false; break; }
         if (r > .8 && !Number.isNaN(other)) { sum += d; n++; }
       }
-      if (top && n && sum / n >= 1) found.push({ lon: west + i * dLon, lat: south + j * dLat, high: side > 0, value: Math.round(v) });
+      // Its place between the grid's, so that it glides as the time does.
+      const off = by => { const q = (values[k - by] - values[k + by]) / (2 * (values[k - by] - 2 * v + values[k + by])); return Math.abs(q) <= .5 ? q : 0; };
+      if (top && n && sum / n >= 1) found.push({ lon: west + (i + off(1)) * dLon, lat: south + (j + off(nx)) * dLat, high: side > 0, value: Math.round(v) });
     }
   }
   return found;
@@ -74,20 +93,24 @@ export function centres({ west, south, dLon, dLat, nx, ny }, values, km = 450) {
 export function rounded(line, times = 2) {
   const closed = String(line[0]) === String(line.at(-1));
   for (; times; times--) {
-    const cut = line.slice(1).flatMap((b, i) => [[line[i], b, .25], [line[i], b, .75]]).map(([a, b, q]) => a.map((v, k) => +(v + (b[k] - v) * q).toFixed(4)));
+    const cut = line.slice(1).flatMap((b, i) => [[line[i], b, .25], [line[i], b, .75]]).map(([a, b, q]) => [short(a[0] + (b[0] - a[0]) * q), short(a[1] + (b[1] - a[1]) * q)]);
     line = closed ? [...cut, cut[0]] : [line[0], ...cut, line.at(-1)];
   }
   return line;
 }
 // Everything as GeoJSON: lines every 2 hPa (`main` every 4) with their value,
-// and centres with the letter given for each.
-export function pressureFeatures(field, [high, low]) {
-  const values = smoothPressure(field), real = values.filter(v => !Number.isNaN(v)), features = [];
-  const least = real.reduce((a, b) => Math.min(a, b), Infinity), most = real.reduce((a, b) => Math.max(a, b), -Infinity);
-  for (let level = Math.ceil(least / 2) * 2; level <= most; level += 2) for (const line of contour(field.grid, values, level + 1e-3)) if (line.length > 5)
+// and centres with the letter given for each. `bounds`: only what is in
+// [west, south, east, north] or a little out of it.
+export function pressureFeatures(field, [high, low], bounds = null) {
+  const { grid } = field, { nx, ny } = grid, values = pressureNow(field), features = [], within = (v, most) => Math.max(0, Math.min(most, v));
+  const cell = (lon, lat, margin) => [within(Math.floor((lon - grid.west) / grid.dLon) + margin, nx - 1), within(Math.floor((lat - grid.south) / grid.dLat) + margin, ny - 1)];
+  const part = bounds ? [...cell(bounds[0], bounds[1], -2), ...cell(bounds[2], bounds[3], 3)] : [0, 0, nx - 1, ny - 1];
+  let least = Infinity, most = -Infinity;
+  for (let j = part[1]; j <= part[3]; j++) for (let i = part[0]; i <= part[2]; i++) { const v = values[j * nx + i]; if (v < least) least = v; if (v > most) most = v; }
+  for (let level = Math.ceil(least / 2) * 2; level <= most; level += 2) for (const line of contour(grid, values, level + 1e-3, part)) if (line.length > 5 || String(line[0]) !== String(line.at(-1)))
     features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: rounded(line) }, properties: { text: String(level), main: level % 4 === 0 } });
-  for (const c of centres(field.grid, values)) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { letter: c.high ? high : low, value: String(c.value), high: c.high } });
+  for (const c of centres(grid, values, part)) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { letter: c.high ? high : low, value: String(c.value), high: c.high } });
   return { type: 'FeatureCollection', features };
 }
 // The same field, smoothed, for the colours under the lines.
-export const smoothField = field => { const values = smoothPressure(field); return { ...field, planes: [Uint8Array.from(values, v => Number.isNaN(v) ? NONE : Math.round((v - 930) * 2))] }; };
+export const smoothField = field => { const values = pressureNow(field); return { ...field, planes: [Uint8Array.from(values, v => Number.isNaN(v) ? NONE : Math.round((v - 930) * 2))] }; };
