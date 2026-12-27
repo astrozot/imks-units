@@ -1,11 +1,12 @@
 import {createAerialPerspective,AERIAL_GLSL} from './aerialperspective.js';
-import { physicalSky, skyRadiance, displayRadiance, SCATTERING_GLSL, scatteringUniforms } from './scattering.js';
+import { physicalSky, skyRadiance, displayRadiance, SCATTERING_GLSL, scatteringUniforms, RAYLEIGH } from './scattering.js';
 import { terrainGpuMesh, terrainDrawGroups, TERRAIN_VERTEX_STRIDE } from './terrainlighting.js';
 import { lightVector } from './terrainmesh.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
 import { LAKE_PALETTE } from './terrainlakes.js';
 import { ICE_ALTITUDES, ICE_DEPTHS } from './lakeice.js';
 import { CLOUD_GLSL, cloudUniforms, setCloudUniforms, cloudShade } from './cloudlayer.js';
+import { LAMP_VALUES } from './nightlights.js';
 // Geometry only carries shape. Shading normals and Sun/Moon shadows are
 // per-pixel lookups into per-ring textures derived from the height grids, so
 // triangle edges and mesh simplification never show in the lighting.
@@ -1220,6 +1221,161 @@ vec4 k=hasClouds?texture(clouds,uv):vec4(0);
 if(hasBackdrop){colour=vec4(k.rgb+(1.0-k.a)*mix(texture(backdrop,uv).rgb,c,sampleColor.a),1);return;}
 float a=k.a+(1.0-k.a)*sampleColor.a;
 colour=vec4(a>0.0?(k.rgb+(1.0-k.a)*c*sampleColor.a)/a:vec3(0),a);}`;
+// Town lights (nightlights.js), one point each, in physical terms: a lamp's
+// illuminance at the eye over the Sun's, through the air, spread over a spot
+// about a pixel wide and exposed as the scene is. Bright ones saturate and so
+// look larger. pool: instead the ground each one lights, seen foreshortened.
+const LUX_SUN = 1.28e5;
+// place: east, north, height, candela; lamp: random, facing (nightlights.js),
+// what the water sees of it, that water's height.
+const LAMP_GLSL = `
+uniform float bend,lift,sunAlt,windows;
+vec3 lampPlace(){vec3 P=place.xyz;P.xy-=shift;P.z-=lift+bend*dot(P.xy,P.xy)/(2.0*6371008.8);return P;}
+// Toward an eye at the origin, now: street lamps come on one after another in
+// the dusk; windows are lit by the hour, and shine to the side they face.
+float lampCandela(vec3 P){
+ float other=fract(lamp.x*57.31);
+ if(lamp.y<0.0)return sunAlt>-2.0-2.0*other?0.0:place.w;
+ if(sunAlt>-1.0-3.0*other)return 0.0;
+ if(lamp.y>8.0)return place.w*windows*0.5;
+ float lit=1.0-smoothstep(windows-0.005,windows+0.005,lamp.x);
+ return place.w*lit*max(0.0,-dot(P.xy,vec2(sin(lamp.y),cos(lamp.y)))/max(length(P.xy),1.0));
+}
+// A third of the street lamps are old sodium ones, the others warm to neutral
+// white LEDs; rooms are warm, a few cool.
+vec3 lampTint(){
+ float other=fract(lamp.x*57.31),third=fract(lamp.x*911.7);
+ if(lamp.y>=0.0)return other<0.12?vec3(0.85,1.0,1.25):mix(vec3(1.55,0.88,0.38),vec3(1.3,0.95,0.6),third);
+ return other<0.33?vec3(1.75,0.86,0.12):mix(vec3(1.4,0.92,0.45),vec3(1.12,0.98,0.8),third);
+}`;
+const lampVertex = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 place;
+layout(location=1) in vec4 lamp;
+uniform vec3 right,up,forward,rayleigh,haze;
+uniform vec2 size,shift;
+${LAMP_GLSL}
+uniform float radius,scale,exposure,eyeElevation;
+uniform bool gnomonic,pool;
+uniform highp sampler2D depth;
+flat out vec3 light;
+flat out vec2 narrow;
+flat out float reach;
+float far(vec2 p){return exp2(texelFetch(depth,clamp(ivec2(p),ivec2(0),textureSize(depth,0)-1),0).r*log2(1000001.0))-1.0;}
+void main(){
+ gl_Position=vec4(2,2,2,1);gl_PointSize=1.0;light=vec3(0);narrow=vec2(1);reach=1.0;
+ bool street=lamp.y<0.0;
+ if(pool&&!street)return;
+ vec3 P=lampPlace();if(pool)P.z-=7.7;
+ float candela=lampCandela(P);
+ if(candela<=0.0)return;
+ float third=fract(lamp.x*911.7);
+ float d=max(length(P),5.0),z=dot(P,forward),w=gnomonic?2.0*z:d+z;
+ if(w<0.02*d)return;
+ vec2 ndc=vec2(-2.0*radius*dot(P,right)/size.x,2.0*radius*dot(P,up)/size.y)/w;
+ vec2 frame=vec2(textureSize(depth,0)),at=(ndc*0.5+0.5)*frame;
+ if(any(greaterThan(abs(ndc),vec2(1.1))))return;
+ // Buildings are not modelled: seen from low down they hide most lamps.
+ float down=max(-P.z/d,0.0);
+ if(d>150.0&&lamp.z<0.5&&third>mix(0.35,1.0,smoothstep(0.0,0.3,down)))return;
+ // Hidden by terrain, allowing for the simplified mesh.
+ float seen=0.0,limit=d*0.985-10.0;
+ for(int i=0;i<5;i++){vec2 o=i==0?vec2(0):i==1?vec2(1,0):i==2?vec2(-1,0):i==3?vec2(0,1):vec2(0,-1);if(far(at+o)>limit)seen+=0.2;}
+ if(seen==0.0)return;
+ // Device pixels per radian there.
+ float k=dot(P,right)*dot(P,right)+dot(P,up)*dot(P,up),perRadian=0.5*radius*scale*(gnomonic?1.0+k/max(z*z,1e-6):1.0+k/(w*w));
+ float h=eyeElevation+0.5*P.z;
+ vec3 air=exp(-d*(rayleigh*exp(-max(h,0.0)/8000.0)+haze*exp(-max(h,0.0)/1500.0)));
+ vec3 tint=lampTint();
+ float spot=max(0.6,0.5*scale);vec2 sigma=vec2(spot);float peak;
+ if(pool){
+  vec2 real=vec2(7.0,7.0*down)/d*perRadian;sigma=max(real,vec2(spot));
+  // From low down the houses in front hide the ground first.
+  peak=0.35*smoothstep(0.03,0.45,down)/${LUX_SUN.toFixed(1)}*min(candela/120.0,3.0)*real.x*real.y/(sigma.x*sigma.y);
+  // A lamp that stands for many lights that many pools.
+  peak*=max(1.0,candela/360.0);
+ }else peak=candela/(d*d*${LUX_SUN.toFixed(1)})*perRadian*perRadian/(6.2832*spot*spot);
+ light=peak*exposure*seen*air*tint;
+ float most=max(light.r,max(light.g,light.b));
+ if(most<0.0015)return;
+ float wide=max(sigma.x,sigma.y)*sqrt(2.0*log(max(most/0.002,1.7)));
+ reach=min(wide+0.5,pool?120.0:32.0);narrow=1.0/(2.0*sigma*sigma);
+ gl_Position=vec4(ndc,0,1);gl_PointSize=2.0*reach;
+}`;
+const lampFragment = `#version 300 es
+precision highp float;
+flat in vec3 light;
+flat in vec2 narrow;
+flat in float reach;
+out vec4 colour;
+void main(){
+ vec2 p=(gl_PointCoord*2.0-1.0)*reach;
+ // To nothing at the sprite's edge, where it was cut short.
+ float edge=1.0-smoothstep(0.8,1.0,length(p)/reach);
+ colour=vec4(1.0-exp(-light*exp(-dot(p*p,narrow))*edge),1);
+}`;
+// The streak each light near a shore draws on the water: at every water pixel
+// the share of wave facets tilted to mirror it (Cox & Munk's Gaussian slopes,
+// about the resolved waves'), so its length, width and glitter follow the
+// wind. A strip from the far shore toward the eye bounds it.
+const STREAK_STEPS = 6, STREAK_SECTORS = 180, SECTOR_STREAKS = 8;
+const streakVertex = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 place;
+layout(location=1) in vec4 lamp;
+uniform vec3 right,up,forward,rayleigh,haze;
+uniform vec2 size,shift;
+${LAMP_GLSL}
+uniform float radius,exposure,eyeElevation,spread;
+uniform bool gnomonic;
+flat out vec3 source,light;
+void main(){
+ gl_Position=vec4(2,2,2,1);source=light=vec3(0);
+ vec3 P=lampPlace();float D=max(length(P.xy),1.0),candela=lampCandela(P)*lamp.z;
+ float eye=max(lift-lamp.w,1.0),high=max(place.z-lamp.w,1.0);
+ if(candela<=0.0||D<60.0)return;
+ // Where flat water would mirror it, and how bright at most.
+ float g=atan((eye+high)/D),away=D*high/(eye+high),s=max(spread,0.02);
+ float F=0.02+0.98*pow(1.0-sin(g),5.0),calm=0.02;
+ vec3 air=exp(-D*(rayleigh*exp(-max(eyeElevation,0.0)/8000.0)+haze*exp(-max(eyeElevation,0.0)/1500.0)));
+ light=candela/${LUX_SUN.toFixed(1)}*exposure*air*lampTint();source=P;
+ float peak=max(light.r,max(light.g,light.b))*F/((away*away+high*high)*25.13*calm*calm*max(sin(g),0.5*calm));
+ if(peak<0.002)return;
+ float n=min(3.2,sqrt(2.0*log(peak/0.0006))),low=max(atan(eye/D),g-2.0*n*s)-0.002,deep=min(g+2.0*n*s,1.45);
+ float t=float(gl_VertexID/2)/${STREAK_STEPS.toFixed(1)},a=mix(low,deep,t*t),wide=2.0*n*s*sin(max(a,0.0))/cos(a)+0.002;
+ vec2 to=P.xy/D,side=vec2(-to.y,to.x)*tan(min(wide,1.2))*(gl_VertexID%2==0?1.0:-1.0);
+ vec3 v=normalize(vec3((to+side)*cos(a),-sin(a)));
+ float z=dot(v,forward),w=gnomonic?2.0*z:1.0+z;
+ gl_Position=vec4(-2.0*radius*dot(v,right)/size.x,2.0*radius*dot(v,up)/size.y,0,w);
+}`;
+const streakFragment = `#version 300 es
+precision highp float;
+flat in vec3 source,light;
+uniform vec3 right,up,forward;
+uniform vec2 size;
+uniform float radius,scale,bend,eyeElevation;
+uniform bool gnomonic;
+uniform highp sampler2D depth,waterMask;
+${WATER_OPTICS}
+out vec4 colour;
+void main(){
+ ivec2 pix=ivec2(gl_FragCoord.xy);
+ vec4 flag=texelFetch(waterMask,pix,0);
+ if(flag.r<0.002)discard;
+ vec2 px=gl_FragCoord.xy/scale;
+ float sx=(size.x*0.5-px.x)/radius,sy=(px.y-size.y*0.5)/radius,q=sx*sx+sy*sy;
+ vec3 v=normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward);
+ vec3 P=v*(exp2(texelFetch(depth,pix,0).r*log2(1000001.0))-1.0),L=source-P;
+ float d=max(length(L),4.0);
+ vec3 facet=normalize(L/d-v),radial=normalize(vec3(bend*P.xy,6371008.8+eyeElevation+P.z));
+ if(facet.z<0.2)discard;
+ // Slope it needs beyond the resolved waves'; the rest of the slopes are
+ // spread s about them.
+ vec2 slope=radial.xy/radial.z-facet.xy/facet.z-(flag.ba*2.0-1.0)*WAVE_SLOPE_RANGE;
+ float s2=max(0.5*WATER_M2_MAX*flag.g*flag.g,2.25e-4),c=max(-dot(v,radial),0.5*sqrt(s2)),z2=facet.z*facet.z;
+ float glint=fresnelWater(-dot(v,facet))*exp(-0.5*dot(slope,slope)/s2)/(25.1327*s2*c*z2*z2);
+ colour=vec4((1.0-exp(-light*glint/(d*d)))*flag.r,1);
+}`;
 function program(gl, vs, fs) {
   const shaders = [vs, fs].map((code, i) => { const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER); if (!s) throw new Error('WebGL unavailable (context lost)'); gl.shaderSource(s, code); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; });
   const p = gl.createProgram(); shaders.forEach((s) => gl.attachShader(p, s)); gl.linkProgram(p); shaders.forEach((s) => gl.deleteShader(s)); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p;
@@ -1297,6 +1453,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   const scene = program(gl, vertex, fragment), post = program(gl, screenVertex, postFragment), cloudPass = program(gl, screenVertex, cloudFragment);
   const transport=scatteringUniforms(gl,scene),aerial=createAerialPerspective(gl);
   const waterPass = program(gl, screenVertex, waterFragment), cloudMirrorPass = program(gl, screenVertex, cloudMirrorFragment);
+  // Made with the first lights.
+  let lampPass = null, streakPass = null, lamps = null, streaks = null, lampRevision = 0;
   const normalPass = program(gl, screenVertex, normalFragment), shadowPass = program(gl, screenVertex, shadowFragment), skyPass = program(gl, screenVertex, skyFragment), fetchPass = program(gl, screenVertex, fetchFragment), swellPass = program(gl, screenVertex, swellFragment), featuresPass = program(gl, screenVertex, featuresFragment), ceilingPass = program(gl, screenVertex, ceilingFragment);
   // Shadow ceilings need half-float render targets; without them the air is unshadowed.
   const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
@@ -1444,6 +1602,11 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     });
     return triangles;
   }
+  function dropLights() {
+    lampRevision++;
+    for (const l of [lamps, streaks]) if (l) { gl.deleteVertexArray(l.vao); gl.deleteBuffer(l.buffer); }
+    lamps = streaks = null;
+  }
   // The sky maps' B and A channels (featuresFragment): again when land cover
   // arrives (glaciers).
   function waterFeatures() {
@@ -1511,13 +1674,38 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   // every 30th frame skips it on purpose. Shadows may lag; the frame rate
   // comes first. A started update finishes with its own light first.
   let shownKey = '', job = null;
+  // The back textures also keep what they last held. A picture drawn aside (a
+  // small one between frames of the view) only ever overwrites the shadows of
+  // another such picture, so those of the view come back at no cost.
+  const noShadows = () => ({ key: '', radius: SUN_RADIUS, spread: SUN_RADIUS, ceilings: false, aside: false });
+  let shownAside = false, back = noShadows();
+  function swapShadows() {
+    for (const m of meshes) if (m.grid) { [m.shadow, m.shadowBack] = [m.shadowBack, m.shadow]; [m.shadowTarget, m.shadowBackTarget] = [m.shadowBackTarget, m.shadowTarget]; }
+    const front = { key: shownKey, radius: shownRadius, spread: shownSpread, ceilings: !!ceilings?.ready, aside: shownAside };
+    if (ceilings) { [ceilings.front, ceilings.back] = [ceilings.back, ceilings.front]; [ceilings.frontTargets, ceilings.backTargets] = [ceilings.backTargets, ceilings.frontTargets]; ceilings.ready = back.ceilings; }
+    shownKey = back.key; shownRadius = back.radius; shownSpread = back.spread; shownAside = back.aside; back = front;
+  }
+  // Before a frame that needs the shadows `key`: brings back those kept, and
+  // leaves in the back textures the ones that may be overwritten.
+  function chooseShadows(key, aside) {
+    if (job && job.aside !== aside) job = null;
+    if (back.key && shownKey !== key && (shownAside || aside && back.key === key)) {
+      // Older shadows of the view, now used by a picture, are the picture's.
+      const older = !shownAside && !back.aside;
+      swapShadows();
+      if (older) shownAside = true;
+    }
+    // The view takes over the shadows of a picture with the same light.
+    if (!aside && shownAside && shownKey === key) { shownAside = false; back.aside = true; }
+  }
   const pace = { rate: 1, credit: 0, base: 0, probeIn: 3, idle: true, last: 0 };
   const sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
-  function shadowJob(light, sourceRadius, key, withCeilings) {
+  function shadowJob(light, sourceRadius, key, withCeilings, aside) {
+    back = noShadows();
     const rings = meshes.filter(m => m.grid), bands = [];
     rings.forEach((m, k) => { const S = m.shadowSize, rows = Math.max(8, Math.ceil(S / 64)); for (let y = 0; y < S; y += rows) bands.push({ m, k, y, rows: Math.min(rows, S - y) }); });
     if (withCeilings) rings.forEach((m, k) => { const S = ceilings.size; for (let y = 0; y < S; y += 16) bands.push({ ceiling: true, k, y, rows: Math.min(16, S - y) }); });
-    return { light, sourceRadius, key, rings, bands, withCeilings };
+    return { light, sourceRadius, key, rings, bands, withCeilings, aside };
   }
   function runShadowJob(count) {
     const { rings } = job;
@@ -1546,12 +1734,10 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     gl.disable(gl.SCISSOR_TEST);
     if (!job.bands.length) {
       for (const m of rings) {
-        [m.shadow, m.shadowBack] = [m.shadowBack, m.shadow]; [m.shadowTarget, m.shadowBackTarget] = [m.shadowBackTarget, m.shadowTarget];
-        gl.bindTexture(gl.TEXTURE_2D, m.shadow); gl.generateMipmap(gl.TEXTURE_2D);
+        gl.bindTexture(gl.TEXTURE_2D, m.shadowBack); gl.generateMipmap(gl.TEXTURE_2D);
       }
-      if (job.withCeilings) { [ceilings.front, ceilings.back] = [ceilings.back, ceilings.front]; [ceilings.frontTargets, ceilings.backTargets] = [ceilings.backTargets, ceilings.frontTargets]; ceilings.ready = true; }
-      else if (ceilings) ceilings.ready = false;
-      shownKey = job.key; shownRadius = job.sourceRadius; shownSpread = shadowSpread(job.light, job.sourceRadius); job = null;
+      back = { key: job.key, radius: job.sourceRadius, spread: shadowSpread(job.light, job.sourceRadius), ceilings: job.withCeilings, aside: job.aside };
+      swapShadows(); job = null;
     }
     return done;
   }
@@ -1567,6 +1753,28 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       });
       lastSceneKey = null; if (sharp) sharp.key = null;
       takeLakeColours(grids); waterFeatures();
+    },
+    // Town lights (nightLights(surface)), or null; setMeshes removes them.
+    setLights(values) {
+      dropLights(); lastSceneKey = null; if (sharp) sharp.key = null;
+      if (!values?.length) return;
+      lampPass ||= program(gl, lampVertex, lampFragment);
+      const upload = (values, divisor) => {
+        const vao = gl.createVertexArray(), buffer = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, values, gl.STATIC_DRAW);
+        for (const i of [0, 1]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, LAMP_VALUES * 4, i * 16); gl.vertexAttribDivisor(i, divisor); }
+        gl.bindVertexArray(null);
+        return { vao, buffer, count: values.length / LAMP_VALUES };
+      };
+      lamps = upload(values, 0);
+      // The strongest of those that water mirrors, in each direction: a
+      // village close by must not take those of a town across the lake.
+      const shore = [];
+      for (let k = 0; k < values.length; k += LAMP_VALUES) if (values[k + 6] > .02) shore.push([k, values[k + 3] * values[k + 6] / (values[k] ** 2 + values[k + 1] ** 2 + 1e4)]);
+      if (!shore.length) return;
+      const taken = new Uint32Array(STREAK_SECTORS), sector = k => Math.floor((Math.atan2(values[k], values[k + 1]) / (2 * Math.PI) + 1) * STREAK_SECTORS) % STREAK_SECTORS;
+      const most = shore.sort((a, b) => b[1] - a[1]).filter(([k]) => taken[sector(k)]++ < SECTOR_STREAKS), chosen = new Float32Array(most.length * LAMP_VALUES);
+      most.forEach(([k], i) => chosen.set(values.subarray(k, k + LAMP_VALUES), i * LAMP_VALUES));
+      streakPass ||= program(gl, streakVertex, streakFragment); streaks = upload(chosen, 1);
     },
     // Geological colours over the ground (Terra): one grid per mesh,
     // { size, rgba } in the cover's layout (alpha ≥ 128 where a map gives
@@ -1585,7 +1793,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     // (walking), so the shadows shown stay until their own are computed.
     setMeshes(data, { keepShadows = false } = {}) {
       const kept = keepShadows && shownKey ? meshes.filter(m => m.grid).map(m => { const { shadow, shadowTarget, shadowSize, grid: { extent } } = m; m.shadow = null; return { shadow, shadowTarget, shadowSize, extent }; }) : [];
-      disposeMeshes(); shownKey = ''; job = null; lastSceneKey = null; if (sharp) sharp.key = null;
+      disposeMeshes(); dropLights(); shownKey = ''; shownAside = false; back = noShadows(); job = null; lastSceneKey = null; if (sharp) sharp.key = null;
       lakeColours = new Float32Array(LAKE_PALETTE * 3).fill(-1); lakeRevision++; takeLakeColours(data.map(m => m.cover));
       if (data.filter(m => m.grid).length > 5) throw new Error('At most five terrain rings are supported');
       meshes = data.map((m) => {
@@ -1674,7 +1882,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     },
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
     // resolution: canvas px per CSS px of this frame, instead of the usual.
-    draw({ W, H, radius, rotation, moving = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, precipitation = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, lift = 0, shift = [0, 0], detail = 0, resolution = 0, wind = null, lakeIce = null, sea = null }) {
+    // aside: a picture between frames of the view, which keeps its shadows.
+    draw({ W, H, radius, rotation, moving = false, aside = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, precipitation = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, lift = 0, shift = [0, 0], detail = 0, resolution = 0, wind = null, lakeIce = null, sea = null, windows = 0.5 }) {
       // globalThis.IMKS_WATER_WIND and IMKS_WATER_SEA override the wind and the
       // sea (renders for comparison).
       const water = waterWindParameters(globalThis.IMKS_WATER_WIND ?? wind);
@@ -1693,11 +1902,12 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // playback reuses them; diffuse lighting uses the exact direction.
       const mapLight = lightVector(Math.round(source.az*20)/20, Math.round(source.alt*20)/20), withCeilings = !!(ceilings && atmosphere && !paper), key = JSON.stringify([mapLight, moonSource, withCeilings]);
       let shadowMs = 0, shadowGpuMs = 0, shadowTexels = 0;
+      if (shadows && heights) chooseShadows(key, aside);
       if (shadows && heights && (job || shownKey !== key)) {
         const t0 = performance.now();
         // In sync, an unfinished job for an older light is dropped, not finished.
         if (!progressive && job && job.key !== key) job = null;
-        if (!job) job = shadowJob(mapLight, moonSource ? MOON_RADIUS : SUN_RADIUS, key, withCeilings);
+        if (!job) job = shadowJob(mapLight, moonSource ? MOON_RADIUS : SUN_RADIUS, key, withCeilings, aside);
         // Initial shadows use the same frame budget as later updates, so
         // opening a surface cannot submit the entire lighting job at once.
         if (!progressive) shadowTexels = runShadowJob(Infinity);
@@ -1734,8 +1944,10 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // Camera/lighting-independent UI redraws and unfinished shadow bands
       // leave the visible terrain unchanged. Keep its shaded colour/depth
       // textures, and only present them again until something visible changes.
+      // windows: the share of rooms lit (nightlights.js windowShare).
+      const lightsOn=!!lamps&&sun.alt<-1&&!!physical&&!paper,windowsLit=Math.round(windows*250)/250;
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
-      const sceneKey=JSON.stringify([w,h,W,H,radius,gnomonic,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
+      const sceneKey=JSON.stringify([lampRevision,lightsOn?windowsLit:0,w,h,W,H,radius,gnomonic,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
         shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,lift,shift,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
@@ -1795,6 +2007,29 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // What water mirrors, onto frame f (after its terrain is complete:
       // the copy it reads is taken with the first strip).
       const mirror=!!physical&&!paper;
+      // The town lights and their streaks on the water, over the finished
+      // frame (the general mirror is too coarse for points of light).
+      const shadeLights=(f,strip)=>{
+      if(!lightsOn)return;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,f.colourTarget);gl.viewport(0,0,f.width,f.height);gl.disable(gl.DEPTH_TEST);
+      if(strip){gl.enable(gl.SCISSOR_TEST);gl.scissor(0,strip[0],f.width,strip[1]);}
+      gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,f.mask);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,f.depth);
+      gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ZERO,gl.ONE);
+      const use=p=>{
+        gl.useProgram(p);gl.uniform1i(u(p,'depth'),0);
+        for(const [name,v] of Object.entries({right:rotation.slice(0,3),up:rotation.slice(3,6),forward:rotation.slice(6,9),rayleigh:RAYLEIGH.map(v=>v*physical.medium.molecular),haze:physical.medium.haze}))gl.uniform3fv(u(p,name),v);
+        gl.uniform2f(u(p,'size'),W,H);gl.uniform2fv(u(p,'shift'),shift);gl.uniform1i(u(p,'gnomonic'),gnomonic);
+        for(const [name,v] of Object.entries({radius,lift,eyeElevation,bend:1-refraction,scale:f.width/W,exposure:exposure*physical.exposure,sunAlt:sun.alt,windows:windowsLit}))gl.uniform1f(u(p,name),v);
+      };
+      if(streaks){
+        // All the waves' slope, per axis: how far the streaks can reach.
+        use(streakPass);gl.uniform1i(u(streakPass,'waterMask'),1);gl.uniform1f(u(streakPass,'spread'),Math.sqrt(.5*(.0005+.0055*water.speed)));
+        gl.bindVertexArray(streaks.vao);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,2*STREAK_STEPS+2,streaks.count);
+      }
+      use(lampPass);gl.bindVertexArray(lamps.vao);
+      for(const pool of [true,false]){gl.uniform1i(u(lampPass,'pool'),pool);gl.drawArrays(gl.POINTS,0,lamps.count);}
+      gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
+      };
       const shadeWater=(f,strip=null)=>{
       if(!mirror)return;
       if(!strip||strip[0]===0){
@@ -1837,6 +2072,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.disable(gl.BLEND);
       if(strip)gl.disable(gl.SCISSOR_TEST);
+      shadeLights(f,strip);
       };
       // The fetch map (the sky maps' G channel) for this wind direction.
       if(!sceneReused&&water.to&&heights){
@@ -1995,6 +2231,6 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       for (let i = 0; i < values.length; i++) { values[i] = rgba[i * 4]; distance[i] = rgba[i * 4 + 1] * 1000; }
       return { size: n, extent: meshes.filter(m => m.grid)[k].grid.extent, values, distance };
     },
-    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); [scene, post, cloudPass, waterPass, cloudMirrorPass, normalPass, shadowPass, skyPass, fetchPass, swellPass, featuresPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
+    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); dropLights(); for (const p of [lampPass, streakPass]) if (p) gl.deleteProgram(p); [scene, post, cloudPass, waterPass, cloudMirrorPass, normalPass, shadowPass, skyPass, fetchPass, swellPass, featuresPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
   };
 }

@@ -2,20 +2,20 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v426",
-   "digest": "42e0080062c40510"
+   "version": "v427",
+   "digest": "4cef09ef139fab9c"
   },
   "terra/sw.js": {
-   "version": "terra-v252",
-   "digest": "0ff77551eca49266"
+   "version": "terra-v253",
+   "digest": "3743e918ef479b06"
   },
   "aqua/sw.js": {
-   "version": "aqua-v85",
-   "digest": "e25bac3bd333f57f"
+   "version": "aqua-v86",
+   "digest": "a7df8f79e969bf05"
   },
   "aer/sw.js": {
-   "version": "aer-v73",
-   "digest": "1ef090b7890b74f5"
+   "version": "aer-v74",
+   "digest": "b710160f563b679e"
   }
  },
  "files": {
@@ -24,7 +24,7 @@
   "aer/aer.css": "31cde865c70d130c",
   "aer/almanac.js": "3919c95bf2613fe6",
   "aer/app.js": "f7cb208db5cdc5b5",
-  "aer/config.js": "ac1633ec65cefdcd",
+  "aer/config.js": "e62097a21e2b75d3",
   "aer/fields.js": "fc298a1b627f7e90",
   "aer/icon-180.png": "a99dd75f6d72cd2c",
   "aer/icon-192.png": "54649b2df41ce60c",
@@ -38,7 +38,7 @@
   "aer/map.js": "815082e8e3849f46",
   "aer/observed.js": "84c9481155b631f9",
   "aer/pack-ahead.js": "4da9fd8b04fef888",
-  "aer/panorama.js": "ae6066351bdd25ed",
+  "aer/panorama.js": "3304ec499122a490",
   "aer/place-time.js": "6f3e797004947ad6",
   "aer/pressure.js": "83bf7b56781e8225",
   "aer/rain.js": "07c2b6ce978361e9",
@@ -49,7 +49,7 @@
   "aqua/": "d33efea52aab2d43",
   "aqua/app.js": "027d3a08ba26e396",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "ce4d01c79ba3b572",
+  "aqua/config.js": "b3dd6b8397a01901",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -181,6 +181,7 @@
   "js/moons.js": "f8f94101f0175423",
   "js/moonseries.js": "01faa3daa25c88ed",
   "js/mountswitch.js": "84fa4482b7fd5b72",
+  "js/nightlights.js": "b8b376e159b798f2",
   "js/occultations.js": "7cba9be2b7a71e48",
   "js/osmmap.js": "8766bbcdaab910f0",
   "js/pagezoom.js": "7ba542392c835160",
@@ -222,7 +223,7 @@
   "js/scattering.js": "0ed0868e41a5810e",
   "js/sensors.js": "8d5a6c90d91b7fb5",
   "js/sgp4.js": "7511d4b9455c77a6",
-  "js/shellversion.js": "13851289e97cbd58",
+  "js/shellversion.js": "465e3aa8f4e1ea7b",
   "js/sky.js": "9e4c9ef2b98ecdc4",
   "js/skycoordinates.js": "1e5202f2d3a240aa",
   "js/skydata.js": "6aaa22a977094dd5",
@@ -253,13 +254,13 @@
   "js/terrainmodel.js": "3701193370f215ff",
   "js/terrainnames.js": "c2060517320e9cc9",
   "js/terrainnamesworker.js": "fd5cda9a36fe5693",
-  "js/terrainosmwater.js": "80955e4505ced2da",
+  "js/terrainosmwater.js": "b37b021f2d99d16e",
   "js/terrainraster.js": "ae7a163fbb73fb86",
-  "js/terrainrender.js": "d8adadcab864694c",
+  "js/terrainrender.js": "ca720f79bc623a91",
   "js/terrainringworker.js": "025bdf386da4e1da",
   "js/terraintiles.js": "e6888a0ad5df315b",
   "js/terrainwater.js": "d87a4495dffab513",
-  "js/terrainworker.js": "4ec7c7623c17411d",
+  "js/terrainworker.js": "3a948185d45fb659",
   "js/timezoneboundaries.js": "d4c4a10d32bf2c7a",
   "js/timezonemap.js": "35626bb5b04f0c83",
   "js/tonight.js": "38e7c6a43ff6d6ce",
@@ -279,7 +280,7 @@
   "terra/avalanche-layer.js": "28105238f6be951d",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "031bb28398b1e627",
-  "terra/config.js": "0a6271b224528ad6",
+  "terra/config.js": "bced23b6b140ec37",
   "terra/contacts.js": "28732d52eab38c20",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
@@ -310,7 +311,7 @@
   "terra/mountain-names-worker.js": "06ac33a47117cfe9",
   "terra/mountain-ring-worker.js": "186b65727d2ffd72",
   "terra/mountain-worker.js": "73e91fa26591f78c",
-  "terra/mountains.js": "1c87021c4694e45c",
+  "terra/mountains.js": "0949f4f2e5f5025a",
   "terra/my-map.js": "3fcda934a0296f07",
   "terra/orientation.js": "43617a8630be34e7",
   "terra/pano-overlay.js": "6b590523c839a030",
@@ -321,7 +322,7 @@
   "terra/places-ui.js": "af79da8db98d92a5",
   "terra/places.js": "7580b74d58a29c2e",
   "terra/position-log.js": "e21f9733cfb494c9",
-  "terra/README.md": "7b3343a7964ee6fa",
+  "terra/README.md": "eb073044823d65ae",
   "terra/route-graph.js": "f6b192d60259ffd6",
   "terra/route-profile.js": "c0c16f23696a0818",
   "terra/route-store.js": "73afddf4dc393164",

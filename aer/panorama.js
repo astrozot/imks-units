@@ -9,6 +9,8 @@ import { refractionCoefficient } from '../js/refraction.js';
 import { loadCloudProfile, cloudLayersSmooth, cloudDrift, snowForecasts, snowLineFrom, atmosphereFromForecast, forecastAt } from '../js/weather.js';
 import { computeWalkingView, validMountainView, cameraRotation } from '../terra/mountains.js';
 import { createSky } from '../terra/sky.js';
+import { nightLights, windowShare } from '../js/nightlights.js';
+import { placeTime } from './place-time.js';
 
 const RAD = Math.PI / 180, HOUR = 3600e3, FOV = 70, MOST_PIXELS = 1.6e6, REST = 4000;
 // Which way to look: the most open view towards the south, where the Sun
@@ -56,7 +58,7 @@ export const wholeLandscape = surface => !!validMountainView({ surface, labels: 
 // whole: the landscape just made can be kept. `kept(place)`: the one kept, or null.
 export function createPanorama({ onState = () => {}, kept = async () => null } = {}) {
   const canvas = document.createElement('canvas');
-  let renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, height = 4, latitudeLongitude = null, failed = false, whole = false, early = null;
+  let clock = null, renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, height = 4, latitudeLongitude = null, failed = false, whole = false, early = null;
   let main = null, queue = [], frame = 0, job = null, tries = 0, held = 0, rest = 0;
   // While it turns ('pan') or time runs ('time') the picture keeps its full
   // quality, unless the device proves too slow for that.
@@ -88,7 +90,7 @@ export function createPanorama({ onState = () => {}, kept = async () => null } =
       wind: local && Number.isFinite(local.wind) ? { speed: Math.round(local.wind / 3.6 * 4) / 4, direction: Number.isFinite(local.windDirection) ? Math.round(local.windDirection / 5) * 5 : null, gusts: Number.isFinite(local.gusts) ? Math.round(local.gusts / 3.6 * 2) / 2 : null } : null };
   };
   // One frame of a picture; true when nothing is left to refine.
-  function paint({ date, W, H, az, scale, moving }) {
+  function paint({ date, W, H, az, scale, moving }, aside) {
     // Canvas px per CSS px: moving, not under 1 for a lower quality. The
     // lowest quality also has coarser clouds.
     const full = Math.min(scale, Math.sqrt(MOST_PIXELS / (W * H))), pace = quality[moving], rough = !!pace?.lowest;
@@ -96,10 +98,10 @@ export function createPanorama({ onState = () => {}, kept = async () => null } =
     const { air, local, clouds, snow: snowLine, wind } = weather(date, moving === 'time'), rotation = cameraRotation(az, height), radius = W / (2 * Math.tan(FOV * RAD / 4)), eye = surface.eye;
     sky.update(date, surface.place, eye, air, clouds, null);
     const { sun, moon, physical } = sky.lighting(), backdrop = sky.draw({ W, H, radius, rotation, moving: rough, planetNames: false, scale: pace ? resolution : scale });
-    const result = renderer.draw({ W, H, radius, rotation, moving: rough, resolution, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [.13, .32, .72], horizon: [.6, .73, .88] } : null, exposure: 2 ** .7,
+    const result = renderer.draw({ W, H, radius, rotation, aside, moving: rough, resolution, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [.13, .32, .72], horizon: [.6, .73, .88] } : null, exposure: 2 ** .7,
       nearField: surface.metrics.nearField, eyeElevation: eye, lift: 0, refraction: refractionCoefficient(eye, air, az), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow: snowLine,
       precipitation: precipitationState(local), clouds: clouds && { ...clouds, light: physical ? cloudLight(clouds.layers, physical) : null },
-      noiseOrigin: [(surface.place[1] * 111320 * Math.cos(surface.place[0] * RAD)) % 100000, (surface.place[0] * 110574) % 100000], detail: pace ? resolution : scale, wind, lakeIce: null, sea: null });
+      noiseOrigin: [(surface.place[1] * 111320 * Math.cos(surface.place[0] * RAD)) % 100000, (surface.place[0] * 110574) % 100000], detail: pace ? resolution : scale, wind, lakeIce: null, sea: null, windows: windowShare(clock.hourOf(+date)) });
     // While the sharp frame is made strip by strip, the canvas is not drawn.
     return { drawn: result?.detail?.state !== 'rendering', done: !!result && !result.shadowsPending && !result.detailPending && result.detail?.state !== 'rendering', gain: nightGain(sun.alt), view: { W, H, radius, rotation, local, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)) } };
   }
@@ -122,7 +124,7 @@ export function createPanorama({ onState = () => {}, kept = async () => null } =
     if (next !== job) { job = next; tries = 0; }
     if (next.moving) { held = Math.max(held, now + REST); requestAnimationFrame(later => { if (!document.hidden) quality[next.moving].add(later - now); }); }
     try {
-      const { drawn, done, gain, view } = paint(next), settled = done || next.moving || ++tries > 400;
+      const { drawn, done, gain, view } = paint(next, next !== main), settled = done || next.moving || ++tries > 400;
       if (drawn && (next === main || settled)) next.show(canvas, { gain, view, done: settled && !next.moving });
       if (settled) { if (next === main) main = null; else queue.shift(); }
     } catch (error) {
@@ -138,7 +140,7 @@ export function createPanorama({ onState = () => {}, kept = async () => null } =
     snowForecasts(place).then(s => { if (latitudeLongitude === key) { snow = s; onState({ kind: 'weather' }); } }).catch(() => {});
   }
   canvas.addEventListener('webglcontextlost', event => event.preventDefault());
-  canvas.addEventListener('webglcontextrestored', () => { renderer = createTerrainRenderer(canvas); if (surface) renderer.setMeshes(surface.meshes); wake(); });
+  canvas.addEventListener('webglcontextrestored', () => { renderer = createTerrainRenderer(canvas); if (surface) { renderer.setMeshes(surface.meshes); renderer.setLights(nightLights(surface)); } wake(); });
 
   return {
     // Before the forecast is there: reads the landscape kept for the place, if
@@ -167,12 +169,12 @@ export function createPanorama({ onState = () => {}, kept = async () => null } =
         if (old && !validMountainView({ surface: old.surface, labels: [] })) { old.forget(); old = null; }
         const data = old || await computeWalkingView({ online: true }, place, { signal: mine.signal });
         if (abort !== mine) { data.cancelCover?.(); return; }
-        surface = data.surface; ground = surface.eye - 2;
+        surface = data.surface; clock = placeTime(place[0], place[1]); ground = surface.eye - 2;
         // One height for all directions, so that turning is only sideways.
         height = lookUp(surface.profile, openView(surface.profile));
         sky ||= createSky();
         renderer ||= createTerrainRenderer(canvas);
-        renderer.setMeshes(surface.meshes);
+        renderer.setMeshes(surface.meshes); renderer.setLights(nightLights(surface));
         mine.signal.addEventListener('abort', () => data.cancelCover?.());
         onState({ kind: 'ready' });
         // The colours of the ground come after its shape.
@@ -181,7 +183,7 @@ export function createPanorama({ onState = () => {}, kept = async () => null } =
         if (cover) surface.metrics.landCover = cover.coverMetrics;
         if (cover?.cover) {
           surface.meshes.forEach((m, i) => { m.cover = cover.cover[i]; });
-          renderer.setCover(cover.cover);
+          renderer.setCover(cover.cover); renderer.setLights(nightLights(surface));
           onState({ kind: 'weather' });
         }
         if (!old && wholeLandscape(surface)) { whole = true; onState({ kind: 'whole' }); }

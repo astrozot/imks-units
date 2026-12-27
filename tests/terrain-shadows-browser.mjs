@@ -69,6 +69,12 @@ try{
   p.draw({...view,sun:{az:0,alt:20},progressive:true});for(let i=0;i<3;i++)p.draw({...view,sun:{az:0,alt:10},progressive:true});
   let catchUp=0;for(let pending=true;pending&&catchUp<800;catchUp++)pending=p.draw({...view,sun:{az:0,alt:12},progressive:true}).shadowsPending;
   const caught=p.readShadow(0).values;let stale=0;for(let i=0;i<caught.length;i++)if(caught[i]!==latest[i])stale++;
+  // Pictures drawn aside, finished or interrupted, leave the view its shadows.
+  const same=()=>{const v=p.readShadow(0).values;return v.every((x,i)=>x===latest[i]);},main={...view,sun:{az:0,alt:12},progressive:true};
+  const small=(alt,most)=>{let pending=true,n=0;for(;pending&&n<most;n++)pending=p.draw({...view,W:150,H:100,sun:{az:0,alt},aside:true,progressive:true}).shadowsPending;return !pending;};
+  const aside=[];
+  for(const [alts,most] of [[[20],800],[[25,30,20],800],[[35],2],[[25,35],800]]){const finished=alts.map(alt=>small(alt,most)),own=!same(),back=p.draw(main);aside.push({finished:finished.every(Boolean),own,pending:back.shadowsPending,texels:back.shadowTexels,same:same()});}
+  small(20,800);r.draw({...view,sun:{az:0,alt:20}});const smallShadows=r.readShadow(0).values,smallRight=p.readShadow(0).values.every((x,i)=>x===smallShadows[i]);
   p.destroy();
   // A ridge oblique to the grid, 1.7 km from where its shadow ends: the march
   // reads it from the coarser second ring (31 m texels). Its shadow edge on
@@ -82,7 +88,7 @@ try{
   for(let s=-600;s<=600;s+=10){let previous=null;for(let d=-700;d<400;d+=1){const m=marginAt(s*along[0]+d*toSun[0],s*along[1]+d*toSun[1]);if(previous!==null&&previous>=0&&m<0){edges.push([s,d-1+previous/(previous-m)]);break;}previous=m;}}
   const n=edges.length,ms=edges.reduce((a,[s])=>a+s,0)/n,md=edges.reduce((a,[,d])=>a+d,0)/n,slope=edges.reduce((a,[s,d])=>a+(s-ms)*(d-md),0)/edges.reduce((a,[s])=>a+(s-ms)**2,0);
   const obliqueEdge={count:n,mean:md,expected:1500-300/Math.tan(10*Math.PI/180),maxResidual:Math.max(...edges.map(([s,d])=>Math.abs(d-md-slope*(s-ms)))),texel:2*fine.extent/fine.size};
-  r.destroy();return {plane,ends,obliqueEdge,progressive:{frames,unchanged,different,catchUp,stale,startupPending:startup.shadowsPending,startupLit,startupDifference,disabledPending}};
+  r.destroy();return {plane,ends,obliqueEdge,aside,smallRight,progressive:{frames,unchanged,different,catchUp,stale,startupPending:startup.shadowsPending,startupLit,startupDifference,disabledPending}};
  });
  for(const result of results.plane){assert.equal(result.error,0);assert.ok(result.compared>1000);assert.ok(result.dark<result.compared*.001,JSON.stringify(result));}
  for(const e of results.ends){
@@ -103,5 +109,8 @@ try{
  assert.ok(results.progressive.unchanged,'Partial updates must not be visible');
  assert.equal(results.progressive.different,0,'A finished progressive update equals a full one');
  assert.equal(results.progressive.stale,0,'After the light stops, shadows catch up with it');
+ assert.deepEqual(results.aside.map(x=>[x.finished,x.own]),[[true,true],[true,true],[false,false],[true,true]],'Pictures drawn aside have their own shadows once finished');
+ for(const x of results.aside)assert.deepEqual([x.pending,x.texels,x.same],[false,0,true],`The view gets its shadows back at no cost: ${JSON.stringify(x)}`);
+ assert.ok(results.smallRight,'A picture drawn aside has the shadows of its own light');
  console.log(JSON.stringify({status:'passed',planeCases:results.plane.length,maxFalseDarkChannels:Math.max(...results.plane.map(x=>x.dark)),ridge:results.ends,obliqueEdge:results.obliqueEdge}));
 }finally{await browser.close();await new Promise(r=>server.close(r));}

@@ -1172,6 +1172,18 @@ Where panoramas come from:
 - **Elsewhere, offline**: the panorama explains that the place is outside
   offline coverage.
 
+After dusk the panorama shows the lights of towns (`js/nightlights.js`). They
+are plausible, not surveyed: lamps are spaced along the OpenStreetMap streets
+within 4 km, where ESA WorldCover has built-up ground, and farther out are
+spread over the built-up ground itself. Terrain hides them; buildings, which
+are not modelled, are allowed for by leaving out part of the lamps seen from
+low down. Windows are placed on the OpenStreetMap building outlines, or over
+the built-up ground farther out, and are lit by the hour: most go dark between
+22 and midnight (the device's clock, or the Sun's time at places far from its
+time zone). Lakes and the sea mirror the lights near the shore as streaks that
+follow the wind. They need no download beyond the water outlines' tiles, so saved
+areas have them too.
+
 Buildings and individual trees are not modelled. GPS updates run while the
 app is open; this is not background route recording.
 

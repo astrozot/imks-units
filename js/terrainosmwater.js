@@ -13,7 +13,7 @@ export const OSM_WATER_RINGS = [{ zoom: 14, size: 512 }, { zoom: 13, size: 1024 
 export const OSM_WATER_TILEJSON = 'https://tiles.openfreemap.org/planet';
 export const OSM_WATER_ATTRIBUTION = 'Water outlines © OpenStreetMap contributors (ODbL), OpenMapTiles, via OpenFreeMap';
 
-// --- Minimal Mapbox Vector Tile reader: only the `water` layer's polygons ------
+// --- Minimal Mapbox Vector Tile reader: one layer's polygons or lines ---------
 const utf8 = new TextDecoder();
 function varint(r) {
   let value = 0, scale = 1, byte;
@@ -40,7 +40,8 @@ function value(r, end) {
 }
 function packed(r) { const n = varint(r), end = r.p + n, out = []; while (r.p < end) out.push(varint(r)); return out; }
 // Polygon rings (closed implicitly) from geometry commands, in tile units.
-function rings(commands) {
+// Lines (open) alike, with at least `least` numbers.
+function rings(commands, least = 6) {
   const out = []; let x = 0, y = 0, ring = null;
   for (let i = 0; i < commands.length;) {
     const command = commands[i] & 7, count = commands[i++] >> 3;
@@ -51,13 +52,15 @@ function rings(commands) {
       if (command === 1) { ring = [x, y]; out.push(ring); } else if (ring) ring.push(x, y);
     }
   }
-  return out.filter(r => r.length >= 6);
+  return out.filter(r => r.length >= least);
 }
 // Water areas drawn as water: not in tunnels (culverts), not intermittent
 // (dry riverbeds most of the year).
 const shown = p => p.brunnel !== 'tunnel' && !(p.intermittent === 1 || p.intermittent === true);
 // { extent, features: [{ props, rings: [[x0, y0, x1, y1, …], …] }] }; y down.
-export function decodeWater(buffer) {
+export const decodeWater = buffer => decodeLayer(buffer, 'water', shown);
+// The features of a layer that `keep(props)`; kind: 3 polygons, 2 lines.
+export function decodeLayer(buffer, layer, keep, kind = 3) {
   const r = { b: buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer), p: 0 };
   while (r.p < r.b.length) {
     const tag = varint(r);
@@ -73,7 +76,7 @@ export function decodeWater(buffer) {
       else skip(r, t & 7);
     }
     r.p = end;
-    if (name !== 'water') continue;
+    if (name !== layer) continue;
     const out = [];
     for (const [start, stop] of features) {
       const f = { b: r.b, p: start }; let type = 0, tags = [], geometry = [];
@@ -81,11 +84,11 @@ export function decodeWater(buffer) {
         const t = varint(f), field = t >> 3;
         if (field === 2) tags = packed(f); else if (field === 3) type = varint(f); else if (field === 4) geometry = packed(f); else skip(f, t & 7);
       }
-      if (type !== 3) continue;
+      if (type !== kind) continue;
       const props = {};
       for (let i = 0; i + 1 < tags.length; i += 2) props[keys[tags[i]]] = values[tags[i + 1]];
-      if (!shown(props)) continue;
-      const geom = rings(geometry);
+      if (!keep(props)) continue;
+      const geom = rings(geometry, kind === 2 ? 4 : 6);
       if (geom.length) out.push({ props, rings: geom });
     }
     return { extent, features: out };
@@ -197,8 +200,9 @@ export async function osmWaterTemplate(fetchImpl = fetch) {
 }
 // Coverage grids for the rings in OSM_WATER_RINGS whose extents are given
 // (null for a ring whose tiles could not all be read: it keeps the DEM
-// contour). fetchTile(url) → Response.
-export async function loadOsmWater(place, extents, { template, fetchTile, concurrency = 6, progress = () => {} }) {
+// contour). fetchTile(url) → Response. onTile({ ring, z, ux, y }, buffer): each
+// tile read, for what else it holds.
+export async function loadOsmWater(place, extents, { template, fetchTile, concurrency = 6, progress = () => {}, onTile = () => {} }) {
   const plans = OSM_WATER_RINGS.slice(0, extents.length).map((r, k) => ({ ...r, extent: extents[k], tiles: osmWaterTiles(place, extents[k], r.zoom) }));
   const jobs = plans.flatMap((p, k) => p.tiles.map(t => ({ ...t, ring: k }))), total = jobs.length, decoded = new Map(), failed = new Set();
   let done = 0, bytes = 0;
@@ -210,6 +214,7 @@ export async function loadOsmWater(place, extents, { template, fetchTile, concur
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const buffer = await response.arrayBuffer(); bytes += buffer.byteLength;
         decoded.set(`${job.ring}/${job.z}/${job.ux}/${job.y}`, decodeWater(buffer));
+        onTile(job, buffer);
       } catch { failed.add(job.ring); }
       progress(`Loading water outlines… ${++done}/${total}`);
     }

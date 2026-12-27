@@ -3,7 +3,8 @@
 import { providers, tilesFor, tileSampler, tileXY } from './terrainmodel.js';
 import { terrainHeights, commitTerrainHeights } from './terrainheights.js';
 import { loadWaterMask, waterLevels, WATER_TOLERANCE } from './terrainwater.js';
-import { loadOsmWater, osmWaterTemplate, OSM_WATER_RINGS } from './terrainosmwater.js';
+import { loadOsmWater, osmWaterTemplate, decodeLayer, OSM_WATER_RINGS } from './terrainosmwater.js';
+import { roadLamps, litRoad, buildingWindows, litBuilding, BUILDING_LAYER, LAMP_LAYER, LAMP_RINGS } from './nightlights.js';
 import { findLakes, nearbyPalette, lakeMemory, paletteFromTable, LAKE_TABLE_URL } from './terrainlakes.js';
 import { PANORAMA_RINGS, TERRAIN_GEOMETRY_REVISION, TERRAIN_SURFACE_VERSION, nearFieldFor, EYE_HEIGHT, TERRAIN_GRID_SIZES, TERRAIN_DIVISIONS, meshHorizon } from './terrainmesh.js';
 import { terrainTileStore } from './terraintiles.js';
@@ -112,7 +113,7 @@ async function buildMeshes({ encoded, place, eye, rings, divisions, gridSizes, a
   time('groups', () => { for (const mesh of meshes) { const grouped = terrainDrawGroups({ vertices: mesh.positions, indices: mesh.indices }, 32, 3); mesh.indices = grouped.indices; mesh.groups = grouped.groups; } });
   return { meshes, denseTriangles, missingVertices, nearField, horizon, samplingCoverage, heightKeys, heightStats };
 }
-const transfers = surface => [surface.profile.buffer, ...surface.meshes.flatMap(m => [m.positions.buffer, m.indices.buffer, m.grid.heights.buffer, ...(m.water ? [m.water.levels.buffer, ...(m.water.osm ? [m.water.osm.coverage.buffer, ...(m.water.osm.lakes ? [m.water.osm.lakes.buffer] : [])] : [])] : []), ...(m.cover ? [m.cover.classes.buffer] : [])])];
+const transfers = surface => [surface.profile.buffer, ...(surface.lamps ? [surface.lamps.points.buffer, surface.lamps.windows.buffer] : []), ...surface.meshes.flatMap(m => [m.positions.buffer, m.indices.buffer, m.grid.heights.buffer, ...(m.water ? [m.water.levels.buffer, ...(m.water.osm ? [m.water.osm.coverage.buffer, ...(m.water.osm.lakes ? [m.water.osm.lakes.buffer] : [])] : [])] : []), ...(m.cover ? [m.cover.classes.buffer] : [])])];
 // Parallel requests per source. Both tile servers are latency-bound (about a
 // second per request), not bandwidth-bound.
 const DOWNLOAD_SLOTS = 8;
@@ -151,8 +152,19 @@ self.onmessage = async ({ data }) => {
     const osmTask = (async () => {
       try {
         const template = data.options?.osmWaterTemplate || await osmWaterTemplate(offline ? store.fetch : undefined);
-        const result = await loadOsmWater(place, rings.slice(0, OSM_WATER_RINGS.length).map(r => r[1]), { template, fetchTile: url => store.fetch(url), progress: text => progress(text, 0) });
-        return { grids: result.grids, metrics: { ...result.metrics, available: result.grids.some(Boolean) } };
+        // The same tiles' streets give the lamps (nightlights.js), as far out
+        // as all tiles were read. A failure there never costs the water.
+        const lamps = Array.from({ length: LAMP_RINGS }, () => []), windows = lamps.map(() => []);
+        const onTile = ({ ring, z, ux, y }, buffer) => {
+          if (!lamps[ring]) return;
+          const area = { place, inner: ring ? rings[ring - 1][1] : 0, extent: rings[ring][1] }, tile = { z, x: ux, y };
+          try { roadLamps(lamps[ring], area, tile, decodeLayer(buffer, LAMP_LAYER, litRoad, 2)); buildingWindows(windows[ring], area, tile, decodeLayer(buffer, BUILDING_LAYER, litBuilding)); }
+          catch { lamps[ring] = null; }
+        };
+        const result = await loadOsmWater(place, rings.slice(0, OSM_WATER_RINGS.length).map(r => r[1]), { onTile, template, fetchTile: url => store.fetch(url), progress: text => progress(text, 0) });
+        let whole = 0; while (whole < LAMP_RINGS && lamps[whole] && !result.metrics.failedRings.includes(whole)) whole++;
+        const streets = whole ? { extent: rings[whole - 1][1], points: Float32Array.from(lamps.slice(0, whole).flat()), windows: Float32Array.from(windows.slice(0, whole).flat()) } : null;
+        return { grids: result.grids, lamps: streets, metrics: { ...result.metrics, available: result.grids.some(Boolean) } };
       } catch (e) { return { grids: [], metrics: { available: false, error: e.message } }; }
     })();
     // Lakes in the OSM outlines, and their colours from Sentinel-2 (online;
@@ -258,7 +270,7 @@ self.onmessage = async ({ data }) => {
     });
     waterMetrics.osm = osm.metrics;
     stages.water = performance.now() - t0;
-    const surface = { version: TERRAIN_SURFACE_VERSION, place, eye, pointGround, profile: horizon, meshes, metrics: { source: 'Mapterhorn', geometryRevision:TERRAIN_GEOMETRY_REVISION,eyeHeight:EYE_HEIGHT,gridTexels:meshes.reduce((s,m)=>s+m.grid.heights.length,0), divisions, angularError, denseTriangles, water:waterMetrics, landCover:coverMetrics, bytes, bytesByZoom, stages, rings, tiles: tileCount, requested, errors, unavailable, downloaded: store.stats.bytes, cachedTiles: store.stats.cached, loadMs, buildMs: performance.now() - started - loadMs, triangles: meshes.reduce((s,m)=>s+m.indices.length/3,0), vertices: meshes.reduce((s,m)=>s+m.positions.length/3,0), missingVertices, samplingCoverage, decodedTiles: { cached: heightStats.cached + heights.stats.cached, decoded: heightStats.decoded + heights.stats.decoded }, sourceUrl: 'https://mapterhorn.com/attribution/', nearField, radius:150000 } };
+    const surface = { version: TERRAIN_SURFACE_VERSION, place, eye, pointGround, profile: horizon, meshes, ...(osm.lamps ? { lamps: osm.lamps } : {}), metrics: { source: 'Mapterhorn', geometryRevision:TERRAIN_GEOMETRY_REVISION,eyeHeight:EYE_HEIGHT,gridTexels:meshes.reduce((s,m)=>s+m.grid.heights.length,0), divisions, angularError, denseTriangles, water:waterMetrics, landCover:coverMetrics, bytes, bytesByZoom, stages, rings, tiles: tileCount, requested, errors, unavailable, downloaded: store.stats.bytes, cachedTiles: store.stats.cached, loadMs, buildMs: performance.now() - started - loadMs, triangles: meshes.reduce((s,m)=>s+m.indices.length/3,0), vertices: meshes.reduce((s,m)=>s+m.positions.length/3,0), missingVertices, samplingCoverage, decodedTiles: { cached: heightStats.cached + heights.stats.cached, decoded: heightStats.decoded + heights.stats.decoded }, sourceUrl: 'https://mapterhorn.com/attribution/', nearField, radius:150000 } };
     if (surface.metrics.missingVertices) throw new Error('Terrain surface coverage is incomplete. Try again when online');
     if (data.options?.strictOffline && (surface.profile.some(v => !Number.isFinite(v)) || meshes.some(m => m.grid.heights.some(v => v === 65535)))) throw new Error('Mountain elevation coverage is incomplete. It has not been saved.');
     // Land cover that arrived while the rings were built is attached now.
