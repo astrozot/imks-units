@@ -68,7 +68,39 @@ has only the latter.
 
 **Gusts** (map): the strongest of the hour before, in km/h.
 
-**Wind** (map): arrows at 10 m above the ground, longer and darker for
+**Fog** (map): fog (visibility under 1 km), poor visibility (under 5 km) and
+low overcast (low cloud over about 80 %), as in Terra but fading from one to
+the next (`fogField`): the visibility
+is ECMWF's, 20 km coarse, the low cloud the finest forecast's.
+
+**Freezing level** (map): the highest 0 °C above the sea, from ICON-CH1 (every
+hour) and ICON-2I, then from ECMWF's temperatures at five pressure levels
+(`freezingLevel` in the packing tool).
+
+**Sunshine in 24 hours** (map): ICON-CH1's own hours; for the others the share
+of each step is taken from the direct light on a surface facing the Sun, from
+none at 130 W/m² to all at 520 (`sunShare`, fitted to ICON-CH1, which has
+both). The mountains cast no shadows in it.
+
+**Pressure** (map): isobars at sea level from ECMWF's 25 km fields, every
+4 hPa, every 2 from zoom 5.5, with the centres of highs and lows
+(`pressure.js`): the field is first smoothed, and a centre is the highest or
+lowest place within 450 km by at least 1 hPa.
+
+**Air quality** (map): the European index of the hour (2025 classes of 20
+points), the worst of PM2.5, PM10, NO₂ and O₃ from Copernicus CAMS (10 km,
+every 3 hours, four days), like the number under the hours but without SO₂.
+**Saharan dust**: CAMS's, near the ground, from 5 µg/m³. **Pollen**: the class
+of the 24-hour mean, the worst kind or one of alder, birch, grasses, olive,
+mugwort and ragweed, each only in its season; classes of MeteoSwiss (2024),
+for the olive of the Spanish network (`POLLEN` in the packing tool).
+
+**Waves** (map): the significant height in colours and arrows towards where
+the waves go; **Sea temperature**: of the surface. Both from Météo-France
+(Copernicus Marine), 9 km, a week ahead, every 3 and 12 hours.
+
+**Wind** (map): arrows at 10 m above the ground, or at 1,500 to 4,000 m above
+the sea (every 3 hours; empty where the ground is higher), longer and darker for
 stronger wind. **Wind in motion**: the same as particles drifting over its
 speed in colours (Terra's `windParticles`); it rests after three minutes
 without a touch, to spare the battery.
@@ -115,7 +147,7 @@ rain, but the hours, the days and the panorama work.
 
 - `app.js` the page (`showView`: the body's `data-view` is the view shown, and
   the style sheet hides what is not in it); `map.js` the map; `rain.js` colours, texture and picture
-  of the rain; `fields.js` those of the other maps; `observed.js` the strip of
+  of the rain; `fields.js` those of the other maps, `pressure.js` the isobars; `observed.js` the strip of
   the radar and the satellite, `satellite.js` the latter's pictures, `lightning.js` the crosses over
   both; `pack-ahead.js` the forecast pack (`../terra/weather-pack.js`,
   made by `../tools/weather-pack.mjs`) with files fetched ahead: the chance of

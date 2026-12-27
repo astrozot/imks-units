@@ -15,7 +15,7 @@ import { placeTime, HOUR, DAY } from './place-time.js';
 import { packAhead } from './pack-ahead.js';
 import { weatherMap, viewOf } from './map.js';
 import { RATES, ratePlace, rainGradient, chanceAlone, cover, ranks, inkOf, SIDE } from './rain.js';
-import { SCALES, gradientOf, cloudColor, riskColor } from './fields.js';
+import { SCALES, gradientOf, cloudColor, riskColor, fogColor, pollenColor } from './fields.js';
 import { symbol } from './symbols.js';
 import { createObserved } from './observed.js';
 import { satelliteFrames, PAST as SATELLITE_NOW } from './satellite.js';
@@ -43,21 +43,40 @@ const compass = degrees => t('N NE E SE S SW W NW').split(' ')[Math.round(((degr
 const skyWords = code => { const { label } = weatherKind(code); return t(label === 'Clear' ? 'Clear sky' : label); };
 
 // The maps, in the order of their list: each one's name, its layer in the pack
-// and its sign. rain24 and fresh24 are totals of the 24 hours from the time shown.
+// and its sign. rain24, fresh24 and sun24 are totals of the 24 hours from the time shown.
 const MAPS = {
   rain: ['Rain', 'rain', '<path d="M12 3c4 5 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2-6 6-11Z"/>'],
   radar: ['Rain radar', null, '<path d="M12 12 18.500 5.500M12 12h.01"/><path d="M19.800 8.500A8.500 8.500 0 1 1 15.500 4.200M15.800 10.500A4 4 0 1 1 13.500 8.300"/>'],
-  satellite: ['Satellite', null, '<path d="m9.500 9.500 5 5M8 14l-2.500-2.500 6-6L14 8M10 16l2.500 2.500 6-6L16 10M4 16a4 4 0 0 0 4 4"/>'],
   rain24: ['Rain in 24 hours', 'rain24', '<path d="M6 4v13a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V4M6 12h12M10 8h4"/>'],
   storm: ['Thunderstorms', 'storm', '<path d="m13 3-7 11h5l-1 7 8-12h-6Z"/>'],
+  satellite: ['Satellite', null, '<path d="m9.500 9.500 5 5M8 14l-2.500-2.500 6-6L14 8M10 16l2.500 2.500 6-6L16 10M4 16a4 4 0 0 0 4 4"/>'],
   cloud: ['Clouds', 'cloud', '<path d="M7 19a4.500 4.500 0 0 1 0-9 6 6 0 0 1 11.500 1A4 4 0 0 1 18 19Z"/>'],
+  fog: ['Fog', 'fog', '<path d="M4 8h12M8 12h12M4 16h10M17 16h3M19 8h1M4 12h1"/>'],
+  sun24: ['Sunshine in 24 hours', 'sun24', '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M5.600 18.400 7 17M17 7l1.400-1.400"/>'],
   temperature: ['Temperature', 'temperature', '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM12 9v8"/>'],
+  zero: ['Freezing level', 'zero', '<path d="M3 13h18M12 3v7M9 4.500l3 2 3-2M9 17.500a2 2 0 1 0 0 .01M14 21l1.500-4"/>'],
   wind: ['Wind', 'wind0', '<path d="M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h7"/>'],
   motion: ['Wind in motion', 'wind0', '<path d="M3 7c4-3 7 3 11 0s5-1 7-1M3 12.500c4-3 7 3 11 0s5-1 7-1M3 18c4-3 7 3 11 0s5-1 7-1"/>'],
   gusts: ['Gusts', 'wind0', '<path d="M6 21V4l13 2.500v5L6 14M12.500 5.500v7"/>'],
+  pressure: ['Pressure', 'pressure', '<path d="M8 12a4 3 0 1 0 8 0 4 3 0 1 0-8 0ZM4.500 12a7.500 6 0 1 0 15 0 7.500 6 0 1 0-15 0ZM2 20c6 2 14 2 20 0"/>'],
   fresh24: ['Fresh snow in 24 hours', 'fresh24', '<path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9"/>'],
   snow: ['Snow depth', 'snow', '<path d="M3 20h18M4 16c3-4 5-4 8-1s5 1 8-2M12 3v6M9.500 6.500 12 9l2.500-2.500"/>'],
+  air: ['Air quality', 'air', '<path d="M12 20v-5M8.500 9.500a3.500 3.500 0 0 1 7 0M7 15a3.500 3.500 0 0 1 0-7 5 5 0 0 1 10 0 3.500 3.500 0 0 1 0 7ZM8 20h8"/>'],
+  dust: ['Saharan dust', 'dust', '<path d="M2 19c4-6 7-6 10-2s6 3 10-1M5 8h.01M9 5h.01M13 8h.01M17 5h.01M9 11h.01M17 11h.01M20 8h.01"/>'],
+  pollen: ['Pollen', 'pollen', '<circle cx="12" cy="12" r="4.500"/><path d="M12 7.500V4M12 20v-3.500M7.500 12H4M20 12h-3.500M8.800 8.800 6.300 6.300M17.700 17.700l-2.500-2.500M8.800 15.200l-2.500 2.500M17.700 6.300l-2.500 2.500"/>'],
+  waves: ['Waves', 'waves', '<path d="M2 17c4 0 4-9 10-9 4 0 5 3 3.500 5M12 8c-1 5 2 9 10 9M2 21h20"/>'],
+  sea: ['Sea temperature', 'sea', '<path d="M10 11V5a2 2 0 0 1 4 0v6a3.500 3.500 0 1 1-4 0ZM2 20c2-1.500 3-1.500 5 0s3 1.500 5 0 3-1.500 5 0 3 1.500 5 0"/>'],
 };
+// Their list's groups: the title and the first of each.
+const GROUPS = { rain: 'Rain and storms', satellite: 'Sky', temperature: 'Temperature', wind: 'Wind and pressure', fresh24: 'Snow', air: 'Air', waves: 'Sea' };
+// The wind has heights, metres above the sea (0: 10 m above the ground).
+const WINDY = ['wind', 'motion'], HEIGHTS = [0, 1500, 2000, 2500, 3000, 3500, 4000];
+let height = HEIGHTS.includes(remembered('height', 0)) ? remembered('height', 0) : 0;
+// Of the pollen, all kinds together (the worst) or one.
+const POLLENS = { '': 'All kinds', alder: 'Alder', birch: 'Birch', grass: 'Grasses', olive: 'Olive', mugwort: 'Mugwort', ragweed: 'Ragweed' };
+let kind = Object.hasOwn(POLLENS, remembered('pollen', '')) ? remembered('pollen', '') : '';
+// A map's layers in the pack, the one whose times it has first.
+const packed = name => WINDY.includes(name) ? [`wind${height}`] : name === 'fog' ? ['fog', 'cloud'] : name === 'pollen' && kind ? [`pollen-${kind}`] : [MAPS[name]?.[1]].filter(Boolean);
 const signOf = name => `<svg viewBox="0 0 24 24" stroke-linejoin="round" aria-hidden="true">${MAPS[name][2]}</svg>`;
 const START = { name: 'Riva del Garda', lat: 45.8835, lon: 10.8415 };
 const darkScheme = matchMedia('(prefers-color-scheme: dark)'), theme = () => darkScheme.matches ? 'dark' : 'light';
@@ -197,13 +216,14 @@ async function drawMap() {
   if (observing()) { const got = await weather.draw({ layer }); if (got) { shown = got; legend(); } return; }
   try {
     await pack.open(); findStops();
-    const got = await weather.draw({ layer, time: mapTime, prefer: IN_PACK[model] });
+    const got = await weather.draw({ layer, time: mapTime, height, kind: layer === 'pollen' ? kind : '', letters: t('HL'), prefer: IN_PACK[model] });
     if (got) { shown = pack.ready ? got : 'failed'; legend(); }
   } catch (error) { console.warn('Forecast', error); shown = 'failed'; legend(); }
   // The pack asks again a minute after a failure.
   clearTimeout(retry); if (shown === 'failed') retry = setTimeout(settled, 61e3);
 }
-const NOTHING = { storm: 'No thunderstorms expected', rain24: 'No rain here', fresh24: 'No fresh snow here' };
+const LEVELS = { storm: { words: ['Possible', 'Likely', 'Expected'], color: riskColor }, fog: { words: ['Low overcast', 'Poor visibility', 'Fog'], color: fogColor }, pollen: { words: ['Weak', 'Medium', 'Strong', 'Very strong'], color: pollenColor, middle: .5 } };
+const NOTHING = { fog: 'No fog here', storm: 'No thunderstorms expected', rain24: 'No rain here', fresh24: 'No fresh snow here', sun24: 'No sunshine here', dust: 'No dust here', pollen: 'No pollen here', waves: 'No sea here', sea: 'No sea here' };
 // The legend folds into its arrow, and stays so.
 function foldLegend(on) { $('legend-box').classList.toggle('folded', on); $('fold-legend').setAttribute('aria-expanded', String(!on)); $('fold-legend').title = on ? 'Show the legend' : 'Hide the legend'; $('fold-legend').setAttribute('aria-label', $('fold-legend').title); }
 $('fold-legend').onclick = () => { const on = !$('legend-box').classList.contains('folded'); remember('folded', on); foldLegend(on); };
@@ -221,9 +241,9 @@ function legend() {
     ramp.style.background = gradientOf(shown.layer, theme());
     for (const v of scale.marks) { const mark = node('span', String(v).replace('-', '−')); mark.style.left = `${scale.place(v) * 100}%`; marks.append(mark); }
     box.append(node('b', t(scale.title)), ramp, marks);
-  } else if (shown.layer === 'storm' && shown.field) {
-    const levels = node('div', '', 'levels');
-    ['Possible', 'Likely', 'Expected'].forEach((words, i) => { const level = node('span'), dot = node('i'); dot.style.background = `rgb(${riskColor(i + 1).slice(0, 3)})`; level.append(dot, t(words)); levels.append(level); });
+  } else if (shown.field && LEVELS[shown.layer]) {
+    const levels = node('div', '', 'levels'), { words: names, color, middle = 0 } = LEVELS[shown.layer];
+    names.forEach((words, i) => { const level = node('span'), dot = node('i'); dot.style.background = `rgb(${color(i + 1 + middle, theme()).slice(0, 3)})`; level.append(dot, t(words)); levels.append(level); });
     box.append(levels);
   } else if (shown.field) for (const [words, low] of [['Low cloud', 100], ['Middle and high cloud', 0]]) {
     const veil = node('i', '', 'veil'), color = (cover, [r, g, b, a] = cloudColor(cover, low && cover, theme())) => `rgba(${r},${g},${b},${a / 255})`;
@@ -252,25 +272,37 @@ function legend() {
   if (shown.empty && NOTHING[shown.layer]) box.append(node('small', t(NOTHING[shown.layer]), 'none'));
   // The 24 hours of a total.
   const stamp = when => `${clock.weekday(when)} ${clock.clock(when)}`;
-  if (shown.field && /24$/.test(shown.layer)) box.append(node('small', `${stamp(mapTime)} – ${stamp(mapTime + DAY)}`, 'span'));
+  if (shown.field && (/24$/.test(shown.layer) || shown.layer === 'pollen')) box.append(node('small', `${stamp(mapTime)} – ${stamp(mapTime + DAY)}`, 'span'));
   box.append(node('small', field ? say('{1}, run of {2}', field.name, `${clock.weekday(field.run)} ${clock.clock(field.run)}`) : t(tooFar() ? 'Only the chance of rain reaches this far' : 'No forecast here at this time')));
 }
 const mapView = () => ({ ...viewOf(map), prefer: IN_PACK[model] });
-// Whether the time is past the end of the layer (and not outside its map).
-const tooFar = () => { const last = pack.times(MAPS[layer][1], mapView()).at(-1); return last !== undefined && mapTime > last; };
+// Whether the time is past the end of the layer, and of the rain (some end sooner).
+const tooFar = () => [packed(layer)[0], 'rain'].every(name => mapTime > pack.times(name, mapView()).at(-1));
 // Rain comes ahead for everyone; of the other layers the one shown, then
 // the one looked at before it.
-const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')].map(name => MAPS[name]?.[1]).filter(Boolean))];
+const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')].flatMap(packed))];
 const settled = () => drawMap().then(() => { if (map && mapShown() && !observing()) ahead(mapView(), wanted()); });
 darkScheme.addEventListener('change', () => { if (map) { weather.setTheme(theme()); map.once('idle', drawMap); } });
 // One button names the map shown and opens the list of all.
-$('layers').innerHTML = Object.entries(MAPS).map(([name, [words]]) => `<button type="button" role="radio" data-layer="${name}">${signOf(name)}<span>${words}</span></button>`).join('');
+$('layers').innerHTML = Object.entries(MAPS).map(([name, [words]]) => `${GROUPS[name] ? `<h3>${GROUPS[name]}</h3>` : ''}<button type="button" role="radio" data-layer="${name}">${signOf(name)}<span>${words}</span></button>`).join('');
+const layerButtons = [...$('layers').querySelectorAll('button')];
 function showLayer() {
-  for (const b of $('layers').children) b.setAttribute('aria-checked', String(b.dataset.layer === layer));
+  for (const b of layerButtons) b.setAttribute('aria-checked', String(b.dataset.layer === layer));
   $('map-sign').innerHTML = signOf(layer); $('map-name').textContent = MAPS[layer][0];
+  showVariants();
 }
+// The height of the wind or the kind of pollen: one list for both.
+function showVariants() {
+  const box = $('variant'), windy = WINDY.includes(layer);
+  box.hidden = !windy && layer !== 'pollen';
+  if (box.hidden) return;
+  box.setAttribute('aria-label', t(windy ? 'Wind height' : 'Kind of pollen'));
+  box.innerHTML = (windy ? HEIGHTS.map(h => [h, h ? `${h.toLocaleString(getLanguage())} m` : t('Ground')]) : Object.entries(POLLENS).map(([name, words]) => [name, t(words)])).map(([value, words]) => `<option value="${value}">${words}</option>`).join('');
+  box.value = String(windy ? height : kind);
+}
+$('variant').onchange = ({ target }) => { if (layer === 'pollen') { kind = target.value; remember('pollen', kind); } else { height = +target.value; remember('height', height); } settled(); };
 $('open-maps').onclick = () => { $('maps').showModal(); $('layers').querySelector('[aria-checked=true]').focus(); };
-$('layers').onkeydown = event => { const s = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key], all = [...$('layers').children]; if (s) { event.preventDefault(); all[(all.indexOf(document.activeElement) + s + all.length) % all.length].focus(); } };
+$('layers').onkeydown = event => { const s = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key], all = layerButtons; if (s) { event.preventDefault(); all[(all.indexOf(document.activeElement) + s + all.length) % all.length].focus(); } };
 $('layers').onclick = event => {
   const b = event.target.closest('[data-layer]'); if (!b) return;
   if (b.dataset.layer !== layer) remember('before', layer);
@@ -396,7 +428,7 @@ let stops = [], mapTime = time;
 const nearestStop = when => stops.length ? stops.reduce((a, b) => Math.abs(b - when) < Math.abs(a - when) ? b : a) : nearest(when)?.t ?? when;
 function findStops() {
   if (!hours.length || !map || Object.hasOwn(OBSERVED, layer)) return;
-  let at = pack.times(MAPS[layer][1], mapView());
+  let at = pack.times(packed(layer)[0], mapView());
   if (layer === 'rain') { const last = at.at(-1) ?? -Infinity; at = [...at, ...pack.times('chance', mapView()).filter(t => t > last)]; }
   at = at.filter(t => t >= hours[0].t && t <= hours.at(-1).t);
   const last = at.at(-1) ?? -Infinity, next = [...at, ...hours.map(h => h.t).filter(t => t > last)];
@@ -714,7 +746,7 @@ $('here').onclick = $('locate').onclick = () => {
     () => { busy(false); brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
 };
 
-onLanguageChange(() => { watched()?.render(); render(); numbers(); viewNote(); legend(); showAlmanac(); });
+onLanguageChange(() => { showVariants(); if (layer === 'pressure') settled(); watched()?.render(); render(); numbers(); viewNote(); legend(); showAlmanac(); });
 load();
 
 // ---- New versions ----

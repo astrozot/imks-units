@@ -2,8 +2,8 @@
 // Mercator picture and the packing tool's wind at a height.
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { rainCode, rainOf, speedCode, speedOf, differences, undoDifferences, stepsAround, weatherPack, rainAt, mercatorRows, chanceCode, chanceOf, temperatureCode, temperatureOf, coverCode, snowCode, snowOf, visibilityCode, visibilityOf, groundCode, groundOf, entriesFor, entryFiles, NONE, PACK_FORMAT } from '../terra/weather-pack.js';
-import { windAtHeight, toVector, plainGrid, turnedGrid, reducedGrid, wantedRuns, layersOf, MODELS, around, highest, DAY_WINDOWS } from '../tools/weather-pack.mjs';
+import { rainCode, rainOf, speedCode, speedOf, differences, undoDifferences, stepsAround, weatherPack, rainAt, mercatorRows, chanceCode, chanceOf, temperatureCode, temperatureOf, coverCode, snowCode, snowOf, visibilityCode, visibilityOf, groundCode, groundOf, sunCode, sunOf, pressureCode, pressureOf, airCode, airOf, dustCode, dustOf, pollenCode, pollenOf, waveCode, waveOf, entriesFor, entryFiles, NONE, PACK_FORMAT } from '../terra/weather-pack.js';
+import { windAtHeight, toVector, plainGrid, turnedGrid, reducedGrid, wantedRuns, layersOf, MODELS, around, highest, DAY_WINDOWS, freezingLevel, sunOver, sunShare, airIndex, pollenLevel, POLLEN } from '../tools/weather-pack.mjs';
 
 assert.deepEqual([0, .05, NaN].map(rainCode), [0, 0, NONE]);
 assert.ok(Number.isNaN(rainOf(NONE)) && Number.isNaN(chanceOf(chanceCode(NaN))));
@@ -112,8 +112,9 @@ for (const [id, m] of Object.entries(MODELS)) {
   const from = m.from(), [w, s, e, n] = m.bounds;
   for (let q = 0; q <= 1; q += .05) for (const [lat, lon] of [[s, w + q * (e - w)], [n, w + q * (e - w)], [s + q * (n - s), w], [s + q * (n - s), e]]) assert.ok(from.at(lat, lon) >= 0, `${id}: nothing at ${lat}, ${lon}`);
 }
-assert.deepEqual(layersOf(MODELS['icon-ch1']), ['rain', 'wind0', 'temperature', 'cloud', 'snow', 'ground', 'rain24']);
-assert.ok(['rain24', 'fresh24', 'storm'].every(l => layersOf(MODELS['icon-2i']).includes(l) && layersOf(MODELS.ecmwf).includes(l)));
+assert.deepEqual(layersOf(MODELS['icon-ch1']), ['rain', 'wind0', 'temperature', 'cloud', 'snow', 'zero', 'ground', 'rain24', 'sun24']);
+assert.ok(['rain24', 'fresh24', 'sun24', 'storm'].every(l => layersOf(MODELS['icon-2i']).includes(l) && layersOf(MODELS.ecmwf).includes(l)));
+assert.ok(['icon-ch1', 'icon-2i', 'ecmwf-aloft'].every(id => layersOf(MODELS[id]).includes('zero')));
 assert.ok(layersOf(MODELS['ecmwf-aloft']).includes('ground') && layersOf(MODELS.ecmwf).includes('fog'));
 // Chances averaged around each place: an even field stays, a single shower
 // spreads without loss, evenly to all sides, and missing places do not count.
@@ -129,6 +130,24 @@ assert.deepEqual([...highest(Uint8Array.from([0, 0, 0, 0, 80, 0, 0, NONE, 0, 0, 
 // Windows of 24 hours every three hours, only where the run has both ends: hourly for two days, then every three.
 const hourly = [...Array.from({ length: 49 }, (_, i) => i), 51, 54].map(h => h * 36e5), windows = DAY_WINDOWS(hourly, 0).map(([a, b]) => [hourly[a] / 36e5, hourly[b] / 36e5]);
 assert.deepEqual(windows, Array.from({ length: 11 }, (_, i) => [i * 3, i * 3 + 24]));
+// The freezing level: the highest crossing, over an inversion too; under the lowest temperature all is frost, over the highest none.
+assert.equal(freezingLevel([[800, 6], [1500, 5], [3000, -5]]), 2250); assert.equal(freezingLevel([[800, -2], [1500, 5], [3000, -5]]), 2250);
+assert.deepEqual([freezingLevel([[800, -2.6], [1500, -5]]), freezingLevel([[300, -20], [1500, -25]]), freezingLevel([[800, 20], [5500, 6.5]])].map(Math.round), [400, 0, 6500]);
+// The Sun: 12 hours at the equinox on the equator, overhead at noon, short winter days, none in the polar night; and what counts as sunshine.
+const sunGrid = lat => ({ west: 0, south: lat, dLon: 1, dLat: 1, nx: 1, ny: 1 }), sunny = (lat, time, hours) => { const { mean, up } = sunOver(sunGrid(lat), time, hours); return [mean[0], up[0]]; };
+assert.ok(sunny(0, Date.UTC(2026, 2, 20, 12, 10), .1)[0] > .998 && Math.abs(sunny(0, Date.UTC(2026, 2, 21), 24)[1] - 11.6) < .3);
+assert.ok(Math.abs(sunny(46, Date.UTC(2026, 11, 22), 24)[1] - 7.8) < .4); assert.deepEqual(sunny(75, Date.UTC(2026, 11, 22), 24), [0, 0]);
+assert.deepEqual([0, 130, 325, 520, 900].map(sunShare), [0, 0, .5, 1, 1]);
+assert.deepEqual([sunCode(7.52), sunOf(75), sunCode(NaN)], [75, 7.5, NONE]);
+// Pressure, air, dust, pollen and waves: there and back, and nothing where there is none.
+for (const [code, of, values, near] of [[pressureCode, pressureOf, [950, 1013.5, 1050], .25], [airCode, airOf, [0, 33.5, 120], .25], [pollenCode, pollenOf, [0, 1.5, 4.9], .01], [waveCode, waveOf, [0, 2.5, 14], .05]]) { assert.ok(values.every(v => Math.abs(of(code(v)) - v) <= near + 1e-9)); assert.equal(code(NaN), NONE); assert.ok(Number.isNaN(of(NONE))); }
+assert.ok([1, 12, 400, 2900].every(v => Math.abs(dustOf(dustCode(v)) / v - 1) < .02)); assert.deepEqual([dustCode(.5), dustOf(0), dustCode(NaN), dustCode(9999)], [0, 0, NONE, 251]);
+// The air index is the worst pollutant's: 20 points a class, on beyond the last; nothing if one is missing.
+assert.deepEqual([[5, 0, 0, 0], [61.7, 40, 20, 30], [0, 45, 0, 0], [0, 0, 0, 180], [0, 0, 0, 0], [NaN, 1, 1, 1]].map(v => Math.round(airIndex(...v))), [20, 66, 40, 100, 0, NaN]);
+// Classes of pollen begin at whole numbers, and never fall as there is more.
+for (const [kind, begin] of Object.entries(POLLEN)) { assert.deepEqual(begin.map(v => pollenLevel(kind, v)), begin.map((_, i) => i + 1)); let last = 0; for (let v = 0; v < 2000; v += .5) { const level = pollenLevel(kind, v); assert.ok(level >= last && level < begin.length + 1); last = level; } }
+assert.equal(pollenLevel('grass', 0), 0); assert.ok(Number.isNaN(pollenLevel('grass', NaN)));
+assert.deepEqual(layersOf(MODELS.cams), ['air', 'dust', 'pollen', ...Object.keys(POLLEN).map(k => `pollen-${k}`)]); assert.deepEqual([layersOf(MODELS.waves), layersOf(MODELS.sea)], [['waves'], ['sea']]); assert.ok(layersOf(MODELS['ecmwf-aloft']).includes('pressure'));
 // A short run keeps the last long one for the days after it.
 const at = h => `2026-12-24T${h}:00:00Z`, hoursOf = runs => runs.map(r => new Date(r).toISOString().slice(8, 13));
 assert.deepEqual(hoursOf(wantedRuns(MODELS.ecmwf, at('12'))), ['24T12']);

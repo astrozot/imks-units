@@ -20,8 +20,14 @@
 // the ground), `fog` (visibility) and `ground` (one step: the elevations of
 // the model that `snow` is for, on the same grid). A layer may be missing
 // from a model. Aer's own: `rain24` (rainCode, but mm) and `fresh24` (snowCode:
-// fresh snow) are totals of the 24 hours from their time on, `storm`
-// (stormCode) the risk of thunderstorms. This module is shared by the page and the packing tool.
+// fresh snow) are totals of the 24 hours from their time on, and so is `sun24`
+// (sunCode: hours of sunshine); `storm` (stormCode) the risk of thunderstorms,
+// `zero` (groundCode) the freezing level above the sea, `pressure`
+// (pressureCode) at the sea's level, `air` (airCode) the European index,
+// `dust` (dustCode) near the ground, `pollen` and `pollen-<kind>` (pollenCode:
+// the class, means of the 24 hours from their time on), `waves` (their
+// height, waveCode, and 100 times where they go, east and north, speedCode)
+// and `sea` (the temperature of its surface). This module is shared by the page and the packing tool.
 export const PACK_FORMAT = 2;
 export const NONE = 255; // rain and chance: no forecast there
 
@@ -33,6 +39,24 @@ export const rainOf = code => code === NONE ? NaN : code ? RAIN_MIN * Math.exp((
 // Risk of thunderstorms (0 none to 3 expected, stormLevel in weather-layers.js) ↔ byte, with room between.
 export const stormCode = level => level * 80;
 export const stormOf = code => code === NONE ? NaN : code / 80;
+// Hours of sunshine ↔ byte: six minutes a step.
+export const sunCode = hours => Number.isFinite(hours) ? Math.max(0, Math.min(250, Math.round(hours * 10))) : NONE;
+export const sunOf = code => code === NONE ? NaN : code / 10;
+// Pressure (hPa) ↔ byte: half a hPa a step.
+export const pressureCode = hPa => Number.isFinite(hPa) ? Math.max(0, Math.min(254, Math.round((hPa - 930) * 2))) : NONE;
+export const pressureOf = code => code === NONE ? NaN : 930 + code / 2;
+// Air quality index ↔ byte: half a point a step.
+export const airCode = index => Number.isFinite(index) ? Math.max(0, Math.min(254, Math.round(index * 2))) : NONE;
+export const airOf = code => code === NONE ? NaN : code / 2;
+// Dust (µg/m³) ↔ byte: 0 under 1, then a logarithmic scale to 3000, 3 % a step.
+export const dustCode = v => Number.isNaN(v) ? NONE : !(v >= 1) ? 0 : 1 + Math.round(Math.min(1, Math.log(v) / Math.log(3000)) * 250);
+export const dustOf = code => code === NONE ? NaN : code ? Math.exp((code - 1) / 250 * Math.log(3000)) : 0;
+// Class of pollen (1 to 2 low, to 3 moderate, to 4 high, over 4 very high) ↔ byte.
+export const pollenCode = level => Number.isFinite(level) ? Math.max(0, Math.min(250, Math.round(level * 50))) : NONE;
+export const pollenOf = code => code === NONE ? NaN : code / 50;
+// Height of waves (m) ↔ byte: 10 cm a step.
+export const waveCode = m => Number.isFinite(m) ? Math.max(0, Math.min(250, Math.round(m * 10))) : NONE;
+export const waveOf = code => code === NONE ? NaN : code / 10;
 export const chanceCode = percent => Number.isFinite(percent) ? Math.max(0, Math.min(100, Math.round(percent))) : NONE;
 export const chanceOf = code => code === NONE ? NaN : code;
 // Wind component (km/h) ↔ byte: 2 km/h a step, 0 where there is none.

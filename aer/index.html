@@ -29,6 +29,7 @@
       <button id="open-search" type="button" class="icon" aria-label="Choose a place" title="Choose a place"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 5 5"/></svg></button>
     </div>
     <button id="open-maps" type="button" aria-haspopup="dialog"><span id="map-sign"></span><span id="map-name"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke-linejoin="round"/></svg></button>
+    <select id="variant" aria-label="Wind height" translate="no" hidden></select>
     <button id="almanac-place" type="button" translate="no"></button>
     <p id="map-note" role="status"></p>
   </header>
@@ -55,7 +56,7 @@
       <button id="close-credits" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" stroke-linejoin="round"/></svg><span>Options</span></button>
       <h2>Credits</h2>
       <h3>Sources</h3>
-      <p class="sources" translate="no">MeteoSwiss ICON-CH1 · ItaliaMeteo–ARPAE ICON-2I · ECMWF IFS · DWD ICON · MeteoSwiss ICON-CH2 · Météo-France AROME · NOAA GFS · <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0) · Copernicus CAMS · <a href="https://radar.protezionecivile.it/">Radar-DPC</a> (CC BY-SA 4.0) · <a href="https://www.eumetnet.eu/observations/opera-radar-animation/">EUMETNET OPERA</a> (CC BY 4.0) · © <a href="https://view.eumetsat.int/">EUMETSAT</a>, Meteosat · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · <a href="https://mapterhorn.com/attribution/">Mapterhorn</a> · ESA WorldCover · <a href="https://photon.komoot.io/">Photon</a></p>
+      <p class="sources" translate="no">MeteoSwiss ICON-CH1 · ItaliaMeteo–ARPAE ICON-2I · ECMWF IFS · DWD ICON · MeteoSwiss ICON-CH2 · Météo-France AROME · NOAA GFS · <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0) · Copernicus CAMS · Copernicus Marine · <a href="https://radar.protezionecivile.it/">Radar-DPC</a> (CC BY-SA 4.0) · <a href="https://www.eumetnet.eu/observations/opera-radar-animation/">EUMETNET OPERA</a> (CC BY 4.0) · © <a href="https://view.eumetsat.int/">EUMETSAT</a>, Meteosat · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · <a href="https://mapterhorn.com/attribution/">Mapterhorn</a> · ESA WorldCover · <a href="https://photon.komoot.io/">Photon</a></p>
       <p class="sources"><span translate="no">Aer</span> · <a href="https://github.com/astrozot/imks-units">Source code</a></p>
       <h3>Rain</h3>
       <p>Colours show how much rain the finest forecast for the map expects. The fewer the holes, the likelier the rain: the chance comes from many forecasts: around the Alps 11 to 21 by MeteoSwiss for five days, elsewhere and later 51 by ECMWF. After about a week only the chance is shown.</p>
@@ -67,6 +68,22 @@
       <p>On the radar and the satellite, crosses mark where Meteosat saw lightning: red in the 10 minutes before the time shown, orange up to 30 minutes before. It comes about 15 minutes late.</p>
       <h3>Thunderstorms</h3>
       <p>The risk within about 10 km: from the lightning index of ICON-2I for three days, then, as outside its map, from ECMWF’s storm energy where rain is expected.</p>
+      <h3>Freezing level</h3>
+      <p>The height above the sea where the air is at 0 °C; the highest, when there are several. Snow usually falls some 200 to 400 m below it.</p>
+      <h3>Sunshine</h3>
+      <p>Hours of direct sunshine in the 24 hours from the time shown. ICON-CH1 forecasts them itself; for the other models they are estimated from the direct light of the Sun. The shadows of the mountains are not in it.</p>
+      <h3>Pressure</h3>
+      <p>At the level of the sea, from ECMWF: a line every 4 hPa, every 2 from near. The colours only help to tell highs from lows.</p>
+      <h3>Wind</h3>
+      <p>The wind 10 m above the ground, or at a height above the sea. The map is empty where the mountains are higher than that.</p>
+      <h3>Fog</h3>
+      <p>Fog is visibility under 1 km and poor visibility under 5 km, from ECMWF’s coarse forecast: fog in narrow valleys can be missing. Low overcast comes from the finest forecast: hills and summits may be in cloud.</p>
+      <h3>Air quality</h3>
+      <p>The European index of the hour: the worst of fine particles, dust, nitrogen dioxide and ozone, from the Copernicus forecast on a 10 km grid, for four days. Streets with traffic are worse than the map. Saharan dust is the one near the ground.</p>
+      <h3>Pollen</h3>
+      <p>The mean of the 24 hours from the time shown, in MeteoSwiss’s classes (for the olive, the Spanish network’s); all kinds together show the worst. Each kind is forecast only in its season.</p>
+      <h3>Sea</h3>
+      <p>The height of the waves is the mean of the highest third: single waves can be twice as high. The arrows show where they go. From Météo-France’s forecast on a 9 km grid, too coarse for bays and harbours; there are no lakes.</p>
       <h3>Temperature</h3>
       <p>The temperature of a place is the median of several forecast models; the small numbers under it are the lowest and the highest of them. Under the hours you can choose a single model: where it has no values, the usual forecast is shown.</p>
       <h3>Hours</h3>

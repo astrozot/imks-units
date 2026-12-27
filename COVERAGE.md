@@ -196,6 +196,8 @@ Forecast packs, shared with Aer (`MODELS` in
 | ICON-2I, 2 km | 3, 33.7, 22, 48.9 | 3 days | the same, and wind aloft |
 | ECMWF, 9 km (aloft and snow 25 km) | −11, 33.1, 37, 70.9 | 7 days | all, with visibility |
 | ECMWF ensemble, 25 km | −11, 33.1, 37, 70.9 | 15 days | chance of rain |
+| CAMS, 10 km | −11, 33.1, 37, 70.9 | 4 days | Aer only: air quality, dust, pollen |
+| Météo-France waves and sea temperature, 9 km | −11, 33.1, 37, 70.9 | 7 days | Aer only: seas, no lakes |
 
 The European box leaves out Iceland, the Azores, Madeira, the Canaries and
 Norway above 70.9° N. A fine model is used only when it
@@ -267,7 +269,7 @@ At zoom 12 contours, slopes and panoramas are noticeably smoother.
 | Part | Where |
 |---|---|
 | Panorama, hours, days | worldwide |
-| Map: rain, wind, temperature, clouds, snow | Europe: the pack box above |
+| Map: rain, wind, pressure, temperature, clouds, snow, air, pollen, seas | Europe: the pack box above |
 | Chance of rain, days 8 to 15 | Europe |
 | Air quality | worldwide (see above) |
 

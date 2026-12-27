@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { gzipSync, deflateSync, crc32 } from 'node:zlib';
-import { rainCode, chanceCode, speedCode, temperatureCode, coverCode, snowCode, stormCode, differences, PACK_FORMAT } from '../terra/weather-pack.js';
+import { rainCode, chanceCode, speedCode, temperatureCode, coverCode, snowCode, stormCode, visibilityCode, groundCode, sunCode, pressureCode, airCode, dustCode, pollenCode, waveCode, differences, PACK_FORMAT } from '../terra/weather-pack.js';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
 if (!chromium) throw new Error('Install Playwright or set PLAYWRIGHT.');
@@ -18,7 +18,11 @@ const layer = (name, planes, n, every) => ({ path: `w/${name}`, times: Array.fro
 const files = { 'w/rain/0.bin': file([plane(lon => rainCode(lon > 11 ? 4 : 0))], 25), 'w/chance/0.bin': file([plane(() => chanceCode(60))], 41), 'w/wind0/0.bin': file([30, 0, 50].map(v => plane(() => speedCode(v))), 25),
   'w/temperature/0.bin': file([plane(() => temperatureCode(-7))], 25), 'w/cloud/0.bin': file([plane(() => coverCode(90)), plane(() => coverCode(30))], 25), 'w/snow/0.bin': file([plane(lon => snowCode(lon > 11 ? 40 : 0))], 9),
   'w/rain24/0.bin': file([plane(lon => rainCode(lon > 11 ? 30 : 0))], 9), 'w/fresh24/0.bin': file([plane(() => 0)], 9), 'w/storm/0.bin': file([plane(lon => stormCode(lon > 11 ? 2 : 0))], 25),
-  'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), temperature: layer('temperature', 1, 25, 1), cloud: layer('cloud', 2, 25, 1), snow: layer('snow', 1, 9, 3), rain24: layer('rain24', 1, 9, 3), fresh24: layer('fresh24', 1, 9, 3), storm: layer('storm', 1, 25, .5), chance: layer('chance', 1, 41, 6) } }] }) };
+  'w/wind3000/0.bin': file([plane(() => speedCode(0)), plane(() => speedCode(80))], 9), 'w/fog/0.bin': file([plane(lon => visibilityCode(lon > 11 ? 300 : 20000))], 25),
+  'w/zero/0.bin': file([plane(() => groundCode(2100))], 9), 'w/sun24/0.bin': file([plane(lon => sunCode(lon > 11 ? 0 : 7))], 9),
+  'w/pressure/0.bin': file([plane(lon => pressureCode(1000 + lon))], 9), 'w/air/0.bin': file([plane(() => airCode(55))], 9), 'w/dust/0.bin': file([plane(() => dustCode(0))], 9),
+  'w/pollen/0.bin': file([plane(() => pollenCode(2.5))], 9), 'w/pollen-olive/0.bin': file([plane(() => 0)], 9), 'w/waves/0.bin': file([plane(lon => lon < 11 ? 255 : waveCode(2)), plane(lon => speedCode(lon < 11 ? NaN : 100)), plane(lon => speedCode(lon < 11 ? NaN : 0))], 9), 'w/sea/0.bin': file([plane(() => 255)], 9),
+  'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), wind3000: layer('wind3000', 2, 9, 3), fog: layer('fog', 1, 25, 1), zero: layer('zero', 1, 9, 3), sun24: layer('sun24', 1, 9, 3), temperature: layer('temperature', 1, 25, 1), cloud: layer('cloud', 2, 25, 1), snow: layer('snow', 1, 9, 3), rain24: layer('rain24', 1, 9, 3), fresh24: layer('fresh24', 1, 9, 3), storm: layer('storm', 1, 25, .5), ...Object.fromEntries(['pressure', 'air', 'dust', 'pollen', 'pollen-olive', 'waves', 'sea'].map(name => [name, layer(name, name === 'waves' ? 3 : 1, 9, 3)])), chance: layer('chance', 1, 41, 6) } }] }) };
 const VALUES = { temperature_2m: 12, relative_humidity_2m: 60, weather_code: 61, precipitation: .4, rain: .4, is_day: 1, wind_speed_10m: 18, wind_gusts_10m: 33, wind_direction_10m: 270, surface_pressure: 1000, apparent_temperature: 7, uv_index: 4, freezing_level_height: 2340, visibility: 7400, european_aqi: 45, european_aqi_pm10: 45, pm10: 30 };
 // Three models, the finest for ten hours only; alone, it has no weather code.
 const MODEL_T = { icon_d2: 16, icon_eu: 9, ecmwf_ifs: -3 }, SHORT = i => i < 34;
@@ -88,7 +92,7 @@ try {
   const now = await state(), rome = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
   assert.equal(now.first, start * 1000); assert.ok((await text('when')).endsWith(rome(now.time)));
   // One button names the map; its list has them all, by touch or by keyboard, and closes on a choice or outside.
-  assert.equal(await text('map-name'), 'Rain'); await page.click('#open-maps'); assert.equal(await page.locator('#layers [role=radio]').count(), 12);
+  assert.equal(await text('map-name'), 'Rain'); await page.click('#open-maps'); assert.equal(await page.locator('#layers [role=radio]').count(), 21); assert.deepEqual(await page.$$eval('#layers h3', all => all.map(h => `${h.textContent}: ${h.nextElementSibling.textContent}`)), ['Rain and storms: Rain', 'Sky: Satellite', 'Temperature: Temperature', 'Wind and pressure: Wind', 'Snow: Fresh snow in 24 hours', 'Air: Air quality', 'Sea: Waves']);
   assert.ok(await page.evaluate(() => { const { bottom, right } = document.querySelector('#maps').getBoundingClientRect(), d = document.querySelector('#maps'); return bottom < innerHeight && right <= innerWidth && d.scrollHeight <= d.clientHeight && document.activeElement.dataset.layer === 'rain'; }));
   await page.keyboard.press('ArrowDown'); assert.equal(await page.evaluate(() => document.activeElement.dataset.layer), 'radar'); await page.mouse.click(380, 700); assert.ok(!await page.isVisible('#maps')); assert.equal((await state()).layer, 'rain');
   assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−3 – 16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm · 60% chance of rain · Wind 18 km/h W, gusts 33');
@@ -172,6 +176,28 @@ try {
   const drifting = () => page.evaluate(() => { const c = document.querySelector('.wind-particles'); if (c.hidden) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 60) return true; return false; });
   await pick('motion'); await settle(() => A.state().shown?.layer === 'motion'); assert.match(await text('legend'), /Wind, km\/h.*WIDE/); await page.waitForTimeout(500); assert.ok(await drifting());
   await view('forecast'); assert.ok(!await drifting()); await view('map'); await page.waitForTimeout(700); assert.ok(await drifting());
+  // The wind at a height: its own arrows, every 3 hours, for both maps of the wind, and remembered; the other maps have no heights.
+  await page.selectOption('#variant', '3000'); await settle(() => A.state().stops[1] - A.state().stops[0] === 3 * 36e5); await pick('wind');
+  await settle(async () => (await A.map.getSource('wind').getData()).features.every(f => Math.abs(f.properties.speed - 80) < 2)); assert.deepEqual(await page.evaluate(() => [localStorage['aer:height'], document.querySelector('#variant').selectedOptions[0].textContent]), ['3000', '3,000 m']);
+  await pick('fog'); await settle(() => A.state().shown?.layer === 'fog'); assert.ok(!await page.isVisible('#variant')); assert.match(await text('legend'), /^Low overcastPoor visibilityFogWIDE/); assert.ok(await under('relief', 'picture'));
+  await pick('motion'); assert.ok(await page.isVisible('#variant')); await page.selectOption('#variant', '0'); await settle(() => A.state().shown?.layer === 'motion' && A.state().stops[1] - A.state().stops[0] === 36e5);
+  await pick('zero'); await settle(() => A.state().shown?.layer === 'zero'); assert.match(await text('legend'), /^Freezing level, m500.*3500WIDE/); assert.ok(await under('picture', 'relief'));
+  await pick('sun24'); await settle(() => A.state().shown?.layer === 'sun24'); assert.match(await text('legend'), /^Sunshine, h.*(\w{3} \d\d:00) – (?!\1)\w{3} \d\d:00WIDE/); await pick('motion'); await settle(() => A.state().shown?.layer === 'motion');
+  // Pressure: lines from south to north, every 2 hPa, the fine ones from near, gone with another map; and the letters of the language.
+  const shows = id => page.evaluate(id => !!A.map.getLayer(id) && A.map.getLayoutProperty(id, 'visibility') !== 'none', id);
+  await pick('pressure'); await settle(() => A.state().shown?.layer === 'pressure'); assert.match(await text('legend'), /^Pressure, hPa985.*1035WIDE/); assert.ok(!await page.isVisible('#variant') && await under('picture', 'relief') && await shows('isobars') && await shows('isobars-fine'));
+  assert.deepEqual(await page.evaluate(async () => { const { features } = await A.map.getSource('isobars').getData(), line = features.find(f => f.properties.text === '1012'); return [features.length, line.properties.main, line.geometry.coordinates.every(([lon]) => Math.abs(lon - 12) < .3)]; }), [12, true, true]);
+  await pick('air'); await settle(() => A.state().shown?.layer === 'air'); assert.ok(!await shows('isobars') && !await shows('centres')); assert.match(await text('legend'), /^Air quality index20.*100WIDE/);
+  await pick('dust'); await settle(() => A.state().shown?.layer === 'dust'); assert.match(await text('legend'), /^Dust, µg\/m³.*No dust here/);
+  // Pollen: all kinds, or one, remembered; the same list serves the heights of the wind.
+  await pick('pollen'); await settle(() => A.state().shown?.layer === 'pollen'); assert.match(await text('legend'), /^WeakMediumStrongVery strong(\w{3} \d\d:00) – (?!\1)\w{3} \d\d:00WIDE/);
+  assert.deepEqual(await page.evaluate(() => { const v = document.querySelector('#variant'); return [v.getAttribute('aria-label'), v.options.length, v.selectedOptions[0].textContent]; }), ['Kind of pollen', 7, 'All kinds']);
+  await page.selectOption('#variant', 'olive'); await settle(() => /No pollen here/.test(document.querySelector('#legend').textContent)); assert.equal(await page.evaluate(() => localStorage['aer:pollen']), '"olive"');
+  await page.selectOption('#variant', 'birch'); await settle(() => /No forecast here at this time/.test(document.querySelector('#legend').textContent)); await page.selectOption('#variant', '');
+  // Waves: arrows over the sea only, towards where they go; no sea at all says so.
+  await pick('waves'); await settle(() => A.state().shown?.layer === 'waves'); assert.match(await text('legend'), /^Waves, m1.*WIDE/); assert.ok(!await page.isVisible('#variant') && await shows('wind'));
+  assert.ok(await page.evaluate(async () => { const { features } = await A.map.getSource('wind').getData(); return features.length > 3 && features.every(f => f.geometry.coordinates[0] > 11 && f.properties.direction === 270 && f.properties.speed === 20); }));
+  await pick('sea'); await settle(() => A.state().shown?.layer === 'sea'); assert.match(await text('legend'), /^Sea, °C.*No sea here/); assert.ok(!await shows('wind')); await pick('motion'); await settle(() => A.state().shown?.layer === 'motion');
   // The legend, at the bottom right, folds into its arrow and stays so.
   const right = await page.evaluate(() => innerWidth - document.querySelector('#legend-box').getBoundingClientRect().right); assert.equal(right, 10);
   await page.click('#fold-legend'); assert.ok(!await page.isVisible('#legend') && await page.isVisible('#fold-legend')); assert.equal(await page.evaluate(() => localStorage['aer:folded']), 'true'); await page.click('#fold-legend'); assert.ok(await page.isVisible('#legend'));

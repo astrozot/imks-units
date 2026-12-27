@@ -145,4 +145,41 @@ for (const [, key] of [...page.matchAll(/(?:aria-label|title|placeholder)="([^"]
   assert.deepEqual([minutes(noon, noon + 36e5), minutes(noon, noon + 7 * 6e4)], [[0, -10, -20], [-10, -20, -30]]);
   assert.match(slotUrl({ cols: 10, rows: 20, minx: 0, miny: 0, maxx: 1, maxy: 2 }, noon), /width=30&height=60&bbox=0\.0,0\.0,1\.0,2\.0&time=2026-12-27T11:55:00Z,2026-12-27T12:00:00Z$/);
 }
+// Fog: the visibility decides, then the low cloud; from two forecasts the legend names both.
+{
+  const { fogField, fogColor, zeroColor, shineColor } = await import('../aer/fields.js'), { visibilityCode } = await import('../terra/weather-pack.js'), all = v => new Uint8Array(grid.nx * grid.ny).fill(v);
+  const level = (low, m) => fogField({ grid, planes: [all(90), all(low)], name: 'A', run: 1 }, m === null ? null : { grid, planes: [all(visibilityCode(m))], name: 'B' }).planes[0][grid.nx + 1] / 80;
+  assert.deepEqual([level(0, 300), level(100, 5000), level(100, 20000), level(20, 20000), level(100, null)].map(v => Math.round(v * 5) / 5), [3, 2, 1, 0, 1]); const mist = level(0, 2500); assert.ok(mist > 2.2 && mist < 2.8);
+  assert.equal(fogField({ grid, planes: [all(0), all(0)], name: 'A' }, { grid, planes: [all(0)], name: 'B' }).name, 'A + B'); assert.equal(fogColor(0)[3], 0); assert.equal(shineColor(0)[3], 0); assert.ok(shineColor(8)[3] > shineColor(2)[3]); assert.ok(zeroColor(500)[2] > zeroColor(500)[0] && zeroColor(4500)[0] > zeroColor(4500)[2]); assert.ok(fogColor(3)[3] > fogColor(1)[3]);
+}
+// Pressure: closed round lines at their distance from the centre of a high, one going around a low, letters, missing places.
+{
+  const { contour, centres, rounded, pressureFeatures, smoothField } = await import('../aer/pressure.js'), { pressureCode, pressureOf } = await import('../terra/weather-pack.js');
+  const g = { west: -11, south: 33, dLon: .25, dLat: .25, nx: 193, ny: 151 }, far = (k, lon, lat) => Math.hypot((g.west + k % g.nx * g.dLon - lon) * Math.cos(50 * Math.PI / 180), g.south + Math.floor(k / g.nx) * g.dLat - lat);
+  const hill = Float32Array.from({ length: g.nx * g.ny }, (_, k) => 1035 - far(k, 5, 50)), rings = contour(g, hill, 1030);
+  assert.equal(rings.length, 1); assert.deepEqual(rings[0][0], rings[0].at(-1)); assert.ok(rings[0].every(([lon, lat]) => Math.abs(Math.hypot((lon - 5) * Math.cos(50 * Math.PI / 180), lat - 50) - 5) < .02));
+  assert.equal(contour(g, hill, 1040).length, 0); const soft = rounded(rings[0]); assert.deepEqual(soft[0], soft.at(-1)); assert.ok(soft.length > 3 * rings[0].length && soft.every(([lon, lat]) => Math.abs(Math.hypot((lon - 5) * Math.cos(50 * Math.PI / 180), lat - 50) - 5) < .03));
+  assert.deepEqual([rounded([[0, 0], [1, 0], [1, 1]])].map(l => [l[0], l.at(-1)]), [[[0, 0], [1, 1]]]);
+  // Every line of a saddle ends at an edge or closes.
+  const saddle = Float32Array.from({ length: 25 }, (_, k) => (k % 5 - 1.7) * (Math.floor(k / 5) - 2.2)), square = { west: 0, south: 0, dLon: 1, dLat: 1, nx: 5, ny: 5 };
+  for (const line of contour(square, saddle, .001)) assert.ok([line[0], line.at(-1)].every(([x, y]) => [0, 4].includes(x) || [0, 4].includes(y)) || String(line[0]) === String(line.at(-1)));
+  const codes = Uint8Array.from({ length: g.nx * g.ny }, (_, k) => k < g.nx * 8 ? NONE : pressureCode(1013 + 25 * Math.exp(-((far(k, 0, 45) / 5) ** 2)) - 30 * Math.exp(-((far(k, 25, 58) / 5) ** 2))));
+  const { features } = pressureFeatures({ grid: g, planes: [codes] }, 'HT'), points = features.filter(f => f.geometry.type === 'Point');
+  assert.deepEqual(points.map(f => [f.properties.letter, ...f.geometry.coordinates.map(Math.round)]).sort(), [['H', 0, 45], ['T', 25, 58]]);
+  assert.ok(features.length > 20 && features.some(f => f.properties.text === '1020' && f.properties.main) && features.some(f => f.properties.text === '1018' && !f.properties.main));
+  const smooth = smoothField({ grid: g, planes: [codes] }).planes[0]; assert.equal(smooth[0], NONE); assert.ok(Math.abs(pressureOf(smooth[60 * g.nx + 100]) - pressureOf(codes[60 * g.nx + 100])) <= 1);
+  assert.equal(centres(g, new Float32Array(g.nx * g.ny).fill(1013)).length, 0);
+}
+// Air, dust, pollen and the sea: nothing where there is nothing; the sea reaches the coast and stops there, and a calm one is seen.
+{
+  const { airColor, dustColor, pollenColor, waveColor, seaColor, pressureColor, waveFields } = await import('../aer/fields.js'), { waveCode, speedCode: speed, airCode, dustCode, pollenCode } = await import('../terra/weather-pack.js');
+  assert.deepEqual([dustColor(2), pollenColor(0), pressureColor(1013), waveColor(NaN), seaColor(NaN), airColor(NaN)].map(c => c[3]), [0, 0, 0, 0, 0, 0]);
+  assert.ok(airColor(5)[3] < 60 && airColor(90)[3] > 200 && waveColor(0)[3] > 40 && dustColor(200)[3] > 200 && pollenColor(4)[3] > pollenColor(2)[3]);
+  assert.deepEqual(dot('air', field(airCode(50))), airColor(50)); assert.deepEqual(dot('pollen', field(pollenCode(3.5))), pollenColor(3.5)); assert.equal(dot('dust', field(dustCode(.4)))[3], 0);
+  // Land west of 6° E: at 5.8 the sea still counts for 80 %, at 5.2 for 20 %.
+  const shore = Uint8Array.from({ length: grid.nx * grid.ny }, (_, k) => k % grid.nx < 6 ? NONE : waveCode(2)), at = lon => dot('waves', { grid, planes: [shore] }, [lon, 45, lon + .001, 45.001]);
+  assert.deepEqual([at(5.8), at(8), at(5.2)].map(c => c[3]), [waveColor(2)[3], waveColor(2)[3], 0]); assert.deepEqual(at(5.8).slice(0, 3), waveColor(2).slice(0, 3));
+  // Arrows all alike, whatever the height, and none on land.
+  const { field: high, way } = waveFields({ grid, planes: [shore, flat(speed(60)).codes, flat(speed(-80)).codes], name: 'A' }); assert.equal(high.planes.length, 1); assert.ok(Number.isNaN(way.u[0])); assert.deepEqual([way.u[8], way.v[8]].map(Math.round), [12, -16]);
+}
 console.log('Aer: rain colours, irregular texture and its share, place clock, almanac, files ahead, view direction and messages.');

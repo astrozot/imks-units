@@ -3,11 +3,12 @@
 // them (clouds hide it), the shores, borders and names; wind over them.
 import { windFeatures, windParticles } from '../terra/weather-layers.js';
 import { paintRain } from './rain.js';
-import { paintField, gustField, breezeField } from './fields.js';
+import { paintField, gustField, breezeField, fogField, waveFields } from './fields.js';
+import { pressureFeatures, smoothField } from './pressure.js';
 
 const COLORS = {
-  light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff', drift: 'rgba(30,44,62,.75)', shadow: 'rgba(38,48,66,.36)', light: 'rgba(255,255,255,.35)' },
-  dark: { land: '#20282f', water: '#12181e', shore: '#53626d', border: '#7d8b95', river: '#2b3944', text: '#dfe6ea', halo: '#171d23', drift: 'rgba(240,247,252,.8)', shadow: 'rgba(0,4,10,.75)', light: 'rgba(214,228,240,.2)' },
+  light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff', drift: 'rgba(30,44,62,.75)', high: '#a4570f', low: '#35529f', shadow: 'rgba(38,48,66,.36)', light: 'rgba(255,255,255,.35)' },
+  dark: { land: '#20282f', water: '#12181e', shore: '#53626d', border: '#7d8b95', river: '#2b3944', text: '#dfe6ea', halo: '#171d23', drift: 'rgba(240,247,252,.8)', high: '#f2b266', low: '#9db8ff', shadow: 'rgba(0,4,10,.75)', light: 'rgba(214,228,240,.2)' },
 };
 const NAME = ['coalesce', ['get', 'name:latin'], ['get', 'name'], ['get', 'name_en'], ''];
 export function mapStyle(theme) {
@@ -32,7 +33,9 @@ export function mapStyle(theme) {
 export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); return { centre: [c.lat, c.lng], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] }; };
 
 const PLACES = ['cities', 'towns', 'villages'], NEAR = 24;
-// `pack`: a weatherPack; onRest(on): the moving wind rests. draw({ layer, time }) shows a layer at a time and
+const ISOBARS = ['isobars-fine', 'isobars', 'isobar-fine-names', 'isobar-names', 'centres'], FINE = 5.5;
+// `pack`: a weatherPack; onRest(on): the moving wind rests. draw({ layer, time, height, kind, letters }) shows a layer at a time (the wind at a height, m; 0 the ground; one `kind`
+// of pollen; `letters` for highs and lows) and
 // resolves with what it shows: { layer, amount, chance, wind, field, empty }, each
 // a field or null, `empty` when a field has nothing to show in the view; or null when a later draw replaced it.
 export function weatherMap({ maplibregl, container, theme, center, zoom, pack, onPick, onRest = () => {} }) {
@@ -69,6 +72,23 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
     map.addLayer({ id: 'wind', type: 'symbol', source: 'wind', layout: { 'icon-image': 'arrow', 'icon-rotate': ['+', ['get', 'direction'], 180], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
       'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, .45, 20, .8, 60, 1.35] }, paint: { 'icon-opacity': ['interpolate', ['linear'], ['get', 'speed'], 2, .3, 25, 1] } }, 'villages');
   }
+  // Lines of equal pressure, twice as many from near, and the centres.
+  let lines = '';
+  function isobars(field, time, letters) {
+    const key = [time, field.name, field.run, letters].join(), there = map.getSource('isobars');
+    if (there && key === lines) return;
+    lines = key;
+    const data = pressureFeatures(field, letters), C = COLORS[theme];
+    if (there) { there.setData(data); return; }
+    map.addSource('isobars', { type: 'geojson', data });
+    const line = ['==', ['geometry-type'], 'LineString'], main = ['get', 'main'], round = { 'line-join': 'round', 'line-cap': 'round' };
+    const names = { type: 'symbol', source: 'isobars', layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': ['get', 'text'], 'text-font': ['Regular'], 'text-size': 11, 'text-padding': 6 }, paint: { 'text-color': C.text, 'text-halo-color': C.halo, 'text-halo-width': 1.8 } };
+    map.addLayer({ id: 'isobars-fine', type: 'line', source: 'isobars', minzoom: FINE, filter: ['all', line, ['!', main]], layout: round, paint: { 'line-color': C.text, 'line-width': .8, 'line-opacity': .55 } }, 'villages');
+    map.addLayer({ id: 'isobars', type: 'line', source: 'isobars', filter: ['all', line, main], layout: round, paint: { 'line-color': C.text, 'line-width': 1.3, 'line-opacity': .8 } }, 'villages');
+    map.addLayer({ ...names, id: 'isobar-fine-names', minzoom: FINE, filter: ['all', line, ['!', main]] });
+    map.addLayer({ ...names, id: 'isobar-names', filter: ['all', line, main] });
+    map.addLayer({ id: 'centres', type: 'symbol', source: 'isobars', filter: ['==', ['geometry-type'], 'Point'], layout: { 'text-field': ['get', 'letter'], 'text-font': ['Bold'], 'text-size': 26, 'text-allow-overlap': true }, paint: { 'text-color': ['case', ['get', 'high'], C.high, C.low], 'text-halo-color': C.halo, 'text-halo-width': 2 } });
+  }
   // The moving wind; still after three minutes without a touch, and the touch
   // that starts it again chooses no place.
   let moving = null, idle = false, waking = false;
@@ -87,26 +107,28 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
   });
   return {
     map,
-    async draw({ layer, time, prefer }) {
+    async draw({ layer, time, prefer, height = 0, kind = '', letters = 'HL' }) {
       const mine = ++round;
       if (layer !== 'motion') drift(null);
       // The radar and the satellite have layers of their own.
-      if (layer === 'radar' || layer === 'satellite') { show('picture', false); show('wind', false); return { layer }; }
+      if (layer === 'radar' || layer === 'satellite') { show('picture', false); show('wind', false); ISOBARS.forEach(id => show(id, false)); return { layer }; }
       await pack.open();
       if (mine !== round || !map.getLayer('shores')) return null;
       const view = { ...viewOf(map), prefer }, wet = layer === 'rain', windy = layer === 'wind', blowing = layer === 'gusts' || layer === 'motion';
-      const [amount, chance, air, plain] = await Promise.all([wet ? pack.rain(time, view) : null, wet ? pack.rain(time, view, 'chance') : null, windy || blowing ? pack.wind(time, 0, view) : null, wet || windy || blowing ? null : pack.field(layer, time, view)]);
+      const [amount, chance, air, plain] = await Promise.all([wet ? pack.rain(time, view) : null, wet ? pack.rain(time, view, 'chance') : null, windy || blowing ? pack.wind(time, height, view) : null, wet || windy || blowing ? null : layer === 'fog' ? Promise.all([pack.field('cloud', time, view), pack.field('fog', time, view)]).then(([cloud, seen]) => cloud && fogField(cloud, seen)) : pack.field(kind ? `${layer}-${kind}` : layer, time, view)]);
       if (mine !== round) return null;
-      const wind = windy ? air : null, field = !blowing ? plain : !air ? null : layer === 'motion' ? breezeField(air) : air.gusts && gustField(air);
+      const sea = layer === 'waves' && plain ? waveFields(plain) : null, lined = layer === 'pressure' && plain;
+      const wind = windy ? air : null, field = sea ? sea.field : lined ? smoothField(plain) : !blowing ? plain : !air ? null : layer === 'motion' ? breezeField(air) : air.gusts && gustField(air);
       // Two pixels a point are enough for the rain's texture, on any screen;
       // the other fields are smooth.
       if (amount || chance) picture((out, view) => paintRain(out, { ...view, amount, chance }), 2);
       const empty = !!field && picture((out, view) => paintField(out, { ...view, layer, field }), 1);
-      // The mountains shade the colours, but clouds are above them.
-      if (map.getLayer('picture')) map.moveLayer('picture', layer === 'cloud' ? 'shores' : 'relief');
-      if (wind) arrows(wind);
+      // The mountains shade the colours, but clouds and fog are above them.
+      if (map.getLayer('picture')) map.moveLayer('picture', layer === 'cloud' || layer === 'fog' ? 'shores' : 'relief');
+      if (wind || sea) arrows(wind ?? sea.way);
+      if (lined) isobars(plain, time, letters);
       if (layer === 'motion') drift(air);
-      show('picture', !!(amount || chance || field)); show('wind', !!wind);
+      show('picture', !!(amount || chance || field)); show('wind', !!(wind || sea)); ISOBARS.forEach(id => show(id, !!lined));
       return { layer, amount, chance, wind, field, empty };
     },
     // Out of sight.
