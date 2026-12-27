@@ -5,6 +5,8 @@
 // where the land cover is built-up: roads between towns mostly are not.
 // Windows alike: on the outlines of OpenStreetMap's buildings near the eye,
 // over the built-up land farther out, and lit by the hour (windowShare).
+// The buildings themselves are never drawn, but they hide the lights behind
+// them (nightBuildings), at a height that is mostly estimated.
 import { localXY } from './terrainosmwater.js';
 import { RAD } from './terrainmodel.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
@@ -12,8 +14,9 @@ import { WATER_TOLERANCE } from './terrainwater.js';
 // The water rings whose tiles have the small streets (z14, z13).
 export const LAMP_RINGS = 2;
 const BUILT_UP = 5; // terrainlandcover.js class index
-// Per road class: metres between lamps, and candela toward a distant eye.
-const LAMPS = { trunk: [36, 300], primary: [34, 300], secondary: [32, 240], tertiary: [30, 180], minor: [30, 120], service: [45, 70], pedestrian: [25, 80] };
+// Per road class: metres between lamps, candela toward a distant eye, and
+// metres from the middle of the street (little in lanes: not into the houses).
+const LAMPS = { trunk: [36, 300, 4], primary: [34, 300, 4], secondary: [32, 240, 4], tertiary: [30, 180, 4], minor: [30, 120, 2.5], service: [45, 70, 1.5], pedestrian: [25, 80, 1] };
 const lampOf = p => p.brunnel === 'tunnel' ? null : LAMPS[p.class === 'path' ? p.subclass : p.class] || null;
 export const LAMP_LAYER = 'transportation', litRoad = p => !!lampOf(p);
 // Built-up ground per lamp (m²) and a lamp there, where streets are not known.
@@ -50,13 +53,13 @@ const hash = (a, b, c = 0) => { let h = Math.imul(a | 0, 0x9e3779b1) ^ Math.imul
 export function roadLamps(out, { place, inner = 0, extent }, { z, x, y }, tile) {
   const n = 2 ** z, mpp = 40075017 * Math.cos(place[0] * RAD) / n / tile.extent;
   for (const f of tile.features) {
-    const [spacing, candela] = lampOf(f.props), gap = spacing / mpp;
+    const [spacing, candela, aside] = lampOf(f.props), gap = spacing / mpp;
     for (const line of f.rings) {
       let next = gap / 2, side = 1;
       for (let i = 2; i < line.length; i += 2) {
         const ax = line[i - 2], ay = line[i - 1], dx = line[i] - ax, dy = line[i + 1] - ay, length = Math.hypot(dx, dy);
         for (; next < length; next += gap, side = -side) {
-          const px = ax + dx * next / length - dy / length * side * 4 / mpp, py = ay + dy * next / length + dx / length * side * 4 / mpp;
+          const px = ax + dx * next / length - dy / length * side * aside / mpp, py = ay + dy * next / length + dx / length * side * aside / mpp;
           // Tiles overlap in their margins: each lamp belongs to one.
           if (px < 0 || py < 0 || px >= tile.extent || py >= tile.extent) continue;
           const [e, north] = localXY(place, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + py / tile.extent) / n))) / RAD, (x + px / tile.extent) / n * 360 - 180);
@@ -69,14 +72,53 @@ export function roadLamps(out, { place, inner = 0, extent }, { z, x, y }, tile) 
   }
 }
 
-// Rooms on one tile's buildings, appended to `out` as [east, north, height
-// above the ground, facing, candela]. Building parts and heights are only in
-// the z14 tiles; without them (or with OpenMapTiles' 5 m for "unknown") two
-// or three floors. A dense tile gives some of its rooms, each brighter.
-export function buildingWindows(out, { place, inner = 0, extent }, { z, x, y }, tile) {
-  const n = 2 ** z, mpp = 40075017 * Math.cos(place[0] * RAD) / n / tile.extent, walls = []; let rooms = 0;
+// Most buildings have no height in OpenStreetMap (OpenMapTiles then says 5 m;
+// the z13 tiles have none at all): of 100 on Lake Garda 3 to 8 do, in Milan
+// 48. The others get what is usual around them: two floors where the houses
+// stand apart, about four where they fill the ground, drawn toward the median
+// of the known heights within some 150 m; sheds and garages one floor.
+// → metres, per feature and ring of a tile.
+const CELL = 100, heightsOf = new WeakMap();
+export function buildingHeights(tile, mpp) {
+  if (heightsOf.has(tile)) return heightsOf.get(tile);
+  const n = Math.max(1, Math.round(tile.extent * mpp / CELL)), cells = Array.from({ length: n * n }, () => ({ area: 0, known: [] })), at = v => Math.max(0, Math.min(n - 1, Math.floor(v / tile.extent * n)));
+  const all = tile.features.map(f => f.rings.map(ring => {
+    let area = 0, x = 0, y = 0;
+    for (let i = 0; i < ring.length; i += 2) { const j = (i + 2) % ring.length; area += ring[i] * ring[j + 1] - ring[j] * ring[i + 1]; x += ring[i]; y += ring[i + 1]; }
+    const h = f.props.render_height, r = { area: area / 2 * mpp * mpp, i: at(x * 2 / ring.length), j: at(y * 2 / ring.length), height: h > 0 && h !== 5 ? h : 0 }, cell = cells[r.j * n + r.i];
+    cell.area += r.area; if (r.height && r.area > 40) cell.known.push(r.height);
+    return r;
+  }));
+  const usual = cells.map((_, k) => {
+    const i = k % n, j = Math.floor(k / n), known = []; let area = 0, count = 0;
+    for (let v = Math.max(0, j - 1); v <= Math.min(n - 1, j + 1); v++) for (let u = Math.max(0, i - 1); u <= Math.min(n - 1, i + 1); u++) { const c = cells[v * n + u]; area += c.area; count++; known.push(...c.known); }
+    const dense = 6.5 + 6.5 * Math.max(0, Math.min(1, (area / count / (tile.extent * mpp / n) ** 2 - .1) / .25));
+    return known.length ? (3 * dense + known.length * known.sort((a, b) => a - b)[known.length >> 1]) / (3 + known.length) : dense;
+  });
+  const heights = all.map(rings => rings.map(r => r.height || (r.area > 0 && r.area < 40 ? 3 : usual[r.j * n + r.i])));
+  heightsOf.set(tile, heights);
+  return heights;
+}
+
+// One tile's buildings, appended to `out`, each ring as [corners, height,
+// height of its underside (passages), then east, north per corner].
+export function buildingOutlines(out, { place, inner = 0, extent }, { z, x, y }, tile) {
+  const n = 2 ** z, heights = buildingHeights(tile, 40075017 * Math.cos(place[0] * RAD) / n / tile.extent);
   tile.features.forEach((f, k) => f.rings.forEach((ring, r) => {
-    const height = f.props.render_height, floors = height > 0 && height !== 5 ? Math.max(1, Math.min(25, Math.round(height / FLOOR))) : 2 + (hash(k, r, 8) < .4);
+    const corners = []; let e = 0, m = 0;
+    for (let i = 0; i < ring.length; i += 2) { const q = localXY(place, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + ring[i + 1] / tile.extent) / n))) / RAD, (x + ring[i] / tile.extent) / n * 360 - 180); corners.push(q[0], q[1]); e += q[0]; m += q[1]; }
+    const far = Math.max(Math.abs(e), Math.abs(m)) * 2 / ring.length;
+    if (ring.length >= 6 && far >= inner && far < extent) { out.push(ring.length / 2, heights[k][r], f.props.render_min_height || 0); for (const c of corners) out.push(c); }
+  }));
+}
+
+// Rooms on one tile's buildings, appended to `out` as [east, north, height
+// above the ground, facing, candela]. A dense tile gives some of its rooms,
+// each brighter.
+export function buildingWindows(out, { place, inner = 0, extent }, { z, x, y }, tile) {
+  const n = 2 ** z, mpp = 40075017 * Math.cos(place[0] * RAD) / n / tile.extent, walls = [], heights = buildingHeights(tile, mpp); let rooms = 0;
+  tile.features.forEach((f, k) => f.rings.forEach((ring, r) => {
+    const floors = Math.max(1, Math.min(25, Math.round(heights[k][r] / FLOOR)));
     for (let i = 0; i < ring.length; i += 2) {
       const j = (i + 2) % ring.length, dx = ring[j] - ring[i], dy = ring[j + 1] - ring[i + 1], count = Math.hypot(dx, dy) * mpp / ROOM * floors;
       if (count) { walls.push(ring[i], ring[i + 1], dx, dy, floors, count); rooms += count; }
@@ -187,4 +229,35 @@ export function nightLights(surface) {
     }
   });
   return Float32Array.from(out);
+}
+
+// What hides the lights: the walls of the buildings, six numbers each (from
+// east, north to east, north, seen from outside running to the right; bottom
+// and top, heights as nightLights), known out to `reach` m. Where no outlines
+// came with the surface, houses are strewn over the built-up land around the
+// eye: which light is hidden is then a guess, how many are not, and no light
+// falls on them (mapped: false).
+const HOUSE = 7, HOUSES = 1500, CLEAR = 25;
+export function nightBuildings(surface) {
+  const rings = surface.meshes.filter(m => m.grid), known = surface.lamps?.buildings, walls = [];
+  if (!rings.length) return null;
+  const ground = (x, y) => { const far = Math.max(Math.abs(x), Math.abs(y)), m = rings.find(r => far < r.grid.extent); return m ? groundAt(m.grid, x, y) : NaN; };
+  if (known) {
+    for (let k = 0; k < known.length;) {
+      const n = known[k], height = known[k + 1], under = known[k + 2], c = k + 3; let e = 0, m = 0; k = c + 2 * n;
+      for (let i = c; i < k; i += 2) { e += known[i]; m += known[i + 1]; }
+      const h = ground(e / n, m / n);
+      if (Number.isFinite(h)) for (let i = 0; i < n; i++) { const a = c + 2 * i, b = c + 2 * ((i + 1) % n); walls.push(known[a], known[a + 1], known[b], known[b + 1], under > 0 ? h + under : h - 5, h + height); }
+    }
+    return { walls: Float32Array.from(walls), reach: surface.lamps.extent, mapped: true };
+  }
+  if (!rings.every(m => m.cover?.classes)) return null;
+  const reach = Math.min(HOUSES, rings.at(-1).grid.extent), n = Math.floor(reach / BLOCK);
+  for (let j = -n; j < n; j++) for (let i = -n; i < n; i++) {
+    const x = (i + .3 + .4 * hash(i, j, 21)) * BLOCK, y = (j + .3 + .4 * hash(i, j, 22)) * BLOCK, m = rings.find(r => Math.max(Math.abs(x), Math.abs(y)) < r.grid.extent);
+    if (!m || Math.hypot(x, y) < CLEAR || !builtAt(m.cover, m.grid.extent, x, y)) continue;
+    const h = groundAt(m.grid, x, y), top = h + 6.5 + 4 * hash(i, j, 23), box = [x - HOUSE, y - HOUSE, x - HOUSE, y + HOUSE, x + HOUSE, y + HOUSE, x + HOUSE, y - HOUSE];
+    if (Number.isFinite(h)) for (let k = 0; k < 8; k += 2) walls.push(box[k], box[k + 1], box[(k + 2) % 8], box[(k + 3) % 8], h - 5, top);
+  }
+  return { walls: Float32Array.from(walls), reach, mapped: false };
 }

@@ -2,7 +2,7 @@
 // once each across tile borders, only in built-up ground; beyond the
 // streets' reach, from the built-up land cover, as many as its area gives.
 import assert from 'node:assert/strict';
-import { roadLamps, buildingWindows, nightLights, windowShare, hourNear, litRoad, LAMP, LAMP_VALUES } from '../js/nightlights.js';
+import { roadLamps, buildingWindows, buildingHeights, buildingOutlines, nightBuildings, nightLights, windowShare, hourNear, litRoad, LAMP, LAMP_VALUES } from '../js/nightlights.js';
 import { tileXY } from '../js/terrainmodel.js';
 
 const place = [45.88, 10.84], z = 14, [fx, fy] = tileXY(...place, z), x = Math.floor(fx), y = Math.floor(fy);
@@ -56,4 +56,20 @@ assert(Math.abs(hourNear(new Date(Date.UTC(2026, 0, 1, 12)), 139.7 + (Math.abs(-
 const lake = mesh(1000); lake.grid.heights.fill(9000); lake.water = { osm: { size: 100, coverage: Uint8Array.from({ length: 1e4 }, (_, k) => k < 7000 ? 255 : 0) } }; // water south of north = 400 m, at −100 m
 const mirrored = []; each(nightLights({ meshes: [lake], lamps: { extent: 1000, points: Float32Array.from([0, 410, 120, 0, 700, 120]), windows: new Float32Array() } }), (...l) => mirrored.push(l));
 assert(mirrored[0][6] === 1 && Math.abs(mirrored[0][7] + 100) < .2 && mirrored[1][6] < .15, 'mirrored from the shore');
+// Buildings: known heights as they are, the others as around them.
+const box = (cx, cy, w) => { const a = w * unit / 2; return [cx - a, cy - a, cx + a, cy - a, cx + a, cy + a, cx - a, cy + a]; };
+const heights = features => buildingHeights({ extent: 4096, features }, width / 4096), of = (h, ...rings) => ({ props: { render_height: h }, rings });
+const alone = heights([of(5, box(500, 500, 10)), of(5, box(3000, 3000, 5)), of(22, box(2000, 2000, 10))]);
+assert(alone[0][0] >= 6 && alone[0][0] < 7.5 && alone[1][0] === 3 && alone[2][0] === 22, `apart: two floors, a shed one, a known height kept (${alone})`);
+const dense = [], rows = known => Array.from({ length: 100 }, (_, k) => of(known && k % 3 ? 20 : 5, box(1000 + k % 10 * 24 * unit, 1000 + Math.floor(k / 10) * 24 * unit, 18)));
+dense.push(heights(rows(false))[45][0], heights(rows(true))[45][0]);
+assert(dense[0] > 9 && dense[0] <= 13 && dense[1] > 17 && dense[1] < 20, `a centre is higher, and follows its known heights (${dense})`);
+const outlines = []; buildingOutlines(outlines, { place, extent: 1e5 }, { z, x, y }, { extent: 4096, features: [of(20, box(X, X, 40))] });
+assert.equal(outlines.length, 3 + 8); assert.equal(outlines[1], 20);
+const slope = { meshes: [mesh(1e4)], lamps: { extent: 1e4, points: new Float32Array(), windows: new Float32Array(), buildings: Float32Array.from(outlines) } }, houses = nightBuildings(slope);
+assert(houses.mapped && houses.walls.length === 24); const [ax, ay, bx, by, low, top] = houses.walls, mid = [outlines[3] + 20, outlines[4] - 20];
+assert(Math.abs(top - 20 - mid[0] * .1) < 1 && low < top - 20, 'standing on the ground');
+assert((ay - by) * (ax - mid[0]) + (bx - ax) * (ay - mid[1]) > 0, 'walls face out');
+const strewn = nightBuildings({ meshes: surface.meshes }); assert(!strewn.mapped && strewn.walls.length > 2400);
+for (let k = 0; k < strewn.walls.length; k += 6) { const [a, b, c, d] = strewn.walls.subarray(k, k + 4); assert(b > -20 && d > -20 && Math.hypot((a + c) / 2, (b + d) / 2) > 10, 'only in the town, and not at the eye'); }
 console.log('Night lights: lamps along streets in towns, once each; farther out from the built-up area');

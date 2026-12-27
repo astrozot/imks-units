@@ -1175,13 +1175,23 @@ Where panoramas come from:
 After dusk the panorama shows the lights of towns (`js/nightlights.js`). They
 are plausible, not surveyed: lamps are spaced along the OpenStreetMap streets
 within 4 km, where ESA WorldCover has built-up ground, and farther out are
-spread over the built-up ground itself. Terrain hides them; buildings, which
-are not modelled, are allowed for by leaving out part of the lamps seen from
-low down. Windows are placed on the OpenStreetMap building outlines, or over
+spread over the built-up ground itself. Terrain hides them, and so do
+the OpenStreetMap buildings within 4 km: these are not drawn by day, but at
+night they darken what is behind them (the mountains stay faintly visible) and
+their walls and the streets catch the light of the lamps near them, and
+within some 200 m the walls have windows (regular rows: no map has the real
+ones), lit by the hour like the others. Most have
+no height in OpenStreetMap; it is then estimated from the known heights within
+some 150 m and from how densely the ground is built (two floors where houses
+stand apart, four in a dense centre, one for sheds). Where a kept landscape
+has no outlines, invisible houses strewn over the built-up ground hide a
+likely share of the lights. Rise and set times, the skyline and the names of
+peaks never count buildings. Windows are placed on the OpenStreetMap building outlines, or over
 the built-up ground farther out, and are lit by the hour: most go dark between
 22 and midnight (the device's clock, or the Sun's time at places far from its
 time zone). Lakes and the sea mirror the lights near the shore as streaks that
-follow the wind. They need no download beyond the water outlines' tiles, so saved
+follow the wind. In the shelter of a mountain a lake is smooth; the wind comes
+back over it in patches, more of them farther from the shore. They need no download beyond the water outlines' tiles, so saved
 areas have them too.
 
 Buildings and individual trees are not modelled. GPS updates run while the

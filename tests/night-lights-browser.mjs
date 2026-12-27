@@ -1,0 +1,48 @@
+// Buildings hide the town lights behind them (js/nightlights.js, drawn by
+// js/terrainrender.js): from the street, not from above them, and not for an
+// eye that stands on their outline. No external data is used.
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+let type;
+for(const name of [process.env.PLAYWRIGHT&&path.join(process.env.PLAYWRIGHT,'index.mjs'),'playwright-core','playwright'].filter(Boolean)){try{type=(await import(name))[process.env.TERRAIN_BROWSER||'chromium'];break;}catch{}}
+if(!type)throw new Error('Playwright required');
+const root=fileURLToPath(new URL('../',import.meta.url)),server=http.createServer((req,res)=>{
+ const name=path.join(root,new URL(req.url,'http://localhost').pathname);
+ if(!name.startsWith(root)||!fs.existsSync(name)||fs.statSync(name).isDirectory()){res.writeHead(404);res.end();return;}
+ res.writeHead(200,{'content-type':name.endsWith('.js')?'text/javascript':'text/html'});fs.createReadStream(name).pipe(res);
+});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await type.launch(process.env.CHROME?{executablePath:process.env.CHROME}:{});
+try{
+ const page=await browser.newPage({viewport:{width:700,height:500}});await page.goto(`http://127.0.0.1:${server.address().port}/coelum/index.html`);
+ const out=await page.evaluate(async()=>{
+  const{createTerrainRenderer}=await import('/js/terrainrender.js'),{lookAt}=await import('/js/coelum.js'),{makeRing}=await import('/js/terrainmesh.js'),{createSky}=await import('/terra/sky.js');
+  const c=document.createElement('canvas'),r=createTerrainRenderer(c),sky=createSky();r.setMeshes([makeRing({place:[0,0,0],sample:()=>-2,extent:4000,divisions:64,gridSize:256})]);
+  sky.update(new Date('2026-12-21T22:00:00Z'),[0,0],0,null,null,null);const physical=sky.lighting().physical;
+  // A window 6 m up, 1000 m north, facing south: no light on the ground.
+  const light=Float32Array.from([0,1000,4,5000,0,Math.PI,0,0]);
+  // A box around (x, y), walls facing out.
+  const box=(x,y,w,top)=>{const p=[x-w,y-w,x-w,y+w,x+w,y+w,x+w,y-w],o=[];for(let k=0;k<8;k+=2)o.push(p[k],p[k+1],p[(k+2)%8],p[(k+3)%8],-7,top);return{walls:Float32Array.from(o),reach:4000,mapped:true};};
+  const seen=(town,lift=0,az=0)=>{r.setLights(light,town);const i=r.draw({W:600,H:400,radius:500,rotation:lookAt(az,0),sun:{az:0,alt:-40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:lift,lift,sky:{physical,zenith:[.1,.3,.7],horizon:[.6,.7,.9]},windows:.012});
+   const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);let n=0;for(let k=0;k<p.length;k+=4)if(p[k]>60&&(az||Math.abs(k/4%c.width-c.width/2)<20))n++;return{n,error:i.glError||g.getError()};};
+  // Pixels of the sky that buildings cover, all round.
+  const covered=town=>{let n=0,error=0;for(const az of [0,90,180,270]){const shot=t=>{r.setLights(light,t);const i=r.draw({W:300,H:200,radius:250,rotation:lookAt(az,20),sun:{az:0,alt:-40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:0,lift:0,sky:{physical,zenith:[.1,.3,.7],horizon:[.6,.7,.9]},windows:.012});error||=i.glError;const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);return p;};const a=shot(null),b=shot(town);for(let k=3;k<a.length;k+=4)if(a[k]!==b[k])n++;}return{n,error};};
+  // The front of a house 30 m away: windows, more lit in the evening.
+  const front=(windows,alt=-40)=>{r.setLights(light,box(0,50,20,14));r.draw({W:600,H:400,radius:500,rotation:lookAt(0,5),sun:{az:180,alt},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:0,lift:0,sky:{physical,zenith:[.1,.3,.7],horizon:[.6,.7,.9]},windows});
+   const g=c.getContext('webgl2'),p=new Uint8Array(4),at=(x,z)=>{const q=[x,30,z],v=lookAt(0,5),d=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],R=v.slice(0,3),U=v.slice(3,6),F=v.slice(6,9),w=Math.hypot(...q)+d(q,F);g.readPixels(Math.round((.5-500*d(q,R)/w/600)*c.width),Math.round((.5+500*d(q,U)/w/400)*c.height),1,1,g.RGBA,g.UNSIGNED_BYTE,p);return p[0]+p[1]+p[2];};
+   // The windows' middles, beside the bar: rows from the eaves down.
+   const columns=Math.floor(40/2.8),gap=40/columns;let n=0;for(let row=0;row<3;row++)for(let k=0;k<columns;k++)if(at(-20+(k+.5)*gap+.25,14-.4-row*3.3-1.45)>90)n++;return n;};
+  return{open:seen(null),behind:seen(box(0,100,10,10)),aside:seen(box(40,100,10,10)),above:seen(box(0,100,10,10),30),low:seen(box(0,100,10,-1)),inside:seen(box(3,2,10,10)),own:seen(box(0,1010,10,10)),turned:seen(box(0,100,10,10),0,20),torn:covered({walls:Float32Array.from([5,-20,-4000,-20,-7,.0001]),reach:4000,mapped:true}),rooms:{evening:front(.6),night:front(.05),error:0}};
+ });
+ console.log(JSON.stringify(out));
+ for(const v of Object.values(out))assert.equal(v.error,0);
+ assert(out.open.n>0,'the light shows');
+ for(const k of ['behind','turned'])assert.equal(out[k].n,0,`hidden (${k})`);
+ for(const k of ['aside','above','low','inside','own'])assert(out[k].n>0,`seen (${k})`);
+ for(const k of ['aside','low'])assert.equal(out[k].n,out.open.n,`nothing dimmed where no building is (${k})`);
+ assert(out.torn.n<20,`a wall ending at eye level is not torn over the sky (${out.torn.n})`);
+ assert(out.rooms.evening>=6&&out.rooms.evening<30,`some rooms lit in the evening (${out.rooms.evening} of 42)`);
+ assert(out.rooms.night<out.rooms.evening/2,`few at night (${out.rooms.night})`);
+}finally{await browser.close();server.close();}

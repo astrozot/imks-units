@@ -1,6 +1,6 @@
 import { createPrecipitation, precipitationState } from '../js/precipitation.js';
 import { createTerrainRenderer } from '../js/terrainrender.js';
-import { nightLights, windowShare, hourNear } from '../js/nightlights.js';
+import { nightLights, nightBuildings, windowShare, hourNear } from '../js/nightlights.js';
 import { TERRAIN_SURFACE_VERSION, EYE_HEIGHT, NEAR_FIELD, nearFieldFor, shiftedLift } from '../js/terrainmesh.js';
 import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { EARTH } from '../js/terrainmodel.js';
@@ -1113,7 +1113,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
       }
     }
     data.skyline ||= { lift: 0, profile: data.surface.profile };
-    renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes, { keepShadows: near }); renderer.setLights(nightLights(data.surface)); current = data; place = at;
+    renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes, { keepShadows: near }); renderer.setLights(nightLights(data.surface), nightBuildings(data.surface)); current = data; place = at;
     // The eye stays where it is over the new terrain, unless that is elsewhere.
     if (glide.eye && Math.hypot(...offsetBetween(at, glide.eye)) > GLIDE_RANGE) { glide.eye = null; glide.stop(); }
     if (walking.following) glideTo(glide.position);
@@ -1136,7 +1136,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
       if (current !== data || !renderer || !result?.cover) return;
       data.surface.meshes.forEach((m, i) => { m.cover = result.cover[i]; });
       data.surface.metrics.landCover = result.coverMetrics;
-      renderer.setCover(result.cover); renderer.setLights(nightLights(data.surface)); requestDraw();
+      renderer.setCover(result.cover); renderer.setLights(nightLights(data.surface), nightBuildings(data.surface)); requestDraw();
     });
     updateGround(true);
     photo.viewChanged();
@@ -1215,7 +1215,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   $('mountain-refresh').onclick = () => walking.retry();
   new ResizeObserver(requestDraw).observe(canvas);
   canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); status({ kind: 'error', message: 'Graphics paused by the device. Reopen the panorama.' }); });
-  canvas.addEventListener('webglcontextrestored', () => { renderer?.destroy(); renderer = createTerrainRenderer(canvas); if (current) { renderer.setMeshes(current.surface.meshes); renderer.setLights(nightLights(current.surface)); updateGround(true); } requestDraw(); });
+  canvas.addEventListener('webglcontextrestored', () => { renderer?.destroy(); renderer = createTerrainRenderer(canvas); if (current) { renderer.setMeshes(current.surface.meshes); renderer.setLights(nightLights(current.surface), nightBuildings(current.surface)); updateGround(true); } requestDraw(); });
 
   let facing = null, pushed = false;
   function close() {
