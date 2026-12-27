@@ -16,7 +16,7 @@ body{display:grid;grid-template:min(75vw,46%) minmax(0,1fr) auto/minmax(0,1fr)}
 body[data-view=map]{grid-template-rows:minmax(0,1fr) auto auto}
 body:is([data-view=options],[data-view=credits]){grid-template-rows:env(safe-area-inset-top,0px) minmax(0,1fr) auto}
 body[data-view=almanac]{grid-template-rows:calc(env(safe-area-inset-top) + 60px) minmax(0,1fr) auto}
-[data-view=forecast]>#map,[data-view=forecast] :is(#open-maps,#variant,#map-note,#legend-box,#map-credit),[data-view=map]>#view,[data-view=map] :is(#days,#model-row,.credit),[data-view=almanac]>:is(#map,#view),[data-view=almanac] :is(#open-maps,#variant,#legend-box,#map-credit,.time,#days,.credit),body:not([data-view=almanac]) :is(#almanac,#almanac-place),body:not([data-view=options]) #options,body:not([data-view=credits]) #credits,body:is([data-view=options],[data-view=credits]) :is(#map,#view,header,#legend-box,#map-credit,.time,#days,.credit){display:none}
+[data-view=forecast]>#map,[data-view=forecast] :is(#open-maps,#variant,#map-note,#legend-box,#map-credit),[data-view=map]>#view,[data-view=map] :is(#favourites,#days,#model-row,.credit),[data-view=almanac]>:is(#map,#view),[data-view=almanac] :is(#open-maps,#variant,#legend-box,#map-credit,.time,#days,.credit),body:not([data-view=almanac]) :is(#almanac,#almanac-name),body:not([data-view=options]) #options,body:not([data-view=credits]) #credits,body:is([data-view=options],[data-view=credits]) :is(#map,#view,header,#legend-box,#map-credit,.time,#days,.credit){display:none}
 #map,#view{grid-area:1/1;min-height:0}
 #views{grid-area:3/1;z-index:1;display:flex;justify-content:center;background:var(--sheet);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 #views button{flex:1;max-width:160px;height:52px;display:grid;place-content:center;justify-items:center;gap:1px;font-size:12px;color:var(--soft)}
@@ -25,7 +25,7 @@ body[data-view=almanac]{grid-template-rows:calc(env(safe-area-inset-top) + 60px)
 #map-credit{position:absolute;left:8px;bottom:calc(100% + 8px);margin:0;padding:1px 6px;border-radius:6px;background:var(--glass);font-size:11px}#map-credit a{color:inherit;text-decoration:none}
 header{position:absolute;z-index:2;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;pointer-events:none}
 header>*{pointer-events:auto}
-.bar{grid-area:1/2;display:flex;gap:8px}
+.bar{grid-area:1/2;display:flex;gap:8px;padding-right:48px}
 /* Clear of the panorama, solid elsewhere. */
 .bar .icon{width:40px;height:40px;border-radius:50%;color:#fff;background:#0005}body:not([data-view=forecast]) .bar .icon{color:inherit;background:var(--glass);box-shadow:0 1px 4px #0003}
 #here:disabled{animation:seeking 1s ease-in-out infinite alternate}@keyframes seeking{to{opacity:.4}}
@@ -50,7 +50,7 @@ main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background
 [data-view=map]>main{overflow:visible}
 /* The almanac: a page of its own, under the place and the buttons. */
 body:is([data-view=almanac],[data-view=options],[data-view=credits])>main{margin-top:0;border-radius:0;box-shadow:none}
-#almanac-place{grid-area:1/1;justify-self:start;max-width:100%;height:40px;padding:0 6px;font-size:18px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#almanac-name{grid-area:1/1;justify-self:start;max-width:100%;display:flex;align-items:center;gap:4px}#almanac-place{min-width:0;height:40px;padding:0 6px;font-size:18px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #almanac{max-width:760px;margin:auto;padding:4px 16px 16px}
 .dates{display:flex;align-items:center;gap:8px}.dates button{flex:none;height:40px;min-width:40px;padding:0 9px;border-radius:20px;background:var(--line);font-size:14px;display:grid;place-items:center}.dates svg{width:20px}
 /* The date in the app's language, and over it, unseen, the field that changes it. */
@@ -73,9 +73,13 @@ body:is([data-view=almanac],[data-view=options],[data-view=credits])>main{margin
 .now b,.now span{display:block}.now b{font-size:17px}.now span{font-size:14px}
 #view-note{position:absolute;top:calc(env(safe-area-inset-top) + 60px);left:16px;right:16px;margin:0;text-align:center;font-size:13px;font-weight:600;text-shadow:0 1px 4px #000a;pointer-events:none}#view.far #view-note{top:42%;font-size:15px}
 .moment{display:flex;align-items:center;gap:8px;padding:8px 16px 0}.where{flex:1;min-width:0;line-height:1.15}.where b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
-#place-name{display:block;max-width:100%;padding:1px 0 3px;font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.named{display:flex;align-items:center;gap:7px}#place-name{min-width:0;padding:1px 0 3px;font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .moment>button{height:34px;min-width:46px;padding:0 13px;border-radius:18px;background:var(--line);font-size:14px;display:grid;place-items:center}
-.moment svg{width:18px;fill:currentColor;stroke:none}#play .stop,#play.on .go{display:none}#play.on .stop{display:block}
+.moment svg{width:18px;fill:currentColor;stroke:none}/* The star, filled for a favourite; it takes taps from around it too. */
+.star{flex:none;position:relative;color:var(--soft)}.star::after{content:"";position:absolute;inset:-11px -12px -11px -6px}.star svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor}#almanac-name svg{width:22px;height:22px}.star[aria-pressed=true]{color:#d99a00}.star[aria-pressed=true] svg{fill:currentColor}
+#favourites{display:flex;gap:8px;padding:6px 16px 5px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}#favourites::-webkit-scrollbar{display:none}
+#favourites button{flex:none;max-width:200px;height:34px;padding:0 13px;border-radius:17px;background:var(--line);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#favourites button:focus-visible{outline-offset:-2px}#favourites [aria-current=true]{background:var(--pick);color:var(--accent);font-weight:600}
+#play .stop,#play.on .go{display:none}#play.on .stop{display:block}
 .ribbon{position:relative;isolation:isolate;margin-top:7px}
 #hours,#observed-times{display:flex;overflow-x:auto;scrollbar-width:none;padding:2px 50% 5px;min-height:153px;border-bottom:1px solid var(--line)}#hours::-webkit-scrollbar,#observed-times::-webkit-scrollbar{display:none}body:not([data-observed]) #observed-times,[data-observed] #hours{display:none}
 .h{flex:none;width:44px;text-align:center;position:relative;padding-top:16px;font-size:14px;line-height:1.2;font-variant-numeric:tabular-nums;cursor:pointer}
@@ -113,10 +117,19 @@ body:is([data-view=almanac],[data-view=options],[data-view=credits])>main{margin
 .dot{width:16px;height:16px;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 1px 5px #0007;pointer-events:none}
 dialog{width:min(520px,calc(100vw - 20px));max-height:calc(100dvh - env(safe-area-inset-top) - 20px);margin:calc(env(safe-area-inset-top) + 10px) auto auto;padding:12px 16px 16px;border:0;border-radius:16px;background:var(--sheet);color:var(--ink);box-shadow:0 8px 40px #0006;overflow-y:auto}
 dialog::backdrop{background:#0006}
-dialog form{display:flex;align-items:center;gap:6px}dialog form .icon:last-child{margin-right:-10px}
-#search-input{flex:1;min-width:0;height:44px;padding:0 12px;font:16px system-ui,sans-serif;color:inherit;background:var(--glass);border:1px solid var(--line);border-radius:12px}
+/* The search: the lens at the top, which widens into a bar, with what it finds
+   in a list under it. Its place among the buttons is the bar's padding. */
+#search{position:absolute;z-index:2;top:0;right:0;width:40px;transition:width .28s cubic-bezier(.3,.7,.2,1),top .28s}#search.open{top:0;width:min(520px,100%)}
+#search-shade{position:fixed;z-index:1;inset:0}
+.field{display:flex;height:40px;border-radius:20px;overflow:hidden;overflow:clip;color:#fff;background:#0005;transition:background .28s,color .28s}.field .icon{width:40px;height:40px}
+body:not([data-view=forecast]) .field,.open .field{color:var(--ink);background:var(--glass);box-shadow:0 1px 4px #0003}
+#search:not(.open) :is(input,#locate,#close-search,#found){visibility:hidden}
+.field :focus-visible{outline-offset:-3px;border-radius:20px}
+#search-input{flex:1;min-width:0;height:40px;margin:0;padding:0;border:0;font:16px system-ui,sans-serif;color:inherit;background:none;-webkit-appearance:none;appearance:none}#search-input:focus{outline:none}#search-input::-webkit-search-cancel-button{display:none}
+/* --seen: the height left by the keyboard. */
+#found{position:absolute;top:48px;left:0;right:0;max-height:calc(var(--seen,100dvh) - env(safe-area-inset-top) - 68px);overflow-y:auto;overscroll-behavior:contain;padding:4px 16px;border-radius:20px;background:var(--glass);color:var(--ink);box-shadow:0 4px 20px #0004;opacity:0}.open #found{opacity:1;transition:opacity .15s .15s}#found:has(#search-hint:empty+ul:empty){display:none}
 #search-hint{color:var(--soft);font-size:13px;margin:8px 2px}#search-hint:empty{display:none}
-#search-results{list-style:none;margin:0;padding:0}#search-results button{width:100%;min-height:48px;padding:5px 2px;text-align:left;border-bottom:1px solid var(--line)}#search-results small{display:block;color:var(--soft)}
+#search-results{list-style:none;margin:0;padding:0}#search-results button{width:100%;min-height:48px;padding:5px 2px;text-align:left}#search-results li+li:not(.heading,.heading+li){border-top:1px solid var(--line)}#search-results b,#search-results small{display:block}#search-results small{color:var(--soft)}.heading{color:var(--soft);font-size:13px;margin:12px 2px 8px}
 #options,#credits{max-width:760px;margin:auto;padding:14px 16px 20px}#options h2,#credits h2{font-size:22px;margin:0 0 8px}#options h3,#credits h3{font-size:15px;margin:20px 0 2px}#credits p{margin:4px 0}
 #options label,#open-credits{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:48px;border-bottom:1px solid var(--line)}#open-credits{margin-top:20px;border-top:1px solid var(--line)}#open-credits svg,#close-credits svg{width:20px;height:20px}
 #close-credits{display:flex;align-items:center;gap:2px;height:44px;margin:-8px 0 0 -6px;color:var(--accent)}
@@ -125,8 +138,8 @@ dialog form{display:flex;align-items:center;gap:6px}dialog form .icon:last-child
 .sources{font-size:13px;color:var(--soft)}
 /* On a phone the legend is above the map's credit, not beside it. */
 @media(max-width:599px){#legend-box:not(.folded){bottom:calc(100% + 32px)}}
-@media(max-width:359px){#layers button{gap:6px;padding:3px 3px 3px 6px;font-size:14px}#layers svg{width:18px;height:18px}#legend{grid-template-columns:auto 110px}.swatches canvas{width:24px}#open-maps{grid-area:1/1/auto/-1}[data-view=map] .bar{grid-area:2/2;flex-direction:column}}
+@media(max-width:359px){#layers button{gap:6px;padding:3px 3px 3px 6px;font-size:14px}#layers svg{width:18px;height:18px}#legend{grid-template-columns:auto 110px}.swatches canvas{width:24px}#open-maps{grid-area:1/1/auto/-1}[data-view=map] .bar{grid-area:2/2;padding:0 0 48px}[data-view=map] #search:not(.open){top:96px}}
 @media(min-width:800px){
-  .moment,#model-row,#days,.credit,#update{width:100%;max-width:760px;margin-inline:auto}
+  .moment,#favourites,#model-row,#days,.credit,#update{width:100%;max-width:760px;margin-inline:auto}
 }
-@media(prefers-reduced-motion:reduce){#pano{transition:none}}
+@media(prefers-reduced-motion:reduce){#pano,#search,.field,.open #found{transition:none}}

@@ -26,12 +26,16 @@
   <header>
     <div class="bar">
       <button id="here" type="button" class="icon" aria-label="My location" title="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
-      <button id="open-search" type="button" class="icon" aria-label="Choose a place" title="Choose a place"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 5 5"/></svg></button>
     </div>
     <button id="open-maps" type="button" aria-haspopup="dialog"><span id="map-sign"></span><span id="map-name"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke-linejoin="round"/></svg></button>
     <select id="variant" aria-label="Wind height" translate="no" hidden></select>
-    <button id="almanac-place" type="button" translate="no"></button>
+    <div id="almanac-name" translate="no"><button id="almanac-place" type="button"></button><button type="button" class="star" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.500 2.600 5.400 5.900.800-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900L3.500 9.700l5.900-.800Z" stroke-linejoin="round"/></svg></button></div>
     <p id="map-note" role="status"></p>
+    <div id="search-shade" hidden></div>
+    <div id="search" role="search">
+      <div class="field"><button id="open-search" type="button" class="icon" aria-expanded="false" aria-controls="search" aria-label="Choose a place" title="Choose a place"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 5 5"/></svg></button><input id="search-input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Towns, summits, lakes or coordinates" aria-label="Choose a place"><button id="locate" type="button" class="icon" aria-label="My location" title="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button><button id="close-search" type="button" class="icon" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div id="found"><p id="search-hint" role="status"></p><ul id="search-results" translate="no"></ul></div>
+    </div>
   </header>
 
   <main>
@@ -92,7 +96,8 @@
       <p>The place’s own skyline, lit by the real Sun, with clouds, haze and snow from the forecast. The clouds’ kind, height and amount are forecast; their shapes are not.</p>
     </section>
     <section class="time">
-      <div class="moment"><div class="where" translate="no"><b id="when"></b><button id="place-name" type="button"></button></div><button id="play" type="button" aria-label="Play" title="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M8 5v14l11-7Z"/><path class="stop" d="M7 5h4v14H7Zm6 0h4v14h-4Z"/></svg></button><button id="to-now" type="button">Now</button></div>
+      <div class="moment"><div class="where" translate="no"><b id="when"></b><span class="named"><button id="place-name" type="button"></button><button type="button" class="star" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.500 2.600 5.400 5.900.800-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900L3.500 9.700l5.900-.800Z" stroke-linejoin="round"/></svg></button></span></div><button id="play" type="button" aria-label="Play" title="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M8 5v14l11-7Z"/><path class="stop" d="M7 5h4v14H7Zm6 0h4v14h-4Z"/></svg></button><button id="to-now" type="button">Now</button></div>
+      <div id="favourites" role="group" aria-label="Favourites" hidden></div>
       <div class="ribbon" translate="no"><div id="hours" tabindex="0" role="slider" aria-valuemin="0" aria-valuenow="0"></div><div id="observed-times" tabindex="0" role="slider" aria-label="Radar time" aria-valuemin="0" aria-valuenow="0"></div><i class="needle"></i><div id="rows" class="h" aria-hidden="true"></div></div>
       <label id="model-row" hidden><span>Model</span><select id="model" translate="no"></select></label>
     </section>
@@ -107,11 +112,6 @@
   </nav>
 
   <dialog id="maps" aria-label="Map layer"><div id="layers" role="radiogroup" aria-label="Map layer"></div></dialog>
-  <dialog id="search" aria-label="Choose a place">
-    <form method="dialog"><input id="search-input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Towns, summits, lakes or coordinates" aria-label="Choose a place"><button id="locate" type="button" class="icon" aria-label="My location" title="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button><button class="icon" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></form>
-    <p id="search-hint" role="status"></p>
-    <ul id="search-results" translate="no"></ul>
-  </dialog>
   <script src="../js/startup.js" data-worker="sw.js"></script>
   <script src="../terra/vendor/maplibre-gl.js"></script>
   <script type="module" src="../js/errorbox.js"></script>

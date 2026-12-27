@@ -147,8 +147,13 @@ for that place. The height of the view is one for all directions of a place, so
 turning is only sideways. The night is drawn brighter than it is. Pictures are kept on
 the device and show at once the next time, while the terrain is prepared.
 
-**Place**: search a name or coordinates (Photon, OpenStreetMap), tap the map,
-or use your position (◎ at the top, or in the search). The name of the place is under the time. Outside Europe there is no map forecast and no chance of
+**Place**: search a name or coordinates (Photon, OpenStreetMap; the lens widens
+into a bar, which lists the recent searches while it is empty), tap the map,
+or use your position (◎ at the top, or in the search). The name of the place is under the time.
+The star beside it adds it to the **favourites**, or removes it; a place without a
+name asks for one. They are a row over the hours of the forecast, where a tap
+changes place and keeps the time, and come first in the empty search. They are
+kept in this browser, apart from Terra's. Outside Europe there is no map forecast and no chance of
 rain, but the hours, the days and the panorama work.
 
 ## How it works

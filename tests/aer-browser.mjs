@@ -268,13 +268,33 @@ try {
   assert.equal(await page.textContent('#search-results b'), 'Athína <b>'); await page.click('#search-results button');
   await settle(() => A.state().place.lat === 37.98 && A.state().hours.length);
   assert.equal(await text('place-name'), 'Athína <b>'); assert.ok(new Date(await page.evaluate(() => A.state().moment)).toLocaleTimeString('en-GB', { timeZone: 'Europe/Athens', hour: '2-digit', minute: '2-digit' }) === (await text('when')).slice(-5));
-  // Coordinates, and recent places when nothing is typed.
-  await page.click('#open-search'); assert.equal(await page.textContent('#search-hint'), 'Recent places');
+  // The lens widens into a bar over the page; Escape, the cross and a tap outside close it.
+  const closed = () => settle(() => document.querySelector('.field').getBoundingClientRect().width === 40);
+  await closed(); await page.click('#open-search'); await settle(() => document.querySelector('.field').getBoundingClientRect().width === 370); assert.equal(await page.evaluate(() => document.activeElement.id), 'search-input');
+  if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/search.png` }); }
+  await page.keyboard.press('Escape'); await closed(); await page.click('#place-name'); await page.click('#close-search'); await closed(); await page.click('#open-search'); await page.mouse.click(200, 700); await closed(); assert.ok(!await page.isVisible('#search-input'));
+  // Coordinates, and the recent searches when nothing is typed.
+  await page.click('#open-search'); assert.equal(await page.textContent('#search-hint'), 'Recent searches'); assert.equal(await page.textContent('#search-results'), 'Athína <b>Town or village · Greece');
   await page.fill('#search-input', '45.8835, 10.8415'); await page.click('#search-results button'); await settle(() => A.state().place.lat === 45.8835 && A.state().hours.length);
   // Here, from the bar at the top.
   await page.click('#here'); await settle(() => A.state().place.lat === 46.07 && A.state().hours.length); assert.equal(await text('place-name'), 'My location'); assert.ok(await page.isEnabled('#here'));
   // A tap on the map.
   await view('map'); await settle(() => A.map?.isStyleLoaded()); await page.mouse.click(120, 200); await settle(() => A.state().place.lat !== 46.07 && A.state().hours.length); assert.equal((await state()).place.name, null); assert.match(await text('place-name'), /\d/);
+  // Neither the position nor the tap is a search.
+  await page.click('#open-search'); assert.equal(await page.locator('#search-results button').count(), 2); if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/search-map.png` }); } await page.keyboard.press('Escape');
+
+  // Favourites: the star asks a name for a point without one, the row changes place and keeps the time.
+  const row = () => page.$$eval('#favourites button', all => all.map(b => [b.textContent, b.getAttribute('aria-current')])), named = answer => page.once('dialog', d => answer === null ? d.dismiss() : d.accept(answer));
+  await view('forecast'); assert.ok(!await page.isVisible('#favourites')); named(null); await page.click('.named .star'); assert.deepEqual(await row(), []);
+  named('Home <b>'); await page.click('.named .star'); assert.deepEqual(await row(), [['Home <b>', 'true']]); assert.equal(await text('place-name'), 'Home <b>'); const home = (await state()).place;
+  await page.click('#open-search'); assert.equal(await page.textContent('#search-hint'), 'Favourites'); assert.deepEqual(await page.$$eval('#search-results li', all => all.map(e => e.className || e.querySelector('b').textContent)).then(all => all.slice(0, 3)), ['Home <b>', 'heading', '45°53\'00.6"N 10°50\'29.4"E']);
+  await page.click('#search-results li:last-child button'); await settle(() => A.state().place.lat === 37.98 && A.state().hours.length); assert.deepEqual(await row(), [['Home <b>', 'false']]);
+  await page.click('.named .star'); assert.deepEqual(await row(), [['Home <b>', 'false'], ['Athína <b>', 'true']]);
+  if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/favourites.png` }); await page.click('#open-search'); await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/favourites-search.png` }); await page.keyboard.press('Escape'); await closed(); }
+  await page.evaluate(() => A.setTime(A.state().hours[5].t)); const then = (await state()).time; await page.click('#favourites button'); await settle(() => A.state().place.name === "Home <b>" && A.state().hours.length); assert.equal((await state()).time, then); assert.deepEqual((await state()).place, home);
+  await view('map'); assert.ok(!await page.isVisible('#favourites')); await view('almanac'); assert.equal(await page.getAttribute('#almanac-name .star', 'aria-pressed'), 'true');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/favourites-almanac.png` });
+  await page.click('#almanac-name .star'); await view('forecast'); assert.deepEqual(await row(), [['Athína <b>', 'false']]); await page.click('#to-now');
 
   // The almanac: the Sun and the Moon alone, from day to day, over the skyline
   // kept from before (none can be made here), 10° high with a peak in the south.

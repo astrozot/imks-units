@@ -689,7 +689,7 @@ async function load({ keepTime = false } = {}) {
   hours = []; azimuth = null; note = '';
   for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
   noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
-  clock = placeTime(...at); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); numbers(); viewNote();
+  clock = placeTime(...at); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); showFavourites(); numbers(); viewNote();
   $('now-number').textContent = ''; $('now-sky').textContent = t('Loading the forecast…'); $('now-more').textContent = '';
   let forecast;
   try { forecast = await forecastFor(at); } catch (error) {
@@ -750,56 +750,124 @@ document.addEventListener('visibilitychange', tick);
 addEventListener('online', () => { tried = 0; if (!loaded) load(); else refresh(); settled(); });
 
 // ---- Choosing a place ----
-const recent = () => remembered('recent', []);
 function choose(next, { move = true } = {}) {
   if (!samePlace(next, place) || next.name !== place.name) {
     place = { name: next.name || null, lat: next.lat, lon: next.lon };
-    remember('place', place); remember('recent', [place, ...recent().filter(p => !samePlace(p, place))].slice(0, 8));
+    remember('place', place);
     load({ keepTime: true });
   }
   if (weather) weather.place(place, move);
   else if (move) remember('camera', { center: [place.lon, place.lat], zoom: Math.max(remembered('camera', null)?.zoom ?? 6.2, 6) });
 }
-const dialog = $('search'), input = $('search-input');
-let typing = 0, asking = null;
+// The favourites, in the order they were added: a row over the hours. They are
+// Aer's own, not Terra's.
+const favourites = () => remembered('favourites', []);
+let favouriteShown = '';
+function showFavourites() {
+  const all = favourites(), on = all.some(p => samePlace(p, place)), label = t(on ? 'Remove from favourites' : 'Add to favourites'), row = $('favourites');
+  for (const b of document.querySelectorAll('.star')) { b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', label); b.title = label; }
+  row.hidden = !all.length;
+  row.replaceChildren(...all.map(p => {
+    const b = node('button', nameOf(p)); b.type = 'button'; b.translate = false;
+    b.setAttribute('aria-current', String(samePlace(p, place)));
+    b.onclick = () => { choose(p); $('favourites').querySelector('[aria-current=true]')?.focus({ preventScroll: true }); };
+    return b;
+  }));
+  // The current one in view, once: then the row is where the finger left it.
+  const current = row.querySelector('[aria-current=true]'), key = `${keyOf(place)} ${on}`;
+  if (current && key !== favouriteShown) {
+    const a = current.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (a.left < r.left + 16) row.scrollLeft += a.left - r.left - 16; else if (a.right > r.right - 16) row.scrollLeft += a.right - r.right + 16;
+  }
+  favouriteShown = key;
+}
+function toggleFavourite() {
+  const all = favourites(), rest = all.filter(p => !samePlace(p, place));
+  if (rest.length === all.length) {
+    // A point of the map, or where one is now, has no name of its own to be found by.
+    if (!place.name || place.name === t('My location')) {
+      const name = prompt(t('Name of the place'), '');
+      if (name === null) return;
+      place = { ...place, name: name.trim().slice(0, 80) || null }; remember('place', place);
+      $('place-name').textContent = nameOf(place); showAlmanac();
+    }
+    rest.push({ name: place.name, lat: place.lat, lon: place.lon });
+  }
+  remember('favourites', rest); showFavourites();
+}
+for (const b of document.querySelectorAll('.star')) b.onclick = toggleFavourite;
+// The places found by searching, the last first; not those tapped on the map.
+const searches = () => remembered('searches', []);
+try { localStorage.removeItem('aer:recent'); } catch { /* private mode */ }
+const search = $('search'), input = $('search-input'), found = $('search-results');
+const fitSearch = () => search.style.setProperty('--seen', `${visualViewport?.height ?? innerHeight}px`);
+function openSearch() {
+  if (!search.classList.contains('open')) { input.value = ''; fitSearch(); find(); }
+  search.classList.add('open'); $('search-shade').hidden = false; $('open-search').setAttribute('aria-expanded', 'true');
+  input.focus({ preventScroll: true });
+}
+function closeSearch() {
+  if (!search.classList.contains('open')) return;
+  clearTimeout(typing); asking?.abort(); asking = null;
+  const inside = search.contains(document.activeElement);
+  search.classList.remove('open'); $('search-shade').hidden = true; $('open-search').setAttribute('aria-expanded', 'false');
+  if (inside) $('open-search').focus({ preventScroll: true });
+}
+let typing = 0, asking = null, wasFound = false;
 function results(list, hint = '') {
+  wasFound = false;
   $('search-hint').textContent = hint ? t(hint) : '';
-  $('search-results').replaceChildren(...list.map(f => {
+  found.replaceChildren(...list.map(f => {
+    if (f.heading) return node('li', t(f.heading), 'heading');
     const li = node('li'), b = node('button'); b.type = 'button';
-    b.append(node('b', nameOf(f)), node('small', [f.kindLabel || t(KINDS[f.code] || ''), f.region].filter(Boolean).join(' · ')));
-    b.onclick = () => { dialog.close(); choose(f); };
+    b.append(node('b', nameOf(f)), node('small', [f.kindLabel || (f.name ? t(KINDS[f.code] || '') : t('Coordinates')), f.region].filter(Boolean).join(' · ')));
+    b.onclick = () => {
+      const { name, lat, lon, code, region } = f;
+      if (!f.favourite) remember('searches', [{ name, lat, lon, code, region }, ...searches().filter(p => !samePlace(p, f))].slice(0, 8));
+      closeSearch(); choose(f);
+    };
     li.append(b); return li;
   }));
 }
 function find() {
   clearTimeout(typing); asking?.abort(); asking = null;
   const text = input.value.trim(), point = parseCoordinates(text);
-  if (point) return results([{ name: null, lat: point[0], lon: point[1], kindLabel: t('Coordinates') }]);
-  if (!text) return results(recent(), recent().length ? 'Recent places' : '');
+  if (point) return results([{ name: null, lat: point[0], lon: point[1] }]);
+  if (!text) {
+    const mine = favourites().map(p => ({ ...p, favourite: true })), past = searches().filter(p => !mine.some(f => samePlace(f, p)));
+    if (!mine.length) return results(past, past.length ? 'Recent searches' : '');
+    return results([...mine, ...(past.length ? [{ heading: 'Recent searches' }, ...past] : [])], 'Favourites');
+  }
   if (text.length < 3) return results([], 'Type at least 3 letters');
+  // What was found for fewer letters stays meanwhile, the recent searches do not.
+  if (!wasFound) found.replaceChildren();
   $('search-hint').textContent = t('Searching…');
   typing = setTimeout(async () => {
     const job = asking = new AbortController();
     try {
-      const c = map?.getCenter(), found = await searchWorld(text, c ? [c.lat, c.lng] : [place.lat, place.lon], { signal: job.signal, limit: 12 });
-      if (asking === job) results(found, found.length ? '' : 'Nothing found');
+      const c = map?.getCenter(), list = await searchWorld(text, c ? [c.lat, c.lng] : [place.lat, place.lon], { signal: job.signal, limit: 12 });
+      if (asking === job) { results(list, list.length ? '' : 'Nothing found'); wasFound = true; }
     } catch (error) { if (!job.signal.aborted) results([], navigator.onLine === false ? 'Search needs a connection' : 'Search is not available right now'); }
   }, 350);
 }
 input.oninput = find;
-input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); $('search-results').querySelector('button')?.click(); } };
-$('open-search').onclick = $('place-name').onclick = $('almanac-place').onclick = () => { input.value = ''; dialog.showModal(); find(); input.focus(); };
+input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); if (input.value.trim() && $('search-hint').textContent === '') found.querySelector('button')?.click(); } };
+$('open-search').onclick = $('place-name').onclick = $('almanac-place').onclick = openSearch;
+$('close-search').onclick = $('search-shade').onclick = closeSearch;
+search.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeSearch(); } });
+search.addEventListener('focusout', event => { if (event.relatedTarget && !search.contains(event.relatedTarget)) closeSearch(); });
+globalThis.visualViewport?.addEventListener('resize', fitSearch);
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', event => { if (event.target === d) d.close(); });
 // The same from the bar at the top and from the search.
 $('here').onclick = $('locate').onclick = () => {
   if (!navigator.geolocation) return brieflyNote('Your position is not available');
   const busy = on => { $('here').disabled = $('locate').disabled = on; };
-  dialog.close(); busy(true);
+  closeSearch(); busy(true);
   navigator.geolocation.getCurrentPosition(({ coords }) => { busy(false); choose({ name: t('My location'), lat: +coords.latitude.toFixed(4), lon: +coords.longitude.toFixed(4) }); },
     () => { busy(false); brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
 };
 
-onLanguageChange(() => { showVariants(); if (layer === 'pressure') settled(); watched()?.render(); render(); numbers(); viewNote(); legend(); showAlmanac(); });
+onLanguageChange(() => { showVariants(); if (layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); });
 load();
 
 // ---- New versions ----
