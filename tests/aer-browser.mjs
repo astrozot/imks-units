@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, deflateSync, crc32 } from 'node:zlib';
 import { rainCode, chanceCode, speedCode, temperatureCode, coverCode, snowCode, stormCode, differences, PACK_FORMAT } from '../terra/weather-pack.js';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
@@ -44,6 +44,9 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const site = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch({ executablePath: process.env.CHROME });
 const deadline = setTimeout(() => { console.error('Too slow'); process.exit(1); }, 80000);
 try {
+  const radarTime = start * 1000 + 5 * 6e4; let radarTiles = 0;
+  const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]), size = Buffer.alloc(4), sum = Buffer.alloc(4); size.writeUInt32BE(data.length); sum.writeUInt32BE(crc32(body)); return Buffer.concat([size, body, sum]); };
+  const grey = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.from('00000100000001000800000000', 'hex')), chunk('IDAT', deflateSync(Buffer.alloc(256 * 257, 128).map((v, i) => i % 257 ? v : 0))), chunk('IEND', Buffer.alloc(0))]);
   let asked = 0, meteoDown = false;
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'America/New_York', serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: 46.07, longitude: 11.12 } }), errors = [];
   // The page's clock starts ten minutes into the hour, whenever the test runs.
@@ -55,6 +58,9 @@ try {
     if (/open-meteo\.com/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: openMeteo(url) });
     if (/openfreemap\.org\/planet$/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/none/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 }) });
     if (/openfreemap/.test(url)) return route.fulfill({ status: 204, headers });
+    // Italy's radars: 30 dBZ everywhere; Europe's do not answer.
+    if (/findLastProductByType/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ lastProducts: [{ time: radarTime }] }) });
+    if (/vmi\.webp$/.test(url)) { radarTiles++; return route.fulfill({ headers, contentType: 'image/png', body: grey }); }
     if (/photon/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ features: [{ geometry: { coordinates: [23.73, 37.98] }, properties: { name: 'Athína <b>', osm_key: 'place', osm_value: 'city', osm_type: 'N', osm_id: 1, countrycode: 'GR' } }] }) });
     return route.abort();
   });
@@ -78,9 +84,9 @@ try {
   const now = await state(), rome = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
   assert.equal(now.first, start * 1000); assert.ok((await text('when')).endsWith(rome(now.time)));
   // One button names the map; its list has them all, by touch or by keyboard, and closes on a choice or outside.
-  assert.equal(await text('map-name'), 'Rain'); await page.click('#open-maps'); assert.equal(await page.locator('#layers [role=radio]').count(), 9);
+  assert.equal(await text('map-name'), 'Rain'); await page.click('#open-maps'); assert.equal(await page.locator('#layers [role=radio]').count(), 11);
   assert.ok(await page.evaluate(() => { const { bottom, right } = document.querySelector('#maps').getBoundingClientRect(), d = document.querySelector('#maps'); return bottom < innerHeight && right <= innerWidth && d.scrollHeight <= d.clientHeight && document.activeElement.dataset.layer === 'rain'; }));
-  await page.keyboard.press('ArrowDown'); assert.equal(await page.evaluate(() => document.activeElement.dataset.layer), 'rain24'); await page.mouse.click(380, 700); assert.ok(!await page.isVisible('#maps')); assert.equal((await state()).layer, 'rain');
+  await page.keyboard.press('ArrowDown'); assert.equal(await page.evaluate(() => document.activeElement.dataset.layer), 'radar'); await page.mouse.click(380, 700); assert.ok(!await page.isVisible('#maps')); assert.equal((await state()).layer, 'rain');
   assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−3 – 16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm · 60% chance of rain · Wind 18 km/h W, gusts 33');
   assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
 
@@ -154,13 +160,28 @@ try {
   await view('map');
   await pick('wind'); await settle(() => A.state().shown?.wind);
   assert.equal(await page.evaluate(() => A.map.getLayoutProperty('picture', 'visibility')), 'none'); assert.match(await text('legend'), /Wind, km\/h/);
-  // Temperature and snow with numbers, clouds without; the legend follows.
-  const figures = () => page.evaluate(async () => A.map.getLayoutProperty('numbers', 'visibility') === 'none' ? null : [...new Set((await A.map.getSource('numbers').getData()).features.map(f => f.properties.text))]);
-  await pick('temperature'); await settle(() => A.state().shown?.layer === 'temperature'); assert.deepEqual(await figures(), ['-7°']); assert.match(await text('legend'), /Temperature, °C−20.*WIDE/);
+  // Snow with numbers, the others without; the legend follows.
+  const figures = () => page.evaluate(async () => !A.map.getLayer('numbers') || A.map.getLayoutProperty('numbers', 'visibility') !== 'visible' ? null : [...new Set((await A.map.getSource('numbers').getData()).features.map(f => f.properties.text))]);
+  await pick('temperature'); await settle(() => A.state().shown?.layer === 'temperature'); assert.equal(await figures(), null); assert.match(await text('legend'), /Temperature, °C−20.*WIDE/);
   await pick('cloud'); await settle(() => A.state().shown?.layer === 'cloud'); assert.equal(await figures(), null); assert.match(await text('legend'), /Low cloud.*Middle and high cloud/); assert.ok(await under('relief', 'picture'));
   await pick('snow'); await settle(() => A.state().shown?.layer === 'snow'); assert.ok((await figures()).every(v => +v > 0 && +v <= 40)); assert.match(await text('legend'), /Snow, cm/);
+  // The wind in motion: its particles, over its speed; none in another view, and again on coming back.
+  const drifting = () => page.evaluate(() => { const c = document.querySelector('.wind-particles'); if (c.hidden) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 60) return true; return false; });
+  await pick('motion'); await settle(() => A.state().shown?.layer === 'motion'); assert.match(await text('legend'), /Wind, km\/h.*WIDE/); await page.waitForTimeout(500); assert.ok(await drifting());
+  await view('forecast'); assert.ok(!await drifting()); await view('map'); await page.waitForTimeout(700); assert.ok(await drifting());
+  // The legend, at the bottom right, folds into its arrow and stays so.
+  const right = await page.evaluate(() => innerWidth - document.querySelector('#legend-box').getBoundingClientRect().right); assert.equal(right, 10);
+  await page.click('#fold-legend'); assert.ok(!await page.isVisible('#legend') && await page.isVisible('#fold-legend')); assert.equal(await page.evaluate(() => localStorage['aer:folded']), 'true'); await page.click('#fold-legend'); assert.ok(await page.isVisible('#legend'));
+  // The radar: two hours back and 90 minutes ahead, on a strip of its own; Now is the latest, the other maps keep their time.
+  const before = (await state()).time; await pick('radar'); assert.ok(!await drifting() && !await page.isVisible('#hours')); await settle(() => document.querySelectorAll('#radar-times .h').length === 22);
+  const frame = () => page.evaluate(() => [A.radar.index, document.querySelector('#radar-times').scrollLeft / 44 - .5]), latest = rome(radarTime); assert.deepEqual(await frame(), [12, 12]); assert.ok((await text('when')).endsWith(latest), await text('when'));
+  await settle(() => /Measured by radars.*OPERA\) are not available.*Radar-DPC/.test(document.querySelector('#legend').textContent)); await settle(() => ['radar-a', 'radar-b'].some(id => A.map.getPaintProperty(id, 'raster-opacity') === 1));
+  assert.ok(radarTiles > 0); assert.ok(await page.evaluate(() => { const ids = A.map.getStyle().layers.map(l => l.id); return ids.indexOf('radar-a') < ids.indexOf('relief') && A.map.getLayoutProperty('picture', 'visibility') === 'none'; }));
+  await page.waitForTimeout(200); await page.evaluate(() => { document.querySelector('#radar-times').scrollLeft = 44 * 15.3 + 22; }); await settle(() => A.radar.index === 15 && document.querySelector('#radar-times').scrollLeft === 44 * 15 + 22); assert.match(await text('legend'), /Forecast, \+30 min/); assert.ok((await text('when')).endsWith(rome(radarTime + 18e5)));
+  await page.focus('#radar-times'); await page.keyboard.press('ArrowLeft'); assert.equal((await frame())[0], 14); await page.click('#to-now'); assert.deepEqual(await frame(), [12, 12]);
+  await page.click('#play'); await settle(() => A.radar.index > 12); assert.equal(await page.getAttribute('#play', 'aria-label'), 'Pause');
   // Gusts from the wind's files; the totals say their 24 hours; storms by their risk, or that there are none.
-  await pick('gusts'); await settle(() => A.state().shown?.layer === 'gusts'); assert.deepEqual(await figures(), ['50']); assert.match(await text('legend'), /Gusts, km\/h.*WIDE/); assert.equal(await text('map-name'), 'Gusts');
+  await pick('gusts'); await settle(() => A.state().shown?.layer === 'gusts'); assert.equal(await page.getAttribute('#play', 'aria-label'), 'Play'); assert.equal((await state()).time, before); assert.ok(await page.isVisible('#hours') && !await page.evaluate(() => !!A.map.getLayer('radar-a'))); assert.equal(await figures(), null); assert.match(await text('legend'), /Gusts, km\/h.*WIDE/); assert.equal(await text('map-name'), 'Gusts');
   await pick('rain24'); await settle(() => A.state().shown?.layer === 'rain24'); assert.ok((await figures()).every(v => +v > 0 && +v <= 30)); assert.match(await text('legend'), /Rain, mm.*(\w{3} \d\d:00) – (?!\1)\w{3} \d\d:00WIDE/);
   await pick('fresh24'); await settle(() => A.state().shown?.layer === 'fresh24'); assert.match(await text('legend'), /Fresh snow, cm.*No fresh snow here/);
   await pick('storm'); await settle(() => A.state().shown?.layer === 'storm'); assert.equal(await figures(), null); assert.match(await text('legend'), /PossibleLikelyExpected.*WIDE/); assert.doesNotMatch(await text('legend'), /No thunder/);

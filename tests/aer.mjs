@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { rainCode, chanceCode, temperatureCode, snowCode, stormCode, coverCode, NONE } from '../terra/weather-pack.js';
 import { rainColor, ratePlace, RATES, cover, LEAST, ranks, inkOf, SIDE, paintRain, mercatorY, latitudeOf } from '../aer/rain.js';
-import { gustColor, soakColor, freshColor, riskColor, gustField, heatColor, depthColor, cloudColor, SCALES, paintField, numbersOf } from '../aer/fields.js';
+import { breezeColor, breezeField, gustColor, soakColor, freshColor, riskColor, gustField, heatColor, depthColor, cloudColor, SCALES, paintField, numbersOf } from '../aer/fields.js';
 import { placeTime, HOUR, DAY } from '../aer/place-time.js';
 import { packAhead, filesFor } from '../aer/pack-ahead.js';
 import { openView, lookUp, nightGain } from '../aer/panorama.js';
@@ -53,15 +53,15 @@ for (const { marks, place, value } of Object.values(SCALES)) for (const m of mar
 const field = (...codes) => ({ grid, planes: codes.map(c => flat(c).codes) }), dot = (layer, f, bounds = [5, 44, 9, 47]) => [...paintField(new Uint8ClampedArray(16), { W: 2, H: 2, bounds, layer, field: f })].slice(0, 4);
 assert.deepEqual(dot('temperature', field(temperatureCode(12))), heatColor(12)); assert.deepEqual(dot('cloud', field(coverCode(80), coverCode(40))), cloudColor(80, 40));
 assert.equal(dot('snow', field(0))[3], 0); assert.equal(dot('temperature', field(temperatureCode(12)), [30, 44, 34, 47])[3], 0, 'outside the forecast');
+assert.ok([1.2, 2].every(cm => depthColor(cm)[3] < 60) && depthColor(100)[3] > 190 && depthColor(100, 'dark')[0] > depthColor(100)[0], 'thin snow melts into the map');
 const figures = (layer, code) => numbersOf(field(code), layer, [5, 44, 9, 47], 7).features.map(f => f.properties.text);
-assert.ok(figures('temperature', temperatureCode(-.5)).length > 10 && figures('temperature', temperatureCode(-.4)).every(v => v === '0°' || v === '-1°'));
 assert.deepEqual(new Set(figures('snow', snowCode(42))), new Set(['40'])); assert.deepEqual(figures('snow', 0), []);
 
 // Gusts, 24-hour totals and storms: nothing for little, then their colours and round numbers.
 assert.deepEqual([gustColor(5), soakColor(.2), freshColor(.3), riskColor(0)].map(c => c[3]), [0, 0, 0, 0]);
 assert.ok(gustColor(80)[3] > 200 && soakColor(40)[3] > 200 && freshColor(30)[3] > 200 && riskColor(3)[3] > riskColor(1)[3]);
 const blow = gustField({ shape: grid, gusts: new Float32Array(grid.nx * grid.ny).fill(63), name: 'X', run: 0 });
-assert.deepEqual(dot('gusts', blow), gustColor(64)); assert.deepEqual(new Set(numbersOf(blow, 'gusts', [5, 44, 9, 47], 7).features.map(f => f.properties.text)), new Set(['65']));
+assert.deepEqual(dot('gusts', blow), gustColor(64)); const air = breezeField({ shape: grid, u: new Float32Array(grid.nx * grid.ny).fill(30), v: new Float32Array(grid.nx * grid.ny).fill(-40), name: 'X', run: 0 }); assert.deepEqual(dot('motion', air), breezeColor(50));
 assert.equal(dot('gusts', gustField({ shape: grid, gusts: new Float32Array(grid.nx * grid.ny).fill(NaN) }))[3], 0);
 assert.deepEqual([new Set(figures('rain24', rainCode(43))), new Set(figures('fresh24', snowCode(8))), figures('rain24', rainCode(.4))], [new Set(['45']), new Set(['8']), []]);
 assert.deepEqual(dot('storm', field(stormCode(2))), riskColor(2));

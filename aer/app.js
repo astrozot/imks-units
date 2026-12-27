@@ -17,6 +17,8 @@ import { weatherMap, viewOf } from './map.js';
 import { RATES, ratePlace, rainGradient, chanceAlone, cover, ranks, inkOf, SIDE } from './rain.js';
 import { SCALES, gradientOf, cloudColor, riskColor } from './fields.js';
 import { symbol } from './symbols.js';
+import { createRadar } from './radar.js';
+import { legendGradient, LEGEND_RATES, legendPosition } from '../js/radar-core.js';
 import { createPanorama, openView } from './panorama.js';
 import { almanacCards } from './almanac.js';
 import { offerUpdates } from '../js/updateoffer.js';
@@ -41,11 +43,13 @@ const skyWords = code => { const { label } = weatherKind(code); return t(label =
 // and its sign. rain24 and fresh24 are totals of the 24 hours from the time shown.
 const MAPS = {
   rain: ['Rain', 'rain', '<path d="M12 3c4 5 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2-6 6-11Z"/>'],
+  radar: ['Rain radar', null, '<path d="M12 12 18.500 5.500M12 12h.01"/><path d="M19.800 8.500A8.500 8.500 0 1 1 15.500 4.200M15.800 10.500A4 4 0 1 1 13.500 8.300"/>'],
   rain24: ['Rain in 24 hours', 'rain24', '<path d="M6 4v13a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V4M6 12h12M10 8h4"/>'],
   storm: ['Thunderstorms', 'storm', '<path d="m13 3-7 11h5l-1 7 8-12h-6Z"/>'],
   cloud: ['Clouds', 'cloud', '<path d="M7 19a4.500 4.500 0 0 1 0-9 6 6 0 0 1 11.500 1A4 4 0 0 1 18 19Z"/>'],
   temperature: ['Temperature', 'temperature', '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM12 9v8"/>'],
   wind: ['Wind', 'wind0', '<path d="M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h7"/>'],
+  motion: ['Wind in motion', 'wind0', '<path d="M3 7c4-3 7 3 11 0s5-1 7-1M3 12.500c4-3 7 3 11 0s5-1 7-1M3 18c4-3 7 3 11 0s5-1 7-1"/>'],
   gusts: ['Gusts', 'wind0', '<path d="M6 21V4l13 2.500v5L6 14M12.500 5.500v7"/>'],
   fresh24: ['Fresh snow in 24 hours', 'fresh24', '<path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9"/>'],
   snow: ['Snow depth', 'snow', '<path d="M3 20h18M4 16c3-4 5-4 8-1s5 1 8-2M12 3v6M9.500 6.500 12 9l2.500-2.500"/>'],
@@ -75,7 +79,8 @@ function openMap() {
   if (weather) { map.resize(); settled(); return; }
   const camera = remembered('camera', null);
   weather = weatherMap({ maplibregl: globalThis.maplibregl, container: 'map', theme: theme(), pack, center: camera?.center ?? [place.lon, place.lat], zoom: camera?.zoom ?? 6.2,
-    onPick: p => choose({ ...p, lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5) }, { move: false }) });
+    onPick: p => choose({ ...p, lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5) }, { move: false }),
+    onRest: on => { $('map-note').textContent = on ? t('Paused to save battery: touch the map to resume.') : ''; } });
   map = weather.map;
   weather.place(place, false);
   map.on('load', settled);
@@ -89,8 +94,10 @@ function showView(name) {
   document.body.dataset.view = name;
   // The credits are a page of the options.
   for (const b of $('views').children) b.setAttribute('aria-current', String(b.dataset.view === (name === 'credits' ? 'options' : name)));
-  if (hours.length) { placeStrip(); showWhen(); }
-  if (mapShown()) openMap();
+  if (mapShown()) openMap(); else weather?.rest();
+  showRadar();
+  if (hours.length) placeStrip();
+  showWhen();
   if (almanacShown()) { almanacDay = live ? null : clock.dayOf(moment); showAlmanac(); }
 }
 $('views').onclick = event => { const b = event.target.closest('[data-view]'); if (b) showView(b.dataset.view); };
@@ -131,10 +138,35 @@ $('to-today').onclick = () => showDay(null);
 $('almanac-day').onclick = event => { try { event.target.showPicker(); } catch { /* the field itself is enough */ } };
 $('almanac-day').onchange = ({ target }) => { if (target.value && target.validity.valid) showDay(Date.parse(target.value) / DAY); };
 
+// ---- The rain radar ----
+// Its times are its own: another strip takes the place of the hours, and the
+// time of everything else stays what it was.
+let radar = null;
+const radarOn = () => mapShown() && layer === 'radar';
+function showRadar() {
+  const on = radarOn();
+  document.body.toggleAttribute('data-radar', on);
+  if (on && playing) stop();
+  if (on) radar ||= createRadar({ map, maplibregl: globalThis.maplibregl, strip: $('radar-times'), onPlaying: playButton,
+    cell: ({ time, lead }) => `<div class="h${lead ? ' ahead' : ''}"><small class="hour"><s class="stop" style="left:22px"></s>${clock.clock(time)}</small></div>`,
+    onChange: () => { if (radarOn()) { showWhen(); if (shown?.layer === 'radar') legend(); } } });
+  radar?.setEnabled(on);
+}
+function radarLegend(box) {
+  const ramp = node('i'), marks = node('div', '', 'rates inner'), { frame, status } = radar;
+  ramp.style.background = legendGradient();
+  for (const rate of LEGEND_RATES) { const mark = node('span', String(rate)); mark.style.left = `${legendPosition(rate) * 100}%`; marks.append(mark); }
+  box.append(node('b', t('Rain, mm/h')), ramp, marks);
+  if (frame) box.append(node('small', frame.lead ? say('Forecast, +{1} min', frame.lead) : t('Measured by radars'), 'span'));
+  if (status) box.append(node('small', t(status), 'none'));
+  box.append(node('small', 'Radar-DPC · EUMETNET OPERA'));
+}
+
 let retry = 0;
 async function drawMap() {
   clearTimeout(retry);
   if (!map || !mapShown()) return;
+  if (radarOn()) { const got = await weather.draw({ layer }); if (got) { shown = got; legend(); } return; }
   try {
     await pack.open(); findStops();
     const got = await weather.draw({ layer, time: mapTime, prefer: IN_PACK[model] });
@@ -144,11 +176,16 @@ async function drawMap() {
   clearTimeout(retry); if (shown === 'failed') retry = setTimeout(settled, 61e3);
 }
 const NOTHING = { storm: 'No thunderstorms expected', rain24: 'No rain here', fresh24: 'No fresh snow here' };
+// The legend folds into its arrow, and stays so.
+function foldLegend(on) { $('legend-box').classList.toggle('folded', on); $('fold-legend').setAttribute('aria-expanded', String(!on)); $('fold-legend').title = on ? 'Show the legend' : 'Hide the legend'; $('fold-legend').setAttribute('aria-label', $('fold-legend').title); }
+$('fold-legend').onclick = () => { const on = !$('legend-box').classList.contains('folded'); remember('folded', on); foldLegend(on); };
+foldLegend(remembered('folded', false));
 function legend() {
   const box = $('legend');
   box.replaceChildren();
   if (!shown) return;
   if (shown === 'failed') { box.append(node('small', t(navigator.onLine === false ? 'The map needs a connection' : 'The forecast did not load'))); return; }
+  if (shown.layer === 'radar') { radarLegend(box); return; }
   const { amount, chance, wind } = shown, field = amount || wind || chance || shown.field, scale = shown.field && SCALES[shown.layer];
   if (scale) {
     const ramp = node('i'), marks = node('div', '', 'rates inner');
@@ -195,7 +232,7 @@ const tooFar = () => { const last = pack.times(MAPS[layer][1], mapView()).at(-1)
 // Rain comes ahead for everyone; of the other layers the one shown, then
 // the one looked at before it.
 const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')].map(name => MAPS[name]?.[1]).filter(Boolean))];
-const settled = () => drawMap().then(() => { if (map && mapShown()) ahead(mapView(), wanted()); });
+const settled = () => drawMap().then(() => { if (map && mapShown() && layer !== 'radar') ahead(mapView(), wanted()); });
 darkScheme.addEventListener('change', () => { if (map) { weather.setTheme(theme()); map.once('idle', drawMap); } });
 // One button names the map shown and opens the list of all.
 $('layers').innerHTML = Object.entries(MAPS).map(([name, [words]]) => `<button type="button" role="radio" data-layer="${name}">${signOf(name)}<span>${words}</span></button>`).join('');
@@ -210,7 +247,7 @@ $('layers').onclick = event => {
   if (b.dataset.layer !== layer) remember('before', layer);
   $('maps').close();
   layer = b.dataset.layer; remember('layer', layer);
-  showLayer(); settled();
+  showLayer(); showRadar(); if (hours.length) placeStrip(); showWhen(); settled();
 };
 showLayer();
 
@@ -329,7 +366,7 @@ const timeOf = cell => { const c = Math.max(0, Math.min(hours.length - 1, cell))
 let stops = [], mapTime = time;
 const nearestStop = when => stops.length ? stops.reduce((a, b) => Math.abs(b - when) < Math.abs(a - when) ? b : a) : nearest(when)?.t ?? when;
 function findStops() {
-  if (!hours.length || !map) return;
+  if (!hours.length || !map || layer === 'radar') return;
   let at = pack.times(MAPS[layer][1], mapView());
   if (layer === 'rain') { const last = at.at(-1) ?? -Infinity; at = [...at, ...pack.times('chance', mapView()).filter(t => t > last)]; }
   at = at.filter(t => t >= hours[0].t && t <= hours.at(-1).t);
@@ -364,7 +401,7 @@ function setTime(when, { scroll = true, now = false, running = false, still = fa
 const toNow = options => setTime(Date.now(), { ...options, now: true });
 // The same time again, after the hours have changed.
 const sameTime = () => live ? toNow() : setTime(moment);
-function showWhen() { const at = mapShown() ? mapTime : moment; $('when').textContent = nearest(time) ? `${clock.day(at)}, ${clock.clock(at)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
+function showWhen() { const at = radarOn() ? radar?.frame?.time : mapShown() ? mapTime : moment; $('when').textContent = at && (radarOn() || nearest(time)) ? `${clock.day(at)}, ${clock.clock(at)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
 function numbers() {
   const h = nearest(time);
   showWhen();
@@ -426,12 +463,14 @@ strip.onpointerdown = () => { if (playing) stop(); };
 strip.onclick = event => { const cell = event.target.closest('.h'); if (cell) setTime(hours[[...strip.children].indexOf(cell)].t); };
 strip.onkeydown = event => { const s = { ArrowLeft: -1, ArrowRight: 1 }[event.key], next = s && (mapShown() && stops.length ? stops[stops.indexOf(mapTime) + s] : hours[hours.indexOf(nearest(time)) + s]?.t); if (next) { event.preventDefault(); setTime(next); } };
 $('days').onclick = event => { const row = event.target.closest('.d'); if (row) setTime(pictureTime(+row.dataset.day)); };
-$('to-now').onclick = () => { stop(); toNow(); };
+$('to-now').onclick = () => { if (radarOn()) return radar.latest(); stop(); toNow(); };
 // Played, a cell of the strip lasts this long.
 const CELL_MS = 700;
 let playing = 0;
-function stop() { cancelAnimationFrame(playing); playing = 0; $('play').classList.remove('on'); $('play').setAttribute('aria-label', 'Play'); $('play').title = 'Play'; }
+function playButton(on) { $('play').classList.toggle('on', on); $('play').title = on ? 'Pause' : 'Play'; $('play').setAttribute('aria-label', $('play').title); }
+function stop() { cancelAnimationFrame(playing); playing = 0; playButton(false); }
 $('play').onclick = () => {
+  if (radarOn()) return radar.toggle();
   if (playing) return stop();
   let before = performance.now();
   const step = now => {
@@ -445,7 +484,7 @@ $('play').onclick = () => {
     setTime(timeOf(cell), { running: true }); playing = requestAnimationFrame(step);
   };
   playing = requestAnimationFrame(step);
-  $('play').classList.add('on'); $('play').setAttribute('aria-label', 'Pause'); $('play').title = 'Pause';
+  playButton(true);
 };
 
 // ---- Hours and days ----
@@ -536,7 +575,7 @@ async function load({ keepTime = false } = {}) {
   hours = []; azimuth = null; note = '';
   for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
   noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
-  clock = placeTime(...at); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); numbers(); viewNote();
+  clock = placeTime(...at); radar?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); numbers(); viewNote();
   $('now-number').textContent = ''; $('now-sky').textContent = t('Loading the forecast…'); $('now-more').textContent = '';
   let forecast;
   try { forecast = await forecastFor(at); } catch (error) {
@@ -646,11 +685,11 @@ $('here').onclick = $('locate').onclick = () => {
     () => { busy(false); brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
 };
 
-onLanguageChange(() => { render(); numbers(); viewNote(); legend(); showAlmanac(); });
+onLanguageChange(() => { radar?.render(); render(); numbers(); viewNote(); legend(); showAlmanac(); });
 load();
 
 // ---- New versions ----
 if ('serviceWorker' in navigator) offerUpdates(navigator.serviceWorker.register('./sw.js'), { version: APP_SHELL_VERSION, box: $('update') });
 // For tests.
-export { map, panorama, setTime, drawMap };
+export { map, panorama, radar, setTime, drawMap };
 export const state = () => ({ place, time, moment, mapTime, stops, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded });

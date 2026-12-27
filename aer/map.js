@@ -1,13 +1,13 @@
 // The map: plain land, water, faint mountains, borders and names, so that the
 // weather is what one sees. Its colours lie under the relief, which shades
 // them (clouds hide it), the shores, borders and names; wind over them.
-import { windFeatures } from '../terra/weather-layers.js';
+import { windFeatures, windParticles } from '../terra/weather-layers.js';
 import { paintRain } from './rain.js';
-import { paintField, numbersOf, gustField } from './fields.js';
+import { paintField, numbersOf, gustField, breezeField, NUMBERED } from './fields.js';
 
 const COLORS = {
-  light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff', shadow: 'rgba(38,48,66,.36)', light: 'rgba(255,255,255,.35)' },
-  dark: { land: '#20282f', water: '#12181e', shore: '#53626d', border: '#7d8b95', river: '#2b3944', text: '#dfe6ea', halo: '#171d23', shadow: 'rgba(0,4,10,.75)', light: 'rgba(214,228,240,.2)' },
+  light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff', drift: 'rgba(30,44,62,.75)', shadow: 'rgba(38,48,66,.36)', light: 'rgba(255,255,255,.35)' },
+  dark: { land: '#20282f', water: '#12181e', shore: '#53626d', border: '#7d8b95', river: '#2b3944', text: '#dfe6ea', halo: '#171d23', drift: 'rgba(240,247,252,.8)', shadow: 'rgba(0,4,10,.75)', light: 'rgba(214,228,240,.2)' },
 };
 const NAME = ['coalesce', ['get', 'name:latin'], ['get', 'name'], ['get', 'name_en'], ''];
 export function mapStyle(theme) {
@@ -32,10 +32,10 @@ export function mapStyle(theme) {
 export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); return { centre: [c.lat, c.lng], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] }; };
 
 const PLACES = ['cities', 'towns', 'villages'], NEAR = 24;
-// `pack`: a weatherPack. draw({ layer, time }) shows a layer at a time and
+// `pack`: a weatherPack; onRest(on): the moving wind rests. draw({ layer, time }) shows a layer at a time and
 // resolves with what it shows: { layer, amount, chance, wind, field, empty }, each
 // a field or null, `empty` when a field has nothing to show in the view; or null when a later draw replaced it.
-export function weatherMap({ maplibregl, container, theme, center, zoom, pack, onPick }) {
+export function weatherMap({ maplibregl, container, theme, center, zoom, pack, onPick, onRest = () => {} }) {
   const map = new maplibregl.Map({ container, style: mapStyle(theme), center, zoom, minZoom: 3, maxZoom: 12, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, maxTileCacheSize: 64 });
   map.touchZoomRotate.disableRotation();
   const dot = document.createElement('div'); dot.className = 'dot';
@@ -76,11 +76,17 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
     map.addLayer({ id: 'wind', type: 'symbol', source: 'wind', layout: { 'icon-image': 'arrow', 'icon-rotate': ['+', ['get', 'direction'], 180], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
       'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, .45, 20, .8, 60, 1.35] }, paint: { 'icon-opacity': ['interpolate', ['linear'], ['get', 'speed'], 2, .3, 25, 1] } }, 'villages');
   }
+  // The moving wind; still after three minutes without a touch, and the touch
+  // that starts it again chooses no place.
+  let moving = null, idle = false, waking = false;
+  const drift = wind => { if (!moving && !wind) return; moving ||= windParticles(map, { idle: 180e3, color: () => COLORS[theme].drift, onState: state => { idle = state === 'idle'; onRest(idle); } }); idle = false; moving.set(wind, !!wind); if (!wind) onRest(false); };
+  map.getContainer().addEventListener('pointerdown', () => { waking = idle; }, true);
   const show = (id, on) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
 
   // A tap chooses the place there: a name on the map under the finger, or
   // the point itself.
   map.on('click', event => {
+    if (waking) return;
     const { x, y } = event.point, named = map.queryRenderedFeatures([[x - NEAR, y - NEAR], [x + NEAR, y + NEAR]], { layers: PLACES })
       .map(f => ({ f, d: Math.hypot(map.project(f.geometry.coordinates).x - x, map.project(f.geometry.coordinates).y - y) })).sort((a, b) => a.d - b.d)[0]?.f;
     if (named) { const [lon, lat] = named.geometry.coordinates; onPick({ name: named.properties['name:latin'] || named.properties.name, lat, lon }); }
@@ -90,24 +96,30 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
     map,
     async draw({ layer, time, prefer }) {
       const mine = ++round;
+      if (layer !== 'motion') drift(null);
+      // The radar has layers of its own.
+      if (layer === 'radar') { for (const id of ['picture', 'wind', 'numbers']) show(id, false); return { layer }; }
       await pack.open();
       if (mine !== round || !map.getLayer('shores')) return null;
-      const view = { ...viewOf(map), prefer }, wet = layer === 'rain', windy = layer === 'wind', blowing = layer === 'gusts';
+      const view = { ...viewOf(map), prefer }, wet = layer === 'rain', windy = layer === 'wind', blowing = layer === 'gusts' || layer === 'motion';
       const [amount, chance, air, plain] = await Promise.all([wet ? pack.rain(time, view) : null, wet ? pack.rain(time, view, 'chance') : null, windy || blowing ? pack.wind(time, 0, view) : null, wet || windy || blowing ? null : pack.field(layer, time, view)]);
       if (mine !== round) return null;
-      const wind = windy ? air : null, field = blowing ? air?.gusts && gustField(air) : plain;
+      const wind = windy ? air : null, field = !blowing ? plain : !air ? null : layer === 'motion' ? breezeField(air) : air.gusts && gustField(air);
       // Two pixels a point are enough for the rain's texture, on any screen;
       // the other fields are smooth.
       if (amount || chance) picture((out, view) => paintRain(out, { ...view, amount, chance }), 2);
       const empty = !!field && picture((out, view) => paintField(out, { ...view, layer, field }), 1);
-      const figures = field && layer !== 'cloud' && layer !== 'storm';
+      const figures = field && NUMBERED.includes(layer);
       // The mountains shade the colours, but clouds are above them.
       if (map.getLayer('picture')) map.moveLayer('picture', layer === 'cloud' ? 'shores' : 'relief');
       if (figures) numbers(field, layer);
       if (wind) arrows(wind);
+      if (layer === 'motion') drift(air);
       show('picture', !!(amount || chance || field)); show('wind', !!wind); show('numbers', !!figures);
       return { layer, amount, chance, wind, field, empty };
     },
+    // Out of sight.
+    rest: () => drift(null),
     place({ lat, lon }, move) {
       marker.setLngLat([lon, lat]).addTo(map);
       if (move) map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 6) });

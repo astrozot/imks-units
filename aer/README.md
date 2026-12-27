@@ -36,6 +36,11 @@ Where rain is possible but that forecast is dry, the colour is the lightest
 blue. After about a week there are no amounts any more, only the chance, up to
 15 days ahead. The percentages of a place are read from the same forecasts.
 
+**Rain radar** (map): what radars measured in the last two hours, every 10
+minutes, and 90 minutes ahead along the rain's motion (`../js/radar.js`,
+described in Terra's README), with a strip of times of its own; **Now** is the
+latest measure. The time of the other maps stays what it was.
+
 **Rain in 24 hours**, **Fresh snow in 24 hours** (map): the totals of the 24
 hours from the time shown, with numbers; the legend says which. Fresh snow is
 0.7 cm for each mm of water, as it falls: it settles and melts later. Up to
@@ -46,13 +51,15 @@ Terra's rule (`stormLevel`): the lightning index of ICON-2I, for three days,
 and storm energy where rain is expected; ECMWF, after it and outside its map,
 has only the latter.
 
-**Gusts** (map): the strongest of the hour before, in km/h, from 20 with numbers.
+**Gusts** (map): the strongest of the hour before, in km/h.
 
 **Wind** (map): arrows at 10 m above the ground, longer and darker for
-stronger wind.
+stronger wind. **Wind in motion**: the same as particles drifting over its
+speed in colours (Terra's `windParticles`); it rests after three minutes
+without a touch, to spare the battery.
 
 **Temperature** (map): 2 m above the ground of the forecast's own terrain,
-with whole degrees on it. On all maps the mountains are faintly shaded
+in colours. On all maps the mountains are faintly shaded
 (Mapterhorn's elevations). The number of a place is another: see Model.
 **Clouds**: a veil as dense as the cover, darker for
 low cloud. **Snow**: the depth on the ground, in centimetres. Like the wind,
@@ -93,7 +100,7 @@ rain, but the hours, the days and the panorama work.
 
 - `app.js` the page (`showView`: the body's `data-view` is the view shown, and
   the style sheet hides what is not in it); `map.js` the map; `rain.js` colours, texture and picture
-  of the rain; `fields.js` those of temperature, clouds and snow; `pack-ahead.js` the forecast pack (`../terra/weather-pack.js`,
+  of the rain; `fields.js` those of the other maps; `radar.js` the rain radar's strip; `pack-ahead.js` the forecast pack (`../terra/weather-pack.js`,
   made by `../tools/weather-pack.mjs`) with files fetched ahead: the chance of
   rain whole, then two days of rain, of the layer shown and of the last one
   looked at;

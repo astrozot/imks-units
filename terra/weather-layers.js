@@ -1040,13 +1040,14 @@ export function fieldAt({ shape, u, v }, lon, lat) {
 // moves, and when the page is hidden, nothing is drawn; after IDLE_MS
 // without a touch, move or new time it stops too, to spare the battery.
 const PX_PER_KMH = .9, CELL = 24, FPS = 30, IDLE_MS = 60e3, FADE = .92;
-function windParticles(map, { onState = () => {} } = {}) {
+// `color()`: one colour for all, instead of the classes' (Aer's).
+export function windParticles(map, { onState = () => {}, color: ink = null, idle = IDLE_MS } = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'wind-particles'; canvas.setAttribute('aria-hidden', 'true');
   map.getCanvas().after(canvas);
   const ctx = canvas.getContext('2d');
   let field = null, flow = null, cols = 0, rows = 0, particles = [], running = false, wanted = false, frame = 0, last = 0, touched = 0, ratio = 1;
-  const colorOf = speed => { let c = WIND_CLASSES[0][1]; for (const [v, col] of WIND_CLASSES) if (speed >= v) c = col; return c; };
+  const colorOf = speed => { if (ink) return ink(); let c = WIND_CLASSES[0][1]; for (const [v, col] of WIND_CLASSES) if (speed >= v) c = col; return c; };
   // Screen velocity (px/s) of each cell of a coarse grid, from the field.
   function sample() {
     const { clientWidth: w, clientHeight: h } = map.getCanvas(), next = Math.min(2, devicePixelRatio || 1);
@@ -1082,7 +1083,7 @@ function windParticles(map, { onState = () => {} } = {}) {
     frame = requestAnimationFrame(draw);
     if (now - last < 1000 / FPS) return;
     const dt = Math.min(.1, (now - last) / 1000); last = now;
-    if (now - touched > IDLE_MS) { stop(); onState('idle'); return; }
+    if (now - touched > idle) { stop(); onState('idle'); return; }
     // Older trails fade.
     ctx.globalCompositeOperation = 'destination-in';
     ctx.fillStyle = `rgba(0, 0, 0, ${FADE})`;
