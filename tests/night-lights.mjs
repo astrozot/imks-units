@@ -2,7 +2,7 @@
 // once each across tile borders, only in built-up ground; beyond the
 // streets' reach, from the built-up land cover, as many as its area gives.
 import assert from 'node:assert/strict';
-import { roadLamps, buildingWindows, buildingHeights, buildingOutlines, nightBuildings, nightLights, windowShare, hourNear, litRoad, LAMP, LAMP_VALUES } from '../js/nightlights.js';
+import { roadLamps, buildingWindows, buildingHeights, buildingOutlines, nightBuildings, nightLights, triangulate, townHorizon, streetLines, streetGrids, WALL_VALUES, windowShare, hourNear, litRoad, LAMP, LAMP_VALUES } from '../js/nightlights.js';
 import { tileXY } from '../js/terrainmodel.js';
 
 const place = [45.88, 10.84], z = 14, [fx, fy] = tileXY(...place, z), x = Math.floor(fx), y = Math.floor(fy);
@@ -67,9 +67,22 @@ assert(dense[0] > 9 && dense[0] <= 13 && dense[1] > 17 && dense[1] < 20, `a cent
 const outlines = []; buildingOutlines(outlines, { place, extent: 1e5 }, { z, x, y }, { extent: 4096, features: [of(20, box(X, X, 40))] });
 assert.equal(outlines.length, 3 + 8); assert.equal(outlines[1], 20);
 const slope = { meshes: [mesh(1e4)], lamps: { extent: 1e4, points: new Float32Array(), windows: new Float32Array(), buildings: Float32Array.from(outlines) } }, houses = nightBuildings(slope);
-assert(houses.mapped && houses.walls.length === 24); const [ax, ay, bx, by, low, top] = houses.walls, mid = [outlines[3] + 20, outlines[4] - 20];
+assert(houses.mapped && houses.walls.length === 4 * WALL_VALUES); const [ax, ay, bx, by, low, top] = houses.walls, mid = [outlines[3] + 20, outlines[4] - 20];
 assert(Math.abs(top - 20 - mid[0] * .1) < 1 && low < top - 20, 'standing on the ground');
 assert((ay - by) * (ax - mid[0]) + (bx - ax) * (ay - mid[1]) > 0, 'walls face out');
-const strewn = nightBuildings({ meshes: surface.meshes }); assert(!strewn.mapped && strewn.walls.length > 2400);
-for (let k = 0; k < strewn.walls.length; k += 6) { const [a, b, c, d] = strewn.walls.subarray(k, k + 4); assert(b > -20 && d > -20 && Math.hypot((a + c) / 2, (b + d) / 2) > 10, 'only in the town, and not at the eye'); }
+const strewn = nightBuildings({ meshes: surface.meshes }); assert(!strewn.mapped && strewn.walls.length > 4000);
+for (let k = 0; k < strewn.walls.length; k += WALL_VALUES) { const [a, b, c, d] = strewn.walls.subarray(k, k + 4); assert(b > -20 && d > -20 && Math.hypot((a + c) / 2, (b + d) / 2) > 10, 'only in the town, and not at the eye'); }
+// Roofs: the whole outline but its courtyard.
+const covered = t => { let a = 0; for (let k = 0; k < t.length; k += 6) a += Math.abs((t[k + 2] - t[k]) * (t[k + 5] - t[k + 1]) - (t[k + 3] - t[k + 1]) * (t[k + 4] - t[k])) / 2; return a; };
+assert(Math.abs(covered(triangulate([0, 0, 0, 10, 10, 10, 10, 6, 4, 6, 4, 0])) - 64) < 1e-9, 'an L');
+assert(Math.abs(covered(triangulate([0, 0, 0, 10, 10, 10, 10, 0], [[2, 2, 4, 2, 4, 4, 2, 4], [6, 6, 8, 6, 8, 8, 6, 8]])) - 92) < 1e-9, 'two courtyards');
+// What a house 100 m north, 20 m high, hides.
+const flat = { walls: Float32Array.from([-10, 100, 10, 100, -5, 20, 0, 0, 1, 0]), reach: 1000, mapped: true }, toward = (az, alt) => [Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt)];
+{ const back = { ...flat, walls: Float32Array.from([10, 100, -10, 100, -5, 20, 0, 0, 1, 0]) }, hides = townHorizon(back, {});
+  assert(hides(toward(0, .15), 5e4) && !hides(toward(0, .25), 5e4) && !hides(toward(.3, .15), 5e4) && !hides(toward(0, .15), 90), 'behind it, not above, beside or before');
+  assert(!townHorizon(back, { lift: 60 })(toward(0, .15), 5e4) && !townHorizon(flat, {})(toward(0, .15), 5e4), 'not from above it, nor by a wall seen from inside'); }
+// A street 5.5 m wide on the ground.
+const lines = []; streetLines(lines, { place, extent: 1000 }, 0, { z, x, y }, { extent: 4096, features: [{ props: { class: 'minor' }, rings: [[0, 2000, 4096, 2000]] }] });
+const ground = streetGrids({ meshes: [mesh(1000)], lamps: { extent: 1000, streets: Float32Array.from(lines) } })[0], share = ground.data.reduce((s, v) => s + (v >> 5 === 1 ? (v & 31) / 31 : 0), 0) * (2000 / ground.size) ** 2;
+assert(ground.size === 2048 && ground.data.every((v, k) => !v || v >> 5 === 1 || v >> 5 === 5 && k >= 2048 * 1024) && share / 5.5 > 1000 && share / 5.5 < 2001, `a strip of asphalt (${(share / 5.5).toFixed(0)} m)`);
 console.log('Night lights: lamps along streets in towns, once each; farther out from the built-up area');

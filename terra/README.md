@@ -1000,8 +1000,11 @@ current time (night is night: moonlit, or a silhouette under the stars).
 **Light** opens a slider for any time of day, and a row of days: today and the next six, the forecast's range, so a panorama shows the forecast weather (air, snow, clouds) and the Sun of the day chosen; **Now** returns to the present. The thumb and the time follow the finger at once; the view (sky, shadows, air and snow) follows a moment later, a few times a second while dragging, and settles on release.
 
 **Layers** in the panorama's bar sets the **Outline** (the skyline line; always
-on over the camera), the **Sky** (Forecast or Clear) and the **Ground**, the
-same settings as Options › Panorama.
+on over the camera), the **Sky** (Forecast or Clear), the **Ground**, the
+towns' **Lights** (On or Off), and when their **Buildings** and **Streets** are
+shown (Off, Night or Always): the same settings as Options › Panorama. At first
+buildings show at night only, since by day a guessed height would hide real
+mountains; streets show always.
 
 **Ground colours** (Panorama in Options, or **Ground** under **Layers** in the
 panorama: Cover, Rocks, Survey) colour the mountains by their land
@@ -1176,17 +1179,21 @@ After dusk the panorama shows the lights of towns (`js/nightlights.js`). They
 are plausible, not surveyed: lamps are spaced along the OpenStreetMap streets
 within 4 km, where ESA WorldCover has built-up ground, and farther out are
 spread over the built-up ground itself. Terrain hides them, and so do
-the OpenStreetMap buildings within 4 km: these are not drawn by day, but at
-night they darken what is behind them (the mountains stay faintly visible) and
-their walls and the streets catch the light of the lamps near them, and
+the OpenStreetMap buildings within 4 km, also where these are not shown. Shown
+(from dusk, or by day too), they stand solid in the view, in the light of the
+Sun, the sky and the Moon and in the mountains' and clouds' shadow, but cast
+none themselves, with flat roofs and doors toward the street,
+and the names of what is behind them are left out (not over the camera). Their
+colours, windows and doors are invented; their walls and the streets catch the light of the lamps near them, and
 within some 200 m the walls have windows (regular rows: no map has the real
 ones), lit by the hour like the others. Most have
 no height in OpenStreetMap; it is then estimated from the known heights within
 some 150 m and from how densely the ground is built (two floors where houses
 stand apart, four in a dense centre, one for sheds). Where a kept landscape
 has no outlines, invisible houses strewn over the built-up ground hide a
-likely share of the lights. Rise and set times, the skyline and the names of
-peaks never count buildings. Windows are placed on the OpenStreetMap building outlines, or over
+likely share of the lights. Rise and set times never count buildings. The ground
+shows the OpenStreetMap streets within 4 km in asphalt with its pavements, paving,
+gravel or railway ballast. Windows are placed on the OpenStreetMap building outlines, or over
 the built-up ground farther out, and are lit by the hour: most go dark between
 22 and midnight (the device's clock, or the Sun's time at places far from its
 time zone). Lakes and the sea mirror the lights near the shore as streaks that
@@ -1194,7 +1201,7 @@ follow the wind. In the shelter of a mountain a lake is smooth; the wind comes
 back over it in patches, more of them farther from the shore. They need no download beyond the water outlines' tiles, so saved
 areas have them too.
 
-Buildings and individual trees are not modelled. GPS updates run while the
+Individual trees are not modelled. GPS updates run while the
 app is open; this is not background route recording.
 
 ## Advanced: import a region

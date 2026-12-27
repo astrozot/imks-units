@@ -89,7 +89,7 @@ export function createAerialPerspective(gl){
   gl.uniform3fv(loc('cameraRight'),rotation.slice(0,3));gl.uniform3fv(loc('cameraUp'),rotation.slice(3,6));gl.uniform3fv(loc('cameraForward'),rotation.slice(6,9));
   gl.uniform2f(loc('cameraSize'),W,H);gl.uniform1f(loc('cameraRadius'),radius);gl.uniform1i(loc('cameraGnomonic'),gnomonic);gl.uniform1f(loc('aerialFar'),far);
   gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,WIDTH,HEIGHT);gl.drawArrays(gl.TRIANGLES,0,3);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
- },bind(targetProgram){
-  ['aerialRadiance','aerialTransmission','aerialSingle'].forEach((name,i)=>{gl.activeTexture(gl.TEXTURE14+i);gl.bindTexture(gl.TEXTURE_2D,textures[i]);gl.uniform1i(gl.getUniformLocation(targetProgram,name),14+i);});gl.uniform1f(gl.getUniformLocation(targetProgram,'aerialFar'),far);
+ },bind(targetProgram,unit=14){
+  ['aerialRadiance','aerialTransmission','aerialSingle'].forEach((name,i)=>{gl.activeTexture(gl.TEXTURE0+unit+i);gl.bindTexture(gl.TEXTURE_2D,textures[i]);gl.uniform1i(gl.getUniformLocation(targetProgram,name),unit+i);});gl.uniform1f(gl.getUniformLocation(targetProgram,'aerialFar'),far);
  },get builds(){return builds;},dispose(){transport.dispose();textures.forEach(t=>gl.deleteTexture(t));gl.deleteFramebuffer(fbo);gl.deleteVertexArray(vao);gl.deleteProgram(program);}};
 }

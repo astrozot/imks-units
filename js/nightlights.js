@@ -19,6 +19,18 @@ const BUILT_UP = 5; // terrainlandcover.js class index
 const LAMPS = { trunk: [36, 300, 4], primary: [34, 300, 4], secondary: [32, 240, 4], tertiary: [30, 180, 4], minor: [30, 120, 2.5], service: [45, 70, 1.5], pedestrian: [25, 80, 1] };
 const lampOf = p => p.brunnel === 'tunnel' ? null : LAMPS[p.class === 'path' ? p.subclass : p.class] || null;
 export const LAMP_LAYER = 'transportation', litRoad = p => !!lampOf(p);
+// The streets as the ground shows them: metres wide, and what they are made
+// of (streetGrids): 1 asphalt, 2 paving, 3 gravel, 4 railway ballast; 5, the
+// pavement along streets in a town, is added there.
+const WIDTHS = { motorway: 11, trunk: 10, primary: 9, secondary: 8, tertiary: 7, minor: 5.5, service: 3.5, busway: 6, raceway: 9, track: 3 };
+const surfaceOf = p => {
+  if (p.brunnel === 'tunnel') return null;
+  if (p.class === 'rail' || p.class === 'transit') return p.subclass === 'subway' || p.subclass === 'tram' ? null : [4, 4];
+  if (p.class === 'path') return p.subclass === 'platform' ? null : p.subclass === 'pedestrian' ? [5, 2] : p.subclass === 'cycleway' ? [2.5, p.surface === 'unpaved' ? 3 : 1] : [1.6, p.surface === 'paved' ? 2 : 3];
+  const width = WIDTHS[p.class];
+  return width ? [width, p.surface === 'unpaved' || p.class === 'track' && p.surface !== 'paved' ? 3 : 1] : null;
+};
+export const groundStreet = p => !!surfaceOf(p);
 // Built-up ground per lamp (m²) and a lamp there, where streets are not known.
 const AREA_PER_LAMP = 2200, AREA_LAMP = 130, BLOCK = 31, MOST = 40000, LAMP_HEIGHT = 8;
 export const LAMP_VALUES = 8;
@@ -70,6 +82,67 @@ export function roadLamps(out, { place, inner = 0, extent }, { z, x, y }, tile) 
       }
     }
   }
+}
+
+// One tile's streets for the ground, appended to `out`, each as [points
+// (negative: an area, a square), width, material, ring, then east, north per
+// point]; lines or areas, as `tile` has them.
+export function streetLines(out, { place, extent }, ring, { z, x, y }, tile, areas = false) {
+  const n = 2 ** z, reach = extent * 1.05;
+  for (const f of tile.features) {
+    const [width, material] = surfaceOf(f.props);
+    for (const line of f.rings) {
+      const points = []; let near = false, area = 0;
+      for (let i = 0; i < line.length; i += 2) {
+        const [e, m] = localXY(place, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + line[i + 1] / tile.extent) / n))) / RAD, (x + line[i] / tile.extent) / n * 360 - 180), j = (i + 2) % line.length;
+        points.push(e, m); near ||= Math.abs(e) < reach && Math.abs(m) < reach; area += line[i] * line[j + 1] - line[j] * line[i + 1];
+      }
+      if (!near || areas && area <= 0) continue;
+      out.push(areas ? -points.length / 2 : points.length / 2, width, material, ring); for (const p of points) out.push(p);
+    }
+  }
+}
+// Each ring's streets as a grid over its land cover, a whole number of texels
+// to one of the cover's: material << 5 | share of the texel (0–31); null
+// where there are none. { size, data }, rows from the south.
+const STREET_GRID = 2048, PAVEMENT = 3.5, gridsOf = new WeakMap();
+export function streetGrids(surface) {
+  const lines = surface.lamps?.streets, rings = surface.meshes.filter(m => m.grid);
+  if (!lines?.length || !rings.every(m => m.cover?.classes)) return null;
+  if (gridsOf.has(surface)) return gridsOf.get(surface);
+  const grids = surface.meshes.map(m => { const ring = rings.indexOf(m); return ring >= 0 && ring < LAMP_RINGS && m.grid.extent <= surface.lamps.extent ? { size: m.cover.size * Math.max(1, Math.round(STREET_GRID / m.cover.size)), extent: m.grid.extent, ring } : null; });
+  grids.forEach((g, index) => {
+    if (!g) return;
+    const cover = surface.meshes[index].cover, block = g.size / cover.size, town = (u, v) => cover.classes[Math.floor(v / block) * cover.size + Math.floor(u / block)] === BUILT_UP;
+    const { size, extent } = g, data = g.data = new Uint8Array(size * size), scale = size / (2 * extent);
+    const put = (at, share, material) => { const v = Math.round(Math.min(1, share) * 31), old = data[at] & 31; if (v > old || v === old && v && material < data[at] >> 5) data[at] = material << 5 | v; };
+    for (let k = 0; k < lines.length;) {
+      const n = Math.abs(lines[k]), area = lines[k] < 0, half = lines[k + 1] / 2 * scale, material = lines[k + 2], ring = lines[k + 3], c = k + 4, k0 = k; k = c + 2 * n;
+      if (ring !== g.ring) continue;
+      const X = i => (lines[c + 2 * i] + extent) * scale - .5, Y = i => (lines[c + 2 * i + 1] + extent) * scale - .5;
+      if (area) {
+        let low = Infinity, high = -Infinity; for (let i = 0; i < n; i++) { low = Math.min(low, Y(i)); high = Math.max(high, Y(i)); }
+        for (let j = Math.max(0, Math.ceil(low)); j <= Math.min(size - 1, high); j++) {
+          const cuts = []; for (let i = 0; i < n; i++) { const a = Y(i), b = Y((i + 1) % n); if (a <= j !== b <= j) cuts.push(X(i) + (X((i + 1) % n) - X(i)) * (j - a) / (b - a)); }
+          cuts.sort((a, b) => a - b); for (let i = 0; i + 1 < cuts.length; i += 2) for (let u = Math.max(0, Math.ceil(cuts[i])); u <= Math.min(size - 1, cuts[i + 1]); u++) put(j * size + u, 1, material);
+        }
+      } else for (let i = 0; i + 1 < n; i++) {
+        const ax = X(i), ay = Y(i), dx = X(i + 1) - ax, dy = Y(i + 1) - ay, l2 = dx * dx + dy * dy || 1e-9, side = material === 1 && lines[k0 + 1] >= 5 ? PAVEMENT * scale : 0, w = half + side + 1;
+        for (let v = Math.max(0, Math.ceil(Math.min(ay, ay + dy) - w)); v <= Math.min(size - 1, Math.max(ay, ay + dy) + w); v++) {
+          // Along the row only what is near the line.
+          let from = Math.min(ax, ax + dx) - w, to = Math.max(ax, ax + dx) + w;
+          if (Math.abs(dy) > 1e-6) { const at = ax + dx * (v - ay) / dy, wide = w * Math.sqrt(l2) / Math.abs(dy); from = Math.max(from, at - wide); to = Math.min(to, at + wide); }
+          for (let u = Math.max(0, Math.ceil(from)); u <= Math.min(size - 1, to); u++) {
+            const t = Math.max(0, Math.min(1, ((u - ax) * dx + (v - ay) * dy) / l2)), d = Math.hypot(ax + t * dx - u, ay + t * dy - v), share = Math.min(1, half + .5 - d, 2 * half);
+            if (share > .03) put(v * size + u, share, material);
+            if (side && share < .5 && half + side + .5 - d > .03 && town(u, v)) put(v * size + u, Math.min(1, half + side + .5 - d), 5);
+          }
+        }
+      }
+    }
+  });
+  gridsOf.set(surface, grids);
+  return grids;
 }
 
 // Most buildings have no height in OpenStreetMap (OpenMapTiles then says 5 m;
@@ -231,25 +304,84 @@ export function nightLights(surface) {
   return Float32Array.from(out);
 }
 
-// What hides the lights: the walls of the buildings, six numbers each (from
-// east, north to east, north, seen from outside running to the right; bottom
-// and top, heights as nightLights), known out to `reach` m. Where no outlines
-// came with the surface, houses are strewn over the built-up land around the
-// eye: which light is hidden is then a guess, how many are not, and no light
-// falls on them (mapped: false).
-const HOUSE = 7, HOUSES = 1500, CLEAR = 25;
+// What hides the lights, and stands there at night: the walls of the
+// buildings, WALL_VALUES numbers each (from east, north to east, north, seen
+// from outside running to the right; bottom and top, heights as nightLights;
+// the ground at either end; how many doors; a random number of the building),
+// known out to `reach` m, and the flat roofs of those near, three corners
+// (east, north, height) to a triangle. Where no outlines came with the
+// surface, houses are strewn over the built-up land around the eye: which
+// light is hidden is then a guess, how many are not, and the houses never
+// show (mapped: false).
+export const WALL_VALUES = 10;
+const HOUSE = 7, HOUSES = 1500, CLEAR = 25, ROOFS = 1200, DOORS = 400, townsOf = new WeakMap();
+const signedArea = p => { let a = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1]; } return a / 2; };
+// The triangles of an outline (clockwise) with holes (the other way): each
+// hole is joined to it by a cut, then ears are clipped off. → x, y, …
+export function triangulate(outer, holes = []) {
+  let ring = []; for (let i = 0; i < outer.length; i += 2) ring.push([outer[i], outer[i + 1]]);
+  const side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), right = h => { let k = 0; for (let i = 2; i < h.length; i += 2) if (h[i] > h[k]) k = i; return k; };
+  for (const h of holes.map(h => [h, right(h)]).sort((a, b) => b[0][b[1]] - a[0][a[1]])) {
+    const p = [h[0][h[1]], h[0][h[1] + 1]]; let best = -1, near = Infinity;
+    // The nearest corner that sees it.
+    for (let i = 0; i < ring.length; i++) {
+      const q = ring[i], d = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2;
+      if (d >= near || q[0] < p[0]) continue;
+      let open = true; for (let j = 0; open && j < ring.length; j++) { const a = ring[j], b = ring[(j + 1) % ring.length]; if (a !== q && b !== q && side(p, q, a) * side(p, q, b) < 0 && side(a, b, p) * side(a, b, q) < 0) open = false; }
+      if (open) { best = i; near = d; }
+    }
+    if (best < 0) continue;
+    const cut = []; for (let i = 0; i <= h[0].length; i += 2) { const k = (h[1] + i) % h[0].length; cut.push([h[0][k], h[0][k + 1]]); }
+    ring.splice(best + 1, 0, ...cut, [...ring[best]]);
+  }
+  const out = [];
+  for (let i = 0, idle = 0; ring.length > 3 && idle <= ring.length;) {
+    const n = ring.length, a = ring[(i + n - 1) % n], b = ring[i % n], c = ring[(i + 1) % n], turn = side(a, b, c);
+    let ear = turn < 0; if (ear) for (const p of ring) if (p !== a && p !== b && p !== c && !(p[0] === a[0] && p[1] === a[1]) && !(p[0] === b[0] && p[1] === b[1]) && !(p[0] === c[0] && p[1] === c[1]) && side(a, b, p) <= 0 && side(b, c, p) <= 0 && side(c, a, p) <= 0) { ear = false; break; }
+    if (ear || turn === 0) { if (ear) out.push(...a, ...b, ...c); ring.splice(i % n, 1); idle = 0; i = i % n; } else { i = (i + 1) % n; idle++; }
+  }
+  if (ring.length === 3) out.push(...ring[0], ...ring[1], ...ring[2]);
+  return out;
+}
 export function nightBuildings(surface) {
-  const rings = surface.meshes.filter(m => m.grid), known = surface.lamps?.buildings, walls = [];
+  if (townsOf.has(surface)) return townsOf.get(surface);
+  const rings = surface.meshes.filter(m => m.grid), known = surface.lamps?.buildings, walls = [], roofs = [];
   if (!rings.length) return null;
   const ground = (x, y) => { const far = Math.max(Math.abs(x), Math.abs(y)), m = rings.find(r => far < r.grid.extent); return m ? groundAt(m.grid, x, y) : NaN; };
   if (known) {
-    for (let k = 0; k < known.length;) {
-      const n = known[k], height = known[k + 1], under = known[k + 2], c = k + 3; let e = 0, m = 0; k = c + 2 * n;
-      for (let i = c; i < k; i += 2) { e += known[i]; m += known[i + 1]; }
-      const h = ground(e / n, m / n);
-      if (Number.isFinite(h)) for (let i = 0; i < n; i++) { const a = c + 2 * i, b = c + 2 * ((i + 1) % n); walls.push(known[a], known[a + 1], known[b], known[b + 1], under > 0 ? h + under : h - 5, h + height); }
+    // Where streets run, in cells of 8 m: a door opens on them.
+    const lines = surface.lamps.streets ?? [], streets = new Set(), cell = (x, y) => Math.floor(x / 8) * 4096 + Math.floor(y / 8);
+    for (let k = 0; k < lines.length;) {
+      const n = Math.abs(lines[k]), c = k + 4; k = c + 2 * n;
+      for (let i = c; i + 3 < k; i += 2) { const dx = lines[i + 2] - lines[i], dy = lines[i + 3] - lines[i + 1], many = Math.ceil(Math.hypot(dx, dy) / 5) || 1; for (let j = 0; j <= many; j++) { const x = lines[i] + dx * j / many, y = lines[i + 1] + dy * j / many; if (Math.abs(x) < DOORS + 30 && Math.abs(y) < DOORS + 30) streets.add(cell(x, y)); } }
     }
-    return { walls: Float32Array.from(walls), reach: surface.lamps.extent, mapped: true };
+    const onStreet = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (streets.has(cell(x + i * 8, y + j * 8))) return true; return false; };
+    let outer = null; const roof = () => { if (outer) { const t = triangulate(outer.ring, outer.holes); for (let i = 0; i < t.length; i += 2) roofs.push(t[i], t[i + 1], outer.top); } outer = null; };
+    for (let k = 0; k < known.length;) {
+      const n = known[k], height = known[k + 1], under = known[k + 2], c = k + 3, ring = Array.from(known.subarray(c, c + 2 * n)); let e = 0, m = 0; k = c + 2 * n;
+      for (let i = 0; i < ring.length; i += 2) { e += ring[i] / n; m += ring[i + 1] / n; }
+      const h = ground(e, m), away = Math.hypot(e, m), whole = signedArea(ring) < 0;
+      if (whole) roof();
+      if (!Number.isFinite(h)) continue;
+      // A hole stands on its house's height, not its own ground's.
+      const top = !whole && outer ? outer.top : h + height, seed = whole || !outer ? hash(Math.round(e), Math.round(m), 31) : outer.seed, first = walls.length;
+      let longest = -1, length = 0, doors = 0;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, ax = ring[2 * i], ay = ring[2 * i + 1], bx = ring[2 * j], by = ring[2 * j + 1], L = Math.hypot(bx - ax, by - ay); let many = 0;
+        if (away < DOORS && whole && !(under > 0) && L >= 3) {
+          if (L > length) { length = L; longest = walls.length; }
+          if (onStreet((ax + bx) / 2 - (by - ay) / L * 7, (ay + by) / 2 + (bx - ax) / L * 7)) doors += many = Math.max(1, Math.round(L / 18));
+        }
+        const ga = ground(ax, ay), gb = ground(bx, by);
+        walls.push(ax, ay, bx, by, under > 0 ? h + under : Math.min(h, ga || h, gb || h) - 5, top, Number.isFinite(ga) ? ga : h, Number.isFinite(gb) ? gb : h, many, seed);
+      }
+      if (!doors && longest >= first) walls[longest + 8] = 1;
+      if (whole) { if (away < ROOFS) outer = { ring, holes: [], top, seed }; } else outer?.holes.push(ring);
+    }
+    roof();
+    const town = { walls: Float32Array.from(walls), roofs: Float32Array.from(roofs), reach: surface.lamps.extent, mapped: true };
+    townsOf.set(surface, town);
+    return town;
   }
   if (!rings.every(m => m.cover?.classes)) return null;
   const reach = Math.min(HOUSES, rings.at(-1).grid.extent), n = Math.floor(reach / BLOCK);
@@ -257,7 +389,27 @@ export function nightBuildings(surface) {
     const x = (i + .3 + .4 * hash(i, j, 21)) * BLOCK, y = (j + .3 + .4 * hash(i, j, 22)) * BLOCK, m = rings.find(r => Math.max(Math.abs(x), Math.abs(y)) < r.grid.extent);
     if (!m || Math.hypot(x, y) < CLEAR || !builtAt(m.cover, m.grid.extent, x, y)) continue;
     const h = groundAt(m.grid, x, y), top = h + 6.5 + 4 * hash(i, j, 23), box = [x - HOUSE, y - HOUSE, x - HOUSE, y + HOUSE, x + HOUSE, y + HOUSE, x + HOUSE, y - HOUSE];
-    if (Number.isFinite(h)) for (let k = 0; k < 8; k += 2) walls.push(box[k], box[k + 1], box[(k + 2) % 8], box[(k + 3) % 8], h - 5, top);
+    if (Number.isFinite(h)) for (let k = 0; k < 8; k += 2) walls.push(box[k], box[k + 1], box[(k + 2) % 8], box[(k + 3) % 8], h - 5, top, h, h, 0, 0);
   }
-  return { walls: Float32Array.from(walls), reach, mapped: false };
+  return { walls: Float32Array.from(walls), roofs: new Float32Array(), reach, mapped: false };
+}
+// What the buildings hide from an eye at `shift` (m) and `lift`: (direction,
+// metres) → whether a house nearer than that stands before it.
+const NEARER = [0, 150, 300, 600, 1200, 2500, Infinity], BINS = 1440;
+export function townHorizon(town, { shift = [0, 0], lift = 0, bend = .87 } = {}) {
+  const tops = NEARER.map(() => new Float32Array(BINS).fill(-9)), w = town.walls, step = 2 * Math.PI / BINS;
+  for (let k = 0; k < w.length; k += WALL_VALUES) {
+    const ax = w[k] - shift[0], ay = w[k + 1] - shift[1], bx = w[k + 2] - shift[0], by = w[k + 3] - shift[1], cross = (ay - by) * ax + (bx - ax) * ay, up = w[k + 5] - lift;
+    // As they are drawn: an eye below its roof sees out of its own house.
+    if (up > 0 && cross >= 0) continue;
+    const from = Math.atan2(ax, ay); let turn = Math.atan2(bx, by) - from; if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
+    const low = Math.min(from, from + turn), first = Math.ceil(low / step - .5), last = Math.floor((low + Math.abs(turn)) / step - .5);
+    for (let i = first; i <= last; i++) {
+      const a = (i + .5) * step, facing = Math.sin(a) * (ay - by) + Math.cos(a) * (bx - ax);
+      if (Math.abs(facing) < 1e-9) continue;
+      const r = Math.max(.1, cross / facing), t = (up - bend * r * r / (2 * 6371008.8)) / r, bin = ((i % BINS) + BINS) % BINS;
+      for (let s = NEARER.length - 1; s > 0 && r < NEARER[s]; s--) if (t > tops[s][bin]) tops[s][bin] = t;
+    }
+  }
+  return (v, distance) => { let s = 0; while (s + 1 < NEARER.length && NEARER[s + 1] <= distance) s++; if (distance > 2500) s = NEARER.length - 1; const flat = Math.hypot(v[0], v[1]); return flat > 1e-6 && v[2] / flat < tops[s][((Math.floor(Math.atan2(v[0], v[1]) / step) % BINS) + BINS) % BINS]; };
 }

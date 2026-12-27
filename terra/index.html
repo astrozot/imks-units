@@ -371,6 +371,9 @@
       <div class="group">
         <label class="row"><span>Skyline outline</span><input id="skyline" class="switch" type="checkbox"></label>
         <label class="row"><span>Weather from the forecast</span><input id="weather" class="switch" type="checkbox"></label>
+        <label class="row"><span>Town lights</span><input id="panoLights" class="switch" type="checkbox"></label>
+        <label class="row"><span>Buildings</span><select id="panoBuildings"><option value="off">Off</option><option value="night">Night</option><option value="always">Always</option></select></label>
+        <label class="row"><span>Streets</span><select id="panoStreets"><option value="off">Off</option><option value="night">Night</option><option value="always">Always</option></select></label>
         <label class="row"><span>Phone model</span><select id="phone-model" aria-label="Phone model, for the camera's field of view"></select></label>
         <div class="row stacked"><span>Ground colours</span><div id="pano-ground" class="modes pano-ground" role="radiogroup" aria-label="Panorama ground colours"><button type="button" role="radio" data-ground="cover" aria-checked="true">Land cover</button><button type="button" role="radio" data-ground="rocks" aria-checked="false">Rock types</button><button type="button" role="radio" data-ground="maps" aria-checked="false">Survey maps</button></div></div>
         <div class="row stacked"><span>Labels</span><div class="chips" id="label-chips">
@@ -487,6 +490,9 @@
       <div id="skyline-modes" class="time-sky" role="group" aria-label="Skyline outline"><span>Outline</span><button type="button" data-skyline="on" aria-pressed="false" title="The skyline drawn as a thin line">On</button><button type="button" data-skyline="off" aria-pressed="true">Off</button></div>
       <div class="time-sky" role="group" aria-label="Sky"><span>Sky</span><button id="sky-forecast" type="button" aria-pressed="true">Forecast</button><button id="sky-clear" type="button" aria-pressed="false">Clear</button></div>
       <div id="ground-modes" class="time-sky" role="group" aria-label="Ground colours"><span>Ground</span><button type="button" data-ground="cover" aria-pressed="true" title="Land cover: forest, meadow, rock, ice">Cover</button><button type="button" data-ground="rocks" aria-pressed="false" title="Geological map: rock types">Rocks</button><button type="button" data-ground="maps" aria-pressed="false" title="Geological map: each survey's own colours">Survey</button></div>
+      <div class="time-sky" role="group" aria-label="Lights"><span>Lights</span><button type="button" data-town="lights" data-value="on" aria-pressed="false">On</button><button type="button" data-town="lights" data-value="off" aria-pressed="false">Off</button></div>
+      <div class="time-sky" role="group" aria-label="Buildings"><span>Buildings</span><button type="button" data-town="buildings" data-value="off" aria-pressed="false">Off</button><button type="button" data-town="buildings" data-value="night" aria-pressed="false">Night</button><button type="button" data-town="buildings" data-value="always" aria-pressed="false">Always</button></div>
+      <div class="time-sky" role="group" aria-label="Streets"><span>Streets</span><button type="button" data-town="streets" data-value="off" aria-pressed="false">Off</button><button type="button" data-town="streets" data-value="night" aria-pressed="false">Night</button><button type="button" data-town="streets" data-value="always" aria-pressed="false">Always</button></div>
     </div>
     <div id="height-panel" class="time-panel height-panel" hidden>
       <div class="time-head"><span id="height-label"></span><button id="height-ground" type="button">Ground</button></div>
@@ -500,7 +506,7 @@
       <button id="mountain-time" class="glass" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-clock"/></svg><span>Time</span></button>
       <button id="mountain-height" class="glass" type="button" aria-pressed="false" title="Raise the eye above the ground"><svg aria-hidden="true"><use href="#i-height"/></svg><span>Height</span></button>
       <button id="mountain-labels-toggle" class="glass" type="button" aria-pressed="true"><svg aria-hidden="true"><use href="#i-tag"/></svg><span>Labels</span></button>
-      <button id="mountain-layers" class="glass" type="button" aria-pressed="false" title="Skyline outline, sky and ground colours"><svg aria-hidden="true"><use href="#i-layers"/></svg><span>Layers</span></button>
+      <button id="mountain-layers" class="glass" type="button" aria-pressed="false" title="What the panorama shows"><svg aria-hidden="true"><use href="#i-layers"/></svg><span>Layers</span></button>
       <button id="mountain-refresh" class="glass" type="button" hidden>Update here</button>
       <button id="mountain-north" class="glass" type="button" hidden>North</button>
       <button id="mountain-zoom-in" class="glass zoom-btn" type="button" aria-label="Zoom in on mountains">+</button>

@@ -48,6 +48,7 @@ for (const [properties, hike, cycle, footway] of [
   assert.equal(evaluate(cyclingFilter, p), cycle, JSON.stringify(p));
   assert.equal(evaluate(footwayFilter, p), footway, JSON.stringify(p));
 }
+assert.deepEqual(preferences({ panoLights: false, panoBuildings: 'always', panoStreets: 'day' }), { ...DEFAULTS, panoLights: false, panoBuildings: 'always' });
 assert.deepEqual(preferences({ labels: { peaks: false, water: 'no' } }).labels, { ...DEFAULTS.labels, peaks: false });
 const style = mapStyle({ vector: { type: 'vector', tiles: ['https://example.test/{z}/{x}/{y}'] }, dem: { type: 'raster-dem', tiles: ['https://example.test/dem/{z}/{x}/{y}'] }, contour: { type: 'vector', tiles: ['https://example.test/contour/{z}/{x}/{y}'] }, settings: preferences({ hiking: '#123456', cycling: '#654321', pois: false }) });
 assert.equal(new Set(style.layers.map(l => l.id)).size, style.layers.length);

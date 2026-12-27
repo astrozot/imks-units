@@ -1,15 +1,28 @@
 import {createAerialPerspective,AERIAL_GLSL} from './aerialperspective.js';
-import { physicalSky, skyRadiance, displayRadiance, SCATTERING_GLSL, scatteringUniforms, RAYLEIGH } from './scattering.js';
+import { physicalSky, skyRadiance, displayRadiance, sourceTransmission, SCATTERING_GLSL, scatteringUniforms, RAYLEIGH } from './scattering.js';
 import { terrainGpuMesh, terrainDrawGroups, TERRAIN_VERTEX_STRIDE } from './terrainlighting.js';
 import { lightVector } from './terrainmesh.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
 import { LAKE_PALETTE } from './terrainlakes.js';
 import { ICE_ALTITUDES, ICE_DEPTHS } from './lakeice.js';
 import { CLOUD_GLSL, cloudUniforms, setCloudUniforms, cloudShade } from './cloudlayer.js';
-import { LAMP_VALUES } from './nightlights.js';
+import { LAMP_VALUES, WALL_VALUES } from './nightlights.js';
 // Geometry only carries shape. Shading normals and Sun/Moon shadows are
 // per-pixel lookups into per-ring textures derived from the height grids, so
 // triangle edges and mesh simplification never show in the lighting.
+// The colour and share of the streets at q in a ring's cover texture; 1
+// asphalt, 2 paving, 3 gravel, 4 ballast, 5 pavement (streetGrids).
+const STREET_GLSL = `const vec3 STREET[6]=vec3[6](vec3(0),vec3(0.105,0.105,0.11),vec3(0.165,0.158,0.15),vec3(0.33,0.29,0.22),vec3(0.17,0.15,0.135),vec3(0.15,0.149,0.147));
+vec4 streetAt(highp usampler2D map,float E,vec2 q,float pixel){
+ ivec2 size=textureSize(map,0);
+ vec2 t=(q+E)/(2.0*E)*vec2(size)-0.5,f=fract(t);ivec2 i=ivec2(floor(t));vec4 sum=vec4(0);
+ for(int k=0;k<4;k++){
+  ivec2 o=ivec2(k&1,k>>1);uint c=texelFetch(map,clamp(i+o,ivec2(0),size-1),0).g;
+  float w=(o.x==1?f.x:1.0-f.x)*(o.y==1?f.y:1.0-f.y)*float(c&31u)/31.0;
+  sum+=vec4(STREET[min(c>>5,5u)],1)*w;
+ }
+ return sum*(1.0-smoothstep(6.0,24.0,pixel*float(size.x)/(2.0*E)));
+}`;
 const vertex = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 position;
@@ -515,8 +528,12 @@ const float LUSH[12]=float[12](0.0,1.0,1.0,1.0,0.6,0.0,0.0,0.0,0.0,1.0,1.0,0.6);
 // of sunlit rock comes from the light, not the surface.
 const vec3 ROCK=vec3(0.46);
 vec3 slopeAlbedo(vec3 n){return mix(vec3(0.18,0.21,0.16),ROCK,1.0-smoothstep(0.15,0.65,n.z));}
+// Between the houses close by a town's ground is its own dark grey, not the
+// colour that its roofs and streets have together from afar (townGround: 1).
+float townGround=0.0;
 vec4 material(uint c,vec3 n){
  c&=127u;
+ if(c==5u)return vec4(mix(COVER[c],vec3(0.13,0.129,0.127),townGround),LUSH[c]*(1.0-townGround));
  if(c==0u)return vec4(slopeAlbedo(n),0.5);
  return vec4(mix(COVER[c],ROCK,LUSH[c]*(1.0-smoothstep(0.3,0.6,n.z))),LUSH[c]);
 }
@@ -526,15 +543,21 @@ vec4 drapeOf(uvec4 t){return (t.r&128u)!=0u?vec4(vec3(t.gba)/255.0,1.0):vec4(0);
 // Blend the four nearest classes' materials (bilinear in colour), so 10 m
 // class edges are soft rather than blocky. Returns albedo and vegetation;
 // drape: the geological colour, premultiplied by its weight, blended alike.
-vec4 coverAt(highp usampler2D map,float E,vec2 q,vec3 n,out vec4 drape){
- ivec2 size=textureSize(map,0),m=size-1;
+// block: texels of the map to one of the cover's (with streets, below).
+vec4 coverAt(highp usampler2D map,int block,float E,vec2 q,vec3 n,out vec4 drape){
+ ivec2 size=textureSize(map,0)/block,m=size-1;
  vec2 t=(q+E)/(2.0*E)*vec2(size)-0.5,f=fract(t);ivec2 i=ivec2(floor(t));
- uvec4 ta=texelFetch(map,clamp(i,ivec2(0),m),0),tb=texelFetch(map,clamp(i+ivec2(1,0),ivec2(0),m),0);
- uvec4 tc=texelFetch(map,clamp(i+ivec2(0,1),ivec2(0),m),0),td=texelFetch(map,clamp(i+ivec2(1,1),ivec2(0),m),0);
+ uvec4 ta=texelFetch(map,clamp(i,ivec2(0),m)*block,0),tb=texelFetch(map,clamp(i+ivec2(1,0),ivec2(0),m)*block,0);
+ uvec4 tc=texelFetch(map,clamp(i+ivec2(0,1),ivec2(0),m)*block,0),td=texelFetch(map,clamp(i+ivec2(1,1),ivec2(0),m)*block,0);
  vec4 a=material(ta.r,n),b=material(tb.r,n),c=material(tc.r,n),d=material(td.r,n);
  drape=mix(mix(drapeOf(ta),drapeOf(tb),f.x),mix(drapeOf(tc),drapeOf(td),f.x),f.y);
  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
 }
+// Streets (setStreets) ride there too, in G: material << 5 | share of the
+// texel. → albedo, share; they fade where a pixel spans many texels.
+uniform ivec2 streetBlock;   // this ring's block and the next's; 0: none
+uniform float streetShare;   // 0: not shown now
+${STREET_GLSL}
 // Geological map colours as ground albedo: their sRGB made linear and
 // scaled, so the palest (~0.9) stays below fresh snow and shading reads.
 const float DRAPE_ALBEDO=0.6;
@@ -954,8 +977,14 @@ void main(){
  vec2 variation=vec2(0);
  if(!paper){
   vec4 drape=vec4(0),nextDrape=vec4(0);
-  vec4 surface=hasCover?coverAt(coverMap,extent,G,n,drape):vec4(slopeAlbedo(n),0.5);
-  if(edge>0.0&&nextHasCover){surface=mix(surface,coverAt(nextCoverMap,nextExtent,G,n,nextDrape),edge);drape=mix(drape,nextDrape,edge);}
+  if(streetBlock.x>0)townGround=streetShare*(1.0-smoothstep(500.0,1800.0,length(P)));
+  vec4 surface=hasCover?coverAt(coverMap,max(streetBlock.x,1),extent,G,n,drape):vec4(slopeAlbedo(n),0.5);
+  if(edge>0.0&&nextHasCover){surface=mix(surface,coverAt(nextCoverMap,max(streetBlock.y,1),nextExtent,G,n,nextDrape),edge);drape=mix(drape,nextDrape,edge);}
+  float pixel=min(length(Px),length(Py))+0.15*max(length(Px),length(Py));
+  vec4 street=streetBlock.x>0?streetAt(coverMap,extent,G,pixel):vec4(0);
+  if(edge>0.0)street=mix(street,streetBlock.y>0?streetAt(nextCoverMap,nextExtent,G,pixel):vec4(0),edge);
+  street*=streetShare;
+  surface=vec4(surface.rgb*(1.0-street.a)+street.rgb,surface.a*(1.0-street.a));
   albedo=surface.rgb;
   // Geological colours, where a map gives them, replace the cover (and
   // its vegetation tint and seasonal snow: the rock is what is asked for).
@@ -973,7 +1002,7 @@ void main(){
    // darkest cover) hides half of it.
    float line=snow.x-snow.z*n.y+0.6*snow.y*variation.x;
    float cover=smoothstep(line-snow.y,line+snow.y,height)*smoothstep(0.6,0.75,n.z);
-   cover*=mix(0.5,1.0,smoothstep(0.11,0.15,surface.g))*(1.0-geology);
+   cover*=mix(0.5,1.0,max(smoothstep(0.11,0.15,surface.g),street.a))*(1.0-geology)*(1.0-0.7*street.a);
    albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.04*variation.x),cover);
   }
   albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.03*variation.x),wet*snowIce);
@@ -1275,35 +1304,46 @@ vec3 lampTint(){
  if(lamp.y>=0.0)return other<0.12?vec3(0.85,1.0,1.25):mix(vec3(1.55,0.88,0.38),vec3(1.3,0.95,0.6),third);
  return other<0.33?vec3(1.75,0.86,0.12):mix(vec3(1.4,0.92,0.45),vec3(1.12,0.98,0.8),third);
 }`;
-// The buildings that hide the lights (nightBuildings) are not drawn but kept
-// as a depth map around the eye: four upright faces of 90°, north, east,
-// south, west, TOWN_TALL (tangent) up and down, log distance. It depends on
-// where the eye is, not where it looks. Beside it, which wall that is (1 …, the
-// nearest TOWN_WALLS; wallData has them). Lights a little behind a wall still
-// show: they hang on it, or stand by it.
-const TOWN_WIDTH = 2048, TOWN_HEIGHT = 1024, TOWN_TALL = 1, TOWN_WALLS = 65535, WALL_ROW = 512;
+// The buildings (nightBuildings) are kept as a map around the eye, the six
+// faces of a cube (north, east, south, west, up, down): the log distance to
+// the first of them, and which wall that is (1 …, the nearest TOWN_WALLS;
+// wallData has them) or ROOF. It depends on where the eye is, not where it
+// looks. Lights a little behind a wall still show: they hang on it, or stand
+// by it.
+const TOWN_WIDTH = 2048, TOWN_HEIGHT = 1024, TOWN_WALLS = 65534, ROOF = 65535, WALL_ROW = 512;
+const TOWN_FACES = [[[0, 1, 0], [1, 0, 0]], [[1, 0, 0], [0, -1, 0]], [[0, -1, 0], [-1, 0, 0]], [[-1, 0, 0], [0, 1, 0]], [[0, 0, 1], [1, 0, 0]], [[0, 0, -1], [1, 0, 0]]];
 const townVertex = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 wall;
 layout(location=1) in vec2 rise;
+layout(location=2) in vec3 corner;
 uniform float bend,lift;
-uniform vec2 shift,face;
+uniform vec2 shift;
+uniform vec3 face,across;
+uniform bool roofs;
 out vec3 at;
 flat out uint number;
 flat out float behind;
 void main(){
- gl_Position=vec4(2,2,2,1);at=vec3(1);behind=0.0;number=gl_InstanceID<${TOWN_WALLS}?uint(gl_InstanceID+1):0u;
- vec2 a=wall.xy-shift,b=wall.zw-shift,p=gl_VertexID%2==0?a:b;
- float drop=lift+bend*dot(p,p)/(2.0*6371008.8);
- // From below its top a building is seen by its near walls alone: an eye
- // that stands on its outline (a place is never that exact) sees out.
- bool away=dot(vec2(a.y-b.y,b.x-a.x),a)>=0.0;
- // (By one height for all its corners, or it would be torn.)
- if(rise.y>lift+bend*dot(a,a)/(2.0*6371008.8)&&away)return;
- // Of two houses wall to wall the front one shows.
- behind=away?0.4:0.0;
- at=vec3(p,(gl_VertexID<2?rise.x:rise.y)-drop);
- gl_Position=vec4(dot(p,vec2(face.y,-face.x)),at.z/${TOWN_TALL.toFixed(2)},0,dot(p,face));
+ gl_Position=vec4(2,2,2,1);at=vec3(1);behind=0.0;
+ if(roofs){
+  number=${ROOF}u;
+  if(corner.z>lift)return;   // seen from above only
+  vec2 p=corner.xy-shift;at=vec3(p,corner.z-lift-bend*dot(p,p)/(2.0*6371008.8));
+ }else{
+  number=gl_InstanceID<${TOWN_WALLS}?uint(gl_InstanceID+1):0u;
+  vec2 a=wall.xy-shift,b=wall.zw-shift,p=gl_VertexID%2==0?a:b;
+  // From below its top a building is seen by its near walls alone: an eye
+  // that stands on its outline (a place is never that exact) sees out.
+  // (By one height for all its corners, or it would be torn.)
+  bool away=dot(vec2(a.y-b.y,b.x-a.x),a)>=0.0;
+  if(rise.y>lift+bend*dot(a,a)/(2.0*6371008.8)&&away)return;
+  // Of two houses wall to wall the front one shows.
+  behind=away?0.4:0.0;
+  at=vec3(p,(gl_VertexID<2?rise.x:rise.y)-lift-bend*dot(p,p)/(2.0*6371008.8));
+ }
+ vec3 over=abs(face.z)>0.5?vec3(0,1,0):vec3(0,0,1);
+ gl_Position=vec4(dot(at,across),dot(at,over),0,dot(at,face));
 }`;
 const townFragment = `#version 300 es
 precision highp float;
@@ -1315,63 +1355,78 @@ void main(){wall=number;gl_FragDepth=log2(1.0+length(at)+behind)/14.0;}`;
 const TOWN_GLSL = `
 uniform highp sampler2DArray town;
 uniform float townReach;   // m; 0: no buildings known
-// Where the map has the direction of P (z: the face; negative: nowhere).
+// Where the map has the direction of P (z: the face).
 vec3 townAt(vec3 P){
- vec2 q=abs(P.xy);
+ vec3 q=abs(P);
+ if(q.z>max(q.x,q.y))return vec3(P.xy/q.z*0.5+0.5,P.z>0.0?4:5);
  int k=q.y>=q.x?(P.y>=0.0?0:2):(P.x>=0.0?1:3);
  vec2 f=k==0?vec2(0,1):k==1?vec2(1,0):k==2?vec2(0,-1):vec2(-1,0);
- float w=max(dot(P.xy,f),1e-3);
- vec2 uv=vec2(dot(P.xy,vec2(f.y,-f.x)),P.z/${TOWN_TALL.toFixed(2)})/w;
- return abs(uv.y)>=1.0?vec3(-1):vec3(uv*0.5+0.5,float(k));
+ return vec3(vec2(dot(P.xy,vec2(f.y,-f.x)),P.z)/max(max(q.x,q.y),1e-6)*0.5+0.5,k);
 }
-// Metres to the first wall toward P.
+// Metres to the first building toward P.
 float townWall(vec3 P){
  if(townReach<=0.0)return 1e9;
- vec3 at=townAt(P);
- if(at.z<0.0)return 1e9;
- float code=textureLod(town,at,0.0).r;
+ float code=textureLod(town,townAt(P),0.0).r;
  return code>=1.0?1e9:exp2(code*14.0)-1.0;
 }
-bool hiddenByTown(vec3 P){return townWall(P)<length(P)*0.996-2.5;}`;
-// The front of a house toward v (a unit vector), from its wall itself: out
-// how far, which way it faces, and its windows, rows of them by the floor
-// from the eaves down. pane: how much of the pixel is one; room: random
-// numbers of the room behind it. False: no wall, or a roof (the far wall
-// seen from its inside, over the near one).
+bool hiddenByTown(vec3 P){return townWall(P)<length(P)*0.996-2.5;}
+// Whether a building so far away shows before the ground there.
+bool standsBefore(float wall,float ground){return wall<ground*0.998-0.2;}`;
+// The front of a house toward v (a unit vector), from its wall itself: how
+// far, which way it faces, its colour (invented: usual ones, by the house),
+// its windows, rows of them by the floor from the eaves down, and doors.
+// pane, door: how much of the pixel is one; room: random numbers of the room
+// behind the window. → 0 nothing known, 1 a roof (or a far wall seen from its
+// inside, over the near one), 2 a front.
 const WINDOWS_NEAR = 160, WINDOWS_FAR = 260;
 const FRONT_GLSL = `
 uniform highp usampler2DArray wallNumbers;
 uniform highp sampler2D wallData;
+struct Front{float far,pane,door,down;vec2 n;vec3 room,paint;};
 float roomHash(ivec4 k){uint h=uint(k.x)*0x9e3779b1u^uint(k.y)*0x85ebca77u^uint(k.z)*0xc2b2ae3du^uint(k.w)*0x27d4eb2fu;h=(h^h>>15)*0x2c1b3c6du;h=(h^h>>12)*0x297a2d39u;return float((h^h>>15)>>8)/16777216.0;}
-bool houseFront(vec3 v,float bendBy,float liftBy,vec2 shiftBy,float perPixel,out float far,out vec2 n,out float pane,out vec3 room,out float down){
- far=1e9;n=vec2(0);pane=0.0;room=vec3(1);down=0.0;
- vec3 at=townAt(v);if(at.z<0.0)return false;
- ivec3 size=textureSize(wallNumbers,0);
+const vec3 PAINT[6]=vec3[6](vec3(1.12,0.97,0.70),vec3(1.12,1.04,0.88),vec3(1.10,0.88,0.76),vec3(0.95,0.94,0.92),vec3(1.15,1.12,1.06),vec3(1.05,0.86,0.62));
+int houseFront(vec3 v,float bendBy,float liftBy,vec2 shiftBy,float perPixel,out Front f){
+ f=Front(1e9,0.0,0.0,0.0,vec2(0),vec3(1),vec3(1));
+ vec3 at=townAt(v);ivec3 size=textureSize(wallNumbers,0);
  int id=int(texelFetch(wallNumbers,ivec3(clamp(ivec2(at.xy*vec2(size.xy)),ivec2(0),size.xy-1),int(at.z)),0).r)-1;
- if(id<0)return false;
- ivec2 cell=ivec2(id%${WALL_ROW}*2,id/${WALL_ROW});
- vec4 ab=texelFetch(wallData,cell,0);vec2 rise=texelFetch(wallData,cell+ivec2(1,0),0).xy,a=ab.xy-shiftBy,t=ab.zw-ab.xy;
- float L=length(t);if(L<0.01)return false;
- t/=L;n=vec2(-t.y,t.x);
- float facing=dot(v.xy,n);if(facing>-1e-4)return false;
- far=dot(a,n)/facing;
- vec2 p=v.xy*far;
- float z=v.z*far+liftBy+bendBy*dot(p,p)/(2.0*6371008.8),along=clamp(dot(p-a,t),0.0,L);
- float columns=floor(L/2.8);if(columns<1.0||far>${WINDOWS_FAR.toFixed(1)})return true;
- float gap=L/columns,column=min(floor(along/gap),columns-1.0),top=rise.y-z-0.4,row=max(floor(top/3.3),0.0);
- // The lowest walls reach 5 m into the ground.
- if(rise.y-0.4-row*3.3-2.3<rise.x+5.6)return true;
- float x=abs(along-(column+0.5)*gap),y=top-row*3.3;down=clamp((y-0.7)/1.5,0.0,1.0);
- vec2 wide=vec2(far*perPixel/max(-facing,0.05),far*perPixel*1.1);
+ if(id<0)return 0;
+ if(id==${ROOF - 1})return 1;
+ ivec2 cell=ivec2(id%${WALL_ROW}*3,id/${WALL_ROW});
+ vec4 ab=texelFetch(wallData,cell,0),rise=texelFetch(wallData,cell+ivec2(1,0),0);vec2 more=texelFetch(wallData,cell+ivec2(2,0),0).xy,a=ab.xy-shiftBy,t=ab.zw-ab.xy;
+ float L=length(t);if(L<0.01)return 0;
+ t/=L;f.n=vec2(-t.y,t.x);f.paint=PAINT[int(more.y*5.999)]*(0.85+0.3*fract(more.y*37.7));
+ float facing=dot(v.xy,f.n);if(facing>-1e-4)return 1;
+ f.far=dot(a,f.n)/facing;
+ if(f.far>${WINDOWS_FAR.toFixed(1)})return 2;
+ vec2 p=v.xy*f.far,wide=vec2(f.far*perPixel/max(-facing,0.05),f.far*perPixel*1.1);
+ float z=v.z*f.far+liftBy+bendBy*dot(p,p)/(2.0*6371008.8),along=clamp(dot(p-a,t),0.0,L),near=1.0-smoothstep(${WINDOWS_NEAR.toFixed(1)},${WINDOWS_FAR.toFixed(1)},f.far);
+ // The nearest door, standing on the ground there.
+ float doorAt=-1e3,sill=-1e6;
+ if(more.x>0.5){
+  float apart=L/more.x;doorAt=(min(floor(along/apart),more.x-1.0)+0.5)*apart;sill=mix(rise.z,rise.w,doorAt/L);
+  float x=abs(along-doorAt),y=z-sill;
+  // Two leaves, in a frame of stone.
+  vec2 in2=clamp((vec2(0.65,2.25)-vec2(x,y))/wide+0.5,0.0,1.0);
+  float gap=clamp((0.02-x)/wide.x+0.5,0.0,1.0)*min(1.0,0.04/wide.x);
+  f.door=in2.x*in2.y*(1.0-0.6*gap)*near;
+  vec2 frame=clamp((vec2(0.83,2.43)-vec2(x,y))/wide+0.5,0.0,1.0);
+  f.paint*=1.0+0.3*max(frame.x*frame.y-in2.x*in2.y,0.0)*near;
+ }
+ float columns=floor(L/2.8);if(columns<1.0)return 2;
+ float gap=L/columns,column=min(floor(along/gap),columns-1.0),middle=(column+0.5)*gap,top=rise.y-z-0.4,row=max(floor(top/3.3),0.0),foot=rise.y-0.4-row*3.3-2.2;
+ if(foot<mix(rise.z,rise.w,middle/L)+0.7||foot<rise.x+0.5||(abs(middle-doorAt)<1.5&&foot<sill+2.6))return 2;
+ float x=abs(along-middle),y=top-row*3.3;f.down=clamp((y-0.7)/1.5,0.0,1.0);
  vec2 in2=clamp((vec2(0.55,0.75)-vec2(x,abs(y-1.45)))/wide+0.5,0.0,1.0);
  // The bar between its two wings.
  float bar=clamp((0.04-x)/wide.x+0.5,0.0,1.0)*min(1.0,0.08/wide.x);
- pane=in2.x*in2.y*(1.0-0.8*bar)*(1.0-smoothstep(${WINDOWS_NEAR.toFixed(1)},${WINDOWS_FAR.toFixed(1)},far));
+ f.pane=in2.x*in2.y*(1.0-0.8*bar)*near;
  // Two windows to a room.
  ivec4 k=ivec4(ivec2(floor(ab.xy*4.0)),int(column)/2,int(row));
- room=vec3(roomHash(k),roomHash(k.yxzw+7),roomHash(k.zwxy+13));
- return true;
-}`;
+ f.room=vec3(roomHash(k),roomHash(k.yxzw+7),roomHash(k.zwxy+13));
+ return 2;
+}
+// How much light front f sends back, of what its wall would unpainted.
+vec3 frontColour(Front f){return f.paint*mix(mix(vec3(1),vec3(0.25)/f.paint,f.pane),mix(vec3(0.42,0.24,0.13),vec3(0.18,0.26,0.20),step(0.72,fract(f.paint.g*61.7)))/f.paint,f.door);}`;
 const lampVertex = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 place;
@@ -1486,43 +1541,77 @@ uniform bool gnomonic,mapped;
 uniform float brightened,bend,lift;
 uniform vec2 shift;
 uniform highp sampler2D depth,waterMask;
+uniform highp usampler2D coverA,coverB;   // of the two inner rings
+uniform vec2 coverExtent;
+uniform ivec2 coverBlock;                 // 0: without streets; -1: no cover
+uniform float streetShare;
 ${TOWN_GLSL}
 ${FRONT_GLSL}
+${STREET_GLSL}
+// The ground at q, against the light grey that lamps are set for: streets,
+// what grows, or a town's grey.
+vec3 groundColour(vec2 q,float pixel){
+ float far=max(abs(q.x),abs(q.y));bool inner=far<coverExtent.x;int block=inner?coverBlock.x:coverBlock.y;
+ if(block<0||far>=max(coverExtent.x,coverExtent.y))return vec3(0.4);
+ float E=inner?coverExtent.x:coverExtent.y;vec2 uv=(q+E)/(2.0*E);
+ uint c=inner?texelFetch(coverA,ivec2(uv*vec2(textureSize(coverA,0))),0).r:texelFetch(coverB,ivec2(uv*vec2(textureSize(coverB,0))),0).r;
+ c&=127u;
+ vec4 street=block==0?vec4(0):(inner?streetAt(coverA,E,q,pixel):streetAt(coverB,E,q,pixel))*streetShare;
+ vec3 ground=c>=1u&&c<=4u||c>=9u?vec3(0.10,0.13,0.06):vec3(0.13,0.129,0.127);
+ return (ground*(1.0-street.a)+street.rgb)/0.36;
+}
 out vec4 colour;
 void main(){
  vec2 px=gl_FragCoord.xy/scale;
  float sx=(size.x*0.5-px.x)/radius,sy=(px.y-size.y*0.5)/radius,q=sx*sx+sy*sy;
  vec3 v=normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward);
  float ground=exp2(texelFetch(depth,ivec2(gl_FragCoord.xy),0).r*log2(1000001.0))-1.0,wall=mapped?townWall(v):1e9;
- bool built=wall<ground*0.996-2.5;
+ bool built=standsBefore(wall,ground);
  vec3 P=v*(built?wall:ground),L=source-P;
  float d=length(L);
  if(d>${POOL.toFixed(1)})discard;
- float lit;
+ vec3 lit;
  if(built){
-  float far,pane,down;vec2 n;vec3 room;
-  if(!houseFront(v,bend,lift,shift,1.0/(radius*scale),far,n,pane,room,down))discard;
-  // To nothing where the map ends; glass is darker than the wall.
-  lit=1.2*64.0*(1.0-smoothstep(0.8,1.0,abs(v.z)/max(abs(v.x),abs(v.y))/${TOWN_TALL.toFixed(2)}))*max(dot(n,L.xy),0.0)/(d*max(d*d,30.0))*smoothstep(-4.0,3.0,L.z)*(1.0-0.75*pane);
- }else lit=pow(max(d,4.0)/8.0,-3.0)*smoothstep(0.0,6.0,L.z)*(1.0-texelFetch(waterMask,ivec2(gl_FragCoord.xy),0).r);
- vec3 shown=1.0-exp(-light*lit*(1.0-smoothstep(${(POOL / 2).toFixed(1)},${POOL.toFixed(1)},d)));
+  Front f;
+  if(houseFront(v,bend,lift,shift,1.0/(radius*scale),f)<2)discard;
+  lit=1.2*64.0*max(dot(f.n,L.xy),0.0)/(d*max(d*d,30.0))*smoothstep(-4.0,3.0,L.z)*frontColour(f);
+ }else lit=groundColour(P.xy+shift,ground/(radius*scale)*2.0)*pow(max(d,4.0)/8.0,-3.0)*smoothstep(0.0,6.0,L.z)*(1.0-texelFetch(waterMask,ivec2(gl_FragCoord.xy),0).r);
+ // Eyes adapt to the lamps' colour, in part.
+ vec3 seen=built?light:mix(light,vec3(dot(light,vec3(0.3,0.6,0.1))),0.65);
+ vec3 shown=1.0-exp(-seen*lit*(1.0-smoothstep(${(POOL / 2).toFixed(1)},${POOL.toFixed(1)},d)));
  shown/=brightened;
  // The alpha counts before the sky.
  colour=vec4(shown,max(shown.r,max(shown.g,shown.b)));
 }`;
-// Before them the buildings themselves, as mere darkness that comes with the
-// night: most of what is behind goes, but the mountains stay faintly there,
-// as most heights are guesses. On those near, the windows: a share of the
-// rooms lit (windowShare), fewer seen for the shutters and curtains.
-const HOUSE_DARK = 0.85;
+// Before them the buildings themselves, solid, in the light of the sky, the
+// Sun and the Moon, in the mountains' and the clouds' shadow. On
+// those near, the windows: a share of the rooms lit (windowShare), fewer seen
+// for the shutters and curtains.
+// What is shown only at night comes between these altitudes of the Sun.
+const DUSK = -1, NIGHT = -1.6;
+export const SHOWN = ['off', 'night', 'always'];
+const shareShown = (when, alt) => when === 'always' ? 1 : when === 'night' ? Math.max(0, Math.min(1, (DUSK - alt) / (DUSK - NIGHT))) : 0;
 const houseFragment = `#version 300 es
 precision highp float;
-uniform vec3 right,up,forward;
+uniform vec3 right,up,forward,skyIrradiance,moonToward,moonLight,sunToward,sunLight;
 uniform vec2 size;
-uniform float radius,scale,sunAlt,bend,lift,windows,exposure,brightened;
+uniform float radius,scale,sunAlt,bend,lift,windows,exposure,brightened,solid,eyeElevation;
 uniform vec2 shift;
-uniform bool gnomonic;
 uniform highp sampler2D depth;
+// The shadow maps of the two inner rings: of the Moon, once it is the light.
+uniform sampler2D shadeA,shadeB;
+uniform vec2 shadeExtent;
+uniform float shadowSpread;
+uniform bool shadeMoon;
+${SHADOW_CODEC}
+${CLOUD_GLSL}
+${AERIAL_GLSL}
+float aerialVisibility(vec3 p,float spread){return 1.0;}
+float litAt(vec2 q){
+ float far=max(abs(q.x),abs(q.y));
+ if(far<shadeExtent.x)return shadowVisibility(textureLod(shadeA,q/(2.0*shadeExtent.x)+0.5,0.0),shadowSpread);
+ return far<shadeExtent.y?shadowVisibility(textureLod(shadeB,q/(2.0*shadeExtent.y)+0.5,0.0),shadowSpread):1.0;
+}
 ${TOWN_GLSL}
 ${FRONT_GLSL}
 out vec4 colour;
@@ -1531,15 +1620,39 @@ void main(){
  float sx=(size.x*0.5-px.x)/radius,sy=(px.y-size.y*0.5)/radius,q=sx*sx+sy*sy;
  vec3 v=normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward);
  float ground=exp2(texelFetch(depth,ivec2(gl_FragCoord.xy),0).r*log2(1000001.0))-1.0;
- if(townWall(v)>=ground*0.996-2.5)discard;
- float edge=1.0-smoothstep(0.8,1.0,abs(v.z)/max(abs(v.x),abs(v.y))/${TOWN_TALL.toFixed(2)}),dark=${HOUSE_DARK}*(1.0-smoothstep(-9.0,-3.0,sunAlt))*edge;
- float far,pane,down;vec2 n;vec3 room,shown=vec3(0);
- if(houseFront(v,bend,lift,shift,1.0/(radius*scale),far,n,pane,room,down)&&pane>0.0&&sunAlt<-1.0-3.0*room.y&&room.x<windows*0.6){
-  vec3 tint=room.y<0.1?vec3(0.8,1.0,1.25):mix(vec3(1.7,0.8,0.25),vec3(1.4,0.95,0.55),fract(room.y*17.3));
+ float wall=townWall(v);
+ if(!standsBefore(wall,ground))discard;
+ vec3 P=v*wall;
+ Front f;int kind=houseFront(v,bend,lift,shift,1.0/(radius*scale),f);
+ vec3 n=kind==2?vec3(f.n,0):vec3(0,0,1),albedo=kind==2?0.42*frontColour(f):vec3(0.24,0.15,0.11);
+ float lit=litAt(P.xy+shift),high=eyeElevation+P.z;
+ vec3 T,air=aerialAt(P,T);
+ vec3 light=skyIrradiance*(0.5+0.5*n.z)+moonLight*max(dot(n,moonToward),0.0)*(shadeMoon?lit:1.0);
+ if(sunLight.r>0.0)light+=sunLight*max(dot(n,sunToward),0.0)*(shadeMoon?1.0:lit)*clShadowToward(P.xy,high,wall/radius,sunToward);
+ // What the ground and the houses across the street send back, warmer.
+ light+=vec3(0.26,0.23,0.19)*(1.0-n.z)*(skyIrradiance+sunLight*max(sunToward.z,0.0)*(shadeMoon?1.0:lit));
+ vec3 shown=1.0-exp(-(albedo*light/3.141592653589793*exposure*T+air));
+ if(f.pane>0.0&&sunAlt<-1.0-3.0*f.room.y&&f.room.x<windows*0.6){
+  vec3 tint=f.room.y<0.1?vec3(0.8,1.0,1.25):mix(vec3(1.7,0.8,0.25),vec3(1.4,0.95,0.55),fract(f.room.y*17.3));
   // Candela per m², through curtains; brighter toward the ceiling.
-  shown=(1.0-exp(-tint*mix(0.2,1.1,room.z)*mix(1.25,0.7,down)*exposure/${LUX_SUN.toFixed(1)}))*pane*edge/brightened;
+  shown+=(1.0-exp(-tint*mix(0.2,1.1,f.room.z)*mix(1.25,0.7,f.down)*exposure/${LUX_SUN.toFixed(1)}))*f.pane/brightened;
  }
- colour=vec4(shown,max(dark,max(shown.r,max(shown.g,shown.b))));
+ colour=vec4(min(shown,1.0)*solid,solid);
+}`;
+// Last, their distance goes into the frame's depth, for the clouds and the
+// rain's haze: these stop at a house as at the ground (standsBefore).
+const houseDepthFragment = `#version 300 es
+precision highp float;
+uniform vec3 right,up,forward;
+uniform vec2 size;
+uniform float radius,scale;
+uniform bool gnomonic;
+${TOWN_GLSL}
+void main(){
+ vec2 px=gl_FragCoord.xy/scale;
+ float sx=(size.x*0.5-px.x)/radius,sy=(px.y-size.y*0.5)/radius,q=sx*sx+sy*sy,wall=townWall(normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward));
+ if(wall>1e8)discard;
+ gl_FragDepth=log2(1.0+(wall+0.2)/0.998)/log2(1000001.0);
 }`;
 // The streak each light near a shore draws on the water: at every water pixel
 // the share of wave facets tilted to mirror it (Cox & Munk's Gaussian slopes,
@@ -1683,7 +1796,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   const transport=scatteringUniforms(gl,scene),aerial=createAerialPerspective(gl);
   const waterPass = program(gl, screenVertex, waterFragment), cloudMirrorPass = program(gl, screenVertex, cloudMirrorFragment);
   // Made with the first lights.
-  let lampPass = null, streakPass = null, townPass = null, poolPass = null, housePass = null, pools = null, town = null, townMap = null, lamps = null, streaks = null, lampRevision = 0;
+  let lampPass = null, streakPass = null, townPass = null, poolPass = null, housePass = null, houseDepthPass = null, pools = null, town = null, townMap = null, lamps = null, streaks = null, lampRevision = 0;
   const normalPass = program(gl, screenVertex, normalFragment), shadowPass = program(gl, screenVertex, shadowFragment), skyPass = program(gl, screenVertex, skyFragment), fetchPass = program(gl, screenVertex, fetchFragment), swellPass = program(gl, screenVertex, swellFragment), featuresPass = program(gl, screenVertex, featuresFragment), ceilingPass = program(gl, screenVertex, ceilingFragment);
   // Shadow ceilings need half-float render targets; without them the air is unshadowed.
   const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
@@ -1818,7 +1931,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       [[m.normal,m.grid?m.normal:flatNormal],[next.normal,next.grid?next.normal:flatNormal],[m.shadow,m.grid?m.shadow:litShadow],[next.shadow,next.grid?next.shadow:litShadow]].forEach(([,tex],unit)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);});
       gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D_ARRAY,m.sky??fullSky);gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D_ARRAY,next.sky??fullSky);
       gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,m.cover??noCover);gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,next.cover??noCover);
-      gl.uniform1i(u(scene,'hasCover'),useCover&&!!m.cover);gl.uniform1i(u(scene,'nextHasCover'),useCover&&!!next.cover);
+      gl.uniform1i(u(scene,'hasCover'),useCover&&!!m.cover);gl.uniform1i(u(scene,'nextHasCover'),useCover&&!!next.cover);gl.uniform2i(u(scene,'streetBlock'),useCover?m.streetBlock||0:0,useCover?next.streetBlock||0:0);
       gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,m.level??noWater);gl.uniform1i(u(scene,'ringIndex'),m.level?m.ringIndex:-1);gl.uniform1i(u(scene,'osmWater'),!!m.osmWater);
       gl.uniform1f(u(scene,'extent'),m.grid?.extent??1e9);gl.uniform1f(u(scene,'nextExtent'),next.grid?.extent??1e9);
       gl.bindVertexArray(m.vao);
@@ -1834,26 +1947,32 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   function dropLights() {
     lampRevision++;
     for (const l of [lamps, streaks, pools]) if (l) { gl.deleteVertexArray(l.vao); gl.deleteBuffer(l.buffer); }
-    if (town) { gl.deleteVertexArray(town.vao); gl.deleteBuffer(town.buffer); gl.deleteTexture(town.data); }
+    if (town) { gl.deleteVertexArray(town.vao); gl.deleteBuffer(town.buffer); gl.deleteTexture(town.data); if (town.roofs) { gl.deleteVertexArray(town.roofs.vao); gl.deleteBuffer(town.roofs.buffer); } }
     lamps = streaks = pools = town = null;
   }
   // The buildings around the eye at `shift`, `lift` (TOWN_GLSL reads it).
   function mapTown(shift, lift, bend) {
     const key = [lampRevision, lift, ...shift, bend].join();
     if (!townMap) {
-      townMap = { texture: gl.createTexture(), numbers: gl.createTexture(), faces: [], key: null };
-      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, townMap.texture); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT24, TOWN_WIDTH, TOWN_HEIGHT, 4);
+      // Coarser on phones: 38 MB instead of 75.
+      const small = globalThis.matchMedia?.('(pointer: coarse)').matches ? .5 : 1;
+      townMap = { width: TOWN_WIDTH * small, texture: gl.createTexture(), numbers: gl.createTexture(), faces: [], key: null };
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, townMap.texture); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT24, townMap.width, TOWN_HEIGHT, 6);
       const plain = () => { for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, p, v); };
-      plain(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, townMap.numbers); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R16UI, TOWN_WIDTH, TOWN_HEIGHT, 4); plain();
-      for (let k = 0; k < 4; k++) { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, townMap.texture, 0, k); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, townMap.numbers, 0, k); townMap.faces.push(f); }
+      plain(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, townMap.numbers); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R16UI, townMap.width, TOWN_HEIGHT, 6); plain();
+      for (let k = 0; k < 6; k++) { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, townMap.texture, 0, k); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, townMap.numbers, 0, k); townMap.faces.push(f); }
     }
     if (townMap.key === key) return;
     townMap.key = key;
     // Not while it is bound for reading.
     for (const unit of [2, 14]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); }
-    gl.useProgram(townPass); gl.bindVertexArray(town.vao); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); gl.viewport(0, 0, TOWN_WIDTH, TOWN_HEIGHT);
+    gl.useProgram(townPass); gl.bindVertexArray(town.vao); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); gl.viewport(0, 0, townMap.width, TOWN_HEIGHT);
     gl.uniform1f(u(townPass, 'lift'), lift); gl.uniform1f(u(townPass, 'bend'), bend); gl.uniform2fv(u(townPass, 'shift'), shift);
-    [[0, 1], [1, 0], [0, -1], [-1, 0]].forEach((face, k) => { gl.bindFramebuffer(gl.FRAMEBUFFER, townMap.faces[k]); gl.clear(gl.DEPTH_BUFFER_BIT); gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0]); gl.uniform2fv(u(townPass, 'face'), face); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, town.count); });
+    TOWN_FACES.forEach(([face, across], k) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, townMap.faces[k]); gl.clear(gl.DEPTH_BUFFER_BIT); gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0]); gl.uniform3fv(u(townPass, 'face'), face); gl.uniform3fv(u(townPass, 'across'), across);
+      gl.bindVertexArray(town.vao); gl.uniform1i(u(townPass, 'roofs'), 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, town.count);
+      if (town.roofs) { gl.bindVertexArray(town.roofs.vao); gl.uniform1i(u(townPass, 'roofs'), 1); gl.drawArrays(gl.TRIANGLES, 0, town.roofs.count); }
+    });
     gl.disable(gl.DEPTH_TEST);
   }
   // The sky maps' B and A channels (featuresFragment): again when land cover
@@ -1888,12 +2007,17 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   // colour, and that sRGB colour (the scene shader's drapeOf).
   function coverTexture(m) {
     if (m.cover) gl.deleteTexture(m.cover);
-    m.cover = null;
-    const c = m.classes, d = m.drape;
+    m.cover = null; m.streetBlock = 0;
+    const c = m.classes, d = m.drape, s = m.streets;
     if (!c && !d) return;
     const alignment = gl.getParameter(gl.UNPACK_ALIGNMENT);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    if (!d) m.cover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, c.size, c.size, { data: c.classes });
+    // With streets, R the classes, each in a block of texels, G the streets.
+    if (!d && c && s) {
+      const n = s.size, block = n / c.size, data = new Uint8Array(n * n * 2);
+      for (let j = 0, k = 0; j < n; j++) { const row = Math.floor(j / block) * c.size; for (let i = 0; i < n; i++, k += 2) { data[k] = c.classes[row + Math.floor(i / block)]; data[k + 1] = s.data[j * n + i]; } }
+      m.cover = texture(gl.RG8UI, gl.RG_INTEGER, gl.UNSIGNED_BYTE, n, n, { data }); m.streetBlock = block;
+    } else if (!d) m.cover = texture(gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, c.size, c.size, { data: c.classes });
     else {
       const n = d.size, data = new Uint8Array(n * n * 4), f = c ? c.size / n : 0;
       for (let j = 0; j < n; j++) {
@@ -2007,6 +2131,24 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     // them (nightBuildings(surface)), if any; setMeshes removes both.
     setLights(values, buildings = null) {
       dropLights(); lastSceneKey = null; if (sharp) sharp.key = null;
+      if (buildings?.walls.length) {
+        townPass ||= program(gl, townVertex, townFragment); housePass ||= program(gl, screenVertex, houseFragment); houseDepthPass ||= program(gl, screenVertex, houseDepthFragment);
+        // The nearest first.
+        const V = WALL_VALUES, given = buildings.walls, away = Float32Array.from({ length: given.length / V }, (_, k) => Math.hypot(given[k * V] + given[k * V + 2], given[k * V + 1] + given[k * V + 3])), walls = new Float32Array(given.length);
+        Uint32Array.from(away.keys()).sort((a, b) => away[a] - away[b]).forEach((from, to) => { for (let i = 0; i < V; i++) walls[to * V + i] = given[from * V + i]; });
+        const vao = gl.createVertexArray(), buffer = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, walls, gl.STATIC_DRAW);
+        for (const [i, n, at] of [[0, 4, 0], [1, 2, 16]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, V * 4, at); gl.vertexAttribDivisor(i, 1); }
+        gl.bindVertexArray(null);
+        // The nearest by their number, for houseFront.
+        const kept = Math.min(TOWN_WALLS, walls.length / V), rows = Math.ceil(kept / WALL_ROW), table = new Float32Array(rows * WALL_ROW * 12), data = gl.createTexture();
+        for (let k = 0; k < kept; k++) table.set(walls.subarray(k * V, k * V + V), k * 12);
+        gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, data); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, WALL_ROW * 3, rows, 0, gl.RGBA, gl.FLOAT, table);
+        for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        const roofs = buildings.roofs?.length ? { vao: gl.createVertexArray(), buffer: gl.createBuffer(), count: buildings.roofs.length / 3 } : null;
+        if (roofs) { gl.bindVertexArray(roofs.vao); gl.bindBuffer(gl.ARRAY_BUFFER, roofs.buffer); gl.bufferData(gl.ARRAY_BUFFER, buildings.roofs, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); }
+        town = { data, vao, buffer, roofs, count: buildings.walls.length / V, reach: buildings.reach, mapped: buildings.mapped };
+      }
       if (!values?.length) return;
       lampPass ||= program(gl, lampVertex, lampFragment);
       const upload = (values, divisor) => {
@@ -2020,22 +2162,6 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const near = [];
       for (let k = 0; k < values.length; k += LAMP_VALUES) if (values[k + 5] < 0 && Math.hypot(values[k], values[k + 1]) < POOLS_NEAR * 1.5) for (let i = 0; i < LAMP_VALUES; i++) near.push(values[k + i]);
       if (near.length) { poolPass ||= program(gl, poolVertex, poolFragment); pools = upload(Float32Array.from(near), 1); }
-      if (buildings?.walls.length) {
-        townPass ||= program(gl, townVertex, townFragment); housePass ||= program(gl, screenVertex, houseFragment);
-        // The nearest first.
-        const given = buildings.walls, away = Float32Array.from({ length: given.length / 6 }, (_, k) => Math.hypot(given[k * 6] + given[k * 6 + 2], given[k * 6 + 1] + given[k * 6 + 3])), walls = new Float32Array(given.length);
-        Uint32Array.from(away.keys()).sort((a, b) => away[a] - away[b]).forEach((from, to) => { for (let i = 0; i < 6; i++) walls[to * 6 + i] = given[from * 6 + i]; });
-        const vao = gl.createVertexArray(), buffer = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, walls, gl.STATIC_DRAW);
-        for (const [i, n, at] of [[0, 4, 0], [1, 2, 16]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 24, at); gl.vertexAttribDivisor(i, 1); }
-        gl.bindVertexArray(null);
-        // The nearest by their number, for houseFront.
-        const kept = Math.min(TOWN_WALLS, walls.length / 6), rows = Math.ceil(kept / WALL_ROW), table = new Float32Array(rows * WALL_ROW * 8), data = gl.createTexture();
-        for (let k = 0; k < kept; k++) table.set(walls.subarray(k * 6, k * 6 + 6), k * 8);
-        gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, data); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, WALL_ROW * 2, rows, 0, gl.RGBA, gl.FLOAT, table);
-        for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-        town = { data, vao, buffer, count: buildings.walls.length / 6, reach: buildings.reach, mapped: buildings.mapped };
-      }
       // The strongest of those that water mirrors, in each direction: a
       // village close by must not take those of a town across the lake.
       const shore = [];
@@ -2045,6 +2171,13 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const most = shore.sort((a, b) => b[1] - a[1]).filter(([k]) => taken[sector(k)]++ < SECTOR_STREAKS), chosen = new Float32Array(most.length * LAMP_VALUES);
       most.forEach(([k], i) => chosen.set(values.subarray(k, k + LAMP_VALUES), i * LAMP_VALUES));
       streakPass ||= program(gl, streakVertex, streakFragment); streaks = upload(chosen, 1);
+    },
+    // The streets on the ground (streetGrids(surface)), or null; they show
+    // with the land cover, under no geological colours.
+    setStreets(grids) {
+      gl.activeTexture(gl.TEXTURE8);
+      meshes.forEach((m, i) => { const g = grids?.[i] ?? null; if (!m.grid || g === (m.streets ?? null)) return; m.streets = g; coverTexture(m); });
+      lastSceneKey = null; if (sharp) sharp.key = null;
     },
     // Geological colours over the ground (Terra): one grid per mesh,
     // { size, rgba } in the cover's layout (alpha ≥ 128 where a map gives
@@ -2153,7 +2286,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
     // resolution: canvas px per CSS px of this frame, instead of the usual.
     // aside: a picture between frames of the view, which keeps its shadows.
-    draw({ W, H, radius, rotation, moving = false, aside = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, precipitation = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, lift = 0, shift = [0, 0], detail = 0, resolution = 0, wind = null, lakeIce = null, sea = null, windows = 0.5, brightened = 1 }) {
+    draw({ W, H, radius, rotation, moving = false, aside = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, precipitation = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, lift = 0, shift = [0, 0], detail = 0, resolution = 0, wind = null, lakeIce = null, sea = null, windows = 0.5, brightened = 1, lights = true, buildings = 'night', streets = 'always' }) {
       // globalThis.IMKS_WATER_WIND and IMKS_WATER_SEA override the wind and the
       // sea (renders for comparison).
       const water = waterWindParameters(globalThis.IMKS_WATER_WIND ?? wind);
@@ -2217,9 +2350,12 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // windows: the share of rooms lit (nightlights.js windowShare).
       // brightened: how much the app brightens the picture afterwards; what
       // the lamps light is that much darker, not to burn out.
-      const lightsOn=!!lamps&&sun.alt<-1&&!!physical&&!paper,windowsLit=Math.round(windows*250)/250;
+      // lights: whether the towns have any; buildings, streets: when they are
+      // shown (SHOWN).
+      const lightsOn=lights&&!!lamps&&sun.alt<DUSK&&!!physical&&!paper,windowsLit=lightsOn?Math.round(windows*250)/250:0;
+      const houseShare=town?.mapped&&physical&&!paper?shareShown(buildings,sun.alt):0,streetShare=shareShown(streets,sun.alt);
       const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
-      const sceneKey=JSON.stringify([lampRevision,lightsOn?[windowsLit,brightened]:0,w,h,W,H,radius,gnomonic,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
+      const sceneKey=JSON.stringify([lampRevision,lightsOn?[windowsLit,brightened]:0,houseShare,streetShare,w,h,W,H,radius,gnomonic,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
         shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,lift,shift,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
         !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
@@ -2271,6 +2407,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform3fv(u(scene,'skyZenith'),skyColour.zenith);gl.uniform3fv(u(scene,'skyHorizon'),skyColour.horizon);
       gl.uniform1f(u(scene,'eyeElevation'),eyeElevation);gl.uniform1f(u(scene,'lift'),lift);gl.uniform2fv(u(scene,'shift'),shift);gl.uniform1f(u(scene,'bend'),1-refraction);gl.uniform1i(u(scene,'atmosphere'),atmosphere);gl.uniform1f(u(scene,'waterTolerance'),WATER_TOLERANCE);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D_ARRAY,heights);
+      gl.uniform1f(u(scene,'streetShare'),streetShare);
       useCover=landCover;
       const triangles=drawMeshes(cull?forward:null,gnomonic?Math.atan(Math.hypot(W,H)/radius):2*Math.atan(Math.hypot(W,H)/(2*radius)),Math.hypot(lift,...shift)); gl.disable(gl.DEPTH_TEST);
       if(strip)gl.disable(gl.SCISSOR_TEST);
@@ -2282,7 +2419,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // The town lights and their streaks on the water, over the finished
       // frame (the general mirror is too coarse for points of light).
       const shadeLights=(f,strip)=>{
-      if(!lightsOn)return;
+      if(!lightsOn&&!houseShare)return;
       if(town)mapTown(shift,lift,1-refraction);
       gl.bindFramebuffer(gl.FRAMEBUFFER,f.colourTarget);gl.viewport(0,0,f.width,f.height);gl.disable(gl.DEPTH_TEST);
       if(strip){gl.enable(gl.SCISSOR_TEST);gl.scissor(0,strip[0],f.width,strip[1]);}
@@ -2291,24 +2428,45 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D_ARRAY,town?townMap.texture:null);
       gl.activeTexture(gl.TEXTURE14);gl.bindTexture(gl.TEXTURE_2D_ARRAY,town?townMap.numbers:null);gl.activeTexture(gl.TEXTURE15);gl.bindTexture(gl.TEXTURE_2D,town?.data??null);
       const use=p=>{
-        gl.useProgram(p);gl.uniform1i(u(p,'depth'),0);gl.uniform1i(u(p,'town'),2);gl.uniform1f(u(p,'townReach'),town?.reach??0);gl.uniform1i(u(p,'wallNumbers'),14);gl.uniform1i(u(p,'wallData'),15);gl.uniform1i(u(p,'mapped'),!!town?.mapped);gl.uniform1f(u(p,'brightened'),brightened);
+        gl.useProgram(p);gl.uniform1i(u(p,'depth'),0);gl.uniform1i(u(p,'town'),2);gl.uniform1f(u(p,'townReach'),town?.reach??0);gl.uniform1i(u(p,'wallNumbers'),14);gl.uniform1i(u(p,'wallData'),15);gl.uniform1i(u(p,'mapped'),houseShare>0);gl.uniform1f(u(p,'brightened'),brightened);
         for(const [name,v] of Object.entries({right:rotation.slice(0,3),up:rotation.slice(3,6),forward:rotation.slice(6,9),rayleigh:RAYLEIGH.map(v=>v*physical.medium.molecular),haze:physical.medium.haze}))gl.uniform3fv(u(p,name),v);
         gl.uniform2f(u(p,'size'),W,H);gl.uniform2fv(u(p,'shift'),shift);gl.uniform1i(u(p,'gnomonic'),gnomonic);
         for(const [name,v] of Object.entries({radius,lift,eyeElevation,bend:1-refraction,scale:f.width/W,exposure:exposure*physical.exposure,sunAlt:sun.alt,windows:windowsLit}))gl.uniform1f(u(p,name),v);
       };
-      if(town?.mapped){
-        use(housePass);gl.bindVertexArray(empty);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.TRIANGLES,0,3);
+      if(houseShare){
+        use(housePass);gl.uniform3fv(u(housePass,'skyIrradiance'),(physical.irradiance||[0,0,0]).map(v=>v*(cloudFactors?.diffuse??1)));
+        gl.uniform1f(u(housePass,'solid'),houseShare);
+        const sunward=physical.sun,through=sunward[2]>-.02?sourceTransmission(physical.medium,Math.max(0,eyeElevation),sunward[2]):[0,0,0];
+        gl.uniform3fv(u(housePass,'sunToward'),sunward);gl.uniform3fv(u(housePass,'sunLight'),through.map(v=>v*physical.solarFlux*(cloudList?.length?1:cloudFactors?.direct??1)));
+        const inner=meshes.filter(m=>m.grid).sort((a,b)=>a.ringIndex-b.ringIndex).slice(0,2);
+        [0,1].forEach(k=>{gl.activeTexture(gl.TEXTURE6+k);gl.bindTexture(gl.TEXTURE_2D,shadows&&inner[k]?.shadow||litShadow);gl.uniform1i(u(housePass,k?'shadeB':'shadeA'),6+k);});
+        gl.uniform2f(u(housePass,'shadeExtent'),inner[0]?.grid.extent??0,inner[1]?.grid.extent??0);gl.uniform1f(u(housePass,'shadowSpread'),shownSpread);gl.uniform1i(u(housePass,'shadeMoon'),moonSource);
+        aerial.bind(housePass,3);setCloudUniforms(gl,housePass,cloudList,{sun:physical.sun,eye:eyeElevation,pixelAngle:1/radius});
+gl.uniform3fv(u(housePass,'moonToward'),lightVector(moon?.az??0,moon?.alt??-90));gl.uniform3fv(u(housePass,'moonLight'),Array(3).fill(moon?.alt>0&&physical.moonFlux>0?physical.moonFlux:0));gl.bindVertexArray(empty);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.TRIANGLES,0,3);
         gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       }
+      if(lightsOn){
       if(streaks){
         // All the waves' slope, per axis: how far the streaks can reach.
         use(streakPass);gl.uniform1i(u(streakPass,'waterMask'),1);gl.uniform1f(u(streakPass,'spread'),Math.sqrt(.5*(.0005+.0055*water.speed)));
         gl.bindVertexArray(streaks.vao);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,2*STREAK_STEPS+2,streaks.count);
       }
-      if(pools){use(poolPass);gl.uniform1i(u(poolPass,'waterMask'),1);gl.bindVertexArray(pools.vao);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,pools.count);}
+      if(pools){use(poolPass);gl.uniform1i(u(poolPass,'waterMask'),1);
+        const inner=meshes.filter(m=>m.grid).sort((a,b)=>a.ringIndex-b.ringIndex).slice(0,2);
+        [0,1].forEach(k=>{gl.activeTexture(gl.TEXTURE3+k);gl.bindTexture(gl.TEXTURE_2D,inner[k]?.cover??noCover);gl.uniform1i(u(poolPass,k?'coverB':'coverA'),3+k);});
+        gl.uniform2f(u(poolPass,'coverExtent'),inner[0]?.grid.extent??0,inner[1]?.grid.extent??0);gl.uniform2i(u(poolPass,'coverBlock'),...[0,1].map(k=>inner[k]?.cover?inner[k].streetBlock||0:-1));gl.uniform1f(u(poolPass,'streetShare'),streetShare);
+        gl.bindVertexArray(pools.vao);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,pools.count);}
       use(lampPass);gl.bindVertexArray(lamps.vao);
       for(const pool of [true,false]){gl.uniform1i(u(lampPass,'pool'),pool);gl.drawArrays(gl.POINTS,0,lamps.count);}
-      gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);for(const [unit,target] of [[2,gl.TEXTURE_2D_ARRAY],[14,gl.TEXTURE_2D_ARRAY],[15,gl.TEXTURE_2D]]){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(target,null);}
+      }
+      gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
+      // (With the last strip: the others still read the ground's depth.)
+      if(houseShare>.5&&(!strip||strip[0]+strip[1]>=f.height)){
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,null);
+        use(houseDepthPass);gl.bindFramebuffer(gl.FRAMEBUFFER,f.target);gl.colorMask(false,false,false,false);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.bindVertexArray(empty);gl.drawArrays(gl.TRIANGLES,0,3);
+        gl.disable(gl.DEPTH_TEST);gl.colorMask(true,true,true,true);
+      }
+      for(const [unit,target] of [[2,gl.TEXTURE_2D_ARRAY],[14,gl.TEXTURE_2D_ARRAY],[15,gl.TEXTURE_2D]]){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(target,null);}
       };
       const shadeWater=(f,strip=null)=>{
       if(!mirror)return;
@@ -2487,7 +2645,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       if (progressive) { pace.last = start; pace.idle = !shadowTexels; }
       return { canvas, submitMs: performance.now() - start, shadowMs, shadowGpuMs, shadowTexels, // Also pending when the finished shadows are for an older light (the light
       // moved while they were computed): they must catch up once paused.
-      shadowsPending, detailPending: detailState === 'waiting', detail: { state: detailState, ms: sharp?.ms ?? 0, strips: sharp?.strips ?? 0 }, shadowBands: Math.round(pace.rate * 10) / 10, aerialBuilds:aerial.builds, aerialMs, volumeShadows, sceneGpuMs: profile ? performance.now() - sceneStart : 0, width: shown.width, height: shown.height, antialias, drawnTriangles, sceneReused, glError: profile ? gl.getError() : 0 };
+      // Whether buildings stand in the picture, hiding what is behind them.
+      houses: houseShare === 1, shadowsPending, detailPending: detailState === 'waiting', detail: { state: detailState, ms: sharp?.ms ?? 0, strips: sharp?.strips ?? 0 }, shadowBands: Math.round(pace.rate * 10) / 10, aerialBuilds:aerial.builds, aerialMs, volumeShadows, sceneGpuMs: profile ? performance.now() - sceneStart : 0, width: shown.width, height: shown.height, antialias, drawnTriangles, sceneReused, glError: profile ? gl.getError() : 0 };
     },
     // Diagnostics: the current visibility texture of grid ring k (row-major,
     // texel centres as for the height grid, 0 = fully shadowed, 255 = lit).

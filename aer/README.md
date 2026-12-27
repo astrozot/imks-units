@@ -161,6 +161,10 @@ needs no download. Any place seen before shows its last picture at once, even of
 another hour, until the new one is drawn. Outside Europe there is no map forecast and no chance of
 rain, but the hours, the days and the panorama work.
 
+The **options** also set what the panorama shows of the towns near the place:
+their lights, and their buildings and streets (off, at night, or always), as in
+Terra (`../terra/README.md`).
+
 ## How it works
 
 - `app.js` the page (`showView`: the body's `data-view` is the view shown, and

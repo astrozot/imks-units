@@ -24,7 +24,7 @@ try{
   // A window 6 m up, 1000 m north, facing south: no light on the ground.
   const light=Float32Array.from([0,1000,4,5000,0,Math.PI,0,0]);
   // A box around (x, y), walls facing out.
-  const box=(x,y,w,top)=>{const p=[x-w,y-w,x-w,y+w,x+w,y+w,x+w,y-w],o=[];for(let k=0;k<8;k+=2)o.push(p[k],p[k+1],p[(k+2)%8],p[(k+3)%8],-7,top);return{walls:Float32Array.from(o),reach:4000,mapped:true};};
+  const box=(x,y,w,top)=>{const p=[x-w,y-w,x-w,y+w,x+w,y+w,x+w,y-w],o=[];for(let k=0;k<8;k+=2)o.push(p[k],p[k+1],p[(k+2)%8],p[(k+3)%8],-7,top,-2,-2,0,0);return{walls:Float32Array.from(o),reach:4000,mapped:true};};
   const seen=(town,lift=0,az=0)=>{r.setLights(light,town);const i=r.draw({W:600,H:400,radius:500,rotation:lookAt(az,0),sun:{az:0,alt:-40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:lift,lift,sky:{physical,zenith:[.1,.3,.7],horizon:[.6,.7,.9]},windows:.012});
    const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);let n=0;for(let k=0;k<p.length;k+=4)if(p[k]>60&&(az||Math.abs(k/4%c.width-c.width/2)<20))n++;return{n,error:i.glError||g.getError()};};
   // Pixels of the sky that buildings cover, all round.
@@ -34,10 +34,23 @@ try{
    const g=c.getContext('webgl2'),p=new Uint8Array(4),at=(x,z)=>{const q=[x,30,z],v=lookAt(0,5),d=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],R=v.slice(0,3),U=v.slice(3,6),F=v.slice(6,9),w=Math.hypot(...q)+d(q,F);g.readPixels(Math.round((.5-500*d(q,R)/w/600)*c.width),Math.round((.5+500*d(q,U)/w/400)*c.height),1,1,g.RGBA,g.UNSIGNED_BYTE,p);return p[0]+p[1]+p[2];};
    // The windows' middles, beside the bar: rows from the eaves down.
    const columns=Math.floor(40/2.8),gap=40/columns;let n=0;for(let row=0;row<3;row++)for(let k=0;k<columns;k++)if(at(-20+(k+.5)*gap+.25,14-.4-row*3.3-1.45)>90)n++;return n;};
-  return{open:seen(null),behind:seen(box(0,100,10,10)),aside:seen(box(40,100,10,10)),above:seen(box(0,100,10,10),30),low:seen(box(0,100,10,-1)),inside:seen(box(3,2,10,10)),own:seen(box(0,1010,10,10)),turned:seen(box(0,100,10,10),0,20),torn:covered({walls:Float32Array.from([5,-20,-4000,-20,-7,.0001]),reach:4000,mapped:true}),rooms:{evening:front(.6),night:front(.05),error:0}};
+  // What is shown when: a house to the north under the Sun and at night.
+  const shown=(alt,options)=>{r.setLights(light,box(0,50,20,14));const i=r.draw({W:600,H:400,radius:500,rotation:lookAt(0,5),sun:{az:180,alt},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:0,lift:0,windows:.9,...options});
+   const g=c.getContext('webgl2'),wall=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,wall);
+   let sum=0;for(let k=0;k<wall.length;k+=4)sum+=wall[k];return{houses:i.houses,sum,error:i.glError||g.getError()};};
+  const when={};for(const [name,alt,options] of [['day',40,{}],['dayAlways',40,{buildings:'always'}],['night',-40,{}],['nightOff',-40,{buildings:'off'}],['dark',-40,{lights:false}],['darkOff',-40,{lights:false,buildings:'off'}]])when[name]=shown(alt,options);
+  // The rain's haze takes a house where it is, not where the sky behind is.
+  const wallUnder=extra=>{r.setLights(null,box(0,50,45,60));r.draw({W:600,H:400,radius:500,rotation:lookAt(0,20),sun:{az:180,alt:40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:0,lift:0,buildings:'always',...extra});const g=c.getContext('webgl2'),p=new Uint8Array(4);g.readPixels(Math.round(c.width/2)+3,Math.round(c.height/2)+3,1,1,g.RGBA,g.UNSIGNED_BYTE,p);return[...p.slice(0,3)];};
+  const veil={clear:wallUnder({}),rain:wallUnder({precipitation:{active:true,visibility:3000}})};
+  return{when,veil,open:seen(null),behind:seen(box(0,100,10,10)),aside:seen(box(40,100,10,10)),above:seen(box(0,100,10,10),30),low:seen(box(0,100,10,-1)),inside:seen(box(3,2,10,10)),own:seen(box(0,1010,10,10)),turned:seen(box(0,100,10,10),0,20),torn:covered({walls:Float32Array.from([5,-20,-4000,-20,-7,.0001,-2,-2,0,0]),reach:4000,mapped:true}),rooms:{evening:front(.6),night:front(.05),error:0}};
  });
  console.log(JSON.stringify(out));
- for(const v of Object.values(out))assert.equal(v.error,0);
+ const{when,veil}=out;delete out.when;delete out.veil;
+ assert(veil.clear.every((v,k)=>Math.abs(v-veil.rain[k])<12),`rain hazes a house by its own distance (${JSON.stringify(veil)})`);
+ for(const v of [...Object.values(out),...Object.values(when)])assert.equal(v.error,0);
+ assert.deepEqual(Object.entries(when).filter(([,v])=>v.houses).map(([k])=>k),['dayAlways','night','dark'],'when buildings show');
+ assert(Math.abs(when.dayAlways.sum/when.day.sum-1)>.02,'a building by day changes the picture');
+ assert(when.dark.sum<when.night.sum*.7,`without lights no windows are lit (${when.dark.sum}, ${when.night.sum})`);
  assert(out.open.n>0,'the light shows');
  for(const k of ['behind','turned'])assert.equal(out[k].n,0,`hidden (${k})`);
  for(const k of ['aside','above','low','inside','own'])assert(out[k].n>0,`seen (${k})`);

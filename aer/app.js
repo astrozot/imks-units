@@ -371,7 +371,15 @@ async function keptLandscape([lat, lon]) {
 function keepLandscape() {
   if (panorama.whole) saveLandscape(landscapeKey(place), panorama.whole, isFavourite);
 }
-const panorama = createPanorama({ kept: keptLandscape, onState: ({ kind, message }) => {
+// What it shows of the towns: lights, or not; buildings and streets: 'off',
+// 'night' or 'always'.
+const towns = { lights: true, buildings: 'night', streets: 'always', ...remembered('towns', {}) };
+for (const what of ['lights', 'buildings', 'streets']) {
+  const box = $(`town-${what}`), field = what === 'lights' ? 'checked' : 'value';
+  box[field] = towns[what];
+  box.onchange = () => { towns[what] = box[field]; remember('towns', towns); drawView(); drawDays(); };
+}
+const panorama = createPanorama({ kept: keptLandscape, towns: () => towns, onState: ({ kind, message }) => {
   if (kind === 'whole') return keepLandscape();
   if (kind === 'building') note = 'Drawing the panorama…';
   if (kind === 'error') { note = navigator.onLine === false ? 'The panorama needs a connection' : 'No panorama here right now'; console.warn('Panorama:', message); }

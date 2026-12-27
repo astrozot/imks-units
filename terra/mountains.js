@@ -1,6 +1,6 @@
 import { createPrecipitation, precipitationState } from '../js/precipitation.js';
 import { createTerrainRenderer } from '../js/terrainrender.js';
-import { nightLights, nightBuildings, windowShare, hourNear } from '../js/nightlights.js';
+import { nightLights, nightBuildings, streetGrids, townHorizon, windowShare, hourNear } from '../js/nightlights.js';
 import { TERRAIN_SURFACE_VERSION, EYE_HEIGHT, NEAR_FIELD, nearFieldFor, shiftedLift } from '../js/terrainmesh.js';
 import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { EARTH } from '../js/terrainmodel.js';
@@ -191,7 +191,7 @@ export function compassScale(width, radius, rotation, measure, gnomonic = false)
 }
 const pad = n => String(n).padStart(2, '0');
 
-export function mountainViewer({ search = null, positionAt = () => null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, onSkyline = () => {}, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {} } = {}) {
+export function mountainViewer({ search = null, positionAt = () => null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, onSkyline = () => {}, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {}, towns = () => ({}), onTowns = () => {} } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   const precipitation = createPrecipitation($('mountain-precipitation'), { visible: () => !root.hidden });
   if (SHOW_COMPASS) $('mountain-bearing').classList.add('readout');
@@ -436,6 +436,16 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   let sliding = false;
   const endSlide = () => { if (!sliding) return; sliding = false; timeLabel(); requestDraw(); };
 
+  // What stands behind the buildings drawn (not over the
+  // camera, where the real ones are seen).
+  let housesShown = false, townMemo = null;
+  const behindHouses = () => {
+    const town = housesShown && !cameraOn() && current ? nightBuildings(current.surface) : null;
+    if (!town?.mapped) return null;
+    const { shift, lift } = eyeNow();
+    if (townMemo?.town !== town || townMemo.key !== `${shift} ${lift}`) townMemo = { town, key: `${shift} ${lift}`, hides: townHorizon(town, { shift, lift }) };
+    return townMemo.hides;
+  };
   // --- Labels: stacked above their points with leader lines, as on
   // panorama boards. Skyline summits first, then higher, then nearer.
   const drawLabels = (W, H, radius, rotation, scale, gnomonic) => {
@@ -445,12 +455,12 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     const top = $('mountain-dialog').querySelector('.pano-top').getBoundingClientRect().bottom - 18;
     const bottom = $('mountain-dialog').querySelector('.pano-bar').getBoundingClientRect().top - 8;
     const project = v => projectView(v, rotation, W, H, radius, gnomonic);
-    if (current && (skyline() || cameraOn()) && current.skyline?.lift === lift && eyeNow().away < OUTLINE_REACH) drawSkyline(g, project, current.skyline.profile);
+    if (current && (skyline() || cameraOn()) && current.skyline?.lift === lift && eyeNow().away < OUTLINE_REACH) drawSkyline(g, project, current.skyline.profile, { hidden: behindHouses() });
     drawCompass(g, W, bottom, radius, rotation, gnomonic);
     drawProbe(g, project);
     if (!current || !labelsOn) return;
     const box = [0, top, W, bottom];
-    const candidates = labelCandidates(current.labels, project, { enabled: labelSettings(), selected, vectorOf: labelVector, box });
+    const candidates = labelCandidates(current.labels, project, { enabled: labelSettings(), selected, vectorOf: labelVector, box, hidden: behindHouses() });
     const result = placeLabels(g, candidates, { box, selected, placements, limit: Math.max(8, Math.round(W / 26)) });
     hits = result.hits; placements = result.placements;
     canvas.dataset.labels = String(result.placed);
@@ -530,8 +540,8 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
       // (the renderer, strip by strip); the sky follows once that has begun.
       const detail = Math.min(devicePixelRatio || 1, 3, Math.sqrt(8e6 / (W * H))), sharpSky = !moving && ['rendering', 'done'].includes(lastDetail);
       const backdrop = sky?.draw({ W, H, radius, rotation, gnomonic, moving, planetNames: labelsOn, scale: sharpSky ? detail : undefined }) || null;
-      const result = renderer.draw({ W, H, radius, rotation, gnomonic, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: eye.near, eyeElevation: eye.elevation, lift: eye.lift, shift: eye.shift, refraction: refractionCoefficient(s.eye + lift, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, precipitation: precipitationState(localWeather), clouds: clouds && { ...clouds, origin: eye.place, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date), windows: windowShare(hourNear(date, s.place[1])) });
-      lastDetail = result?.detail?.state ?? 'off';
+      const result = renderer.draw({ ...towns(), W, H, radius, rotation, gnomonic, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: eye.near, eyeElevation: eye.elevation, lift: eye.lift, shift: eye.shift, refraction: refractionCoefficient(s.eye + lift, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, precipitation: precipitationState(localWeather), clouds: clouds && { ...clouds, origin: eye.place, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date), windows: windowShare(hourNear(date, s.place[1])) });
+      lastDetail = result?.detail?.state ?? 'off'; housesShown = !!result?.houses;
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
       const horizon = H / 2 + radius * (gnomonic ? Math.tan(Math.max(-80, Math.min(80, alt)) * RAD) / 2 : Math.tan(alt * RAD / 2));
@@ -916,9 +926,15 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     }
   };
   for (const b of skylineButtons()) b.onclick = () => { const on = b.dataset.skyline === 'on'; if (!!skyline() === on) return; onSkyline(on); renderSkyline(); requestDraw(); };
+  // The towns' lights, on or off, and when their buildings and streets show
+  // (as Options › Panorama).
+  const townButtons = () => $('layers-panel')?.querySelectorAll('[data-town]') ?? [];
+  const townValue = b => b.dataset.town === 'lights' ? b.dataset.value === 'on' : b.dataset.value;
+  const renderTowns = () => { for (const b of townButtons()) b.setAttribute('aria-pressed', String(towns()[b.dataset.town] === townValue(b))); };
+  for (const b of townButtons()) b.onclick = () => { onTowns(b.dataset.town, townValue(b)); renderTowns(); requestDraw(); };
   if ($('mountain-layers')) $('mountain-layers').onclick = () => {
     const show = $('layers-panel').hidden;
-    if (show) { select(null); showPanel('layers'); renderSkyline(); renderSky(); renderGround(); } else showPanel(null);
+    if (show) { select(null); showPanel('layers'); renderSkyline(); renderSky(); renderGround(); renderTowns(); } else showPanel(null);
   };
   $('sky-forecast').onclick = () => setSky(true);
   $('sky-clear').onclick = () => setSky(false);
@@ -1113,7 +1129,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
       }
     }
     data.skyline ||= { lift: 0, profile: data.surface.profile };
-    renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes, { keepShadows: near }); renderer.setLights(nightLights(data.surface), nightBuildings(data.surface)); current = data; place = at;
+    renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes, { keepShadows: near }); renderer.setLights(nightLights(data.surface), nightBuildings(data.surface)); renderer.setStreets(streetGrids(data.surface)); current = data; place = at;
     // The eye stays where it is over the new terrain, unless that is elsewhere.
     if (glide.eye && Math.hypot(...offsetBetween(at, glide.eye)) > GLIDE_RANGE) { glide.eye = null; glide.stop(); }
     if (walking.following) glideTo(glide.position);
@@ -1136,7 +1152,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
       if (current !== data || !renderer || !result?.cover) return;
       data.surface.meshes.forEach((m, i) => { m.cover = result.cover[i]; });
       data.surface.metrics.landCover = result.coverMetrics;
-      renderer.setCover(result.cover); renderer.setLights(nightLights(data.surface), nightBuildings(data.surface)); requestDraw();
+      renderer.setCover(result.cover); renderer.setLights(nightLights(data.surface), nightBuildings(data.surface)); renderer.setStreets(streetGrids(data.surface)); requestDraw();
     });
     updateGround(true);
     photo.viewChanged();
@@ -1215,7 +1231,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   $('mountain-refresh').onclick = () => walking.retry();
   new ResizeObserver(requestDraw).observe(canvas);
   canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); status({ kind: 'error', message: 'Graphics paused by the device. Reopen the panorama.' }); });
-  canvas.addEventListener('webglcontextrestored', () => { renderer?.destroy(); renderer = createTerrainRenderer(canvas); if (current) { renderer.setMeshes(current.surface.meshes); renderer.setLights(nightLights(current.surface), nightBuildings(current.surface)); updateGround(true); } requestDraw(); });
+  canvas.addEventListener('webglcontextrestored', () => { renderer?.destroy(); renderer = createTerrainRenderer(canvas); if (current) { renderer.setMeshes(current.surface.meshes); renderer.setLights(nightLights(current.surface), nightBuildings(current.surface)); renderer.setStreets(streetGrids(current.surface)); updateGround(true); } requestDraw(); });
 
   let facing = null, pushed = false;
   function close() {

@@ -11,12 +11,12 @@ export const DOT_COLORS = { peaks: '#f6d58e', settlements: '#c9a6f2', water: '#7
 
 // The skyline (the terrain's profile, every 0.1°). project: a direction
 // ([east, north, up]) → { x, y } or null.
-export function drawSkyline(g, project, profile, { unit = 1 } = {}) {
+export function drawSkyline(g, project, profile, { unit = 1, hidden = null } = {}) {
   g.save(); g.lineWidth = 1.4 * unit; g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.85)'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 2 * unit;
   g.beginPath(); let pen = false;
   for (let i = 0; i <= profile.length; i++) {
     const e = profile[i % profile.length], a = i * 360 / profile.length * RAD;
-    const p = e > -89 ? project([Math.sin(a) * Math.cos(e * RAD), Math.cos(a) * Math.cos(e * RAD), Math.sin(e * RAD)]) : null;
+    const v = [Math.sin(a) * Math.cos(e * RAD), Math.cos(a) * Math.cos(e * RAD), Math.sin(e * RAD)], p = e > -89 && !hidden?.(v, Infinity) ? project(v) : null;
     if (!p) { pen = false; continue; }
     if (pen) g.lineTo(p.x, p.y); else { g.moveTo(p.x, p.y); pen = true; }
   }
@@ -27,14 +27,14 @@ export function drawSkyline(g, project, profile, { unit = 1 } = {}) {
 // then higher, then nearer; then villages, huts and water. vectorOf(f):
 // the label's direction (raised with the eye); the box [left, top, right,
 // bottom] where points may lie.
-export function labelCandidates(labels, project, { enabled = {}, selected = null, vectorOf = f => f.vector, box, groups = null }) {
+export function labelCandidates(labels, project, { enabled = {}, selected = null, vectorOf = f => f.vector, box, groups = null, hidden = null }) {
   const [left, top, right, bottom] = box, out = [];
   for (const f of labels) {
     const group = terrainFeatureGroup(f);
     if ((enabled[group] === false || (groups && !groups.includes(group))) && f.key !== selected) continue;
     if (f.distance < 150) continue; // the summit or village you stand on
-    const p = project(vectorOf(f));
-    if (!p || p.x < left + 4 || p.x > right - 4 || p.y < top || p.y > bottom) continue;
+    const v = vectorOf(f), p = project(v);
+    if (!p || hidden?.(v, f.distance) || p.x < left + 4 || p.x > right - 4 || p.y < top || p.y > bottom) continue;
     const score = f.key === selected ? -1e9 : group === 'peaks' ? -(f.skyline ? 1e6 : 0) - (f.elevation || 0) + f.distance / 400 : group === 'settlements' ? 2e5 + f.distance : group === 'cabins' ? 3e5 + f.distance : 4e5 + f.distance;
     out.push({ f, group, ...p, score });
   }

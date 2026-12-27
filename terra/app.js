@@ -154,6 +154,8 @@ const viewer = mountainViewer({
   skyline: () => settings.skyline,
   weather: () => settings.weather,
   ground: () => settings.panoGround,
+  towns: () => ({ lights: settings.panoLights, buildings: settings.panoBuildings, streets: settings.panoStreets }),
+  onTowns: (what, value) => { settings[{ lights: 'panoLights', buildings: 'panoBuildings', streets: 'panoStreets' }[what]] = value; updateSettings(); },
   onGround: ground => { settings.panoGround = ground; updateSettings(); },
   onWeather: on => { settings.weather = on; $('weather').checked = on; updateSettings(); },
   onSkyline: on => { settings.skyline = on; $('skyline').checked = on; updateSettings(); },
@@ -285,10 +287,11 @@ function updateSettings() {
     $(`${key}-color`).value = color;
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'services', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'services', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather', 'panoLights']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('official').disabled = !settings.trails;
   $('interval').value = settings.interval;
+  for (const key of ['panoBuildings', 'panoStreets']) $(key).value = settings[key];
   $('walking').value = settings.walking; showPace(settings.pace);
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
   $('geology-options').hidden = !settings.geology;
@@ -331,8 +334,9 @@ function updateSettings() {
   updatePositionMarker(null);
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'services', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline' || key === 'weather') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'pois', 'services', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather', 'panoLights']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline' || key === 'weather' || key === 'panoLights') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
+for (const key of ['panoBuildings', 'panoStreets']) $(key).onchange = event => { settings[key] = event.target.value; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
   contourSpec = contourSource(); map?.getSource('contour')?.setTiles(contourSpec.tiles);
