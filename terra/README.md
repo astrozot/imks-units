@@ -90,8 +90,8 @@ summits of the same name nearby. Choosing a result centres the map and opens
 its details.
 
 Opened, the search lists the last eight places chosen (**Recent searches**, kept
-in this browser only; **Clear** forgets them). The panorama lists those visible
-from it.
+in this browser only). The cross beside a place forgets that one, **Clear** all of
+them. The panorama lists those visible from it.
 
 The globe in the map's search bar switches to **worldwide** search (online;
 remembered). Up to three matching saved places and names on the loaded map
@@ -1173,7 +1173,10 @@ lists it, so **Remove** deletes only what no other area uses. Every downloaded
 file is checked, saved, read back and checked against its size and hash
 (reused ones are checked when reused). An area appears only when all its tiles
 (and panorama terrain, if requested) are complete; failed or cancelled
-downloads leave nothing behind. Areas saved by earlier versions, one store
+downloads leave nothing behind. While a download runs, the offer of a new
+version of Terra waits (its button reloads the page); if the page is closed or
+reloaded before the end, the next start says that the download was
+interrupted. Areas saved by earlier versions, one store
 each, are moved into the shared one when Terra starts. Each saved area has **Show**
 (frames it beside the open sheet and blinks it three times in amber),
 **Update map** (when OpenFreeMap has a newer snapshot),
@@ -1327,11 +1330,11 @@ the summits, places (towns, localities, farms, quarters) and huts visible from
 the viewpoint, and nothing else: for any other name, lakes and passes included,
 it answers “Not visible”. Localities and the huts of Terra's own files, which
 have no label, are tested against the terrain when the search opens (about a
-second, once for each view). Choosing a result turns the view to it (and the
-Compass off), selects it and rings it in gold. With the camera on, the view
+second, once for each view). Choosing a result turns the view to it,
+selects it and rings it in gold. With the Compass or the camera on, the view
 stays the phone's: a red ring with an arrow leads to the place, with the degrees
-left, as in Coelum (`js/guidemarker.js`, shared). The ring stays, also when the
-camera is turned on or off, until its card is closed or something else is tapped.
+left, as in Coelum (`js/guidemarker.js`, shared). The ring stays, also when
+they are turned on or off, until its card is closed or something else is tapped.
 
 Drag to look around, pinch or scroll to zoom; arrow keys and +/− work on a
 keyboard. **Compass** turns the view with the phone (hold it upright; iOS asks

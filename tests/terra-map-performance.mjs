@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mapPixelRatio, contourCacheSize, whenMapSettles } from '../terra/map-performance.js';
+import { mapPixelRatio, contourCacheSize, whenMapSettles, keepCenterOnGround } from '../terra/map-performance.js';
 import { ContourActor } from '../terra/contour-actor.js';
 assert.equal(mapPixelRatio(3), 1.5); assert.equal(mapPixelRatio(1), 1);
 assert.equal((mapPixelRatio(3) / 3) ** 2, .25, 'A 3x display needs one quarter of the previous drawing pixels');
@@ -18,6 +18,12 @@ map.end(); await pending; assert.equal(ran, true); assert.equal(map.listeners.si
 map.moving = true;
 const canceled = new AbortController(), canceledJob = whenMapSettles(map, canceled.signal, 0);
 canceled.abort(); await assert.rejects(canceledJob, { name: 'AbortError' }); assert.equal(map.listeners.size, 0);
+// The height of a 3D map's centre is let go when a move ends, not while another goes on.
+const tilted = Object.assign(new MapEvents(), { terrain: {}, _elevationFreeze: true, repaints: 0, triggerRepaint() { this.repaints++; } });
+keepCenterOnGround(tilted);
+for (const listener of tilted.listeners) listener();
+assert.equal(tilted._elevationFreeze, true);
+tilted.end(); assert.equal(tilted._elevationFreeze, false); assert.equal(tilted.repaints, 1);
 class WorkerFixture {
   messages = []; terminated = false;
   postMessage(message) { this.messages.push(message); }

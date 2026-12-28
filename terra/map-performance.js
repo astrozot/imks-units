@@ -50,6 +50,19 @@ export function patchTerrain(map, pixelRatio = map.getPixelRatio()) {
   fixTerrainDepthReadback(terrain);
 }
 
+// MapLibre (5.14) bug: an animated move over 3D terrain holds the height of the
+// map's centre, and only a gesture lets it go. Heights that load after the move
+// (always so when 3D is switched on) are then ignored: the map stays centred at
+// sea level under the ground, showing another place, and the next gesture jumps
+// to it (over 1 km at Pinzolo). Let go when the move ends; the next frame puts
+// the centre on the ground.
+export function keepCenterOnGround(map) {
+  map.on('moveend', () => {
+    if (!map.terrain || !map._elevationFreeze || map.isMoving()) return;
+    map._elevationFreeze = false; map.triggerRepaint();
+  });
+}
+
 // MapLibre (5.14) bug: Terrain.depthAtPoint reads its depth buffer at CSS pixels,
 // but that buffer is sized painter.width / devicePixelRatio, i.e. scaled by
 // pixelRatio / devicePixelRatio (pointCoordinate scales; depthAtPoint doesn't).

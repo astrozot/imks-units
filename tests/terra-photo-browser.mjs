@@ -14,8 +14,8 @@
 //  5. the shutter over the live camera (a synthetic one): its frame opens
 //     with the camera's attitude and lens, turns by dragging, is saved with
 //     place and direction, and closing it returns to the camera.
-//  6. the panorama's search: only what is visible; an arrow over the camera,
-//     else the view turns to the place, ringed.
+//  6. the panorama's search: only what is visible; an arrow with the
+//     camera or the Compass, else the view turns to the place, ringed.
 // CHROME=… PLAYWRIGHT=… node tests/terra-photo-browser.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -373,12 +373,18 @@ try {
   // Looking the other way, the arrow still leads there.
   await page.evaluate(() => { window.phoneAlpha = 60; });
   await page.waitForFunction(() => ![undefined, 'acquired'].includes(document.querySelector('#mountain-canvas').dataset.guide));
-  // Without the camera the view turns there; the Compass goes off.
+  // With the Compass alone too: it stays on, and the arrow leads there.
   await page.click('#pano-camera'); await page.click('#mountain-compass');
   await page.waitForFunction(() => document.querySelector('#mountain-compass').getAttribute('aria-pressed') === 'true');
   assert.deepEqual(await find('prato'), ['Prato Fiorito'], 'a locality without a label');
-  await page.press('#search-input', 'Enter'); await frames();
-  assert.equal(await page.locator('#mountain-compass').getAttribute('aria-pressed'), 'false');
+  await page.press('#search-input', 'Enter');
+  await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.target === 'terrain:osm:101' && document.querySelector('#mountain-canvas').dataset.guide);
+  assert.equal(await page.locator('#mountain-compass').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#pano-card').isHidden(), true);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'compass.png') });
+  // Without either the view turns there.
+  await page.click('#mountain-compass');
+  await find('prato'); await page.press('#search-input', 'Enter'); await frames();
   assert.equal(await pano('guide'), null); assert.equal(await pano('target'), 'terrain:osm:101');
   near(await heading(), terrainFeaturePosition(from, spots[0][2], spots[0][3]).az, 1, 'the view turns to the place');
   assert.match(await page.textContent('#pano-card'), /Prato Fiorito.*Locality/);

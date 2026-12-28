@@ -24,7 +24,7 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
-  let snapshot = 'test_snapshot', requestedTiles = [], baseRequests = 0, concurrent = 0, maximum = 0, providerRequests = 0, offline = false, failMountains = false, buildingMountains = false, failArea = false;
+  let snapshot = 'test_snapshot', requestedTiles = [], baseRequests = 0, concurrent = 0, maximum = 0, providerRequests = 0, tileDelay = 2, offline = false, failMountains = false, buildingMountains = false, failArea = false;
   let grass, low, high, jpeg, aerialRequests = 0, esriRequests = 0, ageaRequests = 0, trailRequests = 0, failTrails = false;
   // One trail cell around the default map centre (Riva, z12 2171/1459 in z8 cell 135/91),
   // packed by tools/trails: a signed route along the middle of the fixture's hiking path.
@@ -52,7 +52,7 @@ try {
       if (pathname === '/tilejson') return route.fulfill({ json: { tiles: [`https://tiles.openfreemap.org/planet/${snapshot}/{z}/{x}/{y}.pbf`] }, headers: { 'Access-Control-Allow-Origin': '*' } });
       if (failArea) return route.fulfill({ status: 404, body: 'Synthetic missing tile', headers: { 'Access-Control-Allow-Origin': '*' } });
       baseRequests++; requestedTiles.push(pathname.replace(/^\/tiles\/[^/]+\/|\.pbf$/g, '')); concurrent++; maximum = Math.max(maximum, concurrent);
-      await new Promise(resolve => setTimeout(resolve, 2));
+      await new Promise(resolve => setTimeout(resolve, tileDelay));
       await route.fulfill({ contentType: 'application/x-protobuf', body: fixture.vectorTile, headers: { 'Access-Control-Allow-Origin': '*' } });
       concurrent--; return;
     }
@@ -104,6 +104,36 @@ try {
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('verified'));
   console.log('Direct area download and stored tile verification passed.');
+  // The offer of a new version waits for a download; one cut short by a reload is reported at the next start.
+  const offered = () => page.locator('#update').isVisible(), progressText = () => page.textContent('#area-progress');
+  const areasBefore = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).length);
+  const moved = await page.evaluate(async () => { const { map } = await import('/terra/app.js'), c = map.getCenter(); document.querySelector('#update').hidden = false; map.jumpTo({ center: [c.lng + 1, c.lat] }); return [c.lng, c.lat]; });
+  assert.equal(await offered(), true);
+  tileDelay = 150;
+  const begin = async name => { await page.fill('#area-name', name); await page.click('#download-area'); await page.waitForFunction(() => /[1-9]\d*\/\d+/.test(document.querySelector('#area-progress').textContent)); };
+  await begin('Cancelled area');
+  assert.equal(await offered(), false, 'No reload is offered during a download');
+  await page.click('#cancel-area'); await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('cancelled'));
+  assert.equal(await offered(), true, 'Offered again afterwards');
+  await page.reload(); await page.waitForFunction(() => !document.querySelector('#open-places').disabled); await page.waitForTimeout(1000);
+  assert.equal(await progressText(), '', 'A cancelled download is not reported');
+  await page.click('#open-packs'); await page.selectOption('#area-radius', '5'); await page.uncheck('#area-mountains');
+  await page.evaluate(async ([lng, lat]) => (await import('/terra/app.js')).map.jumpTo({ center: [lng + 1, lat] }), moved);
+  await begin('Interrupted area');
+  // Another tab does not take a running download for an interrupted one.
+  const other = await context.newPage(); await other.goto(origin + '/terra/'); await other.waitForFunction(() => !document.querySelector('#open-places').disabled); await other.waitForTimeout(1000);
+  assert.equal(await other.textContent('#area-progress'), ''); await other.close();
+  assert.match(await progressText(), /Downloading tiles/, 'Still running');
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('“Interrupted area” was interrupted and nothing was saved'), null, { timeout: 60000 });
+  assert.match(await progressText(), /“Interrupted area” was interrupted/);
+  assert.equal(await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).length), areasBefore);
+  tileDelay = 2;
+  await page.reload(); await page.waitForFunction(() => !document.querySelector('#open-places').disabled); await page.waitForTimeout(1000);
+  assert.equal(await progressText(), '', 'Reported once');
+  await page.evaluate(async center => (await import('/terra/app.js')).map.jumpTo({ center }), moved);
+  await page.click('#open-packs'); await page.selectOption('#area-radius', '5'); await page.uncheck('#area-mountains');
+  console.log('New version held back during a download, interrupted download reported once passed.');
   // Saved areas share one file cache: the same area again needs no map
   // requests and stores nothing new; removing it keeps the files the other lists.
   const savedFiles = () => page.evaluate(async () => (await (await caches.open('terra-saved')).keys()).length);

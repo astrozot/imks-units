@@ -20,7 +20,7 @@ import { weatherPack } from './weather-pack.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './terrain-source.js';
 import { holdingStore, sweepSavedTiles, migrateSavedAreas } from './saved-tiles.js';
-import { mapPixelRatio, contourCacheSize, whenMapSettles, patchTerrain } from './map-performance.js';
+import { mapPixelRatio, contourCacheSize, whenMapSettles, patchTerrain, keepCenterOnGround } from './map-performance.js';
 import { ContourActor } from './contour-actor.js';
 import { createContacts, featureGroup, formatPhone, hasContacts, hutPhones, isHut, listNumbers, mapLinks, openPlacePhones, overturePhones, phoneEdits } from './contacts.js';
 import { createSearch, tileFeature, searchWorld, hutsAround, catalogueLoader } from './search.js';
@@ -1284,7 +1284,32 @@ function progressReporter() {
     fill.style.width = value === null ? '' : `${Math.round(Math.min(1, value) * 100)}%`;
   };
 }
-function downloadFinished() { areaController = null; keepAwake(busyDownload()); $('cancel-area').hidden = true; $('area-bar').hidden = true; updateFrame(); }
+// While a download runs, the offer of a new version waits (its button reloads
+// the page, which would lose the download), and the download is noted on the
+// device: if the page goes before the end, the next start says so. The lock
+// tells a download still running in another tab from an interrupted one.
+const DOWNLOAD_LOCK = 'terra-download';
+let releaseDownload = null;
+function downloadStarted(name, added = true) {
+  document.documentElement.classList.add('downloading');
+  remember('download', { name, added });
+  navigator.locks?.request(DOWNLOAD_LOCK, { mode: 'shared' }, () => new Promise(resolve => { releaseDownload = resolve; })).catch(() => {});
+}
+const downloadSaved = () => remember('download', null);
+function downloadEnded() {
+  downloadSaved(); releaseDownload?.(); releaseDownload = null;
+  document.documentElement.classList.toggle('downloading', busyDownload());
+}
+// → whether there was something to say. It also stays in the offline panel.
+async function reportInterrupted() {
+  const last = remembered('download', null);
+  if (!last || (await navigator.locks?.query().catch(() => null))?.held.some(lock => lock.name === DOWNLOAD_LOCK)) return false;
+  downloadSaved();
+  const text = last.added ? `The download of “${last.name}” was interrupted and nothing was saved. Download it again.` : `The update of “${last.name}” was interrupted. The area is still saved: update it again.`;
+  $('area-progress').textContent = text; notice(text);
+  return true;
+}
+function downloadFinished() { areaController = null; downloadEnded(); keepAwake(busyDownload()); $('cancel-area').hidden = true; $('area-bar').hidden = true; updateFrame(); }
 // The screen stays on while a download runs or a route is followed: a phone
 // that locks suspends the page, and the download or the positions with it. The lock lapses when the page is hidden and
 // is taken again when it is shown.
@@ -1312,8 +1337,10 @@ $('area-form').onsubmit = async event => {
     updateFrame();
     const name = $('area-name').value.trim() || placeName();
     const bounds = areaBounds(frameCenter, Number($('area-radius').value)), walking = $('area-mountains').checked, aerial = $('area-aerial').checked;
+    downloadStarted(name);
     await storageReady;
     const region = await downloadArea({ name, bounds, signal, progress, walking, aerial });
+    downloadSaved();
     if (region.sourceVersion) mapSnapshot.version = region.sourceVersion;
     regionsChanged(region.id); await renderRegions(); $('area-name').value = '';
     progress(`“${name}” is saved and verified${walking ? ', with offline panoramas anywhere inside it' : ''}${region.aerialTiles ? ` and ${region.aerialTiles.toLocaleString()} aerial photo tiles` : ''}.`, 1);
@@ -1368,8 +1395,10 @@ async function saveRouteOffline() {
   };
   progress('Reading the map tile catalogue…', 0);
   try {
+    downloadStarted(line.name);
     await storageReady;
     const region = await downloadArea({ name: line.name, strip: line, signal, progress });
+    downloadSaved();
     if (region.sourceVersion) mapSnapshot.version = region.sourceVersion;
     // The same route saved again takes the place of the first.
     for (const old of regions.filter(old => replaces(region, old))) { await removeRegion(old.id); await deleteForecastGrid(`area-${old.id}`); regionsChanged(old.id); }
@@ -1393,13 +1422,14 @@ async function upgradeWalkingTerrain(region) {
   const progress = progressReporter();
   $('area-form').scrollIntoView({ behavior: 'smooth' });
   try {
+    downloadStarted(region.name, false);
     await storageReady;
     // Files the area's map (or a neighbouring area) already saved are reused.
     await holdingStore(async () => {
       pkg = await downloadWalkingTerrain({ bounds: region.bounds, signal, progress });
       signal.throwIfAborted();
       const updated = { ...region, terrain: pkg, bytes: region.bytes - (region.terrain?.bytes || 0) + pkg.bytes };
-      await saveTileRegion(updated); committed = true;
+      await saveTileRegion(updated); committed = true; downloadSaved();
     });
     if (region.terrain) { await caches.delete(terrainCacheName(region.terrain.id)); await deleteAreaSeasonTemperatures(region.terrain.id); }
     regionsChanged(region.id); await renderRegions(); progress(`“${region.name}” now has offline panoramas.`, 1);
@@ -1421,8 +1451,10 @@ async function updateMap(region) {
   const progress = progressReporter();
   $('area-form').scrollIntoView({ behavior: 'smooth' });
   try {
+    downloadStarted(region.name, false);
     await storageReady;
     const result = await updateAreaMap(region, { signal, progress });
+    downloadSaved();
     mapSnapshot.version = result.version;
     for (const id of result.changed) regionsChanged(id);
     await renderRegions();
@@ -1465,6 +1497,7 @@ $('pack-form').onsubmit = async event => {
   try {
     if (!shellReady) throw new Error('Offline support is not ready. Open Terra over HTTPS or localhost and reload.');
     const name = $('pack-name').value.trim(); if (!name) throw new Error('Give this region a name.');
+    downloadStarted(name);
     const base = await archiveInput('base', signal), dem = await archiveInput('dem', signal);
     signal.throwIfAborted();
     $('download-status').textContent = 'Checking archives…';
@@ -1480,13 +1513,14 @@ $('pack-form').onsubmit = async event => {
     $('download-status').textContent = 'Saving region to this device…';
     const region = { id: crypto.randomUUID(), name, created: Date.now(), bytes: base.size + dem.size, bounds, demBounds, baseMinZoom: baseInfo.header.minZoom, baseMaxZoom: baseInfo.header.maxZoom, demMinZoom: demInfo.header.minZoom, demMaxZoom: demInfo.header.maxZoom, attribution: String(baseInfo.metadata.attribution || '').replace(/<[^>]*>/g, '') };
     await saveRegion(region, base, dem);
+    downloadSaved();
     regionsChanged(region.id); await renderRegions();
     map.fitBounds([[bounds[0], bounds[1]], [bounds[2], bounds[3]]], { padding: 40, duration: 0 });
     $('download-status').textContent = `${name} is saved with elevations and is ready offline.`;
     $('pack-form').reset(); notice('Region saved. You can now use it offline.');
   } catch (error) {
     $('download-status').textContent = error.name === 'AbortError' ? 'Download canceled. No partial region was saved.' : error.name === 'QuotaExceededError' ? 'Device storage is full. Remove a region or prepare a smaller one.' : error.message;
-  } finally { saveController = null; keepAwake(busyDownload()); $('save-pack').disabled = false; $('cancel-download').hidden = true; }
+  } finally { saveController = null; downloadEnded(); keepAwake(busyDownload()); $('save-pack').disabled = false; $('cancel-download').hidden = true; }
 };
 $('cancel-download').onclick = () => saveController?.abort();
 
@@ -1735,6 +1769,7 @@ function createMap() {
   shownBase = shellReady ? baseUrl() : null;
   map = new maplibregl.Map({ container: 'map', style: currentStyle(), center: camera?.center || [10.84, 45.89], zoom: Number.isFinite(camera?.zoom) ? camera.zoom : 12, bearing: camera?.bearing || 0, pitch: settings.terrain3d ? camera?.pitch ?? 60 : 0,
     pixelRatio: mapPixelRatio(), maxTileCacheSize: 64, fadeDuration: 100, maxZoom: 18, minZoom: 2, maxPitch: 75, attributionControl: false });
+  keepCenterOnGround(map);
   map.addControl(creditControl(), 'bottom-right');
   // Rain over the map, under saved areas, tracks, routes and names.
   radar = radarOverlay(map, maplibregl, { under: ['saved-areas'], onBusy: showWeatherBusy });
@@ -1823,6 +1858,7 @@ async function start() {
   for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-track', 'open-places']) $(id).disabled = false;
   positions.start();
   announceUpdate();
+  if (await reportInterrupted()) return;
   // Offline maps live behind the status cloud: say so once, until an area is saved.
   if (!regions.length && !remembered('offline-tip', false)) { remember('offline-tip', true); notice('Tip: tap the cloud at the top left to save maps for offline use.'); }
 }

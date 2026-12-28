@@ -203,6 +203,7 @@ export function addRecent(list, feature) {
   const kept = Object.fromEntries(RECENT_FIELDS.filter(k => feature[k] !== undefined && feature[k] !== null).map(k => [k, feature[k]]));
   return [kept, ...validRecent(list).filter(f => !samePlace(f, kept))].slice(0, RECENT_LIMIT);
 }
+export const removeRecent = (list, feature) => validRecent(list).filter(f => !(feature.key && f.key === feature.key) && !samePlace(f, feature));
 // Those to show from `center`: all on the map, in the panorama (`world` false)
 // only what the search there could find.
 export function recentAround(list, center, { world = false } = {}) {
@@ -271,7 +272,7 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
     const query = input.value.trim();
     list.replaceChildren();
     if (!query) {
-      hint.textContent = worldwide() ? (navigator.onLine ? 'Summits, huts, towns, lakes and rivers anywhere (OpenStreetMap, via Photon).' : 'Worldwide search needs a connection; your places and names on the map are still searched.') : loading ? context.visible ? CHECKING : 'Loading names within 150 km…' : context.note;
+      hint.textContent = worldwide() ? (navigator.onLine ? 'Summits, huts, towns, lakes and rivers anywhere in the world.' : 'Worldwide search needs a connection; your places and names on the map are still searched.') : loading ? context.visible ? CHECKING : 'Loading names within 150 km…' : context.note;
       const past = !recent ? [] : context.visible ? visibleRecent(recentAround(recent.load(), context.center)) : recentAround(recent.load(), context.center, { world: context.world });
       if (!past.length) return;
       const head = document.createElement('li'), title = document.createElement('span'), clear = document.createElement('button');
@@ -280,7 +281,7 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
       clear.onclick = () => { recent.save([]); render(); input.focus(); };
       head.append(title, clear); list.append(head);
       // Only the catalogue's keys tell whether the panorama shows a place.
-      showResults(past.map(f => f.key?.startsWith('terrain:') ? context.decorate(f) : f));
+      showResults(past.map(f => f.key?.startsWith('terrain:') ? context.decorate(f) : f), { removable: true });
       return;
     }
     let results;
@@ -301,7 +302,7 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
     }
     showResults(results.map(context.decorate));
   };
-  function showResults(results) {
+  function showResults(results, { removable = false } = {}) {
     for (const f of results) {
       const li = document.createElement('li'), b = document.createElement('button'), dot = document.createElement('i'), text = document.createElement('span'), name = document.createElement('b'), meta = document.createElement('small');
       b.type = 'button';
@@ -311,7 +312,15 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
       meta.textContent = [f.kindLabel || KINDS[f.code] || 'Place', Number.isFinite(f.elevation) ? `${Math.round(f.elevation).toLocaleString()} m` : null, f.region || null, `${formatKm(f.distance)} ${compass(f.az)}`, f.hidden ? 'hidden from here' : null].filter(Boolean).join(' · ');
       text.append(name, meta); b.append(dot, text);
       b.onclick = () => { const pick = context.onPick; recent?.save(addRecent(recent.load(), f)); close(); pick({ ...f, group, kind: f.kindLabel || KINDS[f.code] || 'Place' }); };
-      li.append(b); list.append(li);
+      li.append(b);
+      if (removable) {
+        const remove = document.createElement('button');
+        remove.type = 'button'; remove.className = 'remove'; remove.innerHTML = '<svg aria-hidden="true"><use href="#i-close"/></svg>';
+        remove.setAttribute('aria-label', `Remove “${f.name}” from recent searches`);
+        remove.onclick = () => { recent.save(removeRecent(recent.load(), f)); render(); input.focus(); };
+        li.className = 'recent'; li.append(remove);
+      }
+      list.append(li);
     }
   }
   input.addEventListener('input', () => {

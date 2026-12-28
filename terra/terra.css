@@ -224,6 +224,10 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; paddin
 #search-results small { color: var(--muted); font-size: .82rem; }
 #search-results .heading { display: flex; align-items: center; justify-content: space-between; padding: 6px 4px 0 16px; color: var(--muted); font-size: .82rem; font-weight: 600; }
 #search-results .heading button { width: auto; min-height: 36px; padding: 0 12px; border-radius: 8px; color: var(--accent); font-size: .82rem; }
+#search-results .recent { display: flex; }
+#search-results .recent > button:first-child { flex: 1; min-width: 0; }
+#search-results .remove { flex: none; justify-content: center; width: 46px; padding: 0; color: var(--muted); }
+#search-results .remove svg { width: 18px; height: 18px; }
 #search-results li + li:not(.heading + li) { border-top: 1px solid var(--divider); }
 
 /* Your position: the phone's direction as a soft cone. */
@@ -965,6 +969,8 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .update-offer button { flex: none; height: 34px; padding: 0 12px; border-radius: 10px; background: var(--ink); color: var(--paper); font-weight: 650; }
 /* After an update: a short card in the middle of the screen that fades away (app.js announceUpdate). */
 .update-toast { position: fixed; z-index: 30; left: 50%; top: 40%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 2px; padding: 14px 22px; border-radius: 16px; background: #1d2b26f2; color: #fff; box-shadow: var(--shadow); animation: update-in .25s ease-out; transition: opacity .4s; }
+/* Its button reloads the page: not while a download runs (app.js). */
+.downloading .update-offer { display: none; }
 .update-toast span { font-size: .82rem; color: #cfe3da; }
 .update-toast.gone { opacity: 0; }
 @keyframes update-in { from { opacity: 0; transform: translate(-50%, -40%); } }

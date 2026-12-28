@@ -238,7 +238,7 @@ assert.deepEqual(rankResults([malga, { ...malga, code: 'HUT' }], 'ritorto', [46.
 assert.deepEqual(rankResults([{ name: 'Riva', lat: 45.81, lon: 10.9, code: 'QTR' }, { name: 'Riva', lat: 45.88, lon: 10.9, code: 'PPL' }], 'riva', [45.8, 10.9]).map(f => f.code), ['PPL', 'QTR']);
 assert.deepEqual(rankResults([{ name: 'Campiglio di Mezzo', lat: 46.77, lon: 10.82, code: 'LOC' }, { name: 'Madonna di Campiglio', lat: 46.23, lon: 10.827, code: 'PPL' }], 'campiglio', [46.22, 10.82]).map(f => f.code), ['PPL', 'LOC']);
 // Recent searches: newest first, a repeated one once, eight at most; damaged records skipped.
-const { addRecent, recentAround } = await import('../terra/search.js');
+const { addRecent, recentAround, removeRecent } = await import('../terra/search.js');
 let recents = addRecent([null, { name: 'x' }], { ...malga, distance: 5, az: 3, hidden: true, rank: 1, region: null });
 assert.deepEqual(recents, [malga]);
 recents = addRecent(addRecent(recents, { name: 'Trento', lat: 46.07, lon: 11.12, code: 'PPL' }), { ...malga, lat: 46.2139 });
@@ -248,6 +248,11 @@ assert.deepEqual([recents.length, recents[0].name], [8, 'P9']);
 assert.deepEqual(recentAround([malga, { name: 'Oslo', lat: 59.9, lon: 10.7 }], [46.2, 10.8]).map(f => f.name), ['Malga Ritorto']);
 assert.equal(recentAround([malga, { name: 'Oslo', lat: 59.9, lon: 10.7 }], [46.2, 10.8], { world: true }).length, 2);
 assert.deepEqual(recentAround('damaged', [46.2, 10.8]), []);
+// One is forgotten, by place, not by name alone.
+const twins = [malga, { name: 'Trento', lat: 46.07, lon: 11.12 }, { name: 'Trento', lat: 40, lon: 10 }, { name: 'Home', lat: 46, lon: 11, placeId: 'a' }];
+assert.deepEqual(removeRecent(twins, { name: 'Trento', lat: 46.0701, lon: 11.12 }), [twins[0], twins[2], twins[3]]);
+assert.deepEqual(removeRecent(twins, { name: 'Moved', lat: 1, lon: 1, placeId: 'a' }), twins.slice(0, 3));
+assert.deepEqual(removeRecent('damaged', malga), []);
 const answer = (name, key, value, i) => ({ properties: { osm_type: 'N', osm_id: i, osm_key: key, osm_value: value, name }, geometry: { coordinates: [10 + i / 10, 45] } });
 assert.equal(photonFeature(answer('X', 'amenity', 'bank', 1)), null);
 let asked;

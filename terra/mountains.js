@@ -237,7 +237,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     return from ? raisedVector(f.vector, f.distance, eye.elevation - from.elevation, offsetBetween(from.place, eye.place)) : raisedVector(f.vector, f.distance, lift - (current.labelLift ?? 0));
   }
   // The place searched, highlighted until another one is tapped or its card is
-  // closed; over the camera an arrow leads to it.
+  // closed; while the view follows the phone an arrow leads to it.
   let target = null;
   const setTarget = feature => { target = feature; if (target) canvas.dataset.target = target.key; else { delete canvas.dataset.target; delete canvas.dataset.guide; } };
   const targetFeature = () => target && (current?.labels.find(f => f.key === target.key) || target);
@@ -489,11 +489,11 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     canvas.dataset.labels = String(result.placed);
     if (goal) drawGoal(g, goal, { W, H, top, bottom, rotation, project });
   };
-  // The place searched: ringed, or over the camera with the way to it.
+  // The place searched: ringed, or with the way to it while the view follows the phone.
   function drawGoal(g, goal, { W, H, top, bottom, rotation, project }) {
     const v = labelVector(goal), p = project(v);
     delete canvas.dataset.guide;
-    if (!cameraOn() || !following()) { if (p) drawTarget(g, p); return; }
+    if (!following()) { if (p) drawTarget(g, p); return; }
     const [right, up, forward] = [0, 3, 6].map(s => v[0] * rotation[s] + v[1] * rotation[s + 1] + v[2] * rotation[s + 2]);
     // Beside or behind the camera only the way there counts (straight behind, either).
     const away = Math.hypot(right, up), far = 10 * (W + H);
@@ -1092,16 +1092,15 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     const rest = await unlabelledVisible(data);
     return { features: [...named, ...rest.features], note: rest.complete && data.labelEye ? '' : 'Some names could not be checked' };
   }
-  // The place found: the view turns to it; over the camera, which only the
-  // phone turns, an arrow leads there.
+  // The place found: the view turns to it; with the Compass or the camera,
+  // when only the phone turns the view, an arrow leads there.
   function goTo(feature) {
     setTarget(feature); autoFacing = null;
-    if (cameraOn() || camera.pending) {
+    if (phone || cameraOn() || camera.pending) {
       select(null); requestDraw();
       status({ kind: 'note', message: `Point the phone toward ${feature.name}. Follow the red arrow; pinch to zoom if needed.` });
       return;
     }
-    endCompass();
     const found = targetFeature(), v = labelVector(found);
     az = (Math.atan2(v[0], v[1]) / RAD + 360) % 360; alt = clamp(Math.asin(v[2]) / RAD, -45, 70); fov = Math.min(fov, 50);
     select(found); requestDraw();

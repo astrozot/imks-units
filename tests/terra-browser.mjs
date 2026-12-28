@@ -239,7 +239,13 @@ try {
   assert.ok(await page.locator('#search').isVisible());
   await page.locator('#search-results button', { hasText: 'Zermatt' }).click();
   assert.equal(await page.textContent('#point-title'), 'Zermatt');
+  // The cross forgets one place, Clear all of them.
+  await page.evaluate(() => { const list = JSON.parse(localStorage.getItem('terra:searches')); localStorage.setItem('terra:searches', JSON.stringify([...list, { name: 'Pinzolo', lat: 46.16, lon: 10.76, code: 'PPL' }])); });
   await page.click('#open-search');
+  await page.getByRole('button', { name: 'Remove “Pinzolo” from recent searches' }).click();
+  assert.ok(await page.locator('#search').isVisible());
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:searches')).map(f => f.name)), ['Zermatt']);
+  assert.equal(await page.locator('#search-results .recent').count(), 1);
   await page.locator('#search-results .heading button').click();
   assert.equal(await page.locator('#search-results li').count(), 0);
   await page.fill('#search-input', 'zerm');

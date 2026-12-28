@@ -55,7 +55,7 @@ export function drawTarget(g, { x, y }) {
   for (const [style, width] of [['rgba(0,0,0,.5)', 5], ['#ffd76a', 2.5]]) { g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.stroke(); }
   g.restore();
 }
-// The way to the place searched, over the camera: a red ring with an arrow
+// The way to the place searched, while the view follows the phone: a red ring with an arrow
 // (guidemarker.js), as Coelum's, and `text` centred at [x, y].
 export function drawGuide(g, marker, text, [x, y]) {
   g.save(); g.lineCap = g.lineJoin = 'round'; g.shadowColor = '#000'; g.shadowBlur = 3; g.strokeStyle = '#ff5555'; g.lineWidth = 3;
