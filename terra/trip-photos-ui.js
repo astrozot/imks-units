@@ -121,6 +121,8 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     $('photo-view-time').textContent = `${new Date(p.time).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${when(p)}`;
     $('photo-view-count').textContent = `${at + 1} / ${here.length}`;
     $('photo-view-prev').disabled = at === 0; $('photo-view-next').disabled = at === here.length - 1;
+    // (A button switched off would lose the keys to the page beneath.)
+    if (document.activeElement?.disabled || !dialog.contains(document.activeElement)) dialog.focus();
     // The small one at once, the large one when read.
     picture.src = thumb(p); picture.alt = t(`Photo at ${when(p)}`);
     const blob = await loadImage(p.id).catch(() => null);

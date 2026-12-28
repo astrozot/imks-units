@@ -536,6 +536,32 @@ time you took, with a button to set **My walking pace** to the nearest value.
 With a sparse log, breaks between two fixes count as walking, so the pace comes
 out slow unless you log a position when you stop.
 
+### Learning your pace
+
+**Options › Route times › Learn my pace from my trips** (off at first) sets the
+pace from your recorded hikes, apart for walking **without snow** and **on snow**.
+
+- Each hike gives its pace on each ground, for the walking-time model chosen.
+  Yours is the median over the 30 newest, each weighted by the length of the walk
+  (the model's time for it, at most 6 h), not by the hours it took: a day with
+  slower friends then counts no more than others. At least an hour of walking is
+  needed on a ground; until then its slider applies.
+- The **snow** is estimated for the day of the hike: the snow line from the snow
+  depths of 49 places around it (Open-Meteo's kept forecasts since 2022, its coarser
+  reanalysis before). Only those places, on a fixed 7 km grid, and the day are sent.
+  Stretches near the line count for neither.
+- In a trip's panel, turn off **Count in my pace** to leave it out, or set **Snow
+  on the ground** to *All on snow* or *No snow* where the estimate is wrong.
+- Trips count once their track has been built (at *Stop*, or when opened), traced
+  on foot. Ski descents faster than 12 km/h count as rides; slower ones as walking on
+  snow, so leave ski tours out if they distort it.
+
+Planned hikes use both paces: the part above the forecast snow line at the time
+you walk takes the one on snow, and the note under the route says so. Without a
+forecast (more than a week ahead, or offline without a saved one) the pace without
+snow applies throughout. With learning off, the two sliders do the same; *On snow*
+follows *My pace* until moved. The code: walk-pace.js (pure) and pace-ui.js.
+
 Where routes come from:
 
 - **Online**: [BRouter](https://brouter.de/) (the public server at
@@ -566,7 +592,7 @@ on device-routed legs. Ascent and descent ignore changes under 4 m. Durations
 exclude breaks:
 
 - **Hike**: chosen in **Options → Route times**, integrated along the profile
-  in stretches of at least 100 m and scaled by **My walking pace** (70–140 %):
+  in stretches of at least 100 m and scaled by **My pace** (50–200 %), and **On snow** above the snow line:
   - *Modified Tobler* (default; Márquez-Pérez, Vallejo-Villalta and
     Álvarez-Francoso 2017, fitted to recorded hikes): 4.8·e^(−5.3·|0.7·s + 0.03|)
     km/h for gradient s; about 4.1 km/h on the flat.
@@ -1661,6 +1687,8 @@ PLAYWRIGHT=/path/to/playwright-core node tests/terra-map-performance-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-follow-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-slope-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-share-browser.mjs
+node tests/terra-walk-pace.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-pace-browser.mjs
 node tests/terra-trip-photos.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-trip-photos-browser.mjs
 node tests/terra-friends.mjs

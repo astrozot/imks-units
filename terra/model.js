@@ -1,6 +1,7 @@
 import { THEME_IDS, DEFAULT_THEME, theme } from './themes.js';
 // Path colours: null follows the map template.
-export const DEFAULTS = Object.freeze({ template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, slope: false, pois: true, services: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', panoLights: true, panoBuildings: 'night', panoStreets: 'always', trails: false, official: false, radar: false, rainView: 'radar', snow: false, snowView: 'forecast', storms: false, stormView: 'forecast', wind: false, windHeight: 2500, windAnimate: false, temperature: false, cloud: false, avalanche: false, avalancheView: 'regions', terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
+// (snowPace null: as `pace`, until chosen.)
+export const DEFAULTS = Object.freeze({ learnPace: false, snowPace: null, template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, slope: false, pois: true, services: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', panoLights: true, panoBuildings: 'night', panoStreets: 'always', trails: false, official: false, radar: false, rainView: 'radar', snow: false, snowView: 'forecast', storms: false, stormView: 'forecast', wind: false, windHeight: 2500, windAnimate: false, temperature: false, cloud: false, avalanche: false, avalancheView: 'regions', terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
 // The map's hotels and restaurants (OpenStreetMap types, the base map's poi subclasses).
 export const LODGING = ['hotel', 'motel', 'hostel', 'guest_house', 'bed_and_breakfast', 'chalet', 'dormitory'];
 export const SERVICE_KINDS = [...LODGING, 'restaurant'];
@@ -50,6 +51,8 @@ export function preferences(value = {}) {
   if (PANO_GROUNDS.includes(value.panoGround)) result.panoGround = value.panoGround;
   for (const k of ['panoBuildings', 'panoStreets']) if (PANO_SHOWN.includes(value[k])) result[k] = value[k];
   if (PACES.includes(value.pace)) result.pace = value.pace;
+  if (PACES.includes(value.snowPace)) result.snowPace = value.snowPace;
+  if (typeof value.learnPace === 'boolean') result.learnPace = value.learnPace;
   return result;
 }
 export const cyclingFilter = ['all', ['in', ['get', 'class'], ['literal', ['path', 'track']]], ['any', ['==', ['get', 'subclass'], 'cycleway'], ['in', ['get', 'bicycle'], ['literal', ['designated', 'official']]]]];

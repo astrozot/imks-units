@@ -1037,3 +1037,10 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .photo-view-actions { display: flex; justify-content: center; gap: 8px; padding: 10px 12px calc(var(--safe-bottom) + 12px); }
 .photo-view-actions button { min-height: 40px; padding: 0 14px; border-radius: 11px; background: rgba(255, 255, 255, .14); font-size: .88rem; font-weight: 650; }
 .photo-view-actions #photo-view-remove { color: #ffb39c; } .photo-view-actions #photo-view-remove[data-armed] { background: #9d3b1d; color: #fff; }
+
+/* Learned pace, in a trip's panel */
+#record-learn { margin-top: 8px; border-top: 1px solid var(--divider); }
+#record-learn .row { min-height: 42px; padding: 2px 0; font-size: .88rem; }
+#record-learn .hint:empty { display: none; }
+.pace-row input[type=range]:disabled { opacity: .5; }
+.photo-view:focus { outline: none; }

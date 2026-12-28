@@ -528,6 +528,16 @@ export function snowLineFrom(forecasts, date) {
   }
   return snowLineOf(samples, freezing);
 }
+// The snow line around a place on a past day (ms), from Open-Meteo's kept
+// forecasts (since 2022) or its reanalysis (coarser): the same 7×7 places.
+export async function pastSnow(place, time, { signal } = {}) {
+  const { points } = latticeGrid(place, { spacing: 7, half: 3 }), day = new Date(time).toISOString().slice(0, 10), hour = new Date(time).getUTCHours();
+  const q = new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: 'snow_depth', start_date: day, end_date: day, timezone: 'GMT' });
+  const response = await fetch(`https://${day >= '2022' ? 'historical-forecast-api.open-meteo.com/v1/forecast' : 'archive-api.open-meteo.com/v1/archive'}?${q}`, { signal: signal ?? AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const samples = [].concat(await response.json()).map(f => ({ h: f.elevation, depth: f.hourly?.snow_depth?.[hour] })).filter(s => Number.isFinite(s.h) && Number.isFinite(s.depth));
+  return snowLineOf(samples.map(s => ({ h: s.h, snowy: s.depth >= .03 })));
+}
 // The same from the places themselves: { h: elevation, snowy }, and the
 // freezing levels there, if known.
 export function snowLineOf(samples, freezing = []) {

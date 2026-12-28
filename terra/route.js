@@ -13,6 +13,9 @@ import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stat
 import { assemble, believable, unbelievable, despike, fitTrace, UNCERTAIN, reach, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch, extendWaypoints } from './log-trace.js';
 import { fixesKey } from './position-log.js';
 import { loadTripTrack, saveTripTrack } from './trip-tracks.js';
+import { pacedTimes } from './walk-pace.js';
+import { WALKING_TIMES } from './model.js';
+import { snowForecasts, snowLineFrom } from '../js/weather.js';
 import { routeLink, sendLink } from './share.js';
 import { saveRoute, loadRoute, overviewLines } from './route-store.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
@@ -244,23 +247,46 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     }
   }
   // The model's time for a stretch at 100 % pace (cars: BRouter's own time when known).
-  function modelSeconds(samples, length, up, down, given = null) {
+  function modelSeconds(samples, length, up, down, given = null, model = walking().model) {
     if (mode === 'bike') return cyclingSeconds(samples);
     if (mode === 'car') return given ?? length / (50 / 3.6);
-    const model = walking().model;
     return model === 'din' ? hikingSeconds(length, up, down) : walkingSeconds(samples, model);
+  }
+  // Times (s) along a leg's samples at your pace, slower or faster above the snow line.
+  function pacedLeg(samples, seconds) {
+    const shape = timeShape(samples);
+    return mode === 'hike' ? pacedTimes(samples, shape, seconds, walking(), track ? null : snowLine) : pacedTimes(samples, shape, seconds, { pace: 1 });
+  }
+  // The snow line on a planned hike at its start (snowForecasts, as for the
+  // avalanche check), asked for only when you walk differently on snow.
+  let snowLine = null, snowFor = '', snowAt = 0, snowGrid = null;
+  function checkSnow() {
+    const walk = walking(), middle = profile?.samples[profile.samples.length >> 1];
+    if (track || mode !== 'hike' || !middle || walk.snowPace === walk.pace) { setSnow(null); return; }
+    const key = `${middle.lat.toFixed(1)},${middle.lon.toFixed(1)}`;
+    if (key !== snowFor || Date.now() - snowAt > 3 * 3600e3) {
+      if (key !== snowFor) snowGrid = null;
+      snowFor = key; snowAt = Date.now();
+      snowForecasts([middle.lat, middle.lon]).then(grid => { if (snowFor !== key) return; snowGrid = grid ?? snowGrid; if (!grid) snowAt = 0; if (snowGrid) checkSnow(); }, () => {});
+    }
+    // (Half the way in; past the forecast there is no line.)
+    setSnow(snowGrid ? snowLineFrom(snowGrid, weather.start() + profile.seconds * 500) : null);
+  }
+  function setSnow(next) {
+    if (next?.line === snowLine?.line) return;
+    snowLine = next; render();
   }
   function totals() {
     const done = legs.filter(l => !l.pending && !l.error);
     if (!legs.length || done.length !== legs.length) return null;
-    let offset = 0, seconds = 0; const samples = [], bounds = [0], times = [0], walk = walking();
+    let offset = 0, seconds = 0, snowy = 0; const samples = [], bounds = [0], times = [0];
     for (const leg of done) {
       const { up, down } = climb(leg.samples.map(s => s.ele));
-      const legSeconds = modelSeconds(leg.samples, leg.length, up, down, leg.seconds) / (mode === 'hike' ? walk.pace : 1);
+      const paced = pacedLeg(leg.samples, modelSeconds(leg.samples, leg.length, up, down, leg.seconds)), legSeconds = paced.times.at(-1) || 0;
+      snowy += paced.snowy;
       // Each sample's time from the start (t, s): the leg's time spread along
       // it by the gradient.
-      const shape = timeShape(leg.samples), full = shape[shape.length - 1] || 1;
-      leg.samples.forEach((s, k) => samples.push({ ...s, at: s.at + offset, t: seconds + legSeconds * shape[k] / full }));
+      leg.samples.forEach((s, k) => samples.push({ ...s, at: s.at + offset, t: seconds + paced.times[k] }));
       seconds += legSeconds;
       offset += leg.length; bounds.push(offset); times.push(seconds);
     }
@@ -275,7 +301,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       const clock = track && Number.isFinite(end[3]) ? end[3] : null;
       return { label, end: i === 0 ? (loop ? 'loop' : 'start') : i === n - 1 ? (loop ? 'loop' : 'end') : '', at, lon: end[0], lat: end[1], ele: s?.ele, seconds: times[i], clock, ...climbs[i] };
     });
-    return { length: offset, up, down, seconds, samples, bounds, stops, lines: done.map(l => l.coords), sources: new Set(done.map(l => l.source)) };
+    return { length: offset, up, down, seconds, snowy, samples, bounds, stops, lines: done.map(l => l.coords), sources: new Set(done.map(l => l.source)) };
   }
 
   // --- Drawing ----------------------------------------------------------------------
@@ -311,7 +337,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     // clauses; render() runs again when the language changes.)
     const walk = walking(), percent = Math.round(walk.pace * 100);
     const model = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' }[walk.model];
-    const estimate = t({ hike: walk.pace === 1 ? `Walking time: ${model}, without breaks (change in Options).` : `Walking time: ${model}, pace ${percent} %, without breaks (change in Options).`, bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode]);
+    const estimate = t({ hike: profile?.snowy > 0 ? `Walking time: ${model}, pace ${percent} %, ${Math.round(walk.snowPace * 100)} % on snow (above about ${(Math.round(snowLine.line / 50) * 50).toLocaleString(getLocale())} m), without breaks (change in Options).` : walk.pace === 1 ? `Walking time: ${model}, without breaks (change in Options).` : `Walking time: ${model}, pace ${percent} %, without breaks (change in Options).`, bike: 'Riding time for a relaxed touring pace, without breaks.', car: 'Driving time without traffic.' }[mode]);
     let note;
     if (editing && track) note = editNote();
     else if (track) {
@@ -363,6 +389,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       // The trail problems you noted that it passes (not for a recorded trip: you were there).
       problems($('route-problems'), planned && legs.map(l => l.coords));
       if (demTile && planned && mode !== 'car') avalanche.update(planned); else avalanche.hide();
+      checkSnow();
     }
     onRoute(routed() && mode !== 'car');
   }
@@ -381,8 +408,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // Elevations and times (s, from its start) along a way, as the route's own.
   async function measure(coords, brunnel = null) {
     const length = lineLength(coords), samples = await legProfile({ coords, length, brunnel }), { up, down } = climb(samples.map(s => s.ele));
-    const seconds = modelSeconds(samples, length, up, down) / (mode === 'hike' ? walking().pace : 1), shape = timeShape(samples), full = shape.at(-1) || 1;
-    return samples.map((s, k) => ({ ...s, t: seconds * shape[k] / full }));
+    const { times } = pacedLeg(samples, modelSeconds(samples, length, up, down));
+    return samples.map((s, k) => ({ ...s, t: times[k] }));
   }
   // What a link to this route holds (share.js): a planned route's points, or a
   // track's line. Never its times, nor the day a trip without a name goes by.
@@ -552,7 +579,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (suggested) {
       const outside = stats.pace < paces[0] - .05 || stats.pace > paces.at(-1) + .05;
       $('record-pace-text').textContent = `${t(`Your pace on this track: ${Math.round(stats.pace * 100)} % of ${PACE_MODELS[walk.model]}${outside ? ' (beyond the settings)' : ''}.`)}${track.log ? ` ${t('Breaks between logged positions count as walking.')}` : ''}`;
-      use.hidden = suggested === walk.pace;
+      // (While your pace is learned there is nothing to set.)
+      use.hidden = suggested === walk.pace || walk.learned;
       use.textContent = `Use ${Math.round(suggested * 100)} %`;
       use.onclick = () => { setPace(suggested); notice(`Walking pace set to ${Math.round(suggested * 100)} %.`); };
     }
@@ -654,7 +682,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       drawProfile((s.from + s.to) / 2); setTimeout(() => drawProfile(), 1500);
     },
   });
-  const weather = routeWeather($('route-weather'), { onChange: () => drawProfile(), extra: start => avalanche.score(start), onStart: ms => avalanche.setStart(ms), onForecast: () => avalanche.weatherChanged() });
+  const weather = routeWeather($('route-weather'), { onChange: () => drawProfile(), extra: start => avalanche.score(start), onStart: ms => { avalanche.setStart(ms); if (snowGrid) checkSnow(); }, onForecast: () => avalanche.weatherChanged() });
   function chartGeometry() {
     const w = canvas.clientWidth, h = canvas.clientHeight, left = 40, right = 8, top = 10, bottom = 24;
     const values = profile.samples.map(s => s.ele).filter(Number.isFinite);
@@ -935,7 +963,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
         const waypoints = same && kept.edited && kept.waypoints?.length > 1 ? kept.waypoints : grown;
         const result = await trace(waypoints ?? fixes, { progress: tell, travel });
         const parts = trackParts(result);
-        if (id != null && !result.failed) await saveTripTrack({ id, key, mode: travel, version: TRACE_VERSION, built: Date.now(), ...(waypoints ? { edited: true, waypoints, prior: fixesKey(fixes.slice(0, -1)) } : {}), track: parts, legs: keptLegs(result.routed) }).then(tripsChanged, () => {});
+        if (id != null && !result.failed) await saveTripTrack({ id, key, mode: travel, version: TRACE_VERSION, built: Date.now(), ...(waypoints ? { edited: true, waypoints, prior: fixesKey(fixes.slice(0, -1)) } : {}), track: parts, legs: keptLegs(result.routed) }).then(() => tripsChanged(id), () => {});
         return { ...parts, waypoints, dropped: !!kept?.edited && !same && !grown };
       })();
       building.set(name, build);
@@ -1055,8 +1083,9 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     const parts = trackParts(result);
     if (parts.segments.length) { Object.assign(track, parts, { fixes: list.map(lonLatOf) }); trackLegs = null; }
     compute();
-    if (save) saveTripTrack({ id: track.trip.id, key: track.trip.key, prior: fixesKey(track.trip.fixes.slice(0, -1)), mode, version: TRACE_VERSION, built: Date.now(), edited: true, waypoints: list, track: parts, legs: keptLegs(result.routed) })
-      .then(() => { tripsChanged(); if (liveFixes?.[0]?.[4] === track?.trip?.id) live(liveFixes); }, () => notice('Could not save the edited track on this device.'));
+    const saved = track.trip.id;
+    if (save) saveTripTrack({ id: saved, key: track.trip.key, prior: fixesKey(track.trip.fixes.slice(0, -1)), mode, version: TRACE_VERSION, built: Date.now(), edited: true, waypoints: list, track: parts, legs: keptLegs(result.routed) })
+      .then(() => { tripsChanged(saved); if (liveFixes?.[0]?.[4] === track?.trip?.id) live(liveFixes); }, () => notice('Could not save the edited track on this device.'));
   }
   // The map's features while editing: every stretch on its own (to be
   // grabbed or tapped) and every waypoint as a handle.
@@ -1329,7 +1358,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     },
     // (The route kept from last time, when the map is still waiting for its tiles.)
     opened() { if (!map && routed() && !legs.length) compute(); else drawProfile(); },
-    refresh() { render(); },
+    // (A route kept from last time is worked out when the sheet opens: nothing to show yet.)
+    refresh() { if (legs.length || !routed()) render(); },
     followable, risks, openShared, forOffline, measure,
     // Legs the change does not touch come from the cache.
     avoidedChanged() { if (!track && points.length > 1) compute(); else render(); },
@@ -1346,7 +1376,19 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     // Builds and keeps a trip's track in the background (when recording stops).
     prepareTrip: trip => { if (trip?.fixes.length > 1) tripTrack(trip).catch(() => {}); },
     live,
+    // A recorded hike's stretches for each walking-time model (pace-ui.js), from
+    // the track kept for it; false for a ride, null without a track or elevations.
+    async measured({ id, fixes }) {
+      const kept = await loadTripTrack(id);
+      if (kept?.key !== fixesKey(fixes) || !kept.track?.segments?.length) return null;
+      if (keptMode(kept) !== 'hike') return false;
+      const list = [];
+      for (const coords of kept.track.segments) { const leg = { coords, length: lineLength(coords) }; list.push({ ...leg, samples: await legProfile(leg) }); }
+      const all = list.flatMap(l => l.samples);
+      if (all.filter(s => !Number.isFinite(s.ele)).length > all.length * .05) return null;
+      return Object.fromEntries(WALKING_TIMES.map(model => [model, timedStretches(list, (samples, length, up, down) => model === 'din' ? hikingSeconds(length, up, down) : walkingSeconds(samples, model))]));
+    },
     // The recorded trip shown, for its photos (trip-photos-ui.js).
-    shownTrip: () => track?.log && track.trip ? { id: track.trip.id, fixes: track.trip.fixes, segments: track.segments, editing } : null,
+    shownTrip: () => track?.log && track.trip ? { id: track.trip.id, fixes: track.trip.fixes, segments: track.segments, editing, mode } : null,
   };
 }

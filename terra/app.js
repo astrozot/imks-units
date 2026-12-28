@@ -34,6 +34,7 @@ import { whereAmI } from './here-ui.js';
 import { placeLink, readLink, sendLink } from './share.js';
 import { friendsUI } from './friends-ui.js';
 import { tripPhotos } from './trip-photos-ui.js';
+import { paceLearner } from './pace-ui.js';
 import { areaContains, areaBoxes, areaOutline, savedAlong, replaces } from './offline-route.js';
 import { positionLog } from './log-ui.js';
 import { validLog } from './position-log.js';
@@ -313,7 +314,7 @@ function updateSettings() {
   $('official').disabled = !settings.trails;
   $('interval').value = settings.interval;
   for (const key of ['panoBuildings', 'panoStreets']) $(key).value = settings[key];
-  $('walking').value = settings.walking; showPace(settings.pace);
+  $('walking').value = settings.walking; showPaces();
   $('toggle-3d').setAttribute('aria-pressed', String(settings.terrain3d));
   $('geology-options').hidden = !settings.geology;
   for (const b of $('geology-style').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.style === settings.geologyStyle));
@@ -363,11 +364,25 @@ $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
   contourSpec = contourSource(); map?.getSource('contour')?.setTiles(contourSpec.tiles);
 };
-$('walking').onchange = event => { settings.walking = event.target.value; updateSettings(); planner.refresh(); };
+$('walking').onchange = event => { settings.walking = event.target.value; updateSettings(); learner.settingsChanged(); planner.refresh(); };
 // Pace: a slider over PACES, ½ to 2 in roughly even ratios (a log scale).
-function showPace(pace) { $('pace').value = String(PACES.indexOf(pace)); $('pace-value').textContent = `${Math.round(pace * 100)} %`; }
-$('pace').oninput = event => showPace(PACES[Number(event.target.value)]);
-$('pace').onchange = event => { settings.pace = PACES[Number(event.target.value)]; updateSettings(); planner.refresh(); };
+// The one on snow follows the other until it is moved; a learned one (pace-ui.js)
+// is shown and cannot be moved.
+function walkingPace() {
+  const learned = learner?.result, pace = learned?.clean.pace ?? settings.pace;
+  return { model: settings.walking, pace, snowPace: learned?.snow.pace ?? settings.snowPace ?? pace, learned: !!learned?.clean.pace };
+}
+function showPace(id, pace) { const near = PACES.reduce((a, b) => Math.abs(b - pace) < Math.abs(a - pace) ? b : a); $(id).value = String(PACES.indexOf(near)); $(`${id}-value`).textContent = `${Math.round(pace * 100)} %`; }
+function showPaces() {
+  const walk = walkingPace();
+  showPace('pace', walk.pace); showPace('snow-pace', walk.snowPace);
+  $('pace').disabled = !!learner?.result?.clean.pace; $('snow-pace').disabled = !!learner?.result?.snow.pace;
+}
+for (const [id, key] of [['pace', 'pace'], ['snow-pace', 'snowPace']]) {
+  $(id).oninput = event => showPace(id, PACES[Number(event.target.value)]);
+  $(id).onchange = event => { settings[key] = PACES[Number(event.target.value)]; updateSettings(); planner.refresh(); };
+}
+$('learn-pace').onchange = event => { settings.learnPace = event.target.checked; updateSettings(); learner.settingsChanged(); };
 // Back to the template's own colours.
 $('reset-colors').onclick = () => { for (const key of COLOR_KEYS) settings[key] = null; updateSettings(); };
 $('toggle-3d').onclick = () => { settings.terrain3d = !settings.terrain3d; updateSettings(); };
@@ -468,7 +483,7 @@ function openSheet(id) {
 }
 const closeSheet = () => { if (openSheetId) openSheet(null); };
 for (const sheet of SHEETS) $(sheet).querySelector('[data-close]').onclick = closeSheet;
-document.addEventListener('keydown', event => { if (event.key === 'Escape' && openSheetId && !viewer.isOpen() && !search.isOpen()) closeSheet(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && openSheetId && !document.querySelector('dialog[open]') && !viewer.isOpen() && !search.isOpen()) closeSheet(); });
 // Phones: drag a sheet by its header to make it lower or taller (the map
 // stays usable above it); dragged below its header, it closes. Side panels
 // (wide screens): swipe down to close.
@@ -957,15 +972,15 @@ const mine = myMap({ onShow: (kind, id) => {
   if (kind === 'trip') positions.show(id);
   else { openSheet('route-sheet'); saved.open(id); }
 } });
-let follow = null, photos = null;
+let follow = null, photos = null, learner = null;
 const planner = routePlanner({
   notice, elevationAt, demTile, remember, remembered,
   renameTrip: (id, name) => positions.rename(id, name),
   onSaved: () => saved.refresh(),
-  tripsChanged: () => positions.tracksChanged(),
-  onRoute: exists => { follow?.routeChanged(exists); drawRouteOffline(); photos?.update(); },
+  tripsChanged: id => { positions.tracksChanged(); learner?.trackChanged(id); },
+  onRoute: exists => { follow?.routeChanged(exists); drawRouteOffline(); photos?.update(); learner?.drawTrip(); },
   keptLeg: key => keptLegs().get(key) || null,
-  walking: () => ({ model: settings.walking, pace: settings.pace }),
+  walking: () => walkingPace(),
   // The same vector tiles as the map, through the service worker (saved areas
   // first). Without the service worker only online routing is available.
   tileTemplate: () => shellReady ? autoUrl('base') : null,
@@ -988,6 +1003,8 @@ const offerRouteSave = () => navigator.onLine && shellReady && !busyDownload() &
 const positions = positionLog({ notice, remember, remembered, openSheet, mine,
   showTrip: (trip, options) => { openSheet('route-sheet'); planner.rebuild(trip, options); },
   showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip), dense: () => follow.active, photoCount: trip => photos?.count(trip) ?? 0 });
+learner = paceLearner({ remember, remembered, trips: () => positions.all(), measured: trip => planner.measured(trip), shown: () => planner.shownTrip(), settings: () => settings,
+  changed: () => { showPaces(); planner.refresh(); } });
 photos = tripPhotos({ notice, trips: () => positions.all(), shown: () => planner.shownTrip(), changed: () => positions.photosChanged(), outline: outlinePhoto, reveal: place => revealPlace(place, 15) });
 const saved = savedRoutes({ notice, remember, remembered, planner, mine });
 // --- Where am I: your position to read out, copy or send ----------------------------
@@ -1880,6 +1897,7 @@ async function start() {
   friends.start();
   // (Not when the log could not be read: the photos would go with it.)
   photos.start({ prune: Array.isArray(remembered('log', null)) });
+  learner.start({ prune: Array.isArray(remembered('log', null)) });
   announceUpdate();
   if (await reportInterrupted()) return;
   // Offline maps live behind the status cloud: say so once, until an area is saved.

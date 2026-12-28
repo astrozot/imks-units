@@ -35,7 +35,8 @@ export function timedStretches(legs, modelSeconds, { minSeconds = 300 } = {}) {
       const inside = leg.samples.filter(s => s.at > start.at && s.at < end.at);
       const samples = [sampleAt(leg.samples, start.at), ...inside, sampleAt(leg.samples, end.at)];
       const length = Math.max(0, end.at - start.at), { up, down } = climb(samples.map(s => s.ele));
-      out.push({ length, up, down, seconds: (end.t - start.t) / 1000, model: length > 0 ? modelSeconds(samples, length, up, down) : 0, start: start.t, end: end.t });
+      const known = samples.map(s => s.ele).filter(Number.isFinite);
+      out.push({ ele: known.length ? known.reduce((s, e) => s + e, 0) / known.length : null, length, up, down, seconds: (end.t - start.t) / 1000, model: length > 0 ? modelSeconds(samples, length, up, down) : 0, start: start.t, end: end.t });
       start = end;
     }
   }
@@ -43,7 +44,7 @@ export function timedStretches(legs, modelSeconds, { minSeconds = 300 } = {}) {
 }
 
 // Weighted median of { value, weight }.
-function median(list) {
+export function median(list) {
   const sorted = list.slice().sort((a, b) => a.value - b.value), half = sorted.reduce((s, x) => s + x.weight, 0) / 2;
   let sum = 0;
   for (const x of sorted) { sum += x.weight; if (sum >= half) return x.value; }

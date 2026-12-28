@@ -261,6 +261,11 @@
       <div id="route-record" class="route-record" hidden>
         <dl id="record-stats"></dl>
         <p id="record-pace" hidden><span id="record-pace-text"></span> <button id="record-use" type="button">Use</button></p>
+        <div id="record-learn" hidden>
+          <label class="row"><span>Count in my pace</span><input id="record-count" class="switch" type="checkbox"></label>
+          <label class="row"><span>Snow on the ground</span><select id="record-ground"><option value="auto">Automatic</option><option value="snow">All on snow</option><option value="clean">No snow</option></select></label>
+          <p id="record-learn-text" class="hint"></p>
+        </div>
       </div>
       <div id="trip-photos" class="trip-photos" hidden>
         <div id="trip-photo-strip" class="photo-strip" hidden></div>
@@ -405,8 +410,10 @@
       <div class="group">
         <label class="row"><span>Walking time</span><select id="walking"><option value="tobler-mod">Modified Tobler</option><option value="tobler">Tobler</option><option value="din">DIN 33466</option></select></label>
         <label class="row pace-row"><span>My pace</span><span class="pace"><input id="pace" type="range" min="0" max="20" step="1" aria-label="My walking pace"><output id="pace-value" for="pace">100 %</output></span></label>
+        <label class="row pace-row"><span>On snow</span><span class="pace"><input id="snow-pace" type="range" min="0" max="20" step="1" aria-label="My walking pace on snow"><output id="snow-pace-value" for="snow-pace">100 %</output></span></label>
+        <label class="row"><span>Learn my pace from my trips</span><input id="learn-pace" class="switch" type="checkbox"></label>
       </div>
-      <p class="hint">Pace scales the model’s speed. Times exclude breaks.</p>
+      <p id="pace-hint" class="hint">Pace scales the model’s speed. Times exclude breaks.</p>
       <h3>Panorama</h3>
       <div class="group">
         <label class="row"><span>Skyline outline</span><input id="skyline" class="switch" type="checkbox"></label>
@@ -463,7 +470,7 @@
   </section>
 
   <!-- Friends: your position for them, theirs for you (friends-ui.js) -->
-  <dialog id="photo-view" class="photo-view" aria-label="Photos of the trip">
+  <dialog id="photo-view" class="photo-view" tabindex="-1" aria-label="Photos of the trip">
     <div class="photo-view-head"><button id="photo-view-close" class="icon" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button><b id="photo-view-time"></b><span id="photo-view-count"></span></div>
     <div class="photo-view-main"><img id="photo-view-image" alt="" draggable="false">
       <button id="photo-view-prev" class="icon" type="button" aria-label="Previous photo"><svg><use href="#i-back"/></svg></button><button id="photo-view-next" class="icon" type="button" aria-label="Next photo"><svg><use href="#i-back"/></svg></button></div>
