@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { fixtures, layer } from './terra-fixtures.mjs';
 import { decodeTransportation, buildGraph, route, legTiles, wayCost, toLonLat, RouteError } from '../terra/route-graph.js';
-import { resample, climb, bridgeGaps, hikingSeconds, walkingSeconds, WALKING_MODELS, bikeSpeed, cyclingSeconds, climbAt, formatDuration, gpx, lineLength } from '../terra/route-profile.js';
+import { resample, climb, bridgeGaps, hikingSeconds, walkingSeconds, WALKING_MODELS, bikeSpeed, cyclingSeconds, climbAt, formatDuration, gpx, lineLength, measureLines, linePart } from '../terra/route-profile.js';
 
 const X = 8686, Y = 5834; // z14 tiles near Riva del Garda
 const tile = (x, y, ...ways) => ({ z: 14, x, y, data: decodeTransportation(Buffer.concat([layer('water', [[3, [[0, 0], [10, 0], [10, 10], [0, 10]], { class: 'lake' }]]), layer('transportation', ways.map(([points, tags]) => [2, points, tags]))])) });
@@ -211,4 +211,17 @@ console.log('Terra route planning: tile decoding, cross-tile joins, one-way and 
   assert.equal(again.segments.length, 2);
   assert.deepEqual(again.segments[0], t.segments[0]);
   console.log('Imported tracks (GPX, KML, KMZ, joining, simplification, export) passed.');
+}
+
+// Part of a route by distance: it keeps the bends, and legs stay apart.
+{
+  const lines = measureLines([[[11, 46], [11.001, 46], [11.001, 46.001]], [[11.001, 46.001], [11.002, 46.001]]]);
+  const [, corner, end] = lines[0].at, close = (a, b) => assert.ok(lineLength([a, b]) < .1, `${a} ${b}`);
+  const [bend, ...none] = linePart(lines, corner - 20, corner + 20);
+  assert.equal(none.length, 0); assert.equal(bend.length, 3); close(bend[1], [11.001, 46]);
+  assert.ok(Math.abs(lineLength(bend) - 40) < .1);
+  const across = linePart(lines, end - 20, end + 20);
+  assert.equal(across.length, 2); close(across[0].at(-1), across[1][0]);
+  assert.deepEqual(linePart(lines, -20, 1e6).map(p => p.length), [3, 2], 'clipped to the ends');
+  console.log('Part of a route between two distances passed.');
 }

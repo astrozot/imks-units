@@ -8,7 +8,7 @@ import { routeWeather, routePoints } from './route-weather.js';
 import { routeAvalanche, CLASS_COLOURS } from './avalanche.js';
 import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine, timeShape, GRADE_COLOURS, GRADE_LIMITS, gradeClass, steepest } from './route-profile.js';
 import { parseTrackFile, buildTrack, recordedSeconds } from './track-file.js';
-import { AVOID_METRES } from './route-graph.js';
+import { AVOID_METRES, tileBytes } from './route-graph.js';
 import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stats.js';
 import { assemble, believable, unbelievable, despike, fitTrace, UNCERTAIN, reach, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch, extendWaypoints } from './log-trace.js';
 import { fixesKey } from './position-log.js';
@@ -256,7 +256,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       const clock = track && Number.isFinite(end[3]) ? end[3] : null;
       return { label, end: i === 0 ? (loop ? 'loop' : 'start') : i === n - 1 ? (loop ? 'loop' : 'end') : '', at, lon: end[0], lat: end[1], ele: s?.ele, seconds: times[i], clock, ...climbs[i] };
     });
-    return { length: offset, up, down, seconds, samples, bounds, stops, sources: new Set(done.map(l => l.source)) };
+    return { length: offset, up, down, seconds, samples, bounds, stops, lines: done.map(l => l.coords), sources: new Set(done.map(l => l.source)) };
   }
 
   // --- Drawing ----------------------------------------------------------------------
@@ -615,6 +615,12 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // Avalanche terrain at the time you pass (its score joins the weather's).
   const avalanche = routeAvalanche($('route-avalanche'), {
     demTile, conditions: (at, time) => weather.conditionsAt(at, time),
+    // The map's own vector tiles (saved areas first): where the forests are.
+    mapTile: async (z, x, y, signal) => {
+      const template = tileTemplate(); if (!template) return null;
+      const response = await fetch(template.replace('{z}', z).replace('{x}', x).replace('{y}', y), { signal });
+      return response.ok && response.headers.get('x-terra-missing') !== '1' ? tileBytes(response) : null;
+    },
     onChange: () => { drawProfile(); map?.getSource('route-avalanche')?.setData({ type: 'FeatureCollection', features: avalanche.features() }); },
     onScores: () => weather.refresh(),
     onFocus: s => {

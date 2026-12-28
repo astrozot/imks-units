@@ -26,6 +26,30 @@ export function resample(coords, step, flags = null) {
   if (!out.length && last) out.push({ at: 0, lon: last[0], lat: last[1], skip: false });
   return out;
 }
+// Lines one after another (a route's legs) with each vertex's distance from
+// the start, for linePart.
+export function measureLines(lines) {
+  let d = 0;
+  return lines.map(coords => ({ coords, at: coords.map((c, i) => i ? d += haversine(coords[i - 1], c) : d) }));
+}
+// What lies between two distances from the start, with all its vertices: one
+// [[lon, lat], …] for each line it runs on (lines are not joined).
+export function linePart(measured, from, to) {
+  const out = [];
+  for (const { coords, at } of measured) {
+    if (!(at.at(-1) > from && at[0] < to)) continue;
+    const part = [];
+    for (let i = 1; i < coords.length; i++) {
+      const lo = Math.max(from, at[i - 1]), hi = Math.min(to, at[i]), d = at[i] - at[i - 1];
+      if (hi <= lo) continue;
+      const a = coords[i - 1], b = coords[i], point = m => { const k = (m - at[i - 1]) / d; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; };
+      if (!part.length) part.push(point(lo));
+      part.push(point(hi));
+    }
+    if (part.length > 1) out.push(part);
+  }
+  return out;
+}
 // Bridges and tunnels: the terrain model gives the ground under or over them,
 // so their elevations are interpolated between their ends.
 export function bridgeGaps(samples) {

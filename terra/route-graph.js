@@ -5,7 +5,7 @@ export const ROUTE_ZOOM = 14;
 const EXTENT = 4096, WORLD = 2 ** ROUTE_ZOOM * EXTENT, EARTH = 40075016.686;
 const RAD = Math.PI / 180;
 
-// --- Minimal Mapbox Vector Tile reader: only the transportation layer -----------
+// --- Minimal Mapbox Vector Tile reader: one layer (the transportation layer here) ---
 const utf8 = new TextDecoder();
 function varint(r) {
   let value = 0, scale = 1, byte;
@@ -50,8 +50,17 @@ function lines(commands) {
   }
   return out.filter(l => l.length >= 4);
 }
-// Returns { extent, ways: [{ props, lines: [[x0, y0, x1, y1, …], …] }] }.
-export function decodeTransportation(buffer) {
+// A vector tile's bytes. (Tiles normally arrive decompressed; be safe with
+// gzip-stored ones.)
+export async function tileBytes(response) {
+  const data = new Uint8Array(await response.arrayBuffer());
+  if (data[0] === 0x1f && data[1] === 0x8b && typeof DecompressionStream === 'function') return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  return data;
+}
+export const decodeTransportation = buffer => decodeLayer(buffer, 'transportation', 2);
+// The features of one layer and geometry type (2 lines, 3 polygons: `lines`
+// are their rings). Returns { extent, ways: [{ props, lines: [[x0, y0, x1, y1, …], …] }] }.
+export function decodeLayer(buffer, layer, geometryType) {
   const r = { b: buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer), p: 0 };
   while (r.p < r.b.length) {
     const tag = varint(r);
@@ -67,7 +76,7 @@ export function decodeTransportation(buffer) {
       else skip(r, t & 7);
     }
     r.p = end;
-    if (name !== 'transportation') continue;
+    if (name !== layer) continue;
     const ways = [];
     for (const [start, stop] of features) {
       const f = { b: r.b, p: start }; let type = 0, tags = [], geometry = [];
@@ -75,7 +84,7 @@ export function decodeTransportation(buffer) {
         const t = varint(f), field = t >> 3;
         if (field === 2) tags = packed(f); else if (field === 3) type = varint(f); else if (field === 4) geometry = packed(f); else skip(f, t & 7);
       }
-      if (type !== 2) continue;
+      if (type !== geometryType) continue;
       const props = {};
       for (let i = 0; i + 1 < tags.length; i += 2) props[keys[tags[i]]] = values[tags[i + 1]];
       const geom = lines(geometry);

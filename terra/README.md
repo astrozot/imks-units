@@ -553,8 +553,11 @@ haloed on the map; the bulletin's ratings, problems and highlights link to
 the full bulletin. Starts the check finds worse than the week's best
 (afternoon ratings, wet snow in the sun, a worse bulletin) count in the
 timeline and the best start. Later days use the latest bulletin, marked as
-assumed. Terrain comes from the z12 terrain model (~13 m): forest, cornices,
-small terrain traps and the snowpack are not seen. It is a planning aid,
+assumed. Where every slope that flags a stretch is in forest on the map (the
+~50 m around it, from the z12 vector tiles), the list notes that it may be
+less exposed if the trees are dense; the map does not tell how dense, so the
+class stays the same. Terrain comes from the z12 terrain model (~13 m):
+cornices, small terrain traps and the snowpack are not seen. It is a planning aid,
 not a verdict. Not for cars.
 
 ## Map and appearance

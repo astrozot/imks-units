@@ -4,7 +4,8 @@
 // on and above the route (alpha angle, ridges), wet snow and the score.
 // Run with: node tests/terra-avalanche.mjs
 import assert from 'node:assert/strict';
-import { parseBulletins, byRegion, bulletinAt, dangerAt, problemsAt, classify, limits, warming, snowFree, regionAt, DemGrid, slopesAt, assess, prune, stretches, avalancheScore, describe, aspectName } from '../terra/avalanche.js';
+import { parseBulletins, byRegion, bulletinAt, dangerAt, problemsAt, classify, limits, warming, snowFree, regionAt, DemGrid, woodMask, slopesAt, assess, prune, stretches, avalancheScore, describe, aspectName } from '../terra/avalanche.js';
+import { layer } from './terra-fixtures.mjs';
 
 // --- Bulletins
 const day = new Date(); day.setHours(0, 0, 0, 0);
@@ -113,4 +114,22 @@ assert.equal(found.length, 1, 'a single unflagged point is bridged');
 assert.equal(found[0].from, 0); assert.equal(found[0].to, 200);
 assert.equal(avalancheScore(graded6), graded6.some(p => p.cls === 2) ? 4 : 1);
 assert.equal(avalancheScore(assess(pts.map(p => ({ ...p, slopes: [] })), regions, morning)), 0);
-console.log('Terra avalanche terrain: bulletins, danger, core zones, limits, alpha angle, warming, regions, slopes, stretches passed');
+// --- Forest: noted only where every slope that flags is in it.
+const square = (a, b) => [[a, a], [b, a], [b, b], [a, b]], tile = (...items) => layer('landcover', items);
+const mask = woodMask(tile([3, square(0, 2048), { class: 'wood' }], [3, square(3072, 4096), { class: 'grass' }]), 512);
+assert.deepEqual([mask[0], mask[255 * 512 + 255], mask[256 * 512 + 256], mask[500 * 512 + 500]], [1, 1, 0, 0], 'woods only');
+assert.equal(mask.reduce((a, v) => a + v, 0), 256 * 256);
+assert.equal(woodMask(tile([3, square(-64, 4160), { class: 'wood' }]), 512).reduce((a, v) => a + v, 0), 512 * 512, 'the tile buffer is clipped');
+const graded1 = () => assess([{ ...slopesAt(sample, grid), region: 'XX-01' }], regions, morning)[0];
+assert.equal(graded1().forest, false, 'forest not known: no note');
+grid.addWood(tx, ty, new Uint8Array(n * n).fill(1));
+const inForest = graded1();
+assert.equal(inForest.forest, true); assert.equal(inForest.cls, graded.cls, 'the class stays');
+// A clearing on the face: some of the slopes that flag are in the open.
+const half = new Uint8Array(n * n).fill(1);
+for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (tx * n + i - gx0 > gy0 - (ty * n + j)) half[j * n + i] = 0;
+grid.addWood(tx, ty, half);
+assert.equal(graded1().forest, false, 'partly open'); assert.equal(graded1().cls, graded.cls);
+assert.equal(stretches([inForest, { ...inForest, at: 40 }])[0].forest, true);
+assert.equal(stretches([inForest, { ...inForest, at: 40, forest: false }])[0].forest, false);
+console.log('Terra avalanche terrain: bulletins, danger, core zones, limits, alpha angle, warming, regions, slopes, stretches, forest passed');

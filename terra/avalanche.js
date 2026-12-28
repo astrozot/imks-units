@@ -28,9 +28,13 @@
 //   snow depths of nearby places, higher on south faces) or in a bulletin's
 //   "no snow" band are left out: a rating for "all elevations" does not put
 //   snow on the cliffs above a lake.
-// Not seen: forest (protects), cornices, patchy snow, small terrain traps,
+// - Forest (the map's): only noted, where every slope that flags a stretch is
+//   in it. The map does not tell how dense it is, so it never lowers a class.
+// Not seen: cornices, patchy snow, small terrain traps,
 // the snowpack itself. Pure parts are tested in Node; the UI is at the end.
 import { sunPosition } from './sun.js';
+import { measureLines, linePart } from './route-profile.js';
+import { decodeLayer } from './route-graph.js';
 import { snowForecasts, snowLineFrom } from '../js/weather.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
@@ -191,7 +195,7 @@ export function regionAt(areas, lat, lon) {
 // "x/y"), in global pixel coordinates. Slope (°) and aspect (° from north,
 // the downhill direction) by Horn's method, computed per tile on first use.
 export class DemGrid {
-  constructor(zoom = 12, size = 512) { this.zoom = zoom; this.size = size; this.world = 2 ** zoom * size; this.tiles = new Map(); }
+  constructor(zoom = 12, size = 512) { this.zoom = zoom; this.size = size; this.world = 2 ** zoom * size; this.tiles = new Map(); this.woods = new Map(); }
   static decode({ size, data }) {
     const heights = new Float32Array(size * size);
     for (let i = 0; i < heights.length; i++) heights[i] = data[i * 4] * 256 + data[i * 4 + 1] + data[i * 4 + 2] / 256 - 32768;
@@ -199,6 +203,17 @@ export class DemGrid {
   }
   add(x, y, heights) { this.tiles.set(`${x}/${y}`, { heights, slope: null, aspect: null, x, y }); }
   project(lat, lon) { return [(lon + 180) / 360 * this.world, (1 - Math.asinh(Math.tan(lat * DEG)) / Math.PI) / 2 * this.world]; }
+  // Forest (woodMask) of a tile, and whether the ~50 m around a pixel (what
+  // coarse() measures) are all in it; false where the map is not known.
+  addWood(x, y, mask) { this.woods.set(`${x}/${y}`, mask); }
+  wooded(gx, gy, r = 2) {
+    const n = this.size;
+    for (const [i, j] of [[0, 0], [-r, -r], [r, -r], [-r, r], [r, r]]) {
+      const x = gx + i, y = gy + j, tx = Math.floor(x / n), ty = Math.floor(y / n);
+      if (!this.woods.get(`${tx}/${ty}`)?.[(y - ty * n) * n + (x - tx * n)]) return false;
+    }
+    return true;
+  }
   // Metres per pixel at a global row.
   mpp(gy) { const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * gy / this.world))); return 40075016.686 * Math.cos(lat) / this.world; }
   tile(gx, gy) { return this.tiles.get(`${Math.floor(gx / this.size)}/${Math.floor(gy / this.size)}`); }
@@ -249,11 +264,32 @@ export class DemGrid {
   }
 }
 
+// The woods of a vector tile (OpenMapTiles) as size × size pixels, 1 in them.
+export function woodMask(buffer, size = 512) {
+  const mask = new Uint8Array(size * size), { extent, ways } = decodeLayer(buffer, 'landcover', 3), k = size / extent;
+  for (const { props, lines: rings } of ways) {
+    if (props.class !== 'wood') continue;
+    let top = Infinity, bottom = -Infinity;
+    for (const r of rings) for (let i = 1; i < r.length; i += 2) { top = Math.min(top, r[i]); bottom = Math.max(bottom, r[i]); }
+    // Even-odd along each row of pixel centres: the holes stay out.
+    for (let j = Math.max(0, Math.floor(top * k)); j < Math.min(size, bottom * k); j++) {
+      const y = (j + .5) / k, xs = [];
+      for (const r of rings) for (let i = 0; i < r.length; i += 2) {
+        const n = (i + 2) % r.length, y0 = r[i + 1], y1 = r[n + 1];
+        if ((y0 <= y) !== (y1 <= y)) xs.push((r[i] + (y - y0) / (y1 - y0) * (r[n] - r[i])) * k);
+      }
+      xs.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < xs.length; i += 2) mask.fill(1, j * size + Math.min(size, Math.max(0, Math.ceil(xs[i] - .5))), j * size + Math.min(size, Math.max(0, Math.ceil(xs[i + 1] - .5))));
+    }
+  }
+  return mask;
+}
+
 // The slopes that matter at one route sample ({ at, t, lat, lon, ele }):
 // the steepest within `near` metres up to 55° over ~50 m (steeper: rock;
 // alpha null) and those above that can
-// reach it, one per aspect (16), 100 m of elevation and reach band (the
-// steepest). Each { slope, aspect, ele, alpha, dist }.
+// reach it, one per aspect (16), 100 m of elevation, reach band and forest or
+// not (the steepest). Each { slope, aspect, ele, alpha, dist, forest }.
 export function slopesAt(sample, grid, { radius = 1200, near = 15, stride = 2 } = {}) {
   const [fx, fy] = grid.project(sample.lat, sample.lon), ix = Math.round(fx), iy = Math.round(fy), mpp = grid.mpp(fy);
   const h0 = Number.isFinite(sample.ele) ? sample.ele : grid.height(ix, iy);
@@ -262,13 +298,15 @@ export function slopesAt(sample, grid, { radius = 1200, near = 15, stride = 2 } 
   const rn = Math.max(1, Math.round(near / mpp));
   // The slope you are on, over ~50 m like release areas (a road cut or a
   // bank of a few metres is not an avalanche slope).
-  let on = null;
+  const on = [null, null]; // In the open, in forest.
   for (let dy = -rn; dy <= rn; dy++) for (let dx = -rn; dx <= rn; dx++) {
     if (dx * dx + dy * dy > rn * rn) continue;
     const w = grid.coarse(ix + dx, iy + dy), e = grid.height(ix + dx, iy + dy);
-    if (w && w.slope <= 55 && (!on || w.slope > on.slope)) on = { ...w, ele: e };
+    if (!w || w.slope > 55) continue;
+    const forest = grid.wooded(ix + dx, iy + dy), k = +forest;
+    if (!on[k] || w.slope > on[k].slope) on[k] = { ...w, ele: e, forest };
   }
-  if (on && on.slope >= 20) out.slopes.push({ slope: on.slope, aspect: on.aspect, ele: on.ele, alpha: null, dist: 0 });
+  for (const s of on.filter(s => s?.slope >= 20).sort((a, b) => b.slope - a.slope)) out.slopes.push({ slope: s.slope, aspect: s.aspect, ele: s.ele, alpha: null, dist: 0, forest: s.forest });
   const R = Math.round(radius / mpp), kept = new Map();
   for (let dy = -R; dy <= R; dy += stride) for (let dx = -R; dx <= R; dx += stride) {
     const d2 = dx * dx + dy * dy;
@@ -291,8 +329,9 @@ export function slopesAt(sample, grid, { radius = 1200, near = 15, stride = 2 } 
       if (Number.isFinite(h) && (h > c.ele - .5 * f * dh + 15 || h < h0 - 40)) clear = false;
     }
     if (!clear) continue;
-    const key = `${Math.round(c.aspect / 22.5) % 16},${Math.round(c.ele / 100)},${alpha >= FULL_REACH ? 0 : alpha >= 24 ? 1 : 2}`, old = kept.get(key);
-    if (!old || c.slope > old.slope) kept.set(key, { slope: c.slope, aspect: c.aspect, ele: c.ele, alpha, dist });
+    const forest = grid.wooded(ix + dx, iy + dy);
+    const key = `${Math.round(c.aspect / 22.5) % 16},${Math.round(c.ele / 100)},${alpha >= FULL_REACH ? 0 : alpha >= 24 ? 1 : 2},${+forest}`, old = kept.get(key);
+    if (!old || c.slope > old.slope) kept.set(key, { slope: c.slope, aspect: c.aspect, ele: c.ele, alpha, dist, forest });
   }
   out.slopes.push(...kept.values());
   return out;
@@ -300,7 +339,7 @@ export function slopesAt(sample, grid, { radius = 1200, near = 15, stride = 2 } 
 
 // --- Assessment ------------------------------------------------------------------------
 // Each analysed point (slopesAt, with `region`) at a start (ms): its class
-// and the slope that sets it. regions: Map id → bulletins; conditions(at,
+// and the slope that sets it (`forest`: every slope that flags it is in one). regions: Map id → bulletins; conditions(at,
 // time): the forecast there (for wet snow), or null; snow(point, time): the
 // snow line there, or null (then only the bulletin's "no snow" bands count).
 export function assess(points, regions, start, { conditions = null, snow = null } = {}) {
@@ -309,15 +348,16 @@ export function assess(points, regions, start, { conditions = null, snow = null 
     const time = start + p.t * 1000, pick = bulletinAt(regions.get(p.region), time);
     if (!pick || !p.slopes.length) return { ...p, time, cls: 0, bulletin: pick?.bulletin ?? null, assumed: pick?.assumed ?? false };
     if (Math.abs(time - sunAt) > 600e3) { sun = sunPosition(new Date(time), p.lat, p.lon); sunAt = time; }
-    let w, best = null;
+    let w, best = null, open = false;
     const line = snow?.(p, time) ?? null;
     for (const s of p.slopes) {
       if (snowFree(s, pick.bulletin, time, line)) continue;
       const wet = pick.bulletin.problems.some(q => q.type === 'wet_snow') ? warming(s, sun, w === undefined ? (w = conditions?.(p.at, time) ?? null) : w) : false;
       const c = classify(s, pick.bulletin, time, { wet });
+      if (c && !s.forest) open = true;
       if (c && (!best || c.cls > best.cls || (c.cls === best.cls && (s.alpha == null) && best.slope.alpha != null))) best = { ...c, slope: s };
     }
-    return { ...p, time, cls: best?.cls ?? 0, why: best, bulletin: pick.bulletin, assumed: pick.assumed };
+    return { ...p, time, cls: best?.cls ?? 0, why: best, forest: !!best && !open, bulletin: pick.bulletin, assumed: pick.assumed };
   });
 }
 // Only the slopes some rating of the region's bulletins could flag (steep
@@ -332,15 +372,15 @@ export function prune(points, regions) {
     return { ...p, slopes: p.slopes.filter(s => s.slope >= min && (s.alpha == null || s.alpha >= reach(D))) };
   });
 }
-// Consecutive flagged points as stretches ({ from, to, cls, why, points }),
-// bridging single unflagged points.
+// Consecutive flagged points as stretches ({ from, to, cls, why, points,
+// forest: at all of them }), bridging single unflagged points.
 export function stretches(assessed) {
   const out = [];
   let cur = null, gap = 0;
   for (const p of assessed) {
     if (p.cls) {
-      if (cur && gap <= 1) { cur.to = p.at; cur.points.push(p); if (p.cls > cur.cls || (p.cls === cur.cls && p.why.slope.slope > cur.why.slope.slope)) { cur.cls = p.cls; cur.why = p.why; } }
-      else { cur = { from: p.at, to: p.at, cls: p.cls, why: p.why, points: [p] }; out.push(cur); }
+      if (cur && gap <= 1) { cur.to = p.at; cur.points.push(p); cur.forest &&= p.forest; if (p.cls > cur.cls || (p.cls === cur.cls && p.why.slope.slope > cur.why.slope.slope)) { cur.cls = p.cls; cur.why = p.why; } }
+      else { cur = { from: p.at, to: p.at, cls: p.cls, why: p.why, points: [p], forest: p.forest }; out.push(cur); }
       gap = 0;
     } else gap++;
   }
@@ -410,14 +450,17 @@ const DAY = { format: ms => new Date(ms).toLocaleDateString(getLocale(), { weekd
 export const CLASS_COLOURS = ['', '#f08c00', '#d42a1e'];
 const escapeHTML = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+// A stretch is shown this far (m) beyond its first and last points.
+const MARGIN = 20;
 // The Avalanches section of the route sheet. demTile(x, y) → z12 RGBA tile;
+// mapTile(z, x, y, signal) → the map's vector tile, or null (forests);
 // conditions(at, time) → forecast; onChange() redraws the chart and the map
 // overlay; onScores() when the start scores change; onFocus(stretch) shows it.
-export function routeAvalanche(root, { demTile, conditions = () => null, onChange = () => {}, onScores = () => {}, onFocus = () => {} } = {}) {
+export function routeAvalanche(root, { demTile, mapTile = null, conditions = () => null, onChange = () => {}, onScores = () => {}, onFocus = () => {} } = {}) {
   const summary = root.querySelector('summary .av-now'), body = root.querySelector('.av-bulletins'), list = root.querySelector('.av-stretches'), source = root.querySelector('.av-source');
   let job = 0, geometry = '', grid = null, points = null, active = null, regions = null, start = Date.now(), assessed = null, found = [];
   const scores = new Map();
-  let floor = null;
+  let floor = null, lines = [];
   // Snow lines: forecast grids (snowForecasts) around places ~30 km apart
   // along the route, each point tied to its nearest (p.snowGrid); lines by
   // grid and hour.
@@ -469,7 +512,7 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
         summary.textContent = 'Avalanches: reading the slopes along the route…';
         points = await analyse(samples, mine, areas);
         if (mine !== job) return;
-        geometry = key;
+        geometry = key; lines = measureLines(profile.lines);
       }
       active = prune(points, regions);
       scores.clear(); floor = null; render(); onScores();
@@ -484,6 +527,19 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
       summary.textContent = `${t('Avalanches:')} ${t(error.message)}`; body.replaceChildren(); list.replaceChildren();
     }
   }
+  // The forests on the map, for a note: the check goes on without those not
+  // read within a few seconds.
+  async function loadWoods(tiles) {
+    if (!mapTile) return;
+    const into = grid, controller = new AbortController(), timer = setTimeout(() => controller.abort(), 6000), queue = [...tiles];
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (queue.length && !controller.signal.aborted) {
+        const [x, y] = queue.shift();
+        try { const data = await mapTile(into.zoom, x, y, controller.signal); if (data) into.addWood(x, y, woodMask(data, into.size)); } catch { /* not known: no note there */ }
+      }
+    }));
+    clearTimeout(timer);
+  }
   // Slopes at a point every 40 m (in chunks, so the page stays responsive).
   async function analyse(samples, mine, areas) {
     grid = new DemGrid();
@@ -494,6 +550,8 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
     let missing = 0;
     await Promise.all(tiles.map(async ([x, y]) => { try { grid.add(x, y, DemGrid.decode(await demTile(x, y))); } catch { missing++; } }));
     if (missing === tiles.length) throw new Error('no terrain model here (offline?)');
+    await loadWoods(tiles);
+    if (mine !== job) return [];
     const out = [];
     for (let i = 0; i < picked.length; i++) {
       const p = slopesAt(picked[i], grid);
@@ -547,23 +605,24 @@ export function routeAvalanche(root, { demTile, conditions = () => null, onChang
       const valid = `${DAY.format(b.from)} ${clock(b.from)} – ${DAY.format(b.to)} ${clock(b.to)}`;
       return `<li><p><b>${escapeHTML(names || b.regions[0])}</b>: ${ratings || t('no rating')}${p.assumed ? ` <span class="av-assumed">${tf('(bulletin valid {1}; assumed unchanged at your start)', valid)}</span>` : ''}</p>${problems ? `<p>${t('Problems:')} ${escapeHTML(problems)}</p>` : ''}${b.highlights ? `<p class="av-highlights">${escapeHTML(b.highlights)}</p>` : ''}<p class="hint">${escapeHTML(b.provider)}${b.website ? ` · <a href="${escapeHTML(b.website)}" target="_blank" rel="noopener">${t('full bulletin')}</a>` : ''}${b.tendency ? ` · ${t('tendency:')} ${escapeHTML(t(b.tendency))}` : ''}</p></li>`;
     }).join('');
-    list.innerHTML = found.map((s, i) => `<li data-level="${s.cls}"><button type="button" data-i="${i}"><b>${t(s.cls === 2 ? 'Avoid' : 'Care')}</b> ${km(s.from)}${km(s.to) !== km(s.from) ? `–${km(s.to)}` : ''} ${tf('at {1}:', clock(s.points[0].time))} ${escapeHTML(describe(s))}.</button></li>`).join('');
+    list.innerHTML = found.map((s, i) => `<li data-level="${s.cls}"><button type="button" data-i="${i}"><b>${t(s.cls === 2 ? 'Avoid' : 'Care')}</b> ${km(s.from)}${km(s.to) !== km(s.from) ? `–${km(s.to)}` : ''} ${tf('at {1}:', clock(s.points[0].time))} ${escapeHTML(describe(s))}.${s.forest ? ` <span class="av-forest">${t('Steep slope in forest: may be less exposed if the trees are dense.')}</span>` : ''}</button></li>`).join('');
     list.hidden = !found.length;
     for (const b of list.querySelectorAll('button')) b.onclick = () => onFocus(found[Number(b.dataset.i)]);
-    source.innerHTML = `${t('Each point of the route every 40 m is checked against the bulletin at the time you get there: the steepest slope within 15 m, and the slopes above (25–55° over ~50 m, facing the route, within 1.2 km) that avalanches from them could reach. Red: steeper than the reduction method allows at that danger level (40° moderate, 35° considerable, 30° high; one level lower outside the problems’ aspects and elevations); orange: within 5° of it. Wet snow counts only where the slope is in the sun or above freezing.')} ${t(snowGrids.some(Boolean) ? 'Slopes below the forecast snow line or in the bulletin’s “no snow” band are left out.' : 'Slopes below the forecast snow line (not loaded) or in the bulletin’s “no snow” band are left out.')} ${t('Terrain from a ~13 m elevation model: forest, cornices, small terrain traps and the actual snow are not seen.')} <b>${t('A planning aid only: read the full bulletin and judge on the spot.')}</b> ${t(AVALANCHE_ATTRIBUTION)}.`;
+    source.innerHTML = `${t('Each point of the route every 40 m is checked against the bulletin at the time you get there: the steepest slope within 15 m, and the slopes above (25–55° over ~50 m, facing the route, within 1.2 km) that avalanches from them could reach. Red: steeper than the reduction method allows at that danger level (40° moderate, 35° considerable, 30° high; one level lower outside the problems’ aspects and elevations); orange: within 5° of it. Wet snow counts only where the slope is in the sun or above freezing.')} ${t(snowGrids.some(Boolean) ? 'Slopes below the forecast snow line or in the bulletin’s “no snow” band are left out.' : 'Slopes below the forecast snow line (not loaded) or in the bulletin’s “no snow” band are left out.')} ${t('Terrain from a ~13 m elevation model: cornices, small terrain traps and the actual snow are not seen. Forest comes from the map, which does not tell how dense it is: it is only noted and never lowers a warning.')} <b>${t('A planning aid only: read the full bulletin and judge on the spot.')}</b> ${t(AVALANCHE_ATTRIBUTION)}.`;
     onChange();
   }
   // The chart band and the map overlay.
   function band(at) {
     if (!assessed) return null;
-    for (const s of found) if (at >= s.from - 20 && at <= s.to + 20) return CLASS_COLOURS[s.cls];
+    for (const s of found) if (at >= s.from - MARGIN && at <= s.to + MARGIN) return CLASS_COLOURS[s.cls];
     return null;
   }
+  // (The overlay follows the route's own line, not the points checked.)
   function features() {
-    return found.map(s => ({ type: 'Feature', properties: { cls: s.cls }, geometry: { type: 'LineString', coordinates: s.points.length > 1 ? s.points.map(p => [p.lon, p.lat]) : [[s.points[0].lon, s.points[0].lat], [s.points[0].lon + 1e-5, s.points[0].lat + 1e-5]] } }));
+    return found.map(s => ({ type: 'Feature', properties: { cls: s.cls }, geometry: { type: 'MultiLineString', coordinates: linePart(lines, s.from - MARGIN, s.to + MARGIN) } }));
   }
   function readout(at) {
-    const s = found.find(f => at >= f.from - 20 && at <= f.to + 20);
+    const s = found.find(f => at >= f.from - MARGIN && at <= f.to + MARGIN);
     return s ? ` · ${t(s.cls === 2 ? 'avalanche terrain: avoid' : 'avalanche terrain: care')}` : '';
   }
   // The section's texts are put together in the interface language: again in the new one.
