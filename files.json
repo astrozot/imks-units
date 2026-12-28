@@ -6,16 +6,16 @@
    "digest": "0ee32041cb9cd13f"
   },
   "terra/sw.js": {
-   "version": "terra-v259",
-   "digest": "cdfa506bd0da0938"
+   "version": "terra-v260",
+   "digest": "1643c570b6a68182"
   },
   "aqua/sw.js": {
-   "version": "aqua-v92",
-   "digest": "1c3bd9b54ffbe13d"
+   "version": "aqua-v93",
+   "digest": "18bd38a0c759b548"
   },
   "aer/sw.js": {
-   "version": "aer-v80",
-   "digest": "6eb3dc850966c8c1"
+   "version": "aer-v81",
+   "digest": "61a4261edfa6c1f8"
   }
  },
  "files": {
@@ -24,7 +24,7 @@
   "aer/aer.css": "31cde865c70d130c",
   "aer/almanac.js": "3919c95bf2613fe6",
   "aer/app.js": "c6f524af4b1dfadd",
-  "aer/config.js": "141143cf2f9ec981",
+  "aer/config.js": "3416eb197ba89e42",
   "aer/fields.js": "fc298a1b627f7e90",
   "aer/icon-180.png": "a99dd75f6d72cd2c",
   "aer/icon-192.png": "54649b2df41ce60c",
@@ -49,7 +49,7 @@
   "aqua/": "d33efea52aab2d43",
   "aqua/app.js": "027d3a08ba26e396",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "d69bcdf7d4a64fd1",
+  "aqua/config.js": "4f1e634d6bab5461",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -276,14 +276,14 @@
   "js/weather.js": "fcc12eb34ee23e90",
   "manifest.webmanifest": "fa1cf0c3aaf56e37",
   "styles.css": "969ba461f9dd5f77",
-  "terra/": "e28da28ca1ce36b4",
+  "terra/": "dfaec03afd925659",
   "terra/aerial-coverage.js": "f11d614770d6f759",
   "terra/aerial.js": "339578bb769e651d",
-  "terra/app.js": "923942bf3b759398",
+  "terra/app.js": "887c5b83f713e5cd",
   "terra/avalanche-layer.js": "28105238f6be951d",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "031bb28398b1e627",
-  "terra/config.js": "d9f706dce83b270a",
+  "terra/config.js": "9ecc0135223b8f75",
   "terra/contacts.js": "28732d52eab38c20",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
@@ -299,6 +299,8 @@
   "terra/geology-tiles.js": "365f936341397d62",
   "terra/geology.js": "55edd6369989d2a6",
   "terra/glide.js": "ee5675d60298dbb4",
+  "terra/here-ui.js": "b934c872ebc3f6d9",
+  "terra/here.js": "301cdc68dc2ac908",
   "terra/hut-phones.json": "453808ff70218ca9",
   "terra/icon-180.png": "86ff8ba6ccda68cc",
   "terra/icon-192.png": "9d98c85a7afb067f",
@@ -306,7 +308,7 @@
   "terra/icon-maskable-512.png": "51c6b2335e451250",
   "terra/icon.svg": "ace96c6ae196ca92",
   "terra/icons.js": "1c87dc634eb12f2b",
-  "terra/index.html": "e28da28ca1ce36b4",
+  "terra/index.html": "dfaec03afd925659",
   "terra/location.js": "7480307b69ad7b64",
   "terra/log-trace.js": "b469218e9f63a81e",
   "terra/log-ui.js": "9ec19e619e957d5e",
@@ -329,7 +331,7 @@
   "terra/places-ui.js": "af79da8db98d92a5",
   "terra/places.js": "7580b74d58a29c2e",
   "terra/position-log.js": "e21f9733cfb494c9",
-  "terra/README.md": "4acbd94ac824fe60",
+  "terra/README.md": "7fd5a089dd9e7daf",
   "terra/route-graph.js": "f6b192d60259ffd6",
   "terra/route-profile.js": "c0c16f23696a0818",
   "terra/route-store.js": "73afddf4dc393164",
@@ -347,7 +349,7 @@
   "terra/storage.js": "912c70cbfefa2bdf",
   "terra/style.js": "6e42eb29572ababf",
   "terra/sun.js": "37e8e476b6d730f0",
-  "terra/terra.css": "2f1918f5ca7f99dc",
+  "terra/terra.css": "055844aec2580afb",
   "terra/terrain-plan.js": "574b69b1374201fe",
   "terra/terrain-region.js": "23399bdcfade87b7",
   "terra/terrain-source.js": "c3efdd65f09ec777",
@@ -357,7 +359,7 @@
   "terra/track-stats.js": "ca4e525704551a11",
   "terra/trail-coverage.js": "5dab84d6999832fb",
   "terra/trails.js": "ea56019b7b7f9565",
-  "terra/translations.js": "4225dce9547b9ef8",
+  "terra/translations.js": "92911f551db95a24",
   "terra/trip-tracks.js": "ddcee0cbbc85ce72",
   "terra/vendor/contour-LICENSE.txt": "b4a3261f4af65db2",
   "terra/vendor/maplibre-contour.js": "e558b23125a14d85",

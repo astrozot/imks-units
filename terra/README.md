@@ -272,8 +272,8 @@ itself, after the `#`, which browsers do not send to the server: nothing is
 stored anywhere, and only who has the link can read it.
 
 - A **place**: its position, name (yours, for a saved place), type and mapped
-  height. Your comment is not in it. For your own position, tap it on the map
-  (or the coordinates in the top bar for the middle of the map) and share that.
+  height. Your comment is not in it. For your own position, use *Where am I*
+  (below); for the middle of the map, tap the coordinates in the top bar.
 - A **planned route**: its points, straight legs, loop, mode and name. It is
   routed again where it is opened, so it can differ a little if the map has
   changed, if the other device is offline, or if you noted places to avoid.
@@ -288,6 +288,29 @@ On iPhones a link opens in the browser, not in Terra on the home screen, which
 keeps its own saved areas and routes: to open it there, copy the link and paste
 it in Terra's **search**. This works everywhere, also with the message around
 the link. The code: share.js.
+
+### Where am I
+
+A panel with your position, to read out, copy or send, also in an emergency.
+It opens by tapping your **dot on the map**, by tapping the **top bar** when the
+cross is on the dot (after the location button), or from **Options › Where am I ·
+Emergency**, which also works with the location off. With the route sheet open, a
+tap on the dot still adds a route point.
+
+- **Coordinates** in decimal degrees and in degrees, minutes and seconds, with
+  their accuracy and age. Without a fix it shows the last known position, which
+  stays on this device (*terra:last-position*), and says so.
+- **Copy** the coordinates, or **Share** the message below with any app.
+- **Send by SMS** opens the phone's SMS app with the message written, for the
+  contacts ticked under *SMS to* (kept on this device, *terra:sms-contacts*);
+  with none, the SMS app asks. You send it: a web page cannot. The text fits
+  in one SMS, and has the time, coordinates, accuracy, terrain height and a map link.
+- **Call 112** opens the phone's dialler. The SMS does not reach the rescuers.
+- Height, the nearest named place among the map tiles loaded, signed routes
+  there (from zoom 13), and the next sunset or sunrise on a flat horizon:
+  behind mountains it gets dark earlier.
+
+The code: here.js (pure) and here-ui.js.
 
 ### Track recorder
 

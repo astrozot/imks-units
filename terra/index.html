@@ -344,6 +344,7 @@
   <section id="settings-dialog" class="sheet" hidden aria-labelledby="settings-title">
     <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="settings-title">Options</h2><button class="icon" data-close type="button" aria-label="Close options"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
+      <div class="actions here-entry"><button id="open-here" type="button"><svg aria-hidden="true"><use href="#i-locate"/></svg><span>Where am I · Emergency</span></button></div>
       <div class="templates" id="templates" role="radiogroup" aria-label="Map style"></div>
       <div id="base-map" class="modes base-map" role="radiogroup" aria-label="Base map"><button type="button" role="radio" data-base="map" aria-checked="true">Map</button><button type="button" role="radio" data-base="aerial" aria-checked="false">Aerial photos</button><button type="button" role="radio" data-base="geology" aria-checked="false">Geology</button></div>
       <div id="geology-options" hidden>
@@ -403,6 +404,35 @@
         <label class="row"><span>Language</span><select id="language" data-language aria-label="Language"></select></label>
       </div>
       <div class="actions"><button id="open-corrections" type="button"><svg aria-hidden="true"><use href="#i-edit"/></svg>My corrections</button><button id="reset-colors" type="button">Restore path colours</button><button id="open-credits" type="button">Credits &amp; details</button></div>
+    </div>
+  </section>
+
+  <!-- Your position, to read out, copy or send -->
+  <section id="here-sheet" class="sheet compact" hidden aria-labelledby="here-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="here-title">Where am I</h2><button class="icon" data-close type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <p id="here-place" class="here-place" translate="no">–</p>
+      <p id="here-dms" class="here-dms" translate="no"></p>
+      <p id="here-state" class="hint" role="status"></p>
+      <div class="actions pair">
+        <button id="here-copy" type="button" aria-label="Copy coordinates"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy</button>
+        <button id="here-share" type="button"><svg aria-hidden="true"><use href="#i-share-link"/></svg>Share</button>
+      </div>
+      <div class="actions pair here-send">
+        <a id="here-sms" class="primary" role="button">Send by SMS</a>
+        <a id="here-call" class="call" role="button" href="tel:112">Call 112</a>
+      </div>
+      <p class="hint">112 is the emergency number in Europe and many other countries. The SMS goes only to the people you choose, not to the rescuers, and only once you send it from your SMS app.</p>
+      <dl id="here-rows" class="rows"></dl>
+      <h3>SMS to</h3>
+      <p id="here-nobody" class="hint">Nobody yet: your SMS app will ask. Contacts added here stay on this device.</p>
+      <ul id="here-people" class="here-people"></ul>
+      <div class="actions"><button id="here-add" type="button">Add a contact</button></div>
+      <form id="here-form" class="place-form" hidden>
+        <label>Name<input id="here-name" maxlength="60" autocomplete="off" enterkeyhint="next"></label>
+        <label>Phone number<input id="here-number" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="+39 …" enterkeyhint="done"></label>
+        <div class="actions pair"><button id="here-cancel" type="button">Cancel</button><button class="primary" type="submit">Save</button></div>
+      </form>
     </div>
   </section>
 

@@ -30,6 +30,7 @@ import { fetchTerrainNames, refreshTerrainNames } from '../js/terrainnames.js';
 import { routePlanner } from './route.js';
 import { placesUI } from './places-ui.js';
 import { followRoute } from './follow-ui.js';
+import { whereAmI } from './here-ui.js';
 import { placeLink, readLink, sendLink } from './share.js';
 import { areaContains, areaBoxes, areaOutline, savedAlong, replaces } from './offline-route.js';
 import { positionLog } from './log-ui.js';
@@ -425,7 +426,7 @@ $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
 }));
 
 // --- Sheets --------------------------------------------------------------------
-const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet', 'corrections-sheet'];
+const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet', 'corrections-sheet', 'here-sheet'];
 const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places', 'log-sheet': 'open-track' };
 function openSheet(id) {
   if (openSheetId === 'point-sheet' && id !== 'point-sheet') corrections.leave();
@@ -443,6 +444,7 @@ function openSheet(id) {
   if (id === 'places-sheet') places.opened();
   if (id === 'corrections-sheet') corrections.opened();
   if (id === 'log-sheet') positions.opened();
+  if (id === 'here-sheet') here.opened(); else here.closed();
   showCenter();
 }
 const closeSheet = () => { if (openSheetId) openSheet(null); };
@@ -549,7 +551,12 @@ function showCenter() {
     });
   });
 }
-$('center-readout').onclick = () => { const [lat, lon] = centerPoint(); showPoint({ lat, lon }); };
+// (With the cross on your position, "Where am I" instead of the place.)
+$('center-readout').onclick = () => {
+  const [x, y] = visiblePoint();
+  if (onMe({ x, y }, 14, { lifted: false })) { here.open(); return; }
+  const [lat, lon] = centerPoint(); showPoint({ lat, lon });
+};
 
 // --- Inspecting the map ----------------------------------------------------------
 const ROUTE_LAYERS = ['routes-halo', 'routes', 'routes-demanding', 'routes-difficult', 'route-numbers'];
@@ -955,6 +962,39 @@ const positions = positionLog({ notice, remember, remembered, openSheet, mine,
   showTrip: trip => { openSheet('route-sheet'); planner.rebuild(trip); },
   showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip) });
 const saved = savedRoutes({ notice, remember, remembered, planner, mine });
+// --- Where am I: your position to read out, copy or send ----------------------------
+// Whether a point on the map (pixels) is on your position's dot; with 3D
+// terrain the dot is lifted, the cross meets the ground point under it.
+function onMe(point, reach, { lifted = true } = {}) {
+  if (!positionMarker) return false;
+  const at = map.project(positionMarker.getLngLat()), up = lifted ? positionMarker.getOffset().y : 0;
+  return Math.hypot(point.x - at.x, point.y - at.y - up) <= reach;
+}
+let hereLocked = false;
+const here = whereAmI({ notice, remember, remembered, openSheet: id => { hereLocked = geolocate?._watchState === 'ACTIVE_LOCK'; openSheet(id); }, elevationAt, formatDistance: m => formatDistance(m), showPoint: options => showPoint(options),
+  names: () => [...places.searchable(), ...mapNames()],
+  // The numbers of the signed routes within about 25 m, where the map shows them.
+  trailAt: ([lat, lon]) => {
+    if (!map?.isStyleLoaded() || map.getZoom() < 13) return null;
+    const { x, y } = map.project([lon, lat]), r = Math.max(4, 25 * 2 ** map.getZoom() / (78271.5 * Math.cos(lat * RAD)));
+    return routeRows([[x - r, y - r], [x + r, y + r]])?.find(([name]) => name === 'Hiking routes')?.[1] ?? null;
+  },
+  // Your position is brought above the sheet, unless the map was following it already.
+  reveal: ([lat, lon]) => {
+    if (!map || hereLocked) return;
+    const at = map.project([lon, lat]), [x, y] = visiblePoint(), size = map.getContainer().getBoundingClientRect(), sheet = $('here-sheet').getBoundingClientRect();
+    const wide = sheet.width < size.width * .7, seen = at.y > topBarBottom() + 20 && at.x > (wide ? sheet.right : 0) + 20 && at.x < size.width - 20 && at.y < (wide ? size.height : sheet.top) - 20;
+    // (The location button, just turned on, has centred it behind the sheet.)
+    if (seen && geolocate._watchState !== 'ACTIVE_LOCK' && map.getZoom() >= 12) return;
+    // (A move that zooms would leave the map following you: the next fix would hide the dot again.)
+    map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 14) });
+    map.panBy([size.width / 2 - x, size.height / 2 - y], { duration: 300 });
+  } });
+$('open-here').onclick = () => {
+  // The dot on the map too, as with the location button.
+  if (geolocate?._setup && (!geolocate._watchState || geolocate._watchState === 'OFF')) { here.open(); $('locate').onclick(); return; }
+  here.open();
+};
 $('open-track').onclick = () => openSheet(openSheetId === 'log-sheet' ? null : 'log-sheet');
 
 // --- Overlays: saved areas and the download frame ---------------------------------
@@ -1715,7 +1755,7 @@ function createMap() {
   geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: false, fitBoundsOptions: { maxZoom: 15 } });
   map.addControl(geolocate, 'top-right');
   for (const event of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationfocus', 'userlocationlostfocus']) geolocate.on(event, () => setTimeout(locateState, 0));
-  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); positions.located(position); if (compass && !stopHeading) startHeading(); locateState(); updatePositionMarker(false); });
+  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); positions.located(position); here.located(position); if (compass && !stopHeading) startHeading(); locateState(); updatePositionMarker(false); });
   geolocate.on('error', error => { locateState(); updatePositionMarker(true); notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.'); });
   map.on('moveend', () => {
     const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
@@ -1724,7 +1764,7 @@ function createMap() {
   map.on('move', () => { if (openSheetId === 'packs-dialog') updateFrame(); showCenter(); });
   map.on('rotate', () => { $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
   map.on('rotatestart', event => { if (event.originalEvent && stopMapHeading) endMapHeading(); });
-  map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } inspect(event); });
+  map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } if (onMe(event.point, 20)) { here.open(); return; } inspect(event); });
   map.on('error', () => {});
   map.on('load', () => {
     addOverlays(); mine.attach(map); planner.attach(map); follow.attach(map); corrections.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
