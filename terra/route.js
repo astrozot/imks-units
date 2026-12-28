@@ -35,7 +35,7 @@ const STOP_EVERY = 600000;
 const TRIP_MODE = 'hike';
 // Kept tracks built by older rules (log-trace.js) are traced again from their
 // kept legs, without routing: raise this when the rules change.
-const TRACE_VERSION = 3;
+const TRACE_VERSION = 4;
 // (Not more: BRouter's public server turns busy clients away.)
 const ROUTE_CONCURRENCY = 2;
 const PACE_MODELS = { 'tobler-mod': 'modified Tobler', tobler: 'Tobler', din: 'DIN 33466' };
@@ -69,7 +69,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   const cache = new Map(), pending = new Map();
 
   // --- Legs ---------------------------------------------------------------------
-  function deviceRoute(from, to, legMode = mode, avoid = []) {
+  function askWorker(message) {
     if (!worker) {
       worker = new Worker(new URL('./route-worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data }) => { pending.get(data.id)?.(data); pending.delete(data.id); };
@@ -79,11 +79,30 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (!template) return Promise.reject(Object.assign(new Error('On-device routing needs Terra to be served over HTTPS (or localhost)'), { code: 'no-shell' }));
     return new Promise(resolve => {
       pending.set(id, resolve);
-      worker.postMessage({ id, mode: legMode, from, to, template, allowed: online ? null : offlineBounds(), maxTiles: online ? 250 : 600, avoid });
+      worker.postMessage({ ...message, id, template, allowed: online ? null : offlineBounds(), maxTiles: online ? 250 : 600 });
     }).then(data => {
       if (data.error) throw Object.assign(new Error(data.error), { code: data.code });
-      return { coords: data.result.coords, brunnel: data.result.brunnel, seconds: data.result.seconds, source: 'device' };
+      return data.result;
     });
+  }
+  const deviceRoute = (from, to, legMode = mode, avoid = []) => askWorker({ mode: legMode, from, to, avoid })
+    .then(({ coords, brunnel, seconds }) => ({ coords, brunnel, seconds, source: 'device' }));
+  // The legs of a recorded trip that the trails on the map tell by themselves
+  // (trail-match.js), set on its pairs; the others are left to be routed.
+  async function matchTrails(pairs, travel) {
+    if (travel === 'car') return;
+    const rows = [];
+    for (const p of pairs) {
+      const row = rows.at(-1), before = row?.at(-1);
+      if (before && before.b[1] === p.a[1] && before.b[2] === p.a[2]) row.push(p); else rows.push([p]);
+    }
+    await Promise.all(rows.map(async row => {
+      const at = f => [f[1], f[2], f[3], f[0] / 1000];
+      try {
+        const { legs } = await askWorker({ match: [at(row[0].a), ...row.map(p => at(p.b))], mode: travel, maxKmh: MAX_SPEED[travel] });
+        legs.forEach((leg, i) => { if (leg) row[i].leg = { ...leg, length: lineLength(leg.coords), brunnel: null, seconds: null, source: 'match' }; });
+      } catch { /* routed instead */ }
+    }));
   }
   // BRouter's public server turns requests away when it is busy ("operation
   // killed by thread-priority-watchdog"): those are asked again, twice, before
@@ -352,6 +371,12 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   function followable() {
     if (mode === 'car' || editing || !profile || !legs.length || legs.some(l => l.pending || l.error || !l.coords)) return null;
     return { mode, file: !!track, samples: profile.samples, parts: legs.map((l, i) => ({ coords: l.coords, straight: l.source === 'straight', gap: !!track && i > 0 && !track.joined?.[i] })) };
+  }
+  // Avalanche terrain on a route being followed (its `parts`), its start passed
+  // at `ms`; null when not known, or when the planner shows another route now.
+  function risks(parts, ms) {
+    if (track?.log || parts.length !== legs.length || !parts.every((p, i) => p.coords === legs[i].coords)) return null;
+    return avalanche.risksAt(ms);
   }
   // Elevations and times (s, from its start) along a way, as the route's own.
   async function measure(coords, brunnel = null) {
@@ -836,7 +861,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (problems.length) notice(t(`Skipped ${problems.join('; ')}.`));
   };
   // The likely track between logged fixes ([time, lon, lat, accuracy, trip, gap]):
-  // every pair is routed along the trails and streets (two at a time; legs are
+  // every pair follows the trails on the map where they tell the way by
+  // themselves (matchTrails); the others are routed (two at a time; legs are
   // cached, so a growing live track only routes its newest pair), then joined
   // at the trail points nearest the fixes with short noisy spurs cut
   // (log-trace.js). Pairs too far apart to have walked are left out as rides.
@@ -847,6 +873,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   async function trace(fixes, { progress = () => {}, current = () => true, travel = mode } = {}) {
     const max = MAX_SPEED[travel], lonLat = e => [e[1], e[2]];
     const routeAll = async (pairs, count) => {
+      await matchTrails(pairs.filter(p => p.route && !p.leg), travel);
       const todo = pairs.filter(p => p.route && !p.leg);
       let next = 0, done = 0;
       if (count) progress(0, todo.length);
@@ -858,7 +885,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
         }
       }));
     };
-    const fitted = await fitTrace(fixes, max, { routeAll, routeOne: (a, b) => routeLeg(lonLat(a), lonLat(b), travel), current });
+    const routeOne = async (a, b) => { const pair = { a, b }; await matchTrails([pair], travel); return pair.leg || routeLeg(lonLat(a), lonLat(b), travel); };
+    const fitted = await fitTrace(fixes, max, { routeAll, routeOne, current });
     if (!fitted || !current()) return null;
     const { pairs, skipped, routed } = fitted;
     // failed: legs that could not be routed at all (drawn straight, like guesses).
@@ -928,12 +956,12 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // another mode while it is shown traces it again for that one).
   // (The trip being rebuilt, until it is shown, with its run.)
   let pendingTrip = null;
-  async function rebuild(trip, { travel } = {}) {
+  async function rebuild(trip, { travel, edit: change = false } = {}) {
     const { name, fixes } = trip;
     if (fixes.length < 2) { notice('A trip needs at least two logged positions.'); return; }
     const run = ++generation;
     pendingTrip = { trip, run };
-    try { await rebuildRun(trip, run, travel); } finally { if (pendingTrip?.run === run) pendingTrip = null; }
+    try { await rebuildRun(trip, run, travel); if (change && run + 1 === generation && track?.trip?.id === trip.id) await startEditing(); } finally { if (pendingTrip?.run === run) pendingTrip = null; }
   }
   async function rebuildRun(trip, run, travel) {
     const { name, fixes } = trip;
@@ -1302,7 +1330,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     // (The route kept from last time, when the map is still waiting for its tiles.)
     opened() { if (!map && routed() && !legs.length) compute(); else drawProfile(); },
     refresh() { render(); },
-    followable, openShared, forOffline, measure,
+    followable, risks, openShared, forOffline, measure,
     // Legs the change does not touch come from the cache.
     avoidedChanged() { if (!track && points.length > 1) compute(); else render(); },
     fit,

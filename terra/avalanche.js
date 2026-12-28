@@ -625,7 +625,10 @@ export function routeAvalanche(root, { demTile, mapTile = null, conditions = () 
     const s = found.find(f => at >= f.from - MARGIN && at <= f.to + MARGIN);
     return s ? ` · ${t(s.cls === 2 ? 'avalanche terrain: avoid' : 'avalanche terrain: care')}` : '';
   }
+  // The stretches as they are when the start of the route is (or would have
+  // been) passed at `ms`: for a route being followed, whatever start is chosen here.
+  const risksAt = ms => active ? stretches(assess(active, regions, ms, { conditions, snow })) : null;
   // The section's texts are put together in the interface language: again in the new one.
   onLanguageChange(() => { if (active && !root.hidden) render(); });
-  return { update, setStart, weatherChanged, score, band, readout, features, hide };
+  return { update, setStart, weatherChanged, score, band, readout, features, risksAt, hide };
 }

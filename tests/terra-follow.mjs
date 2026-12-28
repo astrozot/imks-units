@@ -6,7 +6,7 @@ import { decodeTransportation, buildGraph, toLonLat } from '../terra/route-graph
 import { routeLine, pointAt, lineTiles, routeTurns, turnKind, bearing } from '../terra/follow-turns.js';
 import { Follower } from '../terra/follow.js';
 import { wayBack, backTurns } from '../terra/follow-back.js';
-import { paceFactor, nextSunset, lookAhead, isNews, positionEvery } from '../terra/follow-ahead.js';
+import { paceFactor, nextSunset, lookAhead, isNews, positionEvery, riskAhead } from '../terra/follow-ahead.js';
 import { routePoints } from '../terra/route-weather.js';
 
 const X = 8686, Y = 5834, path = { class: 'path', subclass: 'path' };
@@ -39,6 +39,15 @@ const cross = [[[500, 2000], [2000, 2000], [3500, 2000]], [[2000, 500], [2000, 2
   assert.equal(turnsOf(side, [[500, 2000], [2000, 2000], [2000, 3500]]).turns[0]?.kind, 'right');
   const twice = turnsOf(cross, [[500, 2000], [2000, 2000], [2000, 500], [2000, 2000], [3500, 2000]]).turns;
   assert.deepEqual(twice.map(t => t.kind), ['left', 'left']);
+}
+// A real crossing (46.2082 N, 10.8010 E, in metres): a path joins the route from
+// the right between two of its vertices, where it bends left; the next one 30 m on.
+{
+  const m = list => list.map(([x, y]) => [Math.round(2000 + x / .413), Math.round(2000 - y / .413)]);
+  const way = m([[46.2, 95.2], [32.5, 79.9], [17.6, 65.5], [11.9, 63.4], [6.5, 51.8], [3.6, 47.7], [-5.1, 43.2], [-8.4, 39], [-11.7, 21.7], [-9.2, 18], [1.5, 7.6], [7.7, 3.5], [15.6, -11.4], [16.8, -20.1], [14.8, -26.7], [7.7, -32.9], [-1.4, -38.2], [-18.3, -54]]);
+  const west = m([[-10.5, 25.8], [-17.1, 22.9], [-36.9, 27], [-72.9, 10.1]]), east = m([[80.9, -10.6], [52.8, -15.5], [41.2, -18], [32.9, -12.6], [23.4, -1.9], [12.3, 7.6], [7.7, 3.5]]);
+  const { turns } = turnsOf([way, west, east], way);
+  assert.deepEqual(turns.map(t => t.kind), ['slight-left', 'keep-right']); near(turns[1].at - turns[0].at, 31, 3);
 }
 // Another path running beside the route has junctions of its own.
 {
@@ -112,8 +121,16 @@ const turn = (where, kind = 'left', angle = -90) => ({ at: where, kind, angle, l
   near(first.next.distance, 1000, 5); near(first.next.up, 100, 2, 'Climb to the turn'); assert.equal(first.next.down, 0); near(first.next.seconds, 1000, 5, 'Time to the turn');
   near(first.left.distance, 2000, 5); near(first.left.down, 100, 2); near(first.left.seconds, 2000, 5);
   const { events, types, state } = walk(follower, [[0, 0], [1000, 0], [1000, 1000]], { noise: 5, start: 4000 });
-  assert.deepEqual(types, ['turn', 'arrived'], 'Each turn once; the second is told with the first');
-  near(events[0].turn.distance, 40, 12); assert.equal(events[0].turn.then.kind, 'right'); assert.equal(state.phase, 'arrived');
+  assert.deepEqual(types, ['turn', 'turn', 'turn', 'arrived'], 'Told ahead (the second with the first), then each at its place');
+  near(events[0].turn.distance, 78, 12); assert.deepEqual(events.slice(1, 3).map(e => [e.now, e.turn.kind]), [[true, 'left'], [true, 'right']]); near(events[1].turn.distance, 12, 10); assert.equal(events[0].turn.then.kind, 'right'); assert.equal(state.phase, 'arrived');
+}
+// Seen late (the phone was off), a turn is told at once, and not again; a
+// glitch in the speed does not tell it earlier.
+{
+  const follower = new Follower(plan([0, 0], [1000, 0], [1000, 1000]), { turns: [turn(1000)] });
+  assert.deepEqual(follower.fix(xy(860, 0), 6, 0, 9).events.map(e => e.type), ['joined']);
+  const late = follower.fix(xy(970, 0), 6, 30000, 1.2).events; assert.equal(late[0].type, 'turn'); near(late[0].turn.distance, 30, 1);
+  assert.deepEqual(follower.fix(xy(990, 0), 6, 40000, 1.2).events, []);
 }
 // Turns that arrive after a fix are shown without waiting for the next one.
 {
@@ -194,10 +211,20 @@ near(bearing([10, 46], [10, 47]), 0, .01); near(bearing([10, 46], [11, 46]), 90,
   assert.ok(!isNews({ ...dark, late: dark.late + 20 * min }, dark)); assert.ok(isNews({ ...dark, late: dark.late + 40 * min }, dark));
   // The position: seldom on the way, always near a turn or the end, and in doubt.
   const g = on(1000, { turns: [turn(2000)] }), go = x => g.fix(xy(x, 0), 6, x * 1000, 1.2);
-  go(1005); assert.equal(positionEvery(g), 30000); go(1920); assert.equal(positionEvery(g), 0); go(2050); assert.equal(positionEvery(g), 30000);
+  go(1005); assert.equal(positionEvery(g), 30000); go(1870); assert.equal(positionEvery(g), 0); go(2050); assert.equal(positionEvery(g), 30000);
   go(1700); assert.equal(positionEvery(g, null, { mode: 'bike' }), 0); go(14350); assert.equal(positionEvery(g), 0);
   const lost = on(1000); lost.fix(xy(1000, 0), 6, 0); lost.fix(xy(1000, 80), 6, 30000); assert.equal(positionEvery(lost), 0, 'Off the route? Look again at once');
   for (const s of [35, 41]) lost.fix(xy(1000, 200), 6, s * 1000); assert.equal(lost.state.phase, 'off'); assert.equal(positionEvery(lost), 30000);
+}
+
+// Avalanche terrain: told once ahead of a stretch, or in it; again only where it is worse.
+{
+  const list = [{ from: 1000, to: 1200, cls: 1 }, { from: 1300, to: 1400, cls: 1 }, { from: 1500, to: 1600, cls: 2 }, { from: 3000, to: 3000, cls: 1 }], told = [];
+  const at = d => { const r = riskAhead(list, d, told); return r && [r.risk.from, r.distance, r.news]; };
+  assert.equal(at(800), null); assert.deepEqual(at(850), [1000, 130, true]); assert.deepEqual(at(1100), [1000, 0, false]);
+  assert.deepEqual(at(1250), [1300, 30, false], 'The next one soon after is not told again'); assert.deepEqual(at(1410), [1300, 0, false]);
+  assert.deepEqual(at(1450), [1500, 30, true], 'but a worse one is'); assert.equal(at(1700), null); assert.deepEqual(at(3000), [3000, 0, true]);
+  assert.equal(riskAhead(null, 0, []), null);
 }
 
 console.log('Following a route: junctions, turns, position, warnings and arrival passed.');

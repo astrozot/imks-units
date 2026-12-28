@@ -30,6 +30,17 @@ export function distance(a, b) {
   const p = a[2] * RAD, q = b[2] * RAD, h = Math.sin((q - p) / 2) ** 2 + Math.cos(p) * Math.cos(q) * Math.sin((b[1] - a[1]) * RAD / 2) ** 2;
   return 12742017.6 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
+// Was the last point off? `a`, `b`, `c`: the point before it, the last one, a
+// new fix, no less accurate. It was if getting from it to where you are now
+// would have been too fast for a walk (beyond what both fixes are uncertain
+// by), while the way from `a` straight to `c` is not, and is less than half as long.
+const TOO_FAST = 3;
+export function wasOff(a, b, c) {
+  const seconds = (c[0] - b[0]) / 1000, uncertain = (b[3] ?? 30) + (c[3] ?? 30);
+  if (!(seconds <= 120) || !((c[3] ?? 99) <= (b[3] ?? 50))) return false;
+  const ab = distance(a, b), bc = distance(b, c), ac = distance(a, c);
+  return bc > TOO_FAST * seconds + uncertain && ac <= TOO_FAST * (c[0] - a[0]) / 1000 && ab + bc > 2 * ac && ab + bc - ac > Math.max(40, uncertain);
+}
 const validEntry = e => Array.isArray(e) && e.length >= 3 && e.slice(0, 3).every(Number.isFinite) && Math.abs(e[1]) <= 180 && Math.abs(e[2]) <= 90;
 // Entries from before trips were recorded explicitly get one trip per day,
 // split where no fix was taken for `gapHours`.
@@ -48,8 +59,9 @@ export function validLog(value, { gapHours = 4, dayOf = t => new Date(t).toDateS
 // Adds one fix ({ time, lon, lat, accuracy }) to `trip` and says what
 // happened: 'added', 'improved' (a clearly better fix replaced one taken
 // moments before), or why it was left out ('inaccurate', 'same', 'recent',
-// 'old'), with `moved` (m) and `seconds` since the last fix. `explicit`: you
-// asked for your position (or reopened Terra): logged once you have moved
+// 'old'), with `moved` (m) and `seconds` since the last fix. ('improved' also
+// when the last point turns out to have been off, wasOff: the new fix takes its
+// place.) `explicit`: you asked for your position (or reopened Terra): logged once you have moved
 // beyond the GPS noise or a minute has passed; otherwise a fix every two
 // minutes when you move, every quarter of an hour when you do not. `gap`: the
 // first fix after a pause. `dense`: see DENSE_EVERY; `keep`: the time of a fix
@@ -61,13 +73,13 @@ export function addFix(log, fix, { explicit = false, trip = null, gap = false, d
   const last = log.at(-1), sameTrip = last && last[4] === entry[4];
   if (last && entry[0] < last[0]) return { log, result: 'old' };
   if (sameTrip && !gap) {
-    const seconds = (entry[0] - last[0]) / 1000, moved = distance(last, entry), noise = Math.max(25, entry[3], last[3] ?? 0);
+    const seconds = (entry[0] - last[0]) / 1000, moved = distance(last, entry), noise = Math.max(25, entry[3], last[3] ?? 0), before = log.at(-2);
+    if (!last[5] && last[0] !== keep && before?.[4] === entry[4] && wasOff(before, last, entry)) return { log: [...log.slice(0, -1), entry], result: 'improved', moved, seconds, noise };
     if (seconds < 60 && moved < noise) {
       if (Number.isFinite(last[3]) && entry[3] < last[3] * .7) return { log: [...log.slice(0, -1), [...entry.slice(0, 5), last[5]]], result: 'improved', moved, seconds, noise };
       return { log, result: 'same', moved, seconds, noise };
     }
     if (!explicit && seconds < STILL_EVERY && !(seconds >= (dense ? DENSE_EVERY : MOVING_EVERY) && moved > noise)) return { log, result: 'recent', moved, seconds, noise };
-    const before = log.at(-2);
     if (dense && !last[5] && last[0] !== keep && before?.[4] === entry[4] && entry[0] - before[0] <= MOVING_EVERY * 1000 && aside(before, last, entry) <= Math.min(15, Math.max(8, last[3] ?? 0))) return { log: [...log.slice(0, -1), entry], result: 'added' };
   }
   return { log: [...log, entry].slice(-LOG_LIMIT), result: 'added' };

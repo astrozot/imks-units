@@ -4,6 +4,7 @@
 // follow-ui.js shows and says it.
 import { sunPosition } from './sun.js';
 import { evaluateRoute } from './route-weather.js';
+import { leadOf } from './follow.js';
 
 const MINUTE = 60e3;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -69,6 +70,22 @@ export function isNews(warning, told) {
   return warning.key === 'dark' ? warning.late > told.late + 30 * MINUTE : warning.severity > told.severity || warning.time < told.time - 45 * MINUTE;
 }
 
+// Avalanche terrain on the way (`list`: avalanche.js's stretches { from, to,
+// cls }), for where you are along the route. `told`: the stretches told so far
+// (added to here). → { risk, distance (0: in it), news } or null. Told once
+// ahead of each, and again only where it gets worse; one that begins soon after
+// one already told (within RISK_JOIN m) is taken as the same.
+export const RISK_AHEAD = 150, RISK_MARGIN = 20;
+const RISK_JOIN = 200;
+export function riskAhead(list, at, told) {
+  const risk = (list || []).filter(s => at <= s.to + RISK_MARGIN && s.from - RISK_MARGIN - at <= RISK_AHEAD)
+    .sort((a, b) => (a.from > at) - (b.from > at) || b.cls - a.cls || a.from - b.from)[0];
+  if (!risk) return null;
+  const same = told.find(s => s.cls >= risk.cls && risk.from <= s.to + RISK_JOIN && risk.to >= s.from - RISK_JOIN);
+  if (same) { same.from = Math.min(same.from, risk.from); same.to = Math.max(same.to, risk.to); } else told.push({ from: risk.from, to: risk.to, cls: risk.cls });
+  return { risk, distance: Math.max(0, risk.from - RISK_MARGIN - at), news: !same };
+}
+
 // How long the position can wait (ms; 0: not at all). Half a minute is enough
 // on the way; near a turn, near the end, near the route when you are off it,
 // and while Terra makes sure that you have left it, each position counts.
@@ -77,7 +94,7 @@ export function positionEvery(follower, guide = null, { speed = null, mode = 'hi
   const state = follower.state;
   if (!state || follower.offSince && !follower.off) return 0;
   // (A bicycle may go faster than it just did.)
-  const v = Math.max(mode === 'bike' ? 6 : 1.4, speed || 0), margin = clamp(v * 20, 40, 150) + v * 40;
+  const v = mode === 'bike' ? clamp(speed || 0, 6, 15) : 1.4, margin = leadOf(mode, v) + v * 45;
   const s = state.phase === 'off' && guide?.state ? guide.state : state;
   const distance = s.phase === 'off' || s.phase === 'approach' ? s.away : Math.min(s.next?.distance ?? Infinity, s.left.distance);
   return distance <= margin ? 0 : SELDOM;

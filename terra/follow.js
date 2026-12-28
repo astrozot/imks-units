@@ -13,6 +13,12 @@ const OFF = { route: 35, file: 45, straight: 150 };
 // bad one, and never from a fix worse than WEAK.
 const OFF_FIXES = 3, OFF_SECONDS = 10, WEAK = 60;
 const BACK = 100;
+// Turns are told twice: when they come near, and at the turn itself (within
+// NOW m), unless the first time was already within SOON m of it.
+const NOW = 15, SOON = 40;
+// How far before a turn it is told first (m): on foot always the same (the
+// speed of a position is unreliable at a walk), by bicycle 20 s ahead.
+export const leadOf = (mode, speed) => mode === 'bike' ? Math.max(80, Math.min(200, (speed > 0 ? speed : 4) * 20)) : 80;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class Follower {
@@ -20,10 +26,11 @@ export class Follower {
   // `at`: where along it you were (going on after a restart).
   constructor(route, { turns = [], at = null, place = null } = {}) {
     this.line = routeLine(route.parts); this.samples = route.samples; this.length = this.line.length;
+    this.mode = route.mode;
     this.base = route.file ? OFF.file : OFF.route;
     this.last = Number.isFinite(at) ? { at: clamp(at, 0, this.length), place } : null;
     this.started = this.last !== null; this.off = false; this.offSince = null; this.arrived = false;
-    this.peak = this.last?.at ?? 0; this.warnedBack = false; this.announced = new Set(); this.state = null;
+    this.peak = this.last?.at ?? 0; this.warnedBack = false; this.announced = new Map(); this.state = null;
     // On a way back to the route, which may lead away from it first: not told then.
     this.guided = false;
     this.setTurns(turns);
@@ -109,12 +116,14 @@ export class Follower {
     const { index, shown } = this.#ahead(), { at, left, next } = shown;
     this.state = { phase: !this.started ? 'approach' : this.off ? 'off' : 'on', ...shown, away: hit.d, point: hit.point, direction: bearing(place, hit.point), weak, place };
     if (this.started && !this.off) {
-      // Said 20 s before, between 40 and 150 m; again if you come back to it.
-      const lead = clamp((speed > 0 ? speed : 1.2) * 20, 40, 150);
-      for (const i of this.announced) if (this.turns[i].at > at + lead + 100) this.announced.delete(i);
+      // (Again if you come back to it.) announced: turn → told at the turn too?
+      const lead = leadOf(this.mode, speed);
+      for (const i of this.announced.keys()) if (this.turns[i].at > at + lead + 100) this.announced.delete(i);
       if (on && next && next.distance <= lead && !this.announced.has(index)) {
-        this.announced.add(index); if (next.then) this.announced.add(index + 1);
+        this.announced.set(index, next.distance <= SOON); if (next.then) this.announced.set(index + 1, false);
         events.push({ type: 'turn', turn: next });
+      } else if (on && !weak && next && next.distance <= NOW && !this.announced.get(index)) {
+        this.announced.set(index, true); events.push({ type: 'turn', turn: next, now: true });
       }
       if (on && left.distance <= 20 + Math.min(accuracy, 20)) { this.arrived = true; this.state.phase = 'arrived'; events.push({ type: 'arrived' }); }
     }

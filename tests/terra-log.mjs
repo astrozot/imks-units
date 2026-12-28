@@ -28,6 +28,18 @@ const add = (log, f, explicit = false) => addFix(log, f, { explicit, trip: T0 })
   const next = go(log, 6.5, 200, 80).log; assert.deepEqual(next.slice(0, -1), log.slice(0, -1));
 }
 
+// A point that turns out to have been off gives its place to the next good fix;
+// a real side trip, a pause's first point and one you asked for stay.
+{
+  const M = 111195, k = Math.cos(45.9 * Math.PI / 180);
+  const go = (log, seconds, east, north, accuracy = 8, options = {}) => addFix(log, { time: T0 + seconds * 1000, lon: 10.8 + east / M / k, lat: 45.9 + north / M, accuracy }, { trip: T0, dense: true, ...options });
+  const off = go(go([], 0, 0, 0).log, 60, 60, 200, 20).log; assert.equal(off.length, 2);
+  const fixed = go(off, 80, 80, 0); assert.equal(fixed.result, 'improved'); assert.equal(fixed.log.length, 2); assert.equal(fixed.log[1][0], T0 + 80000);
+  assert.equal(go(off, 80, 80, 0, 30).log, off, 'Not for a worse fix'); assert.equal(go(off, 80, 80, 0, 8, { keep: off[1][0] }).log, off);
+  assert.equal(go(off, 160, 80, 0).log.length, 3, 'Walked back in time: you were there');
+  const right = go(go([], 0, 0, 0).log, 60, 60, 0).log; assert.equal(go(right, 80, 80, 200).log, right, 'The new fix is the one that is off');
+}
+
 // Throttling: explicit fixes once moved beyond the noise or after a minute;
 // while following, after 2 min if moved, after 15 min if not.
 {

@@ -7,9 +7,10 @@
 // how often the position is taken: follow-ahead.js.
 import { Follower } from './follow.js';
 import { routeLine, pointAt, bearing } from './follow-turns.js';
-import { paceFactor, lookAhead, isNews, positionEvery } from './follow-ahead.js';
+import { paceFactor, lookAhead, isNews, positionEvery, riskAhead } from './follow-ahead.js';
 import { routePoints, HAZARD_TEXT } from './route-weather.js';
 import { loadPointsForecast } from '../js/weather.js';
+import { dangerName } from './avalanche.js';
 import { formatDuration, haversine } from './route-profile.js';
 import { t, getLocale, getLanguage, onLanguageChange } from '../js/i18n.js';
 
@@ -42,12 +43,14 @@ function turnArrow(angle) {
 // notice's button that saves the route's map, when it can be saved now;
 // measure(coords, brunnel): elevations and times along a way; avoided();
 // record() starts the track recorder, recording(): whether it runs, showTrack().
-export function followRoute({ notice, remember, remembered, route, showPosition, keepAwake, closeSheet, tileTemplate, offlineBounds, started = () => {}, saveMap = () => undefined, record = () => {}, recording = () => false, showTrack = () => {}, measure = null, avoided = () => [] }) {
+export function followRoute({ notice, remember, remembered, route, showPosition, keepAwake, closeSheet, tileTemplate, offlineBounds, started = () => {}, saveMap = () => undefined, record = () => {}, recording = () => false, showTrack = () => {}, measure = null, avoided = () => [], risks = () => null }) {
   let map = null, active = null, follower = null, watchId = null, savedAt = 0, worker = null, run = 0, audio = null;
   // The way back, off the route: { line, rejoin, follower }; the search for it.
   let back = null, backWorker = null, backRun = 0, sought = null;
   // When and where the route was joined; the warnings shown and those told.
   let began = null, ahead = [], told = new Map(), looked = 0, sky = null, before = null;
+  // Avalanche terrain on the route, the stretches told, the one near you.
+  let terrain = null, warned = [], risk = null;
   let sound = remembered('follow-sound', true) !== false;
   const sameRoute = (a, b) => a && b && a.mode === b.mode && a.parts.length === b.parts.length && a.parts.every((p, i) => p.coords === b.parts[i].coords);
 
@@ -72,6 +75,7 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
   // (`next`: after what is being said, not instead of it.)
   function say(text, { next = false } = {}) {
     const speech = globalThis.speechSynthesis;
+    speech?.resume?.();
     if (!sound || !speech || !globalThis.SpeechSynthesisUtterance) return;
     const language = getLanguage(), words = new SpeechSynthesisUtterance(text), voices = speech.getVoices?.() || [];
     // (A voice of another language would read it wrongly: the tones remain.)
@@ -85,7 +89,7 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
 
   // --- Following -------------------------------------------------------------------
   function begin(what, { at = null, place = null, since = null } = {}) {
-    dropBack(); began = since; ahead = []; told = new Map(); looked = 0; sky = null; before = null; active = what; follower = new Follower(what, { at, place });
+    dropBack(); began = since; ahead = []; told = new Map(); looked = 0; sky = null; before = null; terrain = null; warned = []; risk = null; active = what; follower = new Follower(what, { at, place });
     findTurns(); draw(); showButton();
   }
   function start() {
@@ -151,6 +155,8 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
   function look(now) {
     if (!follower?.started || follower.arrived) return;
     looked = now;
+    // (As when you pass there now, at the route's own pace; the last known when the planner shows something else.)
+    terrain = risks(active.parts, now - follower.sampleAt(follower.last.at).t * 1000) ?? terrain;
     // (The forecast is for the points of the route, their times for its pace.)
     ahead = lookAhead(follower, { began, now, points: sky?.forecasts ? routePoints(active.samples) : [], forecasts: sky?.forecasts, mode: active.mode });
     const news = ahead.filter(w => isNews(w, told.get(w.key)));
@@ -169,6 +175,15 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
     const soon = w.time < Date.now() + 15 * 60e3, old = w.fetched ? Math.floor((Date.now() - w.fetched) / 3600e3) : 0;
     const text = `${t(HAZARD_TEXT[w.key])}: ${t(soon ? 'on your way, soon' : `on your way from about ${clock(Math.round(w.time / 900e3) * 900e3)}`)}${old >= 3 ? ` (${t(`forecast from ${old} hours ago`)})` : ''}`;
     return whole ? `${text}.` : text;
+  }
+  // Avalanche terrain near you: told before you enter it, shown while you are in it.
+  function lookOut() {
+    risk = follower?.started && !follower.off && !follower.arrived ? riskAhead(terrain, follower.last.at, warned) : null;
+    if (!risk?.news) return;
+    const { distance, risk: { cls, why } } = risk, danger = `${Math.floor(why.D)}${why.D % 1 ? '+' : ''}, ${dangerName(Math.floor(why.D))}`;
+    const where = distance >= 15 ? t(`Avalanche terrain in ${near(distance)} metres`) : t('You are entering avalanche terrain');
+    const words = `${where}. ${t(`Danger level ${danger}`)}. ${t(cls === 2 ? 'Better avoid it.' : 'Take care, one at a time.')}`;
+    tones([660, 0, .15], [660, .25, .15], [660, .5, .15]); buzz([300, 100, 300, 100, 300]); notice(words); say(words, { next: true });
   }
   // --- The way back --------------------------------------------------------------------
   function dropBack() { back = null; sought = null; backRun++; backWorker?.terminate(); backWorker = null; if (follower) follower.guided = false; }
@@ -230,17 +245,17 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
     for (const event of result.events) tell(event);
     onBack([longitude, latitude], accuracy, speed);
     if (follower) {
-      forecast(now); if (now - looked >= LOOK_EVERY) look(now);
+      forecast(now); if (now - looked >= LOOK_EVERY) look(now); lookOut();
       rhythm(positionEvery(follower, back?.follower, { speed: Math.max(speed || 0, moved), mode: active.mode }));
       save();
     }
     draw();
   }
-  function tell({ type, turn, distance }, options) {
+  function tell({ type, turn, distance, now }, options) {
     if (type === 'turn') {
       const then = turn.then ? `, ${t('then:')} ${t(TURN[turn.then.kind])}` : '';
       tones([880, 0, .15]); buzz(200);
-      say(`${turn.distance < 15 ? '' : `${t(`In ${near(turn.distance)} metres`)}: `}${t(TURN[turn.kind])}${then}`, options);
+      say(`${now || turn.distance < 15 ? '' : `${t(`In ${near(turn.distance)} metres`)}: `}${t(TURN[turn.kind])}${then}`, options);
     } else if (type === 'off' || type === 'further') {
       tones([660, 0, .2], [440, .25, .35]); buzz([300, 150, 300]); say(t(`You are off the route, ${near(distance)} metres away`));
     } else if (type === 'on' || type === 'joined') { tones([440, 0, .15], [660, .18, .2]); say(t(type === 'on' ? 'Back on the route' : 'You are on the route')); }
@@ -273,7 +288,8 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
     $('follow-left').textContent = [far(left.distance), climbs(left), duration(left.seconds)].filter(Boolean).join(' · ');
     $('follow-arrival').textContent = clock(Date.now() + left.seconds * 1000);
     $('follow-weak').hidden = !weak;
-    $('follow-ahead').hidden = !ahead.length; $('follow-ahead').textContent = ahead.map(w => `⚠ ${describe(w)}`).join('\n');
+    const warnings = [...(risk ? [`${t(risk.risk.cls === 2 ? 'avalanche terrain: avoid' : 'avalanche terrain: care')}${risk.distance >= 15 ? ` · ${near(risk.distance)} m` : ''}`] : []), ...ahead.map(w => describe(w))];
+    $('follow-ahead').hidden = !warnings.length; $('follow-ahead').textContent = warnings.map(w => `⚠ ${w}`).join('\n');
     const button = $('follow-sound'); button.setAttribute('aria-pressed', String(sound)); button.querySelector('use').setAttribute('href', sound ? '#i-sound' : '#i-sound-off');
     const features = [];
     if (guide) drawBack(guide, place, features, factor);
@@ -310,6 +326,10 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
     button.classList.toggle('on', !!active);
     button.querySelector('span').textContent = active ? 'Stop following' : 'Follow this route';
   }
+  // A locked phone, or a call, silences the page: sound is taken up again when
+  // you come back, or at the latest with your next tap.
+  addEventListener('pointerdown', () => { if (active && audio?.state !== 'running') unlock(); });
+  document.addEventListener('visibilitychange', () => { if (active && !document.hidden && audio) unlock(); });
   $('route-follow').onclick = () => active ? finish() : start();
   $('follow-stop').onclick = () => finish();
   $('follow-record').checked = remembered('follow-record', false) === true;
@@ -355,6 +375,5 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
     // (Another route in its place is not followed unasked.)
     if (saved.key !== keyOf(what)) { remember('follow', null); return; }
     begin(what, { at: saved.at, place: saved.place, since: saved.began ?? null }); listen(); showPosition(); save(true);
-    addEventListener('pointerdown', unlock, { once: true });
   }
 }

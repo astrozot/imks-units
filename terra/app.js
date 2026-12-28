@@ -965,11 +965,12 @@ follow = followRoute({ notice, remember, remembered, route: () => planner.follow
   showPosition: () => showPosition(), keepAwake: on => keepAwake(on, 'follow'),
   tileTemplate: () => shellReady ? autoUrl('base') : null, offlineBounds: () => regions.flatMap(areaBoxes),
   saveMap: () => offerRouteSave(), record: () => positions.begin(), recording: () => positions.recording, showTrack: () => openSheet('log-sheet'), measure: (coords, brunnel) => planner.measure(coords, brunnel), avoided: () => corrections.avoided(),
+  risks: (parts, ms) => planner.risks(parts, ms),
   started: () => { const save = offerRouteSave(); if (save) notice('The map along this route is not all on this device: save it while you have a connection.', save); } });
 const offerRouteSave = () => navigator.onLine && shellReady && !busyDownload() && routeSaved() < 1 && planner.forOffline() ? { label: 'Save', run: saveRouteOffline } : undefined;
 // --- Track recorder: fixes taken only while Terra is open --------------------------
 const positions = positionLog({ notice, remember, remembered, openSheet, mine,
-  showTrip: trip => { openSheet('route-sheet'); planner.rebuild(trip); },
+  showTrip: (trip, options) => { openSheet('route-sheet'); planner.rebuild(trip, options); },
   showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip), dense: () => follow.active });
 const saved = savedRoutes({ notice, remember, remembered, planner, mine });
 // --- Where am I: your position to read out, copy or send ----------------------------

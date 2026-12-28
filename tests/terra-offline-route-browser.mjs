@@ -87,6 +87,8 @@ try {
   assert.equal(await served(14, 8686, 5837), null); assert.equal(await served(14, 8700, 5837), '1', 'Not beside the route');
   assert.match(await page.locator('#connection').textContent(), /Test ride/);
   if (shot) await page.screenshot({ path: `${shot}-ready.png` });
+  // (A new position: the first one is old by now, and an old one does not start the route.)
+  await context.setGeolocation({ longitude: at(1000, 2000)[0], latitude: at(1000, 2000)[1], accuracy: 5 });
   await page.click('#route-follow'); await page.waitForFunction(() => document.querySelector('#follow-what').textContent === 'Turn right'); await page.click('#follow-stop');
   // A route elsewhere is not on the device, and says so.
   await page.evaluate(url => { location.href = url; }, `${origin}/terra/#route=${(await import('../terra/share.js')).packLine([[11.5, 46.5], [11.51, 46.51, 1]])}&straight=0&mode=hike`);

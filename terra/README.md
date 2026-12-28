@@ -220,9 +220,21 @@ and by voice:
 Each is said once, and again only if it gets clearly worse (30 minutes later
 after sunset, weather 45 minutes sooner or stronger). They need Terra open.
 
-Terra says each turn some 20 seconds ahead (between 40 and 150 m), in the
-language of the interface if the device has a voice for it, after a tone. It
-also warns you when you leave the route (beyond about 35 m, 45 m for an
+Terra says each turn twice, in the language of the interface if the device has
+a voice for it, after a tone: ahead of it (80 m on foot; 20 seconds, between 80
+and 200 m, by bike) and at the turn itself (within 15 m). When the phone was
+off or the position came late it is said at once, and only once if that is
+within 40 m. Nothing can be said while the phone is locked. A locked phone also
+silences the page: sound comes back when you return or with your next tap.
+
+On a planned route or an imported track it also warns you, by voice, tones and
+a notice, 150 m before a stretch marked as avalanche terrain (orange or red on
+the route), or on entering it, and the card shows it while you are in it: the
+same check as in the route sheet, for the time you are really there. Once for
+each stretch, again where it gets worse. No warning means only that nothing
+was flagged or that no bulletin could be read, not that a slope is safe.
+
+Terra also warns you when you leave the route (beyond about 35 m, 45 m for an
 imported track, plus the uncertainty of the position, and only after several
 positions over ten seconds or more), then shows how far the route is and in
 which direction; again if you go 50 m farther; and when you are going back
@@ -237,8 +249,8 @@ vibrate; iPhones do not let web apps do that.
   choice. The recording goes on when you arrive or stop following, and a notice
   reminds you: stop it under *Track*.
 - To spare the battery the position is taken **every 30 seconds**, and the GPS
-  rests in between (location.js). Within about 100 m of a turn or of the end
-  (350 m or more by bike), and when you seem to have left the route, it is
+  rests in between (location.js). Within about 150 m of a turn or of the end
+  (400 m or more by bike), and when you seem to have left the route, it is
   taken continuously. It is also continuous while something else needs it, such
   as *Where am I* or the panorama. Coming back to Terra takes one at once.
   The GPS rests only once it has found where you are *now*: a phone may first
@@ -363,16 +375,18 @@ waits for the position to settle: the best fix of the next 15 s is kept, at
 once if it is within ±10 m, and never one worse than ±50 m (those are Wi-Fi
 or cell positions, not GPS; Terra keeps waiting until one is). Under trees,
 in valleys or between buildings GPS is often ±15–50 m: such points are kept
-with their accuracy and used loosely when the track is rebuilt. While you follow a route the position is taken every
+with their accuracy and used loosely when the track is rebuilt. A point is
+also replaced by the next good fix when that shows it was off: reaching it and
+coming back would have been faster than walking. While you follow a route the position is taken every
 half minute anyway, so a point is kept about that often when you move; one on
 the straight line between its neighbours, no more than two minutes apart, is
-dropped (not one you asked for). Legs between such close points are found on
-this device rather than by BRouter. Nothing runs in the
+dropped (not one you asked for). Nothing runs in the
 background: web apps cannot, so a locked phone records nothing and the track
 is rebuilt along the trails between the points. *Pause* / *Resume* keep the
 same trip but leave the time in between out of the track; *Stop* ends it (stop
 and start again to split), and *Join* in the trip list puts a trip together
-with the one before. A chip under the top bar shows the state while a trip is
+with the one before. *Edit track*, and *Edit* beside each trip, open it ready
+to be corrected (points moved, removed or added). A chip under the top bar shows the state while a trip is
 recorded or paused, and *Show the track while recording* draws the trip live
 (a red line with a thin dark core; along a planned route the core is drawn
 over the orange line, so the stretch already walked shows there too). The log stays in this browser (`terra:log`, entries
@@ -424,6 +438,18 @@ connection, no map tiles) is not kept, so the next showing tries again. The
 tracks of removed or joined trips are dropped when Terra starts. Rebuilding
 routes the legs only; the elevation profile is worked out once, for the joined
 track.
+
+The way between two points is first looked for on the map itself
+(trail-match.js, with the map's own tiles, so also offline in a saved area),
+without asking BRouter. A point may lie anywhere within twice its accuracy (at
+least 20 m); for all points in a row together, Terra chooses the places on the
+trails that are near them and joined by ways about as long as the points are
+apart. So the points before and after decide between a road and the trail beside
+it, and a side path at a junction is not run into. A way longer than 500 m (up
+to 2 km) is taken only when no clearly different one of a reasonable length
+exists. Where there is no trail near a point, no map, several ways over a long
+gap, or no way that fits the time, the pair is routed as before. A trail
+missing from the map can still mislead it: *Edit* corrects that.
 
 *Edit* (in place of *Loop* for a rebuilt trip) corrects the track where the
 rebuild went wrong. What is edited is the list of waypoints (the recorded

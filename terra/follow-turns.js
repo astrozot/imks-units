@@ -75,11 +75,18 @@ export function turnKind(angle, others) {
 export function routeTurns(graph, line, { tolerance = 4 } = {}) {
   const { xs, ys, segA, segB, extra, border } = graph, n = xs.length;
   if (line.points.length < 2 || !n) return [];
-  // Neighbours of each node; a way ending on the middle of another
-  // (graph.extra) sees both directions of that one.
-  const start = new Uint32Array(n + 1), pairs = [];
-  for (let s = 0; s < segA.length; s++) { pairs.push(segA[s], segB[s]); pairs.push(segB[s], segA[s]); }
-  for (const [a, b, , , , hit, side] of extra) if (hit) { const other = side ? segB[hit.s] : segA[hit.s], joined = a === other ? b : a; pairs.push(joined, other); }
+  // Neighbours of each node. A way ending on the middle of another
+  // (graph.extra) cuts that one there: its two ends are neighbours of the
+  // junction, no longer of each other (the junction would be passed by).
+  const start = new Uint32Array(n + 1), pairs = [], cuts = new Map();
+  for (const [a, b, , , , hit, side] of extra) if (hit) {
+    const joined = a === (side ? segB[hit.s] : segA[hit.s]) ? b : a;
+    (cuts.get(hit.s) || cuts.set(hit.s, new Map()).get(hit.s)).set(joined, hit.t);
+  }
+  for (let s = 0; s < segA.length; s++) {
+    const between = cuts.has(s) ? [...cuts.get(s)].sort((a, b) => a[1] - b[1]).map(c => c[0]) : [], chain = [segA[s], ...between, segB[s]];
+    for (let i = 1; i < chain.length; i++) pairs.push(chain[i - 1], chain[i], chain[i], chain[i - 1]);
+  }
   for (let i = 0; i < pairs.length; i += 2) start[pairs[i] + 1]++;
   for (let i = 0; i < n; i++) start[i + 1] += start[i];
   const fill = start.slice(0, n), to = new Uint32Array(pairs.length / 2);
