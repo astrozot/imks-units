@@ -87,7 +87,8 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     const wanted = rec.state === 'on' && !document.hidden && !!navigator.geolocation;
     if (wanted && watchId === null) {
       watchId = navigator.geolocation.watchPosition(p => {
-        if (rec.state !== 'on') return;
+        // (An old position is where you were, not a point of the track.)
+        if (rec.state !== 'on' || navigator.geolocation.stale) return;
         seen = { position: p, at: Date.now() };
         const explicit = Date.now() - askedAt < ASKED_FOR, fix = fixOf(p);
         if (!waiting) {
@@ -133,7 +134,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       let best = null, over = false, id = null;
       const done = () => { if (over) return; over = true; clearTimeout(timer); if (id !== null) navigator.geolocation.clearWatch(id); resolve(best); };
       const timer = setTimeout(done, seconds * 1000);
-      id = navigator.geolocation.watchPosition(p => { if (!best || p.coords.accuracy < best.coords.accuracy) best = p; if (p.coords.accuracy <= good) done(); }, done, { enableHighAccuracy: true, maximumAge: 0, timeout: seconds * 1000 });
+      id = navigator.geolocation.watchPosition(p => { if (navigator.geolocation.stale) return; if (!best || p.coords.accuracy < best.coords.accuracy) best = p; if (p.coords.accuracy <= good) done(); }, done, { enableHighAccuracy: true, maximumAge: 0, timeout: seconds * 1000 });
     });
   }
 

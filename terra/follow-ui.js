@@ -220,7 +220,9 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
   }
   function located(position) {
     if (!follower) return;
-    const { longitude, latitude, accuracy, speed } = position.coords;
+    const { longitude, latitude, speed } = position.coords;
+    // (An old position, the phone having no new one: shown as uncertain.)
+    const accuracy = navigator.geolocation.stale ? Math.max(100, position.coords.accuracy) : position.coords.accuracy;
     const now = Date.now(), moved = before && now - before.time > 5000 ? haversine(before.place, [longitude, latitude]) / (now - before.time) * 1000 : 0;
     before = !before || now - before.time > 5000 ? { time: now, place: [longitude, latitude] } : before;
     const result = follower.fix([longitude, latitude], accuracy, now, speed);

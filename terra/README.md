@@ -241,6 +241,11 @@ vibrate; iPhones do not let web apps do that.
   (350 m or more by bike), and when you seem to have left the route, it is
   taken continuously. It is also continuous while something else needs it, such
   as *Where am I* or the panorama. Coming back to Terra takes one at once.
+  The GPS rests only once it has found where you are *now*: a phone may first
+  answer with the position it remembers, which is held back (after 5 s with
+  nothing newer it is shown, faded and as uncertain, and never recorded).
+  When nothing better than ±50 m comes it goes on for up to 40 s, and a GPS
+  silent for a minute is started again.
 - If Terra is closed or reloaded on the way, it takes the same route up again
   within 12 hours (sound needs a tap first).
 - Turns are found in the map (where the route meets other ways), so they work
@@ -369,7 +374,8 @@ same trip but leave the time in between out of the track; *Stop* ends it (stop
 and start again to split), and *Join* in the trip list puts a trip together
 with the one before. A chip under the top bar shows the state while a trip is
 recorded or paused, and *Show the track while recording* draws the trip live
-(its own red layer, under a planned route). The log stays in this browser (`terra:log`, entries
+(a red line with a thin dark core; along a planned route the core is drawn
+over the orange line, so the stretch already walked shows there too). The log stays in this browser (`terra:log`, entries
 `[time, lon, lat, accuracy, trip id, gap]`, at most 20 000; older entries
 without a trip are grouped by day, split after four hours) and exports as GPX.
 
@@ -1322,6 +1328,25 @@ the raised eye. The terrain still ends 150 km away, which can show from high
 up over flat land, and GPS keeps the height while walking. On phones the
 panorama's buttons show their icon above a short label, so five fit. The
 phone's back gesture or Escape returns to the map.
+
+**Photos with the outline** (`pano-photo.js`). With the camera on, the
+**shutter** takes what the camera shows, with the phone's attitude and lens at
+that moment, and freezes it under the outline. A photo taken earlier is opened
+with Options › **Outline a photo…** (or pasted, or dropped on the page). Either
+way the photo then stays still and the outline is corrected over it: drag to
+turn it, pinch to size it, twist to level it, or drag summits' dots onto the
+summits in the photo. **Done** shows the picture exactly as it is saved.
+Tap a label, or open **Choose names** (everything in the photo, from left to
+right), to give each one its **Name**, only its **Dot**, or **Hide** it; **All**
+sets them together, and a name chosen this way is placed before the automatic
+ones. **Names** and **Outline** switch each off entirely. **Save** makes a JPEG with
+the place, direction and time in its EXIF data, and the photo stays open for
+other versions. The names are part of the saved picture: to change them later,
+save it also without names and outline, and open that one with **Outline a
+photo…** (it starts from the saved place, direction and lens; only its tilt
+must be set again). A shutter photo has the video's resolution (about
+1920 × 1440), and is seen from the ground (**Height** returns to 2 m); for a
+sharper one use the phone's camera app. Closing it returns to the camera.
 
 Where panoramas come from:
 

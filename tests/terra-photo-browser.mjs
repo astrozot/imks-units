@@ -8,7 +8,12 @@
 //     resection and the view is built again there; closing returns to the map;
 //  2. with location and heading (exact): two pins fix the camera, and the
 //     third summit then falls on its place in the photo;
-//  3. saved: a JPEG of the photo's own size.
+//  3. saved: a JPEG of the photo's own size;
+//  4. names chosen one by one, by a tap and in the list: kept, only a dot or
+//     hidden, all off, and the photo saved without anything drawn;
+//  5. the shutter over the live camera (a synthetic one): its frame opens
+//     with the camera's attitude and lens, turns by dragging, is saved with
+//     place and direction, and closing it returns to the camera.
 // CHROME=… PLAYWRIGHT=… node tests/terra-photo-browser.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -109,6 +114,17 @@ try {
   await context.grantPermissions(['geolocation'], { origin });
   // The map starts at the rough place (the Panorama button opens at its centre).
   await context.addInitScript(([lat, lon]) => { if (!localStorage.getItem('terra:camera')) localStorage.setItem('terra:camera', JSON.stringify({ center: [lon, lat], zoom: 12 })); }, ROUGH);
+  // A phone held upright, facing east, 3° up; its camera a drawn canvas.
+  await context.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const c = document.createElement('canvas'); c.width = 1200; c.height = 900;
+      const g = c.getContext('2d'), paint = () => { g.fillStyle = '#ff0000'; g.fillRect(0, 0, 1200, 450); g.fillStyle = '#0000ff'; g.fillRect(0, 450, 1200, 450); };
+      paint(); setInterval(paint, 40); return c.captureStream(25);
+    };
+    navigator.mediaDevices.enumerateDevices = async () => [];
+    DeviceOrientationEvent.requestPermission = DeviceMotionEvent.requestPermission = async () => 'granted';
+    setInterval(() => { if (window.phoneMoves) dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', { alpha: 262, beta: 93, gamma: 0, absolute: true })); }, 40);
+  });
   const rows = Buffer.from(JSON.stringify(PEAKS.map(p => [p.id, p.name, p.lat, p.lon, p.elevation, 'PK', 'O']))), checksum = crypto.createHash('sha256').update(rows).digest('hex');
   let grass;
   await context.route('**/*', async route => {
@@ -246,6 +262,85 @@ try {
   assert.equal(m.gps.headingRef, 'T'); assert.ok(Math.abs(m.gps.heading - 100) < .3, `heading ${m.gps.heading}`);
   assert.equal(m.taken.local, '2026-08-14T11:29:58'); assert.equal(m.focal35, 26);
   assert.match(saved.toString('latin1'), /Terra outline: view 100\.\d deg from true north, 3\.\d deg up, roll -?0\.\d deg; ground \d+ m \(terrain model\); place from the photo; phone compass 97\.0 deg true\./);
+
+  // --- 4. Names one by one.
+  const saveNow = async () => {
+    const wait = page.waitForEvent('download'); await page.click('.photo-panel [data-act="save"]');
+    const file = await wait; return { name: file.suggestedFilename(), bytes: await fs.readFile(await file.path()) };
+  };
+  const drawn = async () => Object.fromEntries((await state()).dots.map(d => [d.name, d.named ? 'name' : 'dot']));
+  const frames = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.click('.photo-panel [data-act="mode"]'); await frames();
+  const before = await drawn();
+  assert.equal(before.Alpha, 'name'); assert.equal(before.Bravo, 'name');
+  const alpha = (await state()).dots.find(d => d.name === 'Alpha');
+  await page.mouse.click(canvasBox.x + alpha.x, canvasBox.y + alpha.y);
+  assert.match(await page.locator('.photo-pick').textContent(), /Alpha/);
+  const placeBefore = (await state()).rotation;
+  await page.click('.photo-pick [data-mode="dot"]'); await frames();
+  assert.equal((await drawn()).Alpha, 'dot'); assert.equal((await drawn()).Bravo, 'name');
+  assert.deepEqual((await state()).rotation, placeBefore, 'a tap does not turn the outline');
+  await page.click('.photo-panel [data-act="choose"]');
+  const listed = await page.locator('.photo-row:not(.all) b').allTextContents();
+  assert.ok(listed.indexOf('Alpha') < listed.indexOf('Bravo') && listed.indexOf('Bravo') < listed.indexOf('Charlie'), `from left to right (${listed})`);
+  const row = name => page.locator('.photo-row', { has: page.locator('b', { hasText: name }) });
+  assert.equal(await row('Alpha').locator('[data-mode="dot"]').getAttribute('aria-pressed'), 'true');
+  await row('Bravo').locator('[data-mode="off"]').click(); await frames();
+  assert.equal((await drawn()).Bravo, undefined);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'names.png') });
+  await page.locator('.photo-row.all [data-mode="off"]').click(); await frames();
+  assert.deepEqual(await drawn(), {});
+  await row('Charlie').locator('[data-mode="name"]').click(); await frames();
+  assert.deepEqual(await drawn(), { Charlie: 'name' });
+  assert.equal((await saveNow()).name, 'IMG_0001-outline.jpg');
+  await row('Charlie').locator('[data-mode="off"]').click();
+  await page.click('.photo-panel [data-act="outline"]'); await frames();
+  const plain = await saveNow();
+  assert.equal(plain.name, 'IMG_0001.jpg', 'nothing drawn: the photo itself');
+  assert.ok(Math.abs(readPhotoMeta(plain.bytes).gps.heading - 100) < .3);
+  await page.click('.photo-panel [data-act="close"]');
+
+  // --- 5. The shutter.
+  await page.evaluate(() => { window.phoneMoves = true; });
+  await page.click('#open-mountains');
+  await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.labels > 0, null, { timeout: 180000 });
+  assert.equal(await page.locator('#pano-shutter').isHidden(), true, 'no shutter without the camera');
+  await page.click('#pano-camera');
+  await page.waitForSelector('#pano-shutter:not([hidden])', { timeout: 12000 }).catch(async error => {
+    throw new Error(`No shutter: ${JSON.stringify(await page.evaluate(() => { const v = document.querySelector('.mountain-scene video'); return { camera: document.querySelector('#mountain-dialog').dataset.camera, message: document.querySelector('#mountain-progress').dataset.message, video: v && [v.videoWidth, v.videoHeight, v.readyState, v.paused] }; }))}; ${error.message.split('\n')[0]}`);
+  });
+  await page.waitForTimeout(1500);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'camera.png') });
+  const bearing = Number((await page.locator('#mountain-bearing').textContent()).match(/(\d+)°/)[1]);
+  assert.ok(Math.abs(bearing - 100) < 8, `the phone looks east (${bearing}°)`);
+  await page.click('#pano-shutter');
+  await settled();
+  s = await state();
+  assert.equal(s.shot, true); assert.equal(s.stage, 'align'); assert.deepEqual(s.size, [1200, 900]);
+  const look = V => [(Math.atan2(V[6], V[7]) / RAD + 360) % 360, Math.asin(V[8]) / RAD];
+  near(look(s.rotation)[0], bearing, .6, 'heading'); near(look(s.rotation)[1], 3, .5, 'tilt');
+  assert.equal(await page.locator('#mountain-dialog').getAttribute('data-camera'), 'off', 'the camera rests');
+  await drag([500, 300], [560, 300]);
+  const turned = (look((await state()).rotation)[0] - look(s.rotation)[0] + 540) % 360 - 180;
+  assert.ok(turned < -1 && turned > -15, `dragging right turns the outline (${turned}°)`);
+  await page.click('.photo-panel [data-act="mode"]'); await frames();
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'shot.png') });
+  const shotFile = await saveNow(), sm = readPhotoMeta(shotFile.bytes), now = await state();
+  assert.match(shotFile.name, /^terra-\d{4}-\d\d-\d\d-\d{6}-outline\.jpg$/);
+  assert.deepEqual(jpegSize(shotFile.bytes), [1200, 900]);
+  near(sm.gps.lat, now.place[0], 1e-5); near(sm.gps.lon, now.place[1], 1e-5); near(sm.gps.heading, look(now.rotation)[0], .05);
+  assert.ok(Math.abs(sm.taken.ms - Date.now()) < 600000, 'the time it was taken');
+  // The frame is upright and uncropped: red above, blue below.
+  const colours = await page.evaluate(async data => {
+    const image = await createImageBitmap(await (await fetch(data)).blob()), c = document.createElement('canvas'); c.width = image.width; c.height = image.height;
+    const g = c.getContext('2d'); g.drawImage(image, 0, 0); return [[5, 5], [5, 890]].map(([x, y]) => [...g.getImageData(x, y, 1, 1).data]);
+  }, `data:image/jpeg;base64,${shotFile.bytes.toString('base64')}`);
+  assert.ok(colours[0][0] > 200 && colours[0][2] < 60 && colours[1][2] > 200 && colours[1][0] < 60, JSON.stringify(colours));
+  await page.click('.photo-panel [data-act="close"]');
+  await page.waitForSelector('#pano-shutter:not([hidden])');
+  assert.equal(await state(), undefined);
+  await page.click('#mountain-close');
+  assert.equal(await page.locator('#mountain-dialog').isHidden(), true);
   assert.deepEqual(errors, []);
   console.log(`terra photo outline: ok (place found ${Math.round(off)} m from the truth, from ${Math.round(terrainFeaturePosition(opened, ...TRUE).distance)} m away)`);
 } finally { await browser.close(); server.close(); }

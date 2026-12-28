@@ -19,16 +19,29 @@
 //
 // setPulse(ms): between positions the GPS may rest that long (0: never).
 // While every user can wait (a watch without a timeout), the native watch
-// runs only until a precise fix comes, or the best within SETTLE of the first,
-// and starts again after the pause; wake() ends the pause at once.
-const SETTLE = 12000, PRECISE = 20;
+// runs only until a precise fix comes (not in its first WARM ms, while the GPS
+// is still finding itself), or the best within SETTLE of the first, and starts
+// again after the pause. With nothing better than ROUGH it goes on, up to
+// PATIENCE. wake() (back to the page) ends the pause and starts a new watch.
+//
+// A watch just started may first answer with the position the phone remembers
+// (iPhones do), precise but from before: taken for the current one, the GPS
+// would rest again before it had found where you are, and the position would
+// stay stuck. So a fix older than its watch is held back, and given only if
+// nothing newer comes within HOLD; `stale` is then true, until a new one comes.
+// Once positions have come, a watch silent for `silence` ms is started again
+// (0: never).
+const SETTLE = 12000, WARM = 4000, HOLD = 5000, PATIENCE = 40000, SILENCE = 60000;
+const PRECISE = 20, ROUGH = 50, OLDER = 3000;
 const LINGER = 60000;
 const ERROR_CODES = { PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
 
-export function sharedGeolocation(native, { linger = LINGER, settle = SETTLE } = {}) {
+export function sharedGeolocation(native, { linger = LINGER, settle = SETTLE, warm = WARM, hold = HOLD, patience = PATIENCE, silence = 0 } = {}) {
   const users = new Map();
   let watchId = null, last = null, lingering = null, nextId = 1;
   let pulse = 0, resting = null, settling = null, best = null;
+  // This native watch: when it started, its newest fix's time, an old fix held back.
+  let since = 0, newest = null, held = null, holding = null, watchdog = null, stale = false, granted = false, sent = null;
 
   const error = (code, message) => ({ code, message, ...ERROR_CODES });
   const arm = user => {
@@ -46,7 +59,7 @@ export function sharedGeolocation(native, { linger = LINGER, settle = SETTLE } =
     if (!user) return;
     clearTimeout(user.timer); users.delete(id);
     // (Whoever could not wait is gone: the GPS may rest again.)
-    if (pulsed() && watchId !== null && last) rest();
+    if (pulsed() && watchId !== null && last) relax();
     if (!users.size && (watchId !== null || resting !== null)) {
       clearTimeout(lingering);
       lingering = setTimeout(() => { lingering = null; if (!users.size) stop(); }, linger);
@@ -57,16 +70,53 @@ export function sharedGeolocation(native, { linger = LINGER, settle = SETTLE } =
     user.onSuccess(position);
   };
   const awake = () => { clearTimeout(resting); clearTimeout(settling); resting = settling = best = null; };
-  const stop = () => { awake(); if (watchId !== null) native.clearWatch(watchId); watchId = null; last = null; };
+  const letGo = () => { clearTimeout(holding); holding = held = null; };
+  const halt = () => { letGo(); clearTimeout(watchdog); if (watchId !== null) native.clearWatch(watchId); watchId = null; };
+  const stop = () => { awake(); halt(); last = null; };
   const pulsed = () => pulse > 0 && users.size > 0 && [...users.values()].every(u => !u.once && !(u.options.timeout >= 0 && u.options.timeout < Infinity));
   const rest = () => { stop(); resting = setTimeout(() => { resting = null; if (users.size) start(); }, pulse); };
-  const settled = () => { const position = best; rest(); if (position) send(position); };
+  const settled = () => {
+    const position = best;
+    if (position?.coords.accuracy > ROUGH && Date.now() - since < patience) { clearTimeout(settling); settling = best = null; send(position); return; }
+    rest(); if (position && position !== sent) send(position);
+  };
+  // Settles on `best`: now if it is precise and the GPS has had its time, else in a while.
+  const consider = () => {
+    const left = best.coords.accuracy <= PRECISE ? since + warm - Date.now() : null;
+    if (left !== null && left <= 0) { settled(); return; }
+    if (left !== null) { clearTimeout(settling); settling = setTimeout(settled, left); } else settling ??= setTimeout(settled, settle);
+  };
+  // The GPS may rest from now on: at once if where you are is known well.
+  const relax = () => {
+    const position = stale ? null : last;
+    if (position?.coords.accuracy <= PRECISE && Date.now() - since >= warm) { rest(); return; }
+    last = null;
+    if (position) { best = position; consider(); }
+  };
+  const watchSilence = () => {
+    clearTimeout(watchdog);
+    if (silence > 0 && granted) watchdog = setTimeout(() => { if (watchId !== null && users.size) { halt(); start(); } }, silence);
+  };
   const onFix = position => {
+    granted = true;
+    const time = position.timestamp, timed = Number.isFinite(time);
+    // (Newer than another of the same watch: new, whatever the phone's clock says.)
+    const old = timed && time < since - OLDER && !(newest !== null && time > newest);
+    if (!timed || newest === null || time > newest) { if (timed) newest = time; if (!old) watchSilence(); }
+    if (old) {
+      held = position;
+      holding ??= setTimeout(() => { const kept = held; letGo(); stale = true; if (!pulsed()) last = kept; send(kept); }, hold);
+      return;
+    }
+    letGo(); stale = false;
     if (!pulsed()) { awake(); last = position; send(position); return; }
     if (!best || position.coords.accuracy <= best.coords.accuracy) best = position;
-    if (position.coords.accuracy <= PRECISE) settled(); else settling ??= setTimeout(settled, settle);
+    // (A precise one is told at once, even if the GPS may not rest yet.)
+    if (position.coords.accuracy <= PRECISE && Date.now() - since < warm) { send(position); if (!pulsed() || !best) return; }
+    consider();
   };
   const send = position => {
+    sent = position;
     for (const user of [...users.values()]) if (users.has(user.id)) deliver(user, position);
   };
   const onError = failure => {
@@ -81,7 +131,9 @@ export function sharedGeolocation(native, { linger = LINGER, settle = SETTLE } =
   };
   const start = () => {
     clearTimeout(lingering); lingering = null; clearTimeout(resting); resting = null;
-    if (watchId === null) watchId = native.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 0 });
+    if (watchId !== null) return;
+    since = Date.now(); newest = null; watchSilence();
+    watchId = native.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 0 });
   };
   const add = (onSuccess, onError, options = {}, once = false) => {
     const user = { id: nextId++, onSuccess, onError, options: options || {}, once, timer: 0 };
@@ -101,10 +153,14 @@ export function sharedGeolocation(native, { linger = LINGER, settle = SETTLE } =
     forget: () => { last = null; },
     setPulse(ms) {
       pulse = ms || 0;
-      if (!pulsed()) { if (resting !== null) start(); else if (best) { const position = best; awake(); last = position; send(position); } }
-      else if (watchId !== null && last) rest();
+      if (!pulsed()) { if (resting !== null) start(); else if (best) { const position = best; awake(); last = position; if (position !== sent) send(position); } }
+      else if (watchId !== null && last) relax();
     },
-    wake() { if (resting !== null && users.size) start(); },
+    // (A watch may not survive the page being hidden: always a new one, except
+    // while the browser may still be asking for permission.)
+    wake() { if (!granted || !users.size || (watchId === null && resting === null)) return; awake(); halt(); start(); },
+    // The last position given is an old one: the phone has found no new one yet.
+    get stale() { return stale; },
     // For tests and diagnostics.
     get resting() { return resting !== null; },
     get active() { return watchId !== null; },
@@ -117,7 +173,7 @@ export function sharedGeolocation(native, { linger = LINGER, settle = SETTLE } =
 export function shareGeolocation() {
   const native = globalThis.navigator?.geolocation;
   if (!native || native.shared) return native || null;
-  const shared = Object.assign(sharedGeolocation(native), { shared: true });
+  const shared = Object.assign(sharedGeolocation(native, { silence: SILENCE }), { shared: true });
   try {
     Object.defineProperty(navigator, 'geolocation', { value: shared, configurable: true });
     if (navigator.geolocation !== shared) return null;

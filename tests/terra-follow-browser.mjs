@@ -34,9 +34,9 @@ try {
   // Around noon, whenever the test is run: far from the sunset warning.
   const noon = new Date(); noon.setUTCHours(11, 0, 0, 0); await context.clock.install({ time: noon });
   await context.addInitScript(() => {
-    // How many location watches the browser has open.
+    // How many location watches the browser has open (their fixes timed by the page's simulated clock).
     window.watches = 0; const geo = Object.getPrototypeOf(navigator.geolocation), { watchPosition, clearWatch } = geo;
-    geo.watchPosition = function (...args) { window.watches++; return watchPosition.apply(this, args); }; geo.clearWatch = function (id) { window.watches--; return clearWatch.call(this, id); };
+    geo.watchPosition = function (found, ...args) { window.watches++; return watchPosition.call(this, p => found({ coords: p.coords, timestamp: Date.now() }), ...args); }; geo.clearWatch = function (id) { window.watches--; return clearWatch.call(this, id); };
     window.spoken = [];
     Object.defineProperty(window, 'speechSynthesis', { value: { speak: u => window.spoken.push(u.text), cancel() {}, getVoices: () => [] } });
     // Whether the screen is asked to stay on.

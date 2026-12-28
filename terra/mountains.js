@@ -264,7 +264,8 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   // A photo taken earlier, with the outline lined up on it (pano-photo.js).
   // Its gestures, drawing and panels replace the view's while it is open.
   // photoOnly: opened for a photo from the map; closing: close() under way.
-  let photoOnly = false, closing = false;
+  // resume: what a photo of the camera's frame interrupted ({ gps }).
+  let photoOnly = false, closing = false, resume = null;
   const photo = photoMode({
     root, canvas, overlay, search, positionAt,
     view: () => current,
@@ -274,11 +275,20 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     status: s => status(s),
     requestDraw: () => requestDraw(),
     onActive: on => {
-      if (on) { stopCamera(); if (phone) endCompass(); precipitation.update(null); select(null); showPanel(null); lens.hidden = true; }
+      if (on) {
+        // The view must stay the photo's: no new ones as the GPS moves on.
+        if (walking.following && current && viewArea) walking.open(viewArea, current.surface.place, true);
+        stopCamera(); if (phone) endCompass(); precipitation.update(null); select(null); showPanel(null); lens.hidden = true;
+      }
       // Opened for a photo alone (from the map): closing it closes all,
       // the panorama built for it too.
       else if (isOpen() && !closing && (photoOnly || !place)) { photoOnly = false; close(); }
-      else requestDraw();
+      else {
+        // Back to the camera (in the tap that closed the photo), for the next one.
+        const again = isOpen() && !closing ? resume : null; resume = null;
+        if (again) { $('pano-camera').click(); if (again.gps) walking.follow(); }
+        requestDraw();
+      }
     },
   });
   root.photoState = () => photo.state(); // for tests
@@ -978,7 +988,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     root.classList.toggle('camera-on', on);
     root.dataset.camera = camera.pending ? 'starting' : on ? 'on' : 'off';
     $('pano-camera').setAttribute('aria-pressed', String(busy));
-    lensButton.hidden = !on; zoomUI.update(); renderSkyline();
+    lensButton.hidden = !on; if ($('pano-shutter')) $('pano-shutter').hidden = !on; zoomUI.update(); renderSkyline();
     if (!on && lensUI.open) lensUI.show(false);
     // The view's scale follows the camera's frame at each draw.
     if (!busy) cameraZoom = 1;
@@ -1001,6 +1011,25 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
       select(null); syncCamera();
       status({ kind: 'note', message: camera.calibrated() ? 'Camera overlay: drag to line up the skyline, pinch to zoom.' : `Camera overlay: drag to line up the skyline. The field of view is ${camera.specified() ? 'from the phone’s specifications' : 'estimated'}: for an exact one, align two peaks from the lens button.` });
     } catch (error) { stopCamera(); status({ kind: 'note', message: error.message || 'The camera is unavailable.' }); }
+  };
+  // --- The shutter (Terra's page): the camera's frame, as far as it is on
+  // screen, with the attitude it was taken at, becomes a photo to line up,
+  // choose the names of and save (pano-photo.js).
+  const shutter = $('pano-shutter');
+  if (shutter) shutter.onclick = () => {
+    const video = camera.video;
+    if (!cameraOn() || !video?.videoWidth || !current || !view?.gnomonic) return;
+    const long = Math.max(video.videoWidth, video.videoHeight), focal = camera.focalRatio();
+    const image = document.createElement('canvas'), scale = view.radius / (2 * focal * long);
+    image.width = Math.round(Math.min(video.videoWidth, view.W / scale)); image.height = Math.round(Math.min(video.videoHeight, view.H / scale));
+    image.getContext('2d').drawImage(video, (image.width - video.videoWidth) / 2, (image.height - video.videoHeight) / 2);
+    const shot = { image, place: eyeNow().place, rotation: viewRotation(), focal: focal * long / Math.max(image.width, image.height), known: !!(camera.calibrated() || camera.specified()) };
+    // Photos are outlined from the ground.
+    if (lift) setLift(0);
+    resume = { gps: walking.following };
+    // (The camera's hints do not concern the photo.)
+    $('mountain-busy').hidden = true;
+    photo.capture(shot);
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); });
   window.addEventListener('pagehide', stopCamera);
@@ -1236,7 +1265,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   let facing = null, pushed = false;
   function close() {
     if (!isOpen()) return;
-    photoOnly = false; closing = true; endGlide();
+    photoOnly = false; closing = true; resume = null; endGlide();
     try { photo.close({ quiet: true }); } finally { closing = false; }
     root.hidden = true; precipitation.update(null); walking.close(); cancelLabels(); cancelGround(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
@@ -1270,6 +1299,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
         setTitle('Photo'); $('mountain-note').textContent = '';
         reveal(); loadSky();
       }
+      resume = null;
       const ok = await photo.start(file, { here });
       if (!ok && (photoOnly || !place)) { photoOnly = false; if (isOpen()) close(); }
       return ok;

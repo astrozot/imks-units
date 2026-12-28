@@ -21,7 +21,7 @@ const BROUTER = 'https://brouter.de/brouter';
 const PROFILE = { hike: 'hiking-mountain', bike: 'trekking', car: 'car-fast' };
 const MODE_NAME = { hike: 'Hiking', bike: 'Cycling', car: 'Driving' };
 const COLOR = '#ff6a00';
-const LIVE_COLOR = '#d0213f';
+const LIVE_COLOR = '#d0213f', LIVE_CORE = '#6b0f22';
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const $ = id => document.getElementById(id);
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
@@ -1258,12 +1258,11 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     attach(m) {
       map = m;
       const beforeId = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
-      // The trip being recorded (under the planned route).
+      // The trip being recorded: under the planned route, with a thin dark core
+      // over it (below), so that what you have walked shows along the route too.
       map.addSource('live-track', { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'live-casing', type: 'line', source: 'live-track', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 15, 8], 'line-opacity': .85 } }, beforeId);
       map.addLayer({ id: 'live-line', type: 'line', source: 'live-track', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': LIVE_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.5, 15, 4.5] } }, beforeId);
-      map.addLayer({ id: 'live-fixes', type: 'circle', source: 'live-track', filter: ['==', ['get', 'kind'], 'fix'], minzoom: 13, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 1, 17, 2.5], 'circle-color': '#6b0f22', 'circle-opacity': .55 } }, beforeId);
-      map.addLayer({ id: 'live-last', type: 'circle', source: 'live-track', filter: ['==', ['get', 'kind'], 'last'], paint: { 'circle-radius': 5, 'circle-color': LIVE_COLOR, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } }, beforeId);
       if (liveFixes) { const list = liveFixes; liveFixes = null; live(list); }
       map.addSource('route', { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'ok'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 15, 10], 'line-opacity': .9 } }, beforeId);
@@ -1275,6 +1274,10 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       map.addLayer({ id: 'route-pending', type: 'line', source: 'route', filter: ['match', ['get', 'state'], ['ok', 'fix', 'straight', 'anchor'], false, true], paint: { 'line-color': ['match', ['get', 'state'], 'error', '#c3362d', 'gap', COLOR, '#5d6a63'], 'line-width': ['match', ['get', 'state'], 'gap', 2, 2.5], 'line-dasharray': [1.5, 1.5] } }, beforeId);
       // Editing a trip: stretches joined straight, the waypoints, and the point being dragged.
       map.addLayer({ id: 'route-straight', type: 'line', source: 'route', filter: ['==', ['get', 'state'], 'straight'], layout: { 'line-cap': 'round' }, paint: { 'line-color': COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 15, 5], 'line-dasharray': [2, 1.2] } }, beforeId);
+      // The recorded trip, over the route.
+      map.addLayer({ id: 'live-core', type: 'line', source: 'live-track', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': LIVE_CORE, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.3, 15, 2.8] } }, beforeId);
+      map.addLayer({ id: 'live-fixes', type: 'circle', source: 'live-track', filter: ['==', ['get', 'kind'], 'fix'], minzoom: 13, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 1, 17, 2.5], 'circle-color': '#fff', 'circle-stroke-color': LIVE_CORE, 'circle-stroke-width': 1 } }, beforeId);
+      map.addLayer({ id: 'live-last', type: 'circle', source: 'live-track', filter: ['==', ['get', 'kind'], 'last'], paint: { 'circle-radius': 5, 'circle-color': LIVE_COLOR, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } }, beforeId);
       map.addLayer({ id: 'route-handles', type: 'circle', source: 'route', filter: ['==', ['get', 'state'], 'anchor'], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3.5, 16, 6], 'circle-color': ['match', ['get', 'hand'], 1, COLOR, '#fff'], 'circle-stroke-color': ['match', ['get', 'hand'], 1, '#fff', ['match', ['get', 'skipped'], 1, '#8a948e', COLOR]], 'circle-stroke-width': 2, 'circle-opacity': ['match', ['get', 'skipped'], 1, .6, 1] } });
       map.addSource('route-edit', { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'route-edit-line', type: 'line', source: 'route-edit', filter: ['==', ['get', 'kind'], 'line'], paint: { 'line-color': '#1d2b26', 'line-width': 2, 'line-dasharray': [1.5, 1.5] } });

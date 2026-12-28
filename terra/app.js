@@ -1765,7 +1765,7 @@ function createMap() {
   geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: false, fitBoundsOptions: { maxZoom: 15 } });
   map.addControl(geolocate, 'top-right');
   for (const event of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationfocus', 'userlocationlostfocus']) geolocate.on(event, () => setTimeout(locateState, 0));
-  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: Date.now(), accuracy: position.coords.accuracy }); positions.located(position); here.located(position); if (compass && !stopHeading) startHeading(); locateState(); updatePositionMarker(false); });
+  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: navigator.geolocation.stale ? position.timestamp : Date.now(), accuracy: position.coords.accuracy }); positions.located(position); here.located(position); if (compass && !stopHeading) startHeading(); locateState(); updatePositionMarker(!!navigator.geolocation.stale); });
   geolocate.on('error', error => { locateState(); updatePositionMarker(true); notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.'); });
   map.on('moveend', () => {
     const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });

@@ -1,7 +1,9 @@
 // The panorama's outline and names, drawn over the view, the camera or a
 // photo (on screen, or into the photo itself at its own resolution): the
 // skyline as a thin line, and names stacked above their points with leader
-// lines, as on panorama boards. `unit` scales every size (1: CSS pixels).
+// lines, as on panorama boards. `unit` scales every size (1: CSS pixels);
+// `blur` the shadows alone, which ignore the canvas's transform (a preview
+// drawn scaled down passes its scale).
 import { terrainFeatureGroup } from '../js/terrainfeatures.js';
 
 const RAD = Math.PI / 180;
@@ -11,8 +13,8 @@ export const DOT_COLORS = { peaks: '#f6d58e', settlements: '#c9a6f2', water: '#7
 
 // The skyline (the terrain's profile, every 0.1°). project: a direction
 // ([east, north, up]) → { x, y } or null.
-export function drawSkyline(g, project, profile, { unit = 1, hidden = null } = {}) {
-  g.save(); g.lineWidth = 1.4 * unit; g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.85)'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 2 * unit;
+export function drawSkyline(g, project, profile, { unit = 1, blur = 1, hidden = null } = {}) {
+  g.save(); g.lineWidth = 1.4 * unit; g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.85)'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 2 * unit * blur;
   g.beginPath(); let pen = false;
   for (let i = 0; i <= profile.length; i++) {
     const e = profile[i % profile.length], a = i * 360 / profile.length * RAD;
@@ -41,10 +43,16 @@ export function labelCandidates(labels, project, { enabled = {}, selected = null
   return out.sort((a, b) => a.score - b.score);
 }
 
+// A label's point.
+export function drawDot(g, { x, y, group }, { unit: u = 1, chosen = false } = {}) {
+  g.fillStyle = DOT_COLORS[group]; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 1.5 * u;
+  g.beginPath(); g.arc(x, y, (chosen ? 4.5 : 3) * u, 0, Math.PI * 2); g.stroke(); g.fill();
+}
+
 // Places and draws up to `limit` labels without overlaps, each at the level
 // (a row above its point) it had before where possible. Returns { hits:
 // [{ f, group, box, x, y }], placements: key → level, placed }.
-export function placeLabels(g, candidates, { box, unit = 1, selected = null, placements = new Map(), limit = 20 }) {
+export function placeLabels(g, candidates, { box, unit = 1, blur = 1, selected = null, placements = new Map(), limit = 20 }) {
   const [left, top, right] = box, u = unit;
   const boxes = [], leaders = [], next = new Map(), hits = [];
   const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
@@ -73,10 +81,9 @@ export function placeLabels(g, candidates, { box, unit = 1, selected = null, pla
     // Leader and point.
     g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 3 * u; g.beginPath(); g.moveTo(c.x, spot.baseline + 4 * u); g.lineTo(c.x, c.y - 2 * u); g.stroke();
     g.strokeStyle = chosen ? '#ffd76a' : 'rgba(255,255,255,.85)'; g.lineWidth = u; g.beginPath(); g.moveTo(c.x, spot.baseline + 4 * u); g.lineTo(c.x, c.y - 2 * u); g.stroke();
-    g.fillStyle = DOT_COLORS[c.group]; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 1.5 * u;
-    g.beginPath(); g.arc(c.x, c.y, (chosen ? 4.5 : 3) * u, 0, Math.PI * 2); g.stroke(); g.fill();
+    drawDot(g, c, { unit: u, chosen });
     // Text with a soft shadow, readable on bright sky and dark slopes.
-    g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 4 * u;
+    g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 4 * u * blur;
     g.font = font(chosen ? 700 : 600, 13); g.fillStyle = chosen ? '#ffd76a' : LABEL_COLORS[c.group];
     g.fillText(name, spot.x, spot.baseline);
     if (sub) { g.font = font(500, 11); g.fillStyle = 'rgba(255,255,255,.8)'; g.fillText(sub, spot.x + w1 + 2 * u, spot.baseline); }

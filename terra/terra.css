@@ -286,6 +286,10 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .pano > .camera-lens { top: calc(var(--safe-top) + 66px); }
 /* The zoom buttons stay under the panels and the card opened over them. */
 .pano > .camera-zoom { z-index: 1; bottom: calc(var(--safe-bottom) + 150px); }
+/* The shutter, beside them; under the panels and the card too. */
+.pano-shutter { position: absolute; z-index: 1; right: 16px; bottom: calc(var(--safe-bottom) + 140px); width: 62px; height: 62px; padding: 0; border: 4px solid #fff; border-radius: 50%; background: #fffc; background-clip: content-box; box-shadow: 0 1px 8px #0008; cursor: pointer; }
+.pano-shutter:active { background-color: #f0b44c; }
+.pano-shutter[hidden] { display: none; }
 .pano-title { min-width: 0; text-shadow: 0 1px 4px #0008; }
 .pano-title h2 { margin: 0; font-size: 1.08rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pano-title p { margin: 0; font-size: .8rem; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -316,6 +320,20 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .photo-actions button[aria-pressed="true"] { background: #fff; color: var(--ink); }
 .photo-actions button.primary { background: #f0b44c; color: #1d2b26; }
 .photo-actions button:disabled { opacity: .45; }
+/* Each label's name, dot or nothing: the tapped one's, or the list's. */
+.photo-pick, .photo-row { display: flex; align-items: center; gap: 8px; }
+.photo-pick { margin: 0 0 8px; }
+.photo-pick[hidden] { display: none; }
+.photo-names { max-height: 34vh; margin: 0 0 8px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.photo-row { padding: 4px 0; border-top: 1px solid #ffffff22; }
+.photo-row.all { position: sticky; top: 0; border: 0; background: #1c2826; }
+.photo-row i { flex: none; font-size: .72rem; opacity: .8; }
+.photo-label { flex: 1; min-width: 0; }
+.photo-label b, .photo-label small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; }
+.photo-label small { font-size: .74rem; opacity: .8; }
+.photo-modes { flex: none; display: flex; border-radius: 15px; overflow: hidden; background: #ffffff26; }
+.photo-modes button { height: 30px; padding: 0 10px; border: 0; background: none; color: #fff; font: 600 .76rem system-ui, -apple-system, sans-serif; }
+.photo-modes button[aria-pressed="true"] { background: #fff; color: var(--ink); }
 .photo-sheet { position: absolute; z-index: 3; left: 12px; right: 12px; top: 50%; transform: translateY(-50%); max-width: 420px; max-height: 80vh; overflow: auto; margin: 0 auto; padding: 16px; border-radius: 18px; background: rgba(252, 251, 246, .97); color: var(--ink); box-shadow: var(--shadow); }
 .photo-sheet h3 { margin: 0 0 2px; font-size: 1.1rem; }
 .photo-sheet .kicker { margin: 0 0 10px; color: var(--muted); font-size: .85rem; }

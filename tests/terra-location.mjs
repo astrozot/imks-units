@@ -21,7 +21,7 @@ function fakeNative() {
 
 // Pulses: the GPS rests between positions while every user can wait.
 {
-  const native = fakeNative(), geo = sharedGeolocation(native, { linger: 20, settle: 30 }), a = [];
+  const native = fakeNative(), geo = sharedGeolocation(native, { linger: 20, settle: 30, warm: 0 }), a = [];
   const rough = (latitude, accuracy) => native.send({ coords: { latitude, longitude: 9, accuracy }, timestamp: Date.now() });
   const id = geo.watchPosition(p => a.push(p.coords.latitude), null, { maximumAge: 5000 });
   native.fix(1); geo.setPulse(60); assert.equal(native.open, 0, 'At rest once a position is known'); assert.ok(geo.resting);
@@ -36,6 +36,36 @@ function fakeNative() {
   // No pulse: continuous again; nothing is left running after the last user.
   geo.setPulse(0); assert.equal(native.open, 1); native.fix(8); native.fix(9); assert.equal(native.open, 1); assert.deepEqual(a.slice(-2), [8, 9]);
   geo.setPulse(60); geo.clearWatch(id); await wait(100); assert.equal(native.open, 0); assert.ok(!geo.resting);
+}
+
+// A phone that first answers with the position it remembers: that one never
+// puts the GPS to rest, nor does a precise one before the GPS had its time.
+{
+  const native = fakeNative(), geo = sharedGeolocation(native, { linger: 20, settle: 60, warm: 30, hold: 40, patience: 150 }), a = [];
+  const id = geo.watchPosition(p => a.push([p.coords.latitude, geo.stale]));
+  native.fix(1); geo.setPulse(50); assert.equal(native.open, 1, 'Not at rest before its time'); await wait(45); assert.equal(native.open, 0);
+  a.length = 0; await wait(50); assert.equal(native.open, 1);
+  native.fix(1, Date.now() - 30000); await wait(20); assert.deepEqual(a, [], 'Held back'); assert.equal(native.open, 1);
+  native.fix(2); assert.deepEqual(a, [[2, false]], 'Told at once'); await wait(30); assert.deepEqual(a, [[2, false]], 'The new one instead'); assert.equal(native.open, 0);
+  // Nothing newer: given as an old one, and the GPS goes on.
+  a.length = 0; await wait(50); native.fix(2, Date.now() - 30000); await wait(100); assert.deepEqual(a, [[2, true]]); assert.equal(native.open, 1);
+  native.fix(3); assert.deepEqual(a.at(-1), [3, false]); assert.equal(native.open, 0);
+  // A clock that is behind: the second fix, newer than the first, is new.
+  a.length = 0; await wait(55); native.fix(4, Date.now() - 90000); native.fix(5, Date.now() - 89000); await wait(35); assert.deepEqual(a, [[5, false]]);
+  // Only a rough position: given, but the GPS goes on until its patience ends.
+  a.length = 0; await wait(55); const rough = () => native.send({ coords: { latitude: 6, longitude: 9, accuracy: 90 }, timestamp: Date.now() });
+  rough(); await wait(70); assert.deepEqual(a, [[6, false]]); assert.equal(native.open, 1); await wait(50); rough(); await wait(70); assert.equal(a.length, 2); assert.equal(native.open, 0);
+  geo.clearWatch(id); await wait(80); assert.equal(native.open, 0);
+}
+
+// A silent watch, and one that was open while the page was hidden, are started again.
+{
+  const native = fakeNative(), geo = sharedGeolocation(native, { linger: 5, silence: 40 });
+  const id = geo.watchPosition(() => {});
+  await wait(60); geo.wake(); assert.equal(native.started, 1, 'Not while permission may still be asked');
+  native.fix(1); await wait(55); assert.equal(native.started, 2); assert.equal(native.open, 1);
+  geo.wake(); assert.equal(native.started, 3); assert.equal(native.open, 1);
+  geo.clearWatch(id); await wait(60); assert.equal(native.open, 0); assert.equal(native.started, 3);
 }
 
 // Several users, one native watch with high accuracy.
