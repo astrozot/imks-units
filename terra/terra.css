@@ -674,12 +674,14 @@ html.short-view.pano-open { background: #16201e; }
 .follow-buttons button { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: var(--muted); }
 .follow-buttons button:active { background: var(--accent-soft); }
 .follow-rest { grid-column: 1 / -1; padding-top: 5px; border-top: 1px solid var(--divider); font-size: .8rem; color: var(--muted); }
+#follow-ahead { color: var(--warn); font-weight: 600; white-space: pre-line; }
 .follow-eta { white-space: nowrap; margin-left: 4px; }
 .follow-eta svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; }
 .follow-card[data-phase="off"] { box-shadow: 0 0 0 2.5px var(--warn), var(--shadow); }
 .follow-card[data-phase="off"] .follow-arrow, .follow-card[data-phase="off"] #follow-what { color: var(--warn); }
 .route-follow { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 42px; margin: 6px 0 8px; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 650; }
 .route-follow svg { width: 18px; height: 18px; }
+#follow-record-row { min-height: 40px; margin: -2px 0 8px; padding: 2px 4px; font-size: .9rem; }
 .route-offline { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 36px; margin: 0 0 8px; padding: 4px 10px; border-radius: 12px; background: var(--sunken); color: var(--accent-2); font-size: .86rem; font-weight: 600; }
 .route-offline[hidden], .route-follow[hidden] { display: none; }
 .route-offline svg { flex: none; width: 17px; height: 17px; }
@@ -688,6 +690,13 @@ html.short-view.pano-open { background: #16201e; }
 .route-offline i { position: absolute; left: 0; bottom: 0; width: 0; height: 3px; background: var(--accent-2); }
 .route-follow.on { background: var(--accent-soft); color: var(--accent); }
 .rec-chip { pointer-events: auto; display: inline-flex; align-items: center; gap: 7px; margin-top: 6px; height: 30px; padding: 0 12px 0 10px; border-radius: 15px; background: var(--glass); box-shadow: var(--shadow); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: .8rem; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
+.slope-key { pointer-events: auto; display: flex; width: fit-content; align-items: center; gap: 7px; margin-top: 6px; height: 28px; padding: 0 11px; border-radius: 14px; background: var(--glass); color: var(--ink); box-shadow: var(--shadow); font-size: .74rem; font-variant-numeric: tabular-nums; }
+.slope-key[hidden] { display: none; }
+.slope-key span, .route-steepest span { display: inline-flex; align-items: center; gap: 3px; }
+.slope-key i { width: 10px; height: 10px; border-radius: 3px; }
+.route-steepest { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 4px 0 8px; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.route-steepest b { width: 100%; font-weight: 600; color: var(--ink); }
+.route-steepest i { width: 12px; height: 4px; border-radius: 2px; }
 .rec-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #d0213f; }
 .rec-chip[data-state="on"] .rec-dot, .rec-panel[data-state="on"] .rec-dot { animation: rec-pulse 2s ease-in-out infinite; }
 .rec-chip[data-state="paused"] .rec-dot, .rec-panel[data-state="paused"] .rec-dot { border-radius: 2px; background: linear-gradient(90deg, #b06a00 0 35%, transparent 35% 65%, #b06a00 65%); }
@@ -941,7 +950,12 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 
 /* Where am I: coordinates large enough to read out over the phone. */
 .here-entry { margin: 4px 0 12px; }
-.here-entry button { flex: 1; justify-content: center; }
+.here-entry button { flex: 1; justify-content: center; background: #c3362d; color: #fff; }
+.sos-contacts { margin: 0 0 14px; padding: 0 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+.sos-contacts[open] { padding-bottom: 14px; }
+.sos-contacts summary { min-height: 48px; padding: 12px 0; cursor: pointer; color: var(--ink); font-size: 1rem; font-weight: 600; }
+.sos-count:not(:empty) { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--sunken); color: var(--muted); font-size: .85rem; }
+.sos-contacts .place-form .actions.pair { position: static; margin: 8px 0 0; padding: 0; background: none; }
 .here-place { margin: 2px 0 0; font-size: clamp(1.35rem, 7vw, 1.8rem); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; }
 .here-dms { margin: 2px 0 0; color: var(--muted); font-size: .95rem; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; }
 #here-sheet .actions { margin-top: 8px; }

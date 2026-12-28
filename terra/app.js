@@ -46,6 +46,8 @@ import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { loadForecastGrid, deleteForecastGrid, deleteAreaSeasonTemperatures } from '../js/weather.js';
 import { radarOverlay } from '../js/radar.js';
 import { avalancheOverlay, AVALANCHE_CREDIT } from './avalanche-layer.js';
+import { aspectName, aspectWord, tf } from './avalanche.js';
+import { slopeImage, slopeAt, SLOPE_CLASSES, SLOPE_ZOOM, SLOPE_MAX_ZOOM } from './slope-layer.js';
 import { temperatureOverlay, TEMPERATURE_CREDIT, snowOverlay, stormOverlay, lightningCrosses, windOverlay, WIND_CREDIT, RAIN_FORECAST_CREDIT, RAIN_VIEWS, rainForecastOverlay, cloudOverlay, CLOUD_CREDIT, SNOW_FORECAST_CREDIT, STORM_FORECAST_CREDIT, STORM_LIVE_CREDIT } from './weather-layers.js';
 
 const $ = id => document.getElementById(id);
@@ -225,6 +227,7 @@ function configureTerrain(url, maxzoom) {
       return handler(request, controller);
     } : handler);
   } });
+  maplibregl.addProtocol('terra-slope', async ({ url }) => { const [z, x, y] = url.split('://')[1].split('/').map(Number); return { data: await slopeImage(demTile, x, y, z) }; });
   demSpec = { type: 'raster-dem', tiles: [demSource.sharedDemProtocolUrl], encoding: 'terrarium', tileSize: 512, maxzoom, attribution: DEM_CREDIT };
   contourSpec = contourSource();
 }
@@ -250,7 +253,7 @@ function currentStyle() {
   // (ISPRA's lithology ends at 1:10,000: deeper tiles are enlarged by the map).
   const rocks = { type: 'raster', tiles: [autoUrl('rocks')], tileSize: 256, maxzoom: 14, bounds: [5.9, 35.4, 18.6, 49.05] };
   const macrostrat = { type: 'vector', tiles: [shellReady ? autoUrl('macrostrat') : 'https://tiles.macrostrat.org/carto/{z}/{x}/{y}.mvt'], maxzoom: 12, attribution: '<a href="https://macrostrat.org/">Macrostrat</a>' };
-  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, geology, rocks, macrostrat, trails: true, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
+  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, geology, rocks, macrostrat, slope: { type: 'raster', tiles: ['terra-slope://{z}/{x}/{y}'], tileSize: 512, minzoom: SLOPE_ZOOM, maxzoom: SLOPE_MAX_ZOOM }, trails: true, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
   // 3D terrain gets its own DEM source, as MapLibre recommends.
   style.sources.terrain = { ...demSpec };
   return style;
@@ -291,7 +294,7 @@ function updateSettings() {
     $(`${key}-color`).value = color;
     for (const layer of COLOR_LAYERS[key]) if (map?.getLayer(layer)) map.setPaintProperty(layer, map.getLayer(layer).type === 'symbol' ? 'text-color' : 'line-color', color);
   }
-  for (const key of ['contours', 'hillshade', 'relief', 'pois', 'services', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather', 'panoLights']) $(key).checked = settings[key];
+  for (const key of ['contours', 'hillshade', 'relief', 'slope', 'pois', 'services', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather', 'panoLights']) $(key).checked = settings[key];
   for (const input of document.querySelectorAll('[data-label]')) input.checked = settings.labels[input.dataset.label];
   $('official').disabled = !settings.trails;
   $('interval').value = settings.interval;
@@ -317,6 +320,7 @@ function updateSettings() {
   weatherButton.classList.toggle('active', weather !== 'none');
   weatherButton.querySelector('use').setAttribute('href', WEATHER_ICONS[weather]);
   weatherButton.setAttribute('aria-label', weather === 'none' ? 'Weather layers' : `Weather layers: ${WEATHER_NAMES[weather].toLowerCase()}`);
+  $('slope-key').hidden = !settings.slope;
   showCenter(); showCredit();
   if (!map?.getLayer('hillshade')) return;
   queueMicrotask(showWeatherBusy);
@@ -324,7 +328,7 @@ function updateSettings() {
   if (shownLook !== look()) restyle();
   // Routes on or off: base tiles with or without the trail attributes.
   if (shellReady && map.getSource('basemap') && shownBase !== baseUrl()) { shownBase = baseUrl(); map.getSource('basemap').setTiles([shownBase]); }
-  for (const [ids, visible] of [[CONTOUR_LAYERS, settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['aerial'], settings.aerial], [['geology'], settings.geology && settings.geologyStyle === 'maps'], [['rocks-world-coarse', 'rocks-world', 'rocks'], settings.geology && settings.geologyStyle === 'rocks'], [['buildings'], !settings.aerial], [['outdoor-points', 'huts', 'parking'], settings.pois], [['services', 'inns'], settings.services], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
+  for (const [ids, visible] of [[CONTOUR_LAYERS, settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['slope'], settings.slope], [['aerial'], settings.aerial], [['geology'], settings.geology && settings.geologyStyle === 'maps'], [['rocks-world-coarse', 'rocks-world', 'rocks'], settings.geology && settings.geologyStyle === 'rocks'], [['buildings'], !settings.aerial], [['outdoor-points', 'huts', 'parking'], settings.pois], [['services', 'inns'], settings.services], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
     for (const id of ids) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
   }
   const terrainOn = !!map.getTerrain();
@@ -338,7 +342,7 @@ function updateSettings() {
   updatePositionMarker(null);
 }
 for (const key of COLOR_KEYS) $(`${key}-color`).oninput = event => { const value = event.target.value.toLowerCase(); settings[key] = value === theme(settings.template).lines[key] ? null : value; updateSettings(); };
-for (const key of ['contours', 'hillshade', 'relief', 'pois', 'services', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather', 'panoLights']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline' || key === 'weather' || key === 'panoLights') viewer.redraw(); };
+for (const key of ['contours', 'hillshade', 'relief', 'slope', 'pois', 'services', 'bike', 'trails', 'official', 'terrain3d', 'skyline', 'center', 'weather', 'panoLights']) $(key).onchange = event => { settings[key] = event.target.checked; updateSettings(); if (key === 'skyline' || key === 'weather' || key === 'panoLights') viewer.redraw(); };
 for (const input of document.querySelectorAll('[data-label]')) input.onchange = () => { settings.labels = { ...settings.labels, [input.dataset.label]: input.checked }; updateSettings(); viewer.redraw(); };
 for (const key of ['panoBuildings', 'panoStreets']) $(key).onchange = event => { settings[key] = event.target.value; updateSettings(); viewer.redraw(); };
 $('interval').onchange = event => {
@@ -533,6 +537,10 @@ function centerPoint() {
   return [p.lat, ((p.lng + 540) % 360) - 180];
 }
 let centerFrame = 0, centerQuery = 0;
+// The slope layer's colours, over the map; a tap says what they can and cannot show.
+$('slope-key').innerHTML = `<b>Slope</b>${SLOPE_CLASSES.map(([deg, colour]) => `<span><i style="background:${colour}"></i>${deg}°</span>`).join('')}`;
+$('slope-key').onclick = () => notice('Slope over about 50 m, from the elevation model: cliffs, gullies and short steps look gentler or are missing. It does not tell whether a slope is safe.');
+addEventListener('online', () => { if (settings.slope) map?.getSource('slope')?.setTiles(['terra-slope://{z}/{x}/{y}']); });
 function showCenter() {
   const on = !!(map && settings.center);
   $('crosshair').hidden = $('center-readout').hidden = !on;
@@ -645,6 +653,8 @@ function showPoint(options) {
   const height = add('Elevation', Number.isFinite(elevation) ? `${Math.round(elevation).toLocaleString()} m` : '…');
   const ground = Number.isFinite(elevation) ? Promise.resolve(elevation) : elevationAt(lat, lon).catch(() => null);
   if (!Number.isFinite(elevation)) ground.then(value => { if (pointPlace?.[0] === lat) height.textContent = Number.isFinite(value) ? `≈ ${Math.round(value).toLocaleString()} m (terrain model)` : 'Unavailable offline here'; });
+  const slope = add('Slope', '…');
+  slopeAt(demTile, lat, lon).then(at => { if (!at) throw new Error('no slope'); slope.textContent = at.slope < 3 ? tf('Almost flat') : tf('{1}° ({2} %), facing {3}', Math.round(at.slope), Math.round(Math.tan(at.slope * RAD) * 100), aspectWord(aspectName(at.aspect))); }).catch(() => { slope.previousElementSibling?.remove(); slope.remove(); });
   pointWeather.show(lat, lon, ground);
   const position = add('Position', formatPlace([lat, lon]));
   const contactKind = saved ? saved.kind : subclass || kind, hut = isHut(contactKind), staffed = hasContacts(contactKind);
@@ -954,13 +964,13 @@ const planner = routePlanner({
 follow = followRoute({ notice, remember, remembered, route: () => planner.followable(), closeSheet: () => closeSheet(),
   showPosition: () => showPosition(), keepAwake: on => keepAwake(on, 'follow'),
   tileTemplate: () => shellReady ? autoUrl('base') : null, offlineBounds: () => regions.flatMap(areaBoxes),
-  saveMap: () => offerRouteSave(),
+  saveMap: () => offerRouteSave(), record: () => positions.begin(), recording: () => positions.recording, showTrack: () => openSheet('log-sheet'), measure: (coords, brunnel) => planner.measure(coords, brunnel), avoided: () => corrections.avoided(),
   started: () => { const save = offerRouteSave(); if (save) notice('The map along this route is not all on this device: save it while you have a connection.', save); } });
 const offerRouteSave = () => navigator.onLine && shellReady && !busyDownload() && routeSaved() < 1 && planner.forOffline() ? { label: 'Save', run: saveRouteOffline } : undefined;
 // --- Track recorder: fixes taken only while Terra is open --------------------------
 const positions = positionLog({ notice, remember, remembered, openSheet, mine,
   showTrip: trip => { openSheet('route-sheet'); planner.rebuild(trip); },
-  showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip) });
+  showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip), dense: () => follow.active });
 const saved = savedRoutes({ notice, remember, remembered, planner, mine });
 // --- Where am I: your position to read out, copy or send ----------------------------
 // Whether a point on the map (pixels) is on your position's dot; with 3D

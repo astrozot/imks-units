@@ -99,6 +99,27 @@ export function cyclingSeconds(samples) {
   }
   return seconds;
 }
+// The gradient (%) of the path in classes, by its size: from each on, a colour.
+// (A bicycle finds hard what a walker hardly notices.)
+export const GRADE_COLOURS = ['#4c9a52', '#d3a50a', '#e8730c', '#cf2f2f', '#7d2ea8'];
+export const GRADE_LIMITS = { hike: [10, 20, 30, 45], bike: [4, 8, 12, 18] };
+export const gradeClass = (grade, mode) => (GRADE_LIMITS[mode] || GRADE_LIMITS.bike).filter(limit => Math.abs(grade) >= limit).length;
+// The steepest stretches of `span` metres, up and down: { up, down }, each
+// { grade (%), at (m, where it starts) } or null when nothing reaches 5 %.
+export function steepest(samples, span = 300) {
+  const out = { up: null, down: null };
+  let j = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const a = samples[i], end = a.at + span;
+    while (j < samples.length && samples[j].at < end) j++;
+    if (j >= samples.length) break;
+    if (!j) continue;
+    const p = samples[j - 1], q = samples[j]; if (![a, p, q].every(s => Number.isFinite(s.ele))) continue;
+    const ele = p.ele + (q.ele - p.ele) * (q.at > p.at ? (end - p.at) / (q.at - p.at) : 1), grade = (ele - a.ele) / span * 100, way = grade > 0 ? 'up' : 'down';
+    if (Math.abs(grade) >= 5 && Math.abs(grade) > Math.abs(out[way]?.grade ?? 0)) out[way] = { grade, at: a.at };
+  }
+  return out;
+}
 // The shape of the time along a line: cumulative seconds at each sample at a
 // walking speed for the gradient (modified Tobler), for spreading a leg's
 // modelled time along it (steep climbs take longer than flat stretches).

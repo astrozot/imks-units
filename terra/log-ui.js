@@ -34,7 +34,7 @@ export function tripWhen(trip, { day = true, times: withTimes = true } = {}) {
 const ASKED_FOR = 90000;
 const STATES = ['off', 'on', 'paused'];
 
-export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive, prepareTrip = () => {}, mine = null }) {
+export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive, prepareTrip = () => {}, mine = null, dense = () => false }) {
   const saved = remembered('rec', {});
   // state: off | on | paused; trip: id of the trip being recorded; gap: the next fix follows a pause.
   let rec = { state: STATES.includes(saved.state) ? saved.state : 'off', trip: Number.isFinite(saved.trip) ? saved.trip : null, gap: !!saved.gap };
@@ -44,7 +44,8 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   let names = remembered('trip-names', {});
   if (!names || typeof names !== 'object' || Array.isArray(names)) names = {};
   const saveNames = () => remember('trip-names', names);
-  let askedAt = 0, announceNext = false, watchId = null, ticker = null, seen = null, waiting = null, waitTimer = null;
+  // (dense(): a route is being followed, so positions come every half minute.)
+  let asked = null, askedAt = 0, announceNext = false, watchId = null, ticker = null, seen = null, waiting = null, waitTimer = null;
   if (rec.state !== 'off' && !rec.trip) rec.state = 'off';
 
   const save = () => remember('log', log);
@@ -61,8 +62,9 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     return log1(fixOf(position), { explicit, announce });
   }
   function log1(fix, { explicit = false, announce = explicit } = {}) {
-    const outcome = addFix(log, fix, { explicit, trip: rec.trip, gap: rec.gap });
+    const outcome = addFix(log, fix, { explicit, trip: rec.trip, gap: rec.gap, dense: dense(), keep: asked });
     if (outcome.log !== log) {
+      if (explicit) asked = outcome.log.at(-1)[0];
       log = outcome.log; save();
       if (outcome.result === 'added' && rec.gap) { rec.gap = false; saveRec(); }
     }
@@ -90,7 +92,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
         const explicit = Date.now() - askedAt < ASKED_FOR, fix = fixOf(p);
         if (!waiting) {
           // Due (by time and distance, whatever the accuracy)? Otherwise only a better fix of the last point.
-          const due = addFix(log, { ...fix, accuracy: Math.min(fix.accuracy, GOOD_ACCURACY) }, { explicit, trip: rec.trip, gap: rec.gap }).result === 'added';
+          const due = addFix(log, { ...fix, accuracy: Math.min(fix.accuracy, GOOD_ACCURACY) }, { explicit, trip: rec.trip, gap: rec.gap, dense: dense() }).result === 'added';
           if (!due) { decided(log1(fix, { explicit, announce: false }), explicit); return; }
           waiting = { since: Date.now(), best: null, explicit };
           clearTimeout(waitTimer); waitTimer = setTimeout(() => wait(null), SETTLE_SECONDS * 1000 + 50);
@@ -193,6 +195,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     $('log-hint').textContent = state === 'on'
       ? `A point every ${MOVING_EVERY / 60} min while you move (every ${STILL_EVERY / 60} min when you stay put), and whenever you tap the location button or come back to Terra; each waits up to ${SETTLE_SECONDS} s for a precise position (within ± ${WORST_ACCURACY} m, at once within ± ${GOOD_ACCURACY} m). Nothing is recorded while the phone is locked or Terra is in the background: the track then follows the trails between the points.`
       : state === 'paused' ? 'Paused: no points are added. Resume to go on with the same trip; the time in between is left out of the track.' : '';
+    if (state === 'on' && dense()) $('log-hint').textContent = `${t('While you follow a route: a point about every half minute, fewer where you go straight.')} ${t($('log-hint').textContent)}`;
     $('log-hint').hidden = state === 'off';
     showLive(live && state !== 'off' && trip ? trip.fixes : null);
     if (!$('log-sheet').hidden) draw();
@@ -305,6 +308,9 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       const outcome = record(position, { explicit, announce: false });
       if (explicit && outcome && ['added', 'same', 'improved'].includes(outcome.result)) { if (announce) tell(outcome); askedAt = 0; announceNext = false; }
     },
+    get recording() { return rec.state === 'on'; },
+    // Recording begins, or goes on after a pause, as a route is followed.
+    begin() { if (rec.state === 'on') return; setState('on', rec.state === 'off' ? { trip: Date.now(), gap: false } : {}); ask(false); },
     start() { if (rec.state === 'on') ask(false); follow(); update(); changed(); },
   };
 }

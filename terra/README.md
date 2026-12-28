@@ -179,9 +179,9 @@ there were any. The name goes into exported GPX files and their file names.
 (IndexedDB `terra-routes`, route-store.js): a planned route as its points and
 loop (routed again when opened), a track as its own line, both with their
 figures and a simplified line for the map. Unnamed routes are saved as e.g.
-“Hiking route, 12.3 km”. Once saved, a new name is kept at once; other changes
-make the button *Save* again, and saving replaces the saved route (*Keep both*
-in the notice keeps the old one too). *Saved routes* (under the profile) lists
+“Hiking route, 12.3 km”, in the language in use. Once saved, a new name is kept
+at once; other changes make the button *Save* again, and saving replaces the
+saved route (*Keep both* in the notice keeps the old one too). *Saved routes* (under the profile) lists
 them, newest first: tap one to open it (*Undo* brings back an unsaved route it
 replaced), *Remove* takes two taps. Recorded trips need no saving: Track keeps
 them, and their names (`terra:trip-names`, by trip id; a joined trip keeps the
@@ -202,8 +202,23 @@ along the route shown: a planned one, a saved one, an imported track or a
 recorded trip. A card under the top bar shows the next turn with its distance,
 the climb and descent to it and the time it takes, and, below, the same for the
 rest of the route with the time of arrival. Climb and time come from the
-planner (your walking pace in Options, without breaks), not from how fast you
-have been going. The next turn is also marked on the map.
+planner (your walking pace in Options, without breaks); what is left and the
+arrival also follow how you are really doing, breaks included, more so the
+longer you have been going. The next turn is also marked on the map.
+
+Terra also looks ahead once a minute, and warns you on the card, with a notice
+and by voice:
+
+- when you would arrive after sunset (at least 5 minutes), and, if you joined
+  the route at its start, by when to turn around to be back there before it.
+  Sunset is that of a flat horizon: behind mountains it gets dark earlier.
+  Going back is taken to last as long as coming;
+- when the forecast has thunderstorms, rain, snow, freezing rain or strong gusts
+  where you will be at that time. The forecast is refreshed every hour with a
+  connection; without one the last is used, and its age told from 3 hours on.
+
+Each is said once, and again only if it gets clearly worse (30 minutes later
+after sunset, weather 45 minutes sooner or stronger). They need Terra open.
 
 Terra says each turn some 20 seconds ahead (between 40 and 150 m), in the
 language of the interface if the device has a voice for it, after a tone. It
@@ -217,6 +232,15 @@ vibrate; iPhones do not let web apps do that.
 - **Terra must stay open with the screen on**: web apps get no position in the
   background. Terra keeps the screen on while you follow a route, which uses
   more battery; if you lock the phone, following goes on when you come back.
+- *Record the track too*, under *Follow this route*, starts the track recorder
+  (or resumes a paused one) whenever you start following; Terra remembers the
+  choice. The recording goes on when you arrive or stop following, and a notice
+  reminds you: stop it under *Track*.
+- To spare the battery the position is taken **every 30 seconds**, and the GPS
+  rests in between (location.js). Within about 100 m of a turn or of the end
+  (350 m or more by bike), and when you seem to have left the route, it is
+  taken continuously. It is also continuous while something else needs it, such
+  as *Where am I* or the panorama. Coming back to Terra takes one at once.
 - If Terra is closed or reloaded on the way, it takes the same route up again
   within 12 hours (sound needs a tap first).
 - Turns are found in the map (where the route meets other ways), so they work
@@ -224,11 +248,20 @@ vibrate; iPhones do not let web apps do that.
   that the turns are not known; the line and the warnings still work. Paths
   missing from the map give no turn, and stretches drawn as straight lines have
   none.
-- Leaving the route does not compute a new one.
+- **The way back**: off the route, Terra looks in the map for a path from where
+  you are to the route and draws it in blue-green. The card shows its distance,
+  climb and time, and its next turn, which is also said. Your route does not
+  change. The path may meet it further on, but not where that would leave out
+  much of it (a summit, most of a loop). It works offline where the map is on
+  the device. If you go another way, a new path is looked for, at most every
+  30 seconds. With no trail within 100 m of you, or none in the map that leads
+  to the route, a notice says so and the arrow points straight at the route. A
+  path is as good as the map: it may be faint, steep or closed.
 - There is nothing of the kind for cars.
 
 The code: follow.js (position along the route, warnings), follow-turns.js
-(junctions, computed in route-worker.js) and follow-ui.js (card, voice, map).
+(junctions, computed in route-worker.js), follow-back.js (the way back, also there), follow-ahead.js
+(pace, sunset, weather, how often the position is taken) and follow-ui.js (card, voice, map).
 
 ### Saving a route for offline use
 
@@ -303,7 +336,8 @@ tap on the dot still adds a route point.
 - **Copy** the coordinates, or **Share** the message below with any app.
 - **Send by SMS** opens the phone's SMS app with the message written, for the
   contacts ticked under *SMS to* (kept on this device, *terra:sms-contacts*);
-  with none, the SMS app asks. You send it: a web page cannot. The text fits
+  with none, the SMS app asks. Fill in the same list beforehand in **Options ›
+  Emergency contacts**. You send it: a web page cannot. The text fits
   in one SMS, and has the time, coordinates, accuracy, terrain height and a map link.
 - **Call 112** opens the phone's dialler. The SMS does not reach the rescuers.
 - Height, the nearest named place among the map tiles loaded, signed routes
@@ -324,7 +358,11 @@ waits for the position to settle: the best fix of the next 15 s is kept, at
 once if it is within ±10 m, and never one worse than ±50 m (those are Wi-Fi
 or cell positions, not GPS; Terra keeps waiting until one is). Under trees,
 in valleys or between buildings GPS is often ±15–50 m: such points are kept
-with their accuracy and used loosely when the track is rebuilt. Nothing runs in the
+with their accuracy and used loosely when the track is rebuilt. While you follow a route the position is taken every
+half minute anyway, so a point is kept about that often when you move; one on
+the straight line between its neighbours, no more than two minutes apart, is
+dropped (not one you asked for). Legs between such close points are found on
+this device rather than by BRouter. Nothing runs in the
 background: web apps cannot, so a locked phone records nothing and the track
 is rebuilt along the trails between the points. *Pause* / *Resume* keep the
 same trip but leave the time in between out of the track; *Stop* ends it (stop
@@ -781,6 +819,20 @@ views (remembered):
   route check does that along a route), wet-snow problems always count (no
   warming test), and what a 13 m elevation model cannot see (gullies,
   cornices, small terrain traps) is missing. A planning aid, not a decision.
+
+**Slope steepness** (Options, off at first; slope-layer.js) colours the ground
+from 25, 30, 35, 40 and 45 degrees over any base map, from zoom 10, all year
+and without a bulletin, offline where the elevations are saved. It is computed
+on the device from the elevation tiles, over about 50 m like the avalanche
+check (more, so gentler, at zoom 10). A key over the map shows the colours;
+tapping it tells their limits: cliffs, gullies and short steps look gentler
+or are missing, and a slope is not safe because it is not coloured. The slope
+at a point and the way it faces are in the point's panel.
+
+The line of a route's **elevation chart** is coloured by the gradient of the
+path (from 10, 20, 30 and 45 % on foot; 4, 8, 12 and 18 % by bike or car), and
+below it are the steepest climb and descent over 300 m (500 m), with where
+they start.
 
 **Geological map** (base-map button, or Options → **Base map**, online) colours the ground under the shaded
 relief, lakes, contours, trails and labels, as on a printed geological map.
@@ -1460,6 +1512,7 @@ node tests/terra-walking.mjs
 node tests/terra-map-performance.mjs
 node tests/terra-route.mjs
 node tests/terra-follow.mjs
+node tests/terra-slope.mjs
 node tests/terra-share.mjs
 node tests/terra-offline-route.mjs
 node tests/terra-places.mjs
@@ -1469,6 +1522,7 @@ PLAYWRIGHT=/path/to/playwright-core node tests/terra-download-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-walking-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-map-performance-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-follow-browser.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-slope-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-share-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-offline-route-browser.mjs
 ```

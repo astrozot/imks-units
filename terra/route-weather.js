@@ -75,7 +75,7 @@ export function hazardsOf(w, { mode = 'hike', ele = null, sunAlt = 30 } = {}) {
   if (sunAlt < -6) out.push(['dark', 2]);
   return out;
 }
-const HAZARD_TEXT = {
+export const HAZARD_TEXT = {
   thunder: 'Thunderstorms possible', rain: 'Rain', snow: 'Snow', ice: 'Freezing rain', wind: 'Strong gusts',
   fog: 'Fog', cold: 'Very cold', heat: 'Very hot', uv: 'Very high UV', air: 'Poor air quality', freezing: 'Below the freezing level, with precipitation', dark: 'After dark',
 };

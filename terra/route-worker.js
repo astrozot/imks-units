@@ -2,7 +2,8 @@
 // (saved areas first; no network requests while offline), decoded once and
 // kept for the next legs.
 import { decodeTransportation, buildGraph, route, legTiles, tileBounds, RouteError } from './route-graph.js';
-import { routeLine, lineTiles, routeTurns } from './follow-turns.js';
+import { routeLine, lineTiles, routeTurns, pointAt } from './follow-turns.js';
+import { wayBack, backTurns } from './follow-back.js';
 
 const decoded = new Map(), LIMIT = 700;
 const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
@@ -58,7 +59,22 @@ async function turnsOf({ parts, mode, template, allowed, maxTiles, tolerance }) 
   const read = tiles.filter(t => t.data);
   return { turns: read.length ? routeTurns(buildGraph(read, mode), line, { tolerance }) : [], missing: all.length - read.length, tiles: all.length };
 }
+// The way back to a route being followed ({ at, place }), with its turns; null
+// when none is known: first in the tiles around, then a little further.
+async function backTo({ back: { at, place }, parts, mode, template, allowed, maxTiles, tolerance, avoid = [] }) {
+  const line = routeLine(parts), left = pointAt(line, at);
+  for (const [margin, minimum] of [[.3, 1000], [1, 3000]]) {
+    const list = legTiles(place, left, margin, minimum).filter(t => !allowed || allowed.some(b => overlaps(tileBounds(t), b)));
+    if (!list.length || list.length > maxTiles) return null;
+    const read = (await load(template, list, true)).filter(t => t.data);
+    const found = read.length ? wayBack(buildGraph(read, mode, avoid), line, at, place, { tolerance }) : null;
+    if (found?.direct) return found;
+    // (Its turns from a fresh graph: the search added a node where you are.)
+    if (found) return { ...found, turns: backTurns(buildGraph(read, mode, avoid), line, found, { tolerance }) };
+  }
+  return null;
+}
 self.onmessage = async ({ data }) => {
-  try { self.postMessage({ id: data.id, result: data.parts ? await turnsOf(data) : await routeLeg(data) }); }
+  try { self.postMessage({ id: data.id, result: data.back ? await backTo(data) : data.parts ? await turnsOf(data) : await routeLeg(data) }); }
   catch (error) { self.postMessage({ id: data.id, error: error.message, code: error.code || 'error' }); }
 };

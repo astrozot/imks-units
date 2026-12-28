@@ -10,6 +10,24 @@ const T0 = Date.UTC(2026, 6, 4, 6, 0), MIN = 60000;
 const fix = (minutes, dLat, accuracy = 10) => ({ time: T0 + minutes * MIN, lon: 10.8, lat: 45.9 + dLat, accuracy });
 const add = (log, f, explicit = false) => addFix(log, f, { explicit, trip: T0 });
 
+// While a route is followed: a point every half minute, but none that only
+// repeats the straight line between its neighbours.
+{
+  const M = 111195, k = Math.cos(45.9 * Math.PI / 180), T = T0;
+  const go = (log, minutes, east, north, options = {}) => addFix(log, { time: T0 + minutes * MIN, lon: 10.8 + east / M / k, lat: 45.9 + north / M, accuracy: 8 }, { trip: T, dense: true, ...options });
+  let log = go([], 0, 0, 0).log, result;
+  ({ log, result } = go(log, .2, 30, 0)); assert.equal(result, 'recent', 'too soon');
+  ({ log, result } = go(log, .5, 5, 0)); assert.notEqual(result, 'added', 'not moved');
+  for (let i = 1; i <= 8; i++) log = go(log, i / 2, 40 * i, i % 2 ? 3 : 0).log;
+  assert.deepEqual(log.map(e => (e[0] - T) / MIN), [0, 2, 4], 'straight: one every two minutes');
+  // A bend stays, and so does a point you asked for.
+  log = go(log, 4.5, 320, 40).log; log = go(log, 5, 320, 80).log; log = go(log, 5.5, 280, 80).log; log = go(log, 6, 240, 80).log;
+  assert.deepEqual(log.map(e => (e[0] - T) / MIN), [0, 2, 4, 5, 6]);
+  assert.equal(go(log, 6.5, 200, 80).log.length, 5); assert.equal(go(log, 6.5, 200, 80, { keep: log.at(-1)[0] }).log.length, 6);
+  // A track edited meanwhile goes on: only the last point is ever replaced.
+  const next = go(log, 6.5, 200, 80).log; assert.deepEqual(next.slice(0, -1), log.slice(0, -1));
+}
+
 // Throttling: explicit fixes once moved beyond the noise or after a minute;
 // while following, after 2 min if moved, after 15 min if not.
 {

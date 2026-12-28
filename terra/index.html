@@ -87,12 +87,14 @@
     <div id="update" class="update-offer" role="status" hidden><span>A new version of Terra is ready</span><button type="button">Update now</button></div>
     <section id="follow-card" class="follow-card" hidden aria-label="Following the route">
       <svg class="follow-arrow" viewBox="0 0 24 24" aria-hidden="true"><path id="follow-arrow"/></svg>
-      <div class="follow-turn"><p><b id="follow-distance">–</b> <span id="follow-next"></span></p><p id="follow-what"></p><p hidden><small>then: <span id="follow-then"></span></small></p></div>
+      <div class="follow-turn"><p><b id="follow-distance">–</b> <span id="follow-next"></span></p><p id="follow-what"></p><p hidden><small><span id="follow-then-label">then:</span> <span id="follow-then"></span></small></p></div>
       <div class="follow-buttons"><button id="follow-sound" type="button" aria-pressed="true" aria-label="Spoken turns and sounds" title="Spoken turns and sounds"><svg aria-hidden="true"><use href="#i-sound"/></svg></button><button id="follow-stop" type="button" aria-label="Stop following" title="Stop following"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
       <p class="follow-rest"><span>Left:</span> <span id="follow-left"></span> <span class="follow-eta"><svg aria-hidden="true"><use href="#i-clock"/></svg><span id="follow-arrival"></span></span></p>
+      <p id="follow-ahead" class="follow-rest" hidden translate="no"></p>
       <p id="follow-weak" class="follow-rest" hidden>Your position is uncertain here.</p>
     </section>
     <button id="rec-chip" class="rec-chip" type="button" hidden aria-label="Track recording"><span class="rec-dot" aria-hidden="true"></span><span id="rec-chip-text"></span></button>
+    <button id="slope-key" class="slope-key" type="button" hidden aria-label="Slope steepness: what the colours mean"></button>
     <span id="terrain-status" class="sr-only" aria-live="polite"></span>
   </header>
   <div id="crosshair" class="crosshair" hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2v7m0 6v7M2 12h7m6 0h7"/></svg></div>
@@ -232,8 +234,10 @@
         <div><dt>Time</dt><dd id="route-time">–</dd></div>
       </dl>
       <button id="route-follow" class="route-follow" type="button" hidden><svg aria-hidden="true"><use href="#i-follow"/></svg><span>Follow this route</span></button>
+      <label id="follow-record-row" class="row" hidden><span>Record the track too</span><input id="follow-record" class="switch" type="checkbox"></label>
       <button id="route-offline" class="route-offline" type="button" hidden><svg aria-hidden="true"><use href="#i-saved"/></svg><span></span><i aria-hidden="true"></i></button>
       <div id="route-chart" class="route-chart empty"><canvas id="route-profile" aria-label="Elevation profile. Drag along it to see the place on the map."></canvas><span id="route-readout" aria-live="polite"></span></div>
+      <p id="route-steepest" class="route-steepest" hidden></p>
       <ul id="route-problems" class="route-problems" aria-label="Problems you noted on this route" hidden></ul>
       <details id="route-weather" class="weather route-weather" hidden>
         <summary><span class="wx-now"></span></summary>
@@ -345,6 +349,17 @@
     <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="settings-title">Options</h2><button class="icon" data-close type="button" aria-label="Close options"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
       <div class="actions here-entry"><button id="open-here" type="button"><svg aria-hidden="true"><use href="#i-locate"/></svg><span>Where am I · Emergency</span></button></div>
+      <details id="sos-contacts" class="sos-contacts">
+        <summary><span>Emergency contacts</span><span id="sos-count" class="sos-count" translate="no"></span></summary>
+        <p class="hint">Add now the people to reach in an emergency: “Send by SMS” will write to those ticked. They stay on this device.</p>
+        <ul id="sos-people" class="here-people"></ul>
+        <div class="actions"><button id="sos-add" type="button">Add a contact</button></div>
+        <form id="sos-form" class="place-form" hidden>
+          <label>Name<input id="sos-name" maxlength="60" autocomplete="off" enterkeyhint="next"></label>
+          <label>Phone number<input id="sos-number" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="+39 …" enterkeyhint="done"></label>
+          <div class="actions pair"><button id="sos-cancel" type="button">Cancel</button><button class="primary" type="submit">Save</button></div>
+        </form>
+      </details>
       <div class="templates" id="templates" role="radiogroup" aria-label="Map style"></div>
       <div id="base-map" class="modes base-map" role="radiogroup" aria-label="Base map"><button type="button" role="radio" data-base="map" aria-checked="true">Map</button><button type="button" role="radio" data-base="aerial" aria-checked="false">Aerial photos</button><button type="button" role="radio" data-base="geology" aria-checked="false">Geology</button></div>
       <div id="geology-options" hidden>
@@ -368,6 +383,7 @@
       <div class="group">
         <label class="row"><span>Shaded relief</span><input id="hillshade" class="switch" type="checkbox"></label>
         <label class="row"><span>Elevation tint</span><input id="relief" class="switch" type="checkbox"></label>
+        <label class="row"><span>Slope steepness</span><input id="slope" class="switch" type="checkbox"></label>
         <label class="row"><span>Contour lines</span><input id="contours" class="switch" type="checkbox"></label>
         <label class="row"><span>Contour interval</span><select id="interval"><option value="20">20 m</option><option value="50">50 m</option><option value="100">100 m</option></select></label>
         <label class="row"><span>Water, huts &amp; viewpoints</span><input id="pois" class="switch" type="checkbox"></label>

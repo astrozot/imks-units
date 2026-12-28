@@ -16,12 +16,19 @@
 // phone standing still may report nothing new for a long time, and a fresh
 // request then may not be answered). That fix is forgotten when the native
 // watch stops, and when the page is hidden (the browser pauses the watch).
+//
+// setPulse(ms): between positions the GPS may rest that long (0: never).
+// While every user can wait (a watch without a timeout), the native watch
+// runs only until a precise fix comes, or the best within SETTLE of the first,
+// and starts again after the pause; wake() ends the pause at once.
+const SETTLE = 12000, PRECISE = 20;
 const LINGER = 60000;
 const ERROR_CODES = { PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
 
-export function sharedGeolocation(native, { linger = LINGER } = {}) {
+export function sharedGeolocation(native, { linger = LINGER, settle = SETTLE } = {}) {
   const users = new Map();
   let watchId = null, last = null, lingering = null, nextId = 1;
+  let pulse = 0, resting = null, settling = null, best = null;
 
   const error = (code, message) => ({ code, message, ...ERROR_CODES });
   const arm = user => {
@@ -38,7 +45,9 @@ export function sharedGeolocation(native, { linger = LINGER } = {}) {
     const user = users.get(id);
     if (!user) return;
     clearTimeout(user.timer); users.delete(id);
-    if (!users.size && watchId !== null) {
+    // (Whoever could not wait is gone: the GPS may rest again.)
+    if (pulsed() && watchId !== null && last) rest();
+    if (!users.size && (watchId !== null || resting !== null)) {
       clearTimeout(lingering);
       lingering = setTimeout(() => { lingering = null; if (!users.size) stop(); }, linger);
     }
@@ -47,9 +56,17 @@ export function sharedGeolocation(native, { linger = LINGER } = {}) {
     if (user.once) remove(user.id); else arm(user);
     user.onSuccess(position);
   };
-  const stop = () => { if (watchId !== null) native.clearWatch(watchId); watchId = null; last = null; };
+  const awake = () => { clearTimeout(resting); clearTimeout(settling); resting = settling = best = null; };
+  const stop = () => { awake(); if (watchId !== null) native.clearWatch(watchId); watchId = null; last = null; };
+  const pulsed = () => pulse > 0 && users.size > 0 && [...users.values()].every(u => !u.once && !(u.options.timeout >= 0 && u.options.timeout < Infinity));
+  const rest = () => { stop(); resting = setTimeout(() => { resting = null; if (users.size) start(); }, pulse); };
+  const settled = () => { const position = best; rest(); if (position) send(position); };
   const onFix = position => {
-    last = position;
+    if (!pulsed()) { awake(); last = position; send(position); return; }
+    if (!best || position.coords.accuracy <= best.coords.accuracy) best = position;
+    if (position.coords.accuracy <= PRECISE) settled(); else settling ??= setTimeout(settled, settle);
+  };
+  const send = position => {
     for (const user of [...users.values()]) if (users.has(user.id)) deliver(user, position);
   };
   const onError = failure => {
@@ -63,7 +80,7 @@ export function sharedGeolocation(native, { linger = LINGER } = {}) {
     }
   };
   const start = () => {
-    clearTimeout(lingering); lingering = null;
+    clearTimeout(lingering); lingering = null; clearTimeout(resting); resting = null;
     if (watchId === null) watchId = native.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 0 });
   };
   const add = (onSuccess, onError, options = {}, once = false) => {
@@ -82,7 +99,14 @@ export function sharedGeolocation(native, { linger = LINGER } = {}) {
     clearWatch: id => remove(id),
     // The page is hidden: the browser pauses the watch, so its last fix may go stale.
     forget: () => { last = null; },
+    setPulse(ms) {
+      pulse = ms || 0;
+      if (!pulsed()) { if (resting !== null) start(); else if (best) { const position = best; awake(); last = position; send(position); } }
+      else if (watchId !== null && last) rest();
+    },
+    wake() { if (resting !== null && users.size) start(); },
     // For tests and diagnostics.
+    get resting() { return resting !== null; },
     get active() { return watchId !== null; },
     get users() { return users.size; },
   };
@@ -97,7 +121,7 @@ export function shareGeolocation() {
   try {
     Object.defineProperty(navigator, 'geolocation', { value: shared, configurable: true });
     if (navigator.geolocation !== shared) return null;
-    document.addEventListener('visibilitychange', () => { if (document.hidden) shared.forget(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) shared.forget(); else shared.wake(); });
     return shared;
   } catch { return null; }
 }

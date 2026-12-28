@@ -26,9 +26,9 @@ Contents: [Summary](#summary) · [Terra](#terra) · [Coelum](#coelum) ·
 | Route planning | Yes | Yes | Yes | Yes | Yes | – |
 | Offline maps | Yes | Yes | Yes, paid | One country free | Yes | Panorama only |
 | Background track recording | **No** | Records; background – | Yes | Records; background – | Records; background – | – |
-| Turn-by-turn voice | With the screen on; no rerouting | Yes | – | Yes | – | – |
+| Turn-by-turn voice | With the screen on; shows the way back to the route | Yes | – | Yes | – | – |
 | Weather along the route | Yes, suggests the best start | Yes | – | – | Point forecasts | – |
-| Avalanche information | **Checks the route itself**; layer of dangerous slopes | – | Bulletins | – | Bulletins, slope layer | – |
+| Avalanche information | **Checks the route itself**; layers of dangerous slopes and of steepness | – | Bulletins | – | Bulletins, slope layer | – |
 | Peak panorama | Realistic: forecast light, snow, clouds | 3D maps | Skyline (user review) | Peak view, paid | Yes | Yes |
 | Peaks on an old photo | Yes, can also solve the position | – | – | – | Yes | Yes, manual |
 | Geological map | **Yes** | – | – | – | – | – |

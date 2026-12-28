@@ -5,6 +5,9 @@ import { layer } from './terra-fixtures.mjs';
 import { decodeTransportation, buildGraph, toLonLat } from '../terra/route-graph.js';
 import { routeLine, pointAt, lineTiles, routeTurns, turnKind, bearing } from '../terra/follow-turns.js';
 import { Follower } from '../terra/follow.js';
+import { wayBack, backTurns } from '../terra/follow-back.js';
+import { paceFactor, nextSunset, lookAhead, isNews, positionEvery } from '../terra/follow-ahead.js';
+import { routePoints } from '../terra/route-weather.js';
 
 const X = 8686, Y = 5834, path = { class: 'path', subclass: 'path' };
 const at = (x, y) => toLonLat(X * 4096 + x, Y * 4096 + y);
@@ -49,6 +52,39 @@ const cross = [[[500, 2000], [2000, 2000], [3500, 2000]], [[2000, 500], [2000, 2
   assert.deepEqual(routeTurns(buildGraph([tile(...cross)], 'hike'), line), []);
   const long = routeLine([{ coords: [at(500, 2000), at(9000, 2000)] }]);
   assert.deepEqual(lineTiles(long).map(t => t.x), [X, X + 1, X + 2]);
+}
+
+// --- The way back to the route --------------------------------------------------------
+{
+  const UNIT = routeLine([{ coords: [at(1000, 2000), at(2000, 2000)] }]).length / 1000;
+  const back = (ways, points, left, place, { avoid = [], ...options } = {}) => {
+    const line = routeLine([{ coords: points.map(p => at(...p)) }]), graph = () => buildGraph([tile(...ways)], 'hike', avoid);
+    const found = wayBack(graph(), line, left * UNIT, at(...place), options);
+    return found?.coords ? { ...found, turns: backTurns(graph(), line, found, options) } : found;
+  };
+  // The junction missed (the route turned right): back to it, then left.
+  const missed = back(cross, [[500, 2000], [2000, 2000], [2000, 3500]], 1500, [2300, 2010]);
+  near(missed.length, 300 * UNIT, 2); near(missed.rejoin, 1500 * UNIT, 8); assert.deepEqual(missed.turns.map(t => t.kind), ['left']); near(missed.turns[0].at, missed.length, 2);
+  // On the route's own way, or with no way near, or none that leads there.
+  assert.deepEqual(back(cross, [[500, 2000], [3500, 2000]], 500, [1000, 2100]), { direct: true });
+  assert.equal(back(cross, [[500, 2000], [2000, 2000], [2000, 3500]], 1500, [2800, 2800]), null);
+  assert.equal(back([...cross, [[2500, 2500], [3000, 2500]]], [[500, 2000], [2000, 2000], [2000, 3500]], 1500, [2700, 2500]), null);
+  // A shortcut that meets the route again: on along it when little is left out.
+  const ladder = [[[500, 2000], [2000, 2000], [3500, 2000]], [[1000, 2000], [1000, 2300], [2000, 2300], [2000, 2000]]];
+  const ahead = back(ladder, [[500, 2000], [2000, 2000], [3500, 2000]], 500, [1300, 2300]);
+  near(ahead.rejoin, 1500 * UNIT, 8); near(ahead.length, 1000 * UNIT, 3); assert.deepEqual(ahead.turns.map(t => t.kind), ['right']);
+  // (Refused where it meets the route, it is not taken further along it either.)
+  near(back(ladder, [[500, 2000], [2000, 2000], [3500, 2000]], 500, [1700, 2300]).rejoin, 500 * UNIT, 8);
+  // A short cut across a long loop would leave most of it out: back instead.
+  const loop = [[500, 2000], [1500, 2000], [1500, 500], [2500, 500], [2500, 2000], [3500, 2000]];
+  const kept = back([loop, [[1500, 2000], [2500, 2000]]], loop, 1000, [2100, 2000]);
+  near(kept.rejoin, 1000 * UNIT, 8); near(kept.length, 600 * UNIT, 3);
+  // There and back on one path: the way out, not the way home past the summit.
+  const summit = back([[[500, 2000], [3500, 2000]], [[1500, 2000], [1500, 3000]]], [[500, 2000], [2500, 2000], [500, 2000]], 1000, [1500, 2300]);
+  near(summit.rejoin, 1000 * UNIT, 8);
+  // Not through a place marked as closed.
+  const closed = at(1850, 2300), open = back(ladder, [[500, 2000], [2000, 2000], [3500, 2000]], 500, [1300, 2300], { avoid: [closed] });
+  near(open.rejoin, 500 * UNIT, 8); near(open.length, 600 * UNIT, 3);
 }
 
 // --- The follower ------------------------------------------------------------------
@@ -127,4 +163,41 @@ const turn = (where, kind = 'left', angle = -90) => ({ at: where, kind, angle, l
   assert.deepEqual(walk(loose, [[0, 0], [300, 100], [600, 0]]).types, ['joined']);
 }
 near(bearing([10, 46], [10, 47]), 0, .01); near(bearing([10, 46], [11, 46]), 90, .5);
+
+// --- What lies ahead ------------------------------------------------------------------
+{
+  const H = 3600e3, min = 60e3, noon = Date.UTC(2026, 5, 21, 12), sunset = nextSunset(noon, 45.89, 10.84);
+  // Riva del Garda, 21 June: 21:09 local time (flat horizon 21:06 to 21:12).
+  near(sunset, Date.UTC(2026, 5, 21, 19, 9), 4 * min, 'Sunset'); assert.equal(nextSunset(sunset + H, 45.89, 10.84), null); assert.equal(nextSunset(noon, 75, 10), null, 'Midnight sun');
+  // 14.4 km at 1 m/s: four hours.
+  const route = plan([0, 0], [14400, 0]); route.samples = route.samples.map(s => ({ ...s, lat: LAT, lon: 10.84 + s.at / kx }));
+  const on = (at, options) => { const f = new Follower(route, { at, place: xy(at, 0), ...options }); return f; };
+  const f = on(3600);
+  near(paceFactor(f, { time: noon - H, at: 0 }, noon), 1, .01); near(paceFactor(f, { time: noon - 2 * H, at: 0 }, noon), 1.5, .01, 'Slower than planned'); assert.equal(paceFactor(f, null, noon), 1);
+  const began = time => ({ time, at: 0 });
+  assert.deepEqual(lookAhead(f, { began: began(noon - H), now: noon }), [], 'Back long before sunset');
+  // Three hours to go, two hours of light: an hour late; turn around in half an hour.
+  const now = sunset - 2 * H, [dark] = lookAhead(f, { began: began(now - H), now });
+  assert.equal(dark.key, 'dark'); near(dark.late, H, 3 * min); near(dark.turnBack, now + H / 2, 2 * min);
+  assert.equal(lookAhead(f, { began: { time: now, at: 3600 }, now })[0].turnBack, null, 'The start is not where you began');
+  assert.equal(lookAhead(f, { began: began(sunset - 1.2 * H), now: sunset - .2 * H })[0].turnBack, null, 'Too late to be back');
+  assert.deepEqual(lookAhead(f, { began: began(sunset), now: sunset + H }), [], 'Started in the dark: not told');
+  // Rain from 15:00 UTC: met on the way, at your pace; not once it is behind you.
+  const points = routePoints(route.samples), t0 = Date.UTC(2026, 5, 21) / 1000, time = Array.from({ length: 48 }, (_, i) => t0 + i * 3600);
+  const wet = points.map(() => ({ time, fetched: noon, elevation: 500, temperature: time.map(() => 15), precipitation: time.map((_, i) => i >= 15 ? 3 : 0), precipitationProbability: time.map(() => 0), code: time.map((_, i) => i >= 15 ? 63 : 1), gusts: time.map(() => 10) }));
+  const [rain, ...others] = lookAhead(f, { began: began(noon - H), now: noon, points, forecasts: wet });
+  assert.equal(rain.key, 'rain'); assert.ok(rain.time > noon + 1.9 * H && rain.time <= noon + 3 * H, new Date(rain.time).toISOString()); assert.deepEqual(others, []);
+  assert.deepEqual(lookAhead(on(12600), { began: began(noon - 3.5 * H), now: noon, points, forecasts: wet }), []);
+  assert.deepEqual(lookAhead(f, { began: began(noon - H), now: noon, points, forecasts: points.map(() => null) }), []);
+  // Told again only when clearly worse.
+  assert.ok(isNews(rain)); assert.ok(!isNews({ ...rain, time: rain.time - 30 * min }, rain)); assert.ok(isNews({ ...rain, time: rain.time - H }, rain));
+  assert.ok(!isNews({ ...dark, late: dark.late + 20 * min }, dark)); assert.ok(isNews({ ...dark, late: dark.late + 40 * min }, dark));
+  // The position: seldom on the way, always near a turn or the end, and in doubt.
+  const g = on(1000, { turns: [turn(2000)] }), go = x => g.fix(xy(x, 0), 6, x * 1000, 1.2);
+  go(1005); assert.equal(positionEvery(g), 30000); go(1920); assert.equal(positionEvery(g), 0); go(2050); assert.equal(positionEvery(g), 30000);
+  go(1700); assert.equal(positionEvery(g, null, { mode: 'bike' }), 0); go(14350); assert.equal(positionEvery(g), 0);
+  const lost = on(1000); lost.fix(xy(1000, 0), 6, 0); lost.fix(xy(1000, 80), 6, 30000); assert.equal(positionEvery(lost), 0, 'Off the route? Look again at once');
+  for (const s of [35, 41]) lost.fix(xy(1000, 200), 6, s * 1000); assert.equal(lost.state.phase, 'off'); assert.equal(positionEvery(lost), 30000);
+}
+
 console.log('Following a route: junctions, turns, position, warnings and arrival passed.');

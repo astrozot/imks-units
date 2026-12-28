@@ -64,6 +64,16 @@ try {
   await page.click('#notice button'); assert.match(await link(), /^sms:\+390464123456\?/);
   await page.evaluate(() => { document.querySelector('#here-sheet .sheet-body').scrollTop = 0; });
   if (shot) await page.screenshot({ path: `${shot}-panel.png` });
+  // The same contacts in Options, where they can be entered beforehand.
+  await v.close(); await page.click('#open-settings'); assert.equal(await page.textContent('#sos-count'), '2');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#open-here')).backgroundColor), 'rgb(195, 54, 45)');
+  await page.click('#sos-contacts summary'); await page.click('#sos-add'); assert.ok(await page.isHidden('#here-form'));
+  await page.fill('#sos-name', 'Third'); await page.fill('#sos-number', '+39 02 1234567'); if (shot) await page.screenshot({ path: `${shot}-options.png` });
+  await page.click('#sos-form [type=submit]'); assert.equal(await page.locator('#sos-people li').count(), 3); assert.equal(await page.locator('#here-people li').count(), 3);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:sms-contacts')).length), 3);
+  await page.locator('#sos-people li button').nth(2).click(); assert.equal(await page.locator('#here-people li').count(), 2);
+  if (shot) await page.screenshot({ path: `${shot}-options-list.png` });
+  await page.click('#open-here'); await v.opened(); assert.match(await link(), /^sms:\+390464123456\?/);
   // Tapping the dot; away from it, the place as before.
   await v.close(); await page.waitForTimeout(300); let [x, d] = await v.dot(); await page.mouse.click(x, d); await v.opened(); await v.close();
   await page.mouse.click(x - 70, d + 40); await page.waitForFunction(() => !document.querySelector('#point-sheet').hidden); await page.click('#point-sheet [data-close]');

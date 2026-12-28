@@ -86,12 +86,19 @@ export function whereAmI({ notice, remember, remembered, openSheet, showPoint, e
     }
   }
 
-  // Who gets the SMS: kept on this device, each ticked or not.
+  // Who gets the SMS: kept on this device, each ticked or not. The same list is
+  // in this panel ("here") and in Options ("sos"), to fill it in beforehand.
+  const LISTS = ['here', 'sos'];
   function drawPeople() {
-    $('here-people').replaceChildren(...people.map(person => {
+    for (const list of LISTS) drawList($(`${list}-people`));
+    $('here-nobody').hidden = people.length > 0;
+    $('sos-count').textContent = people.length || '';
+  }
+  function drawList(list) {
+    list.replaceChildren(...people.map(person => {
       const li = node('li'), label = node('label'), tick = node('input'), remove = node('button', '×');
       tick.type = 'checkbox'; tick.checked = person.on !== false;
-      tick.onchange = () => { person.on = tick.checked; keepPeople(); };
+      tick.onchange = () => { person.on = tick.checked; keepPeople(); for (const other of LISTS) if ($(`${other}-people`) !== list) drawList($(`${other}-people`)); };
       const text = node('span', person.name || person.number); text.translate = false;
       if (person.name) text.append(node('small', person.number));
       remove.type = 'button'; remove.setAttribute('aria-label', 'Remove this contact'); remove.title = 'Remove this contact';
@@ -101,33 +108,35 @@ export function whereAmI({ notice, remember, remembered, openSheet, showPoint, e
       };
       label.append(tick, text); li.append(label, remove); return li;
     }));
-    $('here-nobody').hidden = people.length > 0;
   }
-  function keepPeople() { remember('sms-contacts', people); draw(); }
+  function keepPeople() { remember('sms-contacts', people); if (isOpen()) draw(); }
   function addPerson(name, number) {
     const dial = dialNumber(number);
     if (!dial) return false;
     if (!people.some(p => dialNumber(p.number) === dial)) people = [...people, { name: name.trim(), number: number.trim() }];
     keepPeople(); drawPeople(); return true;
   }
-  const showForm = on => { $('here-form').hidden = !on; $('here-add').hidden = on; };
-  $('here-add').onclick = async () => {
-    // Chrome on Android can pick from the phone's own contacts.
-    if (navigator.contacts?.select) {
-      try {
-        const picked = await navigator.contacts.select(['name', 'tel'], { multiple: true });
-        for (const { name, tel } of picked) if (tel?.[0]) addPerson(name?.[0] || '', tel[0]);
-        return;
-      } catch { /* typed instead */ }
-    }
-    showForm(true); $('here-name').focus();
-  };
-  $('here-cancel').onclick = () => { $('here-form').reset(); showForm(false); };
-  $('here-form').onsubmit = event => {
-    event.preventDefault();
-    if (!addPerson($('here-name').value, $('here-number').value)) { notice('This is not a phone number.'); $('here-number').focus(); return; }
-    $('here-form').reset(); showForm(false);
-  };
+  const showForm = (list, on) => { $(`${list}-form`).hidden = !on; $(`${list}-add`).hidden = on; };
+  for (const list of LISTS) {
+    $(`${list}-add`).onclick = async () => {
+      // Chrome on Android can pick from the phone's own contacts.
+      if (navigator.contacts?.select) {
+        try {
+          const picked = await navigator.contacts.select(['name', 'tel'], { multiple: true });
+          for (const { name, tel } of picked) if (tel?.[0]) addPerson(name?.[0] || '', tel[0]);
+          return;
+        } catch { /* typed instead */ }
+      }
+      showForm(list, true); $(`${list}-name`).focus();
+    };
+    $(`${list}-cancel`).onclick = () => { $(`${list}-form`).reset(); showForm(list, false); };
+    $(`${list}-form`).onsubmit = event => {
+      event.preventDefault();
+      if (!addPerson($(`${list}-name`).value, $(`${list}-number`).value)) { notice('This is not a phone number.'); $(`${list}-number`).focus(); return; }
+      $(`${list}-form`).reset(); showForm(list, false);
+    };
+  }
+  drawPeople();
 
   $('here-copy').onclick = async () => {
     const text = plainCoordinates([fix.lat, fix.lon]);
@@ -143,7 +152,7 @@ export function whereAmI({ notice, remember, remembered, openSheet, showPoint, e
     // Called by openSheet, for this sheet and for any other (or none).
     opened() {
       if (watch !== null || ticking) return;
-      revealing = true; failure = null; showForm(false); drawPeople(); draw();
+      revealing = true; failure = null; showForm('here', false); drawPeople(); draw();
       $('here-sheet').querySelector('.sheet-body').scrollTop = 0;
       ticking = setInterval(draw, 10000);
       if (!navigator.geolocation) { failure = 'Your position is unavailable right now.'; draw(); return; }

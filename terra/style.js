@@ -73,7 +73,7 @@ export function contourLayers(T, interval, layout) {
     line('contour-major-fine', [major, ['!', hundred]], { 'line-opacity': opacity(0, strong), 'line-width': width(bold, bold) }),
     line('contour-minor-fine', [['!', major], ['!', hundred]], { 'line-opacity': opacity(0, weak), 'line-width': width(thin, thin) })];
 }
-export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrostrat, trails, settings, baseAttribution = MAP_CREDIT }) {
+export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrostrat, slope, trails, settings, baseAttribution = MAP_CREDIT }) {
   const T = theme(settings.template), line = key => lineColor(settings, key), lc = T.landcoverOpacity;
   // Map for cycling: tracks and paths count as unpaved unless mapped as paved
   // (most carry no surface); paths closed to bikes fade, open ones stay.
@@ -85,6 +85,8 @@ export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrost
   // The geological map: opaque, under the hillshade, so the relief shades its
   // colours as on a printed geological map.
   if (geology) sources.geology = geology;
+  // The steepness of the ground (slope-layer.js), over any base map, under the lines.
+  if (slope) sources.slope = slope;
   // Rock types: Macrostrat's units everywhere (vector, coloured here), the
   // national rock-type tiles over them.
   // Macrostrat's tiles keep small-scale maps (Africa, Europe 1:5M…) only to
@@ -121,6 +123,7 @@ export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrost
     'hillshade-accent-color': T.hillshade.accent, 'hillshade-illumination-anchor': 'map' } });
   add('water', 'fill', 'water', { 'fill-color': T.water, 'fill-outline-color': T.waterLine }, { filter: ['!=', ['get', 'brunnel'], 'tunnel'] });
   if (aerial) layers.push({ id: 'aerial', type: 'raster', source: 'aerial', layout: visible(settings.aerial), paint: { 'raster-fade-duration': 150 } });
+  if (slope) layers.push({ id: 'slope', type: 'raster', source: 'slope', minzoom: slope.minzoom, layout: visible(settings.slope), paint: { 'raster-opacity': .55, 'raster-fade-duration': 150 } });
   add('waterway', 'line', 'waterway', { 'line-color': T.waterLine, 'line-width': byClass([['river', [8, .7, 12, 1.8, 16, 4.7]], ['canal', [8, .6, 12, 1.4, 16, 3.6]]], [8, .4, 12, 1, 16, 2.6]) }, { filter: ['!=', ['get', 'brunnel'], 'tunnel'], layout: { 'line-cap': 'round' } });
   layers.push(...contourLayers(T, settings.interval, visible(settings.contours)));
   add('boundary', 'line', 'boundary', { 'line-color': T.boundary, 'line-opacity': .7, 'line-width': zoom(4, .8, 12, 2.4), 'line-dasharray': [4, 2, 1, 2] }, { filter: ['all', ['<=', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]] });

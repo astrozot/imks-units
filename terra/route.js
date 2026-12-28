@@ -6,7 +6,7 @@
 // figures and profile, but its line comes from the file.
 import { routeWeather, routePoints } from './route-weather.js';
 import { routeAvalanche, CLASS_COLOURS } from './avalanche.js';
-import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine, timeShape } from './route-profile.js';
+import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine, timeShape, GRADE_COLOURS, GRADE_LIMITS, gradeClass, steepest } from './route-profile.js';
 import { parseTrackFile, buildTrack, recordedSeconds } from './track-file.js';
 import { AVOID_METRES } from './route-graph.js';
 import { timedStretches, trackStats, nearestPace, MAX_SPEED } from './track-stats.js';
@@ -139,7 +139,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       .sort((a, b) => haversine(a, middle) - haversine(b, middle)).slice(0, 30);
   }
   // The line alone (a rebuilt trip needs no profile per leg: the joined track gets one).
-  async function routeLeg(from, to, legMode = mode, avoid = []) {
+  async function routeLeg(from, to, legMode = mode, avoid = [], close = false) {
     const key = [legKey(from, to, legMode), ...avoid].join('|');
     const cutOff = 'No route without the trails you avoid';
     if (cache.has(key)) return cache.get(key);
@@ -149,6 +149,11 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       // recent (a weak signal can take long), later when BRouter does not answer.
       const kept = keptLeg(key);
       if (kept && (!navigator.onLine || kept.fresh)) leg = { ...kept.leg };
+      // Two fixes of a trip close together (taken while a route was followed:
+      // hundreds): this device finds the short way between them, BRouter
+      // is asked only when it cannot.
+      if (!leg && close && navigator.onLine) try { leg = { ...await deviceRoute(from, to, legMode, avoid), source: 'near' }; } catch { /* BRouter */ }
+      if (leg) { /* known */ }
       else if (navigator.onLine) {
         try { leg = await brouter(from, to, legMode, avoid); }
         catch (online) {
@@ -348,6 +353,12 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     if (mode === 'car' || editing || !profile || !legs.length || legs.some(l => l.pending || l.error || !l.coords)) return null;
     return { mode, file: !!track, samples: profile.samples, parts: legs.map((l, i) => ({ coords: l.coords, straight: l.source === 'straight', gap: !!track && i > 0 && !track.joined?.[i] })) };
   }
+  // Elevations and times (s, from its start) along a way, as the route's own.
+  async function measure(coords, brunnel = null) {
+    const length = lineLength(coords), samples = await legProfile({ coords, length, brunnel }), { up, down } = climb(samples.map(s => s.ele));
+    const seconds = modelSeconds(samples, length, up, down) / (mode === 'hike' ? walking().pace : 1), shape = timeShape(samples), full = shape.at(-1) || 1;
+    return samples.map((s, k) => ({ ...s, t: seconds * shape[k] / full }));
+  }
   // What a link to this route holds (share.js): a planned route's points, or a
   // track's line. Never its times, nor the day a trip without a name goes by.
   function shareable() {
@@ -391,7 +402,8 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
   // an imported track among the saved routes (a trip is kept already); once
   // saved, a new name is kept at once, other changes when you Save again.
   const nameInput = $('route-name'), saveButton = $('route-save');
-  const defaultName = () => `${MODE_NAME[mode]} route${profile ? `, ${km(profile.length)}` : ''}`;
+  // (In the language of the moment: once saved, it is a name like any other.)
+  const defaultName = () => `${t(`${MODE_NAME[mode]} route`)}${profile ? `, ${km(profile.length)}` : ''}`;
   const isSaved = () => savedId != null && savedSig === signature();
   function drawNaming(busy) {
     $('route-naming').hidden = !routed();
@@ -623,12 +635,13 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     return { w, h, left, right, top, bottom, lo, hi, stepE, x, y };
   }
   function drawProfile(hoverAt = null) {
-    $('route-chart').classList.toggle('empty', !routed());
+    $('route-chart').classList.toggle('empty', !routed()); if (!routed()) $('route-steepest').hidden = true;
     const dpr = Math.min(2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
     const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
     const chart = profile && chartGeometry();
+    if (hoverAt === null) showSteepest(!!chart);
     if (!chart) { readout.textContent = ''; return; }
     const { x, y, lo, hi, stepE, left, top, bottom } = chart, s = profile.samples;
     // Panel colours from the stylesheet, so the chart follows the map template.
@@ -644,9 +657,20 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     g.beginPath(); let started = false, firstX = 0, lastX = 0;
     for (const p of s) { if (!Number.isFinite(p.ele)) continue; const px = x(p.at), py = y(p.ele); if (!started) { g.moveTo(px, py); firstX = px; started = true; } else g.lineTo(px, py); lastX = px; }
     g.lineTo(lastX, h - bottom); g.lineTo(firstX, h - bottom); g.closePath(); g.fillStyle = grad; g.fill();
-    g.beginPath(); started = false;
-    for (const p of s) { if (!Number.isFinite(p.ele)) { started = false; continue; } const px = x(p.at), py = y(p.ele); if (!started) { g.moveTo(px, py); started = true; } else g.lineTo(px, py); }
-    g.strokeStyle = '#c94f00'; g.lineWidth = 1.8; g.lineJoin = 'round'; g.stroke();
+    // The line, coloured by how steep the path is there.
+    profile.grades ||= s.map((p, i) => i ? gradeClass(gradeAt((s[i - 1].at + p.at) / 2), mode) : 0);
+    g.lineWidth = 2.4; g.lineJoin = g.lineCap = 'round';
+    for (let i = 1; i < s.length;) {
+      const k = profile.grades[i];
+      g.beginPath(); started = false; g.strokeStyle = GRADE_COLOURS[k];
+      for (i--; ; i++) {
+        const p = s[i];
+        if (!Number.isFinite(p.ele)) started = false; else if (!started) { g.moveTo(x(p.at), y(p.ele)); started = true; } else g.lineTo(x(p.at), y(p.ele));
+        if (i + 1 >= s.length || profile.grades[i + 1] !== k) { i++; break; }
+      }
+      g.stroke();
+    }
+    g.lineCap = 'butt';
     // Route points.
     g.setLineDash([2, 3]); g.strokeStyle = ink; g.globalAlpha = .5; g.lineWidth = 1;
     profile.bounds.forEach((d, i) => {
@@ -686,6 +710,14 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       readout.textContent = `${km(p.at)}${Number.isFinite(p.ele) ? ` · ${metres(p.ele)}` : ''}${Number.isFinite(grade) ? ` · ${grade > 0 ? '+' : ''}${Math.round(grade)}%` : ''}${weather.readout(p.at)}${avalanche.readout(p.at)}`;
       readout.style.left = `${Math.min(Math.max(px, 60), w - 60)}px`;
     } else readout.textContent = '';
+  }
+  // Under the chart: the steepest stretches, and what its colours mean.
+  function showSteepest(on) {
+    const el = $('route-steepest'), span = mode === 'hike' ? 300 : 500;
+    el.hidden = !on; if (!on) return;
+    const { up, down } = steepest(profile.samples, span), limits = GRADE_LIMITS[mode] || GRADE_LIMITS.bike;
+    const one = (arrow, s) => s && `${arrow} ${Math.round(Math.abs(s.grade))} % (km ${(s.at / 1000).toFixed(1)})`, both = [one('↑', up), one('↓', down)].filter(Boolean).join(' · ');
+    el.innerHTML = `${both ? `<b>${t(`Steepest over ${span} m:`)} ${both}</b>` : ''}${GRADE_COLOURS.map((c, k) => `<span><i style="background:${c}"></i>${k ? `${limits[k - 1]} %` : `< ${limits[0]} %`}</span>`).join('')}`;
   }
   function sampleAt(at, s = profile.samples) {
     let lo = 0, hi = s.length - 1;
@@ -758,10 +790,10 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       fileName = `${track.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'terra-track'}.gpx`;
     } else {
       const coords = legs.flatMap((l, i) => (i ? l.coords.slice(1) : l.coords).map(c => [c[0], c[1]]));
-      text = gpx({ name: name || `Terra ${MODE_NAME[mode].toLowerCase()} route, ${km(profile.length)}`, points, coords, elevations: elevate(coords, 0) });
+      text = gpx({ name: name || defaultName(), points, coords, elevations: elevate(coords, 0) });
       fileName = name ? `${name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'terra-route'}.gpx` : `terra-route-${new Date().toISOString().slice(0, 10)}.gpx`;
     }
-    const title = track ? track.name : name || `Terra ${MODE_NAME[mode].toLowerCase()} route, ${km(profile.length)}`;
+    const title = track ? track.name : name || defaultName();
     const file = new File([text], fileName, { type: 'application/gpx+xml' });
     if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ files: [file], title }); return; } catch (error) { if (error.name === 'AbortError') return; } }
     const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove();
@@ -815,7 +847,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
       await Promise.all(Array.from({ length: Math.min(ROUTE_CONCURRENCY, todo.length) }, async () => {
         while (next < todo.length && current()) {
           const pair = todo[next++];
-          pair.leg = await routeLeg(lonLat(pair.a), lonLat(pair.b), travel);
+          pair.leg = await routeLeg(lonLat(pair.a), lonLat(pair.b), travel, [], pair.seconds < 110 && pair.straight < 250);
           done++; if (count && current()) progress(done, todo.length);
         }
       }));
@@ -1261,7 +1293,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     // (The route kept from last time, when the map is still waiting for its tiles.)
     opened() { if (!map && routed() && !legs.length) compute(); else drawProfile(); },
     refresh() { render(); },
-    followable, openShared, forOffline,
+    followable, openShared, forOffline, measure,
     // Legs the change does not touch come from the cache.
     avoidedChanged() { if (!track && points.length > 1) compute(); else render(); },
     fit,

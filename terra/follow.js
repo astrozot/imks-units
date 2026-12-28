@@ -24,6 +24,8 @@ export class Follower {
     this.last = Number.isFinite(at) ? { at: clamp(at, 0, this.length), place } : null;
     this.started = this.last !== null; this.off = false; this.offSince = null; this.arrived = false;
     this.peak = this.last?.at ?? 0; this.warnedBack = false; this.announced = new Set(); this.state = null;
+    // On a way back to the route, which may lead away from it first: not told then.
+    this.guided = false;
     this.setTurns(turns);
   }
   setTurns(turns) { this.turns = turns; this.announced.clear(); this.refresh(); }
@@ -101,7 +103,8 @@ export class Follower {
         this.offSince ||= { time, fixes: 0 }; this.offSince.fixes++;
         if (this.offSince.fixes >= OFF_FIXES && time - this.offSince.time >= OFF_SECONDS * 1000) { this.off = true; this.told = { d: hit.d, time }; events.push({ type: 'off', distance: hit.d }); }
       }
-    } else if (!weak && hit.d > this.told.d + 50 && time - this.told.time > 60000) { this.told = { d: hit.d, time }; events.push({ type: 'further', distance: hit.d }); }
+    } else if (this.guided) { this.told = { d: hit.d, time }; }
+    else if (!weak && hit.d > this.told.d + 50 && time - this.told.time > 60000) { this.told = { d: hit.d, time }; events.push({ type: 'further', distance: hit.d }); }
 
     const { index, shown } = this.#ahead(), { at, left, next } = shown;
     this.state = { phase: !this.started ? 'approach' : this.off ? 'off' : 'on', ...shown, away: hit.d, point: hit.point, direction: bearing(place, hit.point), weak, place };

@@ -14,6 +14,17 @@ export const WORST_ACCURACY = 50;
 export const GOOD_ACCURACY = 10, SETTLE_SECONDS = 15;
 // While Terra is open: a fix every MOVING_EVERY s when you have moved, every STILL_EVERY s when not.
 export const MOVING_EVERY = 120, STILL_EVERY = 900;
+// While you follow a route the position is taken every half minute anyway, and
+// each is kept when you have moved (`dense`), except the ones that tell nothing
+// new: on the straight line between their neighbours, those not over
+// MOVING_EVERY apart. So bends are kept and straight stretches stay short.
+export const DENSE_EVERY = 25;
+// How far (m) b is from the straight line between a and c.
+function aside(a, b, c) {
+  const k = Math.cos(b[2] * RAD), m = RAD * 6371008.8, ax = (a[1] - b[1]) * k * m, ay = (a[2] - b[2]) * m, dx = (c[1] - a[1]) * k * m, dy = (c[2] - a[2]) * m;
+  const l2 = dx * dx + dy * dy, f = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+  return Math.hypot(ax + dx * f, ay + dy * f);
+}
 const RAD = Math.PI / 180;
 export function distance(a, b) {
   const p = a[2] * RAD, q = b[2] * RAD, h = Math.sin((q - p) / 2) ** 2 + Math.cos(p) * Math.cos(q) * Math.sin((b[1] - a[1]) * RAD / 2) ** 2;
@@ -41,8 +52,9 @@ export function validLog(value, { gapHours = 4, dayOf = t => new Date(t).toDateS
 // asked for your position (or reopened Terra): logged once you have moved
 // beyond the GPS noise or a minute has passed; otherwise a fix every two
 // minutes when you move, every quarter of an hour when you do not. `gap`: the
-// first fix after a pause.
-export function addFix(log, fix, { explicit = false, trip = null, gap = false } = {}) {
+// first fix after a pause. `dense`: see DENSE_EVERY; `keep`: the time of a fix
+// you asked for, never left out.
+export function addFix(log, fix, { explicit = false, trip = null, gap = false, dense = false, keep = null } = {}) {
   const entry = [Math.round(fix.time), +fix.lon.toFixed(6), +fix.lat.toFixed(6), Number.isFinite(fix.accuracy) ? Math.round(fix.accuracy) : null, trip ?? Math.round(fix.time), gap ? 1 : 0];
   if (!validEntry(entry)) return { log, result: 'invalid' };
   if (!(entry[3] <= WORST_ACCURACY)) return { log, result: 'inaccurate', accuracy: entry[3] };
@@ -54,7 +66,9 @@ export function addFix(log, fix, { explicit = false, trip = null, gap = false } 
       if (Number.isFinite(last[3]) && entry[3] < last[3] * .7) return { log: [...log.slice(0, -1), [...entry.slice(0, 5), last[5]]], result: 'improved', moved, seconds, noise };
       return { log, result: 'same', moved, seconds, noise };
     }
-    if (!explicit && seconds < STILL_EVERY && !(seconds >= MOVING_EVERY && moved > noise)) return { log, result: 'recent', moved, seconds, noise };
+    if (!explicit && seconds < STILL_EVERY && !(seconds >= (dense ? DENSE_EVERY : MOVING_EVERY) && moved > noise)) return { log, result: 'recent', moved, seconds, noise };
+    const before = log.at(-2);
+    if (dense && !last[5] && last[0] !== keep && before?.[4] === entry[4] && entry[0] - before[0] <= MOVING_EVERY * 1000 && aside(before, last, entry) <= Math.min(15, Math.max(8, last[3] ?? 0))) return { log: [...log.slice(0, -1), entry], result: 'added' };
   }
   return { log: [...log, entry].slice(-LOG_LIMIT), result: 'added' };
 }

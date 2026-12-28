@@ -11,11 +11,31 @@ function fakeNative() {
     watchPosition(success, error, options) { started++; watches.set(++id, { success, error, options }); return id; },
     clearWatch(watch) { watches.delete(watch); },
     fix(latitude, timestamp = Date.now()) { for (const w of [...watches.values()]) w.success({ coords: { latitude, longitude: 9, accuracy: 5 }, timestamp }); },
+    send(position) { for (const w of [...watches.values()]) w.success(position); },
     fail(code) { for (const w of [...watches.values()]) w.error({ code, message: `code ${code}` }); },
     get open() { return watches.size; },
     get started() { return started; },
     get options() { return [...watches.values()][0]?.options; },
   };
+}
+
+// Pulses: the GPS rests between positions while every user can wait.
+{
+  const native = fakeNative(), geo = sharedGeolocation(native, { linger: 20, settle: 30 }), a = [];
+  const rough = (latitude, accuracy) => native.send({ coords: { latitude, longitude: 9, accuracy }, timestamp: Date.now() });
+  const id = geo.watchPosition(p => a.push(p.coords.latitude), null, { maximumAge: 5000 });
+  native.fix(1); geo.setPulse(60); assert.equal(native.open, 0, 'At rest once a position is known'); assert.ok(geo.resting);
+  await wait(90); assert.equal(native.open, 1, 'and back after the pause');
+  // Imprecise fixes wait for a better one; the best counts after a while.
+  rough(2, 80); rough(3, 40); rough(4, 90); assert.deepEqual(a, [1]); await wait(45); assert.deepEqual(a, [1, 3]); assert.equal(native.open, 0);
+  geo.wake(); assert.equal(native.open, 1, 'Awake at once'); native.fix(5); assert.deepEqual(a, [1, 3, 5]); assert.equal(native.open, 0);
+  // Someone who cannot wait: continuous until they leave.
+  const b = [], ib = geo.watchPosition(p => b.push(p.coords.latitude), null, { timeout: 20000 });
+  assert.equal(native.open, 1); rough(6, 80); native.fix(7); assert.deepEqual(b, [6, 7]); assert.equal(native.open, 1);
+  geo.clearWatch(ib); assert.equal(native.open, 0, 'At rest again');
+  // No pulse: continuous again; nothing is left running after the last user.
+  geo.setPulse(0); assert.equal(native.open, 1); native.fix(8); native.fix(9); assert.equal(native.open, 1); assert.deepEqual(a.slice(-2), [8, 9]);
+  geo.setPulse(60); geo.clearWatch(id); await wait(100); assert.equal(native.open, 0); assert.ok(!geo.resting);
 }
 
 // Several users, one native watch with high accuracy.

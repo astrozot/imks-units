@@ -135,7 +135,7 @@ const MIN_FACTOR = { hike: 1, bike: 1, car: 1 / (CAR_KMH.motorway / 3.6) };
 // --- Geometry helpers ------------------------------------------------------------
 export const toGlobal = ([lon, lat]) => [(lon + 180) / 360 * WORLD, (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * WORLD];
 export const toLonLat = (x, y) => [x / WORLD * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y / WORLD))) / RAD];
-const metresPerUnit = y => EARTH / WORLD * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * y / WORLD))));
+export const metresPerUnit = y => EARTH / WORLD * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * y / WORLD))));
 export function tileRange(bounds) {
   // bounds: [west, south, east, north] → inclusive z14 tile ranges.
   const n = 2 ** ROUTE_ZOOM, [x0, y1] = toGlobal([bounds[0], bounds[1]]), [x1, y0] = toGlobal([bounds[2], bounds[3]]);
@@ -296,7 +296,7 @@ function attach(g, n, hit, length = null) {
 }
 
 // Compressed adjacency, built once all edges are known.
-function adjacency(g) {
+export function adjacency(g) {
   const n = g.xs.length, count = new Uint32Array(n + 1), edges = [];
   for (let s = 0; s < g.segA.length; s++) {
     const a = g.segA[s], b = g.segB[s], w = g.segWay[s], [fwd, back] = g.costs[w];
@@ -330,6 +330,53 @@ class Heap {
   }
 }
 
+// A new node where a place snaps to the nearest way within `metres`, or null.
+export function snapTo(g, place, metres) {
+  const [x, y] = toGlobal(place), hit = nearestSegment(g, x, y, metres / metresPerUnit(y));
+  if (!hit) return null;
+  const id = g.xs.length; g.xs.push(hit.x); g.ys.push(hit.y); g.border.push(false);
+  attach(g, id, hit, 0);
+  return { id, hit };
+}
+// The cheapest ways from node s: to `goal` (guided by the estimate h), or to
+// everything within `limit` of cost. `prev` and `before`: the edge and the node
+// each node is reached by.
+export function explore(g, adj, s, { goal = -1, h = () => 0, limit = Infinity } = {}) {
+  const n = g.xs.length, dist = new Float64Array(n).fill(Infinity), length = new Float64Array(n), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n), before = new Int32Array(n).fill(-1);
+  const heap = new Heap(); dist[s] = 0; heap.push(s, h(s));
+  while (heap.size) {
+    const u = heap.pop(); if (done[u]) continue; done[u] = 1;
+    if (u === goal) break;
+    for (let k = adj.start[u]; k < adj.start[u + 1]; k++) {
+      const v = adj.to[k], d = dist[u] + adj.cost[k];
+      if (d < dist[v] && d <= limit) { dist[v] = d; length[v] = length[u] + adj.len[k]; prev[v] = k; before[v] = u; heap.push(v, d + h(v)); }
+    }
+  }
+  return { dist, length, prev, before, done };
+}
+// The path from node s to t found by explore(), as route() returns it.
+export function tracePath(g, adj, prev, s, t) {
+  const n = g.xs.length, path = [], props = [];
+  let length = 0, seconds = 0;
+  const from = new Int32Array(adj.to.length);
+  for (let u = 0; u < n; u++) for (let k = adj.start[u]; k < adj.start[u + 1]; k++) from[k] = u;
+  for (let v = t; v !== s;) {
+    const k = prev[v]; path.push(v); props.push(adj.way[k]);
+    length += adj.len[k]; if (g.mode === 'car') seconds += adj.len[k] / carSpeed(g.ways[adj.way[k]]);
+    v = from[k];
+  }
+  path.push(s); path.reverse(); props.reverse();
+  // brunnel[i] marks a bridge or tunnel between coords[i] and coords[i + 1].
+  const coords = [], brunnel = [];
+  for (let i = 0; i < path.length; i++) {
+    const c = toLonLat(g.xs[path[i]], g.ys[path[i]]), last = coords.at(-1);
+    if (last && c[0] === last[0] && c[1] === last[1]) continue;
+    if (last) brunnel.push(['bridge', 'tunnel'].includes(g.ways[props[i - 1]]?.brunnel) ? 1 : 0);
+    coords.push(c);
+  }
+  return { coords, brunnel, length, seconds: g.mode === 'car' ? seconds : null };
+}
+
 export class RouteError extends Error { constructor(code, message) { super(message); this.code = code; } }
 // Route from a to b ([lon, lat]) on graph g. Waypoints snap to the nearest
 // usable way within `snapMetres`.
@@ -355,36 +402,8 @@ export function route(g, a, b, { snapMetres = 300 } = {}) {
       g.extra.push([s.id, t.id, length, g.segWay[s.hit.s], f, null]);
     }
   }
-  const adj = adjacency(g), n = g.xs.length;
-  const dist = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n);
-  const tx = g.xs[t.id], ty = g.ys[t.id], h = (i => Math.hypot(g.xs[i] - tx, g.ys[i] - ty) * metresPerUnit(ty) * MIN_FACTOR[g.mode] * .98);
-  const heap = new Heap(); dist[s.id] = 0; heap.push(s.id, h(s.id));
-  while (heap.size) {
-    const u = heap.pop(); if (done[u]) continue; done[u] = 1;
-    if (u === t.id) break;
-    for (let k = adj.start[u]; k < adj.start[u + 1]; k++) {
-      const v = adj.to[k], d = dist[u] + adj.cost[k];
-      if (d < dist[v]) { dist[v] = d; prev[v] = k; heap.push(v, d + h(v)); }
-    }
-  }
+  const adj = adjacency(g), tx = g.xs[t.id], ty = g.ys[t.id];
+  const { prev, done } = explore(g, adj, s.id, { goal: t.id, h: i => Math.hypot(g.xs[i] - tx, g.ys[i] - ty) * metresPerUnit(ty) * MIN_FACTOR[g.mode] * .98 });
   if (!done[t.id]) throw new RouteError('no-route', 'No connected route between these points in the available map data');
-  const path = [], props = [];
-  let length = 0, seconds = 0;
-  const from = new Int32Array(adj.to.length);
-  for (let u = 0; u < n; u++) for (let k = adj.start[u]; k < adj.start[u + 1]; k++) from[k] = u;
-  for (let v = t.id; v !== s.id;) {
-    const k = prev[v]; path.push(v); props.push(adj.way[k]);
-    length += adj.len[k]; if (g.mode === 'car') seconds += adj.len[k] / carSpeed(g.ways[adj.way[k]]);
-    v = from[k];
-  }
-  path.push(s.id); path.reverse(); props.reverse();
-  // brunnel[i] marks a bridge or tunnel between coords[i] and coords[i + 1].
-  const coords = [], brunnel = [];
-  for (let i = 0; i < path.length; i++) {
-    const c = toLonLat(g.xs[path[i]], g.ys[path[i]]), last = coords.at(-1);
-    if (last && c[0] === last[0] && c[1] === last[1]) continue;
-    if (last) brunnel.push(['bridge', 'tunnel'].includes(g.ways[props[i - 1]]?.brunnel) ? 1 : 0);
-    coords.push(c);
-  }
-  return { coords, brunnel, length, seconds: g.mode === 'car' ? seconds : null };
+  return tracePath(g, adj, prev, s.id, t.id);
 }
