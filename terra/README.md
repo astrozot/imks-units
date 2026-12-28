@@ -346,6 +346,40 @@ keeps its own saved areas and routes: to open it there, copy the link and paste
 it in Terra's **search**. This works everywhere, also with the message around
 the link. The code: share.js.
 
+### Friends: sharing your position
+
+**Options › Friends: share your position**, or *Let friends follow your
+position* in *Where am I*, sends a link that lets
+friends follow you on the map in Terra, for 3, 6, 12, 24 or 48 hours or until
+you stop. There are no accounts: whoever has the link sees where you are.
+
+- **To share**, write your name, choose for how long and tap *Send a link*.
+  Nothing is shared if the link is not sent. Use one link for each group, with
+  a note to tell them apart: each has its own end and its own *Stop*. While any
+  is on, *Sharing your position* stays on the map.
+- **To follow a friend**, open their link. They appear on the map with their
+  initial and name, and in the panel with the age of the position and your
+  distance; a tap opens the place. The marker fades after 15 minutes without news.
+  On iPhones, copy the link and paste it in Terra's search, as above.
+- **Only while Terra is open**, with the screen on and a connection: a web app
+  cannot send positions otherwise. Friends then see the last one, with its age.
+  It is no emergency service: use *Where am I* for that.
+- A position is sent after 25 m, at most every 30 seconds, and every two minutes
+  when still. Friends' positions are asked for at a similar pace.
+- *Stop* deletes the position at the relay and from friends' Terra at their next
+  update. Without a connection, that waits for the next one with Terra open.
+
+Positions pass through a small relay
+([`workers/terra-share`](../workers/terra-share/README.md)). They are encrypted
+on the phone, and the key is only in the link, after the `#`: the relay keeps
+the last position alone, unreadable, until the chosen time or for 7 days without
+news. It can still tell that a link is in use, and from which internet address.
+A friend's name is not sent to the place search; opening their place asks for the
+forecast there, as for any other place.
+
+The code: friends.js (pure) and friends-ui.js; the relay's address is
+`SHARE_RELAY` in config.js.
+
 ### Where am I
 
 A panel with your position, to read out, copy or send, also in an emergency.
@@ -582,7 +616,15 @@ the bulletin's problems (core zone: their aspects and elevations; wet snow
 only on slopes in the sun, above 1 °C or in rain). Red (avoid) above
 Munter's limits (40° moderate, 35° considerable, 30° high, one level lower
 outside the core zone; "+" half a level), orange within 5° of them; slopes
-above count one class less when only large avalanches reach. Slopes below
+above count one class less when only large avalanches reach. How far up they
+count follows the [Swiss avalanche leaflet](https://www.slf.ch/fileadmin/user_upload/SLF/Lawinen/Lawinenkunde_und_Praevention/KAT/20221218_Lawinenfolder_e-web.pdf),
+by the bulletin's level there: up to moderate only within 100 m, as care at
+most; at considerable fully within 300 m, and as care farther up; from high,
+all of them. The leaflet says "vicinity of the track" and "entire slope": the
+distances are ours (`NEAR_TRACK`, `WHOLE_SLOPE`). Slopes with a wet or gliding
+snow problem, which often release on their own, count at any distance, below
+considerable as care. The check was tried on Swiss accidents and tracks: see
+[ACCURACY.md](../ACCURACY.md#terras-avalanche-check). Slopes below
 the forecast snow line at the time you pass (as the Snow layer's, from grids
 around places ~30 km apart along the route, higher on south faces, less its
 transition width) or in the bulletin's "no snow" band are left out, so a
@@ -1595,6 +1637,8 @@ PLAYWRIGHT=/path/to/playwright-core node tests/terra-map-performance-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-follow-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-slope-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-share-browser.mjs
+node tests/terra-friends.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-friends-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-offline-route-browser.mjs
 ```
 

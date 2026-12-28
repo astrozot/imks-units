@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
+import positionRelay, { Share } from '../workers/terra-share/index.js';
 const context = vm.createContext({ TextDecoder, TextEncoder, console, Blob, Response, DecompressionStream });
 vm.runInContext(fs.readFileSync(new URL('../terra/vendor/pmtiles.js', import.meta.url), 'utf8'), context);
 const tileId = context.pmtiles.zxyToTileId;
@@ -85,4 +86,23 @@ export function trailWays(ways) {
     if (own) for (const [x, y] of nodes) { int(x); int(y); }
   }
   return Buffer.concat(parts);
+}
+
+// The relay for shared positions (workers/terra-share) with its storage in
+// memory: fetch(request), the objects by id, and alarms() for those due.
+export function shareRelay() {
+  const objects = new Map();
+  const object = id => {
+    if (!objects.has(id)) {
+      const data = new Map(), o = { data, alarm: null };
+      o.share = new Share({ storage: { get: async k => data.get(k), put: async (k, v) => { data.set(k, structuredClone(v)); }, deleteAll: async () => data.clear(), getAlarm: async () => o.alarm, setAlarm: async t => { o.alarm = t; }, deleteAlarm: async () => { o.alarm = null; } } });
+      objects.set(id, o);
+    }
+    return objects.get(id);
+  };
+  const env = { ALLOWED_ORIGINS: 'https://astrozot.github.io', SHARES: { idFromName: id => id, get: id => ({ fetch: (url, options) => object(id).share.fetch(new Request(url, options)) }) } };
+  return {
+    objects, fetch: request => positionRelay.fetch(request, env),
+    async alarms() { for (const o of objects.values()) if (o.alarm !== null && o.alarm <= Date.now()) { o.alarm = null; await o.share.alarm(); } },
+  };
 }

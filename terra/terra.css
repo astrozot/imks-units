@@ -978,6 +978,19 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 /* Where am I: coordinates large enough to read out over the phone. */
 .here-entry { margin: 4px 0 12px; }
 .here-entry button { flex: 1; justify-content: center; background: #c3362d; color: #fff; }
+.friends-entry { margin: 0 0 12px; }
+.friends-entry button { flex: 1; justify-content: center; }
+/* Friends: their panel, and their positions on the map (friends-ui.js). */
+.friends-list { margin-bottom: 8px; }
+.friends-list b, .friend-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#friends-list b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--c); }
+.share-form .actions { margin-top: 2px; }
+.share-form select { width: 100%; min-height: 42px; }
+.share-chip .rec-dot { background: #1f6fb5; }
+.friend { z-index: 1; width: 30px; height: 30px; padding: 0; background: none; border: 0; cursor: pointer; }
+.friend-dot { position: absolute; inset: 0; display: grid; place-items: center; box-sizing: border-box; border: 3px solid #fff; border-radius: 50%; background: var(--c); color: #fff; font-size: .85rem; font-weight: 700; line-height: 1; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); }
+.friend-name { position: absolute; left: 50%; top: 32px; max-width: 120px; transform: translateX(-50%); padding: 1px 7px; border-radius: 9px; background: rgba(255, 255, 255, .92); color: #1d2b26; font-size: .74rem; font-weight: 650; }
+.friend.old .friend-dot { background: #8b9499; } .friend.old .friend-name { color: #5b666b; }
 .sos-contacts { margin: 0 0 14px; padding: 0 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
 .sos-contacts[open] { padding-bottom: 14px; }
 .sos-contacts summary { min-height: 48px; padding: 12px 0; cursor: pointer; color: var(--ink); font-size: 1rem; font-weight: 600; }

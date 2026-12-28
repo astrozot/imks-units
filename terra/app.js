@@ -14,7 +14,7 @@ import './aerial-coverage.js';
 import './aerial.js';
 import './geology-tiles.js';
 import { mountainViewer } from './mountains.js';
-import { APP_SHELL_VERSION, WEATHER_PACK } from './config.js';
+import { APP_SHELL_VERSION, WEATHER_PACK, SHARE_RELAY } from './config.js';
 import { offerUpdates } from '../js/updateoffer.js';
 import { weatherPack } from './weather-pack.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
@@ -32,6 +32,7 @@ import { placesUI } from './places-ui.js';
 import { followRoute } from './follow-ui.js';
 import { whereAmI } from './here-ui.js';
 import { placeLink, readLink, sendLink } from './share.js';
+import { friendsUI } from './friends-ui.js';
 import { areaContains, areaBoxes, areaOutline, savedAlong, replaces } from './offline-route.js';
 import { positionLog } from './log-ui.js';
 import { validLog } from './position-log.js';
@@ -442,7 +443,7 @@ $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
 }));
 
 // --- Sheets --------------------------------------------------------------------
-const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet', 'corrections-sheet', 'here-sheet'];
+const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet', 'corrections-sheet', 'here-sheet', 'friends-sheet'];
 const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places', 'log-sheet': 'open-track' };
 function openSheet(id) {
   if (openSheetId === 'point-sheet' && id !== 'point-sheet') corrections.leave();
@@ -461,6 +462,7 @@ function openSheet(id) {
   if (id === 'corrections-sheet') corrections.opened();
   if (id === 'log-sheet') positions.opened();
   if (id === 'here-sheet') here.opened(); else here.closed();
+  if (id === 'friends-sheet') friends.opened();
   showCenter();
 }
 const closeSheet = () => { if (openSheetId) openSheet(null); };
@@ -873,6 +875,7 @@ function openLink(link) {
   if (viewer.isOpen()) viewer.close();
   if (search.isOpen()) search.close();
   if (link.kind === 'broken') { notice('This link is not complete: ask for it again.'); return; }
+  if (link.kind === 'friend') { friends.add(link); return; }
   if (link.kind === 'place') {
     const { lat, lon, name, elevation } = link, type = Object.hasOwn(KIND, link.type) ? link.type : undefined;
     map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 14) });
@@ -1018,6 +1021,16 @@ $('open-here').onclick = () => {
   if (geolocate?._setup && (!geolocate._watchState || geolocate._watchState === 'OFF')) { here.open(); $('locate').onclick(); return; }
   here.open();
 };
+// --- Friends: your position for them, theirs on the map -----------------------------
+const friends = friendsUI({ relayURL: SHARE_RELAY, notice, remember, remembered, openSheet, showPoint: options => showPoint(options),
+  distanceTo: place => lastFix ? formatDistance(distance(lastFix, place)) : null,
+  // In the middle of the map left free by the panel.
+  reveal: ([lat, lon]) => {
+    if (!map) return;
+    const [x, y] = visiblePoint(), size = map.getContainer().getBoundingClientRect();
+    map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 13) });
+    map.panBy([size.width / 2 - x, size.height / 2 - y], { duration: 0 });
+  } });
 $('open-track').onclick = () => openSheet(openSheetId === 'log-sheet' ? null : 'log-sheet');
 
 // --- Overlays: saved areas and the download frame ---------------------------------
@@ -1825,7 +1838,7 @@ function createMap() {
   map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } if (onMe(event.point, 20)) { here.open(); return; } inspect(event); });
   map.on('error', () => {});
   map.on('load', () => {
-    addOverlays(); mine.attach(map); planner.attach(map); follow.attach(map); corrections.attach(map); places.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
+    addOverlays(); mine.attach(map); planner.attach(map); follow.attach(map); corrections.attach(map); places.attach(map); friends.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
   map.on('idle', () => { coverageStatus(); showCenter(); });
   addEventListener('resize', showCenter);
   // (Sheets change size as they open, fill or are dragged.)
@@ -1857,6 +1870,7 @@ async function start() {
   coverageStatus();
   for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-track', 'open-places']) $(id).disabled = false;
   positions.start();
+  friends.start();
   announceUpdate();
   if (await reportInterrupted()) return;
   // Offline maps live behind the status cloud: say so once, until an area is saved.

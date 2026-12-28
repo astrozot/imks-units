@@ -58,6 +58,23 @@ assert.equal(classify({ slope: 28, aspect: 270, ele: 2500, alpha: null }, b, mor
 assert.equal(classify({ slope: 38, aspect: 45, ele: 2500, alpha: 30 }, b, morning).cls, 2);
 assert.equal(classify({ slope: 38, aspect: 45, ele: 2500, alpha: 26 }, b, morning).cls, 1);
 assert.equal(classify({ slope: 38, aspect: 45, ele: 2500, alpha: 22 }, b, morning), null);
+// How far up: near the track to moderate (care at most), the whole slope at
+// considerable (care beyond), everything from high.
+const rated = (level, type = 'wind_slab') => parseBulletins(caaml(+day, +day + 864e5, [{ mainValue: level }], [{ problemType: type, aspects: ['NE'], validTimePeriod: 'all_day' }]), 'XX')[0];
+const above = (level, dist, type, slope = 42) => classify({ slope, aspect: 45, ele: 2500, alpha: 30, dist }, rated(level, type), morning)?.cls ?? 0;
+assert.deepEqual([99, 101, 900].map(d => above('moderate', d)), [1, 0, 0], 'moderate: the vicinity of the track');
+assert.deepEqual([99, 299, 301, 900].map(d => above('considerable', d)), [2, 2, 1, 1], 'considerable: the entire slope');
+assert.deepEqual([99, 900].map(d => above('high', d)), [2, 2], 'high: the runout zone too');
+assert.equal(classify({ slope: 42, aspect: 45, ele: 2500, alpha: null, dist: 0 }, rated('moderate'), morning).cls, 2, 'the slope you are on is judged as ever');
+// Wet and gliding snow release on their own: from any distance, care below considerable.
+for (const type of ['wet_snow', 'gliding_snow']) {
+  assert.deepEqual([99, 900].map(d => above('moderate', d, type)), [1, 1], type);
+  assert.deepEqual([99, 900].map(d => above('considerable', d, type)), [2, 2], type);
+}
+assert.equal(classify({ slope: 42, aspect: 45, ele: 2500, alpha: 30, dist: 900 }, rated('moderate', 'wet_snow'), morning, { wet: false }), null, 'wet snow only while warming');
+assert.equal(classify({ slope: 42, aspect: 225, ele: 2500, alpha: 30, dist: 900 }, rated('moderate', 'gliding_snow'), morning), null, 'not outside its core zone');
+// Outside the core zone the steepness is judged one level lower, the distance is not.
+assert.deepEqual([299, 301].map(d => classify({ slope: 42, aspect: 225, ele: 2500, alpha: 30, dist: d }, rated('considerable'), morning)?.cls ?? 0), [2, 1], 'the bulletin’s level sets the distance');
 
 // Warming: a south slope in the noon sun; a north slope in the cold shade.
 assert.equal(warming({ slope: 35, aspect: 180, ele: 2000 }, { alt: 25, az: 180 }, { temperature: -8, ele: 2000, cloud: 10 }), true);

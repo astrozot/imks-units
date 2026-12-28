@@ -24,6 +24,11 @@
 //   low, only extremely steep slopes (≥ 40°) are flagged. A "+" (the Swiss
 //   3+) counts half a level. Slopes above count one class less when only
 //   large avalanches reach the route.
+// - How far up (classAbove): as in the Swiss avalanche leaflet, near the
+//   track below considerable, the whole slope at considerable, the runout
+//   zone too from high. Wet and gliding snow, which often release on their
+//   own, count from everywhere at every level. Checked against Swiss
+//   accidents and tracks: ACCURACY.md.
 // - Snow: slopes below the forecast snow line (the Snow layer's, from the
 //   snow depths of nearby places, higher on south faces) or in a bulletin's
 //   "no snow" band are left out: a rating for "all elevations" does not put
@@ -62,6 +67,18 @@ export const AVALANCHE_ATTRIBUTION = 'Avalanche bulletins: the EAWS warning serv
 // large and very large (danger ≥ 4).
 const FULL_REACH = 28;
 const reach = L => L >= 4 ? 20 : L >= 3 ? 24 : FULL_REACH;
+// How far (m) slopes above the route count: "the vicinity of the track" and
+// "the entire slope" of the Swiss leaflet, which gives no distances.
+export const NEAR_TRACK = 100, WHOLE_SLOPE = 300;
+const RELEASE_ALONE = new Set(['wet_snow', 'gliding_snow']);
+// The class of a slope above the route, from its class by steepness, the
+// bulletin's level (also outside the core zone, where only the steepness is
+// judged one level lower), its distance and the problems whose core zone it is in.
+function classAbove(cls, D, dist, core) {
+  const alone = core.some(p => RELEASE_ALONE.has(p.type));
+  if (D < 3) return alone || dist <= NEAR_TRACK ? Math.min(cls, 1) : 0;
+  return D >= 4 || alone || dist <= WHOLE_SLOPE ? cls : Math.min(cls, 1);
+}
 // Steepness limits (°) at an effective level L (1–5, halves for "+").
 export function limits(L) {
   if (L < 1.5) return { orange: 40, red: Infinity };
@@ -134,6 +151,7 @@ export function classify(slope, b, time, { wet = true } = {}) {
   if (cls && slope.alpha != null) {
     if (slope.alpha < reach(L)) cls = 0;
     else if (slope.alpha < FULL_REACH) cls--;
+    cls = classAbove(cls, D, slope.dist ?? 0, core);
   }
   return cls ? { cls, D, L, core } : null;
 }
@@ -288,8 +306,8 @@ export function woodMask(buffer, size = 512) {
 // The slopes that matter at one route sample ({ at, t, lat, lon, ele }):
 // the steepest within `near` metres up to 55° over ~50 m (steeper: rock;
 // alpha null) and those above that can
-// reach it, one per aspect (16), 100 m of elevation, reach band and forest or
-// not (the steepest). Each { slope, aspect, ele, alpha, dist, forest }.
+// reach it, one per aspect (16), 100 m of elevation, reach band, distance band
+// (NEAR_TRACK, WHOLE_SLOPE) and forest or not (the steepest). Each { slope, aspect, ele, alpha, dist, forest }.
 export function slopesAt(sample, grid, { radius = 1200, near = 15, stride = 2 } = {}) {
   const [fx, fy] = grid.project(sample.lat, sample.lon), ix = Math.round(fx), iy = Math.round(fy), mpp = grid.mpp(fy);
   const h0 = Number.isFinite(sample.ele) ? sample.ele : grid.height(ix, iy);
@@ -330,7 +348,7 @@ export function slopesAt(sample, grid, { radius = 1200, near = 15, stride = 2 } 
     }
     if (!clear) continue;
     const forest = grid.wooded(ix + dx, iy + dy);
-    const key = `${Math.round(c.aspect / 22.5) % 16},${Math.round(c.ele / 100)},${alpha >= FULL_REACH ? 0 : alpha >= 24 ? 1 : 2},${+forest}`, old = kept.get(key);
+    const key = `${Math.round(c.aspect / 22.5) % 16},${Math.round(c.ele / 100)},${alpha >= FULL_REACH ? 0 : alpha >= 24 ? 1 : 2},${dist <= NEAR_TRACK ? 0 : dist <= WHOLE_SLOPE ? 1 : 2},${+forest}`, old = kept.get(key);
     if (!old || c.slope > old.slope) kept.set(key, { slope: c.slope, aspect: c.aspect, ele: c.ele, alpha, dist, forest });
   }
   out.slopes.push(...kept.values());
@@ -449,6 +467,8 @@ const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
 const DAY = { format: ms => new Date(ms).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric' }) };
 export const CLASS_COLOURS = ['', '#f08c00', '#d42a1e'];
 const escapeHTML = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+const REACH_NOTE = 'Slopes above the route count within 100 m up to moderate danger, as care at most; at considerable fully within 300 m, and as care farther up; at high, all of them. Slopes with a wet or gliding snow problem count at any distance, below considerable as care. No warning does not mean that a slope is safe.';
 
 // A stretch is shown this far (m) beyond its first and last points.
 const MARGIN = 20;
@@ -608,7 +628,7 @@ export function routeAvalanche(root, { demTile, mapTile = null, conditions = () 
     list.innerHTML = found.map((s, i) => `<li data-level="${s.cls}"><button type="button" data-i="${i}"><b>${t(s.cls === 2 ? 'Avoid' : 'Care')}</b> ${km(s.from)}${km(s.to) !== km(s.from) ? `–${km(s.to)}` : ''} ${tf('at {1}:', clock(s.points[0].time))} ${escapeHTML(describe(s))}.${s.forest ? ` <span class="av-forest">${t('Steep slope in forest: may be less exposed if the trees are dense.')}</span>` : ''}</button></li>`).join('');
     list.hidden = !found.length;
     for (const b of list.querySelectorAll('button')) b.onclick = () => onFocus(found[Number(b.dataset.i)]);
-    source.innerHTML = `${t('Each point of the route every 40 m is checked against the bulletin at the time you get there: the steepest slope within 15 m, and the slopes above (25–55° over ~50 m, facing the route, within 1.2 km) that avalanches from them could reach. Red: steeper than the reduction method allows at that danger level (40° moderate, 35° considerable, 30° high; one level lower outside the problems’ aspects and elevations); orange: within 5° of it. Wet snow counts only where the slope is in the sun or above freezing.')} ${t(snowGrids.some(Boolean) ? 'Slopes below the forecast snow line or in the bulletin’s “no snow” band are left out.' : 'Slopes below the forecast snow line (not loaded) or in the bulletin’s “no snow” band are left out.')} ${t('Terrain from a ~13 m elevation model: cornices, small terrain traps and the actual snow are not seen. Forest comes from the map, which does not tell how dense it is: it is only noted and never lowers a warning.')} <b>${t('A planning aid only: read the full bulletin and judge on the spot.')}</b> ${t(AVALANCHE_ATTRIBUTION)}.`;
+    source.innerHTML = `${t('Each point of the route every 40 m is checked against the bulletin at the time you get there: the steepest slope within 15 m, and the slopes above (25–55° over ~50 m, facing the route, within 1.2 km) that avalanches from them could reach. Red: steeper than the reduction method allows at that danger level (40° moderate, 35° considerable, 30° high; one level lower outside the problems’ aspects and elevations); orange: within 5° of it. Wet snow counts only where the slope is in the sun or above freezing.')} ${t(REACH_NOTE)} ${t(snowGrids.some(Boolean) ? 'Slopes below the forecast snow line or in the bulletin’s “no snow” band are left out.' : 'Slopes below the forecast snow line (not loaded) or in the bulletin’s “no snow” band are left out.')} ${t('Terrain from a ~13 m elevation model: cornices, small terrain traps and the actual snow are not seen. Forest comes from the map, which does not tell how dense it is: it is only noted and never lowers a warning.')} <b>${t('A planning aid only: read the full bulletin and judge on the spot.')}</b> ${t(AVALANCHE_ATTRIBUTION)}.`;
     onChange();
   }
   // The chart band and the map overlay.

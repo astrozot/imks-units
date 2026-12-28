@@ -387,6 +387,44 @@ stellar and planetary reductions above.
 | Stars in a photo | Stars detected in the photo are matched to the catalog (about V 6.5; V 8 and 9.5 at the 10× and 20× levels) by a quad index, or, failing that, with the photo's time, place and tilt; that solve is made on the refracted horizon sky and then refitted on the same stars' J2000 directions (since 23 December 2026: before, its camera was used unchanged and everything drawn over the photo, and its WCS, lay about one refraction low, 1.4 px on average in the synthetic test). The camera is a pinhole with two radial distortion terms and, for fields over 30°, a fitted optical centre. Catalog J2000 directions are used without proper motion. When the photo gives its time and place (since 23 December 2026), the camera is then refitted on the apparent sky and sees through the air: true directions are raised by the standard refraction (Sæmundsson) scaled to the density of standard air at the place's height, so the refraction's change across the frame is followed (in the synthetic test, the worst star 9.2 px off with a J2000 camera, 0.4 px through the air; rms 0.44 → 0.32 px). The temperature and pressure of the day are not known: about 1% of the refraction for 3 °C or 10 hPa, a few tenths of a pixel at most except at the horizon. The viewer says when refraction was fitted. Without time and place, refraction and aberration are absorbed into a J2000 camera, and differential refraction is not (several pixels near the horizon). Fisheyes, tangential distortion, panoramas and stacked or heavily edited images are not modelled. The time is EXIF's with its offset, else the GPS time, else the clock read in the time zone of the photo's GPS place (offline zone map; since 23 December 2026), else in the device's own zone, which the viewer then says, as it says the zone of the place; without GPS the Moon is drawn from the Earth's centre (up to about 1° off), which the viewer also says | Synthetic photos ([test](tests/platesolve.mjs); [study](work/plate-solving/README.md)): 0.02–0.5 px median precision, focal length within 0.1%, no false identifications. Against a local astrometry.net (its own detections, solving blind) on five real photos, both find the same field: centres within 2 px, scale within 0.1%, roll within 0.1°. Scored on the same stars, Coelum fits as many about as closely (0.18–2.4 px rms, against 0.22–2.2 px). Where there are stars they agree to a median of 0.1–1.6 px; in corners and over the ground, where both extrapolate, they part by up to tens of pixels on 12 MP frames ([study](work/plate-solving/README.md), [test](tests/platesolve-astrometry.mjs)). The refraction fit is checked on synthetic photos only On two real photos reaching 2° above the horizon the predicted refraction brings the misfit below 6° from 2.5 to 0.3 px and from 2.7 to 0.5 px; the strength fitted from the stars is 0.910 ± 0.011 (predicted 0.949) and 0.819 ± 0.011 (predicted 0.818; this photo's clock was corrected by 2 h 49 min) ([check](tests/platesolve-refraction.mjs)) |
 | Saved AVM/WCS | ICRS TAN projection with its reference pixel on the lens axis (CRPIX 1-based, Y up) and SIP distortion (order 3–7, fitted within 0.05 px where it converges) in `Spatial.FITSheader`; the AVM-native scale and rotation fields are TAN only. When refraction was fitted, SIP absorbs it with the lens's distortion: within 0.01 px (order 7) for a 64° field whose lower edge is 15° up, but 1 to 7 px at the lower edge of fields that reach the horizon, where the refraction bends faster than an order-7 polynomial follows. It inherits the solve's refraction and distortion errors | Round trips through the app's own WCS code ([test](tests/avm.mjs)); read back through astropy (wcslib) and PyAVM: the app and wcslib agree to 10⁻⁶″, and the saved WCS follows Coelum's camera within 0.03 px for a wide phone lens in all orientations, mirrored or saved smaller. A 13 mm ultrawide is 0.3 px off, or 20–27 px with strong barrel distortion, beyond what TAN-SIP can hold; the saved quality then says so ([test](tests/avm-wcslib.mjs)). (Before 23 December 2026 the misfit was not measured in the corners and could be reported two to three times too small.) |
 
+## Terra's avalanche check
+
+Tried on 28 December 2026 with Terra's own code (`terra/avalanche.js`) and
+elevation tiles, at noon, for dry snow, without the forecast snow line:
+
+- **Accidents**: 2,226 Swiss avalanche accidents on ski tours and off piste since
+  October 2001, located to 100 m or better, with the danger level and core zone
+  recorded for each ([SLF, EnviDat](https://www.envidat.ch/dataset/aa035efb-630a-4b7f-a406-f7a579a74de9)).
+- **Triggered or not**: 265 places where people triggered avalanches and 3,377
+  points of ordinary ski-tour GPS tracks, winter 2023/24, with that day's bulletin
+  ([Techel et al., EnviDat](https://www.envidat.ch/dataset/f821b651-245a-47b6-95d4-64c5497b8b21)).
+- **Routes**: 154 of swisstopo's ski routes chosen at random, every 40 m, with an
+  assumed bulletin (core zone NW to E above 2,200 m).
+
+| | Slopes above within 1.2 km at every level (before) | As the Swiss leaflet (now) | Only the slope you are on |
+|---|---|---|---|
+| "Avoid" where people triggered avalanches | 79 % | 66 % | 59 % |
+| "Avoid" at ordinary track points | 52 % | 13 % | 4 % |
+| Ratio of the two (95 % interval) | 1.5 (1.4–1.6) | 5.1 (4.5–5.8) | 14 (12–17) |
+| Accidents with any warning | 87 % | 83 % | 76 % |
+| Fatal accidents with any warning | 88 % | 85 % | 80 % |
+| Routes with an "avoid" stretch, moderate | 71 % | 23 % | 23 % |
+| Length of the routes at "avoid", moderate | 34 % | 1 % | 1 % |
+| Length of the routes at "avoid", considerable | 59 % | 34 % | 4 % |
+
+The slope you are on tells dangerous places from ordinary ones well. The slopes
+above did not, because they counted from too far: that is why the rule was
+changed. About one accident in six still has no warning.
+
+What this does not show:
+
+- how well Terra warns of avalanches from above: the records say where the
+  avalanche started, not where the people were;
+- anything about wet and gliding snow, which therefore keep the wider reach;
+- a probability: how the track points were selected is not described, so the
+  ratios only compare rules with each other;
+- how Terra compares with White Risk or Skitourenguru.
+
 ## Known defects
 
 None recorded at present. Those found in the review of 23 December 2026 (minor

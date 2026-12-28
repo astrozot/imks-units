@@ -4,6 +4,7 @@
 //   #place=45.86724,10.85986&name=…&type=alpine_hut&ele=2034
 //   #route=<points>&straight=0.3&loop=1&name=…&mode=hike   (routed again)
 //   #track=<part>.<part>&name=…&mode=hike                  (the line itself)
+//   #friend=<id>.<key>&name=…                             (friends.js)
 // The mode comes last: a link cut short on its way is told from a whole one.
 import { simplify } from './track-file.js';
 
@@ -47,6 +48,8 @@ export function unpackLine(text) {
 const cleanName = name => [...String(name || '').replace(/[\p{Cc}\p{Cs}\p{Bidi_Control}]+/gu, ' ').trim()].slice(0, MAX_NAME).join('');
 const named = name => cleanName(name) ? `&name=${encodeURIComponent(cleanName(name)).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16)}`)}` : '';
 
+// Where a friend's position is read, with its key: a secret between you.
+export const friendLink = (base, { id, key, name }) => `${base}#friend=${id}.${key}${named(name)}`;
 // { lat, lon, name, type, elevation }: type is the map's own ("alpine_hut").
 export function placeLink(base, { lat, lon, name, type, elevation }) {
   return `${base}#place=${lat.toFixed(5)},${lon.toFixed(5)}${named(name)}${type ? `&type=${type}` : ''}${Number.isFinite(elevation) ? `&ele=${Math.round(elevation)}` : ''}`;
@@ -67,9 +70,9 @@ export function routeLink(base, { mode, name, points, loop, parts }) {
 }
 
 // What a link (or a message holding one) shares: { kind: 'place', … },
-// { kind: 'route', … }, { kind: 'broken' }, or null when it is no such link.
+// { kind: 'route', … }, { kind: 'friend', … }, { kind: 'broken' }, or null when it is no such link.
 export function readLink(text) {
-  const found = String(text).match(/#((?:place|route|track)=[^\s<>"]*)/);
+  const found = String(text).match(/#((?:place|route|track|friend)=[^\s<>"]*)/);
   if (!found) return null;
   // (In a message, the full stop or bracket after the link is not part of it.)
   const p = new URLSearchParams(found[1].replace(/[).,;:!?\]]+$/, '')), name = cleanName(p.get('name')), broken = { kind: 'broken' };
@@ -78,6 +81,10 @@ export function readLink(text) {
     if (!at || Math.abs(+at[1]) > 90 || Math.abs(+at[2]) > 180) return broken;
     const ele = /^-?\d{1,4}$/.test(p.get('ele') || '') ? +p.get('ele') : null;
     return { kind: 'place', lat: +at[1], lon: +at[2], name, type: /^[a-z_]{1,40}$/.test(p.get('type') || '') ? p.get('type') : '', elevation: ele };
+  }
+  if (p.has('friend')) {
+    const secret = p.get('friend').match(/^([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{22})$/);
+    return secret ? { kind: 'friend', id: secret[1], key: secret[2], name } : broken;
   }
   const mode = p.get('mode');
   if (!MODES.includes(mode)) return broken;

@@ -1,0 +1,10 @@
+{
+  "name": "terra-share",
+  "main": "index.js",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "vars": { "ALLOWED_ORIGINS": "https://astrozot.github.io" },
+  "durable_objects": { "bindings": [{ "name": "SHARES", "class_name": "Share" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Share"] }]
+}

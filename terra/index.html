@@ -94,6 +94,7 @@
       <p id="follow-weak" class="follow-rest" hidden>Your position is uncertain here.</p>
     </section>
     <button id="rec-chip" class="rec-chip" type="button" hidden aria-label="Track recording"><span class="rec-dot" aria-hidden="true"></span><span id="rec-chip-text"></span></button>
+    <button id="share-chip" class="rec-chip share-chip" type="button" hidden aria-label="Friends"><span class="rec-dot" aria-hidden="true"></span><span id="share-chip-text"></span></button>
     <button id="slope-key" class="slope-key" type="button" hidden aria-label="Slope steepness: what the colours mean"></button>
     <span id="terrain-status" class="sr-only" aria-live="polite"></span>
   </header>
@@ -350,6 +351,7 @@
     <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="settings-title">Options</h2><button class="icon" data-close type="button" aria-label="Close options"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
       <div class="actions here-entry"><button id="open-here" type="button"><svg aria-hidden="true"><use href="#i-locate"/></svg><span>Where am I · Emergency</span></button></div>
+      <div class="actions friends-entry"><button id="open-friends" type="button"><svg aria-hidden="true"><use href="#i-share-link"/></svg><span>Friends: share your position</span></button></div>
       <details id="sos-contacts" class="sos-contacts">
         <summary><span>Emergency contacts</span><span id="sos-count" class="sos-count" translate="no"></span></summary>
         <p class="hint">Add now the people to reach in an emergency: “Send by SMS” will write to those ticked. They stay on this device.</p>
@@ -440,6 +442,7 @@
         <a id="here-call" class="call" role="button" href="tel:112">Call 112</a>
       </div>
       <p class="hint">112 is the emergency number in Europe and many other countries. The SMS goes only to the people you choose, not to the rescuers, and only once you send it from your SMS app.</p>
+      <div class="actions"><button id="here-live" type="button">Let friends follow your position</button></div>
       <dl id="here-rows" class="rows"></dl>
       <h3>SMS to</h3>
       <p id="here-nobody" class="hint">Nobody yet: your SMS app will ask. Contacts added here stay on this device.</p>
@@ -450,6 +453,28 @@
         <label>Phone number<input id="here-number" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="+39 …" enterkeyhint="done"></label>
         <div class="actions pair"><button id="here-cancel" type="button">Cancel</button><button class="primary" type="submit">Save</button></div>
       </form>
+    </div>
+  </section>
+
+  <!-- Friends: your position for them, theirs for you (friends-ui.js) -->
+  <section id="friends-sheet" class="sheet" hidden aria-labelledby="friends-title">
+    <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="friends-title">Friends</h2><button class="icon" data-close type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body">
+      <div id="friends-seen" hidden>
+        <h3>Your friends</h3>
+        <ul id="friends-list" class="log-list friends-list"></ul>
+      </div>
+      <h3>Share your position</h3>
+      <ul id="shares-list" class="log-list friends-list"></ul>
+      <p id="shares-state" class="hint" role="status" hidden></p>
+      <form id="share-form" class="place-form share-form">
+        <label>Your name, as friends will see it<input id="share-name" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
+        <label>Shared with (a note only for you)<input id="share-label" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
+        <label>For how long<select id="share-hours"><option value="3">3 hours</option><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option><option value="48">48 hours</option><option value="0">Until I stop</option></select></label>
+        <div class="actions"><button id="share-start" class="primary" type="submit"><svg aria-hidden="true"><use href="#i-share-link"/></svg>Send a link</button></div>
+      </form>
+      <p class="hint">Whoever has the link sees where you are, until the time is over or you stop. Your position is sent only while Terra is open with the screen on and there is a connection; otherwise friends see the last one, with its age.</p>
+      <p class="hint">It is encrypted on this device, and only the link can open it. To follow a friend, open their link, or copy it and paste it in Terra’s search.</p>
     </div>
   </section>
 
