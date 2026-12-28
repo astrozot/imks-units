@@ -230,6 +230,39 @@ vibrate; iPhones do not let web apps do that.
 The code: follow.js (position along the route, warnings), follow-turns.js
 (junctions, computed in route-worker.js) and follow-ui.js (card, voice, map).
 
+### Saving a route for offline use
+
+*Save for offline use* (under *Follow this route*) keeps on the device what
+the route needs without a connection:
+
+- the map and elevations within about 1.5 km of it, and an overview of the area
+  around (some 20 MB for a 20 km route), with signed routes and huts;
+- the route's line as it was routed. A planned route is worked out again
+  whenever Terra starts; a saved one comes back as it was, instead of being
+  routed approximately on the device. While online too, for 30 days: then it
+  is asked of BRouter again;
+- the forecast at places along it, renewed when Terra is open online and it is
+  older than 3 hours, like that of saved areas.
+
+The avalanche bulletin is kept whenever the route is shown online (yesterday's
+to tomorrow's, as published by then): open the route the evening before to
+have the newest one.
+
+The button then reads *Ready offline*, with the age of the forecast. It looks
+at the map really on the device, so a route inside a saved area is ready
+without saving it, and a route changed beyond what is saved offers *Save the
+rest*. Starting to follow a route that is not all saved brings a reminder. Tap
+the button while it saves to cancel; keep Terra open until it ends.
+
+Saved routes are listed with the saved areas in **Offline**, marked *Along a
+route*: shown, checked, updated and removed there. Files are shared with other
+areas, and the same limits per download apply (a very long route may have to be
+split). They have no offline panoramas; save an area for those. Beside the
+route the detailed map is empty offline, and Terra says that place is not saved.
+
+The code: offline-route.js (what a strip covers), stripPlan in download.js, and
+the button in app.js.
+
 ### Sharing a place or a route
 
 The small share symbol (Apple's on its devices, the three dots elsewhere), beside *Route* in the route sheet and among the small
@@ -1405,6 +1438,7 @@ node tests/terra-map-performance.mjs
 node tests/terra-route.mjs
 node tests/terra-follow.mjs
 node tests/terra-share.mjs
+node tests/terra-offline-route.mjs
 node tests/terra-places.mjs
 node tests/radar.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-browser.mjs
@@ -1413,6 +1447,7 @@ PLAYWRIGHT=/path/to/playwright-core node tests/terra-walking-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-map-performance-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-follow-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-share-browser.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-offline-route-browser.mjs
 ```
 
 The browser check uses synthetic vector and elevation archives and blocks

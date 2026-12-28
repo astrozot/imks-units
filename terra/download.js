@@ -6,6 +6,7 @@ import { downloadWalkingTerrain } from './terrain-region.js';
 import { verifyTerrainPackage, terrainCacheName, sourceHash as hash, OSM_VERSIONS_URL, osmVersionsFile } from './terrain-source.js';
 import { savedKey, entryKey, tileVersion, planetTile, sharedTiles, savedWriter, holdingStore, sweepSavedTiles, savedMapVersions, reuseMapTile, newestFirst } from './saved-tiles.js';
 import { OSM_WATER_TILEJSON } from '../js/terrainosmwater.js';
+import { tilesAlong } from './offline-route.js';
 import './aerial-coverage.js';
 import './aerial.js';
 import './trails.js';
@@ -40,6 +41,25 @@ export function downloadPlan(bounds) {
   if (base.length > MAX_BASE_TILES) throw new Error(`Too large here: this area needs ${base.length.toLocaleString()} map tiles, and OpenFreeMap allows 3,000 per download. Choose a smaller size, or save it as several neighbouring areas.`);
   const dem = tileJobs(bounds, 0, 12, 1);
   return { base, dem, total: base.length + dem.length };
+}
+// The same along a route (lines of [lon, lat]): the detailed tiles within about
+// 1.5 km of it, and the overview of the box around it. → also its bounds.
+export const STRIP_MARGIN = 1500;
+export function stripPlan(lines) {
+  const all = lines.flat(), dy = STRIP_MARGIN / 111195, lats = all.map(p => p[1]), lons = all.map(p => p[0]);
+  if (!all.length || !all.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[1]) <= 80)) throw new Error('Invalid download bounds.');
+  const [south, north] = lats.reduce(([a, b], v) => [Math.min(a, v), Math.max(b, v)], [90, -90]), [west, east] = lons.reduce(([a, b], v) => [Math.min(a, v), Math.max(b, v)], [180, -180]);
+  const dx = dy / Math.cos(Math.max(Math.abs(south), Math.abs(north)) * Math.PI / 180), bounds = [Math.max(-180, west - dx), south - dy, Math.min(180, east + dx), north + dy];
+  const job = key => { const [z, x, y] = key.split('/').map(Number); return { z, x, y, key }; }, up = (key, by) => { const { z, x, y } = job(key); return `${z - by}/${x >> by}/${y >> by}`; };
+  const full = [...tilesAlong(lines, 14, STRIP_MARGIN)], tooLong = () => new Error('This route is too long to save at once: split it in two.');
+  if (full.length > MAX_BASE_TILES) throw tooLong();
+  const base = [...tileJobs(bounds, 0, 11), ...[...new Set([2, 1, 0].flatMap(by => full.map(key => up(key, by))))].map(job)];
+  if (base.length > MAX_BASE_TILES) throw tooLong();
+  // (With their neighbours from zoom 8, where contours start: these read across tile edges.)
+  const around = new Set();
+  for (const z of [11, 12]) for (const key of tilesAlong(lines, z, STRIP_MARGIN)) { const { x, y } = job(key); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (x + i >= 0 && y + j >= 0 && x + i < 2 ** z && y + j < 2 ** z) around.add(`${z}/${x + i}/${y + j}`); }
+  const dem = [...tileJobs(bounds, 0, 7), ...tileJobs(bounds, 8, 10, 1), ...[...around].map(job)];
+  return { base, dem, total: base.length + dem.length, bounds };
 }
 // Aerial photos for offline use: national orthophotos only (Esri's terms do
 // not allow storing its imagery), from z8 to the deepest zoom up to 16
@@ -108,8 +128,11 @@ export async function downloadArea(options) {
   try { return await holdingStore(() => saveArea(options)); }
   finally { await sweepSavedTiles().catch(() => {}); }
 }
-async function saveArea({ name, bounds, signal, progress = () => {}, relay = TILE_RELAY, beforeCommit = async () => {}, walking = false, aerial = false }) {
-  const plan = downloadPlan(bounds), photos = aerial ? aerialPlan(bounds) : { jobs: [], maxzoom: null }, id = crypto.randomUUID(), writer = savedWriter(await sharedTiles());
+// `strip` ({ lines, legs, forecast }) in place of `bounds`: along a route.
+async function saveArea({ name, bounds, strip = null, signal, progress = () => {}, relay = TILE_RELAY, beforeCommit = async () => {}, walking = false, aerial = false }) {
+  const plan = strip ? stripPlan(strip.lines) : downloadPlan(bounds);
+  bounds = strip ? plan.bounds : bounds;
+  const photos = aerial ? aerialPlan(bounds) : { jobs: [], maxzoom: null }, id = crypto.randomUUID(), writer = savedWriter(await sharedTiles());
   const controller = new AbortController(), abort = () => controller.abort(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
   const workSignal = controller.signal;
@@ -150,7 +173,7 @@ async function saveArea({ name, bounds, signal, progress = () => {}, relay = TIL
         try {
           if (await file.reuse(tile.kind, tile.key)) { step(); continue; }
           if (tile.kind === 'base') {
-            if (baseBytes + reserved + MAX_VECTOR_TILE > MAX_BASE_BYTES) { controller.abort(new Error('The map approaches its 50 MB download limit. Choose a smaller area.')); throw workSignal.reason; }
+            if (baseBytes + reserved + MAX_VECTOR_TILE > MAX_BASE_BYTES) { controller.abort(new Error(strip ? 'This route is too long to save at once: split it in two.' : 'The map approaches its 50 MB download limit. Choose a smaller area.')); throw workSignal.reason; }
             reserved += MAX_VECTOR_TILE; reserving = true;
           }
           if (tile.kind === 'aerial') {
@@ -193,6 +216,7 @@ async function saveArea({ name, bounds, signal, progress = () => {}, relay = TIL
     for (const entry of inventory) if (entry.kind === 'aerial' && !fresh.has(entry)) { aerialTiles++; aerialBytes += entry.bytes; }
     const bytes = inventory.reduce((sum, entry) => sum + entry.bytes, 0);
     const region = { id, type: 'tiles', store: 'shared', name, created: Date.now(), bytes, bounds, demBounds: [-180, -85.0511287, 180, 85.0511287], baseMinZoom: 0, baseMaxZoom: 14, demMinZoom: 0, demMaxZoom: 12, inventory, sourceVersion: version, mapVersions: newestFirst(inventory.filter(t => t.kind === 'base').map(t => t.version)), attribution: 'OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors; Mapterhorn elevations' };
+    if (strip) region.strip = { legs: strip.legs, forecast: strip.forecast };
     if (trailCells.length) Object.assign(region, { trailCells: trailCells.map(cell => cell.key), trailBytes: trailCells.reduce((sum, cell) => sum + cell.bytes, 0) });
     if (hutCells.length) Object.assign(region, { hutCells: hutCells.map(cell => cell.key) });
     if (aerialTiles) Object.assign(region, { aerialMaxZoom: photos.maxzoom, aerialTiles, aerialBytes, aerialSources: photos.sources });

@@ -31,6 +31,7 @@ import { routePlanner } from './route.js';
 import { placesUI } from './places-ui.js';
 import { followRoute } from './follow-ui.js';
 import { placeLink, readLink, sendLink } from './share.js';
+import { areaContains, areaBoxes, areaOutline, savedAlong, replaces } from './offline-route.js';
 import { positionLog } from './log-ui.js';
 import { validLog } from './position-log.js';
 import { logPositionAt } from './photo-place.js';
@@ -196,7 +197,7 @@ document.addEventListener('drop', event => {
 function openPanorama(place, title) {
   const area = panoramaArea(place);
   if (!area) {
-    const saved = regions.find(region => containsPosition(region.bounds, place));
+    const saved = regions.find(region => areaContains(region, place));
     notice(saved ? `“${saved.name}” has no panorama terrain. Add it in Offline maps (needs a connection).` : 'No connection, and this place is outside your offline areas.');
     return;
   }
@@ -511,7 +512,7 @@ const visibleCenter = () => map.unproject(visiblePoint());
 function coverageStatus() {
   if (!map) return;
   // The centre of the map left visible by an open sheet (where Show puts an area).
-  const p = visibleCenter(), here = regions.find(region => containsPosition(region.bounds, [p.lat, p.lng]));
+  const p = visibleCenter(), here = regions.find(region => areaContains(region, [p.lat, p.lng]));
   let text, state;
   if (here) { text = `${navigator.onLine ? 'Saved' : 'Offline'} · ${here.name}`; state = 'saved'; }
   else if (navigator.onLine) { text = shellReady ? 'Online map' : 'Online · offline saving unavailable'; state = 'online'; }
@@ -929,12 +930,13 @@ const planner = routePlanner({
   renameTrip: (id, name) => positions.rename(id, name),
   onSaved: () => saved.refresh(),
   tripsChanged: () => positions.tracksChanged(),
-  onRoute: exists => follow?.routeChanged(exists),
+  onRoute: exists => { follow?.routeChanged(exists); drawRouteOffline(); },
+  keptLeg: key => keptLegs().get(key) || null,
   walking: () => ({ model: settings.walking, pace: settings.pace }),
   // The same vector tiles as the map, through the service worker (saved areas
   // first). Without the service worker only online routing is available.
   tileTemplate: () => shellReady ? autoUrl('base') : null,
-  offlineBounds: () => regions.map(region => region.bounds),
+  offlineBounds: () => regions.flatMap(areaBoxes),
   paces: PACES,
   avoided: () => corrections.avoided(),
   problems: (list, lines) => corrections.alongRoute(list, lines),
@@ -944,7 +946,10 @@ const planner = routePlanner({
 // Following the route shown, on the map.
 follow = followRoute({ notice, remember, remembered, route: () => planner.followable(), closeSheet: () => closeSheet(),
   showPosition: () => showPosition(), keepAwake: on => keepAwake(on, 'follow'),
-  tileTemplate: () => shellReady ? autoUrl('base') : null, offlineBounds: () => regions.map(region => region.bounds) });
+  tileTemplate: () => shellReady ? autoUrl('base') : null, offlineBounds: () => regions.flatMap(areaBoxes),
+  saveMap: () => offerRouteSave(),
+  started: () => { const save = offerRouteSave(); if (save) notice('The map along this route is not all on this device: save it while you have a connection.', save); } });
+const offerRouteSave = () => navigator.onLine && shellReady && !busyDownload() && routeSaved() < 1 && planner.forOffline() ? { label: 'Save', run: saveRouteOffline } : undefined;
 // --- Track recorder: fixes taken only while Terra is open --------------------------
 const positions = positionLog({ notice, remember, remembered, openSheet, mine,
   showTrip: trip => { openSheet('route-sheet'); planner.rebuild(trip); },
@@ -975,10 +980,10 @@ function addOverlays() {
 // A saved area shown from its card: its frame blinks three times in amber
 // (held steady for a moment instead, with reduced motion).
 let flashTimer = null;
-function flashArea(bounds) {
+function flashArea(region) {
   if (!map?.getSource('area-flash')) return;
   clearTimeout(flashTimer);
-  map.getSource('area-flash').setData(box(bounds));
+  map.getSource('area-flash').setData({ type: 'Feature', properties: {}, geometry: areaOutline(region) });
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches, states = still ? [1, 1, 1, 1, 1, 0] : [1, 0, 1, 0, 1, 0];
   let step = 0;
   const tick = () => {
@@ -1039,7 +1044,7 @@ $('open-sources').onclick = () => {
 // The frames of saved areas only show while Offline maps is open, or when offline (where the map works).
 function showSavedAreas() {
   if (!map?.getLayer('saved-areas')) return;
-  map.getSource('saved-areas').setData({ type: 'FeatureCollection', features: regions.map(region => box(region.bounds, { name: region.name })) });
+  map.getSource('saved-areas').setData({ type: 'FeatureCollection', features: regions.map(region => ({ type: 'Feature', properties: { name: region.name }, geometry: areaOutline(region) })) });
   map.setLayoutProperty('saved-areas', 'visibility', openSheetId === 'packs-dialog' || !navigator.onLine ? 'visible' : 'none');
 }
 let frameCenter = null, aerialTimer = null;
@@ -1105,14 +1110,16 @@ async function renderRegions() {
     badges.append(node('span', 'Map & contours', 'badge'));
     if (region.aerialTiles) badges.append(node('span', 'Aerial photos', 'badge'));
     if (region.trailCells?.length) badges.append(node('span', 'Trail routes', 'badge'));
-    badges.append(region.terrain?.version === TERRAIN_PACKAGE_VERSION ? node('span', 'Offline panoramas', 'badge') : node('span', 'No panoramas', 'badge off'));
-    if (center && containsPosition(region.bounds, [center.lat, center.lng])) badges.append(node('span', 'In view', 'badge'));
+    if (region.strip) badges.append(node('span', 'Along a route', 'badge'));
+    if (!region.strip || region.terrain) badges.append(region.terrain?.version === TERRAIN_PACKAGE_VERSION ? node('span', 'Offline panoramas', 'badge') : node('span', 'No panoramas', 'badge off'));
+    if (center && areaContains(region, [center.lat, center.lng])) badges.append(node('span', 'In view', 'badge'));
     const forecastBadge = node('span', 'Forecast', 'badge off'); forecastBadge.hidden = true; badges.append(forecastBadge);
     areaForecastBadge(region, forecastBadge);
     if (region.attribution && region.type !== 'tiles') card.append(node('p', region.attribution));
     // The sheet stays open: the area is framed beside it, as a new one, and flashes.
-    actions.append(button('Show', () => { fitFrame(region.bounds); flashArea(region.bounds); }));
-    if (region.terrain?.version !== TERRAIN_PACKAGE_VERSION) actions.append(button('Add panoramas', () => upgradeWalkingTerrain(region)));
+    actions.append(button('Show', () => { fitFrame(region.bounds); flashArea(region); }));
+    if (region.strip && !region.terrain) { /* panoramas are saved with an area */ }
+    else if (region.terrain?.version !== TERRAIN_PACKAGE_VERSION) actions.append(button('Add panoramas', () => upgradeWalkingTerrain(region)));
     // Saved before panoramas kept water outlines, lake colours and ice temperatures.
     else if (region.terrain && !region.terrain.water) actions.append(button('Update panoramas', () => upgradeWalkingTerrain(region)));
     if (outdated) actions.append(button('Update map', () => updateMap(region)));
@@ -1136,7 +1143,7 @@ async function renderRegions() {
     actions.append(remove);
     card.append(badges, actions); list.append(card);
   }
-  refreshAreaForecasts();
+  refreshAreaForecasts(); drawRouteOffline();
   const estimate = await navigator.storage?.estimate?.();
   $('storage-info').textContent = estimate?.quota ? `${formatBytes(estimate.usage || 0)} used of about ${formatBytes(estimate.quota)} available to Terra in this browser.` : '';
   // Not awaited: Firefox's persist() waits for the user's answer to its prompt.
@@ -1164,23 +1171,26 @@ function snapshotDate(version) {
 // online, so the place sheet and panoramas have a forecast offline anywhere
 // in the area (the nearest grid place, brought to the point's elevation).
 const forecastTried = new Map();
+// (Along a route: at places on it.)
+const areaForecast = (region, options = {}) => loadForecastGrid(`area-${region.id}`, region.bounds, { ...(region.strip?.forecast?.length ? { points: region.strip.forecast } : {}), ...options });
+const ago = ms => ms < 90 * 60e3 ? `${Math.max(1, Math.round(ms / 60e3))} min` : ms < 48 * 3600e3 ? `${Math.round(ms / 3600e3)} h` : `${Math.round(ms / 86400e3)} days`;
 async function refreshAreaForecasts() {
   if (!navigator.onLine) return;
   let changed = false;
   for (const region of [...regions]) {
     if (Date.now() - (forecastTried.get(region.id) || 0) < 30 * 60e3) continue;
     forecastTried.set(region.id, Date.now());
-    try { const grid = await loadForecastGrid(`area-${region.id}`, region.bounds); changed ||= !grid.stale && Date.now() - grid.fetched < 60e3; } catch (error) { console.info(`No forecast for ${region.name}:`, error.message); }
+    try { const grid = await areaForecast(region); changed ||= !grid.stale && Date.now() - grid.fetched < 60e3; } catch (error) { console.info(`No forecast for ${region.name}:`, error.message); }
   }
   // Show the new forecasts' age (renderRegions calls back here, but every area was just tried).
   if (changed) renderRegions().catch(() => {});
 }
-addEventListener('online', () => { forecastTried.clear(); refreshAreaForecasts(); });
+addEventListener('online', () => { forecastTried.clear(); refreshAreaForecasts(); drawRouteOffline(); });
+addEventListener('offline', () => drawRouteOffline());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAreaForecasts(); });
 async function areaForecastBadge(region, badge) {
-  const ago = ms => ms < 90 * 60e3 ? `${Math.max(1, Math.round(ms / 60e3))} min` : ms < 48 * 3600e3 ? `${Math.round(ms / 3600e3)} h` : `${Math.round(ms / 86400e3)} days`;
   try {
-    const grid = await loadForecastGrid(`area-${region.id}`, region.bounds, { offline: true, maxAge: Infinity });
+    const grid = await areaForecast(region, { offline: true, maxAge: Infinity });
     badge.textContent = `Forecast · ${ago(Date.now() - grid.fetched)} old`;
     badge.className = Date.now() - grid.fetched < 24 * 3600e3 ? 'badge' : 'badge off';
     badge.hidden = false;
@@ -1250,6 +1260,67 @@ $('area-form').onsubmit = async event => {
   } finally { downloadFinished(); }
 };
 $('cancel-area').onclick = () => areaController?.abort();
+// --- The route on the map, saved for offline use: the map and elevations along
+// it (offline-route.js), its line as routed, and its forecast. ----------------------
+let routeSaving = null, savedLine = { line: null, regions: null, share: 0 }, legsKept = { regions: null, legs: new Map() };
+function routeSaved() {
+  const line = planner?.forOffline();
+  if (!line) return 0;
+  if (savedLine.line !== line || savedLine.regions !== regions) savedLine = { line, regions, share: savedAlong(regions, line.lines) };
+  return savedLine.share;
+}
+// Saved legs, by the planner's key; `fresh`: used without asking BRouter again
+// (an approximate one, routed on the device, is asked for whenever it can be).
+function keptLegs() {
+  if (legsKept.regions !== regions) legsKept = { regions, legs: new Map([...regions].sort((a, b) => a.created - b.created).flatMap(region => (region.strip?.legs || []).map(leg => [leg.key, { leg, fresh: leg.source === 'brouter' && Date.now() - region.created < 30 * 86400e3 }]))) };
+  return legsKept.legs;
+}
+function drawRouteOffline() {
+  const b = $('route-offline'), line = planner?.forOffline(), label = b.querySelector('span');
+  b.hidden = !routeSaving && (!line || !shellReady);
+  if (b.hidden || routeSaving) return;
+  const share = routeSaved(), ready = share === 1, online = navigator.onLine;
+  b.classList.toggle('ready', ready); b.disabled = ready || !online;
+  b.querySelector('i').style.width = '';
+  b.querySelector('use').setAttribute('href', ready ? '#i-check' : online ? '#i-saved' : '#i-cloud-off');
+  label.textContent = ready ? 'Ready offline' : online ? (share ? 'Save the rest for offline use' : 'Save for offline use') : share ? 'Map missing on part of this route' : 'The map of this route is not on this device';
+  // The newest forecast saved for an area the route starts in.
+  if (ready) Promise.all(regions.filter(region => areaContains(region, [line.lines[0][0][1], line.lines[0][0][0]])).map(region => areaForecast(region, { offline: true, maxAge: Infinity }).catch(() => null))).then(grids => {
+    const fetched = Math.max(0, ...grids.map(grid => grid?.fetched || 0));
+    if (fetched && planner.forOffline() === line && b.classList.contains('ready') && !routeSaving) label.textContent = `Ready offline · forecast ${ago(Date.now() - fetched)} old`;
+  });
+}
+$('route-offline').onclick = () => { if (routeSaving) routeSaving.abort(); else saveRouteOffline(); };
+async function saveRouteOffline() {
+  const line = planner.forOffline();
+  if (!line) return;
+  if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
+  areaController = routeSaving = new AbortController(); const { signal } = areaController; keepAwake(true);
+  $('download-area').disabled = true; $('cancel-area').hidden = false;
+  const b = $('route-offline'), panel = progressReporter();
+  b.disabled = false; b.hidden = false; b.classList.remove('ready'); b.querySelector('use').setAttribute('href', '#i-close');
+  const progress = (text, fraction) => {
+    panel(text, fraction);
+    if (Number.isFinite(fraction)) { const percent = Math.round(Math.min(1, fraction) * 100); b.querySelector('i').style.width = `${percent}%`; b.querySelector('span').textContent = `Saving for offline use… ${percent}%`; }
+  };
+  progress('Reading the map tile catalogue…', 0);
+  try {
+    await storageReady;
+    const region = await downloadArea({ name: line.name, strip: line, signal, progress });
+    if (region.sourceVersion) mapSnapshot.version = region.sourceVersion;
+    // The same route saved again takes the place of the first.
+    for (const old of regions.filter(old => replaces(region, old))) { await removeRegion(old.id); await deleteForecastGrid(`area-${old.id}`); regionsChanged(old.id); }
+    await sweepSavedTiles().catch(() => {});
+    routeSaving = null;
+    await areaForecast(region).catch(() => null); forecastTried.set(region.id, Date.now());
+    regionsChanged(region.id); await renderRegions();
+    follow.mapSaved();
+    panel(`“${line.name}” is ready offline.`, 1); notice(`“${line.name}” is ready offline.`);
+  } catch (error) {
+    const text = signal.aborted ? 'Download cancelled. Nothing was saved.' : error.name === 'QuotaExceededError' ? 'Device storage is full. Remove an area or choose a smaller one.' : error.message;
+    $('area-progress').textContent = text; notice(text);
+  } finally { routeSaving = null; downloadFinished(); drawRouteOffline(); }
+}
 async function upgradeWalkingTerrain(region) {
   if (busyDownload()) { notice('Finish or cancel the current download first.'); return; }
   if (!shellReady) throw new Error('Offline support is not ready. Reload Terra first.');

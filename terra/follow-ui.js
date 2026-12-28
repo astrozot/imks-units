@@ -27,8 +27,9 @@ function turnArrow(angle) {
 }
 
 // route(): what the planner shows, ready to follow, or null; showPosition():
-// turns the map's location on and centres it; keepAwake(on).
-export function followRoute({ notice, remember, remembered, route, showPosition, keepAwake, closeSheet, tileTemplate, offlineBounds }) {
+// turns the map's location on and centres it; keepAwake(on); saveMap(): the
+// notice's button that saves the route's map, when it can be saved now.
+export function followRoute({ notice, remember, remembered, route, showPosition, keepAwake, closeSheet, tileTemplate, offlineBounds, started = () => {}, saveMap = () => undefined }) {
   let map = null, active = null, follower = null, watchId = null, savedAt = 0, worker = null, run = 0, audio = null;
   let sound = remembered('follow-sound', true) !== false;
   const sameRoute = (a, b) => a && b && a.mode === b.mode && a.parts.length === b.parts.length && a.parts.every((p, i) => p.coords === b.parts[i].coords);
@@ -74,7 +75,7 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
     if (!what) return;
     if (!navigator.geolocation) { notice('Your position is unavailable right now.'); return; }
     unlock(); begin(what); say(t('Following the route'));
-    closeSheet(); listen(); showPosition(); save(true);
+    closeSheet(); listen(); showPosition(); save(true); started();
   }
   function listen() {
     keepAwake(true);
@@ -104,7 +105,7 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
       done();
       if (!data.result) { unknown(); return; }
       follower.setTurns(data.result.turns);
-      if (data.result.missing) notice(data.result.missing < data.result.tiles ? 'The turns are not known on part of this route: its map is not on this device.' : 'The turns of this route are not known: its map is not on this device.');
+      if (data.result.missing) notice(data.result.missing < data.result.tiles ? 'The turns are not known on part of this route: its map is not on this device.' : 'The turns of this route are not known: its map is not on this device.', saveMap());
       draw();
     };
     worker.postMessage({ id, parts: what.parts, mode: what.mode, template, allowed: navigator.onLine ? null : offlineBounds(), maxTiles: MAX_TILES, tolerance: what.file ? 12 : 4 });
@@ -191,6 +192,8 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
     },
     get active() { return !!active; },
     stop() { if (active) stop(); },
+    // The route's map was saved: turns not known before may be now.
+    mapSaved() { if (active) findTurns(); },
   };
   // Terra was closed or reloaded on the way: go on from where you were, once
   // the route is there again. (Sound needs a tap first.)
