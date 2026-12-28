@@ -30,6 +30,13 @@ try{
  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});const hidden=await count();await page.waitForTimeout(150);assert.equal(await count(),hidden);
  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'));});await page.waitForTimeout(150);assert.ok(await count()>hidden);
  await page.evaluate(()=>rain.update({...options,forecast:{precipitation:0,snowfall:0,code:95}}));assert.equal(await page.locator('#weather').isHidden(),true);
+ // Aer's vivid rain: well visible before a pale and a dark ground, whatever the light.
+ const seen=await page.evaluate(async()=>{
+  const {createPrecipitation}=await import('/js/precipitation.js');
+  const drawn=(vivid,light)=>{const c=document.createElement('canvas'),k=createPrecipitation(c,{vivid});k.update({...options,paused:true,light});const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let bright=0,dark=0;for(let i=0;i<d.length;i+=4)if(d[i+3]>100){if(d[i]>150)bright++;else if(d[i]<100)dark++;}k.destroy();return {bright,dark};};
+  return {day:drawn(true,1),night:drawn(true,.08),natural:drawn(false,.08)};
+ });
+ assert.deepEqual(seen.night,seen.day,'as clear by night as by day');assert.ok(seen.day.bright>500&&seen.day.dark>500,JSON.stringify(seen));assert.equal(seen.natural.bright,0);
  await page.evaluate(()=>rain.destroy());console.log('Energy checks passed');
  // Actual Coelum integration, with an offline forecast for a controlled hour.
  await page.evaluate(async()=>{

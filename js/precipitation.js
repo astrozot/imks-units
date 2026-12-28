@@ -51,10 +51,16 @@ export function projectPrecipitation(position, { W, H, radius, rotation: r, gnom
   return { x: W / 2 - radius * (r[0] * position[0] + r[1] * position[1] + r[2] * position[2]) / denominator,
     y: H / 2 - radius * (r[3] * position[0] + r[4] * position[1] + r[5] * position[2]) / denominator, distance };
 }
+// How rain and snow are drawn. As the eye sees them: faint, and lost in the
+// dark. `vivid`, to tell the weather at a glance (Aer): more and larger ones,
+// as clear by night as by day, each with a dark side to show before a pale sky,
+// and falling past the ground too (`ground`: m from the eye down to their end).
+const NATURAL = { more: 1, areaFrom: 0, rain: .35, drizzle: .5, snow: .8, reach: 18, width: .65, fine: .8, shutter: 1, longest: 60, size: 1, edge: 0, ground: 2 };
+const VIVID = { more: 2, areaFrom: .5, rain: .75, drizzle: .7, snow: .95, reach: 24, width: 1.2, fine: 1, shutter: 4, longest: 160, size: 1.5, edge: .7, ground: 10 };
 // An independent transparent layer: weather never rerenders the terrain or
 // physical sky just to move particles. Low density and capped 30 fps on phones.
-export function createPrecipitation(canvas, { visible = () => true } = {}) {
-  const ctx = canvas.getContext('2d'), motion = matchMedia('(prefers-reduced-motion: reduce)'), abort = new AbortController();
+export function createPrecipitation(canvas, { visible = () => true, vivid = false } = {}) {
+  const look = vivid ? VIVID : NATURAL, ctx = canvas.getContext('2d'), motion = matchMedia('(prefers-reduced-motion: reduce)'), abort = new AbortController();
   let settings = null, state = precipitationState(null), timer = 0, raf = 0, time = 0, last = 0, intersecting = true, destroyed = false, frames = 0, lastPaint = -Infinity, key = '';
   const running = () => !destroyed && state.active && settings && !settings.paused && !motion.matches && !document.hidden && canvas.isConnected && visible() && intersecting;
   function cancel() { clearTimeout(timer); cancelAnimationFrame(raf); timer = raf = 0; last = 0; }
@@ -66,22 +72,27 @@ export function createPrecipitation(canvas, { visible = () => true } = {}) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     if (!state.active) return;
     for (const snow of [false, true]) {
-      const count = precipitationBudget(snow ? state.snow : state.rain, snow, W * H / 600000, state.drizzle);
-      ctx.fillStyle = '#e6ecf1'; ctx.strokeStyle = '#d7e3ed';
+      const count = look.more * precipitationBudget(snow ? state.snow : state.rain, snow, Math.max(look.areaFrom, W * H / 600000), state.drizzle);
+      ctx.fillStyle = '#e6ecf1'; ctx.lineCap = vivid ? 'round' : 'butt';
       for (let i = 0; i < Math.ceil(count); i++) {
-        const particle = precipitationParticle(i + (snow ? 600 : 0), snow, state, time, settings.ground ?? 2), q = projectPrecipitation(particle.position, settings);
+        const particle = precipitationParticle(i + (snow ? 600 : 0), snow, state, time, settings.ground ?? look.ground), q = projectPrecipitation(particle.position, settings);
         if (!q || q.x < -20 || q.x > W + 20 || q.y < -20 || q.y > H + 20) continue;
         if (settings.labels?.some(({ box }) => q.x > box[0] - 4 && q.x < box[2] + 4 && q.y > box[1] - 4 && q.y < box[3] + 4)) continue;
-        ctx.globalAlpha = Math.min(1, count - i) * (snow ? .8 : state.drizzle ? .5 : .35) * Math.min(1, 18 / q.distance) * (settings.light ?? 1);
+        ctx.globalAlpha = Math.min(1, count - i) * (snow ? look.snow : state.drizzle ? look.drizzle : look.rain) * Math.min(1, look.reach / q.distance) * (vivid ? 1 : settings.light ?? 1);
+        const alpha = ctx.globalAlpha;
         if (snow) {
-          const size = Math.min(3, Math.max(.45, (10 + 16 * particle.size) / q.distance));
-          ctx.beginPath(); ctx.ellipse(q.x, q.y, size, size * (.6 + .3 * particle.size), particle.angle, 0, Math.PI * 2); ctx.fill();
+          const size = look.size * Math.min(3, Math.max(.45, (10 + 16 * particle.size) / q.distance));
+          ctx.beginPath(); ctx.ellipse(q.x, q.y, size, size * (.6 + .3 * particle.size), particle.angle, 0, Math.PI * 2);
+          if (look.edge) { ctx.globalAlpha = alpha * look.edge; ctx.strokeStyle = '#24384a'; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = alpha; }
+          ctx.fill();
         } else {
-          const shutter = state.drizzle ? .018 : .025;
+          const shutter = look.shutter * (state.drizzle ? .018 : .025);
           const end = projectPrecipitation(particle.position.map((v, k) => v + particle.velocity[k] * shutter), settings);
-          if (!end || Math.hypot(end.x - q.x, end.y - q.y) > 60) continue;
-          ctx.lineWidth = state.drizzle ? .8 : .65;
-          ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(end.x, end.y); ctx.stroke();
+          if (!end || Math.hypot(end.x - q.x, end.y - q.y) > look.longest) continue;
+          const width = state.drizzle ? look.fine : look.width;
+          ctx.lineWidth = width;
+          if (look.edge) { ctx.globalAlpha = alpha * look.edge; ctx.strokeStyle = '#24384a'; ctx.beginPath(); ctx.moveTo(q.x + width, q.y); ctx.lineTo(end.x + width, end.y); ctx.stroke(); ctx.globalAlpha = alpha; }
+          ctx.strokeStyle = '#d7e3ed'; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(end.x, end.y); ctx.stroke();
         }
       }
     }

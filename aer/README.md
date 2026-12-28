@@ -145,7 +145,9 @@ the clouds are forecast, their shapes are not. It first looks to the most open
 side towards the south; drag it sideways to turn, and the direction is kept
 for that place. The height of the view is one for all directions of a place, so
 turning is only sideways. The days' small pictures turn with it, once it has been
-still for four seconds. The night is drawn brighter than it is. Pictures are kept on
+still for four seconds. The night is drawn brighter than it is, and rain and snow
+much clearer than the eye sees them, as clear by night as by day: more and longer
+streaks for more rain, slanted by the wind. Pictures are kept on
 the device and show at once the next time, while the terrain is prepared.
 
 **Place**: search a name or coordinates (Photon, OpenStreetMap; the lens widens
@@ -162,8 +164,8 @@ another hour, until the new one is drawn. Outside Europe there is no map forecas
 rain, but the hours, the days and the panorama work.
 
 The **options** also set what the panorama shows of the towns near the place:
-their lights, and their buildings and streets (off, at night, or always), as in
-Terra (`../terra/README.md`).
+their lights, and their streets (off, at night, or always), as in Terra
+(`../terra/README.md`). Buildings are never drawn: near ones would hide the view.
 
 ## How it works
 

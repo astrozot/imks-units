@@ -332,7 +332,7 @@ $('layers').onclick = event => {
 showLayer();
 
 // ---- The panorama ----
-const falling = createPrecipitation($('falling')), pano = $('pano'), heroScale = () => Math.min(2.5, devicePixelRatio || 1);
+const falling = createPrecipitation($('falling'), { vivid: true }), pano = $('pano'), heroScale = () => Math.min(2.5, devicePixelRatio || 1);
 let azimuth = null, noonPictures = new Map(), settle = 0, note = '';
 const PICTURES = 'aer-pictures', KEEP_PICTURES = 80;
 // Finished pictures are kept on the device, so that a place seen before
@@ -371,10 +371,10 @@ async function keptLandscape([lat, lon]) {
 function keepLandscape() {
   if (panorama.whole) saveLandscape(landscapeKey(place), panorama.whole, isFavourite);
 }
-// What it shows of the towns: lights, or not; buildings and streets: 'off',
-// 'night' or 'always'.
-const towns = { lights: true, buildings: 'night', streets: 'always', ...remembered('towns', {}) };
-for (const what of ['lights', 'buildings', 'streets']) {
+// What it shows of the towns: lights, or not; streets: 'off', 'night'
+// or 'always'. Never the buildings (also where an older version kept a choice).
+const towns = { lights: true, streets: 'always', ...remembered('towns', {}), buildings: 'off' };
+for (const what of ['lights', 'streets']) {
   const box = $(`town-${what}`), field = what === 'lights' ? 'checked' : 'value';
   box[field] = towns[what];
   box.onchange = () => { towns[what] = box[field]; remember('towns', towns); drawView(); drawDays(); };
