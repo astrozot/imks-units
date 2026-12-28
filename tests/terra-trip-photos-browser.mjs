@@ -1,0 +1,103 @@
+// Photos of a recorded trip in the browser: several picked at once, those of the
+// trip kept, on the strip and the map, opened, kept after a reload, outlined and
+// removed. Every other site is blocked, so the track is straight between points.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { exifBlock, withExif, readPhotoMeta } from '../js/photometa.js';
+let chromium;
+for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
+if (!chromium) throw new Error('Playwright is required.');
+const root = path.resolve(new URL('..', import.meta.url).pathname);
+const server = http.createServer(async (req, res) => {
+  try {
+    let file = path.join(root, decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
+    if (!file.startsWith(root + '/')) throw new Error('Invalid path');
+    if ((await fs.stat(file)).isDirectory()) file = path.join(file, 'index.html');
+    res.setHeader('content-type', ({ '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' })[path.extname(file)] || 'application/octet-stream');
+    res.end(await fs.readFile(file));
+  } catch { res.writeHead(404); res.end(); }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const origin = `http://127.0.0.1:${server.address().port}`, base = `${origin}/terra/`, shot = process.env.TERRA_TRIP_PHOTOS_SCREENSHOT;
+const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
+try {
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true, timezoneId: 'Europe/Rome' });
+  await context.route('**/*', route => { const url = route.request().url(); return url.startsWith(origin) || url.startsWith('blob:') ? route.continue() : route.abort(); });
+  // Two trips on 14 August 2026, 8:00–10:00 and 14:00–15:00 in Italy; about 1 km every 20 minutes.
+  const T = Date.UTC(2026, 7, 14, 6), MIN = 60000;
+  const log = [0, 20, 40, 60, 80, 100, 120].map((m, i) => [T + m * MIN, 10.86 + i * .012, 45.87 + (i % 2) * .004, 8, T, 0]).concat([360, 380, 400, 420].map((m, i) => [T + m * MIN, 10.95 + i * .01, 45.9, 8, T + 360 * MIN, 0]));
+  await context.addInitScript(log => { if (!localStorage.getItem('terra:log')) { localStorage.setItem('terra:log', JSON.stringify(log)); localStorage.setItem('imks.terra.language', 'en'); } }, log);
+  const page = await context.newPage(), errors = []; page.setDefaultTimeout(20000); page.on('pageerror', error => errors.push(error.message));
+  const ready = async () => { await page.goto(base); await page.waitForFunction(() => !document.querySelector('#open-packs').disabled); };
+  const text = selector => page.textContent(selector), said = pattern => page.waitForFunction(p => new RegExp(p).test(document.querySelector('#notice').textContent), pattern);
+  const strip = () => page.locator('#trip-photo-strip button').count();
+  const openTrip = async i => { await page.click('#open-track'); await page.locator('#log-list .log-trip').nth(i).click(); await page.waitForFunction(() => !document.querySelector('#trip-photos').hidden); };
+  await ready();
+  // A picture 2400 × 1800, with EXIF as a phone writes it.
+  const plain = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 2400; c.height = 1800; const g = c.getContext('2d'), s = g.createLinearGradient(0, 0, 0, 1800); s.addColorStop(0, '#4f8fd0'); s.addColorStop(.6, '#dbe9f2'); s.addColorStop(.61, '#5b7d4a'); s.addColorStop(1, '#2f4a2a'); g.fillStyle = s; g.fillRect(0, 0, 2400, 1800); return c.toDataURL('image/jpeg', .8).split(',')[1]; }), 'base64');
+  let n = 0;
+  const photo = (minute, gps = null, zone = true) => {
+    const ms = T + minute * MIN, local = new Date(ms + 120 * MIN).toISOString().slice(0, 19);
+    return { name: `IMG_${++n}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(withExif(plain, exifBlock({ taken: { ms, local, offset: zone ? 120 : null }, focal35: 26, ...(gps ? { lat: gps[0], lon: gps[1] } : {}) }))) };
+  };
+  const pick = files => page.setInputFiles('#trip-photo-file', files);
+  assert.ok(await page.locator('#trip-photos').isHidden());
+  await openTrip(1);
+  assert.equal(await strip(), 0); assert.ok(await page.locator('#trip-photo-hint').isVisible());
+
+  // Picked out of order: three of this trip, one of the other, one timeless, one not a picture.
+  const mine = [photo(110, [45.8745, 10.925]), photo(10), photo(50, null, false)];
+  await pick([...mine, photo(380), { name: 'chat.jpg', mimeType: 'image/jpeg', buffer: plain }, { ...photo(70), buffer: withBroken(photo(70).buffer) }]);
+  await said('^3 photos added · 1 not taken during this trip · 1 without the time · 1 could not be opened$');
+  assert.deepEqual(await page.locator('#trip-photo-strip small').allTextContents(), ['08:10 AM', '08:50 AM', '09:50 AM']);
+  assert.ok(await page.locator('#trip-photo-hint').isHidden());
+  // The same ones again.
+  await pick([mine[1]]); await said('^No photo added · 1 already here$'); assert.equal(await strip(), 3);
+  // On the map: all three, the first halfway between the first two points, the last where it says.
+  await page.waitForFunction(() => document.querySelectorAll('.trip-photo-mark').length > 0);
+  if (shot) await page.screenshot({ path: `${shot}-sheet.png` });
+
+  // One at a time.
+  await page.locator('#trip-photo-strip button').first().click(); await page.waitForFunction(() => document.querySelector('#photo-view').open && document.querySelector('#photo-view-image').naturalWidth === 1600);
+  assert.equal(await text('#photo-view-time'), 'Fri, Aug 14, 08:10 AM'); assert.equal(await text('#photo-view-count'), '1 / 3'); assert.ok(await page.locator('#photo-view-prev').isDisabled());
+  if (shot) await page.screenshot({ path: `${shot}-view.png` });
+  await page.click('#photo-view-next'); assert.equal(await text('#photo-view-count'), '2 / 3'); await page.keyboard.press('ArrowRight'); assert.equal(await text('#photo-view-count'), '3 / 3');
+  // Escape closes the photo, not the sheet beneath.
+  await page.keyboard.press('Escape'); assert.ok(!await page.evaluate(() => document.querySelector('#photo-view').open)); assert.ok(await page.locator('#route-sheet').isVisible());
+  await page.locator('#trip-photo-strip button').nth(2).click(); await page.click('#photo-view-map');
+  await page.waitForFunction(() => { const [lat, lon] = [45.8745, 10.925], c = JSON.parse(localStorage.getItem('terra:camera')); return c.zoom >= 15 && Math.abs(c.center[0] - lon) < .02 && Math.abs(c.center[1] - lat) < .02; });
+  const mark = await page.evaluate(() => { const s = document.querySelector('#route-sheet').getBoundingClientRect(); return [...document.querySelectorAll('.trip-photo-mark')].map(m => m.getBoundingClientRect()).some(r => r.left > 0 && r.right < innerWidth && r.top > 0 && r.bottom < s.top); });
+  assert.ok(mark, 'The photo is on the map above the sheet');
+
+  // The copy keeps its time, place and lens.
+  const kept = Buffer.from(await page.evaluate(() => new Promise(resolve => { const r = indexedDB.open('terra-photos', 1); r.onsuccess = () => { const q = r.result.transaction('images').objectStore('images').getAll(); q.onsuccess = async () => resolve([...new Uint8Array(await q.result.at(-1).arrayBuffer())]); }; }))), meta = readPhotoMeta(kept);
+  assert.equal(meta.taken.ms, T + 110 * MIN); assert.ok(Math.abs(meta.gps.lat - 45.8745) < 1e-5); assert.equal(meta.focal35, 26); assert.equal(meta.width, 1600);
+
+  // Kept after a reload; counted in the list of trips; the other trip has none.
+  await ready(); await page.click('#open-track'); await page.waitForFunction(() => /3 photos/.test(document.querySelector('#log-list').textContent)); assert.ok(!/photo/.test(await page.locator('#log-list li').first().textContent()));
+  await page.click('#log-sheet [data-close]'); await openTrip(1); await page.waitForFunction(() => document.querySelectorAll('#trip-photo-strip button').length === 3);
+  // Editing: only the track's own points on the map.
+  await page.click('#route-edit'); await page.waitForFunction(() => !document.querySelector('.trip-photo-mark')); await page.click('#route-edit'); await page.waitForFunction(() => document.querySelector('.trip-photo-mark'));
+  // Removed, with a second tap.
+  await page.locator('#trip-photo-strip button').first().click(); await page.click('#photo-view-remove'); assert.equal(await strip(), 3); await page.click('#photo-view-remove'); await page.waitForFunction(() => document.querySelectorAll('#trip-photo-strip button').length === 2); assert.equal(await text('#photo-view-count'), '1 / 2');
+  // The skyline on it: the panorama's photo mode knows where and when.
+  await page.click('#photo-view-next'); await page.click('#photo-view-outline'); await page.waitForFunction(() => !document.querySelector('.photo-sheet').hidden); assert.match(await text('.photo-sheet'), /Where the photo says.*45\.87450, 10\.92500/); await page.click('.photo-sheet [data-act=cancel]');
+  // The panel and the photo fit in every language.
+  await page.evaluate(() => document.querySelector('#route-sheet').hidden && document.querySelector('#open-route').click());
+  for (const language of ['en', 'it', 'fr', 'de', 'es']) {
+    await page.evaluate(async language => { (await import('/js/i18n.js')).setLanguage(language); await new Promise(r => setTimeout(r, 200)); document.querySelector('#trip-photo-strip button').click(); await new Promise(r => setTimeout(r, 150)); }, language);
+    const wide = await page.evaluate(() => { const a = document.querySelector('.photo-view-actions'), b = document.querySelector('#route-sheet .sheet-body'); return [a.scrollWidth - a.clientWidth, b.scrollWidth - b.clientWidth, document.querySelector('#trip-photo-add').textContent]; });
+    assert.ok(wide[0] <= 0 && wide[1] <= 0, `${language}: ${wide}`); if (shot && language === 'de') await page.screenshot({ path: `${shot}-de.png` });
+    await page.click('#photo-view-close');
+  }
+  // The trip removed: its photos go at the next start, not before (Undo).
+  await page.evaluate(() => { const list = JSON.parse(localStorage.getItem('terra:log')); localStorage.setItem('terra:log', JSON.stringify(list.slice(7))); });
+  const left = () => page.evaluate(() => new Promise(resolve => { const r = indexedDB.open('terra-photos', 1); r.onsuccess = () => { const s = r.result.transaction(['photos', 'images']), a = s.objectStore('photos').count(), b = s.objectStore('images').count(); s.oncomplete = () => resolve([a.result, b.result]); }; }));
+  assert.deepEqual(await left(), [2, 2]); await ready(); for (const until = Date.now() + 5000; (await left())[0];) { assert.ok(Date.now() < until, 'Pruned'); await page.waitForTimeout(100); } assert.deepEqual(await left(), [0, 0]);
+  assert.deepEqual(errors, []);
+} finally { await browser.close(); server.close(); }
+// The metadata without the picture.
+function withBroken(buffer) { return Buffer.from(buffer.subarray(0, 700)); }
+console.log('Terra trip photos in the browser: picked, sorted out, shown, reloaded, outlined, removed and pruned passed.');

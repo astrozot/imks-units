@@ -641,6 +641,30 @@ class stays the same. Terrain comes from the z12 terrain model (~13 m):
 cornices, small terrain traps and the snowpack are not seen. It is a planning aid,
 not a verdict. Not for cars.
 
+### Photos of a trip
+
+Open a recorded trip and tap **Add photos**. Choose all the photos of that day at
+once: Terra reads when each was taken and keeps those of this trip, from half an
+hour before its first point to half an hour after its last (phones are often
+locked then). A notice counts the ones left out, and why. Web apps cannot search
+the photo library, so Terra never finds photos by itself.
+
+- They show as a strip in the trip's panel and as thumbnails on the map, together
+  where they are close. A tap opens them one at a time: swipe, *Show on map*,
+  *Outline* (the skyline and its names, as in *Outline a photo*) or *Remove*.
+- A photo is placed where it says it was taken; without a position (iPhones leave
+  it out unless *Options › Location* is on in the picker), at its time along the track.
+- Terra keeps **small copies** (1600 pixels, a few hundred kB each), on this device
+  only: a web page cannot keep a link to the original, which is never changed. They
+  are not in the GPX or in shared links, and go with the browser's data for Terra.
+- Photos without the time cannot be used: copies from chats and screenshots often
+  lack it. A camera that writes no time zone is read in this device's.
+- Photos follow the time, so they stay right when trips are joined. After a trip is
+  removed, its photos go the next time Terra starts, so *Undo* brings them back too.
+
+The code: trip-photos.js (which trip, where, and the storage: IndexedDB
+`terra-photos`) and trip-photos-ui.js.
+
 ## Map and appearance
 
 The map uses [OpenFreeMap](https://openfreemap.org/) vector tiles
@@ -1637,6 +1661,8 @@ PLAYWRIGHT=/path/to/playwright-core node tests/terra-map-performance-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-follow-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-slope-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-share-browser.mjs
+node tests/terra-trip-photos.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-trip-photos-browser.mjs
 node tests/terra-friends.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-friends-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-offline-route-browser.mjs

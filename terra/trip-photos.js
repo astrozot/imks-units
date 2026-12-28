@@ -1,0 +1,88 @@
+// Photos of recorded trips: which trip a photo belongs to and where on its
+// track it was taken, from its time; and the small copies kept on this device
+// (a web page can neither search the photo library nor keep a link to a photo
+// in it). The first part is pure (tested in Node).
+import { haversine } from './route-profile.js';
+import { logPositionAt } from './photo-place.js';
+
+// A photo this long before the first point or after the last still counts: the
+// phone is often locked at the car park and on the way back to it.
+export const MARGIN = 30 * 60e3;
+
+// The trip (its id) of a photo { time, trip }, or null: the one going on at its
+// time; else the one it was added to, while that exists; else the nearest within
+// MARGIN. By time, so joining, splitting or restoring trips needs nothing here.
+// `list`: position-log.js's trips; `recording`: the id of the one still going on.
+export function tripOf({ time, trip = null }, list, { recording = null, now = Date.now() } = {}) {
+  if (!Number.isFinite(time)) return null;
+  const end = t => t.id === recording ? Math.max(t.end, now) : t.end;
+  const during = list.find(t => time >= t.start && time <= end(t));
+  if (during) return during.id;
+  if (trip !== null && list.some(t => t.id === trip)) return trip;
+  let best = null, gap = MARGIN;
+  for (const t of list) { const g = time < t.start ? t.start - time : time - end(t); if (g <= gap) { gap = g; best = t.id; } }
+  return best;
+}
+
+// Where on a rebuilt track ([[lon, lat, ele, time ms or null], …] segments) you
+// were at `time`: along the line between the two timed points around it, else at
+// the timed point nearest in time (a pause, before the start, after the end).
+// Without any times, between the trip's fixes. [lat, lon] or null.
+export function placeOnTrack(segments, fixes, time) {
+  let nearest = null;
+  for (const line of segments || []) {
+    let at = 0, before = null;
+    for (let i = 0; i < line.length; i++) {
+      if (i) at += haversine(line[i - 1], line[i]);
+      const t = line[i][3];
+      if (!Number.isFinite(t)) continue;
+      if (!nearest || Math.abs(t - time) < nearest.gap) nearest = { gap: Math.abs(t - time), place: [line[i][1], line[i][0]] };
+      if (before && before.t <= time && t >= time && t > before.t) return along(line, before.i, i, (at - before.at) * (time - before.t) / (t - before.t));
+      before = { i, at, t };
+    }
+  }
+  return nearest?.place ?? logPositionAt(fixes, time, { maxGap: Infinity })?.place ?? null;
+}
+// The point `d` metres along a line from its point i (at most to point j).
+function along(line, i, j, d) {
+  for (; i < j; i++) {
+    const step = haversine(line[i], line[i + 1]);
+    if (d <= step) { const f = step ? d / step : 0; return [line[i][1] + (line[i + 1][1] - line[i][1]) * f, line[i][0] + (line[i + 1][0] - line[i][0]) * f]; }
+    d -= step;
+  }
+  return [line[j][1], line[j][0]];
+}
+
+// Marks closer than `apart` pixels become one, at the first: [{ x, y, items }].
+export function grouped(marks, apart = 36) {
+  const out = [];
+  for (const { x, y, item } of marks) {
+    const near = out.find(g => Math.hypot(g.x - x, g.y - y) < apart);
+    if (near) near.items.push(item); else out.push({ x, y, items: [item] });
+  }
+  return out;
+}
+
+// --- Kept on this device: { id, trip, time, gps: [lat, lon] | null, width,
+// height, thumb } in `photos`, the larger picture (a JPEG Blob) in `images`.
+let connection;
+function database() {
+  return connection ||= new Promise((resolve, reject) => {
+    const request = indexedDB.open('terra-photos', 1);
+    request.onupgradeneeded = () => { request.result.createObjectStore('photos', { keyPath: 'id' }); request.result.createObjectStore('images'); };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => { connection = null; reject(request.error); };
+  });
+}
+async function run(mode, work) {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['photos', 'images'], mode), result = work(tx.objectStore('photos'), tx.objectStore('images'));
+    tx.oncomplete = () => resolve(result?.result);
+    tx.onabort = tx.onerror = () => reject(tx.error || new Error('Storage full or disabled'));
+  });
+}
+export const loadPhotos = () => run('readonly', photos => photos.getAll());
+export const loadImage = id => run('readonly', (photos, images) => images.get(id));
+export const savePhoto = (record, image) => run('readwrite', (photos, images) => { photos.put(record); images.put(image, record.id); });
+export const removePhotos = ids => run('readwrite', (photos, images) => { for (const id of ids) { photos.delete(id); images.delete(id); } });

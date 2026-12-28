@@ -34,7 +34,7 @@ export function tripWhen(trip, { day = true, times: withTimes = true } = {}) {
 const ASKED_FOR = 90000;
 const STATES = ['off', 'on', 'paused'];
 
-export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive, prepareTrip = () => {}, mine = null, dense = () => false }) {
+export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive, prepareTrip = () => {}, mine = null, dense = () => false, photoCount = () => 0 }) {
   const saved = remembered('rec', {});
   // state: off | on | paused; trip: id of the trip being recorded; gap: the next fix follows a pause.
   let rec = { state: STATES.includes(saved.state) ? saved.state : 'off', trip: Number.isFinite(saved.trip) ? saved.trip : null, gap: !!saved.gap };
@@ -223,7 +223,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       title.translate = false;
       title.textContent = `${tripTitle}${recording ? ` · ${t(rec.state === 'on' ? 'recording' : 'paused')}` : ''}`;
       when.textContent = tripWhen(trip, { day: named });
-      detail.textContent = parts(plural(trip.fixes.length, 'point'), trip.fixes.length > 1 ? `${km(trip.straight)} in straight lines` : '', trip.pauses ? plural(trip.pauses, 'pause') : '');
+      detail.textContent = parts(plural(trip.fixes.length, 'point'), trip.fixes.length > 1 ? `${km(trip.straight)} in straight lines` : '', trip.pauses ? plural(trip.pauses, 'pause') : '', photoCount(trip) ? plural(photoCount(trip), 'photo') : '');
       row.title = 'Show this trip on the map, along the trails (name it there)';
       row.onclick = () => showTrip(described(trip));
       li.append(row);
@@ -318,6 +318,9 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     // A fix from the map's location control: waits to settle like the others.
     located: taken,
     get recording() { return rec.state === 'on'; },
+    // For their photos: all trips, and the id of the one still going on.
+    all: () => ({ list: trips(log), recording: rec.state === 'off' ? null : rec.trip }),
+    photosChanged() { if (!$('log-sheet').hidden) draw(); },
     // Recording begins, or goes on after a pause, as a route is followed.
     begin() { if (rec.state === 'on') return; setState('on', rec.state === 'off' ? { trip: Date.now(), gap: false } : {}); ask(false); },
     start() { if (rec.state === 'on') ask(false); follow(); update(); changed(); },

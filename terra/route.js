@@ -1346,5 +1346,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, offli
     // Builds and keeps a trip's track in the background (when recording stops).
     prepareTrip: trip => { if (trip?.fixes.length > 1) tripTrack(trip).catch(() => {}); },
     live,
+    // The recorded trip shown, for its photos (trip-photos-ui.js).
+    shownTrip: () => track?.log && track.trip ? { id: track.trip.id, fixes: track.trip.fixes, segments: track.segments, editing } : null,
   };
 }

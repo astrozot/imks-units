@@ -1,0 +1,175 @@
+// The photos of the recorded trip shown in the route sheet: added from the
+// phone's picker (those taken during the trip are kept), as a strip, on the map
+// and one at a time over the whole screen. See trip-photos.js.
+import { tripOf, placeOnTrack, grouped, loadPhotos, loadImage, savePhoto, removePhotos } from './trip-photos.js';
+import { photoMetaFromFile, originalExif, exifBlock, withExif } from '../js/photometa.js';
+import { t, getLocale, onLanguageChange } from '../js/i18n.js';
+
+const $ = id => document.getElementById(id);
+const node = (tag, className) => { const el = document.createElement(tag); if (className) el.className = className; return el; };
+// The copies: their long side (pixels).
+const LARGE = 1600, SMALL = 240;
+
+// trips(): { list, recording }; shown(): the trip in the route sheet
+// { id, fixes, segments, editing } or null; changed(): the photos of some trip did.
+export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, reveal }) {
+  let map = null, photos = [], here = [], markers = [], drawn = '', adding = false, at = -1, large = null, turn = 0;
+  const thumbs = new Map();
+  const thumb = p => { let url = thumbs.get(p.id); if (!url) thumbs.set(p.id, url = URL.createObjectURL(p.thumb)); return url; };
+  const owner = p => { const { list, recording } = trips(); return tripOf(p, list, { recording }); };
+  const when = p => new Date(p.time).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
+  const placeOf = p => p.gps || placeOnTrack(shown()?.segments, shown()?.fixes, p.time);
+  const ready = loadPhotos().then(list => { photos = list.sort((a, b) => a.time - b.time); }, () => {});
+
+  // --- Adding -----------------------------------------------------------------
+  $('trip-photo-add').onclick = () => $('trip-photo-file').click();
+  $('trip-photo-file').onchange = event => { const files = [...event.target.files]; event.target.value = ''; if (files.length) add(files); };
+  async function add(files) {
+    const trip = shown();
+    if (!trip || adding) return;
+    adding = true; $('trip-photo-add').disabled = true;
+    const n = { added: 0, same: 0, other: 0, timeless: 0, broken: 0 };
+    let full = false;
+    try {
+      await ready;
+      for (const [i, file] of files.entries()) {
+        notice(`Reading photo ${i + 1} of ${files.length}…`);
+        const meta = await photoMetaFromFile(file).catch(() => null), time = meta?.taken?.ms;
+        if (!Number.isFinite(time)) { n.timeless++; continue; }
+        if (owner({ time }) !== trip.id) { n.other++; continue; }
+        const id = `${Math.round(time)}-${file.size}`;
+        if (photos.some(p => p.id === id)) { n.same++; continue; }
+        let made;
+        try { made = await copies(file, meta); } catch { n.broken++; continue; }
+        const record = { id, trip: trip.id, time, gps: meta.gps ? [meta.gps.lat, meta.gps.lon] : null, width: made.width, height: made.height, thumb: made.small };
+        if (!n.added) navigator.storage?.persist?.();
+        try { await savePhoto(record, made.large); } catch { full = true; break; }
+        photos = [...photos, record].sort((a, b) => a.time - b.time); n.added++;
+        update();
+      }
+    } finally { adding = false; $('trip-photo-add').disabled = false; }
+    changed();
+    const said = [
+      n.added === 1 ? '1 photo added' : n.added || !(n.same || n.other || n.timeless || n.broken || full) ? `${n.added} photos added` : 'No photo added',
+      n.same && `${n.same} already here`, n.other && `${n.other} not taken during this trip`, n.timeless && `${n.timeless} without the time`, n.broken && `${n.broken} could not be opened`, full && 'no space left on this device'];
+    notice(said.filter(Boolean).map(s => t(s)).join(' · '));
+  }
+  // A large and a small JPEG of a picture, upright. The large one keeps when,
+  // where and with which lens it was taken, so the skyline can be drawn on it.
+  async function copies(file, meta) {
+    const url = URL.createObjectURL(file), img = new Image(), jpeg = (canvas, q) => new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('No picture')), 'image/jpeg', q));
+    const scaled = (source, w, h, side) => { const s = Math.min(1, side / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(source, 0, 0, c.width, c.height); return c; };
+    try {
+      await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+      const big = scaled(img, img.naturalWidth, img.naturalHeight, LARGE), tiny = scaled(big, big.width, big.height, SMALL), { width, height } = big;
+      let bytes = new Uint8Array(await (await jpeg(big, .82)).arrayBuffer());
+      const small = await jpeg(tiny, .8);
+      try {
+        const original = await originalExif(file);
+        // (Apple's note says how the phone was held for the picture as stored, not upright.)
+        if (original && meta.orientation !== 1) original.exif = original.exif.filter(e => e.tag !== 0x927C);
+        bytes = withExif(bytes, exifBlock({ taken: { ms: meta.taken.ms, local: meta.taken.local }, width, height }, original));
+      } catch { /* the picture alone */ }
+      // (Canvases are freed at once: iPhones allow little memory for them.)
+      for (const c of [big, tiny]) c.width = c.height = 0;
+      return { large: new Blob([bytes], { type: 'image/jpeg' }), small, width, height };
+    } finally { img.src = ''; URL.revokeObjectURL(url); }
+  }
+
+  // --- The strip and the map --------------------------------------------------
+  function update() {
+    const trip = shown();
+    here = trip ? photos.filter(p => owner(p) === trip.id) : [];
+    $('trip-photos').hidden = !trip;
+    $('trip-photo-hint').hidden = here.length > 0;
+    const now = JSON.stringify([getLocale(), here.map(p => p.id)]);
+    if (now !== drawn) {
+      drawn = now;
+      $('trip-photo-strip').hidden = !here.length;
+      $('trip-photo-strip').replaceChildren(...here.map((p, i) => {
+        const b = node('button'), img = node('img'), time = node('small');
+        b.type = 'button'; img.src = thumb(p); img.alt = ''; time.textContent = when(p); b.setAttribute('aria-label', `Photo at ${when(p)}`);
+        b.append(img, time); b.onclick = () => view(i);
+        return b;
+      }));
+    }
+    drawMarkers();
+  }
+  function drawMarkers() {
+    for (const m of markers) m.remove();
+    markers = [];
+    if (!map || !here.length || shown()?.editing) return;
+    const marks = here.map((item, i) => { const place = placeOf(item); if (!place) return null; const { x, y } = map.project([place[1], place[0]]); return { x, y, item: { i, place, photo: item } }; }).filter(Boolean);
+    for (const { items } of grouped(marks)) {
+      const [first] = items, el = node('button', 'trip-photo-mark'), img = node('img');
+      el.type = 'button'; img.src = thumb(first.photo); img.alt = ''; el.setAttribute('aria-label', items.length > 1 ? `${items.length} photos` : `Photo at ${when(first.photo)}`);
+      el.append(img);
+      if (items.length > 1) { const count = node('span'); count.textContent = items.length; el.append(count); }
+      el.onclick = event => { event.stopPropagation(); view(first.i); };
+      markers.push(new maplibregl.Marker({ element: el, opacityWhenCovered: '0.6' }).setLngLat([first.place[1], first.place[0]]).addTo(map));
+    }
+  }
+
+  // --- One at a time ----------------------------------------------------------
+  const dialog = $('photo-view'), picture = $('photo-view-image');
+  async function view(i) {
+    at = i;
+    const p = here[at], run = ++turn;
+    if (!p) { dialog.close(); return; }
+    if (!dialog.open) dialog.showModal();
+    disarm();
+    $('photo-view-time').textContent = `${new Date(p.time).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${when(p)}`;
+    $('photo-view-count').textContent = `${at + 1} / ${here.length}`;
+    $('photo-view-prev').disabled = at === 0; $('photo-view-next').disabled = at === here.length - 1;
+    // The small one at once, the large one when read.
+    picture.src = thumb(p); picture.alt = t(`Photo at ${when(p)}`);
+    const blob = await loadImage(p.id).catch(() => null);
+    if (run !== turn || !blob) return;
+    if (large) URL.revokeObjectURL(large);
+    picture.src = large = URL.createObjectURL(blob);
+  }
+  const step = d => { if (here[at + d]) view(at + d); };
+  const remove = $('photo-view-remove');
+  let armed = null;
+  function disarm() { clearTimeout(armed); armed = null; delete remove.dataset.armed; remove.textContent = 'Remove'; }
+  $('photo-view-prev').onclick = () => step(-1);
+  $('photo-view-next').onclick = () => step(1);
+  $('photo-view-close').onclick = () => dialog.close();
+  $('photo-view-map').onclick = () => { const place = placeOf(here[at]); dialog.close(); if (place) reveal(place); };
+  $('photo-view-outline').onclick = async () => {
+    const p = here[at], blob = await loadImage(p.id).catch(() => null);
+    if (!blob) return;
+    dialog.close(); outline(new File([blob], `terra-${new Date(p.time).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jpg`, { type: 'image/jpeg' }));
+  };
+  remove.onclick = async () => {
+    if (!armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; armed = setTimeout(disarm, 3000); return; }
+    disarm();
+    const { id } = here[at];
+    try { await removePhotos([id]); } catch { return; }
+    photos = photos.filter(p => p.id !== id); forget(id); update(); changed();
+    view(Math.min(at, here.length - 1));
+  };
+  const forget = id => { const url = thumbs.get(id); if (url) URL.revokeObjectURL(url); thumbs.delete(id); };
+  dialog.addEventListener('close', () => { turn++; disarm(); picture.removeAttribute('src'); if (large) URL.revokeObjectURL(large); large = null; });
+  // (Its keys are its own: Escape would close the sheet beneath too.)
+  dialog.addEventListener('keydown', event => { event.stopPropagation(); if (event.key === 'ArrowLeft') step(-1); if (event.key === 'ArrowRight') step(1); });
+  let from = null;
+  picture.addEventListener('pointerdown', event => { from = [event.clientX, event.clientY]; });
+  picture.addEventListener('pointerup', event => { if (!from) return; const dx = event.clientX - from[0], dy = event.clientY - from[1]; from = null; if (Math.abs(dx) > 45 && Math.abs(dx) > 2 * Math.abs(dy)) step(dx < 0 ? 1 : -1); });
+  picture.addEventListener('pointercancel', () => { from = null; });
+
+  onLanguageChange(update);
+  return {
+    // The trip shown, or its track, changed.
+    update,
+    attach(m) { map = m; map.on('moveend', drawMarkers); update(); },
+    count: trip => photos.filter(p => owner(p) === trip.id).length,
+    // Photos of trips that are gone (only at start, so a removal can be undone).
+    async start({ prune = false } = {}) {
+      await ready;
+      const gone = prune ? photos.filter(p => owner(p) === null).map(p => p.id) : [];
+      if (gone.length) await removePhotos(gone).then(() => { photos = photos.filter(p => !gone.includes(p.id)); }, () => {});
+      update(); changed();
+    },
+  };
+}

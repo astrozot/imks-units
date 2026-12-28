@@ -42,7 +42,7 @@ avalanche terrain maps, webcams and widgets.
 | Peaks on an old photo | Yes; can also solve the position; choose each name | – | – | – | Yes | Yes, manual |
 | Geological map | **Yes** | – | – | – | – | – |
 | Live webcams | **No** | – | – | – | Yes | – |
-| Sharing your live position | With friends who use Terra, only while the app is open with the screen on (the relay must be deployed first) | Yes, paid | Yes | Yes | – | – |
+| Sharing your live position | With friends who use Terra, only while the app is open with the screen on | Yes, paid | Yes | Yes | – | – |
 | Watch app | **No** | Apple Watch, Wear OS, Garmin | Yes | Yes, paid | Yes | – |
 | Community routes and photos | **No** | Yes | Yes | Yes | Yes | Photo sharing |
 | Price | Free | about €60 a year | €30–60 a year | about $19 a year | $40 a year | $5.99 once |

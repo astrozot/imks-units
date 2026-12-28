@@ -33,6 +33,7 @@ import { followRoute } from './follow-ui.js';
 import { whereAmI } from './here-ui.js';
 import { placeLink, readLink, sendLink } from './share.js';
 import { friendsUI } from './friends-ui.js';
+import { tripPhotos } from './trip-photos-ui.js';
 import { areaContains, areaBoxes, areaOutline, savedAlong, replaces } from './offline-route.js';
 import { positionLog } from './log-ui.js';
 import { validLog } from './position-log.js';
@@ -956,13 +957,13 @@ const mine = myMap({ onShow: (kind, id) => {
   if (kind === 'trip') positions.show(id);
   else { openSheet('route-sheet'); saved.open(id); }
 } });
-let follow = null;
+let follow = null, photos = null;
 const planner = routePlanner({
   notice, elevationAt, demTile, remember, remembered,
   renameTrip: (id, name) => positions.rename(id, name),
   onSaved: () => saved.refresh(),
   tripsChanged: () => positions.tracksChanged(),
-  onRoute: exists => { follow?.routeChanged(exists); drawRouteOffline(); },
+  onRoute: exists => { follow?.routeChanged(exists); drawRouteOffline(); photos?.update(); },
   keptLeg: key => keptLegs().get(key) || null,
   walking: () => ({ model: settings.walking, pace: settings.pace }),
   // The same vector tiles as the map, through the service worker (saved areas
@@ -986,7 +987,8 @@ const offerRouteSave = () => navigator.onLine && shellReady && !busyDownload() &
 // --- Track recorder: fixes taken only while Terra is open --------------------------
 const positions = positionLog({ notice, remember, remembered, openSheet, mine,
   showTrip: (trip, options) => { openSheet('route-sheet'); planner.rebuild(trip, options); },
-  showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip), dense: () => follow.active });
+  showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip), dense: () => follow.active, photoCount: trip => photos?.count(trip) ?? 0 });
+photos = tripPhotos({ notice, trips: () => positions.all(), shown: () => planner.shownTrip(), changed: () => positions.photosChanged(), outline: outlinePhoto, reveal: place => revealPlace(place, 15) });
 const saved = savedRoutes({ notice, remember, remembered, planner, mine });
 // --- Where am I: your position to read out, copy or send ----------------------------
 // Whether a point on the map (pixels) is on your position's dot; with 3D
@@ -1025,12 +1027,13 @@ $('open-here').onclick = () => {
 const friends = friendsUI({ relayURL: SHARE_RELAY, notice, remember, remembered, openSheet, showPoint: options => showPoint(options),
   distanceTo: place => lastFix ? formatDistance(distance(lastFix, place)) : null,
   // In the middle of the map left free by the panel.
-  reveal: ([lat, lon]) => {
-    if (!map) return;
-    const [x, y] = visiblePoint(), size = map.getContainer().getBoundingClientRect();
-    map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 13) });
-    map.panBy([size.width / 2 - x, size.height / 2 - y], { duration: 0 });
-  } });
+  reveal: place => revealPlace(place) });
+function revealPlace([lat, lon], zoom = 13) {
+  if (!map) return;
+  const [x, y] = visiblePoint(), size = map.getContainer().getBoundingClientRect();
+  map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), zoom) });
+  map.panBy([size.width / 2 - x, size.height / 2 - y], { duration: 0 });
+}
 $('open-track').onclick = () => openSheet(openSheetId === 'log-sheet' ? null : 'log-sheet');
 
 // --- Overlays: saved areas and the download frame ---------------------------------
@@ -1837,8 +1840,12 @@ function createMap() {
   map.on('rotatestart', event => { if (event.originalEvent && stopMapHeading) endMapHeading(); });
   map.on('click', event => { if (openSheetId === 'packs-dialog') return; if (openSheetId === 'route-sheet') { planner.add(event.lngLat); return; } if (onMe(event.point, 20)) { here.open(); return; } inspect(event); });
   map.on('error', () => {});
+  // (MapLibre says so only as it draws a frame, and none may follow the last tile
+  // when that one fails: tracks, places and friends would wait for a touch.)
+  const nudge = setInterval(() => map.triggerRepaint(), 500);
+  map.once('load', () => clearInterval(nudge));
   map.on('load', () => {
-    addOverlays(); mine.attach(map); planner.attach(map); follow.attach(map); corrections.attach(map); places.attach(map); friends.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
+    addOverlays(); mine.attach(map); planner.attach(map); follow.attach(map); corrections.attach(map); places.attach(map); friends.attach(map); photos.attach(map); updateSettings(); $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
   map.on('idle', () => { coverageStatus(); showCenter(); });
   addEventListener('resize', showCenter);
   // (Sheets change size as they open, fill or are dragged.)
@@ -1871,6 +1878,8 @@ async function start() {
   for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-track', 'open-places']) $(id).disabled = false;
   positions.start();
   friends.start();
+  // (Not when the log could not be read: the photos would go with it.)
+  photos.start({ prune: Array.isArray(remembered('log', null)) });
   announceUpdate();
   if (await reportInterrupted()) return;
   // Offline maps live behind the status cloud: say so once, until an area is saved.

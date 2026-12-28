@@ -3,6 +3,23 @@
 // already there is not repeated here. Same rules: whole messages only, {n}
 // for substituted parts, typographic apostrophes.
 export const messages = {
+  "Add photos": ["Aggiungi foto", "Ajouter des photos", "Fotos hinzufügen", "Añadir fotos"],
+  "Choose your photos of that day: Terra keeps those taken during this trip, as small copies on this device.": ["Scegli le foto di quel giorno: Terra tiene quelle scattate durante questa gita, come piccole copie su questo dispositivo.", "Choisissez vos photos de ce jour-là : Terra garde celles prises pendant cette sortie, en petites copies sur cet appareil.", "Wählen Sie Ihre Fotos dieses Tages: Terra behält die während dieser Tour aufgenommenen, als kleine Kopien auf diesem Gerät.", "Elige tus fotos de ese día: Terra guarda las hechas durante esta salida, como copias pequeñas en este dispositivo."],
+  "Photos of the trip": ["Foto della gita", "Photos de la sortie", "Fotos der Tour", "Fotos de la salida"],
+  "Previous photo": ["Foto precedente", "Photo précédente", "Vorheriges Foto", "Foto anterior"],
+  "Next photo": ["Foto successiva", "Photo suivante", "Nächstes Foto", "Foto siguiente"],
+  "Photo at {1}": ["Foto delle {1}", "Photo de {1}", "Foto um {1}", "Foto de las {1}"],
+  "{1} photos": ["{1} foto", "{1} photos", "{1} Fotos", "{1} fotos"],
+  "1 photo": ["1 foto", "1 photo", "1 Foto", "1 foto"],
+  "Reading photo {1} of {2}…": ["Lettura della foto {1} di {2}…", "Lecture de la photo {1} sur {2}…", "Foto {1} von {2} wird gelesen…", "Leyendo la foto {1} de {2}…"],
+  "1 photo added": ["1 foto aggiunta", "1 photo ajoutée", "1 Foto hinzugefügt", "1 foto añadida"],
+  "{1} photos added": ["{1} foto aggiunte", "{1} photos ajoutées", "{1} Fotos hinzugefügt", "{1} fotos añadidas"],
+  "No photo added": ["Nessuna foto aggiunta", "Aucune photo ajoutée", "Kein Foto hinzugefügt", "Ninguna foto añadida"],
+  "{1} already here": ["già presenti: {1}", "déjà là : {1}", "{1} bereits vorhanden", "ya estaban: {1}"],
+  "{1} not taken during this trip": ["non scattate durante questa gita: {1}", "{1} hors de cette sortie", "{1} nicht während dieser Tour aufgenommen", "fuera de esta salida: {1}"],
+  "{1} without the time": ["{1} senza l’ora dello scatto", "{1} sans l’heure de prise de vue", "{1} ohne Aufnahmezeit", "{1} sin la hora de la toma"],
+  "{1} could not be opened": ["non leggibili: {1}", "illisibles : {1}", "{1} nicht lesbar", "no se pudieron abrir: {1}"],
+  "no space left on this device": ["spazio esaurito su questo dispositivo", "plus d’espace sur cet appareil", "kein Speicherplatz mehr auf diesem Gerät", "sin espacio en este dispositivo"],
   "Friends": ["Amici", "Amis", "Freunde", "Amigos"],
   "Friend": ["Amico", "Ami", "Freund", "Amigo"],
   "Your friends": ["I tuoi amici", "Vos amis", "Ihre Freunde", "Tus amigos"],

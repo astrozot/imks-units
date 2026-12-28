@@ -1,6 +1,6 @@
 # Terra position relay
 
-Address expected by Terra (`SHARE_RELAY` in `terra/config.js`):
+Deployed endpoint (`SHARE_RELAY` in `terra/config.js`):
 `https://terra-share.marco-lombardi.workers.dev`.
 
 Passes the last position of people sharing it in Terra to the friends who have
