@@ -194,7 +194,7 @@ assert.ok(places.features.some(f => f.name === 'Riva del Garda' && f.code === 'P
 assert.ok(places.features.some(f => f.name === 'Lago di Garda' && f.code === 'LK'));
 assert.ok(places.features.some(f => /Rifugio Altissimo/.test(f.name) && f.code === 'HUT'));
 assert.ok(places.features.every(f => f.code !== 'PK'), 'Optional categories do not require peaks');
-for (const group of [...groups, 'passes']) {
+for (const group of [...groups, 'passes', 'localities']) {
   const index = JSON.parse(readFileSync(new URL(`../data/terrain-names/${group}/index.json`, import.meta.url)));
   let count = 0;
   for (const [key, info] of Object.entries(index.tiles)) {
@@ -207,8 +207,9 @@ for (const group of [...groups, 'passes']) {
   assert.equal(count, index.count);
 }
 // OpenStreetMap's additions, and passes for the search only.
-const added = (await fetchTerrainNames([45.8, 10.89], { groups: [...groups, 'passes'], fetchImpl: fileFetch, cacheStorage: null })).features;
+const added = (await fetchTerrainNames([45.8, 10.89], { groups: [...groups, 'passes', 'localities'], fetchImpl: fileFetch, cacheStorage: null })).features;
 assert.ok(added.some(f => f.name === 'Bocca del Creer' && f.code === 'PASS' && f.source === 'OpenStreetMap'));
+assert.ok(added.some(f => f.name === 'Malga Ritorto' && Math.abs(f.lat - 46.2138) < 1e-3), 'alpine pastures');
 for (const code of ['PPL', 'LK']) assert.ok(added.some(f => f.code === code && f.source === 'OpenStreetMap'), code);
 assert.equal(new Set(added.map(f => f.key)).size, added.length);
 assert.deepEqual(terrainNameGroups({ peakNames: true, settlementNames: true, waterNames: true, cabinNames: true }), ['peaks', 'settlements', 'water', 'cabins']);

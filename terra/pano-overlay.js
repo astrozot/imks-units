@@ -34,7 +34,7 @@ export function labelCandidates(labels, project, { enabled = {}, selected = null
   for (const f of labels) {
     const group = terrainFeatureGroup(f);
     if ((enabled[group] === false || (groups && !groups.includes(group))) && f.key !== selected) continue;
-    if (f.distance < 150) continue; // the summit or village you stand on
+    if (f.distance < 150 && f.key !== selected) continue; // the summit or village you stand on
     const v = vectorOf(f), p = project(v);
     if (!p || hidden?.(v, f.distance) || p.x < left + 4 || p.x > right - 4 || p.y < top || p.y > bottom) continue;
     const score = f.key === selected ? -1e9 : group === 'peaks' ? -(f.skyline ? 1e6 : 0) - (f.elevation || 0) + f.distance / 400 : group === 'settlements' ? 2e5 + f.distance : group === 'cabins' ? 3e5 + f.distance : 4e5 + f.distance;
@@ -47,6 +47,30 @@ export function labelCandidates(labels, project, { enabled = {}, selected = null
 export function drawDot(g, { x, y, group }, { unit: u = 1, chosen = false } = {}) {
   g.fillStyle = DOT_COLORS[group]; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 1.5 * u;
   g.beginPath(); g.arc(x, y, (chosen ? 4.5 : 3) * u, 0, Math.PI * 2); g.stroke(); g.fill();
+}
+
+// Around the place searched: a golden ring.
+export function drawTarget(g, { x, y }) {
+  g.save();
+  for (const [style, width] of [['rgba(0,0,0,.5)', 5], ['#ffd76a', 2.5]]) { g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.stroke(); }
+  g.restore();
+}
+// The way to the place searched, over the camera: a red ring with an arrow
+// (guidemarker.js), as Coelum's, and `text` centred at [x, y].
+export function drawGuide(g, marker, text, [x, y]) {
+  g.save(); g.lineCap = g.lineJoin = 'round'; g.shadowColor = '#000'; g.shadowBlur = 3; g.strokeStyle = '#ff5555'; g.lineWidth = 3;
+  g.translate(marker.x, marker.y);
+  g.beginPath(); g.arc(0, 0, marker.ring, 0, Math.PI * 2); g.stroke();
+  if (!marker.acquired) {
+    g.rotate(marker.bearing * RAD); g.translate(marker.ring + 7, 0);
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(18, 0); g.moveTo(10, -8); g.lineTo(18, 0); g.lineTo(10, 8); g.stroke();
+  }
+  g.restore();
+  g.save(); g.font = '600 13px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const w = Math.min(2 * x - 16, g.measureText(text).width + 22);
+  g.fillStyle = 'rgba(15,25,22,.72)'; g.beginPath(); g.roundRect(x - w / 2, y - 13, w, 26, 13); g.fill();
+  g.fillStyle = '#fff'; g.fillText(text, x, y + .5, w - 16);
+  g.restore();
 }
 
 // Places and draws up to `limit` labels without overlaps, each at the level

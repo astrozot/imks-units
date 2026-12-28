@@ -100,7 +100,7 @@ const panoramaArea = place => walkingArea(place) || (navigator.onLine ? ONLINE_A
 // worker, which knows the saved and recently viewed ones), and names in the
 // loaded map tiles.
 // The first groups are small (about 1 MB with the huts), the others several MB.
-const FIRST_NAMES = ['water', 'cabins', 'passes'], LARGE_NAMES = ['peaks', 'settlements'], NAME_GROUPS = [...LARGE_NAMES, ...FIRST_NAMES], NAMES_CHECKED = 864e5;
+const FIRST_NAMES = ['water', 'cabins', 'passes'], LARGE_NAMES = ['peaks', 'settlements', 'localities'], NAME_GROUPS = [...LARGE_NAMES, ...FIRST_NAMES], NAMES_CHECKED = 864e5;
 const readHuts = async (x, y) => { const response = await fetch(new URL(`tiles/auto/huts/8/${x}/${y}`, location.href)); return response.ok ? response.json() : []; };
 // Online, the published catalogue (a newer one is looked for once a day);
 // offline, a saved area's, else what was read before. `onFirst` gets the small groups.
@@ -112,10 +112,10 @@ async function loadNames(center, onFirst) {
   const area = walkingArea(center);
   if (!navigator.onLine && area) {
     const store = await offlineTerrainStore(area.terrain.id), read = groups => fetchTerrainNames(center, { groups, fetchImpl: store.fetch, cacheStorage: null });
-    // Areas saved before the passes' catalogue lack it.
-    const [names, passes] = await Promise.allSettled([read(NAME_GROUPS.filter(group => group !== 'passes')), read(['passes'])]);
+    // Areas saved before the passes' or the localities' catalogue lack them.
+    const later = ['passes', 'localities'], [names, ...more] = await Promise.allSettled([read(NAME_GROUPS.filter(group => !later.includes(group))), ...later.map(group => read([group]))]);
     if (names.status === 'rejected') throw names.reason;
-    return { features: [...names.value.features, ...(passes.value?.features || [])] };
+    return { features: [...names.value.features, ...more.flatMap(m => m.value?.features || [])] };
   }
   let first = [];
   try {
@@ -125,7 +125,19 @@ async function loadNames(center, onFirst) {
   }
   catch (error) { if (navigator.onLine) throw error; return { features: first, note: first.length ? 'Some names could not be loaded' : 'Offline outside areas saved with panoramas: only names on the loaded map are searched' }; }
 }
-const search = createSearch({ loadCatalogue: catalogueLoader({ loadNames, loadHuts: center => hutsAround(center, readHuts) }), searchWorld, scope: remembered('searchScope', 'near'), onScope: scope => remember('searchScope', scope) });
+// What the panorama's labels leave out and its search finds: localities, and
+// the huts of Terra's own files.
+async function unlabelledNames(center) {
+  const localities = async () => {
+    const area = walkingArea(center), store = !navigator.onLine && area ? await offlineTerrainStore(area.terrain.id) : null;
+    return (await fetchTerrainNames(center, { groups: ['localities'], ...(store ? { fetchImpl: store.fetch, cacheStorage: null } : {}) })).features;
+  };
+  const [places, huts] = await Promise.allSettled([localities(), hutsAround(center, readHuts)]);
+  return { features: [...(huts.value || []), ...(places.value || [])], complete: places.status === 'fulfilled' && huts.status === 'fulfilled' };
+}
+const search = createSearch({ loadCatalogue: catalogueLoader({ loadNames, loadHuts: center => hutsAround(center, readHuts) }), searchWorld, scope: remembered('searchScope', 'near'), onScope: scope => remember('searchScope', scope),
+  // Your saved places as they are now; removed ones are left out.
+  recent: { load: () => { const list = remembered('searches', []), mine = places.searchable(); return Array.isArray(list) ? list.flatMap(f => f?.placeId ? mine.filter(p => p.placeId === f.placeId) : [f]) : []; }, save: list => remember('searches', list) } });
 function mapNames() {
   if (!map?.getSource('basemap')) return [];
   return ['mountain_peak', 'poi', 'place', 'water_name'].flatMap(sourceLayer => map.querySourceFeatures('basemap', { sourceLayer }).map(f => tileFeature(Object.assign(f, { sourceLayer })))).filter(Boolean);
@@ -136,7 +148,7 @@ $('open-search').onclick = () => {
   search.open({ center: [c.lat, c.lng], extra: [...places.searchable(), ...mapNames()], world: true, onLink: openLink, onPick: f => {
     // Worldwide lakes, towns and regions come with their extent.
     if (f.bounds) map.fitBounds(f.bounds, { padding: 40, maxZoom: f.group === 'settlements' ? 13 : 14, duration: 0 });
-    else map.jumpTo({ center: [f.lon, f.lat], zoom: Math.max(map.getZoom(), f.group === 'settlements' ? 13 : 14) });
+    else map.jumpTo({ center: [f.lon, f.lat], zoom: Math.max(map.getZoom(), f.group === 'settlements' && !['LOC', 'FARM'].includes(f.code) ? 13 : 14) });
     showPoint({ lat: f.lat, lon: f.lon, title: f.name, kind: f.kind, elevation: f.elevation, placeId: f.placeId });
   } });
 };
@@ -153,7 +165,7 @@ document.addEventListener('keydown', event => {
 
 const viewer = mountainViewer({
   resolveArea: panoramaArea,
-  search,
+  search, unlabelledNames,
   // Where a photo was taken, from the trip log at its time (a guess: fixes are minutes apart).
   positionAt: time => logPositionAt(validLog(remembered('log', [])), time),
   labels: () => settings.labels,

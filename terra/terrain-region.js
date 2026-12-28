@@ -77,7 +77,7 @@ export async function downloadWalkingTerrain({ bounds, signal, progress = () => 
     const data = await response.arrayBuffer(); fetched += data.byteLength;
     record(job.url, await into.put(job.url, data, response.headers, response.status), true);
   };
-  const step = () => progress(`Downloading walking terrain… ${++done}/${jobs.length + 7} · ${(fetched / 1e6).toFixed(1)} MB${reused ? ` · ${reused} already saved` : ''}`);
+  const step = () => progress(`Downloading walking terrain… ${++done}/${jobs.length + 9} · ${(fetched / 1e6).toFixed(1)} MB${reused ? ` · ${reused} already saved` : ''}`);
   const read = async job => {
     localSignal.throwIfAborted();
     const kept = await shared.reuse(job.url, { okOnly: false });
@@ -118,7 +118,7 @@ export async function downloadWalkingTerrain({ bounds, signal, progress = () => 
     for (const [x, y] of catalogueKeys(expandedBounds(bounds, Math.SQRT2 * 150000 + 5000), water.tileSize, water.south)) {
       if (water.tiles[`${x}_${y}`] === 'p') jobs.push({ kind: 'water', url: new URL(`${x}_${y}.json`, waterRoot).href });
     }
-    for (const group of ['peaks', 'settlements', 'water', 'cabins', 'passes']) {
+    for (const group of ['peaks', 'settlements', 'water', 'cabins', 'passes', 'localities']) {
       const root = new URL(`../data/terrain-names/${group === 'peaks' ? '' : group + '/'}`, import.meta.url), url = new URL('index.json', root).href;
       const response = await fetchTile(url, localSignal), catalogue = await response.clone().json();
       if (catalogue.version !== 2 || ![5, 10].includes(catalogue.tileDegrees) || !catalogue.tiles) throw new Error('Invalid offline name catalogue.');

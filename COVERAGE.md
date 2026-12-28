@@ -30,7 +30,7 @@ There are three kinds of limit:
 | Official trail grades | Terra | Switzerland, Liechtenstein, Vorarlberg, Trentino, Lombardy, Emilia-Romagna; Norway (part); New Zealand (DOC) | none | source |
 | Hut files (from zoom 9, phones offline) | Terra | same countries as signed routes | the base map's huts, from zoom 12–14 | ours |
 | Summits from OpenStreetMap | Terra, Coelum | 40–50° N, 0–20° E | GeoNames: fewer | ours |
-| Passes, hamlets, lakes from OpenStreetMap | Terra; Coelum (not passes) | the Alps, Italy, Switzerland, Liechtenstein, Austria, Norway, New Zealand | GeoNames: fewer, very few passes | ours |
+| Passes, hamlets, lakes, localities from OpenStreetMap | Terra; Coelum (not passes, localities) | the Alps, Italy, Switzerland, Liechtenstein, Austria, Norway, New Zealand | GeoNames: fewer, very few passes | ours |
 | National aerial photos (also offline) | Terra | Switzerland, Austria, metropolitan France, Spain, Italy | Esri, online only | source |
 | National geology: survey maps | Terra | Switzerland, Italy, Austria, France | Macrostrat, coarser | source |
 | National geology: rock types | Terra | Switzerland, Italy, Austria | Macrostrat (France too) | source |
@@ -122,6 +122,7 @@ countries). Overture's numbers of hotels and restaurants
 | Summits | 150,351, all within 40–50° N, 0–20° E | GeoNames |
 | Passes (search only) | 16,505, in the regions of [osm-names/build.sh](tools/osm-names/build.sh) | GeoNames, 44,021 worldwide |
 | Towns, hamlets | 68,799 added, same regions | GeoNames |
+| Localities, farms, quarters, alpine pastures (search only) | 458,871, same regions | none |
 | Lakes | 75,323 added, same regions | GeoNames |
 | Hut labels in panoramas | none | GeoNames only, 7,736 worldwide |
 
@@ -345,7 +346,7 @@ From the easiest, with what each step brings:
    regions (a deploy replaces everything) and publish. Add its outline to
    [terra-sources.mjs](tools/terra-sources.mjs) and its name to `ROUTE_AREAS`
    in [sources-map.js](terra/sources-map.js).
-2. **Passes, hamlets, lakes**: the same region in
+2. **Passes, hamlets, lakes, localities**: the same region in
    [tools/osm-names/build.sh](tools/osm-names/build.sh), again with all the
    others.
 3. **Summits**: run [terrain-names.py](tools/terrain-names.py) on the whole

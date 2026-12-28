@@ -27,3 +27,8 @@ for (const stereo of [false, true]) {
   assert.ok(g.y < 195, 'Bearing follows the actual rolled camera');
 }
 console.log('Follow guide: bearings, roll, shrinking ring, acquisition and antipodes passed');
+// What covers the screen's edges keeps the marker away from them.
+const { guideMarker } = await import('../js/guidemarker.js');
+const edge = (dy) => guideMarker(0, dy, { angle: 10, ahead: true, width: 390, height: 600, insets: { top: 80, bottom: 120 } });
+assert.equal(edge(-1e4).y, 80 + 30 + edge(0).ring); assert.equal(edge(1e4).y, 600 - 120 - 30 - edge(0).ring);
+console.log('Guide marker: covered edges passed');

@@ -77,7 +77,7 @@ is shared with Coelum.
 towns, lakes and rivers within 150 km of the map centre, ignoring accents and
 matching word beginnings, nearest first. Names come from the same catalogue as
 panorama labels (GeoNames, completed with OpenStreetMap's passes, hamlets,
-villages and lakes in the Alps, Italy, Switzerland, Austria, Norway and New
+villages, lakes, localities, farms, quarters and alpine pastures in the Alps, Italy, Switzerland, Austria, Norway and New
 Zealand; elsewhere passes are GeoNames'), Terra's hut files (every mapped
 hut and bivouac in the countries they cover, with saved areas' own offline)
 and the names in the map tiles already loaded; hotels and restaurants come only
@@ -85,7 +85,13 @@ from those tiles, and are listed after the rest. Inside an area saved with panor
 offline from the area's package (as it was when saved); elsewhere offline, only loaded map names are
 searched. The first search in an area downloads its names: huts, passes and lakes
 (about 1 MB) can be found first, while the larger lists of towns and summits
-are still loading. Choosing a result centres the map and opens its details.
+are still loading. Localities, farms and quarters are listed after towns and
+summits of the same name nearby. Choosing a result centres the map and opens
+its details.
+
+Opened, the search lists the last eight places chosen (**Recent searches**, kept
+in this browser only; **Clear** forgets them). The panorama lists those visible
+from it.
 
 The globe in the map's search bar switches to **worldwide** search (online;
 remembered). Up to three matching saved places and names on the loaded map
@@ -94,7 +100,8 @@ favouring places near the map centre; each shows its region and country.
 Queries start after 3 letters and a short typing pause, and repeat queries are
 answered from memory, to stay within Photon's fair-use terms. Hotels and
 restaurants come after the places that carry the searched name. Lakes, towns and
-regions are framed by their extent. The panorama's search stays local.
+regions are framed by their extent. The panorama's search is another: it finds
+only what is visible from there (see below).
 
 **Saved places.** In a place's panel, **Favourite** saves a place you like
 (typically a mapped one: its name is kept) and **Add marker** saves your own
@@ -1316,8 +1323,15 @@ leader lines (peaks with elevation, towns, lakes and rivers, huts) and can be
 switched off with **Labels** or by kind in **Options**. Tap a label for its
 elevation, distance and bearing, **Show on map**, or **View from there**. A
 compass scale runs along the bottom. The magnifier at the top right searches
-names around the viewpoint: choosing one turns the view to it and selects its
-label, or says it is hidden by terrain from here.
+the summits, places (towns, localities, farms, quarters) and huts visible from
+the viewpoint, and nothing else: for any other name, lakes and passes included,
+it answers “Not visible”. Localities and the huts of Terra's own files, which
+have no label, are tested against the terrain when the search opens (about a
+second, once for each view). Choosing a result turns the view to it (and the
+Compass off), selects it and rings it in gold. With the camera on, the view
+stays the phone's: a red ring with an arrow leads to the place, with the degrees
+left, as in Coelum (`js/guidemarker.js`, shared). The ring stays, also when the
+camera is turned on or off, until its card is closed or something else is tapped.
 
 Drag to look around, pinch or scroll to zoom; arrow keys and +/− work on a
 keyboard. **Compass** turns the view with the phone (hold it upright; iOS asks

@@ -118,11 +118,17 @@ or `landuse=reservoir` areas, not rivers or basins) of which GeoNames has none
 of the same name, in any language, within 3 km (settlements) or 2 km (lakes;
 more for large ones). GeoNames records are never changed. The ids of ways and
 relations are offset by 10^11 and 2*10^11. Each index lists the regions.
-Localities and isolated dwellings are left out.
 
 `passes/` (code `PASS`) holds OSM's named `natural=saddle` and
 `mountain_pass=yes` nodes, and GeoNames' passes and saddles where OSM has none
 within 2 km. Only Terra's search reads it: it is not a ground-label category.
+
+`localities/`, also for the search only, holds OSM's named `place=locality`
+(code `LOC`), `farm` and `isolated_dwelling` (`FARM`), `suburb`, `quarter` and
+`neighbourhood` (`QTR`), nodes or areas, plus the buildings, farmyards, inns
+and huts named as an alpine pasture (malga, alm, alpage…; `FARM`). Those with
+the name of a settlement within 1 km are left out. Outside the extracts there
+are none.
 
 Performance
 -----------

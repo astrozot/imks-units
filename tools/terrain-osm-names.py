@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add OpenStreetMap's passes, settlements and lakes to the terrain names.
+"""Add OpenStreetMap's passes, settlements, lakes and localities to the terrain names.
 
 python3 tools/terrain-osm-names.py [--geonames allCountries.zip] [--regions LABEL] \\
     data/terrain-names names.tsv ...
@@ -9,7 +9,8 @@ and lakes complete the GeoNames catalogs of tools/terrain-place-names.py: every
 GeoNames record stays as it is, and an OSM place is added only where GeoNames
 has none of the same name (in any of its languages) nearby. Passes are a
 catalog of their own, for Terra's search: OSM's, plus GeoNames' (--geonames)
-where OSM has none. Running it again replaces the OSM records; tiles without
+where OSM has none. Localities (with farms, quarters and alpine pastures) are
+another, OSM's only, without those the settlements already hold. Running it again replaces the OSM records; tiles without
 changes are not rewritten.
 """
 import argparse
@@ -30,8 +31,10 @@ norm, metres, osm_elevation = base.norm, base.metres, base.osm_elevation
 
 # Unique across node, way and relation numbers, and still safe integers.
 ID_OFFSET = {'n': 0, 'w': 10 ** 11, 'r': 2 * 10 ** 11}
-NEAR = {'settlements': 3000, 'water': 2000, 'passes': 2000}
-OSM_SAME = {'settlements': 1000, 'water': 500, 'passes': 500}
+NEAR = {'settlements': 3000, 'water': 2000, 'passes': 2000, 'localities': 1000}
+OSM_SAME = {'settlements': 1000, 'water': 500, 'passes': 500, 'localities': 500}
+# Catalogs of their own, built anew each time: Terra's search only.
+SEARCH_ONLY = ('passes', 'localities')
 COLUMNS = ['id', 'name', 'lat', 'lon', 'elevation', 'code', 'source']
 
 
@@ -99,7 +102,7 @@ def merge(folder, group, osm, regions, geonames=None):
     index = json.loads(index_file.read_text()) if index_file.exists() else dict(version=2, tileDegrees=5, columns=COLUMNS, sources={}, count=0, codes={}, tiles={})
     if index['tileDegrees'] != 5:
         raise ValueError(f'{group}: expected 5 degree tiles')
-    tiles = {} if group == 'passes' else {key: [r for r in json.loads(gzip.decompress((target / f'{key}.json.gz').read_bytes())) if r[6] != 'O'] for key in index['tiles']}
+    tiles = {} if group in SEARCH_ONLY else {key: [r for r in json.loads(gzip.decompress((target / f'{key}.json.gz').read_bytes())) if r[6] != 'O'] for key in index['tiles']}
     known = Nearby()
     # Only records in reach of an extract matter for the comparison.
     touched = {tile_key(r) for r, _, _ in osm.values()}
@@ -107,6 +110,11 @@ def merge(folder, group, osm, regions, geonames=None):
     for key in around & tiles.keys():
         for r in tiles[key]:
             if r[5] == ('LK' if group == 'water' else r[5]):
+                known.add(names_of(r[1]), r[2], r[3])
+    if group == 'localities':
+        places = folder / 'settlements'
+        for key in around & json.loads((places / 'index.json').read_text())['tiles'].keys():
+            for r in json.loads(gzip.decompress((places / f'{key}.json.gz').read_bytes())):
                 known.add(names_of(r[1]), r[2], r[3])
     added, own = [], Nearby()
     # Nodes first, then larger lakes: of the same place mapped twice, one stays.
@@ -160,5 +168,6 @@ if __name__ == '__main__':
     parser.add_argument('osm', type=Path, nargs='+')
     args = parser.parse_args()
     found = read_osm(args.osm)
-    for name in ('settlements', 'water', 'passes'):
+    # Settlements first: the localities are compared with them.
+    for name in ('settlements', 'water', 'passes', 'localities'):
         merge(args.destination, name, found[name], args.regions, list(read_passes(args.geonames)) if name == 'passes' and args.geonames else None)

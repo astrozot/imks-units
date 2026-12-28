@@ -20,7 +20,8 @@ import { lakeIceTable, seasonStart } from '../js/lakeice.js';
 import { loadGeologyDrape } from './geology-drape.js';
 import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { cloudLight } from '../js/cloudlayer.js';
-import { drawSkyline, labelCandidates, placeLabels } from './pano-overlay.js';
+import { drawSkyline, labelCandidates, placeLabels, drawTarget, drawGuide } from './pano-overlay.js';
+import { guideMarker } from '../js/guidemarker.js';
 import { photoMode } from './pano-photo.js';
 import { t, getLocale } from '../js/i18n.js';
 
@@ -117,11 +118,12 @@ async function buildView(place, { offlineRegion, signal, progress, knownLakes = 
 }
 // Names, summit snapping and sightlines for a view already on screen, seen
 // from `lift` metres above the surface's eye: { features, profile } (profile:
-// the skyline traced from the raised eye, null without lift).
-export function computeViewLabels(surface, area, { signal, lift = 0 }) {
+// the skyline traced from the raised eye, null without lift). With `features`,
+// those visible among them instead of the catalogue's.
+export function computeViewLabels(surface, area, { signal, lift = 0, features = null }) {
   const offlineRegion = area.online ? null : area.terrain?.id;
-  const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, metrics: { nearField: surface.metrics?.nearField }, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, grid })) };
-  return workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, groups: GROUPS, ...(lift ? { lift } : {}), ...(offlineRegion ? { offlineRegion } : {}) }, signal, () => {});
+  const nameSurface = { place: surface.place, eye: surface.eye, profile: surface.profile, metrics: { nearField: surface.metrics?.nearField }, meshes: surface.meshes.map(({ positions, indices, grid }) => ({ positions, indices, ...(features ? {} : { grid }) })) };
+  return workerJob(new URL('./mountain-names-worker.js', import.meta.url), { surface: nameSurface, ...(features ? { features } : { groups: GROUPS }), ...(lift ? { lift } : {}), ...(offlineRegion ? { offlineRegion } : {}) }, signal, () => {});
 }
 // The eye's height above the ground (EYE_HEIGHT to MAX_EYE_HEIGHT m; the
 // view's lift is the excess over EYE_HEIGHT): a slider of 0…1000 in
@@ -148,7 +150,7 @@ export async function computeWalkingView(region, place, { signal, progress = () 
   return buildView(place, { offlineRegion: region.terrain.id, signal, progress });
 }
 
-const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut' };
+const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut', SHEL: 'Shelter', LOC: 'Locality', FARM: 'Farm or alpine pasture', QTR: 'Quarter' };
 const formatKm = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 1 : 0)} km`;
 // In the interface's language ("SW": "SO" in Italian): drawn on the canvas too.
 const compassName = az => t('N NE E SE S SW W NW').split(' ')[Math.round(((az % 360) + 360) % 360 / 45) % 8];
@@ -191,7 +193,10 @@ export function compassScale(width, radius, rotation, measure, gnomonic = false)
 }
 const pad = n => String(n).padStart(2, '0');
 
-export function mountainViewer({ search = null, positionAt = () => null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, onSkyline = () => {}, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {}, towns = () => ({}), onTowns = () => {} } = {}) {
+// unlabelledNames(place): places the labels leave out, for the search to test
+// too ({ features, complete }). With it the search finds what is visible and
+// nothing else; without (Aqua), every name around.
+export function mountainViewer({ search = null, unlabelledNames = null, positionAt = () => null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, onSkyline = () => {}, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {}, towns = () => ({}), onTowns = () => {} } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   const precipitation = createPrecipitation($('mountain-precipitation'), { visible: () => !root.hidden });
   if (SHOW_COMPASS) $('mountain-bearing').classList.add('readout');
@@ -225,11 +230,17 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     eyeMemo = { surface: s, at, lift, eye };
     return eye;
   }
-  // A label's direction from the eye, wherever the labels were computed.
+  // A label's direction from the eye, wherever the labels were computed
+  // (`from`: a place searched has its own eye).
   function labelVector(f) {
-    const eye = eyeNow(), from = current.labelEye;
+    const eye = eyeNow(), from = f.from || current.labelEye;
     return from ? raisedVector(f.vector, f.distance, eye.elevation - from.elevation, offsetBetween(from.place, eye.place)) : raisedVector(f.vector, f.distance, lift - (current.labelLift ?? 0));
   }
+  // The place searched, highlighted until another one is tapped or its card is
+  // closed; over the camera an arrow leads to it.
+  let target = null;
+  const setTarget = feature => { target = feature; if (target) canvas.dataset.target = target.key; else { delete canvas.dataset.target; delete canvas.dataset.guide; } };
+  const targetFeature = () => target && (current?.labels.find(f => f.key === target.key) || target);
   const pointers = new Map(); let pinch = null, tap = null;
   // Phone following (Coelum's tracker) and the camera overlay under the view.
   let phone = null, phoneRequest = 0;
@@ -468,13 +479,29 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     if (current && (skyline() || cameraOn()) && current.skyline?.lift === lift && eyeNow().away < OUTLINE_REACH) drawSkyline(g, project, current.skyline.profile, { hidden: behindHouses() });
     drawCompass(g, W, bottom, radius, rotation, gnomonic);
     drawProbe(g, project);
-    if (!current || !labelsOn) return;
+    const goal = current && targetFeature();
+    if (!current || (!labelsOn && !goal)) return;
+    const labels = labelsOn ? current.labels : [], chosen = selected || goal?.key || null;
     const box = [0, top, W, bottom];
-    const candidates = labelCandidates(current.labels, project, { enabled: labelSettings(), selected, vectorOf: labelVector, box, hidden: behindHouses() });
-    const result = placeLabels(g, candidates, { box, selected, placements, limit: Math.max(8, Math.round(W / 26)) });
+    const candidates = labelCandidates(goal && !labels.includes(goal) ? [...labels, goal] : labels, project, { enabled: labelSettings(), selected: chosen, vectorOf: labelVector, box, hidden: behindHouses() });
+    const result = placeLabels(g, candidates, { box, selected: chosen, placements, limit: Math.max(8, Math.round(W / 26)) });
     hits = result.hits; placements = result.placements;
     canvas.dataset.labels = String(result.placed);
+    if (goal) drawGoal(g, goal, { W, H, top, bottom, rotation, project });
   };
+  // The place searched: ringed, or over the camera with the way to it.
+  function drawGoal(g, goal, { W, H, top, bottom, rotation, project }) {
+    const v = labelVector(goal), p = project(v);
+    delete canvas.dataset.guide;
+    if (!cameraOn() || !following()) { if (p) drawTarget(g, p); return; }
+    const [right, up, forward] = [0, 3, 6].map(s => v[0] * rotation[s] + v[1] * rotation[s + 1] + v[2] * rotation[s + 2]);
+    // Beside or behind the camera only the way there counts (straight behind, either).
+    const away = Math.hypot(right, up), far = 10 * (W + H);
+    const [dx, dy] = p ? [p.x - W / 2, p.y - H / 2] : away > 1e-9 ? [-right / away * far, -up / away * far] : [far, 0];
+    const marker = guideMarker(dx, dy, { angle: Math.acos(clamp(forward, -1, 1)) / RAD, ahead: !!p, width: W, height: H, insets: { top: top + 40, bottom: H - bottom + 54 } });
+    canvas.dataset.guide = marker.acquired ? 'acquired' : String(Math.round(marker.bearing));
+    drawGuide(g, marker, `${goal.name} · ${t(marker.acquired ? 'In view' : `${Math.round(marker.angle)}° away`)}`, [W / 2, top + 22]);
+  }
   // A compass scale along the bottom, refined as the view grows or zooms in.
   const drawCompass = (g, W, bottom, radius, rotation, gnomonic) => {
     const y = bottom - 4;
@@ -704,6 +731,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     if (tap && event.type === 'pointerup' && performance.now() - tap.t < 500) {
       const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
       const hit = hits.find(h => x >= h.box[0] - 4 && x <= h.box[2] + 4 && y >= h.box[1] - 4 && y <= h.box[3] + 4) || hits.map(h => ({ h, d: Math.hypot(h.x - x, h.y - y) })).filter(e => e.d < 22).sort((a, b) => a.d - b.d)[0]?.h;
+      if (hit?.f.key !== target?.key) setTarget(null);
       select(hit?.f || null);
     }
     tap = null; requestDraw();
@@ -730,7 +758,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     const card = $('pano-card');
     showPanel(null);
     card.replaceChildren(); delete card.dataset.rock;
-    const close = document.createElement('button'); close.className = 'close'; close.type = 'button'; close.setAttribute('aria-label', 'Close'); close.innerHTML = '<svg><use href="#i-close"/></svg>'; close.onclick = () => { select(null); requestDraw(); };
+    const close = document.createElement('button'); close.className = 'close'; close.type = 'button'; close.setAttribute('aria-label', 'Close'); close.innerHTML = '<svg><use href="#i-close"/></svg>'; close.onclick = () => { if (target && selected === target.key) setTarget(null); select(null); requestDraw(); };
     const h = document.createElement('h3'); h.textContent = title;
     const kind = document.createElement('p'); kind.className = 'kicker'; kind.textContent = kicker;
     const rows = document.createElement('dl'); rows.className = 'rows';
@@ -1034,7 +1062,51 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); });
   window.addEventListener('pagehide', stopCamera);
 
-  // --- Search: turn to a named place and show its details.
+  // --- Search (Terra): the summits, places and huts visible from here, and
+  // nothing else. The labels' visibility is known; that of the localities
+  // and huts they leave out is found when the search opens, once a view.
+  const SEARCHED = ['peaks', 'settlements', 'cabins'];
+  let placesJob = null;
+  const cancelPlaces = () => { placesJob?.controller.abort(); placesJob = null; };
+  function unlabelledVisible(data) {
+    if (placesJob?.data === data && placesJob.lift === lift) return placesJob.result;
+    cancelPlaces();
+    const job = placesJob = { data, lift, controller: new AbortController() }, { signal } = job.controller, area = viewArea;
+    const from = { place: data.surface.place, elevation: data.surface.eye + lift };
+    job.result = unlabelledNames(from.place).then(async ({ features, complete }) => {
+      signal.throwIfAborted();
+      const seen = features.length ? (await computeViewLabels(data.surface, area, { signal, lift: job.lift, features })).features : [];
+      return { features: seen.map(f => ({ ...f, group: terrainFeatureGroup(f), from })), complete };
+    }).catch(error => { if (!signal.aborted) console.warn('Places not checked for the search', error); return { features: [], complete: false }; })
+      // Tried again next time if something was missing.
+      .then(result => { if (!result.complete && placesJob === job) placesJob = null; return result; });
+    return job.result;
+  }
+  async function visiblePlaces(onPartial) {
+    await null;
+    while (labelJob && (namesPending() || current?.labelLift !== lift)) await labelJob.done;
+    const data = current;
+    if (!data) return { features: [] };
+    const named = data.labels.map(f => ({ ...f, group: terrainFeatureGroup(f), from: data.labelEye })).filter(f => SEARCHED.includes(f.group));
+    onPartial(named);
+    const rest = await unlabelledVisible(data);
+    return { features: [...named, ...rest.features], note: rest.complete && data.labelEye ? '' : 'Some names could not be checked' };
+  }
+  // The place found: the view turns to it; over the camera, which only the
+  // phone turns, an arrow leads there.
+  function goTo(feature) {
+    setTarget(feature); autoFacing = null;
+    if (cameraOn() || camera.pending) {
+      select(null); requestDraw();
+      status({ kind: 'note', message: `Point the phone toward ${feature.name}. Follow the red arrow; pinch to zoom if needed.` });
+      return;
+    }
+    endCompass();
+    const found = targetFeature(), v = labelVector(found);
+    az = (Math.atan2(v[0], v[1]) / RAD + 360) % 360; alt = clamp(Math.asin(v[2]) / RAD, -45, 70); fov = Math.min(fov, 50);
+    select(found); requestDraw();
+  }
+  // Aqua's: turn to a named place, visible or not, and show its details.
   function focus(feature) {
     const label = current?.labels.find(f => f.key === feature.key);
     if (label) {
@@ -1049,6 +1121,10 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
   $('pano-search').onclick = () => {
     if (!search) return;
     const at = eyeNow()?.place || place; if (!at) return;
+    if (unlabelledNames) {
+      if (current) search.open({ center: at, visible: visiblePlaces, onPick: goTo, note: 'Summits, places and huts visible from here.' });
+      return;
+    }
     const visible = new Set((current?.labels || []).map(f => f.key));
     search.open({ center: at, extra: (current?.labels || []).map(f => ({ ...f, group: terrainFeatureGroup(f) })), decorate: f => ({ ...f, hidden: !visible.has(f.key) && !!current && !f.key?.startsWith('hut:') }), onPick: focus,
       note: 'Find a summit, hut, town or lake: the view turns to it.' });
@@ -1157,6 +1233,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
         after.coverPlace = before.coverPlace || before.place; after.metrics.landCover = before.metrics.landCover;
       }
     }
+    $('pano-search').disabled = false;
     data.skyline ||= { lift: 0, profile: data.surface.profile };
     renderer ||= createTerrainRenderer(canvas); renderer.setMeshes(data.surface.meshes, { keepShadows: near }); renderer.setLights(nightLights(data.surface), nightBuildings(data.surface)); renderer.setStreets(streetGrids(data.surface)); current = data; place = at;
     // The eye stays where it is over the new terrain, unless that is elsewhere.
@@ -1174,7 +1251,8 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     setTitle(title || area.name, true);
     viewArea = area; renderNote();
     if (!$('height-panel').hidden) heightLabel();
-    if (selected && !data.labels.some(f => f.key === selected)) select(null);
+    if (!near) setTarget(null);
+    if (selected && selected !== target?.key && !data.labels.some(f => f.key === selected)) select(null);
     queueLabels(data, area);
     // Land cover still downloading: slope colours until it arrives.
     data.cover?.then(result => {
@@ -1237,7 +1315,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     const target = labelTarget; labelTarget = null;
     if (!target || !isOpen()) return;
     const job = labelJob = { data: target.data, controller: new AbortController() };
-    computeViewLabels(target.data.surface, target.area, { signal: job.controller.signal, lift: target.lift })
+    job.done = computeViewLabels(target.data.surface, target.area, { signal: job.controller.signal, lift: target.lift })
       .then(({ features, profile }) => { if (labelJob === job) applyLabels(target.data, features, target.lift, profile); })
       .catch(error => {
         if (labelJob !== job || job.controller.signal.aborted || current !== target.data) return;
@@ -1267,7 +1345,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     if (!isOpen()) return;
     photoOnly = false; closing = true; resume = null; endGlide();
     try { photo.close({ quiet: true }); } finally { closing = false; }
-    root.hidden = true; precipitation.update(null); walking.close(); cancelLabels(); cancelGround(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
+    root.hidden = true; precipitation.update(null); walking.close(); cancelLabels(); cancelPlaces(); setTarget(null); cancelGround(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
     showPanel(null); $('mountain-busy').hidden = true; clearTimeout(liftTimer); lifting = false;
     canvas.dataset.ready = 'false';
@@ -1311,7 +1389,7 @@ export function mountainViewer({ search = null, positionAt = () => null, resolve
     setGround: () => { renderGround(); updateGround(); },
     open(at, { title: name = '', facing: direction = null } = {}) {
       const area = resolveArea(at);
-      precipitation.update(null); endGlide(); walking.close(); cancelLabels(); cancelGround(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
+      precipitation.update(null); endGlide(); walking.close(); cancelLabels(); cancelPlaces(); setTarget(null); $('pano-search').disabled = !!unlabelledNames; cancelGround(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
       place = at; title = name; facing = direction;
       az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
       lift = 0; lifting = false; clearTimeout(liftTimer); viewArea = null; showPanel(null); $('mountain-height').classList.remove('raised'); markTime(); delete canvas.dataset.lift;

@@ -222,7 +222,9 @@ details summary { cursor: pointer; color: var(--muted); font-size: .9rem; paddin
 #search-results span { display: grid; min-width: 0; }
 #search-results b { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #search-results small { color: var(--muted); font-size: .82rem; }
-#search-results li + li { border-top: 1px solid var(--divider); }
+#search-results .heading { display: flex; align-items: center; justify-content: space-between; padding: 6px 4px 0 16px; color: var(--muted); font-size: .82rem; font-weight: 600; }
+#search-results .heading button { width: auto; min-height: 36px; padding: 0 12px; border-radius: 8px; color: var(--accent); font-size: .82rem; }
+#search-results li + li:not(.heading + li) { border-top: 1px solid var(--divider); }
 
 /* Your position: the phone's direction as a soft cone. */
 .heading-cone { width: 120px; height: 120px; pointer-events: none; }

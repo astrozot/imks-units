@@ -14,6 +14,8 @@
 //  5. the shutter over the live camera (a synthetic one): its frame opens
 //     with the camera's attitude and lens, turns by dragging, is saved with
 //     place and direction, and closing it returns to the camera.
+//  6. the panorama's search: only what is visible; an arrow over the camera,
+//     else the view turns to the place, ringed.
 // CHROME=… PLAYWRIGHT=… node tests/terra-photo-browser.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -123,13 +125,17 @@ try {
     };
     navigator.mediaDevices.enumerateDevices = async () => [];
     DeviceOrientationEvent.requestPermission = DeviceMotionEvent.requestPermission = async () => 'granted';
-    setInterval(() => { if (window.phoneMoves) dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', { alpha: 262, beta: 93, gamma: 0, absolute: true })); }, 40);
+    setInterval(() => { if (window.phoneMoves) dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', { alpha: window.phoneAlpha ?? 262, beta: window.phoneBeta ?? 93, gamma: 0, absolute: true })); }, 40);
   });
   const rows = Buffer.from(JSON.stringify(PEAKS.map(p => [p.id, p.name, p.lat, p.lon, p.elevation, 'PK', 'O']))), checksum = crypto.createHash('sha256').update(rows).digest('hex');
+  // For the search only: a locality on Charlie's near slope, one behind Bravo.
+  const spots = [['Prato Fiorito', 118, 7200], ['Valle Scura', 100, 22600]].map(([name, az, d], i) => [i + 101, name, ...destination(...TRUE, az, d), null, 'LOC', 'O']);
+  const spotRows = Buffer.from(JSON.stringify(spots)), spotSum = crypto.createHash('sha256').update(spotRows).digest('hex');
   let grass;
   await context.route('**/*', async route => {
     const url = new URL(route.request().url()), pathname = url.pathname;
     if (url.origin === origin) {
+      if (pathname.includes('/terrain-names/localities/')) return route.fulfill(pathname.endsWith('/index.json') ? { json: { version: 2, tileDegrees: 10, tiles: { '13-19': { count: spots.length, sha256: spotSum } } } } : { contentType: 'application/json', body: spotRows });
       if (pathname.includes('/terrain-names/')) {
         if (pathname.endsWith('/index.json')) return route.fulfill({ json: { version: 2, tileDegrees: 10, tiles: pathname.endsWith('/terrain-names/index.json') ? { '13-19': { count: PEAKS.length, sha256: checksum } } : {} } });
         return route.fulfill({ contentType: 'application/json', body: rows });
@@ -339,6 +345,46 @@ try {
   await page.click('.photo-panel [data-act="close"]');
   await page.waitForSelector('#pano-shutter:not([hidden])');
   assert.equal(await state(), undefined);
+
+  // --- 6. The search. Over the camera (the phone looks at 100°) an arrow.
+  const pano = name => page.locator('#mountain-canvas').getAttribute(`data-${name}`), hint = () => page.textContent('#search-hint');
+  const find = async query => {
+    await page.click('#pano-search'); await page.fill('#search-input', query);
+    await page.waitForFunction(() => !document.querySelector('#search-hint').textContent.startsWith('Checking'), null, { timeout: 60000 });
+    return page.locator('#search-results button b').allTextContents();
+  };
+  assert.deepEqual(await find('valle'), [], 'a locality behind a summit is not offered');
+  assert.equal(await hint(), 'Not visible: no summit, place or hut called “valle” can be seen from here.');
+  await page.fill('#search-input', '45.9, 10.8');
+  assert.match(await hint(), /^Not visible/, 'nor are coordinates');
+  await page.fill('#search-input', 'charlie');
+  await page.locator('#search-results button', { hasText: 'Charlie' }).click();
+  await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.guide);
+  assert.match(await page.locator('#mountain-progress').getAttribute('data-message'), /^Point the phone toward Charlie\. Follow the red arrow/);
+  assert.equal(await page.locator('#pano-card').isHidden(), true, 'no card over the camera');
+  assert.ok(Math.abs(Number(await pano('guide'))) < 45, `Charlie is to the right (${await pano('guide')}°)`);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'guide.png') });
+  // The phone turns toward it: in view.
+  const from = JSON.parse(await pano('place')), aim = terrainFeaturePosition(from, PEAKS[2].lat, PEAKS[2].lon), heading = async () => Number((await page.textContent('#mountain-bearing')).match(/(\d+)°/)[1]);
+  const turn = await heading() + 262 - aim.az, lift = Math.atan2(PEAKS[2].elevation - 502, aim.distance) / RAD;
+  await page.evaluate(([alpha, beta]) => { window.phoneAlpha = alpha; window.phoneBeta = beta; }, [turn, 90 + lift]);
+  await page.waitForFunction(() => document.querySelector('#mountain-canvas').dataset.guide === 'acquired', null, { timeout: 10000 }).catch(async () => { throw new Error(`Not acquired: ${await pano('guide')}, ${await page.textContent('#mountain-bearing')}`); });
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'acquired.png') });
+  // Looking the other way, the arrow still leads there.
+  await page.evaluate(() => { window.phoneAlpha = 60; });
+  await page.waitForFunction(() => ![undefined, 'acquired'].includes(document.querySelector('#mountain-canvas').dataset.guide));
+  // Without the camera the view turns there; the Compass goes off.
+  await page.click('#pano-camera'); await page.click('#mountain-compass');
+  await page.waitForFunction(() => document.querySelector('#mountain-compass').getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(await find('prato'), ['Prato Fiorito'], 'a locality without a label');
+  await page.press('#search-input', 'Enter'); await frames();
+  assert.equal(await page.locator('#mountain-compass').getAttribute('aria-pressed'), 'false');
+  assert.equal(await pano('guide'), null); assert.equal(await pano('target'), 'terrain:osm:101');
+  near(await heading(), terrainFeaturePosition(from, spots[0][2], spots[0][3]).az, 1, 'the view turns to the place');
+  assert.match(await page.textContent('#pano-card'), /Prato Fiorito.*Locality/);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'target.png') });
+  await page.click('#pano-card .close');
+  assert.equal(await pano('target'), null, 'closing the card ends the highlight');
   await page.click('#mountain-close');
   assert.equal(await page.locator('#mountain-dialog').isHidden(), true);
   assert.deepEqual(errors, []);

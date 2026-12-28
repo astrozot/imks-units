@@ -231,7 +231,17 @@ try {
   await page.locator('#search-results button', { hasText: 'Zermatt' }).click();
   const framed = await page.evaluate(async () => { const { map } = await import('/terra/app.js'); const c = map.getCenter(); return [c.lat, c.lng]; });
   assert.ok(Math.abs(framed[0] - 45.99) < .05 && Math.abs(framed[1] - 7.74) < .05, `framed Zermatt's extent: ${framed}`);
+  // Opened again, the search lists what was chosen last; Enter alone does not pick it.
   await page.click('#open-search');
+  assert.match(await page.textContent('#search-results'), /^Recent searchesClearZermattTown or village · Valais\/Wallis, Switzerland/);
+  if (process.env.TERRA_RECENT_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_RECENT_SCREENSHOT, clip: { x: 0, y: 0, width: 390, height: 300 } });
+  await page.press('#search-input', 'Enter');
+  assert.ok(await page.locator('#search').isVisible());
+  await page.locator('#search-results button', { hasText: 'Zermatt' }).click();
+  assert.equal(await page.textContent('#point-title'), 'Zermatt');
+  await page.click('#open-search');
+  await page.locator('#search-results .heading button').click();
+  assert.equal(await page.locator('#search-results li').count(), 0);
   await page.fill('#search-input', 'zerm');
   await page.locator('#search-results button', { hasText: 'Zermatt' }).waitFor();
   assert.equal(photonQueries.length, 1, 'a repeated query comes from memory');

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Adds the passes, settlements and lakes of OpenStreetMap extracts that
+# Adds the passes, settlements, lakes and localities of OpenStreetMap extracts that
 # GeoNames lacks to data/terrain-names. Run from the repository root:
 #
 #   tools/osm-names/build.sh [geofabrik region ...]

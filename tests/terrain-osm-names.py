@@ -22,6 +22,10 @@ with tempfile.TemporaryDirectory() as tmp:
         ('water', 'LK', 'w', 6, 45.81, 10.91, '', 50, 'Laghetto', ''),
         ('water', 'LK', 'w', 7, 45.811, 10.911, '', 20, 'Laghetto', ''),                          # its second half
         ('passes', 'PASS', 'n', 8, 45.7986, 10.8937, '1617', 0, 'Bocca del Creer', ''),
+        ('localities', 'LOC', 'n', 30, 45.885, 10.847, '', 0, 'Riva', ''),                        # the town itself
+        ('localities', 'LOC', 'n', 31, 45.80, 10.901, '', 0, 'Nuova', ''),                        # an OSM settlement
+        ('localities', 'LOC', 'n', 32, 46.2138, 10.8064, '', 0, 'Malga Ritorto', ''),
+        ('localities', 'FARM', 'w', 33, 46.2139, 10.8063, '', 18, 'Malga Ritorto', ''),           # its building
     ]
     tsv = tmp / 'names.tsv'
     tsv.write_text(''.join('\t'.join(map(str, line)) + '\n' for line in lines))
@@ -42,7 +46,7 @@ with tempfile.TemporaryDirectory() as tmp:
     extra = [G(20, 'Bocca del Creer', 45.80, 10.895, 'PASS'), G(21, 'Khyber Pass', 34.09, 71.16, 'PASS')]
     for _ in range(2):  # running it again changes nothing
         found = module.read_osm([tsv, tsv])
-        for group in ('settlements', 'water', 'passes'):
+        for group in ('settlements', 'water', 'passes', 'localities'):
             module.merge(tmp / 'out', group, found[group], 'test', extra if group == 'passes' else None)
         read = lambda group: [r for f in sorted((tmp / 'out' / group).glob('*.json.gz')) for r in json.loads(gzip.decompress(f.read_bytes()))]
         assert sorted(r[0] for r in read('settlements')) == [3, 4, 10, 11, 12, 10 ** 11 + 3]
@@ -50,7 +54,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert next(r for r in read('settlements') if r[0] == 3)[4] == 900
         assert sorted(r[0] for r in read('water')) == [13, 14, 10 ** 11 + 6]
         assert sorted(r[0] for r in read('passes')) == [8, 21]
-        for group in ('settlements', 'water', 'passes'):
+        assert [r[0] for r in read('localities')] == [10 ** 11 + 33]
+        for group in ('settlements', 'water', 'passes', 'localities'):
             index = json.loads((tmp / 'out' / group / 'index.json').read_text())
             assert index['count'] == len(read(group)) == sum(t['count'] for t in index['tiles'].values())
     assert (tmp / 'out/settlements/18-36.json.gz').read_bytes() == far, 'a tile without additions is not rewritten'

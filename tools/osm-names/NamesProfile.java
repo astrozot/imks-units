@@ -5,7 +5,10 @@
 // Passes: natural=saddle or mountain_pass=yes nodes. Settlements: place=city,
 // town, village or hamlet nodes (their own point, never a territory). Lakes:
 // natural=water, water=* or landuse=reservoir areas (a point on the area),
-// without rivers, canals and technical basins.
+// without rivers, canals and technical basins. Localities (for the search
+// only): place=locality, farm, isolated_dwelling, suburb, quarter and
+// neighbourhood, as nodes or areas, and buildings, farmyards, huts and inns
+// named as an alpine pasture (malga, alm, alpage…).
 import com.onthegomap.planetiler.FeatureCollector;
 import com.onthegomap.planetiler.Planetiler;
 import com.onthegomap.planetiler.Profile;
@@ -20,10 +23,16 @@ import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public class NamesProfile implements Profile {
   static final Set<String> PLACES = Set.of("city", "town", "village", "hamlet");
+  // Search only: localities, farms and lone houses, quarters.
+  static final Map<String, String> LOCALITIES = Map.of("locality", "LOC", "isolated_dwelling", "FARM", "farm", "FARM", "suburb", "QTR", "quarter", "QTR", "neighbourhood", "QTR");
+  // Alpine pastures are often mapped only as a named building, farmyard or inn.
+  static final Pattern PASTURE = Pattern.compile("(?iu)\\b(malga|malghe|casera|alpeggio|baita|stavolo|alpage|chalet d'alpage|alm|almhütte|alphütte|sennerei|sennhütte|alp|alpe|seter|sæter|støl)\\b|\\p{L}{3}(alm|almhütte|alpe|alp)\\b");
   static final Set<String> NOT_LAKES = Set.of("river", "canal", "stream", "ditch", "drain", "lock", "moat", "wastewater", "basin",
     "fountain", "pool", "swimming_pool", "reflecting_pool", "harbour", "fish_pass", "rapids", "stream_pool", "tailings_pond", "bay", "cove");
   static final List<String> OTHER_NAMES = List.of("name:en", "name:it", "name:de", "name:fr", "name:sl", "name:rm", "name:lld", "alt_name", "official_name", "short_name");
@@ -33,6 +42,13 @@ public class NamesProfile implements Profile {
 
   static String clean(Object value) { return value == null ? "" : value.toString().replaceAll("\\s+", " ").trim(); }
 
+  static String locality(SourceFeature sf, String name) {
+    String code = LOCALITIES.get(clean(sf.getTag("place")));
+    if (code != null) return code;
+    boolean building = sf.hasTag("building") || sf.hasTag("landuse", "farmyard") || sf.hasTag("amenity", "restaurant", "cafe", "bar") || sf.hasTag("tourism", "alpine_hut", "wilderness_hut", "chalet");
+    return building && PASTURE.matcher(name).find() ? "FARM" : null;
+  }
+
   @Override
   public void processFeature(SourceFeature sf, FeatureCollector features) {
     String name = clean(sf.getTag("name"));
@@ -41,7 +57,10 @@ public class NamesProfile implements Profile {
     if (sf.isPoint()) {
       if (sf.hasTag("natural", "saddle") || sf.hasTag("mountain_pass", "yes")) { group = "passes"; code = "PASS"; }
       else if (PLACES.contains(clean(sf.getTag("place")))) { group = "settlements"; code = "PPL"; }
+      else code = locality(sf, name);
     } else if (sf.canBePolygon() && (sf.hasTag("natural", "water") || sf.hasTag("landuse", "reservoir")) && !NOT_LAKES.contains(clean(sf.getTag("water")))) { group = "water"; code = "LK"; }
+    else if (sf.canBePolygon()) code = locality(sf, name);
+    if (group == null && code != null) group = "localities";
     if (group == null || !(sf instanceof OsmSourceFeature osm)) return;
     double x, y, radius = 0;
     try {

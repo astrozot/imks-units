@@ -7,7 +7,7 @@ export const TERRAIN_NAME_RADIUS = 150000;
 export const TERRAIN_NAME_GROUPS = Object.freeze({ peaks: 'peakNames', settlements: 'settlementNames', water: 'waterNames', cabins: 'cabinNames' });
 export const TERRAIN_NAME_COLORS = Object.freeze({ peakNames: '#7fbf8f', cabinNames: '#ed8585', waterNames: '#6f95e6', settlementNames: '#c2a0d7' });
 export const terrainFeatureColor = (f, colors = {}) => { const key = TERRAIN_NAME_GROUPS[terrainFeatureGroup(f)]; return colors[key] || TERRAIN_NAME_COLORS[key]; };
-export const terrainFeatureGroup = f => ({ PPL: 'settlements', LK: 'water', STM: 'water', SEA: 'water', HUT: 'cabins' })[f.code] || 'peaks';
+export const terrainFeatureGroup = f => ({ PPL: 'settlements', LOC: 'settlements', FARM: 'settlements', QTR: 'settlements', LK: 'water', STM: 'water', SEA: 'water', HUT: 'cabins', SHEL: 'cabins' })[f.code] || 'peaks';
 export function terrainFeatureEnabled(f, appearance = {}) {
   const group = terrainFeatureGroup(f);
   return appearance[TERRAIN_NAME_GROUPS[group]] ?? (group === 'peaks');

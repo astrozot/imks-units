@@ -11,12 +11,17 @@ import { SERVICE_KINDS } from './model.js';
 import { t, getLocale } from '../js/i18n.js';
 import { terrainFeaturePosition, terrainFeatureGroup } from '../js/terrainfeatures.js';
 
-export const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut', PASS: 'Pass', SPR: 'Spring', H2O: 'Drinking water', VIEW: 'Viewpoint', SHEL: 'Shelter', GLC: 'Glacier' };
+export const KINDS = { MT: 'Mountain', PK: 'Peak', HLL: 'Hill', VLC: 'Volcano', PPL: 'Town or village', LK: 'Lake', STM: 'River', SEA: 'Sea', HUT: 'Mountain hut', PASS: 'Pass', SPR: 'Spring', H2O: 'Drinking water', VIEW: 'Viewpoint', SHEL: 'Shelter', GLC: 'Glacier', LOC: 'Locality', FARM: 'Farm or alpine pasture', QTR: 'Quarter' };
 const GROUP_COLORS = { peaks: '#8a5a2b', settlements: '#7a4fb0', water: '#1f6fc4', cabins: '#c3362d', services: '#c8701e' };
 // Hotels and restaurants: found by name, but listed after the landscape and
 // settlements, whose names many of them borrow.
 const SERVICES = new Set(SERVICE_KINDS);
 const SERVICE_PENALTY = 60000;
+// Localities, farms and quarters: many, and often named after a town or summit
+// nearby: those go first unless this much farther away, and a locality's
+// distance counts twice.
+const LOCALITIES = new Set(['LOC', 'FARM', 'QTR']);
+const LOCALITY_PENALTY = 15000;
 const HUT_LABELS = { wilderness_hut: 'Bivouac / unstaffed hut', basic_hut: 'Basic hut / shelter' };
 export const fold = text => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 // In the interface's language ("SW": "SO" in Italian), as in the panorama.
@@ -40,22 +45,23 @@ export function matchScore(name, query) {
   return score;
 }
 export function rankResults(features, query, center, limit = 40) {
-  const seen = new Map(), out = [], services = [];
-  // Hotels and restaurants last: of a hut that is also mapped as a restaurant, the hut stays.
+  const seen = new Map(), out = [], localities = [], services = [];
+  // Localities, then hotels and restaurants last: of a hut that is also mapped as a pasture or a restaurant, the hut stays.
   const add = f => {
     const score = matchScore(f.name, query);
     if (score === null) return;
     const { distance, az } = terrainFeaturePosition(center, f.lat, f.lon);
     // Prefer near results, and summits with known elevation a little.
     const group = f.group || terrainFeatureGroup(f);
-    const rank = score * 40000 + distance - (group === 'peaks' && Number.isFinite(f.elevation) ? 2000 : 0) + (group === 'services' ? SERVICE_PENALTY : 0);
+    const rank = score * 40000 + distance - (group === 'peaks' && Number.isFinite(f.elevation) ? 2000 : 0) + (group === 'services' ? SERVICE_PENALTY : LOCALITIES.has(f.code) ? LOCALITY_PENALTY + distance : 0);
     const key = fold(f.name), same = seen.get(key);
     // Catalogue and map tiles often hold the same place: keep one.
     if (same?.some(o => terrainFeaturePosition([o.lat, o.lon], f.lat, f.lon).distance < 400)) return;
     seen.set(key, [...(same || []), f]);
     out.push({ ...f, group, distance, az, rank });
   };
-  for (const f of features) if (f?.name) { if (f.group === 'services') services.push(f); else add(f); }
+  for (const f of features) if (f?.name) { if (f.group === 'services') services.push(f); else if (LOCALITIES.has(f.code)) localities.push(f); else add(f); }
+  localities.forEach(add);
   services.forEach(add);
   return out.sort((a, b) => a.rank - b.rank).slice(0, limit);
 }
@@ -77,7 +83,7 @@ export function tileFeature(f) {
   return { ...(kindLabel ? { kindLabel } : {}), key: `map:${code || p.subclass}:${lat.toFixed(5)},${lon.toFixed(5)}`, name, lat, lon, elevation, code, group, source: 'map' };
 }
 
-const codeGroup = code => code === 'PPL' ? 'settlements' : ['LK', 'STM', 'SEA', 'SPR', 'H2O', 'GLC'].includes(code) ? 'water' : ['HUT', 'SHEL'].includes(code) ? 'cabins' : 'peaks';
+const codeGroup = code => code === 'PPL' || LOCALITIES.has(code) ? 'settlements' : ['LK', 'STM', 'SEA', 'SPR', 'H2O', 'GLC'].includes(code) ? 'water' : ['HUT', 'SHEL'].includes(code) ? 'cabins' : 'peaks';
 
 // --- Huts and bivouacs from Terra's hut files, one per z8 cell. `readCell(x, y)`
 // gives a cell's huts ([] where there is none); a hut near a cell edge is in both.
@@ -188,7 +194,24 @@ export async function searchWorld(query, center, { signal, fetchImpl = fetch, li
   return out;
 }
 
-export function createSearch({ loadCatalogue, searchWorld: findWorld = null, scope: initialScope = 'near', onScope = () => {} }) {
+// --- Recent searches: the results chosen last, newest first.
+const RECENT_LIMIT = 8, SEARCH_RADIUS = 150000;
+const RECENT_FIELDS = ['key', 'name', 'lat', 'lon', 'elevation', 'code', 'group', 'kindLabel', 'region', 'bounds', 'color', 'placeId', 'source'];
+const samePlace = (a, b) => a.placeId || b.placeId ? a.placeId === b.placeId : fold(a.name) === fold(b.name) && terrainFeaturePosition([a.lat, a.lon], b.lat, b.lon).distance < 400;
+const validRecent = list => (Array.isArray(list) ? list : []).filter(f => f && typeof f.name === 'string' && f.name && Number.isFinite(f.lat) && Number.isFinite(f.lon));
+export function addRecent(list, feature) {
+  const kept = Object.fromEntries(RECENT_FIELDS.filter(k => feature[k] !== undefined && feature[k] !== null).map(k => [k, feature[k]]));
+  return [kept, ...validRecent(list).filter(f => !samePlace(f, kept))].slice(0, RECENT_LIMIT);
+}
+// Those to show from `center`: all on the map, in the panorama (`world` false)
+// only what the search there could find.
+export function recentAround(list, center, { world = false } = {}) {
+  return validRecent(list)
+    .map(f => ({ ...f, elevation: f.elevation ?? null, ...terrainFeaturePosition(center, f.lat, f.lon) }))
+    .filter(f => world || f.distance <= SEARCH_RADIUS);
+}
+
+export function createSearch({ loadCatalogue, searchWorld: findWorld = null, scope: initialScope = 'near', onScope = () => {}, recent = null }) {
   const root = document.getElementById('search'), input = document.getElementById('search-input'), list = document.getElementById('search-results'), hint = document.getElementById('search-hint');
   const scopeButton = document.getElementById('search-scope');
   let context = null, catalogue = [], extra = [], loading = null, cacheKey = null, cached = [];
@@ -202,7 +225,7 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
     scopeButton.hidden = !(context?.world && findWorld);
     scopeButton.setAttribute('aria-pressed', String(scope === 'world'));
     scopeButton.title = scope === 'world' ? 'Searching worldwide (online). Tap to search within 150 km' : 'Searching within 150 km. Tap to search worldwide (online)';
-    input.placeholder = worldwide() ? 'Names or coordinates worldwide…' : 'Names or coordinates…';
+    input.placeholder = context?.visible ? 'Visible summits, places, huts…' : worldwide() ? 'Names or coordinates worldwide…' : 'Names or coordinates…';
   };
   function requestWorld() {
     clearTimeout(worldTimer); worldJob?.abort(); worldJob = null; worldPending = false;
@@ -240,17 +263,33 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
     const empty = short ? 'Type at least 3 letters to search worldwide' : worldPending ? 'Searching worldwide…' : current && world.error ? world.error : `Nothing called “${query}” found worldwide`;
     return { results, hint: results.length ? (current && world.error ? `${world.error}; only your places and names on the map are listed.` : '') : `${empty}.` };
   }
+  // Those of the recent searches that are visible, as the panorama knows them.
+  const visibleRecent = list => list.flatMap(f => catalogue.find(o => o.key === f.key) || catalogue.find(o => samePlace(o, f)) || []).map(f => ({ ...f, ...terrainFeaturePosition(context.center, f.lat, f.lon) }));
+  const CHECKING = 'Checking what is visible from here…';
   const render = () => {
     if (!context) return;
     const query = input.value.trim();
     list.replaceChildren();
     if (!query) {
-      hint.textContent = worldwide() ? (navigator.onLine ? 'Summits, huts, towns, lakes and rivers anywhere (OpenStreetMap, via Photon).' : 'Worldwide search needs a connection; your places and names on the map are still searched.') : loading ? 'Loading names within 150 km…' : context.note;
+      hint.textContent = worldwide() ? (navigator.onLine ? 'Summits, huts, towns, lakes and rivers anywhere (OpenStreetMap, via Photon).' : 'Worldwide search needs a connection; your places and names on the map are still searched.') : loading ? context.visible ? CHECKING : 'Loading names within 150 km…' : context.note;
+      const past = !recent ? [] : context.visible ? visibleRecent(recentAround(recent.load(), context.center)) : recentAround(recent.load(), context.center, { world: context.world });
+      if (!past.length) return;
+      const head = document.createElement('li'), title = document.createElement('span'), clear = document.createElement('button');
+      head.className = 'heading'; title.textContent = 'Recent searches';
+      clear.type = 'button'; clear.textContent = 'Clear'; clear.setAttribute('aria-label', 'Clear recent searches');
+      clear.onclick = () => { recent.save([]); render(); input.focus(); };
+      head.append(title, clear); list.append(head);
+      // Only the catalogue's keys tell whether the panorama shows a place.
+      showResults(past.map(f => f.key?.startsWith('terrain:') ? context.decorate(f) : f));
       return;
     }
     let results;
-    const coordinates = parseCoordinates(query);
-    if (coordinates) {
+    const coordinates = !context.visible && parseCoordinates(query);
+    if (context.visible) {
+      results = rankResults(catalogue, query, context.center);
+      hint.textContent = loading ? CHECKING : results.length ? '' : `Not visible: no summit, place or hut called “${query}” can be seen from here.${context.offlineNote ? ` ${context.offlineNote}.` : ''}`;
+    }
+    else if (coordinates) {
       const [lat, lon] = coordinates;
       results = [{ key: `coordinates:${lat},${lon}`, lat, lon, name: formatCoordinates(coordinates), kindLabel: 'Coordinates', elevation: null, source: 'coordinates', ...terrainFeaturePosition(context.center, lat, lon) }];
       hint.textContent = '';
@@ -260,7 +299,9 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
       results = rankResults([...extra, ...catalogue], query, context.center);
       hint.textContent = results.length && !loading ? '' : loading ? 'Loading names within 150 km…' : `Nothing called “${query}” within 150 km${context.offlineNote ? `. ${context.offlineNote}` : ''}.`;
     }
-    results = results.map(context.decorate);
+    showResults(results.map(context.decorate));
+  };
+  function showResults(results) {
     for (const f of results) {
       const li = document.createElement('li'), b = document.createElement('button'), dot = document.createElement('i'), text = document.createElement('span'), name = document.createElement('b'), meta = document.createElement('small');
       b.type = 'button';
@@ -269,10 +310,10 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
       name.textContent = f.name;
       meta.textContent = [f.kindLabel || KINDS[f.code] || 'Place', Number.isFinite(f.elevation) ? `${Math.round(f.elevation).toLocaleString()} m` : null, f.region || null, `${formatKm(f.distance)} ${compass(f.az)}`, f.hidden ? 'hidden from here' : null].filter(Boolean).join(' · ');
       text.append(name, meta); b.append(dot, text);
-      b.onclick = () => { const pick = context.onPick; close(); pick({ ...f, group, kind: f.kindLabel || KINDS[f.code] || 'Place' }); };
+      b.onclick = () => { const pick = context.onPick; recent?.save(addRecent(recent.load(), f)); close(); pick({ ...f, group, kind: f.kindLabel || KINDS[f.code] || 'Place' }); };
       li.append(b); list.append(li);
     }
-  };
+  }
   input.addEventListener('input', () => {
     // A pasted Terra link opens what it shares (and is not looked up online).
     const link = context?.onLink && readLink(input.value);
@@ -283,25 +324,27 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
     scope = scope === 'world' ? 'near' : 'world'; onScope(scope);
     showScope(); requestWorld(); render(); input.focus();
   };
-  input.addEventListener('keydown', event => { if (event.key === 'Enter') list.querySelector('button')?.click(); if (event.key === 'Escape') { event.stopPropagation(); close(); } });
+  input.addEventListener('keydown', event => { if (event.key === 'Enter' && input.value.trim()) list.querySelector('button')?.click(); if (event.key === 'Escape') { event.stopPropagation(); close(); } });
   document.getElementById('search-close').onclick = () => close();
   function close() { if (!context) return; clearTimeout(worldTimer); worldJob?.abort(); worldJob = null; worldPending = false; root.hidden = true; context = null; input.blur(); document.body.classList.remove('searching'); }
   // `world`: offer the worldwide switch (the map; not the panorama).
   // `onLink`: takes a pasted Terra link (share.js).
-  async function open({ center, extra: more = [], onPick, onLink = null, decorate = f => f, note = 'Summits, huts, towns, lakes and rivers within 150 km.', world: worldOffered = false }) {
-    context = { center, onPick, onLink, decorate, note, offlineNote: '', world: worldOffered };
+  // `visible`: searches nothing but the places it gives, those seen from the
+  // panorama: visible(onPartial) resolves to { features, note }.
+  async function open({ center, extra: more = [], onPick, onLink = null, decorate = f => f, note = 'Summits, huts, towns, lakes and rivers within 150 km.', world: worldOffered = false, visible = null }) {
+    context = { center, visible, onPick, onLink, decorate, note, offlineNote: '', world: worldOffered };
     extra = more; root.hidden = false; document.body.classList.add('searching');
     input.value = ''; showScope(); render(); input.focus();
     // Catalogue around this point, reused while the centre moves < ~15 km.
     const key = `${Math.round(center[0] * 8)}/${Math.round(center[1] * 8)}`;
-    if (key === cacheKey) { catalogue = cached; render(); return; }
+    if (key === cacheKey && !visible) { loading = null; catalogue = cached; render(); return; }
     catalogue = [];
     // What has arrived so far is searched while the rest loads.
-    const job = loading = loadCatalogue(center, features => { if (loading === job) { catalogue = features; render(); } }).then(({ features, note: offlineNote }) => {
+    const job = loading = (visible || (partial => loadCatalogue(center, partial)))(features => { if (loading === job) { catalogue = features; render(); } }).then(({ features, note: offlineNote }) => {
       if (loading !== job) return;
       catalogue = features;
       // An incomplete list is loaded again next time.
-      if (!offlineNote) { cacheKey = key; cached = features; } else if (context) context.offlineNote = offlineNote;
+      if (!offlineNote) { if (visible) return; cacheKey = key; cached = features; } else if (context) context.offlineNote = offlineNote;
     }).catch(() => { if (loading === job && context) context.offlineNote = catalogue.length ? 'Some names could not be loaded' : 'Name catalogue unavailable offline here; only names on the loaded map are searched'; })
       .finally(() => { if (loading === job) loading = null; render(); });
     render();

@@ -13,7 +13,7 @@ export async function decodeTerrainNameResponse(response) {
   return { data: JSON.parse(new TextDecoder().decode(bytes)), bytes };
 }
 export async function validateTerrainNameRows(rows, bytes, info) {
-  if (!Array.isArray(rows) || rows.length !== info.count || rows.some(r => !Array.isArray(r) || r.length !== 7 || !SOURCES[r[6]] || !Number.isSafeInteger(r[0]) || r[0] <= 0 || typeof r[1] !== 'string' || !r[1].trim() || !Number.isFinite(r[2]) || Math.abs(r[2]) > 90 || !Number.isFinite(r[3]) || Math.abs(r[3]) > 180 || !(r[4] === null || Number.isFinite(r[4])) || !['MT', 'PK', 'HLL', 'VLC', 'PPL', 'LK', 'STM', 'SEA', 'HUT', 'PASS'].includes(r[5]))) throw new Error('Invalid ground label tile');
+  if (!Array.isArray(rows) || rows.length !== info.count || rows.some(r => !Array.isArray(r) || r.length !== 7 || !SOURCES[r[6]] || !Number.isSafeInteger(r[0]) || r[0] <= 0 || typeof r[1] !== 'string' || !r[1].trim() || !Number.isFinite(r[2]) || Math.abs(r[2]) > 90 || !Number.isFinite(r[3]) || Math.abs(r[3]) > 180 || !(r[4] === null || Number.isFinite(r[4])) || !['MT', 'PK', 'HLL', 'VLC', 'PPL', 'LK', 'STM', 'SEA', 'HUT', 'PASS', 'LOC', 'FARM', 'QTR'].includes(r[5]))) throw new Error('Invalid ground label tile');
   if (await hash(bytes) !== info.sha256) throw new Error('Ground label catalog changed. Download ground labels again');
 }
 
@@ -71,9 +71,9 @@ async function nameReader({ signal, fetchImpl = globalThis.fetch, cacheStorage =
     } catch { persisted = false; }
   } };
 }
-// Catalogs: the ground labels' groups, and passes (for name search only: as
-// labels they would be taken for summits).
-const CATALOGS = new Set([...Object.keys(TERRAIN_NAME_GROUPS), 'passes']);
+// Catalogs: the ground labels' groups, and two for name search only: passes
+// (as labels they would be taken for summits) and localities (too many).
+const CATALOGS = new Set([...Object.keys(TERRAIN_NAME_GROUPS), 'passes', 'localities']);
 async function nameCatalogs(place, groups, reader, refresh) {
   const selected = [...new Set(groups)];
   if (selected.some(group => !CATALOGS.has(group))) throw new Error('Invalid terrain name group');
