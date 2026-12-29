@@ -1,5 +1,5 @@
 import { formatCoordinates } from './coordinates.js';
-import { addMessages, initLanguage, languageOptions, getLocale, sourceText } from '../js/i18n.js';
+import { addMessages, initLanguage, languageOptions, getLanguage, getLocale, sourceText } from '../js/i18n.js';
 import { messages as terraMessages, translatedParts as terraTranslatedParts } from './translations.js';
 import { COLOR_KEYS, PACES, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows, WEATHER_LAYERS } from './model.js';
 import { mapStyle, contourFadeZoom, CONTOUR_LAYERS, MAP_CREDIT, DEM_CREDIT } from './style.js';
@@ -47,6 +47,7 @@ import { placeTitle, placeLabel } from './places.js';
 import { correctionsUI } from './corrections-ui.js';
 import { weatherPanel } from './weather-ui.js';
 import { rockAt, formatAge, geologyAvailable } from './geology.js';
+import { createNature, natureAvailable, allSpeciesLink, speciesLink } from './nature.js';
 import { loadForecastGrid, deleteForecastGrid, deleteAreaSeasonTemperatures } from '../js/weather.js';
 import { radarOverlay } from '../js/radar.js';
 import { avalancheOverlay, AVALANCHE_CREDIT } from './avalanche-layer.js';
@@ -697,6 +698,7 @@ function showPoint(options) {
   const slope = add('Slope', '…');
   slopeAt(demTile, lat, lon).then(at => { if (!at) throw new Error('no slope'); slope.textContent = at.slope < 3 ? tf('Almost flat') : tf('{1}° ({2} %), facing {3}', Math.round(at.slope), Math.round(Math.tan(at.slope * RAD) * 100), aspectWord(aspectName(at.aspect))); }).catch(() => { slope.previousElementSibling?.remove(); slope.remove(); });
   pointWeather.show(lat, lon, ground);
+  resetNature(lat, lon);
   const position = add('Position', formatPlace([lat, lon]));
   const contactKind = saved ? saved.kind : subclass || kind, hut = isHut(contactKind), staffed = hasContacts(contactKind);
   // A saved place is looked up by the name the map gives it, never by yours.
@@ -835,12 +837,94 @@ function showRock(dd, lat, lon) {
     const age = formatAge(rock.age);
     if (age) summary.append(node('small', age));
     details.append(summary);
+    // What the rock is, with a picture: loaded when opened.
+    const guide = node('div', undefined, 'rock-guide');
+    details.append(guide);
+    details.addEventListener('toggle', () => { if (details.open) showRockGuide(guide, rock).catch(() => {}); }, { once: true });
     for (const [label, text] of rock.details) { const p = node('p'); p.append(node('span', `${label}: `), text); details.append(p); }
     const source = node('p', rock.source, 'rock-source');
     if (rock.link) { const a = node('a', 'More'); a.href = rock.link; a.target = '_blank'; a.rel = 'noopener'; source.append(' · ', a); }
     details.append(source);
     dd.replaceChildren(details);
   });
+}
+async function showRockGuide(box, rock) {
+  const [{ rockText, ageText, pictureName, formationArticle }, { ROCK_PICTURES }] = await Promise.all([import('./rock-guide.js'), import('./rock-pictures.js')]);
+  const language = getLanguage(), picture = ROCK_PICTURES[pictureName(rock.rock)];
+  if (picture) {
+    const figure = node('figure'), img = node('img'), caption = node('figcaption'), credit = node('a', `${picture.author} · ${picture.licence}`);
+    img.src = new URL(`rocks/${picture.file}`, import.meta.url).href; img.alt = rock.rock; img.width = picture.width; img.height = picture.height;
+    img.onerror = () => figure.remove();
+    credit.href = picture.page; credit.target = '_blank'; credit.rel = 'noopener'; credit.translate = false;
+    caption.append(node('span', 'A typical example, not this place'), credit);
+    figure.append(img, caption); box.append(figure);
+  }
+  for (const text of [rockText(rock.rock, language), ageText(rock.age, language)]) if (text) { const p = node('p', text, 'rock-text'); p.translate = false; box.append(p); }
+  const article = await formationArticle(rock).catch(() => null);
+  if (article) { const p = node('p'), a = node('a', rock.name); a.href = article; a.target = '_blank'; a.rel = 'noopener'; a.translate = false; p.append(node('span', 'Wikipedia'), ' · ', a); box.append(p); }
+}
+
+// Nature here: plants and animals often seen around, asked when opened.
+const nature = createNature({ load: () => remembered('nature', {}), save: value => remember('nature', value) });
+const natureBox = $('point-nature'), natureBody = natureBox.querySelector('.nature-body');
+let naturePlace = null;
+function resetNature(lat, lon) { naturePlace = { lat, lon }; natureBox.hidden = !natureAvailable(); natureBox.open = false; natureBody.replaceChildren(); }
+natureBox.addEventListener('toggle', () => { if (natureBox.open && naturePlace && !natureBody.childElementCount) showNature(naturePlace); });
+async function showNature(place) {
+  const language = getLanguage(), at = { ...place, language };
+  const status = node('p', 'Looking for plants and animals…', 'hint'), areas = node('p', undefined, 'nature-areas');
+  areas.hidden = true;
+  natureBody.replaceChildren(areas, status);
+  nature.areas(at).then(found => {
+    if (!found.length) return;
+    areas.append(node('span', 'Protected area'));
+    for (const area of found) { const name = node(area.link ? 'a' : 'b', area.name); name.translate = false; if (area.link) { name.href = area.link; name.target = '_blank'; name.rel = 'noopener'; } areas.append(' · ', name); }
+    areas.hidden = false;
+  }).catch(() => { /* only a line less */ });
+  let found;
+  try { found = await nature.species(at); }
+  // Emptied when closed, so opening again asks again.
+  catch { status.textContent = navigator.onLine ? 'Unavailable right now' : 'Needs a connection'; natureBox.addEventListener('toggle', () => { if (naturePlace === place && !natureBox.open) natureBody.replaceChildren(); }, { once: true }); return; }
+  if (naturePlace !== place) return;
+  status.remove();
+  for (const [title, { species, year }] of [['Flowers and trees', found.plants], ['Animals', found.animals]]) {
+    if (!species.length) continue;
+    const head = node('h3', title); head.append(' ', node('small', year ? 'all year (few observations in this season)' : 'often seen in this season'));
+    const list = node('div', undefined, 'species');
+    for (const s of species) list.append(...speciesCard(s, language));
+    natureBody.append(head, list);
+  }
+  const some = found.plants.species.length + found.animals.species.length;
+  natureBody.append(node('p', some ? 'Observed by people within about 5 km, also at other altitudes; other species live here too. Never eat a plant or mushroom identified from here.' : 'No confirmed observations within about 5 km.', 'hint'));
+  const source = node('p', undefined, 'hint'), link = node('a', 'All species seen here (iNaturalist)');
+  link.href = allSpeciesLink(at); link.target = '_blank'; link.rel = 'noopener'; source.append(link); natureBody.append(source);
+}
+// A species' small photo and name; tapped, the whole photo with its author.
+function speciesCard(s, language) {
+  const card = node('button', undefined, 'species-card'), name = node('span', s.name), more = node('figure', undefined, 'species-more');
+  card.type = 'button'; card.setAttribute('aria-expanded', 'false'); card.translate = false; more.hidden = true;
+  if (s.photo) {
+    const img = node('img'); img.src = s.photo.small; img.alt = ''; img.loading = 'lazy';
+    // A "no derivatives" photo is shown whole, not cropped.
+    if (/ND/.test(s.photo.licence)) img.className = 'whole';
+    img.onerror = () => img.replaceWith(node('i'));
+    card.append(img);
+  } else card.append(node('i'));
+  card.append(name);
+  card.onclick = () => {
+    const open = more.hidden;
+    for (const other of natureBody.querySelectorAll('.species-more')) { other.hidden = true; other.previousElementSibling.setAttribute('aria-expanded', 'false'); }
+    more.hidden = !open; card.setAttribute('aria-expanded', String(open));
+    if (!open || more.childElementCount) return;
+    if (s.photo) { const img = node('img'); img.src = s.photo.medium; img.alt = s.name; img.translate = false; more.append(img); }
+    const caption = node('figcaption'), title = node('b', s.name), latin = node('i', s.latin), link = node('a', 'More on iNaturalist');
+    title.translate = latin.translate = false; link.href = speciesLink(s.id, language); link.target = '_blank'; link.rel = 'noopener';
+    caption.append(title, latin, link);
+    if (s.photo) { const credit = node('small', `© ${s.photo.author} · ${s.photo.licence}`); credit.translate = false; caption.append(credit); }
+    more.append(caption);
+    more.scrollIntoView({ block: 'nearest' });
+  };
+  return [card, more];
 }
 $('point-panorama').onclick = async () => {
   if (!pointPlace) return;

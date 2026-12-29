@@ -4,7 +4,7 @@
 // choice between sources. No network.
 // Run with: node tests/terra-geology.mjs
 import assert from 'node:assert/strict';
-import { rockType, parseAge, formatAge, formationName, SOURCES, rockAt } from '../terra/geology.js';
+import { rockType, parseAge, formatAge, formationName, SOURCES, CARG, refine, rockAt } from '../terra/geology.js';
 
 // --- Rock types
 assert.equal(rockType('calcare della marmolada'), 'Limestone');
@@ -85,13 +85,29 @@ const mac = source('macrostrat').parse({ success: { data: { burwell: [
 assert.equal(mac.name, 'Half Dome Granodiorite', 'the most detailed map'); assert.equal(mac.rock, 'Granodiorite');
 assert.equal(formatAge(mac.age), 'Late Cretaceous · 101–66 million years ago');
 
+// ISPRA's 1:25,000 survey (real answers, 2026-12-29): its name and age, with
+// the rock and the description of the older map only where the ages agree.
+const carg = attributes => CARG.parse({ features: [{ attributes }] });
+const esino = carg({ foglio: 'LECCO', nome: 'Formazione di Esino', siglatipo: 'formazione', eta_inferiore: 'ANISICO', eta_superiore: 'LADINICO' });
+assert.equal(esino.name, 'Formazione di Esino'); assert.equal(esino.rock, null); assert.equal(esino.age.label, 'Anisian – Ladinian');
+assert.equal(carg({ nome: 'CORNIOLA', eta_inferiore: 'SINEMURIANO', eta_superiore: 'TOARCIANO' }).name, 'Corniola');
+assert.equal(carg({ nome: null, eta_inferiore: null }), null, 'blank records'); assert.equal(CARG.parse({ features: [] }), null); assert.equal(CARG.parse({ error: {} }), null);
+assert.equal(carg({ nome: 'Deposito indistinto', siglatipo: 'unità quaternaria', eta_inferiore: 'OLOCENE', eta_superiore: 'OLOCENE' }).rock, 'Loose sediments');
+const older = source('it').parse({ results: [{ layerId: 14, attributes: { NOME_FORMAZIONE: 'calcari e dolomie di esino', ETA_FORMAZIONE: 'triassico medio e carnico inferiore', LEGENDA: 'Margine orientale del foglio a levante del Lario:' } }] });
+assert.equal(older.details.find(([label]) => label === 'Description')[1], null, 'a heading alone is no description');
+const both = refine(older, esino);
+assert.equal(both.name, 'Formazione di Esino'); assert.equal(both.rock, 'Limestone'); assert.deepEqual(both.details[0], ['1:100,000 map', 'Calcari e dolomie di Esino']);
+const slide = carg({ nome: 'Deposito di frana', siglatipo: 'unità quaternaria', eta_inferiore: 'OLOCENE', eta_superiore: 'OLOCENE' });
+assert.deepEqual(refine(older, slide), slide, 'ages disagree: nothing from the older map'); assert.equal(slide.rock, 'Landslide deposit');
+assert.equal(refine(older, null), older); assert.equal(refine(null, esino), esino);
+
 // --- Choice between sources: national maps together, the most detailed answer wins; Macrostrat last.
 const answers = { 'api3.geo.admin.ch': { results: [] }, 'sinacloud.isprambiente.it': { results: [{ layerId: 14, attributes: { NOME_FORMAZIONE: 'granito', ETA_FORMAZIONE: 'permiano', LEGENDA: 'Granito' } }] }, 'macrostrat.org': { success: { data: { burwell: [{ name: 'Mica schist', lith: 'mica schist' }] } } } };
 const asked = [];
 const fake = async url => { const host = new URL(url).host; asked.push(host); return { ok: true, json: async () => answers[host] }; };
 const near = await rockAt(46.3, 8.9, { fetch: fake });
 assert.equal(near.sourceId, 'it', 'Swiss map empty → Italian');
-assert.deepEqual(asked.sort(), ['api3.geo.admin.ch', 'sinacloud.isprambiente.it']);
+assert.deepEqual(asked.sort(), ['api3.geo.admin.ch', 'sinacloud.isprambiente.it', 'sinacloud.isprambiente.it'], 'both Italian maps');
 asked.length = 0;
 const far = await rockAt(45.0, 3.0, { fetch: fake });
 assert.equal(far.sourceId, 'macrostrat'); assert.deepEqual(asked, ['macrostrat.org']);

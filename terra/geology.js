@@ -1,6 +1,7 @@
 // The rock at a point, for the place sheet: the most detailed geological map
 // that answers there (swisstopo GeoCover, ISPRA 1:100,000, GeoSphere Austria
-// 1:500,000), else Macrostrat worldwide. Every answer is normalised to an
+// 1:500,000), else Macrostrat worldwide. In Italy the newer 1:25,000 survey
+// (CARG) gives the name and age where it is published. Every answer is normalised to an
 // English rock type (from Italian, German, French or English text) and an age
 // (stage names in any of those languages → English names and millions of
 // years). Online only; nothing is stored.
@@ -234,7 +235,7 @@ export const SOURCES = [
         const text = legend?.replace(/^[^a-z]*?\s[-–]\s/, '').replace(/(?<=[.;]|^)\s*([^.;]*)\.?\s*$/, (all, last) => {
           const letters = last.replace(/[^\p{L}]/gu, ''), upper = last.replace(/[^\p{Lu}]/gu, '');
           return upper.length > letters.length * .6 && parseAge(last) ? '' : all;
-        }).trim() || null;
+        }).trim().replace(/^[^.;]*:$/, '') || null; // a heading of the legend alone says nothing
         return {
           name, rock: rockType(name, text, coarse?.LITHO1, regional), // Only the age printed on the sheet: the derived ETA_INFERIORE/SUPERIORE
           // fields are sometimes wrong (Mont Blanc granite "Cenozoic").
@@ -287,6 +288,32 @@ export const SOURCES = [
     },
   },
 ];
+// ISPRA, geology 1:25,000 of the CARG project: about a third of Italy's sheets.
+// Finer and newer than the 1:100,000 map, but it gives only names and ages, so
+// the rock and its description come from the older map where the ages agree.
+// Sometimes slow: the older map alone answers then.
+export const CARG = {
+  id: 'it', timeout: 3500,
+  url: (lat, lon) => `https://sinacloud.isprambiente.it/arcgisgeo/rest/services/geo/SGI_ISPRA_Geologia25k/MapServer/9/query?geometry=${lon},${lat}&geometryType=esriGeometryPoint&inSR=4326&outFields=foglio,nome,siglatipo,eta_inferiore,eta_superiore&returnGeometry=false&f=json`,
+  parse(json) {
+    const a = json?.features?.[0]?.attributes, text = value(a?.nome);
+    if (!text) return null;
+    const name = formationName(text === text.toUpperCase() ? text.toLowerCase() : text);
+    return {
+      name, rock: rockType(name) || (/quaternari/i.test(a.siglatipo || '') ? 'Loose sediments' : null), age: parseAge([value(a.eta_inferiore), value(a.eta_superiore)].filter(Boolean).join(' ')),
+      details: [], source: 'ISPRA, Carta Geologica d’Italia 1:25,000 (CARG)', link: null,
+    };
+  },
+};
+export function refine(older, newer) {
+  if (!newer) return older;
+  if (!older) return newer;
+  const agree = older.age && newer.age && Math.min(older.age.from, newer.age.from) > Math.max(older.age.to, newer.age.to);
+  if (!agree) return newer;
+  // The older description may be of a neighbouring formation: said to be that map's.
+  return { ...newer, rock: newer.rock || older.rock,
+    details: older.name === newer.name ? older.details : [['1:100,000 map', [older.name, older.details.find(([label]) => label === 'Description')?.[1]].filter(Boolean).join('. ')], ...older.details.filter(([label]) => !['Age (map)', 'Description'].includes(label))] };
+}
 export const inBox = ([w, s, e, n], lat, lon) => lon >= w && lon <= e && lat >= s && lat <= n;
 
 // Automated browsers (tests) stay offline unless they ask, like the weather.
@@ -294,6 +321,13 @@ export const geologyAvailable = () => typeof navigator === 'undefined' || (navig
 
 const cache = new Map();
 const ask = async (source, lat, lon, get, timeout) => {
+  if (source.id === 'it') {
+    const [older, newer] = await Promise.all([askOne(source, lat, lon, get, timeout), askOne(CARG, lat, lon, get, Math.min(timeout, CARG.timeout))]);
+    return refine(older, newer);
+  }
+  return askOne(source, lat, lon, get, timeout);
+};
+const askOne = async (source, lat, lon, get, timeout) => {
   try {
     const response = await get(source.url(lat, lon), { signal: AbortSignal.timeout(timeout) });
     const result = response.ok ? source.parse(await response.json()) : null;
