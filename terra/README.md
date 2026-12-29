@@ -409,7 +409,8 @@ The code: here.js (pure) and here-ui.js.
 **Track** (in the dock) records trips. *Start recording* begins a trip; while
 it runs and Terra is open, Terra follows your position and keeps a fix every
 two minutes when you move (every quarter of an hour when you do not), plus one
-whenever you tap the location button, *Add a point now*, or come back to Terra
+whenever you tap *Add a point now* (also the pin beside the recording chip) or
+come back to Terra; the location button only shows where you are
 (once you are beyond the GPS noise, 25 m or the fix's accuracy, or a minute has
 passed; otherwise a notice says why no point was added). A point that is due
 waits for the position to settle: the best fix of the next 15 s is kept, at
@@ -423,7 +424,20 @@ half minute anyway, so a point is kept about that often when you move; one on
 the straight line between its neighbours, no more than two minutes apart, is
 dropped (not one you asked for). Nothing runs in the
 background: web apps cannot, so a locked phone records nothing and the track
-is rebuilt along the trails between the points. *Pause* / *Resume* keep the
+is rebuilt along the trails between the points.
+
+*Pause* and *Stop* end the track where you are, at the time of the tap. If the
+position is not precise at that moment, Terra asks you to keep it open until it
+is (within ±20 m at once, otherwise the best fix after a short settling; three
+minutes at most, also across a reload), then adds that point with the time of
+the tap. *Finish without it* ends the track at its last point. If you had
+already been there for a while, the notice offers the time you arrived. The
+clock button beside a trip (*Correct times* for the current one) lists its
+pauses, resumptions and end, each with a time to set: an earlier end drops the
+points after it and puts the end where the track was then. *Undo* is in the
+notice; edits of the track are kept.
+
+*Pause* / *Resume* keep the
 same trip but leave the time in between out of the track; *Stop* ends it (stop
 and start again to split), and *Join* in the trip list puts a trip together
 with the one before. *Edit track*, and *Edit* beside each trip, open it ready
@@ -481,7 +495,7 @@ routes the legs only; the elevation profile is worked out once, for the joined
 track.
 
 The way between two points is first looked for on the map itself
-(trail-match.js, with the map's own tiles, so also offline in a saved area),
+(trail-match.js, with the map's own tiles, so also offline, in a saved area or where the map was recently viewed),
 without asking BRouter. A point may lie anywhere within twice its accuracy (at
 least 20 m); for all points in a row together, Terra chooses the places on the
 trails that are near them and joined by ways about as long as the points are
@@ -520,7 +534,19 @@ staying put, and the time next to it (only interpolated) is not checked
 against the walking speed. A straight stretch is never routed and never
 counts as a ride. *Undo* and *Redo* step through the edits; *Start again from the recorded points* restores the fixes. Each edit is
 saved with the trip at once (trip-tracks.js: the waypoints, the line and the
-routed legs). If the trip changes afterwards (joined or split), its track is
+routed legs).
+
+After an edit only a window of the trip is traced again: the waypoints that
+changed and a few on each side (`editWindow`, `joinWindow` in log-trace.js),
+joined to the rest of the last track. The device's own router answers first, so
+the new line appears at once; BRouter then checks those legs and the line is
+corrected if it differs. Meanwhile a chip says that the track is being
+recomputed and the stretch concerned pulses. Closing the sheet does not lose
+the edit. While editing, the line is drawn a little to the right of the
+direction of travel, with arrows, so the way out and the way back along the
+same trail are two lines, each with its own handles and clock times.
+
+ If the trip changes afterwards (joined or split), its track is
 rebuilt from the recorded points and Terra says so. Changing the travel mode
 (which traces the waypoints again for it), closing the sheet or reversing the
 track ends editing (a reversed track has
@@ -568,8 +594,8 @@ Where routes come from:
   brouter.de, profiles `hiking-mountain`, `trekking` and `car-fast`), from
   OpenStreetMap with its full tags, access rules and turn restrictions. Only
   the leg's two coordinates and the profile are sent.
-- **Offline, inside saved areas**: on the device, from the same saved vector
-  tiles as the map (the OpenMapTiles `transportation` layer at zoom 14), in a
+- **Offline**: on the device, from the same vector
+  tiles as the map, those of saved areas and the recently viewed ones (the OpenMapTiles `transportation` layer at zoom 14), in a
   worker (`route-worker.js`, `route-graph.js`). Tiles are clipped at their
   edges and joined across them; ways ending a few metres from another way
   are connected; points snap to the nearest way (within 300 m) that belongs
@@ -584,7 +610,8 @@ Where routes come from:
   turns a request away as busy ("thread-priority-watchdog"), it is asked
   twice more first. Legs routed on the device are asked of BRouter again the
   next time a trip is shown or edited online, and a stretch's menu in *Edit*
-  says when it was routed on the device. Offline legs outside saved areas are refused; nothing is fetched.
+  says when it was routed on the device. Offline, a leg whose map is
+  not on the device at all is refused; nothing is fetched.
 
 Elevations come from the same terrain model as the map (saved elevations
 offline), sampled every 25 m or more; bridges and tunnels are interpolated
@@ -1234,8 +1261,13 @@ Saved areas are drawn as blue frames while Offline maps is open, and always
 when the device is offline. They are not "opened": the map
 always prefers saved tiles, from any saved area (adjacent downloads join
 seamlessly), then fetches online. Tiles viewed online are also kept in a
-bounded browsing cache (about 6,000 tiles), so recently viewed places often
-still show without a connection; only saved areas are guaranteed. While the
+bounded browsing cache (about 9,000 tiles), so recently viewed places often
+still show without a connection, and routes and trips are traced on them too.
+The map only asks for tiles of its own zoom, while routing needs those of z14:
+so, online, Terra quietly also keeps the z14 map and z12 elevations of the
+places you look at from zoom 12 on, and 2.5 km around your position
+(keep-ahead.js; not with the browser's data saver on). Only saved areas are
+guaranteed: the oldest tiles go when the cache is full. While the
 device is offline, Terra makes no tile requests to the network.
 
 OpenFreeMap's [offline download terms](https://openfreemap.org/tos/) permit
@@ -1678,6 +1710,10 @@ node tests/terra-follow.mjs
 node tests/terra-slope.mjs
 node tests/terra-share.mjs
 node tests/terra-offline-route.mjs
+node tests/terra-log.mjs
+node tests/terra-trail-match.mjs
+node tests/terra-trip-times.mjs
+node tests/terra-edit-trace.mjs
 node tests/terra-places.mjs
 node tests/radar.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-browser.mjs
@@ -1694,6 +1730,9 @@ PLAYWRIGHT=/path/to/playwright-core node tests/terra-trip-photos-browser.mjs
 node tests/terra-friends.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-friends-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-offline-route-browser.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-cached-browser.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-record-browser.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-edit-browser.mjs
 ```
 
 The browser check uses synthetic vector and elevation archives and blocks

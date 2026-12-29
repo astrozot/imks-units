@@ -1,12 +1,16 @@
 // The track recorder: Start, Pause, Resume and Stop a trip from the Track
 // sheet (dock). While a trip is recorded and Terra is open, it follows your
 // position and keeps a fix every couple of minutes when you move (every
-// quarter of an hour when you do not), plus one each time you tap the location
-// button or come back to Terra. Never in the background: web apps cannot. A
+// quarter of an hour when you do not), plus one when you come back to Terra or
+// ask for it ("Add a point", beside the chip and in the sheet). The location
+// button only shows where you are. Never in the background: web apps cannot. A
 // chip under the top bar shows that a trip is being recorded; the trip can be
-// drawn live on the map.
-import { addFix, settle, validLog, trips, removeTrip, joinTrips, logGpx, fixesKey, MOVING_EVERY, STILL_EVERY, GOOD_ACCURACY, WORST_ACCURACY, SETTLE_SECONDS } from './position-log.js';
-import { pruneTripTracks, loadTripTracks } from './trip-tracks.js';
+// drawn live on the map. Pause and Stop end the track where you are: when the
+// position is not known yet, Terra waits for it (`closing`). Their times, and
+// Resume's, can be corrected afterwards (Times, in the trip list).
+import { addFix, settle, validLog, trips, removeTrip, joinTrips, logGpx, fixesKey, closeTrip, tripEvents, eventRange, moveEvent, replaceTrip, stillSince, MOVING_EVERY, STILL_EVERY, GOOD_ACCURACY, WORST_ACCURACY, SETTLE_SECONDS } from './position-log.js';
+import { pruneTripTracks, loadTripTracks, loadTripTrack, saveTripTrack, retimeTripTrack } from './trip-tracks.js';
+import { placeOnTrack } from './log-trace.js';
 import { tripLines } from './route-store.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
@@ -32,12 +36,15 @@ export function tripWhen(trip, { day = true, times: withTimes = true } = {}) {
 }
 // After you ask for your position, the first good fix in this time is logged even if you have hardly moved.
 const ASKED_FOR = 90000;
-const STATES = ['off', 'on', 'paused'];
+const STATES = ['off', 'on', 'paused', 'stopping'];
+// Where you paused or stopped is looked for this long (ms): later you may be elsewhere.
+const CLOSE_WITHIN = 180000, CLOSE_ENOUGH = 20;
 
 export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive, prepareTrip = () => {}, mine = null, dense = () => false, photoCount = () => 0 }) {
   const saved = remembered('rec', {});
-  // state: off | on | paused; trip: id of the trip being recorded; gap: the next fix follows a pause.
-  let rec = { state: STATES.includes(saved.state) ? saved.state : 'off', trip: Number.isFinite(saved.trip) ? saved.trip : null, gap: !!saved.gap };
+  // state: off | on | paused | stopping; trip: id of the trip being recorded; gap: the next fix follows a pause;
+  // closing: when you paused or stopped (ms), while the position there is still looked for.
+  let rec = { state: STATES.includes(saved.state) ? saved.state : 'off', trip: Number.isFinite(saved.trip) ? saved.trip : null, gap: !!saved.gap, closing: Number.isFinite(saved.closing) ? saved.closing : null };
   let live = remembered('rec-live', true) === true;
   let log = validLog(remembered('log', []));
   // Your names for trips, by trip id (a trip without one is called by its day).
@@ -45,7 +52,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   if (!names || typeof names !== 'object' || Array.isArray(names)) names = {};
   const saveNames = () => remember('trip-names', names);
   // (dense(): a route is being followed, so positions come every half minute.)
-  let asked = null, askedAt = 0, announceNext = false, watchId = null, ticker = null, seen = null, waiting = null, waitTimer = null;
+  let asked = null, askedAt = 0, announceNext = false, watchId = null, ticker = null, seen = null, waiting = null, waitTimer = null, closeWait = null, closeTimer = null, timesOf = null;
   if (rec.state !== 'off' && !rec.trip) rec.state = 'off';
 
   const save = () => remember('log', log);
@@ -54,8 +61,11 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   const count = () => current()?.fixes.length ?? 0;
 
   // --- Taking fixes ---------------------------------------------------------------
-  // `explicit`: you asked (Start, Resume, location button, "Add a point now", back to Terra).
-  const fixOf = position => ({ time: position.timestamp || Date.now(), lon: position.coords.longitude, lat: position.coords.latitude, accuracy: position.coords.accuracy });
+  // `explicit`: you asked (Start, Resume, "Add a point", back to Terra).
+  // (Resumed at once, a phone lying still gives the position it had before the
+  // pause was tapped: it is still where you are, so it counts from now.)
+  const timeOf = position => { const time = position.timestamp || Date.now(); return rec.gap && time <= (log.at(-1)?.[0] ?? 0) ? Date.now() : time; };
+  const fixOf = position => ({ time: timeOf(position), lon: position.coords.longitude, lat: position.coords.latitude, accuracy: position.coords.accuracy });
   function record(position, { explicit = false, announce = explicit } = {}) {
     if (rec.state !== 'on') return null;
     seen = { position, at: Date.now() };
@@ -84,10 +94,10 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   // point is due, Terra waits for the position to settle (settle(): up to
   // SETTLE_SECONDS for the best fix, never one worse than WORST_ACCURACY).
   function follow() {
-    const wanted = rec.state === 'on' && !document.hidden && !!navigator.geolocation;
+    const wanted = (rec.state === 'on' || rec.closing !== null) && !document.hidden && !!navigator.geolocation;
     if (wanted && watchId === null) {
       watchId = navigator.geolocation.watchPosition(taken, error => {
-        if (error.code === 1) { notice('Recording needs location access: allow it for Terra in your browser settings.'); stopWatch(); }
+        if (error.code === 1 && rec.closing !== null) { stopWatch(); closed(null); } else if (error.code === 1) { notice('Recording needs location access: allow it for Terra in your browser settings.'); stopWatch(); }
       }, { enableHighAccuracy: true, maximumAge: 5000 });
     } else if (!wanted) stopWatch();
   }
@@ -95,6 +105,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   // once, unless you have just asked for a point).
   function taken(p) {
     // (An old position is where you were, not a point of the track.)
+    if (rec.closing !== null) { if (!navigator.geolocation.stale) close({ ...fixOf(p), time: Date.now() }); return; }
     if (rec.state !== 'on' || navigator.geolocation.stale) return;
     const explicit = Date.now() - askedAt < ASKED_FOR, fix = fixOf(p);
     if (p === seen?.position && !explicit) return;
@@ -128,8 +139,60 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     if (waiting?.best && waiting.best.accuracy <= WORST_ACCURACY && rec.state === 'on') log1(waiting.best, { explicit: waiting.explicit, announce: false });
     waiting = null; clearTimeout(waitTimer);
   }
+  // --- Where you paused or stopped ---------------------------------------------------
+  // The trip ends there, at the time of the tap. A position just found is
+  // taken at once; otherwise Terra asks you to keep it open until there is one.
+  function beginClosing(state) {
+    const at = Date.now(), fresh = seen && at - seen.at < 15000 && seen.position.coords.accuracy <= GOOD_ACCURACY && !navigator.geolocation?.stale ? fixOf(seen.position) : null;
+    // (The best of what was waiting to settle counts too.)
+    closeWait = waiting?.best ? { since: at, best: waiting.best } : null;
+    waiting = null; clearTimeout(waitTimer);
+    // (A new user of the shared watch gets its last position: a phone lying still tells nothing new.)
+    if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+    rec = { ...rec, state, closing: navigator.geolocation ? at : null }; saveRec();
+    if (fresh || rec.closing === null) { closed(fresh); return; }
+    notice(state === 'paused' ? 'Paused. Keep Terra open a moment: it is finding where you are, to end this stretch there.' : 'Stopped. Keep Terra open a moment: it is finding where you are, to end the track there.');
+    follow(); close(null); update();
+  }
+  function close(fix) {
+    if (rec.closing === null) return;
+    clearTimeout(closeTimer);
+    if (Date.now() - rec.closing > CLOSE_WITHIN) { closed(null); return; }
+    const { take, waiting: next } = settle(closeWait, fix, Date.now());
+    // (Under trees ± 20 m is as good as it gets: no need to stand and wait.)
+    if (take || fix?.accuracy <= CLOSE_ENOUGH) { closed(take ?? fix); return; }
+    closeWait = next; closeTimer = setTimeout(() => close(null), 3000);
+  }
+  // `fix`: where you were (null: not found).
+  function closed(fix) {
+    const at = rec.closing ?? Date.now(), state = rec.state;
+    clearTimeout(closeTimer); closeWait = null;
+    if (fix && rec.trip) { log = closeTrip(log, rec.trip, fix, at, rec.gap); save(); }
+    rec.closing = null;
+    if (state === 'paused') rec.gap = true;
+    if (state === 'stopping') { finish(!fix); return; }
+    saveRec(); follow(); update();
+    if (state !== 'paused') return;
+    if (!fix) { notice(unfound()); return; }
+    if (!offerEarlier(current(), 'Recording paused.')) notice('Recording paused: no points until you resume.');
+  }
+  const unfound = () => { const last = current()?.fixes.at(-1); return last ? `Your position could not be found: the track ends at its last point (${clock(last[0])}).` : 'Your position could not be found.'; };
+  // You had been there for a while when you tapped: the earlier time is offered.
+  function offerEarlier(trip, said) {
+    const since = trip ? stillSince(trip.fixes) : null;
+    if (since === null) return false;
+    const event = tripEvents(trip.fixes, rec.state === 'paused' ? 'paused' : 'off').at(-1);
+    notice(`${t(said)} ${t(`You have been here since ${clock(since)}.`)}`, { label: t(event.kind === 'pause' ? `Paused at ${clock(since)}` : `Stopped at ${clock(since)}`), run: () => retime(trip.id, event, since) });
+    return true;
+  }
+
   function ask(announce) { askedAt = Date.now(); announceNext = announce; }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && rec.state === 'on') ask(false); follow(); update(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && rec.state === 'on') ask(false);
+    // (Leaving before the position has settled: the best one so far, if it will do.)
+    if (rec.closing !== null) { if (document.hidden && closeWait?.best?.accuracy <= WORST_ACCURACY) closed(closeWait.best); else if (!document.hidden) close(null); }
+    follow(); update();
+  });
 
   // The best fix within `seconds` (stops early once it is good enough).
   function bestFix(seconds = 25, good = 20) {
@@ -144,7 +207,8 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
 
   // --- Start, pause, resume, stop ---------------------------------------------------
   function setState(state, { trip = rec.trip, gap = rec.gap } = {}) {
-    rec = { state, trip: state === 'off' ? null : trip, gap: state === 'off' ? false : gap };
+    rec = { state, trip: state === 'off' ? null : trip, gap: state === 'off' ? false : gap, closing: null };
+    clearTimeout(closeTimer); closeWait = null;
     saveRec(); follow(); update();
   }
   $('rec-start').onclick = () => {
@@ -152,18 +216,102 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     setState('on', { trip: Date.now(), gap: false }); ask(true);
     notice('Recording started. Terra adds a point every couple of minutes while it is open.');
   };
-  $('rec-pause').onclick = () => { setState('paused', { gap: true }); notice('Recording paused: no points until you resume.'); };
-  $('rec-resume').onclick = () => { setState('on'); ask(true); };
+  $('rec-pause').onclick = () => beginClosing('paused');
+  // (Resumed before the place of the pause was found: the last point is where you paused.)
+  $('rec-resume').onclick = () => { setState('on', { gap: true }); ask(true); };
   $('rec-stop').onclick = () => {
-    const trip = current();
+    // Stopped while the place of a pause is looked for: that is where the trip ends.
+    if (rec.state === 'paused' && rec.closing !== null) { rec.state = 'stopping'; saveRec(); update(); }
+    else if (rec.state === 'on') beginClosing('stopping'); else finish();
+  };
+  // "Finish without it": the track ends at its last point.
+  $('rec-finish').onclick = () => { if (rec.state === 'stopping') finish(); };
+  function finish(missed = false) {
+    const trip = current(), said = missed ? unfound() : '';
     setState('off');
     // The track along the trails is built now and kept, so Show opens it at once.
     if (trip?.fixes.length > 1) prepareTrip(described(trip));
     changed();
-    notice(trip && trip.fixes.length > 1 ? `Trip saved: ${plural(trip.fixes.length, 'point')}.` : 'Recording stopped.', trip?.fixes.length > 1 ? { label: 'Show', run: () => showTrip(described(trip)) } : undefined);
-  };
-  $('rec-now').onclick = async () => {
-    const button = $('rec-now'); button.disabled = true;
+    const saved = trip && trip.fixes.length > 1 ? `Trip saved: ${plural(trip.fixes.length, 'point')}.` : 'Recording stopped.';
+    if (!missed && trip?.fixes.length > 1 && offerEarlier(trip, saved)) return;
+    notice([saved, said].filter(Boolean).map(text => t(text)).join(' '), trip?.fixes.length > 1 ? { label: 'Show', run: () => showTrip(described(trip)) } : undefined);
+  }
+
+  // --- Correcting the times --------------------------------------------------------
+  // Moves an event (tripEvents) of a trip to another time (ms).
+  async function retime(id, event, time) {
+    const trip = trips(log).find(t => t.id === id); if (!trip) return;
+    const { fixes } = trip, key = fixesKey(fixes), until = latest(trip), kept = await loadTripTrack(id).catch(() => null);
+    // Where you were then: along the trails, if the track was built.
+    const place = kept?.key === key && kept.track?.segments ? placeOnTrack(kept.track.segments, time) : null, next = moveEvent(fixes, event, time, place, until);
+    if (!next || next.length < 1) { notice('That time does not fit this trip.'); return; }
+    if (fixesKey(trips(log).find(t => t.id === id)?.fixes ?? []) !== key) return;
+    const before = { log, rec: { ...rec } };
+    log = replaceTrip(log, id, next); save();
+    // (The place of a pause still looked for would end it later again.)
+    if (rec.trip === id && rec.closing !== null) { rec.closing = null; clearTimeout(closeTimer); saveRec(); follow(); }
+    const matching = points => tripEvents(points, event.i === fixes.length - 1 && event.kind === 'pause' ? 'paused' : 'off').find(e => e.kind === event.kind && e.n === event.n);
+    const change = points => { const same = matching(points); return same ? moveEvent(points, same, time, place, until) : null; };
+    await retimeTripTrack(id, { before: key, key: fixesKey(next), prior: fixesKey(next.slice(0, -1)), change }).catch(() => {});
+    retimed(id);
+    notice(`${{ pause: 'Paused', resume: 'Resumed', stop: 'Stopped' }[event.kind]} at ${clock(time)}: corrected.`, { label: 'Undo', run: async () => {
+      // (Points taken since the correction stay.)
+      const since = trips(log).find(t => t.id === id)?.fixes.slice(next.length) ?? [];
+      log = replaceTrip(log, id, [...fixes, ...since]); save();
+      if (kept) await saveTripTrack(kept).catch(() => {});
+      if (rec.trip === id && rec.state === before.rec.state) { rec.gap = before.rec.gap && !since.length; saveRec(); }
+      retimed(id);
+    } });
+  }
+  function retimed(id) {
+    update(); changed(); if (!$('log-sheet').hidden) draw(true);
+    const trip = trips(log).find(t => t.id === id);
+    if (trip?.fixes.length > 1 && trip.id !== rec.trip) prepareTrip(described(trip));
+  }
+  // The latest time a trip can end: now, or before the next one starts.
+  const latest = trip => Math.min(Date.now(), ...log.filter(e => e[4] !== trip.id && e[0] > trip.end).map(e => e[0] - 1000));
+  const stateOf = trip => trip.id === rec.trip ? rec.state === 'stopping' ? 'on' : rec.state : 'off';
+  // The pauses, resumptions and end of a trip, each with its time to set.
+  function timesEditor(trip) {
+    const li = document.createElement('li'); li.className = 'log-times';
+    const events = tripEvents(trip.fixes, rec.closing !== null && trip.id === rec.trip ? 'on' : stateOf(trip));
+    const hint = document.createElement('p'); hint.className = 'hint';
+    hint.textContent = events.length ? 'Tapped too late? Set when you really paused, resumed or stopped: the track follows.' : 'Nothing to correct yet: pauses and the end of the trip appear here.';
+    li.append(hint);
+    for (const event of events) {
+      const row = document.createElement('div'), label = document.createElement('label'), name = document.createElement('span'), input = document.createElement('input'), set = document.createElement('button');
+      const [low, high] = eventRange(trip.fixes, event, latest(trip)), two = n => String(n).padStart(2, '0'), at = new Date(event.time);
+      name.textContent = { pause: 'Paused', resume: 'Resumed', stop: 'Stopped' }[event.kind];
+      input.type = 'time'; input.value = `${two(at.getHours())}:${two(at.getMinutes())}`; input.dataset.event = event.kind;
+      const shown = input.value;
+      set.type = 'button'; set.className = 'log-join'; set.textContent = 'Save'; set.hidden = true;
+      input.oninput = () => { const changed = !!input.value && input.value !== shown; set.hidden = !changed; if (changed) input.dataset.changed = '1'; else delete input.dataset.changed; };
+      set.onclick = () => {
+        const [h, m] = input.value.split(':').map(Number), near = [-1, 0, 1].map(days => new Date(at.getFullYear(), at.getMonth(), at.getDate() + days, h, m).getTime());
+        // (On the day that brings it nearest to the time it had: a trip can pass midnight.)
+        const time = near.sort((a, b) => Math.abs(a - event.time) - Math.abs(b - event.time))[0];
+        // (The minutes of the limits themselves count as within them.)
+        if (!(time + 59999 >= low && time <= high)) { notice(high > low ? `Choose a time between ${clock(low)} and ${clock(high)}.` : 'There is no other point in this stretch: its time cannot be changed.'); return; }
+        retime(trip.id, event, Math.max(low, Math.min(high, time)));
+      };
+      label.append(name, input); row.append(label, set);
+      const since = event.kind === 'resume' ? null : stillSince(trip.fixes, event.i);
+      if (since !== null) {
+        const there = document.createElement('button'); there.type = 'button'; there.className = 'log-join'; there.textContent = `There since ${clock(since)}`;
+        there.title = 'Use the time you got there'; there.onclick = () => retime(trip.id, event, since);
+        row.append(there);
+      }
+      li.append(row);
+    }
+    return li;
+  }
+  const toggleTimes = id => { timesOf = timesOf === id ? null : id; draw(true); $('log-list').querySelector('.log-times')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  $('rec-times').onclick = () => { const trip = current() ?? trips(log).at(-1); if (trip) toggleTimes(trip.id); };
+
+  $('rec-now').onclick = () => addPoint($('rec-now'));
+  $('rec-add').onclick = () => addPoint($('rec-add'));
+  async function addPoint(button) {
+    button.disabled = true;
     notice('Finding your position…');
     try {
       // The position Terra is following, if fresh and good; otherwise a new fix.
@@ -171,7 +319,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       if (!p) { notice('Your position is unavailable right now.'); return; }
       record(p, { explicit: true });
     } finally { button.disabled = false; }
-  };
+  }
   $('rec-show').onclick = () => { const trip = current() ?? trips(log).at(-1); if (trip?.fixes.length > 1) showTrip(described(trip)); };
   $('rec-edit').onclick = () => { const trip = current() ?? trips(log).at(-1); if (trip?.fixes.length > 1) showTrip(described(trip), { edit: true }); };
   $('rec-live').checked = live;
@@ -184,22 +332,24 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
 
   // --- What you see -------------------------------------------------------------
   function update() {
-    const trip = current(), n = trip?.fixes.length ?? 0, { state } = rec;
+    const trip = current(), n = trip?.fixes.length ?? 0, { state } = rec, finding = rec.closing !== null;
     const chip = $('rec-chip');
     chip.hidden = state === 'off';
     chip.dataset.state = state;
-    $('rec-chip-text').textContent = state === 'on' ? parts('Recording', plural(n, 'point'), span(Date.now() - (trip?.start ?? rec.trip))) : parts('Paused', plural(n, 'point'));
+    $('rec-add').hidden = state !== 'on';
+    $('rec-chip-text').textContent = finding ? t('Keep Terra open: finding your position…') : state === 'on' ? parts('Recording', plural(n, 'point'), span(Date.now() - (trip?.start ?? rec.trip))) : parts('Paused', plural(n, 'point'));
     $('locate').classList.toggle('logging', state === 'on');
     const tab = $('open-track'); tab.classList.toggle('recording', state === 'on'); tab.classList.toggle('paused', state === 'paused');
     const panel = $('rec-panel'); panel.dataset.state = state;
-    $('rec-title').textContent = { off: 'Not recording', on: 'Recording', paused: 'Paused' }[state];
+    $('rec-title').textContent = { off: 'Not recording', on: 'Recording', paused: 'Paused', stopping: 'Stopped' }[state];
     const last = trip?.fixes.at(-1);
     $('rec-detail').textContent = state === 'off' ? 'Start when you set off; Terra must stay open (the screen may lock in between).'
+      : finding ? 'Finding where you are, to end the track there: keep Terra open.'
       : parts(`Since ${clock(trip?.start ?? rec.trip)}`, plural(n, 'point'), last ? `last at ${clock(last[0])}` : '');
-    for (const [id, shown] of [['rec-start', state === 'off'], ['rec-pause', state === 'on'], ['rec-resume', state === 'paused'], ['rec-stop', state !== 'off'], ['rec-now', state === 'on'], ...['rec-show', 'rec-edit'].map(id => [id, state === 'off' ? trips(log).at(-1)?.fixes.length > 1 : n > 1])]) $(id).hidden = !shown;
+    for (const [id, shown] of [['rec-start', state === 'off'], ['rec-pause', state === 'on'], ['rec-resume', state === 'paused'], ['rec-stop', state === 'on' || state === 'paused'], ['rec-finish', state === 'stopping'], ['rec-times', trip ? tripEvents(trip.fixes, stateOf(trip)).length > 0 && !finding : state === 'off' && trips(log).length > 0], ['rec-now', state === 'on'], ...['rec-show', 'rec-edit'].map(id => [id, state === 'off' ? trips(log).at(-1)?.fixes.length > 1 : n > 1])]) $(id).hidden = !shown;
     $('rec-show').lastChild.textContent = state === 'off' ? 'Last trip' : 'Statistics';
     $('log-hint').textContent = state === 'on'
-      ? `A point every ${MOVING_EVERY / 60} min while you move (every ${STILL_EVERY / 60} min when you stay put), and whenever you tap the location button or come back to Terra; each waits up to ${SETTLE_SECONDS} s for a precise position (within ± ${WORST_ACCURACY} m, at once within ± ${GOOD_ACCURACY} m). Nothing is recorded while the phone is locked or Terra is in the background: the track then follows the trails between the points.`
+      ? `A point every ${MOVING_EVERY / 60} min while you move (every ${STILL_EVERY / 60} min when you stay put), and whenever you tap “Add a point now” or come back to Terra; each waits up to ${SETTLE_SECONDS} s for a precise position (within ± ${WORST_ACCURACY} m, at once within ± ${GOOD_ACCURACY} m). Nothing is recorded while the phone is locked or Terra is in the background: the track then follows the trails between the points.`
       : state === 'paused' ? 'Paused: no points are added. Resume to go on with the same trip; the time in between is left out of the track.' : '';
     if (state === 'on' && dense()) $('log-hint').textContent = `${t('While you follow a route: a point about every half minute, fewer where you go straight.')} ${t($('log-hint').textContent)}`;
     $('log-hint').hidden = state === 'off';
@@ -208,11 +358,13 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     clearInterval(ticker); ticker = state === 'on' ? setInterval(() => { if (!document.hidden) $('rec-chip-text').textContent = parts('Recording', plural(count(), 'point'), span(Date.now() - (current()?.start ?? rec.trip))); }, 30000) : null;
   }
 
-  function draw() {
+  // (Not under your fingers while you set a time, unless `now`.)
+  function draw(now = false) {
+    if (!now && $('log-list').querySelector('.log-times input:focus, .log-times [data-changed]')) return;
     const all = trips(log), list = all.slice().reverse();
     $('log-empty').textContent = list.length ? '' : 'No trips yet. Start recording when you set off.';
     $('log-export').disabled = !list.length;
-    $('log-list').replaceChildren(...list.map(trip => {
+    $('log-list').replaceChildren(...list.flatMap(trip => {
       const li = document.createElement('li'), row = document.createElement('button'), earlier = all[all.indexOf(trip) - 1];
       const recording = trip.id === rec.trip && rec.state !== 'off';
       row.type = 'button'; row.className = 'log-trip'; row.disabled = trip.fixes.length < 2;
@@ -221,13 +373,18 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       // (Your name is kept as it is: translate="no", with the state translated here.)
       const tripTitle = named ? names[trip.id] : dayName(trip.start);
       title.translate = false;
-      title.textContent = `${tripTitle}${recording ? ` · ${t(rec.state === 'on' ? 'recording' : 'paused')}` : ''}`;
+      title.textContent = `${tripTitle}${recording ? ` · ${t({ on: 'recording', paused: 'paused', stopping: 'stopped' }[rec.state])}` : ''}`;
       when.textContent = tripWhen(trip, { day: named });
       detail.textContent = parts(plural(trip.fixes.length, 'point'), trip.fixes.length > 1 ? `${km(trip.straight)} in straight lines` : '', trip.pauses ? plural(trip.pauses, 'pause') : '', photoCount(trip) ? plural(photoCount(trip), 'photo') : '');
       row.title = 'Show this trip on the map, along the trails (name it there)';
       row.onclick = () => showTrip(described(trip));
       li.append(row);
       if (trip.fixes.length > 1) {
+        const times = document.createElement('button');
+        times.type = 'button'; times.className = 'log-join log-clock'; times.title = 'Correct when you paused, resumed or stopped';
+        times.setAttribute('aria-label', t('Times')); times.setAttribute('aria-expanded', String(trip.id === timesOf));
+        times.innerHTML = '<svg aria-hidden="true"><use href="#i-clock"/></svg>'; times.onclick = () => toggleTimes(trip.id);
+        li.append(times);
         const change = document.createElement('button');
         change.type = 'button'; change.className = 'log-join log-edit'; change.textContent = 'Edit';
         change.title = 'Correct the track: move or remove points, add new ones';
@@ -245,8 +402,8 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
           // The joined trip keeps the earlier one's name, else the later one's.
           if (!names[earlier.id] && names[trip.id]) { names = { ...names, [earlier.id]: names[trip.id] }; saveNames(); }
           if (rec.trip === trip.id) { rec.trip = earlier.id; saveRec(); }
-          update(); draw(); changed();
-          notice('Trips joined.', { label: 'Undo', run: () => { log = before; rec = beforeRec; names = beforeNames; save(); saveRec(); saveNames(); update(); draw(); changed(); } });
+          update(); draw(true); changed();
+          notice('Trips joined.', { label: 'Undo', run: () => { log = before; rec = beforeRec; names = beforeNames; save(); saveRec(); saveNames(); update(); draw(true); changed(); } });
         };
         li.append(join);
       }
@@ -257,12 +414,12 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
         if (!remove.dataset.armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; setTimeout(() => { if (remove.isConnected) { delete remove.dataset.armed; remove.textContent = 'Remove'; } }, 3000); return; }
         const before = log, beforeRec = { ...rec };
         log = removeTrip(log, trip); save();
-        if (recording) setState('off'); else { update(); draw(); }
+        if (recording) setState('off'); else { update(); draw(true); }
         changed();
-        notice('Trip removed.', { label: 'Undo', run: () => { log = before; save(); if (recording) setState(beforeRec.state, beforeRec); else { update(); draw(); } changed(); } });
+        notice('Trip removed.', { label: 'Undo', run: () => { log = before; save(); if (recording) setState(beforeRec.state, beforeRec); else { update(); draw(true); } changed(); } });
       };
       li.append(remove);
-      return li;
+      return trip.id === timesOf ? [li, timesEditor(trip)] : [li];
     }));
   }
   $('log-export').onclick = async () => {
@@ -295,12 +452,22 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     mine.set('trip', shown.map(t => ({ id: t.id, name: titleOf(t), detail: names[t.id] ? tripWhen(t) : tripWhen(t, { times: false }), lines: tripLines(t.fixes, kept.get(t.id), fixesKey(t.fixes)) })));
   }
   mine?.show('trip', onMap);
+  // Trips stopped without a connection were traced on the device, or not at
+  // all: those of the last days are built again once there is one (a track that is
+  // complete is only looked up).
+  let rebuilding = false;
+  async function rebuildRecent() {
+    if (rebuilding || !navigator.onLine) return;
+    rebuilding = true;
+    try { for (const trip of trips(log).filter(t => t.id !== rec.trip && t.fixes.length > 1 && Date.now() - t.end < 3 * 864e5)) await prepareTrip(described(trip)); } finally { rebuilding = false; }
+  }
+  addEventListener('online', () => setTimeout(rebuildRecent, 3000));
   // Days and clock times follow the language (the recording state in the list too).
   onLanguageChange(() => { update(); changed(); });
 
   return {
     // Re-read: another tab may have recorded meanwhile.
-    opened() { log = validLog(remembered('log', log)); update(); draw(); },
+    opened() { log = validLog(remembered('log', log)); update(); draw(true); },
     // Your name for a trip ('' for none): returns what the trip is now called.
     rename(id, name) {
       name = String(name || '').trim().slice(0, 80);
@@ -313,8 +480,6 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     show(id) { const trip = trips(log).find(t => t.id === id); if (trip?.fixes.length > 1) showTrip(described(trip)); },
     // A trip's track was built or edited: the map of all trips follows.
     tracksChanged: () => changed(),
-    // The location button was tapped to show your position.
-    asked() { if (rec.state === 'on') ask(true); },
     // A fix from the map's location control: waits to settle like the others.
     located: taken,
     get recording() { return rec.state === 'on'; },
@@ -322,7 +487,11 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     all: () => ({ list: trips(log), recording: rec.state === 'off' ? null : rec.trip }),
     photosChanged() { if (!$('log-sheet').hidden) draw(); },
     // Recording begins, or goes on after a pause, as a route is followed.
-    begin() { if (rec.state === 'on') return; setState('on', rec.state === 'off' ? { trip: Date.now(), gap: false } : {}); ask(false); },
-    start() { if (rec.state === 'on') ask(false); follow(); update(); changed(); },
+    begin() { if (rec.state === 'on') return; if (rec.state === 'stopping') finish(); setState('on', rec.state === 'off' ? { trip: Date.now(), gap: false } : { gap: true }); ask(false); },
+    start() {
+      if (rec.state === 'stopping' && rec.closing === null) rec.closing = 0;
+      if (rec.state === 'on') ask(false);
+      follow(); close(null); update(); changed(); setTimeout(rebuildRecent, 8000);
+    },
   };
 }

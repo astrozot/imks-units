@@ -35,8 +35,9 @@ import { placeLink, readLink, sendLink } from './share.js';
 import { friendsUI } from './friends-ui.js';
 import { tripPhotos } from './trip-photos-ui.js';
 import { paceLearner } from './pace-ui.js';
-import { areaContains, areaBoxes, areaOutline, savedAlong, replaces } from './offline-route.js';
+import { areaContains, areaOutline, savedAlong, replaces } from './offline-route.js';
 import { positionLog } from './log-ui.js';
+import { keeper } from './keep-ahead.js';
 import { validLog } from './position-log.js';
 import { logPositionAt } from './photo-place.js';
 import { myMap } from './my-map.js';
@@ -545,6 +546,7 @@ function visiblePoint() {
 const visibleCenter = () => map.unproject(visiblePoint());
 
 // --- Status --------------------------------------------------------------------
+let seenHere = {};
 function coverageStatus() {
   if (!map) return;
   // The centre of the map left visible by an open sheet (where Show puts an area).
@@ -552,7 +554,16 @@ function coverageStatus() {
   let text, state;
   if (here) { text = `${navigator.onLine ? 'Saved' : 'Offline'} · ${here.name}`; state = 'saved'; }
   else if (navigator.onLine) { text = shellReady ? 'Online map' : 'Online · offline saving unavailable'; state = 'online'; }
-  else { text = 'Offline · this area is not saved'; state = 'missing'; }
+  else {
+    text = 'Offline · this area is not saved'; state = 'missing';
+    // (Seen before, and kept: the map and its routes work here.)
+    const n = 2 ** 14, x = Math.floor((p.lng + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(p.lat * RAD)) / Math.PI) / 2 * n), key = `${x}/${y}`;
+    if (seenHere.key === key && seenHere.kept) { text = 'Offline · recently viewed map'; state = 'saved'; }
+    else if (seenHere.key !== key && shellReady) {
+      seenHere = { key, kept: false };
+      fetch(autoUrl('base').replace('{z}', 14).replace('{x}', x).replace('{y}', y)).then(r => { if (seenHere.key === key && r.ok && r.headers.get('x-terra-missing') !== '1') { seenHere.kept = true; coverageStatus(); } }).catch(() => { seenHere = {}; });
+    }
+  }
   $('connection').textContent = text; $('open-packs').dataset.state = state; $('open-packs').title = `${text} · Offline maps`;
   $('open-packs').querySelector('use').setAttribute('href', state === 'saved' ? '#i-saved' : state === 'missing' ? '#i-cloud-off' : '#i-cloud');
   $('terrain-status').textContent = here?.terrain ? 'Offline panoramas available here' : navigator.onLine ? 'Panoramas computed online' : 'Panoramas need a saved area here';
@@ -982,9 +993,8 @@ const planner = routePlanner({
   keptLeg: key => keptLegs().get(key) || null,
   walking: () => walkingPace(),
   // The same vector tiles as the map, through the service worker (saved areas
-  // first). Without the service worker only online routing is available.
+  // first, then recently viewed ones). Without the service worker only online routing is available.
   tileTemplate: () => shellReady ? autoUrl('base') : null,
-  offlineBounds: () => regions.flatMap(areaBoxes),
   paces: PACES,
   avoided: () => corrections.avoided(),
   problems: (list, lines) => corrections.alongRoute(list, lines),
@@ -994,11 +1004,13 @@ const planner = routePlanner({
 // Following the route shown, on the map.
 follow = followRoute({ notice, remember, remembered, route: () => planner.followable(), closeSheet: () => closeSheet(),
   showPosition: () => showPosition(), keepAwake: on => keepAwake(on, 'follow'),
-  tileTemplate: () => shellReady ? autoUrl('base') : null, offlineBounds: () => regions.flatMap(areaBoxes),
+  tileTemplate: () => shellReady ? autoUrl('base') : null,
   saveMap: () => offerRouteSave(), record: () => positions.begin(), recording: () => positions.recording, showTrack: () => openSheet('log-sheet'), measure: (coords, brunnel) => planner.measure(coords, brunnel), avoided: () => corrections.avoided(),
   risks: (parts, ms) => planner.risks(parts, ms),
   started: () => { const save = offerRouteSave(); if (save) notice('The map along this route is not all on this device: save it while you have a connection.', save); } });
 const offerRouteSave = () => navigator.onLine && shellReady && !busyDownload() && routeSaved() < 1 && planner.forOffline() ? { label: 'Save', run: saveRouteOffline } : undefined;
+// Recently viewed places work offline too: their detailed tiles are kept (keep-ahead.js).
+const around = keeper({ url: tile => shellReady ? `${new URL(`tiles/auto/${tile}`, location.href).href}?keep=1` : null });
 // --- Track recorder: fixes taken only while Terra is open --------------------------
 const positions = positionLog({ notice, remember, remembered, openSheet, mine,
   showTrip: (trip, options) => { openSheet('route-sheet'); planner.rebuild(trip, options); },
@@ -1643,7 +1655,7 @@ $('locate').onclick = () => {
   // Second tap while following (iOS): the direction too, asking for motion
   // access now, within the tap.
   if (COMPASS_ASKS && state === 'ACTIVE_LOCK' && !compass) { compass = true; startHeading(); locateState(); return; }
-  if (state === 'OFF' || !state) { positions.asked(); compass = !COMPASS_ASKS; startHeading(); }
+  if (state === 'OFF' || !state) { compass = !COMPASS_ASKS; startHeading(); }
   geolocate.trigger(); setTimeout(locateState, 0);
 };
 // The map shows your position and follows it (a route is being followed),
@@ -1846,12 +1858,13 @@ function createMap() {
   geolocate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: false, fitBoundsOptions: { maxZoom: 15 } });
   map.addControl(geolocate, 'top-right');
   for (const event of ['trackuserlocationstart', 'trackuserlocationend', 'userlocationfocus', 'userlocationlostfocus']) geolocate.on(event, () => setTimeout(locateState, 0));
-  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: navigator.geolocation.stale ? position.timestamp : Date.now(), accuracy: position.coords.accuracy }); positions.located(position); here.located(position); if (compass && !stopHeading) startHeading(); locateState(); updatePositionMarker(!!navigator.geolocation.stale); });
+  geolocate.on('geolocate', position => { lastFix = Object.assign([position.coords.latitude, position.coords.longitude], { time: navigator.geolocation.stale ? position.timestamp : Date.now(), accuracy: position.coords.accuracy }); positions.located(position); here.located(position); if (!navigator.geolocation.stale) around.at(lastFix[0], lastFix[1]); if (compass && !stopHeading) startHeading(); locateState(); updatePositionMarker(!!navigator.geolocation.stale); });
   geolocate.on('error', error => { locateState(); updatePositionMarker(true); notice(error.code === 1 ? 'Location permission was denied.' : 'Your position is unavailable right now.'); });
   map.on('moveend', () => {
     const p = map.getCenter(); remember('camera', { center: [p.lng, p.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
     coverageStatus(); updateFrame(); showCredit();
   });
+  map.on('idle', () => around.looked(map.getBounds().toArray().flat(), map.getZoom()));
   map.on('move', () => { if (openSheetId === 'packs-dialog') updateFrame(); showCenter(); });
   map.on('rotate', () => { $('north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; northState(); });
   map.on('rotatestart', event => { if (event.originalEvent && stopMapHeading) endMapHeading(); });

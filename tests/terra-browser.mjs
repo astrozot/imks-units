@@ -624,7 +624,8 @@ try {
   await page.waitForFunction(() => /Recording · 3 points/.test(document.querySelector('#rec-chip-text').textContent), null, { timeout: 30000 });
   assert.match(await page.locator('#log-list .log-trip').first().textContent(), /recording.*3 points.*1 pause/);
   await page.click('#rec-stop');
-  await page.waitForFunction(() => document.querySelector('#rec-chip').hidden && /Trip saved: 3 points/.test(document.querySelector('#notice').textContent));
+  // (The track ends where you stopped: one more point.)
+  await page.waitForFunction(() => document.querySelector('#rec-chip').hidden && /Trip saved: 4 points/.test(document.querySelector('#notice').textContent));
   assert.equal(await liveFixes(), 0, 'no live track once stopped');
   // Stop builds the trip's track and keeps it (here: two rides, nothing to route).
   // (Read only once Terra has made the database: opening it first would make it without its store.)
@@ -638,7 +639,7 @@ try {
   });
   for (let i = 0; i < 100 && !(await keptTracks()).length; i++) await page.waitForTimeout(100);
   const [kept] = await keptTracks();
-  assert.match(kept.key, /^3:/); assert.equal(kept.mode, 'hike'); assert.ok(Number.isInteger(kept.version), 'kept with the version of the trace rules'); assert.deepEqual(kept.track.segments, []);
+  assert.match(kept.key, /^4:/); assert.equal(kept.mode, 'hike'); assert.ok(Number.isInteger(kept.version), 'kept with the version of the trace rules'); assert.ok(kept.track.segments.every(line => line.every(p => p[0] === line[0][0] && p[1] === line[0][1])), 'nothing walked: two rides, then standing still');
   assert.equal(await page.locator('#log-list li').count(), 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   // Last trip opens the kept track (no routing again): here, nothing walked.
@@ -671,7 +672,7 @@ try {
   // The trips join them on the map from the Track sheet; a trip's row shows its times and duration.
   await page.locator('#route-sheet [data-close]').click();
   await page.click('#open-track');
-  assert.match(await page.locator('#log-list .log-trip').first().textContent(), /\d:\d\d(?: [AP]M)? · \d+ min3 points/);
+  assert.match(await page.locator('#log-list .log-trip').first().textContent(), /\d:\d\d(?: [AP]M)? · \d+ min4 points/);
   await page.check('#log-on-map');
   await page.waitForFunction(() => window.terraTestMap.getSource('mine').serialize().data.features.length === 2);
   assert.equal(await mineKinds(), 'route,trip');

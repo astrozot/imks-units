@@ -43,7 +43,7 @@ function turnArrow(angle) {
 // notice's button that saves the route's map, when it can be saved now;
 // measure(coords, brunnel): elevations and times along a way; avoided();
 // record() starts the track recorder, recording(): whether it runs, showTrack().
-export function followRoute({ notice, remember, remembered, route, showPosition, keepAwake, closeSheet, tileTemplate, offlineBounds, started = () => {}, saveMap = () => undefined, record = () => {}, recording = () => false, showTrack = () => {}, measure = null, avoided = () => [], risks = () => null }) {
+export function followRoute({ notice, remember, remembered, route, showPosition, keepAwake, closeSheet, tileTemplate, started = () => {}, saveMap = () => undefined, record = () => {}, recording = () => false, showTrack = () => {}, measure = null, avoided = () => [], risks = () => null }) {
   let map = null, active = null, follower = null, watchId = null, savedAt = 0, worker = null, run = 0, audio = null;
   // The way back, off the route: { line, rejoin, follower }; the search for it.
   let back = null, backWorker = null, backRun = 0, sought = null;
@@ -140,7 +140,7 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
       if (data.result.missing) notice(data.result.missing < data.result.tiles ? 'The turns are not known on part of this route: its map is not on this device.' : 'The turns of this route are not known: its map is not on this device.', saveMap());
       draw();
     };
-    worker.postMessage({ id, parts: what.parts, mode: what.mode, template, allowed: navigator.onLine ? null : offlineBounds(), maxTiles: MAX_TILES, tolerance: what.file ? 12 : 4 });
+    worker.postMessage({ id, parts: what.parts, mode: what.mode, template, maxTiles: MAX_TILES, tolerance: what.file ? 12 : 4 });
   }
   // --- What lies ahead ------------------------------------------------------------------
   const rhythm = ms => navigator.geolocation?.setPulse?.(ms);
@@ -217,7 +217,7 @@ export function followRoute({ notice, remember, remembered, route, showPosition,
       const { events } = guide.fix(follower.state?.place || place, accuracy, Date.now());
       done({ line: routeLine(parts), rejoin, follower: guide }, events);
     };
-    worker.postMessage({ id, back: { at: follower.last.at, place }, parts: what.parts, mode: what.mode, template, allowed: navigator.onLine ? null : offlineBounds(), maxTiles: BACK_TILES, tolerance: what.file ? 14 : 8, avoid: avoided() });
+    worker.postMessage({ id, back: { at: follower.last.at, place }, parts: what.parts, mode: what.mode, template, maxTiles: BACK_TILES, tolerance: what.file ? 14 : 8, avoid: avoided() });
   }
   function onBack(place, accuracy, speed) {
     const state = follower?.state;

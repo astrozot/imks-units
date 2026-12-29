@@ -189,6 +189,77 @@ export async function fitTrace(fixes, maxKmh, { routeAll, routeOne, current = ()
   return { pairs, skipped: [...skipped].sort((a, b) => a - b), routed };
 }
 
+// --- After an edit: only what is around it ------------------------------------------
+// Tracing a whole trip again for one moved point would take long. What an edit
+// can change lies between two fixes a little before and after it (`margin`
+// more on each side, for they decide together which trail was walked); the
+// rest is kept from the last trace ({ list, pairs, skipped }).
+const sameFix = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] && !a[5] === !b[5] && !a[6] === !b[6];
+// The window { lo, hi, shift }: fixes lo … hi of the old list, lo … hi + shift
+// of the new one; null when nothing changed.
+export function editWindow(before, after, pairs, margin = 3) {
+  const most = Math.min(before.length, after.length);
+  let head = 0, tail = 0;
+  while (head < most && sameFix(before[head], after[head])) head++;
+  if (head === before.length && head === after.length) return null;
+  while (tail < most - head && sameFix(before[before.length - 1 - tail], after[after.length - 1 - tail])) tail++;
+  // Where the line can be taken up: fixes that ended a pair (not left out, not a stay).
+  const clean = [0, ...pairs.filter(p => !p.stay).map(p => p.i)];
+  const left = clean.filter(i => i < head), right = clean.filter(i => i >= before.length - tail);
+  return { lo: left.at(-1 - margin) ?? 0, hi: right[margin] ?? before.length - 1, shift: after.length - before.length };
+}
+// The last trace's pairs with those of the window in place of its own; null
+// when they do not join (the window ends staying put): then all is traced.
+export function joinWindow(last, { lo, hi, shift }, part) {
+  if (last.pairs.some(p => p.i > hi) && (!part.pairs.length || part.pairs.at(-1).stay || part.pairs.at(-1).i !== hi + shift - lo)) return null;
+  const left = last.pairs.filter(p => p.i <= lo), right = last.pairs.filter(p => p.i > hi).map(p => ({ ...p, i: p.i + shift })), middle = part.pairs.map(p => ({ ...p, i: p.i + lo }));
+  // The legs meet at a trail point: where the window chose another one than
+  // before, its next pair (if it is an old one) is kept as it was.
+  const meet = (p, q) => !p?.route || !q?.route || !p.leg?.coords || !q.leg?.coords || metres(p.leg.coords.at(-1), q.leg.coords[0]) < 3;
+  const old = (p, by) => { const o = last.pairs.find(o => o.i === p.i - by); return o?.route && p.route && o.leg?.coords && sameFix(o.a, p.a) && sameFix(o.b, p.b) ? { ...o, i: p.i } : null; };
+  for (let k = 0, before = left.at(-1); k < middle.length; k++) {
+    if (meet(before, middle[k])) { for (let j = 0; j < k; j++) middle[j] = old(middle[j], 0); break; }
+    if (!(before = old(middle[k], 0))) break;
+  }
+  for (let k = middle.length - 1, next = right[0]; k >= 0; k--) {
+    if (meet(middle[k], next)) { for (let j = middle.length - 1; j > k; j--) middle[j] = old(middle[j], shift); break; }
+    if (!(next = old(middle[k], shift))) break;
+  }
+  const skipped = [...last.skipped.filter(i => i <= lo), ...part.skipped.map(i => i + lo), ...last.skipped.filter(i => i > hi).map(i => i + shift)];
+  return { pairs: [...left, ...middle, ...right], skipped };
+}
+// The pairs of a trip traced before: from its kept legs ({ from, to, coords }),
+// or null when one is missing.
+export function pairsFromLegs(fixes, skipped, legs, maxKmh) {
+  const out = new Set(skipped), kept = fixes.map((f, k) => k).filter(k => !out.has(k)), ends = (a, b) => `${a[0]},${a[1]},${b[0]},${b[1]}`;
+  const known = new Map(legs.map(l => [ends(l.from, l.to), l]));
+  const pairs = planPairs(kept.map(k => fixes[k]), maxKmh).map(p => ({ ...p, i: kept[p.i] }));
+  for (const p of pairs) if (p.route) { const leg = known.get(ends([p.a[1], p.a[2]], [p.b[1], p.b[2]])); if (!leg) return null; p.leg = { ...leg, length: leg.length ?? lineMetres(leg.coords) }; }
+  return pairs;
+}
+// Where a track ([lon, lat, ele, time] segments, times only at the fixes) was
+// at `time`: [lon, lat], or null outside its times.
+export function placeOnTrack(segments, time) {
+  for (const s of segments) {
+    let a = -1;
+    for (let b = 0; b < s.length; b++) {
+      if (!Number.isFinite(s[b][3])) continue;
+      if (a >= 0 && s[a][3] <= time && time <= s[b][3]) {
+        const line = s.slice(a, b + 1), total = lineMetres(line);
+        let left = total * (time - s[a][3]) / Math.max(1, s[b][3] - s[a][3]);
+        for (let i = 1; i < line.length; i++) {
+          const d = metres(line[i - 1], line[i]);
+          if (left <= d && d > 0) return [0, 1].map(c => line[i - 1][c] + (line[i][c] - line[i - 1][c]) * left / d);
+          left -= d;
+        }
+        return line.at(-1).slice(0, 2);
+      }
+      a = b;
+    }
+  }
+  return null;
+}
+
 // Joins the pairs (with `leg` set on the routed ones) into track segments of
 // [lon, lat, ele, time] points: a new segment every `stopEvery` ms (a route
 // point), `joined[i]` = segment i continues segment i - 1. Rides and pauses

@@ -27,6 +27,15 @@ async function run(mode, work) {
 export const loadTripTrack = id => run('readonly', store => store.get(id));
 export const saveTripTrack = record => run('readwrite', store => { store.put(record); });
 export const loadTripTracks = () => run('readonly', store => store.getAll());
+// A trip's fixes were given other times (moveEvent): its edited waypoints get
+// them too (`change`: waypoints → new ones, or null), and its legs stay
+// known; the line itself is traced again. Returns the record as it was.
+export async function retimeTripTrack(id, { key, prior, before, change }) {
+  const kept = await loadTripTrack(id);
+  const waypoints = kept?.edited && kept.key === before ? change(kept.waypoints) : null;
+  if (waypoints) await saveTripTrack({ ...kept, key, prior, waypoints, version: 0 });
+  return kept ?? null;
+}
 // Drops the tracks of trips that are gone (removed, or joined onto another).
 export async function pruneTripTracks(ids) {
   const keep = new Set(ids);

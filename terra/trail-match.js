@@ -42,7 +42,7 @@ function indexOf(graph) {
       for (let x = Math.floor(Math.min(xs[u], xs[v]) / CELL); x <= Math.floor(Math.max(xs[u], xs[v]) / CELL); x++) for (let y = Math.floor(Math.min(ys[u], ys[v]) / CELL); y <= Math.floor(Math.max(ys[u], ys[v]) / CELL); y++) { const key = x * 1e7 + y; (grid.get(key) || grid.set(key, []).get(key)).push(id); }
     }
   }
-  index = { xs, ys, pieces, near, grid, known: new Map() }; indexes.set(graph, index); return index;
+  index = { xs, ys, pieces, near, grid, known: new Map(), legs: new Map() }; indexes.set(graph, index); return index;
 }
 
 // The places on the trails in a position's circle, the nearest first, some way apart.
@@ -159,7 +159,13 @@ export function matchTrace(graph, fixes, maxKmh, usable = null) {
     let k = cost.indexOf(Math.min(...cost));
     for (let i = last - 1; i >= first; i--) { const j = from[i][k]; out[i] = legOf(i, j, k); k = j; }
   };
+  // (Kept like the ways: looking for another way is what takes longest.)
   const legOf = (i, j, k) => {
+    const key = `${fixes[i]}|${fixes[i + 1]}|${maxKmh}|${j}|${k}`;
+    if (!index.legs.has(key)) index.legs.set(key, findLeg(i, j, k));
+    return index.legs.get(key);
+  };
+  const findLeg = (i, j, k) => {
     const p = places[i][j], q = places[i + 1][k], way = ways(i)[j][k], line = [[p.x, p.y], ...way.nodes.map(n => [xs[n], ys[n]]), [q.x, q.y]];
     if (way.length > SURE && anotherWay(index, fixes[i], fixes[i + 1], places[i], places[i + 1], line, Math.min(mostOf(fixes[i], fixes[i + 1], maxKmh), OTHER(way.length)))) return null;
     const coords = line.filter((c, n) => !n || n === line.length - 1 || Math.hypot(c[0] - line[n - 1][0], c[1] - line[n - 1][1]) > .01).map(c => toLonLat(...c));

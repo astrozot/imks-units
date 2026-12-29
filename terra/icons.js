@@ -118,6 +118,8 @@ function drawFixIcon(badge) {
 }
 
 export function drawIcon(name) {
+  if (name === 'route-arrow') return drawArrow();
+  if (name.startsWith('handle-')) return drawHandle(name.slice(7));
   if (name.startsWith('fix-')) return drawFixIcon(name.slice(4));
   if (name.startsWith('place-')) { const [, type, fav] = name.match(/^place-(\w+?)(-fav)?$/) || []; return drawPlaceIcon(type, !!fav); }
   if (name === 'peak' || name === 'saddle') {
@@ -143,8 +145,25 @@ export function drawIcon(name) {
 
 export function installIcons(map) {
   map.on('styleimagemissing', ({ id }) => {
-    if (map.hasImage(id) || !(id === 'peak' || id === 'saddle' || id.startsWith('poi-') || id.startsWith('place-') || id.startsWith('fix-'))) return;
+    if (map.hasImage(id) || !(id === 'peak' || id === 'saddle' || id === 'route-arrow' || id.startsWith('handle-') || id.startsWith('poi-') || id.startsWith('place-') || id.startsWith('fix-'))) return;
     const { image, pixelRatio } = drawIcon(id);
     map.addImage(id, { width: image.width, height: image.height, data: new Uint8Array(image.data.buffer) }, { pixelRatio });
   });
+}
+
+// A waypoint of a track being edited: recorded, placed by hand, or left out.
+function drawHandle(kind) {
+  const s = 18 * SCALE, canvas = new OffscreenCanvas(s, s), g = canvas.getContext('2d');
+  g.beginPath(); g.arc(s / 2, s / 2, 6 * SCALE, 0, 7); g.globalAlpha = kind === 'skipped' ? .6 : 1;
+  g.fillStyle = kind === 'hand' ? '#ff6a00' : '#ffffff'; g.fill(); g.globalAlpha = 1;
+  g.lineWidth = 2 * SCALE; g.strokeStyle = { hand: '#ffffff', skipped: '#8a948e' }[kind] || '#ff6a00'; g.stroke();
+  return { image: g.getImageData(0, 0, s, s), pixelRatio: SCALE };
+}
+// The arrow along a track being edited, pointing the way it was walked (to the
+// right: the map turns it along the line).
+function drawArrow() {
+  const s = 13 * SCALE, canvas = new OffscreenCanvas(s, s), g = canvas.getContext('2d'), u = SCALE;
+  g.lineJoin = 'round'; g.beginPath(); g.moveTo(3 * u, 2 * u); g.lineTo(11 * u, 6.5 * u); g.lineTo(3 * u, 11 * u); g.lineTo(5 * u, 6.5 * u); g.closePath();
+  g.strokeStyle = '#ffffff'; g.lineWidth = 2.4 * u; g.stroke(); g.fillStyle = '#7a3000'; g.fill();
+  return { image: g.getImageData(0, 0, s, s), pixelRatio: SCALE };
 }

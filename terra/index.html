@@ -93,7 +93,8 @@
       <p id="follow-ahead" class="follow-rest" hidden translate="no"></p>
       <p id="follow-weak" class="follow-rest" hidden>Your position is uncertain here.</p>
     </section>
-    <button id="rec-chip" class="rec-chip" type="button" hidden aria-label="Track recording"><span class="rec-dot" aria-hidden="true"></span><span id="rec-chip-text"></span></button>
+    <button id="rec-chip" class="rec-chip" type="button" hidden aria-label="Track recording"><span class="rec-dot" aria-hidden="true"></span><span id="rec-chip-text"></span></button><button id="rec-add" class="rec-chip rec-add" type="button" hidden title="Add a point to the track, here" aria-label="Add a point to the track, here"><svg aria-hidden="true"><use href="#i-pin"/></svg></button>
+    <span id="route-busy" class="rec-chip route-busy" role="status" hidden><i aria-hidden="true"></i><span id="route-busy-text"></span></span>
     <button id="share-chip" class="rec-chip share-chip" type="button" hidden aria-label="Friends"><span class="rec-dot" aria-hidden="true"></span><span id="share-chip-text"></span></button>
     <button id="slope-key" class="slope-key" type="button" hidden aria-label="Slope steepness: what the colours mean"></button>
     <span id="terrain-status" class="sr-only" aria-live="polite"></span>
@@ -338,9 +339,11 @@
           <button id="rec-pause" type="button"><svg aria-hidden="true"><use href="#i-pause"/></svg>Pause</button>
           <button id="rec-resume" class="primary" type="button"><svg aria-hidden="true"><use href="#i-play"/></svg>Resume</button>
           <button id="rec-stop" type="button"><svg aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
+          <button id="rec-finish" type="button" title="End the track at its last point"><svg aria-hidden="true"><use href="#i-stop"/></svg>Finish without it</button>
           <button id="rec-now" type="button"><svg aria-hidden="true"><use href="#i-locate"/></svg>Add a point now</button>
           <button id="rec-show" type="button"><svg aria-hidden="true"><use href="#i-route"/></svg>Statistics</button>
           <button id="rec-edit" type="button" title="Correct the track: move or remove points, add new ones"><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit track</button>
+          <button id="rec-times" type="button" title="Correct when you paused, resumed or stopped"><svg aria-hidden="true"><use href="#i-clock"/></svg>Correct times</button>
         </div>
       </div>
       <div class="group">

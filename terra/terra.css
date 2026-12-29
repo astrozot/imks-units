@@ -714,6 +714,12 @@ html.short-view.pano-open { background: #16201e; }
 .route-offline i { position: absolute; left: 0; bottom: 0; width: 0; height: 3px; background: var(--accent-2); }
 .route-follow.on { background: var(--accent-soft); color: var(--accent); }
 .rec-chip { pointer-events: auto; display: inline-flex; align-items: center; gap: 7px; margin-top: 6px; height: 30px; padding: 0 12px 0 10px; border-radius: 15px; background: var(--glass); box-shadow: var(--shadow); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: .8rem; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
+.rec-add { margin-left: 6px; width: 36px; padding: 0; justify-content: center; color: var(--accent); vertical-align: top; }
+.rec-add svg { width: 19px; height: 19px; }
+.rec-add:disabled { opacity: .55; }
+.route-busy { display: flex; width: fit-content; }
+.route-busy i { width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid var(--divider); border-top-color: var(--accent); animation: route-busy .9s linear infinite; }
+@keyframes route-busy { to { transform: rotate(1turn); } }
 .slope-key { pointer-events: auto; display: flex; width: fit-content; align-items: center; gap: 7px; margin-top: 6px; height: 28px; padding: 0 11px; border-radius: 14px; background: var(--glass); color: var(--ink); box-shadow: var(--shadow); font-size: .74rem; font-variant-numeric: tabular-nums; }
 .slope-key[hidden] { display: none; }
 .slope-key span, .route-steepest span { display: inline-flex; align-items: center; gap: 3px; }
@@ -757,6 +763,15 @@ html.short-view.pano-open { background: #16201e; }
 .mine-menu .mine-item span { display: grid; min-width: 0; }
 .mine-menu .mine-item b { padding: 0; font-size: .88rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mine-menu .mine-item small { padding: 0; font-weight: 500; }
+.log-list .log-clock { padding: 6px; display: inline-flex; }
+.log-list .log-clock svg { width: 19px; height: 19px; }
+.log-list .log-clock[aria-expanded="true"] { background: var(--accent-soft); }
+.log-list li.log-times { display: grid; gap: 4px; padding: 2px 4px 10px; border-top: 0; }
+.log-times p { margin: 0 0 2px; }
+.log-times div { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.log-times label { display: flex; align-items: center; gap: 8px; }
+.log-times label span { min-width: 5.6em; font-weight: 650; font-size: .88rem; }
+.log-times input { width: auto; min-width: 6.4em; padding: 6px 8px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .log-list .log-join { flex: none; padding: 8px 8px; border-radius: 10px; color: var(--accent); font-size: .8rem; font-weight: 650; }
 
 /* Avalanche terrain along the route (avalanche.js). */

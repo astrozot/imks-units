@@ -1,7 +1,7 @@
 // Separate scope/cache: installing or updating Terra never evicts the other apps.
 importScripts('vendor/pmtiles.js', 'aerial-coverage.js', 'aerial.js', 'geology-tiles.js', 'trails.js', 'tile-store.js');
-const VERSION = 'terra-v271';
-const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'translations.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'contacts.js', 'corrections.js', 'corrections-ui.js', 'hut-phones.json', 'place-phones.bin', 'coordinates.js', 'orientation.js', 'pano-phone.js', 'pano-overlay.js', 'pano-photo.js', 'photo-place.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'trail-match.js', 'follow.js', 'follow-turns.js', 'follow-back.js', 'follow-ahead.js', 'slope-layer.js', 'follow-ui.js', 'here.js', 'here-ui.js', 'share.js', 'friends.js', 'friends-ui.js', 'trip-photos.js', 'trip-photos-ui.js', 'offline-route.js', 'track-file.js', 'track-stats.js', 'walk-pace.js', 'pace-ui.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'trip-tracks.js', 'route-store.js', 'saved-routes.js', 'my-map.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'weather-layers.js', 'weather-pack.js', 'geology.js', 'geology-tiles.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'avalanche-layer.js', 'storage.js', 'storage-status.js', 'location.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'glide.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'geology-drape.js', 'geology-drape-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
+const VERSION = 'terra-v272';
+const FILES = ['./', 'index.html', 'terra.css', 'app.js', 'translations.js', 'map-performance.js', 'contour-actor.js', 'model.js', 'style.js', 'themes.js', 'icons.js', 'sun.js', 'search.js', 'contacts.js', 'corrections.js', 'corrections-ui.js', 'hut-phones.json', 'place-phones.bin', 'coordinates.js', 'orientation.js', 'pano-phone.js', 'pano-overlay.js', 'pano-photo.js', 'photo-place.js', 'route.js', 'route-graph.js', 'route-profile.js', 'route-worker.js', 'trail-match.js', 'follow.js', 'follow-turns.js', 'follow-back.js', 'follow-ahead.js', 'slope-layer.js', 'follow-ui.js', 'here.js', 'here-ui.js', 'share.js', 'friends.js', 'friends-ui.js', 'trip-photos.js', 'trip-photos-ui.js', 'offline-route.js', 'track-file.js', 'track-stats.js', 'walk-pace.js', 'pace-ui.js', 'position-log.js', 'log-trace.js', 'log-ui.js', 'keep-ahead.js', 'trip-tracks.js', 'route-store.js', 'saved-routes.js', 'my-map.js', 'places.js', 'places-ui.js', 'weather-ui.js', 'weather-layers.js', 'weather-pack.js', 'geology.js', 'geology-tiles.js', 'route-weather.js', 'avalanche.js', 'avalanche-regions.js', 'avalanche-layer.js', 'storage.js', 'storage-status.js', 'location.js', 'config.js', 'aerial.js', 'aerial-coverage.js', 'trails.js', 'tile-store.js', 'saved-tiles.js', 'trail-coverage.js', 'sources-map.js', 'download.js', 'mountains.js', 'walking.js', 'glide.js', 'fetch.js', 'terrain-source.js', 'terrain-plan.js', 'terrain-region.js', 'sky.js', 'stars.js', 'mountain-worker.js', 'mountain-ring-worker.js', 'mountain-cover-worker.js', 'geology-drape.js', 'geology-drape-worker.js', 'mountain-names-worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/maplibre-contour.js', 'vendor/maplibre-LICENSE.txt', 'vendor/pmtiles-LICENSE.txt', 'vendor/contour-LICENSE.txt',
   '../js/precipitation.js', '../js/i18n.js', '../js/translations.js', '../js/startup.js', '../js/updateoffer.js', '../js/errorbox.js', '../js/terrainringworker.js', '../js/terrainheights.js', '../js/terrainlandcoverworker.js', '../js/terrainrender.js', '../js/aerialperspective.js', '../js/scattering.js', '../js/refraction.js', '../js/refracteddisc.js', '../js/atmosphere.js', '../js/weather.js', '../js/radar.js', '../js/radar-core.js', '../js/radar-worker.js', '../js/cloudlayer.js', '../js/terrainlighting.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainwater.js', '../js/terrainosmwater.js', '../js/nightlights.js', '../js/buildingheights.js', '../js/roofs.js', '../js/facades.js', '../js/terrainlakes.js', '../js/lakeice.js', '../js/terrainworker.js', '../js/terrainlandcover.js', '../js/terrainlod.js', '../js/terraintiles.js', '../js/terrainnamesworker.js', '../js/terrainnames.js', '../js/terrainfeatures.js', '../js/terrainlens.js', '../js/phoneorientation.js', '../js/phonecamera.js', '../js/lenscalibration.js', '../js/cameradevices.js', '../js/twopoint.js', '../js/guidemarker.js', '../js/photometa.js', '../js/resection.js', '../js/geomag.js',
   // The panorama sky: Coelum's ephemerides and the Moon's map.
   '../js/astro.js', '../js/longterm.js', '../js/moons.js', '../js/moonseries.js', '../js/moongeometry.js', '../js/starmotion.js', '../js/binarydata.js', '../js/moonposition.js', '../js/sgp4.js', '../js/precisionframes.js', '../js/precision-nutation.js', '../js/precision-cio.js', '../js/precision-cio-longterm.js', '../js/deltatshift.js', '../img/moon.webp'];
@@ -66,7 +66,7 @@ async function installShell(base) {
 // --- End of incremental updates ---
 // Tiles seen while browsing online, so recently viewed places keep working
 // without a connection. Bounded; saved areas are never pruned from here.
-const BROWSE = 'terra-browse', BROWSE_LIMIT = 6000;
+const BROWSE = 'terra-browse', BROWSE_LIMIT = 9000;
 const OPENFREEMAP = 'https://tiles.openfreemap.org/planet', MAPTERHORN = (z, x, y) => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
 // A weak signal (one bar in a valley) must not hold the map. Every download
 // gives up after NETWORK_LIMIT (a stuck request would keep one of the map's
@@ -358,6 +358,17 @@ async function loadAutoTile(event, kind, z, x, y) {
   // when the network is slow.
   return await preferNetwork(event, fetched, browse.match(key)) || null;
 }
+// Asked for quietly by keep-ahead.js: downloaded only if this device does not
+// have it (or has had it for long), and only when the network is not slow.
+const KEEP_FRESH = 30 * 864e5;
+async function keepTile(event, kind, z, x, y) {
+  const done = new Response(null, { status: 204 });
+  if (await savedTile(kind, z, x, y)) return done;
+  const copy = await (await caches.open(BROWSE)).match(autoKey(kind, z, x, y));
+  if (copy && Date.now() - Number(copy.headers.get('x-terra-fetched') || 0) < KEEP_FRESH) return done;
+  if (Date.now() < slowUntil) return new Response(null, { status: 503 });
+  return await loadAutoTile(event, kind, z, x, y) || (kind === 'dem' && demMissing.has(`${z}/${x}/${y}`)) ? done : new Response(null, { status: 503 });
+}
 async function autoTile(event, kind, z, x, y) {
   const tile = await loadAutoTile(event, kind, z, x, y);
   if (tile) return tile;
@@ -436,6 +447,7 @@ self.addEventListener('fetch', event => {
     const auto = /^tiles\/auto\/(base|dem)\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
     if (auto) {
       const [kind, z, x, y] = [auto[1], +auto[2], +auto[3], +auto[4]], trails = kind === 'base' && url.searchParams.has('trails'), huts = kind === 'base' && url.searchParams.has('huts');
+      if (url.searchParams.has('keep')) { event.respondWith(keepTile(event, kind, z, x, y).catch(() => new Response(null, { status: 503 }))); return; }
       event.respondWith(autoTile(event, kind, z, x, y).then(response => trails || huts ? withTrails(event, response, z, x, y, { trails, huts }) : response).catch(error => new Response(error.message, { status: 500 })));
       return;
     }

@@ -134,6 +134,98 @@ export function splitTrip(log, trip, time) {
   return log.map(e => e[4] === trip.id && e[0] >= time ? [...e.slice(0, 4), time, e[0] === time ? 0 : e[5]] : e);
 }
 
+// --- Where and when a stretch ended ------------------------------------------------
+// The fix that ends a stretch: where you were when you paused or stopped, at
+// that time (`at`), though it was found a little later. It takes the place of
+// one taken in the same place less than a minute before (unless that one began the stretch).
+export function closeTrip(log, trip, fix, at, gap = false) {
+  const entry = [Math.round(at), +fix.lon.toFixed(6), +fix.lat.toFixed(6), Number.isFinite(fix.accuracy) ? Math.round(fix.accuracy) : null, trip, gap ? 1 : 0];
+  if (!validEntry(entry) || !(entry[3] <= WORST_ACCURACY)) return log;
+  const last = log.at(-1), same = last?.[4] === trip;
+  if (last && entry[0] <= last[0]) return log;
+  if (same && !gap && distance(last, entry) < Math.max(25, entry[3], last[3] ?? 0)) {
+    // (The better of the two positions of the same place.)
+    if ((last[3] ?? 99) < entry[3]) entry.splice(1, 3, last[1], last[2], last[3]);
+    if (entry[0] - last[0] < 60000 && !last[5] && log.at(-2)?.[4] === trip) return [...log.slice(0, -1), entry];
+  }
+  return [...log, entry].slice(-LOG_LIMIT);
+}
+// The first and last fix of the stretch between pauses that fix i is in.
+function stretchAt(fixes, i) {
+  let from = i, to = i;
+  while (from > 0 && !fixes[from][5]) from--;
+  while (to + 1 < fixes.length && !fixes[to + 1][5]) to++;
+  return [from, to];
+}
+// When a trip was paused, resumed and stopped: { kind, n, i, time }, `i` the
+// fix it is known by (the last before, or the first after), `n` counting the
+// events of one kind. `state`: 'on' (still recorded), 'paused' or 'off'.
+export function tripEvents(fixes, state = 'off') {
+  const out = [];
+  let n = 0;
+  for (let i = 1; i < fixes.length; i++) if (fixes[i][5]) { out.push({ kind: 'pause', n, i: i - 1, time: fixes[i - 1][0] }, { kind: 'resume', n, i, time: fixes[i][0] }); n++; }
+  if (state !== 'on' && fixes.length) out.push({ kind: state === 'paused' ? 'pause' : 'stop', n: state === 'paused' ? n : 0, i: fixes.length - 1, time: fixes.at(-1)[0] });
+  return out;
+}
+// Between which times (ms) an event can be moved: within its own stretch and
+// the pause beside it. `until`: the latest for the end of the trip.
+export function eventRange(fixes, { kind, i }, until = Infinity) {
+  const [from, to] = stretchAt(fixes, i);
+  if (kind === 'resume') return [fixes[i - 1][0], Math.max(fixes[i][0], fixes[to][0] - 1000)];
+  return [Math.min(fixes[i][0], fixes[from][0] + 1000), i + 1 < fixes.length ? fixes[i + 1][0] - 1000 : Math.max(until, fixes[i][0])];
+}
+const samePlace = (a, b) => a[1] === b[1] && a[2] === b[2];
+// The fixes (or an edited trip's waypoints) with one of their events moved to
+// `time`, or null when it cannot be. Paused or stopped earlier: what was
+// recorded since goes, and the stretch ends where you were then (`place`,
+// [lon, lat], when known; else on the straight line between the fixes
+// around). Resumed earlier: you set off from where you had paused.
+export function moveEvent(fixes, event, time, place = null, until = Infinity) {
+  time = Math.round(time);
+  const { kind, i } = event, [low, high] = eventRange(fixes, event, until);
+  if (!(time >= low && time <= high)) return null;
+  const list = fixes.map(f => f.slice()), [from, to] = stretchAt(fixes, i), width = fixes[i].length;
+  if (time === fixes[i][0]) return list;
+  // Between fixes a and b, at `time`.
+  const between = (a, b) => {
+    const f = (time - a[0]) / Math.max(1, b[0] - a[0]), at = place ?? [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+    const known = Math.max(20, a[3] ?? 20, b[3] ?? 20), entry = [time, +at[0].toFixed(6), +at[1].toFixed(6), place ? Math.min(WORST_ACCURACY, known) : Math.min(WORST_ACCURACY, Math.max(known, Math.round(distance(a, b) / 4))), a[4], 0];
+    return width > 6 ? [...entry, 0] : entry;
+  };
+  const stay = (f, gap) => { const entry = f.slice(); entry[0] = time; entry[5] = gap; if (width > 6) entry[6] = 0; return entry; };
+  if (kind !== 'resume') {
+    if (time > fixes[i][0]) {
+      if (i > from && samePlace(fixes[i], fixes[i - 1])) list[i][0] = time; else list.splice(i + 1, 0, stay(fixes[i], 0));
+      return list;
+    }
+    let k = i; while (k > from && fixes[k][0] > time) k--;
+    list.splice(k + 1, i - k, ...(fixes[k][0] === time ? [] : [between(fixes[k], fixes[k + 1])]));
+    return list;
+  }
+  if (time > fixes[i][0]) {
+    let k = i; while (k < to && fixes[k + 1][0] <= time) k++;
+    if (fixes[k][0] === time) { list[k][5] = 1; list.splice(i, k - i); } else { const entry = between(fixes[k], fixes[k + 1]); entry[5] = 1; list.splice(i, k - i + 1, entry); }
+    return list;
+  }
+  // (Back to when it was paused: no pause at all.)
+  if (time <= fixes[i - 1][0]) { list[i][5] = 0; if (samePlace(fixes[i], fixes[i - 1]) && fixes[i][0] - time < 1000) list.splice(i, 1); return list; }
+  if (samePlace(fixes[i], fixes[i - 1])) { list[i][0] = time; return list; }
+  list[i][5] = 0; list.splice(i, 0, stay(fixes[i - 1], 1));
+  return list;
+}
+// A trip's fixes replaced in the log.
+export const replaceTrip = (log, id, fixes) => [...log.filter(e => e[4] !== id), ...fixes].sort((a, b) => a[0] - b[0]);
+// Since when (ms) you had not moved when a stretch ended at fix i; null when
+// that is less than `least` before. (Standing still, a fix comes only every
+// quarter of an hour, so few tell it.)
+export function stillSince(fixes, i = fixes.length - 1, least = 180000) {
+  if (!fixes.length) return null;
+  const last = fixes[i], [from] = stretchAt(fixes, i);
+  let k = i;
+  while (k > from && distance(fixes[k - 1], last) <= Math.max(30, fixes[k - 1][3] ?? 0, last[3] ?? 0)) k--;
+  return k > from && last[0] - fixes[k][0] >= least ? fixes[k][0] : null;
+}
+
 // GPX of the logged fixes themselves (one track segment per trip, with times).
 export function logGpx(list, name = 'Terra position log') {
   const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
