@@ -4,8 +4,9 @@
 import { addMessages, initLanguage, getLanguage, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
 import { messages as terraMessages, translatedParts } from '../terra/translations.js';
 import { messages } from './translations.js';
-import { loadForecast, loadModelTemperatures, loadModelForecast, withMedian, withModel, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
+import { loadForecast, loadModels, loadModelForecast, loadEnsemble, withMedian, withModel, totalOf, ensembleTotal, DAY_WET, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
 import { createPrecipitation } from '../js/precipitation.js';
+import { dayChart, columns } from './daychart.js';
 import { uvCell, airCell } from '../terra/weather-ui.js';
 import { rainAt } from '../terra/weather-pack.js';
 import { searchWorld, KINDS } from '../terra/search.js';
@@ -525,6 +526,7 @@ function setTime(when, { scroll = true, now = false, running = false, still = fa
   const h = nearest(when), stop = free ? timeShown(when) : nearestStop(when), hour = h.t !== time, other = stop !== mapTime;
   live = now; time = h.t; mapTime = stop; moment = Math.max(hours[0].t, Math.min(hours.at(-1).t, when));
   if (running && !hour) showWhen(); else { numbers(); viewNote(); }
+  markChart();
   if (free && between(when)) { clearTimeout(drawing); follow(); }
   else if (!running || hour || other) { clearTimeout(drawing); drawing = setTimeout(drawMap, 60); }
   if (scroll) placeStrip();
@@ -548,9 +550,12 @@ function numbers() {
   $('now-number').textContent = h.maybe ? `${chance}%` : `${Math.round(h.temperature)}°`;
   $('now-sky').textContent = h.maybe ? t('Chance of rain') : skyWords(h.code);
   $('now-more').textContent = h.maybe ? say('{1} of 51 forecasts have rain', Math.round(h.chance * .51))
-    : [h.precipitation >= .1 && `${h.precipitation.toFixed(1)} mm`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && say('Wind {1} km/h {2}, gusts {3}', Math.round(h.wind), compass(h.windDirection), Math.round(h.gusts))].filter(Boolean).join(' · ');
+    : [(h.precipitation >= .1 || h.ranges.precipitation?.[1] >= .1) && `${tenths(h.precipitation)} mm${among(h.ranges.precipitation, tenths)}`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && say('Wind {1} km/h {2}, gusts {3}', `${Math.round(h.wind)}${among(h.ranges.wind)}`, compass(h.windDirection), `${Math.round(h.gusts)}${among(h.ranges.gusts)}`)].filter(Boolean).join(' · ');
   for (const d of $('days').querySelectorAll('.d')) d.setAttribute('aria-current', String(+d.dataset.day === clock.dayOf(time)));
 }
+// The lowest and the highest of the models, after a value; nothing where they agree.
+const tenths = mm => mm < .05 ? '0' : mm < 10 ? mm.toFixed(1) : String(Math.round(mm));
+const among = (range, text = v => String(Math.round(v))) => { const [low, high] = (range ?? [0, 0]).map(text); return low === high ? '' : ` (${low}–${high})`; };
 const rangeText = (low, high) => low === high ? '' : low < 0 ? `${low} – ${high}°`.replaceAll('-', '−') : `${low}–${high}°`;
 // The models that have the hour shown, each with its temperature. The one
 // chosen stays chosen where it has none; the median is shown there.
@@ -605,7 +610,37 @@ strip.addEventListener('scrollend', () => { if (dragging) landSoon(); });
 strip.onpointerdown = () => { if (!playing) return; const at = moment; stop(); if (mapShown()) { moment = at; dragging = true; landSoon(); } };
 strip.onclick = event => { const cell = event.target.closest('.h'); if (cell) setTime(hours[[...strip.children].indexOf(cell)].t); };
 strip.onkeydown = event => { const s = { ArrowLeft: -1, ArrowRight: 1 }[event.key], next = s && (mapShown() && stops.length ? stops[stops.indexOf(mapTime) + s] : hours[hours.indexOf(nearest(time)) + s]?.t); if (next) { event.preventDefault(); setTime(next); } };
-$('days').onclick = event => { const row = event.target.closest('.d'); if (row) setTime(pictureTime(+row.dataset.day)); };
+// A tap on a day goes to its noon and opens its chart under it; another closes
+// the chart. A tap on the chart, or a finger moved along it, goes to that hour;
+// the numbers over the panorama say its values.
+$('days').onclick = event => {
+  const chart = event.target.closest('.chart'), row = event.target.closest('.d');
+  if (chart) return chartTime(chart, event.clientX);
+  if (!row) return;
+  const d = +row.dataset.day;
+  if (openDay === d) { openDay = null; showChart(); return; }
+  openDay = row.classList.contains('maybe') ? null : d;
+  if (playing) stop();
+  setTime(pictureTime(d)); showChart();
+  row.scrollIntoView({ block: 'nearest' }); $('days').querySelector('.chart')?.scrollIntoView({ block: 'nearest' });
+};
+let drawn = null;
+$('days').onpointerdown = event => { const chart = event.target.closest('.chart'); drawn = chart && { chart, x: event.clientX, on: false }; };
+$('days').onpointermove = event => {
+  if (!drawn || !event.buttons) return;
+  if (!drawn.on && Math.abs(event.clientX - drawn.x) < 6) return;
+  if (!drawn.on) { drawn.on = true; drawn.chart.setPointerCapture(event.pointerId); }
+  chartTime(drawn.chart, event.clientX);
+};
+$('days').onpointerup = $('days').onpointercancel = () => { drawn = null; };
+function chartTime(chart, clientX) {
+  const box = chart.firstElementChild.getBoundingClientRect(), own = hours.filter(h => !h.maybe && clock.dayOf(h.t) === openDay);
+  if (!own.length || !box.width) return;
+  const [start, end] = dayEnds(openDay), wide = chart.firstElementChild.viewBox.baseVal.width;
+  const when = columns(start, end, wide).timeAt((clientX - box.left) * wide / box.width), h = own.reduce((a, b) => Math.abs(b.t - when) < Math.abs(a.t - when) ? b : a);
+  if (playing) stop();
+  if (h.t !== moment) setTime(h.t);
+}
 $('to-now').onclick = () => { if (observing()) return watched().latest(); stop(); toNow(); };
 // Played, a cell of the strip lasts this long.
 const CELL_MS = 700;
@@ -654,6 +689,38 @@ for (const box of document.querySelectorAll('[data-row]')) {
 }
 const extra = value => rows.map(name => `<small>${value(ROWS[name])}</small>`).join('');
 const amountText = mm => mm < .1 ? t('Dry') : `${mm < 10 ? mm.toFixed(1) : Math.round(mm)} mm`;
+// A day's amount, `total`: the median of the models' totals; where few models have
+// the whole day that of the ensemble, `many`; null with a model chosen (the sum of
+// its hours). `few`: how many models there are, where the ensemble stands in.
+const ENOUGH = 4;
+function totalsOf(own) {
+  const many = ensembleTotal(own.map(h => h.members)), all = totalOf(own.map(h => h.amounts));
+  if (model && own.some(h => model in (h.amounts ?? {}))) return { total: null, many };
+  return all?.count >= ENOUGH || !many ? { total: all, many } : { total: many, many, few: all?.count };
+}
+// The day whose chart is open, or null.
+let openDay = null;
+const dayEnds = d => [clock.at(d, 0), clock.at(d + 1, 0)];
+function showChart() {
+  const list = $('days'); list.querySelector('.chart')?.remove();
+  for (const row of list.querySelectorAll('.d:not(.maybe)')) row.setAttribute('aria-expanded', String(+row.dataset.day === openDay));
+  const row = openDay !== null && list.querySelector(`.d[data-day="${openDay}"]:not(.maybe)`);
+  if (!row) { openDay = null; return; }
+  const [start, end] = dayEnds(openDay), chart = node('div', '', 'chart');
+  const own = hours.filter(h => !h.maybe && clock.dayOf(h.t) === openDay), { few } = totalsOf(own);
+  chart.innerHTML = dayChart({ hours: own, start, end, width: Math.max(280, Math.min(720, list.clientWidth - 32)),
+    text: { title: `${clock.day(clock.at(openDay, 12))}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: t('Temperature, °C'), rain: t('Rain, mm'), wind: t('Wind, km/h'), gusts: t('gusts'), hour: clock.hour } });
+  chart.append(node('p', t('Shading and thin strokes: from the lowest to the highest of the models.')));
+  if (few) chart.append(node('p', say('Only {1} models have this whole day, so its hours are uncertain and may not add up to its amount, which is from 51 forecasts.', few), 'few'));
+  row.after(chart); markChart();
+}
+// The time shown, on the chart.
+function markChart() {
+  const svg = $('days').querySelector('.chart svg'); if (!svg) return;
+  const [start, end] = dayEnds(openDay), line = svg.querySelector('.cursor'), on = moment >= start && moment < end;
+  line.setAttribute('visibility', on ? 'visible' : 'hidden');
+  if (on) line.setAttribute('transform', `translate(${columns(start, end, svg.viewBox.baseVal.width).x(moment).toFixed(1)} 0)`);
+}
 function render() {
   $('place-name').textContent = nameOf(place);
   strip.innerHTML = hours.map((h, i) => {
@@ -678,11 +745,14 @@ function render() {
       return `${head}<button type="button" class="d maybe" data-day="${d}">${name}<span class="meter" style="--p:${most}%"></span><span class="t">${say('up to {1}%', most)}</span></button>`;
     }
     // A wet day shows its wettest hour, a dry one the hour of its picture.
-    const mm = own.reduce((sum, h) => sum + h.precipitation, 0), at = pictureTime(d), T = own.map(h => h.temperature);
+    // Its chance is of the whole day, by the ensemble: the highest of the hours says less. Where
+    // they agree on rain but not on the hour, no hour may be wet: showers, then.
+    const { total, many } = totalsOf(own), mm = total?.median ?? own.reduce((sum, h) => sum + h.precipitation, 0), at = pictureTime(d), T = own.map(h => h.temperature);
     const hour = mm >= .5 ? own.reduce((a, b) => b.precipitation > a.precipitation ? b : a) : own.reduce((a, b) => Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a);
-    return `<button type="button" class="d" data-day="${d}">${name}<span class="thumb"></span>${symbol(hour.code, mm >= .5 || hour.day)}<small>${amountText(mm)}${most >= 10 ? `<i>${say('{1}% chance', most)}</i>` : ''}</small><span class="t"><b>${Math.round(Math.max(...T))}°</b><small>${Math.round(Math.min(...T))}°</small></span></button>`;
+    const code = mm >= .5 && hour.precipitation < .1 ? (hour.temperature <= 1 ? 85 : 80) : hour.code, range = total?.high >= .1 ? among([total.low, total.high], tenths) : '';
+    return `<button type="button" class="d" data-day="${d}">${name}<span class="thumb"></span>${symbol(code, mm >= .5 || hour.day)}<small>${amountText(mm)}${range && `<i>${range.trim().slice(1, -1)} mm</i>`}${many ? many.chance >= 10 ? `<i>≥ ${DAY_WET} mm: ${Math.round(many.chance)}%</i>` : '' : most >= 10 ? `<i>${say('{1}% chance', most)}</i>` : ''}</small><span class="t"><b>${Math.round(Math.max(...T))}°</b><small>${Math.round(Math.min(...T))}°</small></span></button>`;
   }).join('');
-  showPictures();
+  showPictures(); showChart();
 }
 // The chance of rain at the place, for the hours each step covers, and as
 // steps of its own past the last hour.
@@ -705,27 +775,27 @@ const thisHour = () => Math.floor(Date.now() / HOUR) * HOUR;
 function hoursOf(forecast) {
   const at = new Map(forecast.time.map((s, i) => [s, i]));
   return forecastHours(forecast, thisHour(), { hours: Infinity }).filter(h => h.temperature != null && h.code != null)
-    .map(h => ({ ...h, t: h.time * 1000, day: !!h.day, precipitation: h.precipitation ?? 0, models: forecast.models?.[at.get(h.time)], median: forecast.median?.[at.get(h.time)] }));
+    .map(h => ({ ...h, t: h.time * 1000, day: !!h.day, precipitation: h.precipitation ?? 0, models: forecast.models?.[at.get(h.time)], median: forecast.median?.[at.get(h.time)], amounts: forecast.amounts?.[at.get(h.time)], ranges: forecast.ranges?.[at.get(h.time)] ?? {}, members: forecast.members?.[at.get(h.time)] }));
 }
-// The forecast of a place: Open-Meteo's best model for it, with the median
-// temperature of the models, or with the values of the one chosen where it
-// has them. `strict`: fail without the chosen one, instead of doing without.
+// The forecast of a place: the medians of the models, or the values of the one
+// chosen where it has them; what neither has is of Open-Meteo's best model. `strict`: fail without the chosen one, instead of doing without.
 const OLDER = 6 * HOUR;
 async function forecastFor(at, { strict = false } = {}) {
   const id = model, quietly = what => error => { console.warn(what, error); return null; };
-  const [best, all] = await Promise.all([loadForecast(at).catch(() => loadForecast(at)), loadModelTemperatures(at, { timeout: 8000 }).catch(quietly('Models:'))]);
-  // Old temperatures only beside a forecast as old.
+  const [best, all, many] = await Promise.all([loadForecast(at).catch(() => loadForecast(at)), loadModels(at, { timeout: 8000 }).catch(quietly('Models:')), loadEnsemble(at, { timeout: 8000 }).catch(quietly('Ensemble:'))]);
+  // Old models only beside a forecast as old.
   let forecast = all && all.fetched > best.fetched - OLDER ? withMedian(best, all) : best;
   forecast = { ...forecast, median: forecast.temperature };
-  if (id && (!all || id in all.temperatures)) {
+  if (id && (!all || id in all.models)) {
     const own = loadModelForecast(at, id), one = await (strict ? own : own.catch(quietly('Model:')));
     if (one && one.fetched > best.fetched - OLDER) forecast = withModel(forecast, one);
   }
+  if (many && many.fetched > best.fetched - OLDER) { const when = new Map(many.time.map((s, i) => [s, i])); forecast.members = forecast.time.map(s => many.members.map(list => list[when.get(s)])); }
   return forecast;
 }
 async function load({ keepTime = false } = {}) {
   const mine = ++visit, at = [place.lat, place.lon];
-  hours = []; azimuth = null; note = '';
+  hours = []; azimuth = null; note = ''; if (!keepTime) openDay = null;
   for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
   noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
   clock = placeTime(...at); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); showFavourites(); numbers(); viewNote(); borrowed = false; panorama.prepare(at, painted(showLast(mine)));

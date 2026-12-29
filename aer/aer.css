@@ -1,5 +1,5 @@
-:root{color-scheme:light dark;--sheet:#fbfaf7;--ink:#1c2730;--soft:#5d6a74;--line:#e3e2dc;--glass:#fff;--accent:#1f6fb2;--rain:#3c8fe0;--maybe:#5a52c4;--pick:#1f6fb21f}
-@media(prefers-color-scheme:dark){:root{--sheet:#141a20;--ink:#eef2f4;--soft:#9aa7b0;--line:#2a333b;--glass:#1b232b;--accent:#7fc0f5;--rain:#5aa9f2;--maybe:#b0adf5;--pick:#7fc0f524}}
+:root{color-scheme:light dark;--sheet:#fbfaf7;--ink:#1c2730;--soft:#5d6a74;--line:#e3e2dc;--glass:#fff;--accent:#1f6fb2;--rain:#3c8fe0;--maybe:#5a52c4;--pick:#1f6fb21f;--warm:#c4532a;--air:#1d8a4e}
+@media(prefers-color-scheme:dark){:root{--sheet:#141a20;--ink:#eef2f4;--soft:#9aa7b0;--line:#2a333b;--glass:#1b232b;--accent:#7fc0f5;--rain:#5aa9f2;--maybe:#b0adf5;--pick:#7fc0f524;--warm:#e07a45;--air:#35a565}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{font:15px/1.35 system-ui,sans-serif;color:var(--ink);background:var(--sheet);-webkit-text-size-adjust:100%}
@@ -112,6 +112,13 @@ body:is([data-view=almanac],[data-view=options],[data-view=credits])>main{margin
 .d b{display:block}.d small{color:var(--soft);font-size:13px}.d i{display:block;font-style:normal;color:var(--maybe);font-weight:500}.d .t{text-align:right;font-variant-numeric:tabular-nums}
 .d.maybe{grid-template-columns:62px 1fr 110px}
 .meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.meter::before{content:"";display:block;height:100%;width:var(--p);background:var(--maybe)}
+/* A day's chart (daychart.js): one colour a panel; what is uncertain is paler. */
+.chart{padding:10px 16px 8px;border-bottom:1px solid var(--line);touch-action:pan-y;cursor:pointer;-webkit-user-select:none;user-select:none}
+.chart svg{display:block;width:100%;max-width:720px}.chart text{fill:var(--soft);stroke:none;font-size:11px;font-variant-numeric:tabular-nums}.chart .title{fill:var(--ink);stroke:var(--sheet);stroke-width:5;paint-order:stroke;font-size:12px;font-weight:600}.chart .key{fill:var(--soft);font-weight:400}
+.chart .grid{stroke:var(--line);stroke-width:1}.chart .zero{stroke:var(--soft);stroke-opacity:.6}.chart .cursor{stroke:var(--accent);stroke-width:1.5}
+.chart .temperature{--c:var(--warm)}.chart .wind{--c:var(--air)}.chart .line{stroke:var(--c);stroke-linejoin:round}.chart .line.gusts{stroke-width:1.3;stroke-dasharray:3 4}.chart .dot-one{fill:var(--c);stroke:none}.chart .band{fill:var(--c);fill-opacity:.2;stroke:none}
+.chart .bar{fill:var(--rain);stroke:none}.chart .whisker{stroke:var(--maybe);stroke-width:1.5}
+.chart p{margin:4px 0 0;font-size:12px;color:var(--soft)}.chart .few{color:var(--ink)}
 #days h2{font-size:15px;margin:16px 16px 4px}#days h2 small{display:block;font-weight:400;color:var(--soft);font-size:13px}
 .credit{font-size:11px;color:var(--soft);padding:6px 16px 14px;margin:0}
 .dot{width:16px;height:16px;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 1px 5px #0007;pointer-events:none}

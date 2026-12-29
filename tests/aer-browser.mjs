@@ -25,11 +25,13 @@ const files = { 'w/rain/0.bin': file([plane(lon => rainCode(lon > 11 ? 4 : 0))],
   'latest.json': JSON.stringify({ format: PACK_FORMAT, kept: [], entries: [{ model: 'wide', name: 'WIDE', run: new Date(start * 1000).toISOString(), bounds: [0, 38, 24, 54], layers: { rain: layer('rain', 1, 25, 1), wind0: layer('wind0', 3, 25, 1), wind3000: layer('wind3000', 2, 9, 3), fog: layer('fog', 1, 25, 1), zero: layer('zero', 1, 9, 3), sun24: layer('sun24', 1, 9, 3), temperature: layer('temperature', 1, 25, 1), cloud: layer('cloud', 2, 25, 1), snow: layer('snow', 1, 9, 3), rain24: layer('rain24', 1, 9, 3), fresh24: layer('fresh24', 1, 9, 3), storm: layer('storm', 1, 25, .5), ...Object.fromEntries(['pressure', 'air', 'dust', 'pollen', 'pollen-olive', 'waves', 'sea'].map(name => [name, layer(name, name === 'waves' ? 3 : 1, 9, 3)])), chance: layer('chance', 1, 41, 6) } }] }) };
 const VALUES = { temperature_2m: 12, relative_humidity_2m: 60, weather_code: 61, precipitation: .4, rain: .4, is_day: 1, wind_speed_10m: 18, wind_gusts_10m: 33, wind_direction_10m: 270, surface_pressure: 1000, apparent_temperature: 7, uv_index: 4, freezing_level_height: 2340, visibility: 7400, european_aqi: 45, european_aqi_pm10: 45, pm10: 30 };
 // Three models, the finest for ten hours only; alone, it has no weather code.
-const MODEL_T = { icon_d2: 16, icon_eu: 9, ecmwf_ifs: -3 }, SHORT = i => i < 34;
+const MODEL_T = { icon_d2: 16, icon_eu: 9, ecmwf_ifs: -3 }, MODEL_MM = { icon_d2: .4, icon_eu: 1.2, ecmwf_ifs: 0 }, SHORT = i => i < 34;
 const openMeteo = url => {
   const q = new URL(url).searchParams, names = (q.get('hourly') || '').split(',').filter(Boolean), time = Array.from({ length: 24 * 8 }, (_, i) => start - 24 * 3600 + i * 3600);
   const models = q.get('models') || '';
-  if (models.includes(',')) return JSON.stringify({ hourly: { time, ...Object.fromEntries(Object.entries(MODEL_T).map(([id, v]) => [`temperature_2m_${id}`, time.map((_, i) => id !== 'icon_d2' || SHORT(i) ? v : null)])) } });
+  if (models.includes(',')) return JSON.stringify({ hourly: { time, ...Object.fromEntries(Object.entries(MODEL_T).flatMap(([id, v]) => [[`temperature_2m_${id}`, v], [`precipitation_${id}`, MODEL_MM[id]], [`weather_code_${id}`, 61], [`wind_speed_10m_${id}`, v + 9], [`wind_direction_10m_${id}`, 270]].map(([name, value]) => [name, time.map((_, i) => id !== 'icon_d2' || SHORT(i) ? value : null)]))) } });
+  // The ensemble: 0.1 mm an hour in 30 of its 51 forecasts.
+  if (/ensemble-api/.test(url)) return JSON.stringify({ hourly: { time, ...Object.fromEntries(Array.from({ length: 51 }, (_, m) => [`precipitation${m ? `_member${String(m).padStart(2, '0')}` : ''}`, time.map(() => m < 30 ? .1 : 0)])) } });
   if (models in MODEL_T) return JSON.stringify({ hourly: { time, ...Object.fromEntries(names.map(n => [n, time.map((_, i) => n === 'weather_code' || !SHORT(i) ? null : n === 'temperature_2m' ? MODEL_T[models] : n === 'wind_speed_10m' ? 44 : 0)])) } });
   const one = (lat, i) => ({ latitude: +lat, longitude: +q.get('longitude').split(',')[i], elevation: 70, hourly: { time, ...Object.fromEntries(names.map(n => [n, time.map(() => VALUES[n] ?? 0)])) } });
   const all = q.get('latitude').split(',').map(one);
@@ -95,7 +97,7 @@ try {
   assert.equal(await text('map-name'), 'Rain'); await page.click('#open-maps'); assert.equal(await page.locator('#layers [role=radio]').count(), 21); assert.deepEqual(await page.$$eval('#layers h3', all => all.map(h => `${h.textContent}: ${h.nextElementSibling.textContent}`)), ['Rain and storms: Rain', 'Sky: Satellite', 'Temperature: Temperature', 'Wind and pressure: Wind', 'Snow: Fresh snow in 24 hours', 'Air: Air quality', 'Sea: Waves']);
   assert.ok(await page.evaluate(() => { const { bottom, right } = document.querySelector('#maps').getBoundingClientRect(), d = document.querySelector('#maps'); return bottom < innerHeight && right <= innerWidth && d.scrollHeight <= d.clientHeight && document.activeElement.dataset.layer === 'rain'; }));
   await page.keyboard.press('ArrowDown'); assert.equal(await page.evaluate(() => document.activeElement.dataset.layer), 'radar'); await page.mouse.click(380, 700); assert.ok(!await page.isVisible('#maps')); assert.equal((await state()).layer, 'rain');
-  assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−3 – 16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm · 60% chance of rain · Wind 18 km/h W, gusts 33');
+  assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−3 – 16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm (0–1.2) · 60% chance of rain · Wind 18 (6–25) km/h W, gusts 33');
   assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
 
   await view('forecast'); assert.ok(await page.isVisible('#view') && !await page.isVisible('#map'));
@@ -116,7 +118,7 @@ try {
   const options = () => page.$$eval('#model option', all => all.map(o => o.textContent));
   assert.deepEqual(await options(), ['Median of 3 models · 9°', 'ICON-D2 (DWD) · 16°', 'ICON-EU (DWD) · 9°', 'IFS (ECMWF) · -3°']);
   await page.selectOption('#model', 'icon_d2'); await settle(() => A.state().hours[0].temperature === 16);
-  assert.equal(await text('now-number'), '16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.match(await text('now-more'), /60% chance.*Wind 44/);
+  assert.equal(await text('now-number'), '16°'); assert.equal(await text('now-sky'), 'Clear sky', 'its own dry hour, though it has no code'); assert.match(await text('now-more'), /60% chance.*Wind 44/);
   await page.evaluate(() => A.setTime(A.state().hours[12].t));
   assert.equal(await text('now-number'), '3°'); assert.deepEqual(await options(), ['Median of 2 models · 3°', 'ICON-D2: not at this time', 'ICON-EU (DWD) · 9°', 'IFS (ECMWF) · -3°']);
   assert.equal(await page.inputValue('#model'), 'icon_d2');
@@ -156,6 +158,15 @@ try {
   // A day: its noon there. Now: back.
   await view('forecast');
   await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-current'), 'true');
+  // The day's amount and its chance are of the ensemble where few models have the whole day.
+  assert.match(await text('days'), /2\.4 mm\s*0–2\.4 mm\s*≥ 1 mm: 59%/);
+  // Its chart opens under it: a tap goes to an hour, a finger along it too, and another tap on the day closes it.
+  assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-expanded'), 'true'); assert.equal(await page.$eval('.chart', e => e.previousElementSibling.dataset.day === document.querySelector('.d:nth-of-type(2)').dataset.day), true);
+  assert.deepEqual(await page.evaluate(() => ['.temperature .main', '.temperature .band', '.rain .bar', '.rain .whisker', '.wind .main', '.wind .gusts', '.cursor[visibility=visible]'].map(s => document.querySelectorAll(`.chart ${s}`).length > 0)), Array(7).fill(true));
+  assert.match(await text('days'), /Only 2 models have this whole day/);
+  const drawnChart = await page.locator('.chart svg').boundingBox(), tapAt = share => [drawnChart.x + drawnChart.width * share, drawnChart.y + 60]; await page.mouse.click(...tapAt(.99)); assert.ok((await text('when')).endsWith('23:00'), await text('when'));
+  await page.mouse.move(...tapAt(.8)); await page.mouse.down(); await page.mouse.move(...tapAt(.5), { steps: 4 }); await page.mouse.move(...tapAt(.09), { steps: 4 }); await page.mouse.up(); assert.ok((await text('when')).endsWith('00:00'), await text('when')); assert.equal(await page.locator('.chart').count(), 1);
+  await page.click('.d:nth-of-type(2)'); assert.equal(await page.locator('.chart').count(), 0); assert.ok((await text('when')).endsWith('00:00'), 'closing it leaves the time'); await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); await page.click('.d:nth-of-type(2)');
   await page.click('#to-now'); assert.equal((await state()).time, now.first);
   // Now is the present, to the minute, and goes on with it.
   assert.ok(await page.evaluate(() => A.state().live && Math.abs(A.state().moment - Date.now()) < 5e3));

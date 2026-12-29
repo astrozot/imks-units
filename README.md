@@ -431,7 +431,7 @@ changes correctly when turning or tilting the view. Forecast visibility adds
 a distance-dependent precipitation veil over terrain. Ground snow remains a
 separate forecast state. Hourly totals describe mean intensity, not the exact
 timing of individual showers. Unknown or out-of-range amounts add no particles.
-Precipitation uses an independent canvas capped at 30 fps, with a lower pixel
+Precipitation uses an independent canvas capped at 30 fps (60 in Aer), with a lower pixel
 budget on phones; it stops when hidden, outside the view, or playback is
 paused. Reduced motion keeps a static frame. It is omitted over the live
 camera and in geocentric/barycentric views. No lightning location or distant

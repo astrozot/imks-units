@@ -58,15 +58,20 @@ export function projectPrecipitation(position, { W, H, radius, rotation: r, gnom
 const NATURAL = { more: 1, areaFrom: 0, rain: .35, drizzle: .5, snow: .8, reach: 18, width: .65, fine: .8, shutter: 1, longest: 60, size: 1, edge: 0, ground: 2 };
 const VIVID = { more: 2, areaFrom: .5, rain: .75, drizzle: .7, snow: .95, reach: 24, width: 1.2, fine: 1, shutter: 4, longest: 160, size: 1.5, edge: .7, ground: 10 };
 // An independent transparent layer: weather never rerenders the terrain or
-// physical sky just to move particles. Low density and capped 30 fps on phones.
+// physical sky just to move particles. Low density and capped at 30 fps; the
+// vivid one at 60, or 30 where drawing it takes long.
+const LONG = 5, SHORT = 3;
 export function createPrecipitation(canvas, { visible = () => true, vivid = false } = {}) {
   const look = vivid ? VIVID : NATURAL, ctx = canvas.getContext('2d'), motion = matchMedia('(prefers-reduced-motion: reduce)'), abort = new AbortController();
-  let settings = null, state = precipitationState(null), timer = 0, raf = 0, time = 0, last = 0, intersecting = true, destroyed = false, frames = 0, lastPaint = -Infinity, key = '';
+  let settings = null, state = precipitationState(null), raf = 0, time = 0, last = 0, intersecting = true, destroyed = false, frames = 0, lastPaint = -Infinity, cost = 0, slow = !vivid, key = '';
   const running = () => !destroyed && state.active && settings && !settings.paused && !motion.matches && !document.hidden && canvas.isConnected && visible() && intersecting;
-  function cancel() { clearTimeout(timer); cancelAnimationFrame(raf); timer = raf = 0; last = 0; }
-  function paint(force = false) {
+  function cancel() { cancelAnimationFrame(raf); raf = 0; last = 0; }
+  // `now`: the time of the screen's frame. Frames are taken a little early, so
+  // that the pace is a whole number of the screen's, and even.
+  function paint(force = false, now = performance.now()) {
     if (!settings || destroyed) return;
-    const now = performance.now(); if (!force && now - lastPaint < 1000 / 30) return; lastPaint = now;
+    if (!force && now - lastPaint < 1000 / (slow ? 30 : 60) - 4) return; lastPaint = now;
+    const start = performance.now();
     const { W, H } = settings, dpr = Math.min(1.5, window.devicePixelRatio || 1), w = Math.max(1, Math.round(W * dpr)), h = Math.max(1, Math.round(H * dpr));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -97,10 +102,11 @@ export function createPrecipitation(canvas, { visible = () => true, vivid = fals
       }
     }
     ctx.globalAlpha = 1; canvas.dataset.frames = String(++frames);
+    if (vivid) { cost += (performance.now() - start - cost) * .1; slow = cost > (slow ? SHORT : LONG); }
   }
   function schedule() {
-    if (!running() || timer || raf) return;
-    timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(now => { raf = 0; if (!running()) { cancel(); return; } time += last ? Math.min(.1, (now - last) / 1000) : 1 / 30; last = now; paint(); schedule(); }); }, 1000 / 30);
+    if (!running() || raf) return;
+    raf = requestAnimationFrame(now => { raf = 0; if (!running()) { cancel(); return; } time += last ? Math.min(.1, (now - last) / 1000) : 1 / 60; last = now; paint(false, now); schedule(); });
   }
   function resume() { cancel(); if (settings && visible() && !document.hidden) paint(true); schedule(); }
   document.addEventListener('visibilitychange', resume, { signal: abort.signal });

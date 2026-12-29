@@ -188,45 +188,124 @@ export const PLACE_MODELS = [
 ];
 // Kept apart from the forecasts, which nearbyForecast looks through.
 const MODELS_CACHE = 'imks-data-weather-models';
-async function loadOfModels([lat, lon], what, models, hourly, read, { maxAge = WEATHER_MAX_AGE, offline = false, timeout } = {}) {
+async function loadOfModels([lat, lon], what, models, hourly, read, { maxAge = WEATHER_MAX_AGE, offline = false, timeout, ensemble = false } = {}) {
   const k = `${key(lat, lon)},${what}`, cached = await readCached(k, MODELS_CACHE), stale = cached && { ...cached, stale: true };
   if (cached && Date.now() - cached.fetched < maxAge) return { ...cached, stale: false };
   if (isOffline(offline)) { if (stale) return stale; throw new Error('No forecast saved for this place (offline)'); }
   try {
-    const { hourly: got } = await getJSON(forecastURL([[round(lat, .01), round(lon, .01)]], null, hourly, undefined, models), undefined, timeout);
+    const url = forecastURL([[round(lat, .01), round(lon, .01)]], null, hourly, undefined, models);
+    const { hourly: got } = await getJSON(ensemble ? url.replace('//api.open-meteo.com/v1/forecast', '//ensemble-api.open-meteo.com/v1/ensemble') : url, undefined, timeout);
     if (!got?.time?.length) throw new Error('Open-Meteo returned no forecast');
     const value = { format: FORMAT, fetched: Date.now(), time: got.time, ...read(got) };
     store(k, value, { cacheName: MODELS_CACHE });
     return { ...value, stale: false };
   } catch (error) { if (stale) return stale; throw error; }
 }
-// The temperatures of all the models that cover a place, in one request:
-// { time, temperatures: { model id: [°C or null] } }.
-export const loadModelTemperatures = (place, options) => loadOfModels(place, 'temperatures', PLACE_MODELS.map(m => m.id).join(','), { temperature: 'temperature_2m' }, got => ({
-  temperatures: Object.fromEntries(PLACE_MODELS.map(({ id }) => [id, got[`temperature_2m_${id}`]]).filter(([, list]) => list?.some(Number.isFinite))) }), options);
+// What the models are compared in, for all that cover a place, in one request:
+// { time, models: { model id: { series, those with any value } } }.
+const COMPARED = Object.fromEntries(['temperature', 'precipitation', 'rain', 'showers', 'snowfall', 'code', 'cloud', 'cloudLow', 'cloudMid', 'cloudHigh', 'wind', 'gusts', 'windDirection', 'freezingLevel'].map(name => [name, HOURLY[name]]));
+export const loadModels = (place, options) => loadOfModels(place, 'compared', PLACE_MODELS.map(m => m.id).join(','), COMPARED, got => ({
+  models: Object.fromEntries(PLACE_MODELS.map(({ id }) => [id, Object.fromEntries(Object.entries(COMPARED).map(([ours, theirs]) => [ours, got[`${theirs}_${id}`]]).filter(([, list]) => list?.some(Number.isFinite)))]).filter(([, own]) => own.temperature)) }), options);
 // One model's forecast: { time, and the series of loadForecast }, with null
 // where it has no value.
 export const loadModelForecast = (place, id, options) => loadOfModels(place, id, id, HOURLY, got => series(got, HOURLY), options);
+
+// The precipitation of ECMWF's ensemble, of 51 forecasts, at a place:
+// { time, members: [[mm]] }, one list a forecast.
+export const loadEnsemble = (place, options) => loadOfModels(place, 'ensemble', 'ecmwf_ifs025', { precipitation: 'precipitation' }, got => ({
+  members: Object.entries(got).filter(([name, list]) => name.startsWith('precipitation') && list?.some(Number.isFinite)).map(([, list]) => list) }), { ...options, ensemble: true });
 
 export function median(values) {
   const v = [...values].sort((a, b) => a - b), i = v.length >> 1;
   return v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2;
 }
-// A forecast with the median temperature of the models at each hour, and
-// `models`: [{ id: °C }] an hour. With fewer than two its own stays. How warm
-// it feels moves with the temperature.
-const shifted = (apparent, from, to) => apparent == null || from == null || to == null ? apparent ?? null : apparent + to - from;
-export function withMedian(forecast, { time, temperatures }) {
-  const at = new Map(time.map((s, i) => [s, i]));
-  const models = forecast.time.map(s => Object.fromEntries(Object.entries(temperatures).map(([id, list]) => [id, list[at.get(s)]]).filter(([, v]) => Number.isFinite(v))));
-  const temperature = forecast.temperature.map((own, i) => { const all = Object.values(models[i]); return all.length > 1 ? median(all) : own; });
-  return { ...forecast, models, temperature, apparent: temperature.map((t, i) => shifted(forecast.apparent?.[i], forecast.temperature[i], t)) };
+const known = (rows, name) => rows.map(r => r[name]).filter(Number.isFinite);
+const most = (rows, test) => rows.length > 0 && 2 * rows.filter(test).length >= rows.length;
+const step = (v, ...limits) => limits.filter(l => v >= l).length;
+// Precipitation (mm), its kind and the weather code of an hour that agree with
+// each other and with the temperature, from one or more models' values: a code
+// has no median. The amount is the median, and under 0.1 mm none. Whether it is
+// snow is said by the models that have any, by the temperature alone at 0 °C
+// and below (freezing rain apart) and from 3 °C, or where none says. Thunder:
+// already where a third of the models have it.
+const SNOW_CM = .7; // cm of new snow for 1 mm of water, as Open-Meteo
+export function weatherOf(rows, temperature, cloud = null) {
+  const total = median(known(rows, 'precipitation')), precipitation = total < .1 ? 0 : total;
+  const coded = rows.filter(r => Number.isFinite(r.code)), wet = rows.filter(r => r.precipitation >= .1), wetCoded = wet.filter(r => Number.isFinite(r.code));
+  const thunder = coded.length > 0 && 3 * coded.filter(r => r.code >= 95).length >= coded.length;
+  if (!precipitation) {
+    const code = thunder ? 95 : most(coded, r => r.code === 45 || r.code === 48) ? 45 : cloud == null ? 3 : step(cloud, 20, 50, 80);
+    return { precipitation, rain: 0, showers: 0, snowfall: 0, code };
+  }
+  const freezing = most(wetCoded, r => [56, 57, 66, 67].includes(r.code)), showery = most(wetCoded, r => r.code >= 80 && r.code <= 86);
+  const shares = wet.filter(r => Number.isFinite(r.snowfall)).map(r => Math.min(1, r.snowfall / SNOW_CM / r.precipitation));
+  const snowy = freezing || temperature >= 3 ? 0 : temperature <= 0 ? 1 : shares.length ? median(shares) : Math.max(0, 1 - temperature / 2);
+  const snow = precipitation * snowy, liquid = precipitation - snow;
+  const code = thunder ? 95 : freezing ? (precipitation < 1 ? 56 : 66) : snowy >= .5 ? (showery ? [85, 86][step(precipitation, 2.5)] : [71, 73, 75][step(precipitation, 1, 2.5)])
+    : showery ? [80, 81, 82][step(precipitation, 2.5, 30)] : precipitation < 1 && most(wetCoded, r => r.code >= 51 && r.code <= 57) ? [51, 53][step(precipitation, .5)] : [61, 63, 65][step(precipitation, 2.5, 7.6)];
+  return { precipitation, rain: showery ? 0 : liquid, showers: showery ? liquid : 0, snowfall: snow * SNOW_CM, code };
 }
-// A forecast with one model's values wherever it has them.
+// The mean direction of the winds, the stronger counting more, or null.
+function meanDirection(rows) {
+  let e = 0, n = 0;
+  for (const { wind, windDirection } of rows) if (Number.isFinite(wind) && Number.isFinite(windDirection)) { const a = windDirection * Math.PI / 180; e += wind * Math.sin(a); n += wind * Math.cos(a); }
+  return Math.hypot(e, n) < 1e-6 ? null : (Math.atan2(e, n) * 180 / Math.PI + 360) % 360;
+}
+// A forecast with the medians of the models at each hour (loadModels), and:
+// `models`: [{ id: °C }], `amounts`: [{ id: mm }], `ranges`: [{ precipitation,
+// wind, gusts: [lowest, highest] }] an hour. What fewer than two models have
+// stays its own. How warm it feels moves with the temperature.
+const MEDIANS = ['temperature', 'cloud', 'cloudLow', 'cloudMid', 'cloudHigh', 'wind', 'gusts', 'freezingLevel'];
+const RANGES = ['precipitation', 'wind', 'gusts'];
+const shifted = (apparent, from, to) => apparent == null || from == null || to == null ? apparent ?? null : apparent + to - from;
+export function withMedian(forecast, { time, models }) {
+  const at = new Map(time.map((s, i) => [s, i])), ids = Object.keys(models), names = Object.keys(COMPARED);
+  const out = { ...forecast, models: [], amounts: [], ranges: [] };
+  for (const name of names) out[name] = [...forecast[name] ?? []];
+  forecast.time.forEach((s, i) => {
+    const j = at.get(s), all = ids.map(id => [id, Object.fromEntries(names.map(name => [name, models[id][name]?.[j]]))]), rows = all.map(([, r]) => r);
+    const each = name => Object.fromEntries(all.map(([id, r]) => [id, r[name]]).filter(([, v]) => Number.isFinite(v)));
+    out.models.push(each('temperature')); out.amounts.push(each('precipitation'));
+    out.ranges.push(Object.fromEntries(RANGES.map(name => [name, known(rows, name)]).filter(([, v]) => v.length > 1).map(([name, v]) => [name, [Math.min(...v), Math.max(...v)]])));
+    for (const name of MEDIANS) { const v = known(rows, name); if (v.length > 1) out[name][i] = median(v); }
+    if (known(rows, 'wind').length > 1) out.windDirection[i] = meanDirection(rows) ?? out.windDirection[i] ?? null;
+    if (known(rows, 'precipitation').length > 1) for (const [name, v] of Object.entries(weatherOf(rows, out.temperature[i], out.cloud[i]))) out[name][i] = v;
+  });
+  out.apparent = out.temperature.map((t, i) => shifted(forecast.apparent?.[i], forecast.temperature[i], t));
+  return out;
+}
+// The precipitation of several hours, from their `amounts`: { median, low,
+// high, count } of the models' own totals, or null with fewer than two that have all
+// the hours. Not the sum of the medians: that loses a shower which each model
+// has at another hour.
+export function totalOf(amounts) {
+  const ids = Object.keys(amounts[0] ?? {}).filter(id => amounts.every(a => a && id in a));
+  if (ids.length < 2) return null;
+  const totals = ids.map(id => amounts.reduce((sum, a) => sum + a[id], 0));
+  return { median: median(totals), low: Math.min(...totals), high: Math.max(...totals), count: ids.length };
+}
+// The same from an ensemble, `rows`: [[mm of each forecast]] an hour. Low and
+// high leave out the most extreme tenth on either side; `chance`: the % of the
+// forecasts with DAY_WET mm or more in all. Null unless it has all the hours.
+export const DAY_WET = 1;
+export function ensembleTotal(rows) {
+  if (!rows.length || !rows.every(r => r?.length >= 10 && r.length === rows[0].length && r.every(Number.isFinite))) return null;
+  const totals = rows[0].map((_, m) => rows.reduce((sum, r) => sum + r[m], 0)).sort((a, b) => a - b), n = totals.length, at = share => totals[Math.round(share * (n - 1))];
+  return { median: median(totals), low: at(.1), high: at(.9), count: n, chance: 100 * totals.filter(v => v >= DAY_WET - 1e-6).length / n };
+}
+// A forecast with one model's values wherever it has them. A model without
+// weather codes (AROME HD) gets them from its own amounts and clouds.
 export function withModel(forecast, model) {
   const at = new Map(model.time.map((s, i) => [s, i]));
   const out = { ...forecast, ...Object.fromEntries(Object.keys(HOURLY).map(name => [name, forecast.time.map((s, i) => model[name]?.[at.get(s)] ?? forecast[name]?.[i] ?? null)])) };
   out.apparent = forecast.time.map((s, i) => model.apparent?.[at.get(s)] ?? shifted(forecast.apparent?.[i], forecast.temperature[i], out.temperature[i]));
+  forecast.time.forEach((s, i) => {
+    const row = Object.fromEntries(['code', 'precipitation', 'snowfall', 'cloud', 'cloudLow', 'cloudMid', 'cloudHigh'].map(name => [name, model[name]?.[at.get(s)]]));
+    if (Number.isFinite(row.code) || !Number.isFinite(row.precipitation) || out.temperature[i] == null) return;
+    const bands = known([row], 'cloudLow').concat(known([row], 'cloudMid'), known([row], 'cloudHigh'));
+    if (!Number.isFinite(row.cloud) && bands.length === 3) out.cloud[i] = 100 * (1 - bands.reduce((clear, c) => clear * (1 - c / 100), 1));
+    for (const [name, v] of Object.entries(weatherOf([row], out.temperature[i], out.cloud[i]))) out[name][i] = v;
+  });
   return out;
 }
 // A forecast already in the cache (any age), without the network.
@@ -591,6 +670,13 @@ export async function loadCloudProfile([lat, lon], { maxAge = HOUR, offline = fa
   }
   try { return { ...await profilePending.get(k), stale: false }; }
   catch (error) { if (cached && !signal?.aborted) return { ...cached, stale: true, error: error.message }; throw error; }
+}
+
+// A profile whose cover and precipitation are those of a forecast, where it has
+// them: the clouds' heights of one, their amounts of the other.
+export function profileWithForecast(profile, forecast) {
+  const at = new Map(forecast.time.map((s, i) => [s, i]));
+  return { ...profile, ...Object.fromEntries(['cloudLow', 'cloudMid', 'cloudHigh', 'precipitation'].map(name => [name, profile.time.map((s, i) => forecast[name]?.[at.get(s)] ?? profile[name]?.[i] ?? null)])) };
 }
 
 // --- Refraction: the air's temperature from the sea (or ground) surface

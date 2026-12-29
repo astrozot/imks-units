@@ -15,7 +15,8 @@ panorama and the numbers follow: the sky to the minute, the numbers by the
 nearest hour. With the map the strip
 stops only at the times that map has: every hour, every 3 for the totals of 24
 hours and the snow, every 3 or 6 further ahead (`findStops`); the other hours
-are faint. Tap a day for its noon, ▶ to let time run, **Now** to
+are faint. Tap a day for its noon and its
+chart (again to close it), ▶ to let time run, **Now** to
 come back to the present, which the sky then follows every minute. Hours are those of the place.
 
 **Hours**: under each one, as in Terra, the temperature and how warm it feels,
@@ -24,6 +25,12 @@ air quality index (CAMS, about five days). The freezing level, the humidity and
 the visibility can be added in the options. How warm it feels comes from
 Open-Meteo's best model, moved by as much as the median or the chosen model
 differs from it in temperature (a chosen model's own is used where it has one).
+
+**Chart of a day** (`daychart.js`): temperature, precipitation and wind hour by
+hour under the day's row, each on its own scale. Lines and bars are the forecast
+shown, the shading and the thin strokes the lowest and the highest of the models;
+gusts are dashed. Tap it, or move a finger along it, to go to that hour. Where
+the day's amount is of the ensemble (see Model), a note says how few models there are.
 
 **Rain** (map): the colours are the amounts expected by the finest forecast
 that fills the view, from a light blue at 0.1 mm/h to red at 50. The holes are
@@ -130,13 +137,26 @@ Moon in between, for two minutes or more, that is a line of its own. It opens
 on the day shown in the forecast. The skylines of the last 12 places are kept
 on the device, and there it works without a connection.
 
-**Model** (place): the temperature is the median of the models that have the
-hour, of eight (ICON-CH1, AROME HD, ICON-CH2, ICON-2I, ICON-D2, ICON-EU, IFS,
-GFS), with the lowest and the highest of them under it. With fewer than two,
-and for the sky, rain and wind, it is Open-Meteo's best model for the place.
+**Model** (place): temperature, precipitation, clouds, wind and freezing level
+are each the median of the models that have the hour, of eight (ICON-CH1, AROME
+HD, ICON-CH2, ICON-2I, ICON-D2, ICON-EU, IFS, GFS), with the lowest and the
+highest temperature under it, and those of precipitation and wind in brackets.
+The weather code has no median: it, and whether it rains or snows, are derived
+from the medians so that all agree (`weatherOf` in `../js/weather.js`: at 0 °C
+and below it snows, but for freezing rain; a thunderstorm shows where a third of
+the models have one). A day's amount is the median of the models' own totals, not
+the sum of the hours: that would lose a shower the models put at different hours.
+Where fewer than four models have the whole day (from the fifth on, about), it is
+the median of ECMWF's 51 ensemble forecasts, its range without the most extreme
+tenth on either side. "≥ 1 mm" is the share of those 51 with so much in the whole
+day; the chance under each hour is of that hour (or step) only, and of any rain.
+With fewer than two models, and for the rest (humidity, visibility, UV), it is
+Open-Meteo's best model for the place. The panorama's clouds have the heights of
+that model and the amounts of the medians.
 Under the hours a single model can be chosen among those that have the hour
 shown. Its values then replace the others, in the panorama too, wherever it
-has them (AROME HD, for one, has no clouds). The map shows it if the pack has
+has them (AROME HD, for one, has no weather codes: they are derived from its
+amounts). The map shows it if the pack has
 it (ICON-CH1, ICON-2I, ECMWF) and it covers the view; its name is in the legend.
 
 **Panorama**: Terra's renderer, with the real terrain and Sun and the
@@ -177,11 +197,11 @@ their lights, and their streets (off, at night, or always), as in Terra
   made by `../tools/weather-pack.mjs`) with files fetched ahead: the chance of
   rain whole, then two days of rain, of the layer shown and of the last one
   looked at;
-  `panorama.js` the skyline; `almanac.js` the almanac, with the times of Coelum's
+  `panorama.js` the skyline; `daychart.js` the chart of a day; `almanac.js` the almanac, with the times of Coelum's
   (`../js/dayalmanac.js`); `place-time.js` the place's clock; `symbols.js`.
 - Numbers, clouds and snow line of a place come from Open-Meteo directly
   (`../js/weather.js`), one place at a time, kept for an hour. The
-  temperatures of all models are one request more, a chosen model another.
+  values of all models are one request more, the ensemble at the place another, a chosen model another.
 - At each new hour, on screen or on coming back to it, `refresh` in `app.js`
   drops the hours gone by and replaces the forecast without clearing the page
   (not while it plays or the panorama is being turned; again after five

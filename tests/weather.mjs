@@ -271,18 +271,50 @@ const { displayRadiance } = await import('../js/scattering.js');
 const dusk = physicalSky(null, 100, { alt: -6, vector: [0, -1, 0], flux: 1 }, null);
 assert.ok(displayRadiance(skyRadiance(dusk, [0, -0.9986, 0.0523]), dusk.exposure)[0] > .7);
 // Single models: their median at each hour, and one model's values where it has them.
-const base = { time: [1, 2, 3], temperature: [10, 10, 10], code: [1, 2, 3], wind: [5, 5, 5] }, some = { time: [2, 1], temperatures: { a: [8, 4], b: [6, 6], c: [null, 11] } };
+const base = { time: [1, 2, 3], temperature: [10, 10, 10], code: [1, 2, 3], wind: [5, 5, 5] }, some = { time: [2, 1], models: { a: { temperature: [8, 4] }, b: { temperature: [6, 6] }, c: { temperature: [null, 11] } } };
 assert.equal(W.median([11, 4, 6]), 6); assert.equal(W.median([8, 6]), 7);
 const mid = W.withMedian(base, some);
 assert.deepEqual(mid.temperature, [6, 7, 10], 'aligned by time; its own without two models'); assert.deepEqual(mid.models, [{ a: 4, b: 6, c: 11 }, { a: 8, b: 6 }, {}]);
 const one = W.withModel(mid, { time: [1, 2], temperature: [0, null], code: [], wind: [7, 8] });
 assert.deepEqual([one.temperature, one.code, one.wind], [[0, 7, 10], [1, 2, 3], [7, 8, 5]], 'zero is a value, null is not'); assert.equal(one.models, mid.models);
+assert.deepEqual([mid.code, mid.wind], [base.code, base.wind], 'what the models do not have stays');
+// Rifugio Trivena, 2 January 2027 at 14: the only wet model of four is also the only one above zero.
+{
+  const own = { time: [1], temperature: [.5], precipitation: [.1], rain: [.1], showers: [0], snowfall: [0], code: [61], cloud: [100], wind: [5], gusts: [9], windDirection: [350], apparent: [-3] };
+  const m = (temperature, precipitation, code, wind, windDirection) => ({ temperature: [temperature], precipitation: [precipitation], rain: [precipitation], snowfall: [0], code: [code], cloud: [100], wind: [wind], windDirection: [windDirection] });
+  const f = W.withMedian(own, { time: [1], models: { eu: m(.5, .1, 61, 4, 350), ch2: m(-2.3, 0, 3, 6, 10), ifs: m(-3.8, 0, 3, 8, 350), gfs: m(-1.2, 0, 3, 10, 10) } });
+  assert.deepEqual([f.temperature[0], f.precipitation[0], f.rain[0], f.code[0], f.wind[0]], [-1.75, 0, 0, 3, 7]);
+  assert.deepEqual(f.ranges[0], { precipitation: [0, .1], wind: [4, 10] }); assert.ok(f.windDirection[0] < 5, 'across north');
+  assert.ok(Math.abs(f.apparent[0] + 5.25) < 1e-9); assert.deepEqual(own.code, [61], 'the forecast given is not changed');
+}
+// Code, kind and amount agree with each other and with the temperature.
+{
+  const row = (precipitation, code, snowfall = 0) => ({ precipitation, code, snowfall }), of = (rows, T, cloud) => W.weatherOf(rows, T, cloud);
+  assert.deepEqual(of([row(1, 61), row(2, 61)], -1), { precipitation: 1.5, rain: 0, showers: 0, snowfall: 1.5 * .7, code: 73 }, 'no rain below zero');
+  assert.equal(of([row(1, 66), row(1, 67)], -1).code, 66, 'but freezing rain'); assert.equal(of([row(1, 66), row(1, 67)], -1).snowfall, 0);
+  assert.equal(of([row(1, 73, .7), row(1, 73, .7), row(1, 61)], 1).code, 73); assert.equal(of([row(1, 73, .7), row(1, 61), row(1, 61)], 1).code, 61);
+  assert.equal(of([row(1, 73, .7), row(1, 73, .7)], 5).code, 61); assert.equal(of([{ precipitation: 1 }], 1).snowfall, .35, 'without codes, by the temperature');
+  assert.equal(of([row(3, 81), row(3, 80), row(3, 63)], 9).code, 81); assert.equal(of([row(.2, 51), row(.2, 51)], 9).code, 51);
+  assert.deepEqual([5, 30, 60, 90].map(c => of([row(0, 3), row(0, 3)], 9, c).code), [0, 1, 2, 3]); assert.equal(of([row(0, 45), row(0, 3)], 9, 90).code, 45);
+  assert.equal(of([row(0, 3), row(0, 3), row(2, 95)], 20, 90).code, 95); assert.equal(of([row(0, 3), row(0, 3), row(0, 3), row(2, 95)], 20, 90).code, 3);
+  // A shower at another hour in each model is still in the day's total.
+  assert.deepEqual(W.totalOf([{ a: 3, b: 0, c: 0 }, { a: 0, b: 2, c: 0 }, { a: 0, b: 0, c: 4 }]), { median: 3, low: 2, high: 4, count: 3 });
+  assert.equal(W.totalOf([{ a: 1, b: 1 }, { a: 1 }]), null, 'only models with all the hours'); assert.equal(W.totalOf([undefined]), null);
+  // An ensemble's day: 20 forecasts, six of them with 2 mm, each at another hour or two.
+  { const rows = [0, 1, 2].map(h => Array.from({ length: 20 }, (_, m) => m < 6 && m % 3 === h ? 2 : 0)), e = W.ensembleTotal(rows);
+    assert.deepEqual(e, { median: 0, low: 0, high: 2, count: 20, chance: 30 }); assert.equal(W.ensembleTotal([rows[0], undefined]), null); assert.equal(W.ensembleTotal([rows[0], rows[1].with(3, null)]), null); assert.equal(W.ensembleTotal([]), null); }
+  // AROME HD has amounts and no codes.
+  const g = W.withModel({ time: [1], temperature: [4], precipitation: [2], rain: [2], showers: [0], snowfall: [0], code: [61], cloud: [100] }, { time: [1], temperature: [4], precipitation: [0], cloudLow: [0], cloudMid: [30], cloudHigh: [0] });
+  assert.deepEqual([g.code[0], g.rain[0], g.precipitation[0]], [1, 0, 0]);
+  const p = W.profileWithForecast({ time: [1, 2], cloudLow: [9, 9], cloudMid: [9, 9], cloudHigh: [9, 9], precipitation: [0, 0], z850: [1, 2] }, { time: [2], cloudLow: [50], precipitation: [1] });
+  assert.deepEqual([p.cloudLow, p.cloudMid, p.precipitation, p.z850], [[9, 50], [9, 9], [0, 1], [1, 2]]);
+}
 {
   const real = globalThis.fetch, asked = [];
   globalThis.fetch = async url => { asked.push(new URL(url).searchParams.get('models')); return Response.json({ hourly: { time: hours, temperature_2m: hours.map(() => 3), temperature_2m_icon_d2: hours.map(() => 9), temperature_2m_icon_eu: hours.map(() => null) } }); };
-  assert.deepEqual(Object.keys((await W.loadModelTemperatures([1, 2])).temperatures), ['icon_d2'], 'only models that cover the place');
+  assert.deepEqual(Object.keys((await W.loadModels([1, 2])).models), ['icon_d2'], 'only models that cover the place');
   assert.equal((await W.loadModelForecast([1, 2], 'icon_d2')).temperature[0], 3);
-  await W.loadModelTemperatures([1, 2]); await W.loadModelForecast([1, 2], 'icon_d2');
+  await W.loadModels([1, 2]); await W.loadModelForecast([1, 2], 'icon_d2');
   assert.deepEqual(asked, [W.PLACE_MODELS.map(m => m.id).join(','), 'icon_d2'], 'each kept for an hour');
   globalThis.fetch = async () => { throw new TypeError('offline'); };
   assert.equal((await W.loadModelForecast([1, 2], 'icon_d2', { maxAge: 0 })).stale, true); await assert.rejects(W.loadModelForecast([1, 2], 'icon_eu'));

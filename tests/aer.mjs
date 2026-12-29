@@ -126,6 +126,17 @@ assert.equal(nightGain(20), 1); assert.equal(nightGain(-3), 1); assert.ok(nightG
   await assert.rejects(unpack({ ...packed, arrays: packed.arrays.slice(1) }));
 }
 
+// The chart of a day: round marks, the hours of a day of 23, gaps and what a string may hold.
+{
+  const { scaleOf, columns, dayChart } = await import('../aer/daychart.js'), H = 36e5;
+  assert.deepEqual(scaleOf(-3.8, .5).marks, [-4, -2, 0, 2]); assert.deepEqual(scaleOf(0, 1, 2).marks, [0, .5, 1]); assert.equal(scaleOf(5, 5).marks.length, 2);
+  const c = columns(0, 23 * H, 330); assert.equal(c.n, 23); for (const i of [0, 7, 22]) assert.equal(c.timeAt(c.x(i * H)), i * H); assert.equal(c.timeAt(-50), 0); assert.equal(c.timeAt(999), 22 * H);
+  const hours = [5, 6, 7, 9, 10].map(i => ({ t: i * H, temperature: i, precipitation: i === 6 ? 2 : 0, wind: 5, gusts: null, models: { a: i - 1, b: i + 2 }, ranges: { precipitation: [0, i === 6 ? 4 : 0], wind: [3, 8] } }));
+  const text = { title: '<b>"', temperature: 'T', rain: 'R', wind: 'W', gusts: 'g', hour: t => String(t / H).padStart(2, '0') }, svg = dayChart({ hours, start: 0, end: 24 * H, width: 358, text });
+  assert.ok(!/NaN|undefined|Infinity|<b>/.test(svg)); assert.equal(svg.match(/class="bar"/g).length, 1); assert.equal(svg.match(/class="whisker"/g).length, 1); assert.equal(svg.match(/class="line main"/g).length, 4, 'a missing hour parts the lines'); assert.ok(!svg.includes('line gusts'));
+  assert.ok(!/NaN|undefined|Infinity/.test(dayChart({ hours: [{ t: 0, temperature: 1, precipitation: 0, wind: null, gusts: null }], start: 0, end: 24 * H, width: 358, text })));
+}
+
 // Messages: all four languages, same values; every one the app uses is there.
 const holes = text => [...text.matchAll(/\{\d+\}/g)].map(m => m[0]).sort();
 for (const [key, list] of Object.entries(messages)) {

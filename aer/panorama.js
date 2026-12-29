@@ -6,7 +6,7 @@ import { precipitationState } from '../js/precipitation.js';
 import { cloudLight } from '../js/cloudlayer.js';
 import { scatteringMedium, prepareScattering } from '../js/scattering.js';
 import { refractionCoefficient } from '../js/refraction.js';
-import { loadCloudProfile, cloudLayersSmooth, cloudDrift, snowForecasts, snowLineFrom, atmosphereFromForecast, forecastAt } from '../js/weather.js';
+import { loadCloudProfile, profileWithForecast, cloudLayersSmooth, cloudDrift, snowForecasts, snowLineFrom, atmosphereFromForecast, forecastAt } from '../js/weather.js';
 import { computeWalkingView, validMountainView, cameraRotation } from '../terra/mountains.js';
 import { createSky } from '../terra/sky.js';
 import { nightLights, nightBuildings, streetGrids, windowShare } from '../js/nightlights.js';
@@ -75,18 +75,27 @@ export function createPanorama({ onState = () => {}, kept = async () => null, to
     const a = forecast && atmosphereFromForecast(forecast, date);
     return a && { temperature: Math.round(a.temperature), humidity: Math.round(a.humidity / 5) * 5, pressure: a.pressure == null ? null : Math.round(a.pressure), ...(a.aerosol == null ? {} : { aerosol: Math.round(a.aerosol * 20) / 20 }), ...(a.dust ? { dust: Math.round(a.dust * 20) / 20 } : {}) };
   };
-  // New air takes a tenth of a second to prepare. While time runs that is
-  // spread over the frames, hour by hour; until it is ready the last air stays.
+  // New air takes a tenth of a second to prepare, more on a phone: that is
+  // spread over the frames, not to hold up the page and the rain falling on it.
+  // While time runs the last air stays until it is ready, hour by hour; a still
+  // picture waits for it, the last one staying on screen.
+  const prepared = air => !!prepareScattering(scatteringMedium(air, surface.eye), 5).multiple;
   let lastAir = null;
   const airFor = (date, running) => {
     if (!running || !lastAir) return lastAir = airAt(date);
     const next = airAt(Math.round(+date / HOUR) * HOUR);
-    if (next && prepareScattering(scatteringMedium(next, surface.eye), 5).multiple) lastAir = next;
+    if (next && prepared(next)) lastAir = next;
     return lastAir;
+  };
+  // The clouds as high as the profile has them, and as many as the forecast.
+  let merged = {};
+  const cloudsOf = () => {
+    if (merged.profile !== profile || merged.forecast !== forecast) merged = { profile, forecast, both: profile && forecast ? profileWithForecast(profile, forecast) : profile };
+    return merged.both;
   };
   const weather = (date, running) => {
     const air = airFor(date, running);
-    const layers = profile || forecast ? cloudLayersSmooth(profile, forecast, date, ground) : null;
+    const layers = profile || forecast ? cloudLayersSmooth(cloudsOf(), forecast, date, ground) : null;
     const local = forecast ? forecastAt(forecast, date) : null;
     return { air, local, clouds: layers?.length ? { layers, origin: surface.place, drift: profile ? cloudDrift(profile, date) : null, cover: null } : null, snow: snow && snowAt(date),
       wind: local && Number.isFinite(local.wind) ? { speed: Math.round(local.wind / 3.6 * 4) / 4, direction: Number.isFinite(local.windDirection) ? Math.round(local.windDirection / 5) * 5 : null, gusts: Number.isFinite(local.gusts) ? Math.round(local.gusts / 3.6 * 2) / 2 : null } : null };
@@ -124,6 +133,7 @@ export function createPanorama({ onState = () => {}, kept = async () => null, to
     const next = main || queue[0];
     if (!next) return;
     if (next !== job) { job = next; tries = 0; }
+    if (!next.moving && lastAir && !prepared(airAt(next.date))) { wake(); return; }
     if (next.moving) { held = Math.max(held, now + REST); requestAnimationFrame(later => { if (!document.hidden) quality[next.moving].add(later - now); }); }
     try {
       const { drawn, done, gain, view } = paint(next, next !== main), settled = done || next.moving || ++tries > 400;

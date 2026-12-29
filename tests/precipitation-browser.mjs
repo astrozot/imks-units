@@ -21,6 +21,20 @@ try{
  const count=()=>page.locator('#weather').getAttribute('data-frames').then(Number);
  await page.waitForFunction(()=>Number(document.querySelector('#weather').dataset.frames)>2);
  const start=await count();await page.waitForTimeout(500);const delta=await count()-start;assert.ok(delta>0&&delta<=17,`Weather capped at 30 fps: ${delta} frames/500 ms`);
+ // Even: every second frame of a 60 Hz screen, and the vivid rain every one.
+ const pace=await page.evaluate(async()=>{
+  const {createPrecipitation}=await import('/js/precipitation.js'),out={};
+  for(const vivid of [false,true]){
+   const c=document.createElement('canvas');c.style.cssText='position:absolute;inset:0';document.querySelector('#host').append(c);
+   const k=createPrecipitation(c,{vivid});k.update(options);await new Promise(r=>setTimeout(r,200));
+   const gaps=[];let was=c.dataset.frames,screen=0,since=0;
+   await new Promise(done=>{const from=performance.now(),look=now=>{screen++;since++;if(c.dataset.frames!==was){was=c.dataset.frames;gaps.push(since);since=0;}if(now-from<700)requestAnimationFrame(look);else done();};requestAnimationFrame(look);});
+   out[vivid?'vivid':'natural']={screen,drawn:gaps.length};k.destroy();c.remove();
+  }
+  return out;
+ });
+ console.log('Pace',JSON.stringify(pace));
+ assert.ok(pace.natural.drawn>=pace.natural.screen*.42,JSON.stringify(pace));assert.ok(pace.vivid.drawn>=pace.vivid.screen*.42,JSON.stringify(pace));
  const busyStart=await count();
  await page.evaluate(()=>new Promise(resolve=>{const start=performance.now();function update(now){rain.update({...options,rotation:[...options.rotation]});if(now-start<500)requestAnimationFrame(update);else resolve();}requestAnimationFrame(update);}));
  assert.ok(await count()-busyStart<=17,'Repeated scene updates must not double the animation rate');
