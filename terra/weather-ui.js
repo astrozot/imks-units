@@ -2,10 +2,11 @@
 // opened, the days; tapping a day shows its hours (today: the next 24
 // hours), one day at a time, every hour or every 3 hours (the switch in the
 // strip's corner, remembered). Temperatures are the air's, with how warm it
-// feels (apparent temperature) under them. Data from js/weather.js (shared
-// with Coelum).
+// feels (apparent temperature) under them. The values are the medians of the
+// models that cover the place. Data from js/weather.js (shared with Coelum
+// and Aer).
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
-import { loadForecast, forecastAt, forecastHours, weatherKind, uvLevel, airLevel, pollutants, WEATHER_ATTRIBUTION, WEATHER_SOURCE_URL } from '../js/weather.js';
+import { loadMedianForecast, totalOf, forecastAt, forecastHours, weatherKind, uvLevel, airLevel, pollutants, WEATHER_ATTRIBUTION, WEATHER_SOURCE_URL } from '../js/weather.js';
 
 const HOUR = 3600e3;
 const pad = n => String(n).padStart(2, '0');
@@ -77,6 +78,15 @@ export function airLine(w) {
   return `<b>${t(`Air ${band.label.toLowerCase()}`)}</b> <span class="wx-dot" style="--c:${band.colour}"></span> ${tf(main ? 'European index {1}, set by {2}.' : 'European index {1}.', Math.round(w.aqi), main)} ${list.map(p => `${p.label} ${p.value < 10 ? p.value.toFixed(1) : Math.round(p.value)}`).join(' · ')} µg/m³`;
 }
 
+// The precipitation of several hours: the median of the models' own totals, as
+// the sum of the hours' medians loses a shower that each model has at another
+// hour; that sum where fewer than two models have all the hours.
+const amountOf = (amounts, hours) => totalOf(amounts)?.median ?? hours.reduce((sum, mm) => sum + (mm || 0), 0);
+// Where the models agree on rain but not on the hour, no hour may be wet:
+// showers, then (of snow where it is no warmer than 1 °C).
+const WET = .5;
+const showersFor = (code, mm, warmest) => mm >= WET && SEVERITY[weatherKind(code).kind] < SEVERITY.drizzle ? (warmest <= 1 ? 85 : 80) : code;
+
 // Days from the forecast: the most significant weather of the daytime hours,
 // lowest and highest temperature, total precipitation and the strongest gust.
 const SEVERITY = { unknown: 0, clear: 1, 'mostly-clear': 2, 'partly-cloudy': 3, overcast: 4, fog: 5, drizzle: 6, rain: 7, showers: 7, sleet: 8, snow: 8, thunder: 9 };
@@ -85,16 +95,21 @@ function days(forecast, from) {
   forecast.time.forEach((t, i) => {
     const date = new Date(t * 1000); if (date < start) return;
     const k = date.toDateString();
-    if (!out.has(k)) out.set(k, { date, min: Infinity, max: -Infinity, feelsMin: Infinity, feelsMax: -Infinity, precipitation: 0, gusts: 0, code: null, hours: 0, uv: null });
+    if (!out.has(k)) out.set(k, { date, min: Infinity, max: -Infinity, feelsMin: Infinity, feelsMax: -Infinity, precipitation: 0, wet: [], amounts: [], gusts: 0, code: null, hours: 0, uv: null });
     const d = out.get(k), code = forecast.code[i], hour = date.getHours();
     d.hours++;
     if (forecast.temperature[i] != null) { d.min = Math.min(d.min, forecast.temperature[i]); d.max = Math.max(d.max, forecast.temperature[i]); }
     const a = forecast.apparent?.[i];
     if (a != null) { d.feelsMin = Math.min(d.feelsMin, a); d.feelsMax = Math.max(d.feelsMax, a); }
-    d.precipitation += forecast.precipitation[i] || 0; d.gusts = Math.max(d.gusts, forecast.gusts[i] || 0);
+    d.wet.push(forecast.precipitation[i]); d.amounts.push(forecast.amounts?.[i]); d.gusts = Math.max(d.gusts, forecast.gusts[i] || 0);
     if (forecast.uv?.[i] != null) d.uv = Math.max(d.uv ?? 0, forecast.uv[i]);
     if (hour >= 8 && hour <= 18 && code != null && (d.code == null || SEVERITY[weatherKind(code).kind] > SEVERITY[weatherKind(d.code).kind])) d.code = code;
   });
+  for (const d of out.values()) {
+    d.precipitation = amountOf(d.amounts, d.wet);
+    // Only where no hour of the whole day is wet: rain at night leaves the daytime's weather.
+    if (!d.wet.some(mm => mm >= .1)) d.code = showersFor(d.code, d.precipitation, d.max);
+  }
   return [...out.values()].filter(d => d.hours >= 20);
 }
 
@@ -102,15 +117,16 @@ function days(forecast, from) {
 // significant weather and the strongest wind of its three hours, and the
 // precipitation of the three hours that follow (each hour's precipitation is
 // that of the hour before it), with its highest chance.
-function threeHourly(rows) {
+function threeHourly(rows, amounts = new Map()) {
   const out = [];
   for (let i = 0; i + 2 < rows.length; i += 3) {
     const hours = rows.slice(i, i + 3), after = rows.slice(i + 1, i + 4), most = (list, key) => list.reduce((m, r) => r[key] != null && (m == null || r[key] > m) ? r[key] : m, null);
     const code = hours.reduce((c, r) => r.code != null && (c == null || SEVERITY[weatherKind(r.code).kind] > SEVERITY[weatherKind(c).kind]) ? r.code : c, null);
+    const mm = amountOf(after.map(r => amounts.get(r.time)), after.map(r => r.precipitation));
     const air = hours.reduce((m, r) => r.aqi != null && (!m || r.aqi > m.aqi) ? r : m, null);
     out.push({ ...rows[i], ...(air && Object.fromEntries(Object.keys(air).filter(k => k.startsWith('aqi') || ['pm25', 'pm10', 'no2', 'o3', 'so2'].includes(k)).map(k => [k, air[k]]))),
-      code, day: hours[1].day, wind: most(hours, 'wind'), gusts: most(hours, 'gusts'), uv: most(hours, 'uv'),
-      precipitation: after.reduce((sum, r) => sum + (r.precipitation || 0), 0), precipitationProbability: most(after, 'precipitationProbability'),
+      code: after.some(r => r.precipitation >= .1) ? code : showersFor(code, mm, most(hours, 'temperature')), day: hours[1].day, wind: most(hours, 'wind'), gusts: most(hours, 'gusts'), uv: most(hours, 'uv'),
+      precipitation: mm, precipitationProbability: most(after, 'precipitationProbability'),
       windDirection: hours[1].windDirection });
   }
   return out;
@@ -131,7 +147,7 @@ export function weatherPanel(root) {
   const rows = (f, from, hours) => {
     if (step === 1) return forecastHours(f, from, { hours });
     const start = new Date(from); start.setHours(start.getHours() - start.getHours() % 3, 0, 0, 0);
-    return threeHourly(forecastHours(f, start, { hours: hours + 1 }));
+    return threeHourly(forecastHours(f, start, { hours: hours + 1 }), new Map(f.time.map((s, i) => [s, f.amounts?.[i]])));
   };
   const hourCells = (f, from, hours) => legend() + rows(f, from, hours).map((h, i) => {
     // Midnight inside a strip (today's next 24 hours) starts the next day.
@@ -177,7 +193,7 @@ export function weatherPanel(root) {
     }).join('');
     if (list.firstElementChild) toggleDay(list.firstElementChild, true);
     const near = !f.nearby ? '' : f.nearby.km < 1 ? ` ${t("(from the saved area's forecast here, adjusted for elevation)")}` : ` ${tf("(from the saved area's forecast {1} km away, adjusted for elevation)", f.nearby.km.toFixed(0))}`;
-    source.innerHTML = `${tf(f.stale ? 'Forecast for {1} m{2}, updated {3} (may be outdated).' : 'Forecast for {1} m{2}, updated {3}.', Math.round(f.elevation).toLocaleString(getLocale()), near, age(now - f.fetched))} ${t('Tap a day for its hours (today: the next 24), every hour or every 3 hours (the switch in the corner). Temperatures in the air, with how warm it feels (humidity, wind, sunshine) under them. Hours: precipitation in mm and its chance, wind and gusts in km/h, UV index (at this elevation), European air quality index (CAMS, 5 days, for the air near the valley floor: usually cleaner higher up, except ozone).')} <a href="${WEATHER_SOURCE_URL}" target="_blank" rel="noopener">${WEATHER_ATTRIBUTION}</a>.`;
+    source.innerHTML = `${tf(f.stale ? 'Forecast for {1} m{2}, updated {3} (may be outdated).' : 'Forecast for {1} m{2}, updated {3}.', Math.round(f.elevation).toLocaleString(getLocale()), near, age(now - f.fetched))}${f.count ? ` ${tf('Median of up to {1} models.', f.count)}` : ''} ${t('Tap a day for its hours (today: the next 24), every hour or every 3 hours (the switch in the corner). Temperatures in the air, with how warm it feels (humidity, wind, sunshine) under them. Hours: precipitation in mm and its chance, wind and gusts in km/h, UV index (at this elevation), European air quality index (CAMS, 5 days, for the air near the valley floor: usually cleaner higher up, except ozone).')} <a href="${WEATHER_SOURCE_URL}" target="_blank" rel="noopener">${WEATHER_ATTRIBUTION}</a>.`;
     root.dataset.state = f.stale ? 'stale' : 'ready';
   }
   async function show(lat, lon, elevation) {
@@ -186,7 +202,7 @@ export function weatherPanel(root) {
     summary.textContent = t('Loading the forecast…'); list.replaceChildren(); source.textContent = ''; if (air) air.hidden = true;
     try {
       const h = await elevation;
-      const f = await loadForecast([lat, lon], { elevation: Number.isFinite(h) ? h : null });
+      const f = await loadMedianForecast([lat, lon], { elevation: Number.isFinite(h) ? h : null });
       if (mine === job) render(f);
     } catch (error) {
       if (mine !== job) return;

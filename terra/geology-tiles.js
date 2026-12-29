@@ -70,6 +70,14 @@
   const dynamic = (layer, field, table) => encodeURIComponent(JSON.stringify([{ id: layer, source: { type: 'mapLayer', mapLayerId: layer }, drawingInfo: { showLabels: false, renderer: {
     type: 'uniqueValue', ...Object.fromEntries(field.split(',').map((f, i) => [`field${i + 1}`, f])), fieldDelimiter: ',',
     uniqueValueInfos: Object.entries(table).filter(([, rock]) => rock).map(([value, rock]) => ({ value, symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: rgba(ROCK[rock].color), outline: null } })) } } }]));
+  // Basalts and tuffs between Riva and Monte Baldo that ISPRA's data call by
+  // the names of rocks of the Adamello (see MISNAMED in geology.js), which left
+  // a north-south seam at the sheet's edge (10.952° E): drawn on top as
+  // volcanic. By number and name, so if ISPRA renumbers them nothing changes.
+  const MISNAMED = { box: [10.7, 45.66, 10.955, 46.01], ids: '39003,51590,51593,51597,51614,54425,54599,54974,54982,55040,55063,55085,55128,55255,55260,55291,55322,55350,55407,55467,55558,55561,55583,55586,55613,55630,55639,55642,55648,55650,55651,55662,55663,55671,55673,55687,55689,55731,55740,55750,55777,55814,55834,55835,55841,55851,55852,55857,55867,55878,55925,55932,56020,56043,56084' };
+  const VOLCANIC_FIX = encodeURIComponent(JSON.stringify([{ id: 100, source: { type: 'mapLayer', mapLayerId: 0 }, definitionExpression: `nome_ulf IN ('granodioriti','dioriti e gabbrodioriti') AND SHAPE.fid IN (${MISNAMED.ids})`,
+    drawingInfo: { showLabels: false, renderer: { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: rgba(ROCK.volcanic.color), outline: null } } } }]).slice(0, -1) + ',');
+  const corrected = (z, x, y) => { const [w, s, e, n] = tileBox(z, x, y), b = MISNAMED.box; return z >= 9 && w < b[2] && e > b[0] && s < b[3] && n > b[1]; };
   const IT_LITHOLOGY_LAYERS = dynamic(0, 'cod_lito', IT_LITHOLOGY), IT_500K_LAYERS = dynamic(15, 'LITHO1,LITHOUNIT', IT_500K), AT_LAYERS = dynamic(1, 'L_SORT', AT_500K);
   // Nearest legend colour → rock colour, for swisstopo's (antialiased) tiles.
   const CH_PALETTE = Object.entries(CH_COLORS).map(([hex, rock]) => ({ from: rgba(hex), to: rock ? rgba(ROCK[rock].color) : [0, 0, 0, 0] }));
@@ -93,7 +101,7 @@
   // ISPRA's lithological layer shows from ~1:1,000,000 (z9) to 1:10,000 (z14).
   const ROCK_MAPS = [
     { id: 'at', name: 'GeoSphere Austria', bbox: b => `${EXPORT('https://gis.geosphere.at/maps/rest/services/geologie/karte_500/MapServer')(b)}&dynamicLayers=${AT_LAYERS}` },
-    { id: 'it', name: 'ISPRA', bbox: (b, z) => z >= 9 ? `${EXPORT(`${ISPRA}/SGI_ISPRA_Litologica100k_1/MapServer`)(b)}&dynamicLayers=${IT_LITHOLOGY_LAYERS}` : `${EXPORT(`${ISPRA}/SGI_ISPRA_geologia100K/MapServer`)(b)}&dynamicLayers=${IT_500K_LAYERS}` },
+    { id: 'it', name: 'ISPRA', bbox: (b, z, fix) => z >= 9 ? `${EXPORT(`${ISPRA}/SGI_ISPRA_Litologica100k_1/MapServer`)(b)}&dynamicLayers=${fix ? VOLCANIC_FIX + IT_LITHOLOGY_LAYERS.slice(3) : IT_LITHOLOGY_LAYERS}` : `${EXPORT(`${ISPRA}/SGI_ISPRA_geologia100K/MapServer`)(b)}&dynamicLayers=${IT_500K_LAYERS}` },
     // Valid to 1:100,000: deeper tiles are enlarged (sharp edges, then recoloured).
     { id: 'ch', name: 'swisstopo', xyz: (z, x, y) => `https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.geologie-geotechnik-gk500-lithologie_hauptgruppen/default/current/3857/${z}/${x}/${y}.png`, pixels: 256, maxZoom: 12, recolour: true },
   ];
@@ -205,7 +213,7 @@
   async function drawMap(context, map, z, x, y, get) {
     if (map.mvt) return drawUnits(context, map, z, x, y, get);
     if (map.bbox) {
-      const image = await bitmap(get, request(map.bbox(mercatorBox(z, x, y), z)));
+      const image = await bitmap(get, request(map.bbox(mercatorBox(z, x, y), z, corrected(z, x, y))));
       if (!image) return false;
       context.drawImage(image, 0, 0, SIZE, SIZE); image.close?.();
       return true;
@@ -404,5 +412,5 @@
     words(['melange']), 'fine',
     'other'];
   const MACROSTRAT_COLOR = ['match', MACROSTRAT_ROCK, ...ROCKS.flatMap(r => [r.id, r.color]), 'rgba(0,0,0,0)'];
-  globalThis.TerraGeology = { MAPS, ROCK_MAPS, UNIT_MAPS, ROCKS, IT_LITHOLOGY, IT_500K, AT_500K, CH_COLORS, MACROSTRAT_ROCK, MACROSTRAT_COLOR, plan, mapAt, renderTile, inside, decodeTile, evaluate };
+  globalThis.TerraGeology = { MAPS, ROCK_MAPS, UNIT_MAPS, ROCKS, IT_LITHOLOGY, IT_500K, AT_500K, CH_COLORS, MACROSTRAT_ROCK, MACROSTRAT_COLOR, plan, mapAt, corrected, renderTile, inside, decodeTile, evaluate };
 })();

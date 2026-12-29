@@ -66,9 +66,13 @@ map's own technical description. Two buttons open the geology page
 (`geology-page.js`), in five languages:
 - the rock (`rock-book.js`): its group (intrusive igneous…), texture, typical
   chemical composition (silica and the other oxides, averages after Le Maitre
-  1976), and its minerals with formula, hardness and crystal system, drawn;
-- the geological time scale (`time-scale.js`): eons, eras, periods and epochs
-  with their ages, the rock's own marked; tap one for a text and Wikipedia.
+  1976), and its minerals with formula, hardness and crystal: lattice
+  (face-centred cubic…), edges and angles of the unit cell, drawn to scale;
+- the geological time scale (`time-scale.js`): eons, eras, periods, epochs and
+  ages, dates and colours from the data file of the International
+  Chronostratigraphic Chart (version 2026-06). Bars to scale, each enlarging
+  the part chosen in the one above, with a triangle at the rock's age; below, a
+  table. Each unit has its own text (`time-texts.js`) and a Wikipedia link.
 
 The texts (also `rock-guide.js`), minerals and averages are drafts **to be
 checked by a geologist**; the pictures (`rocks/`, listed in `rock-pictures.js`)
@@ -108,8 +112,12 @@ quality index; scroll sideways). UV is the forecast's index raised 8 % per km
 above the model's ground; air quality is CAMS Europe's (5 days) for the air
 near the ground of its ~10 km cells; today opens on its own and
 shows the next 24 hours, and opening a day closes the one open before. Forecasts come from
-Open-Meteo (best available model for the place: MeteoSwiss ICON-CH, DWD ICON,
-ECMWF…), are kept on the device for 40 places and refreshed after an hour;
+Open-Meteo, at the place's elevation: temperature, precipitation, clouds, wind,
+gusts and freezing level are the medians of the models that cover the place (up
+to 8 in the Alps, 2 outside Europe; `loadMedianForecast`), and a day's
+precipitation is the median of the models' totals; the rest (humidity, UV, chance
+of rain…), and everything where the models do not load, is of its best available
+model for the place. Routes and saved areas use the best model alone. Forecasts are kept on the device for 40 places and refreshed after an hour;
 offline, the last one is shown with its age. The module (`../js/weather.js`)
 is shared with Coelum.
 
@@ -1050,7 +1058,12 @@ Each survey's legend is sorted into these classes (tables in
   the 1:500,000 geological map (`LITHO1`) zoomed out; ISPRA draws them in
   our colours (ArcGIS `dynamicLayers`, sent as a POST form because the
   parameter is ~9 KB). Its lithological layer ends at 1:10,000, so past z14
-  the map enlarges the z14 tiles;
+  the map enlarges the z14 tiles. Its sheets were surveyed separately, some
+  decades apart, so units can stop at a sheet's edge (every 30′ of longitude
+  from Rome, 20′ of latitude). One case is an error and is corrected: between
+  Riva and Monte Baldo (sheet 35) basalts and tuffs carry the names of Adamello
+  granodiorite and diorite, and are drawn as volcanic (`MISNAMED`, in
+  `geology-tiles.js` and, for the Rock row, `geology.js`);
 - Austria: GeoSphere 1:500,000, by legend row (`L_SORT`), drawn the same way;
 - Switzerland: swisstopo's lithological map 1:500,000, recoloured pixel by
   pixel from its legend colours (to z12, then enlarged);

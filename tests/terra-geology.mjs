@@ -24,18 +24,18 @@ assert.equal(rockType('', null, 'siliciclastic', 'Clastic sediment, Pleistocene'
 
 // --- Ages
 const age = (...t) => { const a = parseAge(...t); return a && [a.label, +a.from.toPrecision(4), +a.to.toPrecision(4)]; };
-assert.deepEqual(age('carnico inferiore e ladinico superiore'), ['Upper Ladinian – Lower Carnian', 239.5, 232]);
-assert.deepEqual(age('Middle Triassic - Jurassic'), ['Middle Triassic – Jurassic', 247.2, 145]);
-assert.deepEqual(age('Mitteltrias - Unterkreide'), ['Middle Triassic – Lower Cretaceous', 247.2, 100.5]);
+assert.deepEqual(age('carnico inferiore e ladinico superiore'), ['Upper Ladinian – Lower Carnian', 239.2, 232.2]);
+assert.deepEqual(age('Middle Triassic - Jurassic'), ['Middle Triassic – Jurassic', 247, 143.1]);
+assert.deepEqual(age('Mitteltrias - Unterkreide'), ['Middle Triassic – Lower Cretaceous', 247, 100.5]);
 assert.deepEqual(age('Santonien - Cénomanien'), ['Cenomanian – Santonian', 100.5, 83.6]);
-assert.deepEqual(age('Paläogen - Proterozoikum'), ['Proterozoic – Paleogene', 2500, 23.03]);
+assert.deepEqual(age('Paläogen - Proterozoikum'), ['Proterozoic – Paleogene', 2500, 23.04]);
 assert.deepEqual(age('lias'), ['Lias', 201.4, 174.7]);
-assert.deepEqual(age('Lower Carnian'), ['Lower Carnian', 237, 232]);
+assert.deepEqual(age('Lower Carnian'), ['Lower Carnian', 237, 232.2]);
 assert.deepEqual(age('Olocene'), ['Holocene', .0117, 0]);
 assert.deepEqual(age('permo-carbonifero'), ['Carboniferous – Permian', 358.9, 251.9]);
 assert.equal(parseAge('N.D.'), null);
 assert.equal(parseAge(null), null);
-assert.equal(formatAge(parseAge('carnico inferiore e ladinico superiore')), 'Upper Ladinian – Lower Carnian · 240–232 million years ago');
+assert.equal(formatAge(parseAge('carnico inferiore e ladinico superiore')), 'Upper Ladinian – Lower Carnian · 239–232 million years ago');
 assert.equal(formatAge(parseAge('Olocene')), 'Holocene · last 11,700 years');
 assert.equal(formatAge(parseAge('Quaternario')), 'Quaternary · last 2.6 million years');
 assert.equal(formatAge(parseAge('Pleistocene superiore')), 'Upper Pleistocene · 129,000–11,700 years ago');
@@ -207,4 +207,14 @@ assert.equal(evaluate(G.MACROSTRAT_COLOR, { lith_class1: 'igneous', lith_type1: 
   assert.equal(evaluate(G.MACROSTRAT_ROCK, { lith_class1: 'igneous', lith_type1: 'plutonic', ...decoded.features[0].properties }), 'plutonic');
 }
 
+// Sheet 35 (Riva): basalts under the names of Adamello rocks; the real ones, west, stay.
+{
+  const answer = { results: [{ layerId: 14, attributes: { NOME_FORMAZIONE: 'granodioriti', ETA_FORMAZIONE: 'N.D.', LEGENDA: 'Granodioriti del M. Bruffione.' } }] }, it = source('it');
+  const wrong = it.parse(answer, 45.8357, 10.9491), real = it.parse(answer, 45.95, 10.48);
+  assert.equal(wrong.rock, 'Basalt'); assert.equal(wrong.age.label, 'Paleogene'); assert.match(wrong.details[0][1], /granodioriti/); assert.equal(real.name, 'Granodioriti');
+  const { ROCK_MAPS, corrected } = globalThis.TerraGeology, map = ROCK_MAPS.find(m => m.id === 'it');
+  assert.equal(corrected(12, 2172, 1459), true); assert.equal(corrected(12, 2160, 1459), false); assert.equal(corrected(8, 135, 91), false);
+  const layers = fix => JSON.parse(new URL(map.bbox('0,0,1,1', 12, fix)).searchParams.get('dynamicLayers'));
+  assert.equal(layers(false).length, 1); assert.equal(layers(true).length, 2); assert.match(layers(true)[0].definitionExpression, /granodioriti.*SHAPE\.fid IN \(39003,/);
+}
 console.log('terra-geology: ok');

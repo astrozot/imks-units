@@ -3,7 +3,7 @@
 // Keyed by the rock types of geology.js (tests/terra-guide.mjs checks that
 // none is missing). Texts: [English, Italian, French, German, Spanish].
 // Draft texts, general by nature: to be checked by a geologist.
-import { EVENTS, pick } from './time-scale.js';
+import { pick } from './time-scale.js';
 export const ROCK_TEXTS = {
   'Limestone': [
     'Formed mostly in seas, from shells, corals and limy mud. Grey to whitish, scratched by a knife, and it fizzes with a drop of acid. Rain dissolves it into grooves, sinkholes and caves; fossils are common.',
@@ -291,30 +291,7 @@ export const ROCK_TEXTS = {
 // General types show the picture of a common example.
 const PICTURE_OF = { 'Carbonate rock': 'Limestone', 'Volcanic rock': 'Basalt', 'Metamorphic rock': 'Gneiss', 'Sedimentary rock': 'Sandstone' };
 
-// The world at an age (Ma: from, to).
-export const AGE_TEXTS = [
-  [2.58, 0, ['The time of the ice ages and of humans.', 'Il tempo delle glaciazioni e degli esseri umani.', 'Le temps des glaciations et des humains.', 'Die Zeit der Eiszeiten und des Menschen.', 'El tiempo de las glaciaciones y de los seres humanos.']],
-  [23.03, 2.58, ['Grasslands spread, and the first human ancestors appeared near the end.', 'Si diffondevano le praterie e verso la fine comparvero i primi antenati dell’uomo.', 'Les prairies s’étendaient, et les premiers ancêtres de l’homme apparurent vers la fin.', 'Grasländer breiteten sich aus, gegen Ende erschienen die ersten Vorfahren des Menschen.', 'Se extendían las praderas y hacia el final aparecieron los primeros antepasados humanos.']],
-  [66, 23.03, ['The dinosaurs were gone, except for birds, and mammals took over.', 'I dinosauri erano scomparsi, tranne gli uccelli, e i mammiferi presero il loro posto.', 'Les dinosaures avaient disparu, sauf les oiseaux, et les mammifères prirent la relève.', 'Die Dinosaurier waren bis auf die Vögel verschwunden, die Säugetiere breiteten sich aus.', 'Los dinosaurios habían desaparecido, salvo las aves, y los mamíferos tomaron el relevo.']],
-  [145, 66, ['The last age of the great dinosaurs; flowering plants spread.', 'L’ultima epoca dei grandi dinosauri; si diffondevano le piante con fiori.', 'La dernière époque des grands dinosaures ; les plantes à fleurs se répandaient.', 'Das letzte Zeitalter der großen Dinosaurier; Blütenpflanzen breiteten sich aus.', 'La última época de los grandes dinosaurios; se extendían las plantas con flores.']],
-  [201.4, 145, ['Dinosaurs ruled the land, ammonites filled the seas and the Atlantic began to open.', 'I dinosauri dominavano la terraferma, le ammoniti riempivano i mari e l’Atlantico iniziava ad aprirsi.', 'Les dinosaures régnaient sur terre, les ammonites peuplaient les mers et l’Atlantique commençait à s’ouvrir.', 'Dinosaurier beherrschten das Land, Ammoniten füllten die Meere, der Atlantik begann sich zu öffnen.', 'Los dinosaurios dominaban la tierra, los ammonites llenaban los mares y el Atlántico empezaba a abrirse.']],
-  [251.9, 201.4, ['The time of the first dinosaurs, when all continents were joined in one, Pangaea.', 'Il tempo dei primi dinosauri, quando tutti i continenti erano uniti in uno solo, la Pangea.', 'Le temps des premiers dinosaures, quand tous les continents n’en formaient qu’un, la Pangée.', 'Die Zeit der ersten Dinosaurier, als alle Kontinente zu einem vereint waren, Pangäa.', 'El tiempo de los primeros dinosaurios, cuando todos los continentes estaban unidos en uno, Pangea.']],
-  [298.9, 251.9, ['Before the dinosaurs; it ended with the greatest extinction known.', 'Prima dei dinosauri; finì con la più grande estinzione conosciuta.', 'Avant les dinosaures ; cette période s’acheva par la plus grande extinction connue.', 'Vor den Dinosauriern; endete mit dem größten bekannten Massenaussterben.', 'Antes de los dinosaurios; acabó con la mayor extinción conocida.']],
-  [358.9, 298.9, ['The time of vast swamp forests, which became coal, and of giant insects.', 'Il tempo di vaste foreste paludose, divenute carbone, e di insetti giganti.', 'Le temps de vastes forêts marécageuses, devenues charbon, et d’insectes géants.', 'Die Zeit riesiger Sumpfwälder, aus denen Kohle wurde, und riesiger Insekten.', 'El tiempo de los grandes bosques pantanosos, hoy carbón, y de los insectos gigantes.']],
-  [419.2, 358.9, ['The age of fishes: the first forests grew and the first animals with legs appeared.', 'L’età dei pesci: crescevano le prime foreste e comparvero i primi animali con le zampe.', 'L’âge des poissons : les premières forêts poussaient et les premiers vertébrés à pattes apparurent.', 'Das Zeitalter der Fische: Die ersten Wälder wuchsen, die ersten Wirbeltiere mit Beinen erschienen.', 'La edad de los peces: crecían los primeros bosques y aparecieron los primeros vertebrados con patas.']],
-  [538.8, 419.2, ['Life was almost all in the sea, among trilobites and the first fishes.', 'La vita era quasi tutta in mare, tra trilobiti e primi pesci.', 'La vie était presque toute dans la mer, parmi les trilobites et les premiers poissons.', 'Das Leben war fast nur im Meer, mit Trilobiten und den ersten Fischen.', 'La vida estaba casi toda en el mar, entre trilobites y los primeros peces.']],
-];
 export const rockText = (rock, language = 'en') => pick(ROCK_TEXTS[rock], language);
-// What the world was like in a unit of the time scale: a period has its own
-// text, an epoch its period's, the oldest periods their eon's.
-export function timeText(unit, language = 'en') {
-  for (let u = unit; u; u = u.parent) {
-    if (EVENTS[u.id]) return pick(EVENTS[u.id], language);
-    const row = u.rank === 'period' && AGE_TEXTS.find(([from, to]) => u.from <= from && u.to >= to);
-    if (row) return pick(row[2], language);
-  }
-  return null;
-}
 export const pictureName = rock => PICTURE_OF[rock] || rock;
 
 // The Wikipedia article of a formation, in its map's language: only when the

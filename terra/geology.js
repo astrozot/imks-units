@@ -90,7 +90,8 @@ export function rockType(...texts) {
   return null;
 }
 
-// --- Ages (International Chronostratigraphic Chart, Ma: older, younger).
+// --- Ages (International Chronostratigraphic Chart 2026-06, as in
+// time-scale.js; Ma: older, younger).
 // Each unit: English name, base, top, optional lower/middle/upper parts, and
 // the word starts that name it in English, Italian, German and French.
 const AGES = [
@@ -98,22 +99,22 @@ const AGES = [
   ['Pleistocene', 2.58, .0117, [[2.58, .774], [.774, .129], [.129, .0117]], 'pleist'],
   ['Quaternary', 2.58, 0, null, 'quatern quartar'],
   ['Pliocene', 5.333, 2.58, [[5.333, 3.6], null, [3.6, 2.58]], 'plioc plioz plio'],
-  ['Miocene', 23.03, 5.333, [[23.03, 15.97], [15.97, 11.63], [11.63, 5.333]], 'mioc mioz'],
-  ['Oligocene', 33.9, 23.03, [[33.9, 27.82], null, [27.82, 23.03]], 'oligoc oligoz'],
-  ['Eocene', 56, 33.9, [[56, 47.8], [47.8, 37.71], [37.71, 33.9]], 'eocen eozan eoce'],
-  ['Paleocene', 66, 56, [[66, 61.6], [61.6, 59.2], [59.2, 56]], 'paleocen palaozan paleozan'],
-  ['Neogene', 23.03, 2.58, null, 'neog'],
-  ['Paleogene', 66, 23.03, null, 'paleog palaog'],
+  ['Miocene', 23.04, 5.333, [[23.04, 15.98], [15.98, 11.63], [11.63, 5.333]], 'mioc mioz'],
+  ['Oligocene', 33.9, 23.04, [[33.9, 27.3], null, [27.3, 23.04]], 'oligoc oligoz'],
+  ['Eocene', 56, 33.9, [[56, 48.07], [48.07, 37.71], [37.71, 33.9]], 'eocen eozan eoce'],
+  ['Paleocene', 66, 56, [[66, 61.66], [61.66, 59.24], [59.24, 56]], 'paleocen palaozan paleozan'],
+  ['Neogene', 23.04, 2.58, null, 'neog'],
+  ['Paleogene', 66, 23.04, null, 'paleog palaog'],
   ['Tertiary', 66, 2.58, null, 'tertia terzia'],
-  ['Cretaceous', 145, 66, [[145, 100.5], null, [100.5, 66]], 'cret kreide'],
-  ['Jurassic', 201.4, 145, [[201.4, 174.7], [174.7, 161.5], [161.5, 145]], 'giur jura'],
-  ['Triassic', 251.9, 201.4, [[251.9, 247.2], [247.2, 237], [237, 201.4]], 'trias'],
-  ['Permian', 298.9, 251.9, [[298.9, 273], [273, 259.5], [259.5, 251.9]], 'perm'],
-  ['Carboniferous', 358.9, 298.9, null, 'carbon karbon'],
-  ['Devonian', 419.2, 358.9, null, 'devon'],
-  ['Silurian', 443.8, 419.2, null, 'silur'],
-  ['Ordovician', 485.4, 443.8, null, 'ordov'],
-  ['Cambrian', 538.8, 485.4, null, 'cambr kambr'],
+  ['Cretaceous', 143.1, 66, [[143.1, 100.5], null, [100.5, 66]], 'cret kreide'],
+  ['Jurassic', 201.4, 143.1, [[201.4, 174.7], [174.7, 161.5], [161.5, 143.1]], 'giur jura'],
+  ['Triassic', 251.902, 201.4, [[251.902, 247], [247, 237], [237, 201.4]], 'trias'],
+  ['Permian', 298.9, 251.902, [[298.9, 274.4], [274.4, 259.857], [259.857, 251.902]], 'perm'],
+  ['Carboniferous', 358.86, 298.9, null, 'carbon karbon'],
+  ['Devonian', 419.62, 358.86, null, 'devon'],
+  ['Silurian', 443.1, 419.62, null, 'silur'],
+  ['Ordovician', 486.85, 443.1, null, 'ordov'],
+  ['Cambrian', 538.8, 486.85, null, 'cambr kambr'],
   ['Neoproterozoic', 1000, 538.8, null, 'neoproteroz'],
   ['Mesoproterozoic', 1600, 1000, null, 'mesoproteroz'],
   ['Paleoproterozoic', 2500, 1600, null, 'paleoproteroz palaoproteroz'],
@@ -121,28 +122,28 @@ const AGES = [
   ['Archean', 4031, 2500, null, 'archae archea archai archaik archaz'],
   ['Precambrian', 4567, 538.8, null, 'precamb prakamb'],
   ['Cenozoic', 66, 0, null, 'cenoz kanoz kaenoz caenoz'],
-  ['Mesozoic', 251.9, 66, null, 'mesoz'],
-  ['Paleozoic', 538.8, 251.9, null, 'paleozo palaozo'],
+  ['Mesozoic', 251.902, 66, null, 'mesoz'],
+  ['Paleozoic', 538.8, 251.902, null, 'paleozo palaozo'],
   // Stages, and the older names still on many maps.
   ['Gelasian', 2.58, 1.8, null, 'gelas'], ['Calabrian', 1.8, .774, null, 'calabr'],
   ['Zanclean', 5.333, 3.6, null, 'zancl tabian'], ['Piacenzian', 3.6, 2.58, null, 'piacenz plaisanc astian'],
   ['Villafranchian', 3.6, 1, null, 'villafranch'],
-  ['Aquitanian', 23.03, 20.44, null, 'aquitan'], ['Burdigalian', 20.44, 15.97, null, 'burdigal'], ['Langhian', 15.97, 13.82, null, 'langh'],
-  ['Serravallian', 13.82, 11.63, null, 'serraval'], ['Helvetian', 15.97, 11.63, null, 'elvez helvet'], ['Tortonian', 11.63, 7.246, null, 'torton'], ['Messinian', 7.246, 5.333, null, 'messin'],
-  ['Rupelian', 33.9, 27.82, null, 'rupel'], ['Chattian', 27.82, 23.03, null, 'chatt cattian'],
-  ['Ypresian', 56, 47.8, null, 'ypres ipres ypern'], ['Lutetian', 47.8, 41.2, null, 'lutez lutet'], ['Bartonian', 41.2, 37.71, null, 'barton'], ['Priabonian', 37.71, 33.9, null, 'priabon'],
-  ['Danian', 66, 61.6, null, 'danian danien danium'], ['Selandian', 61.6, 59.2, null, 'seland'], ['Thanetian', 59.2, 56, null, 'thanet tanez'],
-  ['Berriasian', 145, 139.8, null, 'berrias'], ['Valanginian', 139.8, 132.6, null, 'valangin'], ['Hauterivian', 132.6, 129.4, null, 'hauteriv'], ['Barremian', 129.4, 121.4, null, 'barrem'],
-  ['Aptian', 121.4, 113, null, 'apt'], ['Albian', 113, 100.5, null, 'albian albien alb'], ['Neocomian', 145, 129.4, null, 'neocom'],
-  ['Cenomanian', 100.5, 93.9, null, 'cenoman'], ['Turonian', 93.9, 89.8, null, 'turon'], ['Coniacian', 89.8, 86.3, null, 'coniac'], ['Santonian', 86.3, 83.6, null, 'santon'],
-  ['Campanian', 83.6, 72.1, null, 'campan'], ['Maastrichtian', 72.1, 66, null, 'maastr mastricht'], ['Senonian', 89.8, 66, null, 'senon'],
+  ['Aquitanian', 23.04, 20.45, null, 'aquitan'], ['Burdigalian', 20.45, 15.98, null, 'burdigal'], ['Langhian', 15.98, 13.82, null, 'langh'],
+  ['Serravallian', 13.82, 11.63, null, 'serraval'], ['Helvetian', 15.98, 11.63, null, 'elvez helvet'], ['Tortonian', 11.63, 7.246, null, 'torton'], ['Messinian', 7.246, 5.333, null, 'messin'],
+  ['Rupelian', 33.9, 27.3, null, 'rupel'], ['Chattian', 27.3, 23.04, null, 'chatt cattian'],
+  ['Ypresian', 56, 48.07, null, 'ypres ipres ypern'], ['Lutetian', 48.07, 41.03, null, 'lutez lutet'], ['Bartonian', 41.03, 37.71, null, 'barton'], ['Priabonian', 37.71, 33.9, null, 'priabon'],
+  ['Danian', 66, 61.66, null, 'danian danien danium'], ['Selandian', 61.66, 59.24, null, 'seland'], ['Thanetian', 59.24, 56, null, 'thanet tanez'],
+  ['Berriasian', 143.1, 137.05, null, 'berrias'], ['Valanginian', 137.05, 132.6, null, 'valangin'], ['Hauterivian', 132.6, 125.77, null, 'hauteriv'], ['Barremian', 125.77, 121.4, null, 'barrem'],
+  ['Aptian', 121.4, 113.2, null, 'apt'], ['Albian', 113.2, 100.5, null, 'albian albien alb'], ['Neocomian', 143.1, 125.77, null, 'neocom'],
+  ['Cenomanian', 100.5, 93.9, null, 'cenoman'], ['Turonian', 93.9, 89.8, null, 'turon'], ['Coniacian', 89.8, 85.7, null, 'coniac'], ['Santonian', 85.7, 83.6, null, 'santon'],
+  ['Campanian', 83.6, 72.2, null, 'campan'], ['Maastrichtian', 72.2, 66, null, 'maastr mastricht'], ['Senonian', 89.8, 66, null, 'senon'],
   ['Hettangian', 201.4, 199.5, null, 'hettang'], ['Sinemurian', 199.5, 192.9, null, 'sinemur'], ['Pliensbachian', 192.9, 184.2, null, 'pliensbach'], ['Toarcian', 184.2, 174.7, null, 'toarc'],
   ['Aalenian', 174.7, 170.9, null, 'aalen'], ['Bajocian', 170.9, 168.2, null, 'bajoc'], ['Bathonian', 168.2, 165.3, null, 'bathon'], ['Callovian', 165.3, 161.5, null, 'callov'],
-  ['Oxfordian', 161.5, 154.8, null, 'oxford'], ['Kimmeridgian', 154.8, 149.2, null, 'kimmer'], ['Tithonian', 149.2, 145, null, 'titon tithon'],
-  ['Lias', 201.4, 174.7, null, 'lias'], ['Dogger', 174.7, 161.5, null, 'dogger'], ['Malm', 161.5, 145, null, 'malm'],
-  ['Induan', 251.9, 251.2, null, 'induan indian'], ['Olenekian', 251.2, 247.2, null, 'olenek'], ['Scythian', 251.9, 247.2, null, 'scit skyth scyth werfen'],
-  ['Anisian', 247.2, 242, null, 'anisi anisic anis'], ['Ladinian', 242, 237, null, 'ladin'], ['Carnian', 237, 227, null, 'carn karn'],
-  ['Norian', 227, 208.5, null, 'nori'], ['Rhaetian', 208.5, 201.4, null, 'retic rhaet rhat retien'],
+  ['Oxfordian', 161.5, 154.8, null, 'oxford'], ['Kimmeridgian', 154.8, 149.2, null, 'kimmer'], ['Tithonian', 149.2, 143.1, null, 'titon tithon'],
+  ['Lias', 201.4, 174.7, null, 'lias'], ['Dogger', 174.7, 161.5, null, 'dogger'], ['Malm', 161.5, 143.1, null, 'malm'],
+  ['Induan', 251.902, 250.8, null, 'induan indian'], ['Olenekian', 250.8, 247, null, 'olenek'], ['Scythian', 251.902, 247, null, 'scit skyth scyth werfen'],
+  ['Anisian', 247, 241.464, null, 'anisi anisic anis'], ['Ladinian', 241.464, 237, null, 'ladin'], ['Carnian', 237, 227.3, null, 'carn karn'],
+  ['Norian', 227.3, 205.7, null, 'nori'], ['Rhaetian', 205.7, 201.4, null, 'retic rhaet rhat retien'],
 ].map(([name, from, to, parts, stems]) => ({ name, from, to, parts, stems: stems.split(' ') }));
 const MODIFIERS = { lower: /^(inferior[ei]|inf|lower|early|unter(e[nrs]?)?|fruh|inferieure?|basale?)$/, middle: /^(medio|media|middle|mittel(e[nrs]?)?|moyenne?)$/, upper: /^(superior[ei]|sup|upper|late|ober(e[nrs]?)?|spat|superieure?|terminale?)$/ };
 const PART = { lower: 0, middle: 1, upper: 2 };
@@ -203,6 +204,13 @@ export function formatAge(age) {
   return `${age.label.split(' – ').map(name => t(name)).join(' – ')} · ${when}`;
 }
 
+export const inBox = ([w, s, e, n], lat, lon) => lon >= w && lon <= e && lat >= s && lat <= n;
+// East of 10.7° sheet 35 (Riva) of the 1:100,000 map calls its basalts and tuffs
+// by the names of two rocks of the Adamello, far to the west: a slip in the
+// digital data. ISPRA's 1:500,000 and 1:25,000 maps and sheet 36 beside it have
+// Paleogene basalt, tuff and explosion breccia (checked 2026-12-29; the map's
+// colours: MISNAMED in geology-tiles.js).
+const MISNAMED = [10.7, 45.66, 10.955, 46.01];
 // --- Sources, most detailed first. Each one: box [W, S, E, N], query URL,
 // and a parser to { name, rock, age, details: [[label, text]], source, link }
 // (null when the map has nothing at the point, so the next source is asked).
@@ -225,9 +233,14 @@ export const SOURCES = [
   {
     id: 'it', box: [6.6, 35.4, 18.6, 47.1],
     url: (lat, lon) => ARCGIS('https://sinacloud.isprambiente.it/arcgisgeo/rest/services/geo/SGI_ISPRA_geologia100K/MapServer', '14,15', lat, lon),
-    parse(json) {
+    parse(json, lat, lon) {
       const results = json?.results || [], fine = results.find(r => r.layerId === 14)?.attributes, coarse = results.find(r => r.layerId === 15)?.attributes;
       const regional = value(coarse?.FORMATION_1);
+      if (inBox(MISNAMED, lat, lon) && /^(granodioriti|dioriti e gabbrodioriti)$/i.test(value(fine?.NOME_FORMAZIONE) || '')) return {
+        name: 'Basalti e tufi basaltici', rock: 'Basalt', age: parseAge('Paleogene'),
+        details: [['Corrected', `ISPRA 1:100,000: “${value(fine.NOME_FORMAZIONE)}”`], ['Regional unit', regional]],
+        source: 'ISPRA, Carta Geologica d’Italia 1:100,000', link: null,
+      };
       if (value(fine?.NOME_FORMAZIONE)) {
         const name = formationName(value(fine.NOME_FORMAZIONE)), legend = value(fine.LEGENDA);
         // "CALCARE DELLA MARMOLADA - Calcari … 800 m. CARNICO INFERIORE e
@@ -316,7 +329,6 @@ export function refine(older, newer) {
   return { ...newer, rock: newer.rock || (agree ? older.rock : null),
     details: older.name === newer.name ? older.details : [['1:100,000 map', older.name], ...older.details] };
 }
-export const inBox = ([w, s, e, n], lat, lon) => lon >= w && lon <= e && lat >= s && lat <= n;
 
 // Automated browsers (tests) stay offline unless they ask, like the weather.
 export const geologyAvailable = () => typeof navigator === 'undefined' || (navigator.onLine !== false && (navigator.webdriver !== true || !!globalThis.IMKS_GEOLOGY_ONLINE));
@@ -332,7 +344,7 @@ const ask = async (source, lat, lon, get, timeout) => {
 const askOne = async (source, lat, lon, get, timeout) => {
   try {
     const response = await get(source.url(lat, lon), { signal: AbortSignal.timeout(timeout) });
-    const result = response.ok ? source.parse(await response.json()) : null;
+    const result = response.ok ? source.parse(await response.json(), lat, lon) : null;
     return result && { ...result, details: result.details.filter(([, text]) => text), sourceId: source.id };
   } catch { return null; }
 };

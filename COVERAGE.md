@@ -42,7 +42,7 @@ There are three kinds of limit:
 | Satellite pictures | Aer | 70° S–72° N, 65° W–65° E | none, and says so | source |
 | Live lightning | Terra, Aer | 70° S–70° N, 70° W–70° E | none | source |
 | Lightning index in the storm forecast | Terra | central Europe, about 2 days | instability and rain only | source |
-| Model choice and median | Aer | up to 8 models in the Alps | 3 in outer Europe, 2 outside Europe | source |
+| Median of the models (choice of one in Aer) | Aer, Terra's place forecast | up to 8 models in the Alps | 3 in outer Europe, 2 outside Europe | source |
 | Depths | Aqua | European seas | no depths | source |
 | Seamarks, marinas, basins | Aqua | Europe from 30° N | none, silently | ours |
 | Light pollution | Coelum | 65° S–75° N | set by hand | source |

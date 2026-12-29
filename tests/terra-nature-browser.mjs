@@ -99,11 +99,13 @@ try {
   // The geology page: the rock, then the time scale with its age marked.
   await page.locator('.rock-guide button', { hasText: 'Minerali e composizione' }).click();
   const book = page.locator('#geology-page'); await book.locator('h2', { hasText: 'Dolomia' }).waitFor();
-  assert.match(await book.textContent(), /Dolomite \(minerale\).*CaMg\(CO₃\)₂.*trigonale/); assert.ok(await book.locator('svg.cell').count() > 1); await shot('book-rock');
+  assert.match(await book.textContent(), /Dolomite \(minerale\).*CaMg\(CO₃\)₂.*trigonale romboedrico.*a = b = 4,8 Å, c = 16 Å.*γ = 120°/); assert.ok(await book.locator('svg.cell').count() > 1); await shot('book-rock');
   await book.locator('[role=tab]', { hasText: 'Tempo geologico' }).click();
   assert.deepEqual(await book.locator('button.here > span').allTextContents(), ['Fanerozoico', 'Mesozoico', 'Triassico', 'Triassico superiore']);
-  assert.equal(await book.locator('.time-info a').getAttribute('href'), 'https://it.wikipedia.org/wiki/Triassico');
-  await book.locator('button', { hasText: /^Eocene/ }).click(); assert.match(await book.locator('.time-info').textContent(), /Epoca: Eocene.*Cenozoico › Paleogene › Eocene/);
+  assert.equal(await book.locator('.time-bar').count(), 5, 'the whole, then each part enlarged'); assert.equal(await book.locator('.time-mark b').count(), 5, 'the rock’s age on each');
+  assert.equal(await book.locator('.time-info a').getAttribute('href'), 'https://it.wikipedia.org/wiki/Triassico_superiore');
+  await book.locator('.time-bar button[title=Norico]').click(); assert.match(await book.locator('.time-info').textContent(), /Età: Norico.*Triassico superiore.*Dolomia Principale/);
+  await book.locator('button', { hasText: /^Eocene/ }).click(); assert.match(await book.locator('.time-info').textContent(), /Epoca: Eocene.*Cenozoico › Paleogene.*Bolca/);
   assert.ok(await book.evaluate(e => e.scrollWidth <= e.clientWidth)); await shot('book-time');
   await book.locator('[data-geo-close]').click(); assert.equal(await book.isVisible(), false);
   await page.locator('dd.rock summary').click();

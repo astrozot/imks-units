@@ -321,4 +321,24 @@ assert.deepEqual([mid.code, mid.wind], [base.code, base.wind], 'what the models 
   await assert.rejects(W.loadForecast([1, 2]), 'a single model never stands in for the forecast');
   globalThis.fetch = real;
 }
+// A place's median: all at its elevation; the best model's own without the others.
+{
+  const real = globalThis.fetch, asked = [], n = hours.length; let fail = false;
+  globalThis.fetch = async url => {
+    const u = new URL(url), q = u.searchParams; if (u.hostname.startsWith('air')) return Response.json({});
+    asked.push([q.get('models') === 'best_match' ? 'best' : 'models', q.get('elevation')]);
+    if (q.get('models') === 'best_match') return Response.json({ elevation: 2100, hourly: { time: hours, temperature_2m: Array(n).fill(9), apparent_temperature: Array(n).fill(7), precipitation: Array(n).fill(0), weather_code: Array(n).fill(0), cloud_cover: Array(n).fill(0), wind_speed_10m: Array(n).fill(5), wind_gusts_10m: Array(n).fill(9), relative_humidity_2m: Array(n).fill(50) } });
+    if (fail) throw new TypeError('no answer');
+    return Response.json({ hourly: { time: hours, ...Object.fromEntries([['icon_d2', 1, 0], ['icon_eu', 3, 1], ['ecmwf_ifs', 4, 2]].flatMap(([id, T, at]) => [[`temperature_2m_${id}`, Array(n).fill(T)], [`precipitation_${id}`, hours.map((_, i) => i === at ? 3 : 0)]])) } });
+  };
+  const f = await W.loadMedianForecast([44.1, 7.1], { elevation: 2100 });
+  assert.deepEqual(asked.sort(), [['best', '2100'], ['models', '2100']]);
+  assert.deepEqual([f.count, f.temperature[0], f.apparent[0], f.humidity[0], f.elevation], [3, 3, 1, 50, 2100]);
+  assert.equal(f.precipitation[0] + f.precipitation[1] + f.precipitation[2], 0); assert.equal(W.totalOf(f.amounts.slice(0, 3)).median, 3, 'a shower at another hour in each');
+  await W.loadModels([44.1, 7.1], { elevation: 1200 }); await W.loadModels([44.1, 7.1]);
+  assert.deepEqual(asked.slice(2), [['models', '1200'], ['models', null]], 'kept apart by elevation');
+  fail = true; const own = await W.loadMedianForecast([44.2, 7.2], { elevation: 2100 });
+  assert.deepEqual([own.count, own.temperature[0], own.stale], [undefined, 9, false]);
+  globalThis.fetch = real;
+}
 console.log('weather: ok');

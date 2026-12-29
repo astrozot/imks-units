@@ -70,17 +70,44 @@ export const MINERALS = {
   glass: M('SiO₂ + …', 'amorphous', '5–6', 'Volcanic glass|Vetro vulcanico|Verre volcanique|Vulkanisches Glas|Vidrio volcánico', 'Lava frozen too fast for crystals to grow', 'Lava solidificata troppo in fretta per formare cristalli', 'Lave figée trop vite pour former des cristaux', 'Lava, die zu schnell für Kristalle erstarrte', 'Lava solidificada demasiado deprisa para formar cristales'),
   ice: M('H₂O', 'hexagonal', '1.5', 'Ice|Ghiaccio|Glace|Eis|Hielo', 'Blue where thick and free of bubbles', 'Azzurro dove è spesso e senza bolle', 'Bleue là où elle est épaisse et sans bulles', 'Blau, wo es dick und blasenfrei ist', 'Azul donde es grueso y sin burbujas'),
 };
-// Crystal systems: the shape of the cell that, repeated, builds the crystal.
-// cell: edges a, b, c and the angles α (b–c), β (a–c), γ (a–b).
+// Unit cells: the box of atoms that, repeated, builds the crystal. Its lattice
+// (P points at the corners only; C also on two opposite faces; I also in the
+// middle; F also on every face; R two more inside), edges a, b, c (Å) and angles
+// α (b–c), β (a–c), γ (a–b), rounded; from the usual structure refinements, as
+// in Wikipedia's and the Handbook of Mineralogy's entries. Solid solutions vary
+// by a few %. Feldspar and kaolinite in their usual base-centred cells.
+export const CELLS = {
+  quartz: ['P', 4.91, 4.91, 5.41, 90, 90, 120], kfeldspar: ['C', 8.63, 13.00, 7.19, 90, 116, 90], plagioclase: ['C', 8.14, 12.79, 7.16, 94.2, 116.6, 87.7],
+  biotite: ['C', 5.33, 9.26, 10.2, 90, 100, 90], muscovite: ['C', 5.20, 9.03, 20.11, 90, 95.8, 90], amphibole: ['C', 9.87, 18.06, 5.31, 90, 105.2, 90],
+  pyroxene: ['C', 9.70, 8.84, 5.27, 90, 107, 90], olivine: ['P', 4.76, 10.20, 5.98, 90, 90, 90], calcite: ['R', 4.99, 4.99, 17.06, 90, 90, 120],
+  dolomite: ['R', 4.80, 4.80, 16.00, 90, 90, 120], aragonite: ['P', 4.96, 7.96, 5.74, 90, 90, 90], clay: ['C', 5.15, 8.94, 7.39, 91.9, 105, 89.8],
+  gypsum: ['C', 6.28, 15.20, 6.52, 90, 127.4, 90], anhydrite: ['C', 6.99, 7.00, 6.25, 90, 90, 90], garnet: ['I', 11.53, 11.53, 11.53, 90, 90, 90],
+  chlorite: ['C', 5.35, 9.27, 14.27, 90, 96.4, 90], epidote: ['P', 8.89, 5.63, 10.15, 90, 115.4, 90], serpentine: ['C', 5.34, 9.25, 14.65, 90, 93.3, 90],
+  omphacite: ['P', 9.66, 8.81, 5.22, 90, 106.6, 90], kyanite: ['P', 7.13, 7.85, 5.57, 90, 101.1, 106], magnetite: ['F', 8.40, 8.40, 8.40, 90, 90, 90],
+  hematite: ['R', 5.04, 5.04, 13.77, 90, 90, 120], ice: ['P', 4.52, 4.52, 7.36, 90, 90, 120],
+};
+// Lattice: its word (English before the system's name, the others after it),
+// where the points are, and their places in the cell (parts of a, b, c).
+export const LATTICES = {
+  P: { names: ['Primitive', 'primitivo', 'primitif', 'primitiv', 'primitivo'], points: [], text: ['points at the corners only', 'punti solo ai vertici', 'nœuds aux sommets seulement', 'Punkte nur an den Ecken', 'puntos solo en los vértices'] },
+  C: { names: ['Base-centred', 'a basi centrate', 'à bases centrées', 'basiszentriert', 'centrado en las bases'], points: [[.5, .5, 0], [.5, .5, 1]], text: ['points at the corners and in the middle of two opposite faces', 'punti ai vertici e al centro di due facce opposte', 'nœuds aux sommets et au centre de deux faces opposées', 'Punkte an den Ecken und in der Mitte zweier gegenüberliegender Flächen', 'puntos en los vértices y en el centro de dos caras opuestas'] },
+  I: { names: ['Body-centred', 'a corpo centrato', 'centré', 'raumzentriert', 'centrado en el cuerpo'], points: [[.5, .5, .5]], text: ['points at the corners and one in the middle of the cell', 'punti ai vertici e uno al centro della cella', 'nœuds aux sommets et un au centre de la maille', 'Punkte an den Ecken und einer in der Mitte der Zelle', 'puntos en los vértices y uno en el centro de la celda'] },
+  F: { names: ['Face-centred', 'a facce centrate', 'à faces centrées', 'flächenzentriert', 'centrado en las caras'], points: [[.5, .5, 0], [.5, .5, 1], [.5, 0, .5], [.5, 1, .5], [0, .5, .5], [1, .5, .5]], text: ['points at the corners and in the middle of every face', 'punti ai vertici e al centro di ogni faccia', 'nœuds aux sommets et au centre de chaque face', 'Punkte an den Ecken und in der Mitte jeder Fläche', 'puntos en los vértices y en el centro de cada cara'] },
+  R: { names: ['Rhombohedral', 'romboedrico', 'rhomboédrique', 'rhomboedrisch', 'romboédrico'], points: [[2 / 3, 1 / 3, 1 / 3], [1 / 3, 2 / 3, 2 / 3]], text: ['points at the corners and two inside, at one and two thirds of the height', 'punti ai vertici e due all’interno, a un terzo e due terzi dell’altezza', 'nœuds aux sommets et deux à l’intérieur, au tiers et aux deux tiers de la hauteur', 'Punkte an den Ecken und zwei im Inneren, auf einem und zwei Dritteln der Höhe', 'puntos en los vértices y dos dentro, a un tercio y dos tercios de la altura'] },
+};
+// Crystal systems: what every cell of the system has in common.
 export const SYSTEMS = {
-  cubic: { cell: [1, 1, 1, 90, 90, 90], names: ['Cubic', 'Cubico', 'Cubique', 'Kubisch', 'Cúbico'], text: ['Three equal edges, all at right angles', 'Tre spigoli uguali, tutti ad angolo retto', 'Trois arêtes égales, toutes à angle droit', 'Drei gleiche Kanten, alle im rechten Winkel', 'Tres aristas iguales, todas en ángulo recto'] },
-  hexagonal: { prism: true, names: ['Hexagonal', 'Esagonale', 'Hexagonal', 'Hexagonal', 'Hexagonal'], text: ['A six-sided prism: turned by 60° it looks the same', 'Un prisma a sei lati: ruotato di 60° appare uguale', 'Un prisme à six côtés : tourné de 60°, il paraît identique', 'Ein sechsseitiges Prisma: um 60° gedreht sieht es gleich aus', 'Un prisma de seis lados: girado 60° parece igual'] },
-  trigonal: { cell: [1, 1, 1, 75, 75, 75], names: ['Trigonal', 'Trigonale', 'Trigonal', 'Trigonal', 'Trigonal'], text: ['Like a cube pulled along a diagonal: turned by 120° it looks the same', 'Come un cubo stirato lungo una diagonale: ruotato di 120° appare uguale', 'Comme un cube étiré selon une diagonale : tourné de 120°, il paraît identique', 'Wie ein entlang der Diagonale gezogener Würfel: um 120° gedreht sieht es gleich aus', 'Como un cubo estirado por una diagonal: girado 120° parece igual'] },
-  orthorhombic: { cell: [.75, 1.05, 1.35, 90, 90, 90], names: ['Orthorhombic', 'Ortorombico', 'Orthorhombique', 'Orthorhombisch', 'Ortorrómbico'], text: ['Three different edges, all at right angles, like a brick', 'Tre spigoli diversi, tutti ad angolo retto, come un mattone', 'Trois arêtes différentes, toutes à angle droit, comme une brique', 'Drei verschiedene Kanten, alle im rechten Winkel, wie ein Ziegelstein', 'Tres aristas distintas, todas en ángulo recto, como un ladrillo'] },
-  monoclinic: { cell: [.85, 1.1, 1.25, 90, 115, 90], names: ['Monoclinic', 'Monoclino', 'Monoclinique', 'Monoklin', 'Monoclínico'], text: ['A brick leaning in one direction', 'Un mattone inclinato in una direzione', 'Une brique penchée dans une direction', 'Ein in eine Richtung geneigter Ziegelstein', 'Un ladrillo inclinado en una dirección'] },
-  triclinic: { cell: [.85, 1.1, 1.25, 72, 112, 105], names: ['Triclinic', 'Triclino', 'Triclinique', 'Triklin', 'Triclínico'], text: ['Three different edges and no right angle', 'Tre spigoli diversi e nessun angolo retto', 'Trois arêtes différentes et aucun angle droit', 'Drei verschiedene Kanten und kein rechter Winkel', 'Tres aristas distintas y ningún ángulo recto'] },
+  cubic: { rule: 'a = b = c, α = β = γ = 90°', names: ['Cubic', 'Cubico', 'Cubique', 'Kubisch', 'Cúbico'], text: ['A cube: the same in three directions', 'Un cubo: uguale in tre direzioni', 'Un cube : identique dans trois directions', 'Ein Würfel: in drei Richtungen gleich', 'Un cubo: igual en tres direcciones'] },
+  hexagonal: { rule: 'a = b ≠ c, α = β = 90°, γ = 120°', names: ['Hexagonal', 'Esagonale', 'Hexagonal', 'Hexagonal', 'Hexagonal'], text: ['Three such cells make a six-sided prism; turned by 60° the crystal looks the same', 'Tre celle così formano un prisma a sei lati; ruotato di 60° il cristallo appare uguale', 'Trois mailles forment un prisme à six côtés ; tourné de 60°, le cristal paraît identique', 'Drei solche Zellen bilden ein sechsseitiges Prisma; um 60° gedreht sieht der Kristall gleich aus', 'Tres celdas así forman un prisma de seis lados; girado 60° el cristal parece igual'] },
+  trigonal: { rule: 'a = b ≠ c, α = β = 90°, γ = 120°', names: ['Trigonal', 'Trigonale', 'Trigonal', 'Trigonal', 'Trigonal'], text: ['The box of the hexagonal system, but the crystal looks the same only when turned by 120°', 'La stessa cella del sistema esagonale, ma il cristallo appare uguale solo ruotato di 120°', 'La maille du système hexagonal, mais le cristal ne paraît identique que tourné de 120°', 'Die Zelle des hexagonalen Systems, aber der Kristall sieht nur um 120° gedreht gleich aus', 'La celda del sistema hexagonal, pero el cristal solo parece igual girado 120°'] },
+  orthorhombic: { rule: 'a ≠ b ≠ c, α = β = γ = 90°', names: ['Orthorhombic', 'Ortorombico', 'Orthorhombique', 'Orthorhombisch', 'Ortorrómbico'], text: ['A brick: three different edges, all at right angles', 'Un mattone: tre spigoli diversi, tutti ad angolo retto', 'Une brique : trois arêtes différentes, toutes à angle droit', 'Ein Ziegelstein: drei verschiedene Kanten, alle im rechten Winkel', 'Un ladrillo: tres aristas distintas, todas en ángulo recto'] },
+  monoclinic: { rule: 'a ≠ b ≠ c, α = γ = 90°, β ≠ 90°', names: ['Monoclinic', 'Monoclino', 'Monoclinique', 'Monoklin', 'Monoclínico'], text: ['A brick leaning in one direction, by β − 90°', 'Un mattone inclinato in una direzione, di β − 90°', 'Une brique penchée dans une direction, de β − 90°', 'Ein in eine Richtung geneigter Ziegelstein, um β − 90°', 'Un ladrillo inclinado en una dirección, β − 90°'] },
+  triclinic: { rule: 'a ≠ b ≠ c, α ≠ β ≠ γ ≠ 90°', names: ['Triclinic', 'Triclino', 'Triclinique', 'Triklin', 'Triclínico'], text: ['A brick leaning in all directions: the least symmetrical system', 'Un mattone inclinato in tutte le direzioni: il sistema meno simmetrico', 'Une brique penchée dans toutes les directions : le système le moins symétrique', 'Ein in alle Richtungen geneigter Ziegelstein: das System mit der geringsten Symmetrie', 'Un ladrillo inclinado en todas las direcciones: el sistema menos simétrico'] },
   amorphous: { names: ['None (glass)', 'Nessuno (vetro)', 'Aucun (verre)', 'Keines (Glas)', 'Ninguno (vidrio)'], text: ['Atoms in no regular order: not a crystal', 'Atomi senza ordine regolare: non è un cristallo', 'Atomes sans ordre régulier : pas un cristal', 'Atome ohne regelmäßige Ordnung: kein Kristall', 'Átomos sin orden regular: no es un cristal'] },
 };
+// "Face-centred cubic" · "Cubico a facce centrate". A trigonal crystal with a
+// rhombohedral lattice keeps both words, as the system and the lattice differ.
+export const latticeName = (mineral, lang = 0) => { const system = SYSTEMS[MINERALS[mineral].system].names[lang], word = LATTICES[CELLS[mineral][0]].names[lang]; return lang ? `${system} ${word}` : `${word} ${system.toLowerCase()}`; };
 // Chemistry in % by weight: SiO₂, Al₂O₃, iron oxides, MgO, CaO, Na₂O, K₂O.
 export const OXIDES = ['SiO₂', 'Al₂O₃', 'FeO + Fe₂O₃', 'MgO', 'CaO', 'Na₂O', 'K₂O'];
 // g group, t texture, m main and x minor minerals, ox chemistry, from: the
@@ -132,24 +159,21 @@ export const SILICA = [[63, ['silica-rich (“acid” or felsic): light in colou
   [52, ['intermediate silica', 'silice intermedia', 'silice intermédiaire', 'mittlerer Kieselsäuregehalt', 'sílice intermedia']],
   [45, ['silica-poor (“basic” or mafic): dark and heavy, rich in iron and magnesium', 'povera di silice (“basica” o mafica): scura e pesante, ricca di ferro e magnesio', 'pauvre en silice (« basique » ou mafique) : sombre et lourde, riche en fer et magnésium', 'kieselsäurearm („basisch“ oder mafisch): dunkel und schwer, reich an Eisen und Magnesium', 'pobre en sílice («básica» o máfica): oscura y pesada, rica en hierro y magnesio']]];
 
-// The cell of a crystal system as line segments in a box of about ±1:
-// [x1, y1, x2, y2, hidden].
-export function cellLines({ cell, prism }) {
-  const rad = Math.PI / 180, turn = 28 * rad, tilt = 20 * rad;
+// A mineral's unit cell drawn in its true proportions, seen from above and to
+// the side: { lines: [[x1, y1, x2, y2, hidden]], points: [[x, y, centring]] }.
+export function drawCell([lattice, a, b, c, ...angles]) {
+  const rad = Math.PI / 180, turn = 28 * rad, tilt = 20 * rad, [al, be, ga] = angles.map(v => v * rad);
   const view = ([x, y, z]) => { const u = x * Math.cos(turn) - y * Math.sin(turn), d = x * Math.sin(turn) + y * Math.cos(turn); return [u, -(z * Math.cos(tilt) + d * Math.sin(tilt)), d * Math.cos(tilt) - z * Math.sin(tilt)]; };
-  let points, edges;
-  if (prism) {
-    points = [0, 1].flatMap(z => Array.from({ length: 6 }, (_, i) => [.75 * Math.cos(i * 60 * rad), .75 * Math.sin(i * 60 * rad), z * 1.2]));
-    edges = Array.from({ length: 6 }, (_, i) => [[i, (i + 1) % 6], [i + 6, (i + 1) % 6 + 6], [i, i + 6]]).flat();
-  } else {
-    const [a, b, c, al, be, ga] = cell.map((v, i) => i > 2 ? v * rad : v), cx = Math.cos(be), cy = (Math.cos(al) - Math.cos(be) * Math.cos(ga)) / Math.sin(ga);
-    const A = [a, 0, 0], B = [b * Math.cos(ga), b * Math.sin(ga), 0], C = [c * cx, c * cy, c * Math.sqrt(1 - cx * cx - cy * cy)];
-    points = Array.from({ length: 8 }, (_, i) => [0, 1, 2].map(k => (i & 1 ? A[k] : 0) + (i & 2 ? B[k] : 0) + (i & 4 ? C[k] : 0)));
-    edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
-  }
-  const middle = [0, 1, 2].map(k => points.reduce((s, p) => s + p[k], 0) / points.length), seen = points.map(p => view(p.map((v, k) => v - middle[k])));
-  // Hidden: edges whose neighbouring points all lie on one side in front…
-  // for a convex body, those not on the outline whose middle is farther than the centre.
+  const cx = Math.cos(be), cy = (Math.cos(al) - Math.cos(be) * Math.cos(ga)) / Math.sin(ga);
+  const A = [a, 0, 0], B = [b * Math.cos(ga), b * Math.sin(ga), 0], C = [c * cx, c * cy, c * Math.sqrt(1 - cx * cx - cy * cy)];
+  // (Placed so that the middle of the cell is at 0.)
+  const place = ([u, v, w]) => view([0, 1, 2].map(k => (u - .5) * A[k] + (v - .5) * B[k] + (w - .5) * C[k]));
+  const seen = Array.from({ length: 8 }, (_, i) => place([i & 1, i >> 1 & 1, i >> 2]));
+  const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  // Hidden: the three edges meeting at the farthest corner that is not on the outline.
   const outline = (i, j) => { let s = 0; for (const [k, p] of seen.entries()) { if (k === i || k === j) continue; const c = (seen[j][0] - seen[i][0]) * (p[1] - seen[i][1]) - (seen[j][1] - seen[i][1]) * (p[0] - seen[i][0]); if (Math.abs(c) < 1e-9) continue; if (s && Math.sign(c) !== s) return false; s = Math.sign(c); } return true; };
-  return edges.map(([i, j]) => [seen[i][0], seen[i][1], seen[j][0], seen[j][1], !outline(i, j) && (seen[i][2] + seen[j][2]) > 0]);
+  return {
+    lines: edges.map(([i, j]) => [seen[i][0], seen[i][1], seen[j][0], seen[j][1], !outline(i, j) && (seen[i][2] + seen[j][2]) > 0]),
+    points: [...seen.map(p => [p[0], p[1], false]), ...LATTICES[lattice].points.map(place).map(p => [p[0], p[1], true])],
+  };
 }

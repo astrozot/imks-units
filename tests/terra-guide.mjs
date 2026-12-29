@@ -3,11 +3,12 @@
 // Run with: node tests/terra-guide.mjs
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { ROCK_TEXTS, AGE_TEXTS, rockText, timeText, pictureName, formationArticle } from '../terra/rock-guide.js';
+import { ROCK_TEXTS, rockText, pictureName, formationArticle } from '../terra/rock-guide.js';
 import { ROCK_PICTURES } from '../terra/rock-pictures.js';
 import { parseAge } from '../terra/geology.js';
-import { TIME, UNITS, RANKS, articleLink, unitOf, unitsAt } from '../terra/time-scale.js';
-import { GROUPS, TEXTURES, MINERALS, SYSTEMS, OXIDES, ROCKS, SILICA, cellLines } from '../terra/rock-book.js';
+import { TIME, UNITS, RANKS, articleLink, unitOf, closestUnit, unitsAt } from '../terra/time-scale.js';
+import { timeText } from '../terra/time-texts.js';
+import { GROUPS, TEXTURES, MINERALS, CELLS, LATTICES, SYSTEMS, OXIDES, ROCKS, SILICA, latticeName, drawCell } from '../terra/rock-book.js';
 
 const source = readFileSync(new URL('../terra/geology.js', import.meta.url), 'utf8');
 const rocks = [...source.slice(source.indexOf('const ROCKS = ['), source.indexOf('export function rockType')).matchAll(/^ {2}\['([^']+)', \//gm)].map(m => m[1]);
@@ -24,12 +25,11 @@ for (const rock of rocks) {
 for (const rock of Object.keys(ROCK_TEXTS)) assert.ok(rocks.includes(rock), `unknown rock: ${rock}`);
 const files = readdirSync(new URL('../terra/rocks/', import.meta.url)).sort();
 assert.deepEqual(Object.values(ROCK_PICTURES).map(p => p.file).sort(), files, 'every picture is there and used');
-for (const [, , texts] of AGE_TEXTS) assert.equal(texts.length, 5);
-for (let i = 1; i < AGE_TEXTS.length; i++) assert.equal(AGE_TEXTS[i][1], AGE_TEXTS[i - 1][0], 'periods follow each other');
 
 assert.match(rockText('Dolomite', 'it'), /magnesio/); assert.match(rockText('Dolomite', 'xx'), /magnesium/); assert.equal(rockText(null), null); assert.equal(rockText('Glacier or lake'), null);
-const time = (name, language) => { const unit = unitOf(parseAge(name)); return unit && [unit.id, timeText(unit, language)]; };
-assert.equal(time('norico')[0], 'Triassic'); assert.match(time('norico')[1], /Pangaea/); assert.match(time('Olocene')[1], /ice ages/); assert.match(time('carnico inferiore e ladinico superiore', 'it')[1], /Pangea/);
+const time = (name, language) => { const unit = unitOf(parseAge(name)); return unit && [unit.id, Object.values(timeText(unit, language)).join(' ')]; };
+assert.equal(time('norico')[0], 'Triassic'); assert.match(time('norico')[1], /Pangaea/); assert.match(time('Olocene')[1], /ice ages/); assert.equal(time('carnico inferiore e ladinico superiore')[0], 'Triassic');
+assert.equal(closestUnit(parseAge('norico')).id, 'Upper Triassic'); assert.equal(closestUnit(parseAge('mesozoico')).id, 'Mesozoic');
 assert.equal(time('mesozoico')[0], 'Mesozoic', 'a long time: its era'); assert.equal(unitOf(null), null);
 
 // --- The time scale: every part inside its whole, one after the other, named in five languages.
@@ -37,9 +37,19 @@ const nested = (units, from, to) => { assert.equal(units[0].to, to); assert.equa
 nested(TIME, TIME.at(-1).from, 0);
 for (const u of UNITS) {
   assert.equal(u.names.length, 5, u.id); assert.ok(RANKS[u.rank]); assert.match(u.color, /^#[0-9a-f]{6}$/i);
-  for (const language of ['en', 'it', 'fr', 'de', 'es']) { assert.ok(timeText(u, language), `${u.id} ${language}`); assert.match(articleLink(u, language), /^https:\/\/(en|it|fr|de|es)\.wikipedia\.org\/wiki\/\S+$/); }
+  for (const language of ['en', 'it', 'fr', 'de', 'es']) { const said = timeText(u, language); assert.ok(said.short && said.more, `${u.id} ${language}`); assert.match(articleLink(u, language), /^https:\/\/(en|it|fr|de|es)\.wikipedia\.org\/wiki\/\S+$/); }
 }
-assert.deepEqual(unitsAt(parseAge('norico')).map(u => u.id).sort(), ['Upper Triassic', 'Mesozoic', 'Phanerozoic', 'Triassic'].sort());
+assert.deepEqual(unitsAt(parseAge('norico')).map(u => u.id).sort(), ['Mesozoic', 'Norian', 'Phanerozoic', 'Triassic', 'Upper Triassic']);
+// No sentence is said of two units (an age has its epoch's text).
+for (const language of ['en', 'it', 'fr', 'de', 'es']) {
+  const seen = new Map();
+  for (const u of UNITS.filter(u => u.rank !== 'age')) for (const sentence of Object.values(timeText(u, language)).join(' ').split(/(?<=\.) /)) if (sentence.length > 25) { assert.ok(!seen.has(sentence), `${language}: ${u.id} and ${seen.get(sentence)}: ${sentence}`); seen.set(sentence, u.id); }
+}
+// The chart's own colours and dates (version 2026-06), a few of each rank, and
+// the same dates as the rock lookup's.
+const unit = id => UNITS.find(u => u.id === id);
+for (const [id, color, from, to] of [['Phanerozoic', '#9ad9dd', 538.8, 0], ['Mesozoic', '#67c5ca', 251.902, 66], ['Triassic', '#812b92', 251.902, 201.4], ['Cretaceous', '#7fc64e', 143.1, 66], ['Holocene', '#feebd2', .0117, 0], ['Pennsylvanian', '#7ebcc6', 323.4, 298.9], ['Oligocene', '#fec07a', 33.9, 23.04], ['Norian', '#d6aad3', 227.3, 205.7]]) assert.deepEqual([unit(id).color, unit(id).from, unit(id).to], [color, from, to], id);
+for (const u of UNITS.filter(u => ['age', 'period', 'era'].includes(u.rank) && !/Stage|Pleistocene/.test(u.id))) { const age = parseAge(u.id); if (age?.label === u.id) assert.deepEqual([age.from, age.to], [u.from, u.to], `geology.js: ${u.id}`); }
 
 // --- The rock book: every rock described, every name used in it known.
 for (const rock of rocks.filter(r => ROCK_TEXTS[r])) assert.ok(ROCKS[rock], `book: ${rock}`);
@@ -49,7 +59,15 @@ for (const [rock, r] of Object.entries(ROCKS)) {
   if (r.ox) { assert.equal(r.ox.length, OXIDES.length, rock); const sum = r.ox.reduce((a, b) => a + b); assert.ok(sum > 85 && sum <= 102, `${rock}: ${sum} %`); assert.ok(SILICA.some(([least]) => r.ox[0] >= least)); }
 }
 for (const [id, m] of Object.entries(MINERALS)) { assert.ok(SYSTEMS[m.system], id); assert.equal(m.names.length, 5); assert.equal(m.look.length, 5); }
-for (const [id, s] of Object.entries(SYSTEMS)) if (id !== 'amorphous') assert.ok(cellLines(s).flat().slice(0, 4).every(Number.isFinite), id);
+// Every crystal has a cell that obeys its system.
+const right = { cubic: (a, b, c, al, be, ga) => a === b && b === c && [al, be, ga].every(v => v === 90), hexagonal: (a, b, c, al, be, ga) => a === b && al === 90 && be === 90 && ga === 120, orthorhombic: (a, b, c, al, be, ga) => [al, be, ga].every(v => v === 90), monoclinic: (a, b, c, al, be, ga) => al === 90 && be !== 90 && ga === 90, triclinic: (a, b, c, al, be, ga) => be !== 90 && ga !== 90 };
+right.trigonal = right.hexagonal;
+for (const [id, m] of Object.entries(MINERALS)) {
+  if (m.system === 'amorphous') { assert.equal(CELLS[id], undefined); continue; }
+  const [lattice, ...cell] = CELLS[id]; assert.ok(right[m.system](...cell), `${id}: ${m.system}`); assert.ok(lattice !== 'R' || m.system === 'trigonal');
+  const { lines, points } = drawCell(CELLS[id]); assert.equal(lines.length, 12); assert.equal(lines.filter(l => l[4]).length, 3, `${id}: three hidden edges`); assert.equal(points.length, 8 + LATTICES[lattice].points.length); assert.ok([...lines, ...points].flat().every(v => typeof v === 'boolean' || Number.isFinite(v)), id);
+}
+assert.equal(latticeName('magnetite'), 'Face-centred cubic'); assert.equal(latticeName('garnet', 1), 'Cubico a corpo centrato'); assert.equal(latticeName('calcite', 3), 'Trigonal rhomboedrisch');
 
 const pages = list => async () => ({ ok: true, json: async () => ({ query: { pages: Object.fromEntries(list.map((p, i) => [i, p])) } }) });
 const rock = { name: 'Dolomia principale', sourceId: 'it' };

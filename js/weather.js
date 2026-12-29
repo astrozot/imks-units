@@ -186,14 +186,15 @@ export const PLACE_MODELS = [
   { id: 'ecmwf_ifs', name: 'IFS', by: 'ECMWF' },
   { id: 'gfs_seamless', name: 'GFS', by: 'NOAA' },
 ];
-// Kept apart from the forecasts, which nearbyForecast looks through.
+// Kept apart from the forecasts, which nearbyForecast looks through. At
+// `elevation` (metres; omitted: the provider's terrain model), as loadForecast.
 const MODELS_CACHE = 'imks-data-weather-models';
-async function loadOfModels([lat, lon], what, models, hourly, read, { maxAge = WEATHER_MAX_AGE, offline = false, timeout, ensemble = false } = {}) {
-  const k = `${key(lat, lon)},${what}`, cached = await readCached(k, MODELS_CACHE), stale = cached && { ...cached, stale: true };
+async function loadOfModels([lat, lon], what, models, hourly, read, { elevation = null, maxAge = WEATHER_MAX_AGE, offline = false, timeout, ensemble = false } = {}) {
+  const k = `${key(lat, lon, elevation)},${what}`, cached = await readCached(k, MODELS_CACHE), stale = cached && { ...cached, stale: true };
   if (cached && Date.now() - cached.fetched < maxAge) return { ...cached, stale: false };
   if (isOffline(offline)) { if (stale) return stale; throw new Error('No forecast saved for this place (offline)'); }
   try {
-    const url = forecastURL([[round(lat, .01), round(lon, .01)]], null, hourly, undefined, models);
+    const url = forecastURL([[round(lat, .01), round(lon, .01)]], Number.isFinite(elevation) ? [elevation] : null, hourly, undefined, models);
     const { hourly: got } = await getJSON(ensemble ? url.replace('//api.open-meteo.com/v1/forecast', '//ensemble-api.open-meteo.com/v1/ensemble') : url, undefined, timeout);
     if (!got?.time?.length) throw new Error('Open-Meteo returned no forecast');
     const value = { format: FORMAT, fetched: Date.now(), time: got.time, ...read(got) };
@@ -273,6 +274,16 @@ export function withMedian(forecast, { time, models }) {
   });
   out.apparent = out.temperature.map((t, i) => shifted(forecast.apparent?.[i], forecast.temperature[i], t));
   return out;
+}
+// The forecast of a place (as loadForecast, whose options it takes) with the
+// medians of the models, all at the same elevation; `count`: how many models.
+// Without two models, or with only a nearby saved forecast, it is
+// loadForecast's own. Old models only beside a forecast as old.
+const MODELS_OLDER = 6 * HOUR;
+export async function loadMedianForecast(place, { timeout = 8000, ...options } = {}) {
+  const [own, all] = await Promise.all([loadForecast(place, options), loadModels(place, { ...options, timeout }).catch(() => null)]);
+  const count = Object.keys(all?.models ?? {}).length;
+  return count < 2 || own.nearby || all.fetched <= own.fetched - MODELS_OLDER ? own : { ...withMedian(own, all), count };
 }
 // The precipitation of several hours, from their `amounts`: { median, low,
 // high, count } of the models' own totals, or null with fewer than two that have all

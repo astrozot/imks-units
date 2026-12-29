@@ -902,12 +902,32 @@ html.short-view.pano-open { background: #16201e; }
 .mineral > div { flex: 1; min-width: 0; }
 .mineral p { margin: 2px 0; font-size: .88rem; }
 .mineral .formula { color: var(--muted); font-size: .82rem; }
-.mineral .cell { width: 62px; height: 62px; stroke-width: .05; color: var(--accent-2); }
+.mineral .cell { flex: none; width: 104px; height: 104px; color: var(--ink); }
+.mineral .cell line { stroke-width: 1.3px; vector-effect: non-scaling-stroke; }
+.mineral .cell circle { fill: currentColor; stroke: none; }
+.mineral .cell .centring { fill: var(--accent-2); }
 .mineral .hidden-edge { stroke-dasharray: .1 .08; opacity: .55; }
-.time-bar { position: relative; display: flex; height: 22px; margin: 4px 0 10px; border-radius: 5px; overflow: hidden; }
-.time-bar i { position: absolute; top: 0; bottom: 0; min-width: 3px; background: #111; box-shadow: 0 0 0 1px #fff; }
-.time-info { position: sticky; top: -6px; z-index: 1; margin: 8px 0; padding: 8px 12px; border-left: 6px solid; border-radius: 8px; background: var(--sunken); font-size: .88rem; }
-.time-info p { margin: 2px 0; }
+.mineral .crystal { margin-top: 4px; }
+.mineral .cell-size span { display: inline-block; margin-right: 10px; }
+.mineral .cell-size { font-size: .8rem; font-variant-numeric: tabular-nums; }
+.time-zoom { margin: 6px 0 4px; scroll-margin-top: 8px; }
+.time-bar { display: flex; height: 27px; border-radius: 4px; overflow: hidden; }
+.time-bar button { flex: none; min-width: 0; padding: 0; overflow: hidden; border: 0; border-right: 1px solid rgba(255, 255, 255, .7); border-radius: 0; font-size: .7rem; font-weight: 600; white-space: nowrap; }
+.time-bar button:last-child { border-right: 0; }
+.time-bar button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #111; }
+.time-mark { position: relative; height: 11px; }
+.time-mark i { position: absolute; bottom: 0; height: 2px; background: var(--ink); }
+.time-mark b { position: absolute; bottom: -1px; transform: translateX(-50%); font-size: 11px; line-height: 1; }
+.time-link { position: relative; display: flex; align-items: flex-end; justify-content: space-between; height: 17px; }
+.time-link svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .38; stroke: none; }
+.time-link small { position: relative; padding: 0 3px; font-size: .64rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.time-info { margin: 8px 0 14px; padding: 10px 12px; border-left: 6px solid; border-radius: 8px; background: var(--sunken); font-size: .92rem; }
+.time-info p { margin: 5px 0; }
+.time-info .time-title { margin-top: 0; font-size: 1.05rem; }
+.time-info .time-short { font-weight: 600; }
+.time-info .time-of { margin-top: 10px; color: var(--muted); font-size: .84rem; }
+.time-path { color: var(--muted); font-size: .84rem; }
+.time-path button { padding: 4px 0; border: 0; background: none; color: var(--accent-2); font: inherit; text-decoration: underline; }
 .time-table { font-size: .8rem; }
 .unit { display: flex; }
 .unit > div { flex: 1; min-width: 0; }
