@@ -25,7 +25,7 @@ const origin = `http://127.0.0.1:${server.address().port}`, browser = await chro
 try {
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
   let snapshot = 'test_snapshot', requestedTiles = [], baseRequests = 0, concurrent = 0, maximum = 0, providerRequests = 0, tileDelay = 2, offline = false, failMountains = false, buildingMountains = false, failArea = false;
-  let grass, low, high, jpeg, aerialRequests = 0, esriRequests = 0, ageaRequests = 0, trailRequests = 0, failTrails = false;
+  let grass, low, high, jpeg, aerialRequests = 0, surveyRequests = 0, esriRequests = 0, ageaRequests = 0, trailRequests = 0, failTrails = false;
   // One trail cell around the default map centre (Riva, z12 2171/1459 in z8 cell 135/91),
   // packed by tools/trails: a signed route along the middle of the fixture's hiking path.
   const g = lx => [(2171 * 4096 + lx) * 4, (1459 * 4096 + 2200) * 4], ways = path.join(os.tmpdir(), `terra-ways-${process.pid}`);
@@ -63,6 +63,7 @@ try {
     if (url.hostname === 'geoservices.buergernetz.bz.it') { aerialRequests++; return route.fulfill({ contentType: 'image/jpeg', body: jpeg, headers: { 'Access-Control-Allow-Origin': '*' } }); }
     // AgEA: Trentino is in the 2023 flight; other years have nothing there.
     if (url.hostname === 'geoportale.agea.gov.it') { ageaRequests++; return pathname.includes('AgEA_2023') ? route.fulfill({ contentType: 'image/jpeg', body: jpeg, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fulfill({ status: 404, body: '', headers: { 'Access-Control-Allow-Origin': '*' } }); }
+    if (url.hostname === 'sinacloud.isprambiente.it') { surveyRequests++; return route.fulfill({ contentType: 'image/png', body: grass, headers: { 'Access-Control-Allow-Origin': '*' } }); }
     if (url.hostname === 'server.arcgisonline.com') { esriRequests++; return route.fulfill({ contentType: 'image/jpeg', body: jpeg, headers: { 'Access-Control-Allow-Origin': '*' } }); }
     if (url.hostname === 'planetarycomputer.microsoft.com') return route.fulfill({ contentType: 'image/png', body: grass, headers: { 'Access-Control-Allow-Origin': '*' } });
     if (url.hostname === 'terra-trails.marco-lombardi.workers.dev') {
@@ -290,15 +291,20 @@ try {
   await page.waitForFunction(() => !document.querySelector('#area-aerial').disabled && /South Tyrol/.test(document.querySelector('#area-aerial-info').textContent));
   failTrails = true; const trailsBefore = trailRequests;
   await page.fill('#area-name', 'Aerial area'); await page.check('#area-aerial');
+  await page.waitForFunction(() => /ISPRA.*rock types and survey maps/.test(document.querySelector('#area-geology-info').textContent)); await page.check('#area-geology');
   await page.click('#download-area');
   await page.waitForFunction(() => document.querySelector('#area-progress').textContent.includes('saved and verified'), null, { timeout: 90000 });
   const aerialRegion = await page.evaluate(async () => (await (await import('/terra/storage.js')).read('regions')).find(record => record.name === 'Aerial area'));
   assert.ok(aerialRegion.aerialTiles > 100 && aerialRegion.aerialMaxZoom === 16 && aerialRequests + ageaRequests >= aerialRegion.aerialTiles, JSON.stringify({ tiles: aerialRegion.aerialTiles, zoom: aerialRegion.aerialMaxZoom, aerialRequests, ageaRequests }));
   assert.equal(esriRequests, 0, 'Esri imagery is never saved');
+  // The geological map in both styles; the surveys that did not answer (Macrostrat, Austria: z6-8) are left out.
+  assert.ok(aerialRegion.geologyTiles > 100 && aerialRegion.geologyMaxZoom === 14 && aerialRegion.geologyMissing > 0 && aerialRegion.geologySources.includes('ISPRA'), JSON.stringify({ tiles: aerialRegion.geologyTiles, missing: aerialRegion.geologyMissing, zoom: aerialRegion.geologyMaxZoom }));
+  const surveysBefore = surveyRequests, rockTiles = await page.evaluate(async () => Promise.all(['rocks', 'geology'].map(async style => { const r = await fetch(`/terra/tiles/auto/${style}/14/8708/5795`); return [r.status, r.headers.get('content-type')]; })));
+  assert.deepEqual(rockTiles, [[200, 'image/webp'], [200, 'image/webp']]); assert.equal(surveyRequests, surveysBefore, 'geological tiles served from the area');
   // Trail cells are optional: a failing trail server leaves the area saved without them.
   assert.ok(trailRequests > trailsBefore && !aerialRegion.trailCells, 'Area saved without unavailable trail cells');
   failTrails = false;
-  assert.ok(await page.locator('#saved-packs .pack', { hasText: 'Aerial area' }).locator('.badge', { hasText: 'Aerial photos' }).isVisible());
+  for (const badge of ['Aerial photos', 'Geological map']) assert.ok(await page.locator('#saved-packs .pack', { hasText: 'Aerial area' }).locator('.badge', { hasText: badge }).isVisible());
   const aerialBefore = aerialRequests;
   const served = await page.evaluate(async () => {
     const z = 16, n = 2 ** z, x = Math.floor((11.35 + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(46.5 * Math.PI / 180)) / Math.PI) / 2 * n);

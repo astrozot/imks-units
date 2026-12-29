@@ -65,6 +65,8 @@ export const MINERALS = {
   serpentine: M('Mg₃Si₂O₅(OH)₄', 'monoclinic', '2.5–4', 'Serpentine|Serpentino|Serpentine|Serpentin|Serpentina', 'Dark green, waxy; one form, chrysotile, is asbestos', 'Verde scuro, ceroso; una varietà, il crisotilo, è amianto', 'Vert foncé, cireuse ; une variété, le chrysotile, est de l’amiante', 'Dunkelgrün, wachsartig; eine Form, Chrysotil, ist Asbest', 'Verde oscuro, cerosa; una variedad, el crisotilo, es amianto'),
   omphacite: M('(Ca,Na)(Mg,Fe,Al)Si₂O₆', 'monoclinic', '5–6', 'Omphacite|Onfacite|Omphacite|Omphacit|Onfacita', 'Bright green pyroxene, formed only at high pressure', 'Pirosseno verde vivo, che si forma solo ad alta pressione', 'Pyroxène vert vif, formé seulement à haute pression', 'Leuchtend grüner Pyroxen, nur unter hohem Druck gebildet', 'Piroxeno verde vivo, formado solo a alta presión'),
   kyanite: M('Al₂SiO₅', 'triclinic', '4.5–7', 'Kyanite|Cianite|Disthène|Disthen (Kyanit)|Cianita', 'Sky-blue blades', 'Lame azzurre', 'Lames bleu ciel', 'Himmelblaue Leisten', 'Láminas azul celeste'),
+  andalusite: M('Al₂SiO₅', 'orthorhombic', '6.5–7.5', 'Andalusite|Andalusite|Andalousite|Andalusit|Andalucita', 'Pink or grey square prisms, sometimes with a dark cross inside', 'Prismi a sezione quadrata, rosa o grigi, a volte con una croce scura all’interno', 'Prismes carrés roses ou gris, parfois avec une croix sombre à l’intérieur', 'Rosa oder graue Prismen mit quadratischem Querschnitt, manchmal mit dunklem Kreuz im Inneren', 'Prismas de sección cuadrada, rosas o grises, a veces con una cruz oscura dentro'),
+  tourmaline: M('NaFe₃Al₆(BO₃)₃Si₆O₁₈(OH)₄', 'trigonal', '7–7.5', 'Tourmaline (schorl)|Tormalina (schorlite)|Tourmaline (schorl)|Turmalin (Schörl)|Turmalina (chorlo)', 'Shiny black rods, grooved lengthwise, rounded triangles in section', 'Bastoncini neri lucenti, striati per il lungo, a sezione triangolare arrotondata', 'Baguettes noires brillantes, striées en long, à section en triangle arrondi', 'Glänzende schwarze Stäbe, längs gestreift, mit rundlich dreieckigem Querschnitt', 'Barritas negras brillantes, estriadas a lo largo, de sección triangular redondeada'),
   magnetite: M('Fe₃O₄', 'cubic', '5.5–6.5', 'Magnetite|Magnetite|Magnétite|Magnetit|Magnetita', 'Tiny black metallic grains that attract a compass needle', 'Granuli neri metallici che attirano l’ago della bussola', 'Petits grains noirs métalliques qui attirent l’aiguille de la boussole', 'Winzige schwarze metallische Körner, die die Kompassnadel anziehen', 'Diminutos granos negros metálicos que atraen la aguja de la brújula'),
   hematite: M('Fe₂O₃', 'trigonal', '5–6', 'Hematite|Ematite|Hématite|Hämatit|Hematites', 'The red of red rocks, even in traces', 'Il rosso delle rocce rosse, anche in tracce', 'Le rouge des roches rouges, même en traces', 'Das Rot roter Gesteine, schon in Spuren', 'El rojo de las rocas rojas, incluso en trazas'),
   glass: M('SiO₂ + …', 'amorphous', '5–6', 'Volcanic glass|Vetro vulcanico|Verre volcanique|Vulkanisches Glas|Vidrio volcánico', 'Lava frozen too fast for crystals to grow', 'Lava solidificata troppo in fretta per formare cristalli', 'Lave figée trop vite pour former des cristaux', 'Lava, die zu schnell für Kristalle erstarrte', 'Lava solidificada demasiado deprisa para formar cristales'),
@@ -72,7 +74,7 @@ export const MINERALS = {
 };
 // Unit cells: the box of atoms that, repeated, builds the crystal. Its lattice
 // (P points at the corners only; C also on two opposite faces; I also in the
-// middle; F also on every face; R two more inside), edges a, b, c (Å) and angles
+// middle; F also on every face; R two more inside, or a smaller leaning cell with none), edges a, b, c (Å) and angles
 // α (b–c), β (a–c), γ (a–b), rounded; from the usual structure refinements, as
 // in Wikipedia's and the Handbook of Mineralogy's entries. Solid solutions vary
 // by a few %. Feldspar and kaolinite in their usual base-centred cells.
@@ -83,17 +85,17 @@ export const CELLS = {
   dolomite: ['R', 4.80, 4.80, 16.00, 90, 90, 120], aragonite: ['P', 4.96, 7.96, 5.74, 90, 90, 90], clay: ['C', 5.15, 8.94, 7.39, 91.9, 105, 89.8],
   gypsum: ['C', 6.28, 15.20, 6.52, 90, 127.4, 90], anhydrite: ['C', 6.99, 7.00, 6.25, 90, 90, 90], garnet: ['I', 11.53, 11.53, 11.53, 90, 90, 90],
   chlorite: ['C', 5.35, 9.27, 14.27, 90, 96.4, 90], epidote: ['P', 8.89, 5.63, 10.15, 90, 115.4, 90], serpentine: ['C', 5.34, 9.25, 14.65, 90, 93.3, 90],
-  omphacite: ['P', 9.66, 8.81, 5.22, 90, 106.6, 90], kyanite: ['P', 7.13, 7.85, 5.57, 90, 101.1, 106], magnetite: ['F', 8.40, 8.40, 8.40, 90, 90, 90],
+  omphacite: ['P', 9.66, 8.81, 5.22, 90, 106.6, 90], kyanite: ['P', 7.13, 7.85, 5.57, 90, 101.1, 106], andalusite: ['P', 7.80, 7.90, 5.56, 90, 90, 90], tourmaline: ['R', 15.99, 15.99, 7.20, 90, 90, 120], magnetite: ['F', 8.40, 8.40, 8.40, 90, 90, 90],
   hematite: ['R', 5.04, 5.04, 13.77, 90, 90, 120], ice: ['P', 4.52, 4.52, 7.36, 90, 90, 120],
 };
 // Lattice: its word (English before the system's name, the others after it),
-// where the points are, and their places in the cell (parts of a, b, c).
+// and where the points are.
 export const LATTICES = {
-  P: { names: ['Primitive', 'primitivo', 'primitif', 'primitiv', 'primitivo'], points: [], text: ['points at the corners only', 'punti solo ai vertici', 'nœuds aux sommets seulement', 'Punkte nur an den Ecken', 'puntos solo en los vértices'] },
-  C: { names: ['Base-centred', 'a basi centrate', 'à bases centrées', 'basiszentriert', 'centrado en las bases'], points: [[.5, .5, 0], [.5, .5, 1]], text: ['points at the corners and in the middle of two opposite faces', 'punti ai vertici e al centro di due facce opposte', 'nœuds aux sommets et au centre de deux faces opposées', 'Punkte an den Ecken und in der Mitte zweier gegenüberliegender Flächen', 'puntos en los vértices y en el centro de dos caras opuestas'] },
-  I: { names: ['Body-centred', 'a corpo centrato', 'centré', 'raumzentriert', 'centrado en el cuerpo'], points: [[.5, .5, .5]], text: ['points at the corners and one in the middle of the cell', 'punti ai vertici e uno al centro della cella', 'nœuds aux sommets et un au centre de la maille', 'Punkte an den Ecken und einer in der Mitte der Zelle', 'puntos en los vértices y uno en el centro de la celda'] },
-  F: { names: ['Face-centred', 'a facce centrate', 'à faces centrées', 'flächenzentriert', 'centrado en las caras'], points: [[.5, .5, 0], [.5, .5, 1], [.5, 0, .5], [.5, 1, .5], [0, .5, .5], [1, .5, .5]], text: ['points at the corners and in the middle of every face', 'punti ai vertici e al centro di ogni faccia', 'nœuds aux sommets et au centre de chaque face', 'Punkte an den Ecken und in der Mitte jeder Fläche', 'puntos en los vértices y en el centro de cada cara'] },
-  R: { names: ['Rhombohedral', 'romboedrico', 'rhomboédrique', 'rhomboedrisch', 'romboédrico'], points: [[2 / 3, 1 / 3, 1 / 3], [1 / 3, 2 / 3, 2 / 3]], text: ['points at the corners and two inside, at one and two thirds of the height', 'punti ai vertici e due all’interno, a un terzo e due terzi dell’altezza', 'nœuds aux sommets et deux à l’intérieur, au tiers et aux deux tiers de la hauteur', 'Punkte an den Ecken und zwei im Inneren, auf einem und zwei Dritteln der Höhe', 'puntos en los vértices y dos dentro, a un tercio y dos tercios de la altura'] },
+  P: { names: ['Primitive', 'primitivo', 'primitif', 'primitiv', 'primitivo'], text: ['points at the corners only', 'punti solo ai vertici', 'nœuds aux sommets seulement', 'Punkte nur an den Ecken', 'puntos solo en los vértices'] },
+  C: { names: ['Base-centred', 'a basi centrate', 'à bases centrées', 'basiszentriert', 'centrado en las bases'], text: ['points at the corners and in the middle of two opposite faces', 'punti ai vertici e al centro di due facce opposte', 'nœuds aux sommets et au centre de deux faces opposées', 'Punkte an den Ecken und in der Mitte zweier gegenüberliegender Flächen', 'puntos en los vértices y en el centro de dos caras opuestas'] },
+  I: { names: ['Body-centred', 'a corpo centrato', 'centré', 'raumzentriert', 'centrado en el cuerpo'], text: ['points at the corners and one in the middle of the cell', 'punti ai vertici e uno al centro della cella', 'nœuds aux sommets et un au centre de la maille', 'Punkte an den Ecken und einer in der Mitte der Zelle', 'puntos en los vértices y uno en el centro de la celda'] },
+  F: { names: ['Face-centred', 'a facce centrate', 'à faces centrées', 'flächenzentriert', 'centrado en las caras'], text: ['points at the corners and in the middle of every face', 'punti ai vertici e al centro di ogni faccia', 'nœuds aux sommets et au centre de chaque face', 'Punkte an den Ecken und in der Mitte jeder Fläche', 'puntos en los vértices y en el centro de cada cara'] },
+  R: { names: ['Rhombohedral', 'romboedrico', 'rhomboédrique', 'rhomboedrisch', 'romboédrico'], text: ['points at the corners and two inside, at one and two thirds of the height', 'punti ai vertici e due all’interno, a un terzo e due terzi dell’altezza', 'nœuds aux sommets et deux à l’intérieur, au tiers et aux deux tiers de la hauteur', 'Punkte an den Ecken und zwei im Inneren, auf einem und zwei Dritteln der Höhe', 'puntos en los vértices y dos dentro, a un tercio y dos tercios de la altura'] },
 };
 // Crystal systems: what every cell of the system has in common.
 export const SYSTEMS = {
@@ -141,6 +143,9 @@ export const ROCKS = {
   'Greenstone': { g: 'metamorphic', t: 'massive', m: ['chlorite', 'epidote', 'amphibole', 'plagioclase'], x: ['calcite', 'magnetite'], from: ['Basalt', 'Gabbro'], tc: '300–500' },
   'Amphibolite': { g: 'metamorphic', t: 'schistose', m: ['amphibole', 'plagioclase'], x: ['garnet', 'epidote', 'quartz', 'biotite'], from: ['Basalt', 'Gabbro'], tc: '500–750' },
   'Serpentinite': { g: 'metamorphic', t: 'massive', m: ['serpentine'], x: ['magnetite', 'chlorite', 'olivine'], tc: '< 500' },
+  'Peridotite': { g: 'intrusive', t: 'coarse', m: ['olivine', 'pyroxene'], x: ['garnet', 'serpentine', 'magnetite'], ox: [44, 4, 12, 31, 5, 1, 0] },
+  'Hornfels': { g: 'metamorphic', t: 'massive', m: ['quartz', 'biotite'], x: ['andalusite', 'plagioclase', 'garnet'], from: ['Shale and claystone', 'Marl'], tc: '> 400' },
+  'Pegmatite': { g: 'intrusive', t: 'coarse', m: ['quartz', 'kfeldspar', 'plagioclase'], x: ['muscovite', 'tourmaline', 'garnet'], ox: [74, 15, 1, 0, 1, 4, 5] },
   'Marble': { g: 'metamorphic', t: 'sugary', m: ['calcite'], x: ['dolomite', 'muscovite', 'quartz'], from: ['Limestone', 'Dolomite'], tc: '> 300' },
   'Quartzite': { g: 'metamorphic', t: 'sugary', m: ['quartz'], x: ['muscovite', 'kfeldspar'], from: ['Sandstone', 'Chert and radiolarite'], tc: '> 300' },
   'Granulite': { g: 'metamorphic', t: 'massive', m: ['kfeldspar', 'plagioclase', 'quartz', 'pyroxene'], x: ['garnet', 'kyanite'], from: ['Gneiss', 'Gabbro'], tc: '> 750' },
@@ -157,23 +162,19 @@ export const ROCKS = {
 // By silica, as igneous rocks are sorted: [least %, names].
 export const SILICA = [[63, ['silica-rich (“acid” or felsic): light in colour', 'ricca di silice (“acida” o felsica): di colore chiaro', 'riche en silice (« acide » ou felsique) : de couleur claire', 'kieselsäurereich („sauer“ oder felsisch): helle Farbe', 'rica en sílice («ácida» o félsica): de color claro']],
   [52, ['intermediate silica', 'silice intermedia', 'silice intermédiaire', 'mittlerer Kieselsäuregehalt', 'sílice intermedia']],
-  [45, ['silica-poor (“basic” or mafic): dark and heavy, rich in iron and magnesium', 'povera di silice (“basica” o mafica): scura e pesante, ricca di ferro e magnesio', 'pauvre en silice (« basique » ou mafique) : sombre et lourde, riche en fer et magnésium', 'kieselsäurearm („basisch“ oder mafisch): dunkel und schwer, reich an Eisen und Magnesium', 'pobre en sílice («básica» o máfica): oscura y pesada, rica en hierro y magnesio']]];
+  [45, ['silica-poor (“basic” or mafic): dark and heavy, rich in iron and magnesium', 'povera di silice (“basica” o mafica): scura e pesante, ricca di ferro e magnesio', 'pauvre en silice (« basique » ou mafique) : sombre et lourde, riche en fer et magnésium', 'kieselsäurearm („basisch“ oder mafisch): dunkel und schwer, reich an Eisen und Magnesium', 'pobre en sílice («básica» o máfica): oscura y pesada, rica en hierro y magnesio']],
+  [0, ['very poor in silica (ultrabasic or ultramafic): dark, very heavy, mostly iron and magnesium minerals', 'poverissima di silice (ultrabasica o ultramafica): scura, molto pesante, quasi tutta minerali di ferro e magnesio', 'très pauvre en silice (ultrabasique ou ultramafique) : sombre, très lourde, surtout des minéraux de fer et de magnésium', 'sehr kieselsäurearm (ultrabasisch oder ultramafisch): dunkel, sehr schwer, fast nur Eisen- und Magnesiumminerale', 'muy pobre en sílice (ultrabásica o ultramáfica): oscura, muy pesada, casi toda de minerales de hierro y magnesio']]];
 
-// A mineral's unit cell drawn in its true proportions, seen from above and to
-// the side: { lines: [[x1, y1, x2, y2, hidden]], points: [[x, y, centring]] }.
-export function drawCell([lattice, a, b, c, ...angles]) {
-  const rad = Math.PI / 180, turn = 28 * rad, tilt = 20 * rad, [al, be, ga] = angles.map(v => v * rad);
-  const view = ([x, y, z]) => { const u = x * Math.cos(turn) - y * Math.sin(turn), d = x * Math.sin(turn) + y * Math.cos(turn); return [u, -(z * Math.cos(tilt) + d * Math.sin(tilt)), d * Math.cos(tilt) - z * Math.sin(tilt)]; };
-  const cx = Math.cos(be), cy = (Math.cos(al) - Math.cos(be) * Math.cos(ga)) / Math.sin(ga);
-  const A = [a, 0, 0], B = [b * Math.cos(ga), b * Math.sin(ga), 0], C = [c * cx, c * cy, c * Math.sqrt(1 - cx * cx - cy * cy)];
-  // (Placed so that the middle of the cell is at 0.)
-  const place = ([u, v, w]) => view([0, 1, 2].map(k => (u - .5) * A[k] + (v - .5) * B[k] + (w - .5) * C[k]));
-  const seen = Array.from({ length: 8 }, (_, i) => place([i & 1, i >> 1 & 1, i >> 2]));
-  const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
-  // Hidden: the three edges meeting at the farthest corner that is not on the outline.
-  const outline = (i, j) => { let s = 0; for (const [k, p] of seen.entries()) { if (k === i || k === j) continue; const c = (seen[j][0] - seen[i][0]) * (p[1] - seen[i][1]) - (seen[j][1] - seen[i][1]) * (p[0] - seen[i][0]); if (Math.abs(c) < 1e-9) continue; if (s && Math.sign(c) !== s) return false; s = Math.sign(c); } return true; };
-  return {
-    lines: edges.map(([i, j]) => [seen[i][0], seen[i][1], seen[j][0], seen[j][1], !outline(i, j) && (seen[i][2] + seen[j][2]) > 0]),
-    points: [...seen.map(p => [p[0], p[1], false]), ...LATTICES[lattice].points.map(place).map(p => [p[0], p[1], true])],
-  };
-}
+// Drawings of the cells (crystals/*.svg), from Wikipedia: one per system and
+// lattice of the minerals above (the cubic ones with a wider frame). Trigonal and hexagonal cells share a shape.
+const WIKI = 'https://commons.wikimedia.org/wiki/File:', DRAWN = 'Daniel Mayer, DrBob, Stannered';
+export const SCHEMES = {
+  'cubic I': { file: 'cubic-i.svg', page: `${WIKI}Cubic-body-centered.svg`, author: DRAWN }, 'cubic F': { file: 'cubic-f.svg', page: `${WIKI}Cubic-face-centered.svg`, author: DRAWN },
+  'hexagonal P': { file: 'hexagonal-p.svg', page: `${WIKI}Hexagonal_latticeFRONT.svg`, author: 'Bor75' }, 'trigonal R': { file: 'trigonal-r.svg', page: `${WIKI}Rhombohedral.svg`, author: DRAWN },
+  'orthorhombic P': { file: 'orthorhombic-p.svg', page: `${WIKI}Orthorhombic.svg`, author: DRAWN }, 'orthorhombic C': { file: 'orthorhombic-c.svg', page: `${WIKI}Orthorhombic-base-centered.svg`, author: DRAWN },
+  'monoclinic P': { file: 'monoclinic-p.svg', page: `${WIKI}Monoclinic.svg`, author: DRAWN }, 'monoclinic C': { file: 'monoclinic-c.svg', page: `${WIKI}Base-centered_monoclinic.svg`, author: DRAWN },
+  'triclinic P': { file: 'triclinic-p.svg', page: `${WIKI}Triclinic.svg`, author: DRAWN }, 'triclinic C': { file: 'triclinic-c.svg', page: `${WIKI}Triclinic.svg`, author: DRAWN, changed: true },
+};
+export const schemeOf = mineral => { const system = MINERALS[mineral].system, lattice = CELLS[mineral]?.[0]; return lattice ? `${system === 'trigonal' && lattice === 'P' ? 'hexagonal' : system} ${lattice}` : null; };
+// A rhombohedral crystal's small cell, as drawn: [a, α], from its hexagonal one.
+export const rhombohedral = ([, a, , c]) => [Math.sqrt(3 * a * a + c * c) / 3, 2 * Math.asin(1.5 / Math.sqrt(3 + (c / a) ** 2)) * 180 / Math.PI];

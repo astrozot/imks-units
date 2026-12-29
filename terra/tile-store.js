@@ -11,6 +11,9 @@
     if (kind === 'dem') return `https://tiles.mapterhorn.com/${tile}.webp`;
     // Aerial tiles can be drawn from several national sources: not one URL.
     if (kind === 'aerial') return `https://terra.invalid/aerial/${tile}`;
+    // Geological tiles, drawn by Terra: rock types (their key starts with the
+    // palette's number), survey maps, and Macrostrat's vector units.
+    if (kind === 'rocks' || kind === 'geology' || kind === 'macrostrat') return `https://terra.invalid/${kind}/${tile}`;
     if (kind === 'trails') { const [, x, y] = tile.split('/').map(Number); return globalThis.TerraTrails.cellUrl(x, y); }
     if (kind === 'huts') { const [, x, y] = tile.split('/').map(Number); return globalThis.TerraTrails.hutsUrl(x, y); }
     throw new Error(`Unknown saved file kind: ${kind}`);

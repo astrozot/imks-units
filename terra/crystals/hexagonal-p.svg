@@ -1,0 +1,7 @@
+<svg width="333" height="381" version="1.1" viewBox="0 0 333 381" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+ <g id="a" fill="#999"><circle cx="324" cy="95" r="7"/><circle cx="112" cy="43" r="7"/><path d="m26 95 86-52h149l63 52-86 52m-149 0 172-104m-149 0 63 52 149 1e-6" fill="none" stroke="#999"/><circle cx="261" cy="43" r="7"/></g>
+ <use transform="translate(0 210)" xlink:href="#a"/><path d="m324 95v210m-63-262v210m-149-210v210" fill="none" stroke="#999"/>
+ <g fill="none" stroke-width="3.6"><path d="m26 305h148l64 52m-64-52 1-210" stroke="#999"/><path d="m238 147v210h-149m-63-262h149l63 52h-149l-63-52v210l63 52v-210" stroke="#000"/></g>
+ <circle cx="238" cy="147" r="7"/><circle cx="89" cy="147" r="7"/><circle cx="26" cy="95" r="7"/><circle cx="238" cy="357" r="7"/><circle cx="89" cy="357" r="7"/><circle cx="26" cy="305" r="7"/><circle cx="175" cy="95" r="7"/><circle cx="174" cy="305" r="7" fill="#999"/>
+ <g font-family="Times" font-size="39px" font-style="italic"><text x="36" y="351">a</text><text x="159" y="378">a</text><text x="3" y="215">c</text><text x="62" y="32" fill="#080" font-style="normal">γ = 120°<tspan x="94" y="116">γ</tspan></text></g>
+ <path d="m67 129c20-11 59-2 60 18" fill="none" stroke="#080" stroke-width="2"/></svg>

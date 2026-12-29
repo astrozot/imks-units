@@ -9,6 +9,7 @@ import { OSM_WATER_TILEJSON } from '../js/terrainosmwater.js';
 import { tilesAlong } from './offline-route.js';
 import './aerial-coverage.js';
 import './aerial.js';
+import './geology-tiles.js';
 import './trails.js';
 
 export const MAX_BASE_TILES = 3000, MAX_BASE_BYTES = 50_000_000, MAX_VECTOR_TILE = 2_000_000;
@@ -77,6 +78,20 @@ export function aerialPlan(bounds) {
   const sources = [...new Set(jobs.map(t => pick(t.z, t.x, t.y).name))];
   return { jobs, maxzoom, sources };
 }
+// The geological map for offline use, in both styles, from z6 to the deepest
+// zoom up to 14 (the surveys are at 1:100,000 or coarser) within the budget.
+export const MAX_GEOLOGY_TILES = 4000, MAX_GEOLOGY_ZOOM = 14, GEOLOGY_TILE_BYTES = 18_000;
+export function geologyPlan(bounds) {
+  const { savedKinds, PALETTE } = globalThis.TerraGeology, sources = new Set();
+  let jobs = [], maxzoom = null;
+  for (let z = 6; z <= MAX_GEOLOGY_ZOOM; z++) {
+    const level = tileJobs(bounds, z, z).flatMap(t => { const found = savedKinds(t.z, t.x, t.y); return found.kinds.map(kind => ({ ...t, kind, key: kind === 'rocks' ? `${PALETTE}/${t.key}` : t.key, sources: found.sources })); });
+    if (jobs.length + level.length > MAX_GEOLOGY_TILES) break;
+    jobs = jobs.concat(level); if (level.length) maxzoom = z;
+  }
+  for (const job of jobs) for (const s of job.sources) sources.add(s);
+  return { jobs, maxzoom, sources: [...sources] };
+}
 // Trail cells (signed routes, difficulty) and hut files for the area: a few small
 // files. Optional like the layers themselves: a file outside the built area, or
 // one that cannot be fetched, is left out and the area saves without it.
@@ -129,15 +144,15 @@ export async function downloadArea(options) {
   finally { await sweepSavedTiles().catch(() => {}); }
 }
 // `strip` ({ lines, legs, forecast }) in place of `bounds`: along a route.
-async function saveArea({ name, bounds, strip = null, signal, progress = () => {}, relay = TILE_RELAY, beforeCommit = async () => {}, walking = false, aerial = false }) {
+async function saveArea({ name, bounds, strip = null, signal, progress = () => {}, relay = TILE_RELAY, beforeCommit = async () => {}, walking = false, aerial = false, geology = false }) {
   const plan = strip ? stripPlan(strip.lines) : downloadPlan(bounds);
   bounds = strip ? plan.bounds : bounds;
-  const photos = aerial ? aerialPlan(bounds) : { jobs: [], maxzoom: null }, id = crypto.randomUUID(), writer = savedWriter(await sharedTiles());
+  const photos = aerial ? aerialPlan(bounds) : { jobs: [], maxzoom: null }, rocks = geology ? geologyPlan(bounds) : { jobs: [], maxzoom: null }, id = crypto.randomUUID(), writer = savedWriter(await sharedTiles());
   const controller = new AbortController(), abort = () => controller.abort(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
   const workSignal = controller.signal;
-  let done = 0, fetched = 0, reused = 0, baseBytes = 0, reserved = 0, index = 0, aerialBytes = 0, aerialTiles = 0, version, versions;
-  const total = plan.total + photos.jobs.length;
+  let done = 0, fetched = 0, reused = 0, baseBytes = 0, reserved = 0, index = 0, aerialBytes = 0, aerialTiles = 0, geologyMissing = 0, version, versions;
+  const total = plan.total + photos.jobs.length + rocks.jobs.length;
   // Written files are read back before committing; reused ones were checked when reused.
   const inventory = [], fresh = new Set();
   const file = {
@@ -164,7 +179,7 @@ async function saveArea({ name, bounds, strip = null, signal, progress = () => {
     progress(`Downloading tiles… 0/${total}`, 0);
     // At most four requests, including elevation requests. Reserve a full
     // maximum-size vector response before dispatching to stay below 50 MB.
-    const jobs = [...plan.base.map(tile => ({ ...tile, kind: 'base' })), ...plan.dem.map(tile => ({ ...tile, kind: 'dem' })), ...photos.jobs.map(tile => ({ ...tile, kind: 'aerial' }))];
+    const jobs = [...plan.base.map(tile => ({ ...tile, kind: 'base' })), ...plan.dem.map(tile => ({ ...tile, kind: 'dem' })), ...photos.jobs.map(tile => ({ ...tile, kind: 'aerial' })), ...rocks.jobs];
     const results = await Promise.allSettled(Array.from({ length: 4 }, async () => {
       while (index < jobs.length) {
         workSignal.throwIfAborted();
@@ -186,6 +201,19 @@ async function saveArea({ name, bounds, strip = null, signal, progress = () => {
             const { TerraAerial } = globalThis, image = await TerraAerial.loadTile(TerraAerial.pick(tile.z, tile.x, tile.y), tile.z, tile.x, tile.y, get);
             workSignal.throwIfAborted();
             if (image) { await file.put('aerial', tile.key, image.data, image.type); aerialTiles++; aerialBytes += image.data.byteLength; }
+            step();
+            continue;
+          }
+          if (tile.kind === 'rocks' || tile.kind === 'geology' || tile.kind === 'macrostrat') {
+            // Optional: a survey that does not answer leaves its tiles out.
+            let image = null;
+            const get = async url => { const response = await fetchTile(url, workSignal, { allowMissing: true, maxBytes: MAX_VECTOR_TILE }); return response.ok && response.status !== 204 ? { data: new Uint8Array(await response.arrayBuffer()), type: response.headers.get('Content-Type') } : null; };
+            try {
+              if (tile.kind !== 'macrostrat') image = await globalThis.TerraGeology.renderTile(tile.z, tile.x, tile.y, get, tile.kind === 'rocks' ? 'rocks' : 'maps');
+              else { const units = await get(`https://tiles.macrostrat.org/carto/${tile.key}.mvt`); image = units ? { data: units.data, type: 'application/x-protobuf', complete: true } : { complete: true }; }
+            } catch { image = null; }
+            workSignal.throwIfAborted();
+            if (!image?.complete) geologyMissing++; else if (image.data) await file.put(tile.kind, tile.key, image.data, image.type);
             step();
             continue;
           }
@@ -220,6 +248,9 @@ async function saveArea({ name, bounds, strip = null, signal, progress = () => {
     if (trailCells.length) Object.assign(region, { trailCells: trailCells.map(cell => cell.key), trailBytes: trailCells.reduce((sum, cell) => sum + cell.bytes, 0) });
     if (hutCells.length) Object.assign(region, { hutCells: hutCells.map(cell => cell.key) });
     if (aerialTiles) Object.assign(region, { aerialMaxZoom: photos.maxzoom, aerialTiles, aerialBytes, aerialSources: photos.sources });
+    const geological = inventory.filter(entry => ['rocks', 'geology', 'macrostrat'].includes(entry.kind));
+    if (geological.length) Object.assign(region, { geologyMaxZoom: rocks.maxzoom, geologyTiles: geological.length, geologyBytes: geological.reduce((sum, entry) => sum + entry.bytes, 0), geologySources: rocks.sources });
+    if (geologyMissing) region.geologyMissing = geologyMissing;
     await verifyRegion(region, { signal, progress, only: fresh });
     if (walking) {
       // One user-started download: the panoramas' water outlines share

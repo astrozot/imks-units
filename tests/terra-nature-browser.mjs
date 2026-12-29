@@ -99,12 +99,23 @@ try {
   // The geology page: the rock, then the time scale with its age marked.
   await page.locator('.rock-guide button', { hasText: 'Minerali e composizione' }).click();
   const book = page.locator('#geology-page'); await book.locator('h2', { hasText: 'Dolomia' }).waitFor();
-  assert.match(await book.textContent(), /Dolomite \(minerale\).*CaMg\(CO₃\)₂.*trigonale romboedrico.*a = b = 4,8 Å, c = 16 Å.*γ = 120°/); assert.ok(await book.locator('svg.cell').count() > 1); await shot('book-rock');
+  assert.match(await book.textContent(), /Dolomite \(minerale\).*CaMg\(CO₃\)₂.*trigonale romboedrico/); assert.equal(await book.locator('.geo-body img, .geo-body svg').count(), 0, 'the shapes are linked, not drawn'); await shot('book-rock');
+  // From a mineral to its shape, and back.
+  await book.locator('.mineral .crystal button').first().click();
+  assert.match(await book.locator('.scheme:has(.chosen)').textContent(), /Torna alla roccia.*Trigonale romboedrico.*Dolomite \(minerale\)a = 6,01.Åα = 47,1°.*a = b = 4,8.Å, c = 16.Å/); assert.ok(await book.locator('.scheme:has(.chosen) img').isVisible());
+  await page.waitForFunction(() => { const all = [...document.querySelectorAll('.scheme img')]; return all.length === 10 && all.every(i => i.naturalWidth > 0); }); await shot('book-crystals');
+  await book.locator('.scheme-back').click(); assert.equal(await book.locator('[aria-selected=true]').textContent(), 'Roccia');
   await book.locator('[role=tab]', { hasText: 'Tempo geologico' }).click();
   assert.deepEqual(await book.locator('button.here > span').allTextContents(), ['Fanerozoico', 'Mesozoico', 'Triassico', 'Triassico superiore']);
   assert.equal(await book.locator('.time-bar').count(), 5, 'the whole, then each part enlarged'); assert.equal(await book.locator('.time-mark b').count(), 5, 'the rock’s age on each');
-  assert.equal(await book.locator('.time-info a').getAttribute('href'), 'https://it.wikipedia.org/wiki/Triassico_superiore');
+  assert.equal(await book.locator('.time-info a').first().getAttribute('href'), 'https://it.wikipedia.org/wiki/Triassico_superiore');
   await book.locator('.time-bar button[title=Norico]').click(); assert.match(await book.locator('.time-info').textContent(), /Età: Norico.*Triassico superiore.*Dolomia Principale/);
+  // The Earth then, with this place on it.
+  await book.locator('.paleo-mark').waitFor(); await page.waitForFunction(() => document.querySelector('.paleo-map img').naturalWidth === 720);
+  assert.match(await book.locator('.paleo').textContent(), /Il mondo 215 milioni di anni fa.*Pangea.*Panthalassa.*Qui.*Questo luogo era a circa 2\d° di latitudine nord.*CC BY 4\.0/);
+  // The chosen part of a bar is always named, also where the bar has no room.
+  await book.locator('.time-table button', { hasText: 'Ediacarano' }).click();
+  assert.deepEqual(await book.locator('.time-link b').allTextContents(), ['Neoproterozoico']); assert.match(await book.locator('.paleo').textContent(), /580 milioni.*Gondwana.*non è segnato/);
   await book.locator('button', { hasText: /^Eocene/ }).click(); assert.match(await book.locator('.time-info').textContent(), /Epoca: Eocene.*Cenozoico › Paleogene.*Bolca/);
   assert.ok(await book.evaluate(e => e.scrollWidth <= e.clientWidth)); await shot('book-time');
   await book.locator('[data-geo-close]').click(); assert.equal(await book.isVisible(), false);

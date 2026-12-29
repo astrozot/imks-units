@@ -28,53 +28,64 @@ const safeLink = url => { try { const u = new URL(url); return u.protocol === 'h
 // --- Rock types. The earliest match in the first text that has one wins
 // (ties: the longer match, so "calcescisti" is calcschist, not schist).
 const ROCKS = [
-  ['Limestone', /\bcalcar[ei]\b|\bcalcaires?\b|kalk(stein|e|en)?\b|limestone/],
+  ['Limestone', /\bcalcar[ei]\b|\bcalcarenit|\boolit[ei]|\bcalcaires?\b|kalk(stein|e|en)?\b|limestone/],
   ['Dolomite', /dolomi[aet]|dolostone/],
   ['Marl', /\bmarn[ae]|mergel|\bmarls?\b/],
   ['Sandstone', /arenari[ae]|\barenit|sandstein|\bgres\b|sandstone/],
-  ['Conglomerate', /conglomerat|konglomerat/],
+  ['Conglomerate', /conglomerat|konglomerat|\bpudding|\banagenit|\bcepp[oi]\b/],
   ['Breccia', /\bbrecc|brekzie|\bbreche/],
   ['Shale and claystone', /\bargill|tonstein|tonschiefer|\bshale|claystone|mudstone|siltstone|siltit|\bpelit/],
-  ['Chert and radiolarite', /\bselc[ei]|radiolarit|\bchert|hornstein/],
+  ['Chert and radiolarite', /\bselc[ei]|radiolarit|\bchert|hornstein|\bdiaspr|\bftanit/],
   ['Gypsum', /\bgess[oi]|\bgips|\bgypse|gypsum|anhydrit|evaporit/],
   ['Flysch', /flysch/],
   ['Granite', /granit/],
+  ['Pegmatite', /pegmatit|\baplit/],
   ['Granodiorite', /granodiorit/],
-  ['Tonalite', /tonalit/],
-  ['Diorite', /\bdiorit/],
-  ['Gabbro', /gabbr/],
+  ['Tonalite', /tonalit|\bquar[zt]+o?diorit/],
+  ['Diorite', /\b(monzo)?diorit|monzonit/],
+  ['Gabbro', /gabbr|\beufotid/],
   ['Syenite', /sienit|syenit/],
-  ['Rhyolite (porphyry)', /porfid|porphyr|riolit|rhyolit|ignimbrit/],
-  ['Andesite', /andesit/],
-  ['Basalt', /basalt/],
-  ['Tuff', /\btuf[fo]|pyroclast|piroclast/],
+  ['Rhyolite (porphyry)', /porfid|porfiroid|porphyr|riolit|rhyolit|ignimbrit/],
+  ['Andesite', /andesit|\bporfirit[ei]\b/],
+  ['Basalt', /basalt|\bdiabas[ei]?\b|filon[ei] melanocratic/],
+  ['Tuff', /\btuf[fio]|pyroclast|piroclast|ialoclastit|hyaloclastit|agglomerat[io] vulcanic/],
   ['Gneiss', /gneis/],
   ['Mica schist', /micascist|glimmerschiefer|micaschist|mica schist/],
   ['Calcschist', /calcescist|kalkschiefer|calcschist|bundnerschiefer|schistes lustres/],
   ['Phyllite', /fillad|phyllit|phyllade/],
-  ['Schist', /\bscist|schiefer|schist/],
-  ['Greenstone', /prasinit|grunschiefer|greenschist|greenstone|ophiolit|metabasalt|metabasit/],
+  ['Schist', /\bscist|\bparascist|schiefer|schist/],
+  ['Greenstone', /prasinit|grunschiefer|greenschist|greenstone|ophiolit|\bofiolit|metabasalt|metabasit/],
   ['Amphibolite', /anfibolit|amphibolit/],
   ['Serpentinite', /serpentin/],
+  ['Peridotite', /peridotit|lherzolit|harzburgit|\bdunit/],
+  ['Hornfels', /hornfels|cornubianit|\bcornean/],
   ['Marble', /\bmarm[oi]\b|marmor|\bmarbre|marble/],
   ['Quartzite', /quarzit|quartzit/],
-  ['Granulite', /granulit/],
+  ['Granulite', /granulit|stronalit/],
   ['Eclogite', /eclogit|eklogit/],
-  ['Migmatite', /migmatit/],
+  ['Migmatite', /migmatit|agmatit/],
   ['Slate', /ardesi|\bslate/],
   ['Moraine (glacial deposit)', /\bmoren[ei]|morenic|morane|moraine|\btill\b|glacial deposit|depositi glaciali|glazial/],
-  ['Scree', /detrit[oi] di falda|fald[ae] detritic|hangschutt|eboulis|\bscree|\btalus/],
+  ['Scree', /detrit[oi] di falda|fald[ae] (di )?detrit|\bdetrit[oi]\b|con[oi] (di )?detrit|\bvalang|lawinen|hangschutt|eboulis|\bscree|\btalus/],
   ['Landslide deposit', /\bfran[ae]\b|bergsturz|rutschung|eboulement|glissement|landslide/],
-  ['River deposits', /alluvi|fluvial|torrentizi|\bschotter/],
-  ['Lake deposits', /lacustr|seeablagerung/],
+  ['River deposits', /alluvi|fluvial|torrentizi|fluvio ?-?glacial|\bdeiezion|\bconoid[ei]\b|\bdiluvi|\bschotter/],
+  ['Lake deposits', /lacustr|palustr|seeablagerung/],
   ['Glacier', /ghiacciai|gletscher|\bglaciers?\b|glacial body|\bfirn\b/],
   ['Peat', /\btorb[ae]|\btorf|\btourbe|\bpeat/],
   ['Travertine', /travertin|kalktuff|calcareous tufa/],
-  ['Loose sediments', /clastic sediment|lockersediment|unconsolidated|sediments? sciolt/],
+  ['Loose sediments', /\bloess|sabbie di asti|\bghiai[ae]\b|\bdepositi (ghiaios|sabbios)|clastic sediment|lockersediment|unconsolidated|sediments? sciolt/],
   ['Carbonate rock', /carbonat|karbonat/],
-  ['Volcanic rock', /vulcanit|volcanic|vulkanit/],
-  ['Metamorphic rock', /metamorph|metamorf/],
+  ['Volcanic rock', /vulcanit|volcanic|vulkanit|vulcanic|\blav[ae]\b|subvulcan/],
+  ['Metamorphic rock', /metamorph|metamorf|\bmilonit|mylonit/],
   ['Sedimentary rock', /sediment/],
+];
+// Formations whose names say no rock, by what they are mostly made of: used
+// only when neither the name nor the map's description names a rock.
+const FORMATIONS = [
+  ['Limestone', /rosso ammonitico|biancone|maiolica|scaglia (rossa|bianca|variegata)|\bscaglia\b(?! (cinerea|grigia))|alberese|livinallongo|buchenstein|corniola|calpionell/],
+  ['Dolomite', /bellerophon/], ['Marl', /scaglia (cinerea|grigia)|werfen|s(an|\.) cassiano|sankt cassian|st\.? cassian/],
+  ['Sandstone', /macigno|\bservino|wengen|la valle\b|formazione di molare|val gardena|groden/], ['Conglomerate', /verrucano/],
+  ['Shale and claystone', /(terreni|complesso|complessi) (caotic|eterogene)|\bcaotic[oi]\b|argilloscist/],
 ];
 export function rockType(...texts) {
   for (const text of texts) {
@@ -87,6 +98,7 @@ export function rockType(...texts) {
     }
     if (best) return best.name;
   }
+  for (const text of texts) { const s = plain(text), known = s && FORMATIONS.find(([, re]) => re.test(s)); if (known) return known[0]; }
   return null;
 }
 

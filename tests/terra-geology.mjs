@@ -144,15 +144,16 @@ for (const [name, table] of Object.entries({ IT_LITHOLOGY: G.IT_LITHOLOGY, IT_50
   for (const [key, rock] of Object.entries(table)) assert.ok(rock === null || CLASSES.has(rock), `${name} ${key}: ${rock}`);
 }
 assert.equal(Object.keys(G.IT_LITHOLOGY).length, 48);
-assert.equal(G.IT_LITHOLOGY.A2, 'carbonate'); assert.equal(G.IT_LITHOLOGY.E1, 'plutonic'); assert.equal(G.IT_LITHOLOGY.F5, 'mafic'); assert.equal(G.IT_LITHOLOGY.B4, 'loose');
+assert.equal(G.ROCKS.length, 14); assert.equal(new Set(G.ROCKS.map(r => r.color)).size, 14);
+assert.equal(G.IT_LITHOLOGY.A1, 'limestone'); assert.equal(G.IT_LITHOLOGY.A2, 'dolomite'); assert.equal(G.IT_LITHOLOGY.A12, 'evaporite'); assert.equal(G.IT_LITHOLOGY.F1, 'schist'); assert.equal(G.IT_LITHOLOGY.F2, 'gneiss'); assert.equal(G.IT_LITHOLOGY.G2, 'marble'); assert.equal(G.IT_LITHOLOGY.E1, 'plutonic'); assert.equal(G.IT_LITHOLOGY.F5, 'mafic'); assert.equal(G.IT_LITHOLOGY.B4, 'loose');
 assert.equal(G.IT_500K['materiale non consolidato,Unconsolidated'], 'loose', 'underscores stand for spaces');
 assert.equal(G.IT_500K['foidolite,Igneous'], 'volcanic', 'Latium volcanoes (Bolsena), not plutonic');
 assert.equal(G.IT_500K['anortosite,Igneous'], 'volcanic', 'Triassic volcanics of the Dolomites');
 assert.equal(G.IT_500K['basalto,Metamorphic'], 'mafic'); assert.equal(G.IT_500K['basalto,Igneous'], 'volcanic');
-assert.equal(G.IT_500K['materiale sedimentario,Sedimentary'], 'carbonate', 'travertines');
+assert.equal(G.IT_500K['materiale sedimentario,Sedimentary'], 'limestone', 'travertines');
 assert.equal(Object.keys(G.IT_500K).length, 41, 'every LITHO1/LITHOUNIT pair on the map');
-assert.equal(G.AT_500K['500.00350'], 'carbonate'); assert.equal(G.AT_500K['500.00010'], 'ice'); assert.equal(Object.keys(G.AT_500K).length, 64, 'all legend rows but water');
-assert.equal(G.CH_COLORS['#6699cc'], 'carbonate'); assert.equal(G.CH_COLORS['#ccffff'], null, 'lakes stay transparent');
+assert.equal(G.AT_500K['500.00350'], 'limestone'); assert.equal(G.AT_500K['500.00010'], 'ice'); assert.equal(Object.keys(G.AT_500K).length, 64, 'all legend rows but water');
+assert.equal(G.CH_COLORS['#6699cc'], 'limestone'); assert.equal(G.CH_COLORS['#00ff99'], 'dolomite'); assert.equal(G.CH_COLORS['#ccffff'], null, 'lakes stay transparent');
 assert.deepEqual(ids(46.45, 11.85, 12).length, 1);
 assert.deepEqual(plan(...tileOf(45.9, 6.87, 12), 'rocks').map(p => p.map.id), [], 'France: no national rock map (Macrostrat vector)');
 assert.deepEqual(plan(...tileOf(46.33, 9.6, 9), 'rocks').map(p => p.map.id), ['it', 'ch'], 'border: no Macrostrat raster under rock tiles');
@@ -161,7 +162,11 @@ assert.equal(G.mapAt(45.9, 6.87, 'rocks').id, 'macrostrat');
 // Macrostrat's units, classified by the colour expression.
 const { evaluate } = G; // the module's own (the panorama's tiles use it)
 const macro = props => evaluate(G.MACROSTRAT_ROCK, props);
-assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'carbonate', lith: 'limestone', name: 'Limestone, Jurassic', b_int: 'Jurassic' }), 'carbonate');
+assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'carbonate', lith: 'limestone', name: 'Limestone, Jurassic', b_int: 'Jurassic' }), 'limestone');
+assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'carbonate', lith: 'dolomite', name: 'Main dolomite' }), 'dolomite');
+assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'carbonate', lith: 'limestone, dolomite' }), 'limestone', 'mixed');
+assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'evaporite', lith: 'gypsum' }), 'evaporite');
+assert.equal(macro({ lith_class1: 'metamorphic', lith_type1: 'metasedimentary', lith: 'phyllite' }), 'schist'); assert.equal(macro({ lith_class1: 'metamorphic', lith_type1: 'metasedimentary', lith: 'quartzite' }), 'marble');
 assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'siliciclastic', lith: 'Loamy gravel, sand, silt, blocks (moraine)', b_int: 'Pleistocene' }), 'loose');
 assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'siliciclastic', lith: 'siliciclastic', name: 'Clastic sediment, Pleistocene', b_int: 'Pleistocene' }), 'loose', 'Quaternary by age');
 assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'siliciclastic', lith: 'gravel, sandstone, shale', b_int: 'Pliocene' }), 'clastic', 'older gravels with sandstone stay rock');
@@ -169,11 +174,21 @@ assert.equal(macro({ lith_class1: 'sedimentary', lith_type1: 'siliciclastic', li
 assert.equal(macro({ lith_class1: 'igneous', lith_type1: 'plutonic', lith: 'granite' }), 'plutonic');
 assert.equal(macro({ lith_class1: 'igneous', lith_type1: 'plutonic', lith: 'gabbro, peridotite' }), 'mafic');
 assert.equal(macro({ lith_class1: 'igneous', lith_type1: 'igneous', lith: 'rhyolite, rhyolitic rock' }), 'volcanic');
-assert.equal(macro({ lith_class1: 'metamorphic', lith_type1: 'metamorphic', lith: 'gneiss and mica schist' }), 'metamorphic');
+assert.equal(macro({ lith_class1: 'metamorphic', lith_type1: 'metamorphic', lith: 'gneiss and mica schist' }), 'gneiss');
 assert.equal(macro({ lith_class1: 'metamorphic', lith_type1: 'metamorphic', lith: 'Serpentinite, talc schist' }), 'mafic');
 assert.equal(macro({ lith: 'Ice, snow', name: 'Gletscher, Firn', b_int: 'Holocene' }), 'ice');
 assert.equal(macro({ lith: 'Water', name: 'Gewässer, Seen' }), 'none');
-assert.equal(macro({ name: 'Metamorphe Gesteine, meist Metamagmatite' }), 'metamorphic');
+assert.equal(macro({ name: 'Metamorphe Gesteine, meist Metamagmatite' }), 'gneiss');
+// What an offline area keeps of a tile.
+{
+  const kinds = (lat, lon, z) => G.savedKinds(...tileOf(lat, lon, z));
+  assert.deepEqual(kinds(46.45, 11.85, 12), { kinds: ['rocks', 'geology'], sources: ['ISPRA'] });
+  assert.deepEqual(kinds(45.9, 6.87, 12), { kinds: ['macrostrat'], sources: ['Macrostrat'] }, 'France: no survey sheets');
+  assert.deepEqual(kinds(48.5, 9.0, 10).kinds, ['macrostrat', 'geology']); assert.deepEqual(kinds(48.5, 9.0, 14).kinds, ['geology'], 'its units end at z12');
+}
+// Names on the Italian sheets that say their rock in other words, and formations.
+for (const [text, rock] of Object.entries({ 'coni di deiezione': 'River deposits', 'coni di detrito': 'Scree', 'detrito incoerente': 'Scree', 'calcari detritici': 'Limestone', 'rosso ammonitico veronese': 'Limestone', 'filoni aplitici e pegmatitici': 'Pegmatite', 'peridotiti e lherzoliti': 'Peridotite', cornubianiti: 'Hornfels', 'tufi e agglomerati': 'Tuff', macigno: 'Sandstone', 'verrucano lombardo': 'Conglomerate', quarzodiorite: 'Tonalite', 'diaspri manganesiferi': 'Chert and radiolarite', 'formazione a bellerophon': 'Dolomite' })) assert.equal(rockType(text), rock, text);
+assert.equal(rockType('formazione di werfen', 'arenarie micacee e calcari'), 'Sandstone', 'the map’s own words before what the name usually means'); assert.equal(rockType('formazione di werfen', ''), 'Marl');
 assert.equal(evaluate(G.MACROSTRAT_COLOR, { lith: 'Water' }), 'rgba(0,0,0,0)');
 assert.equal(evaluate(G.MACROSTRAT_COLOR, { lith_class1: 'igneous', lith_type1: 'volcanic', lith: 'basalt' }), G.ROCKS.find(r => r.id === 'volcanic').color);
 

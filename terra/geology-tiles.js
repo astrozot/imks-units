@@ -15,24 +15,31 @@
   // sorted into these classes; ISPRA and GeoSphere draw them in these colours
   // (ArcGIS dynamicLayers), swisstopo's lithology map is recoloured pixel by
   // pixel, Macrostrat's vector tiles are styled by the map (style.js).
+  // The colours were chosen to stay apart, also for colour-blind eyes.
   const ROCKS = [
-    { id: 'carbonate', label: 'Limestone & dolomite', color: '#8ec1e6' },
-    { id: 'fine', label: 'Marl, shale & flysch', color: '#c2d692' },
-    { id: 'clastic', label: 'Sandstone & conglomerate', color: '#e7c983' },
-    { id: 'plutonic', label: 'Granite & other plutonic rocks', color: '#e57f9c' },
-    { id: 'volcanic', label: 'Volcanic rocks', color: '#f0843f' },
-    { id: 'metamorphic', label: 'Gneiss, schist & phyllite', color: '#b8a5e3' },
-    { id: 'mafic', label: 'Greenstone, serpentinite & amphibolite', color: '#4fa37e' },
-    { id: 'loose', label: 'Moraine, scree & alluvium', color: '#f3eed3' },
-    { id: 'ice', label: 'Glacier', color: '#f7fbfd' },
-    { id: 'other', label: 'Built-up and other', color: '#d0d0d0' },
+    { id: 'limestone', label: 'Limestone & mixed carbonates', color: '#c2def5' },
+    { id: 'dolomite', label: 'Dolomite', color: '#477ee5' },
+    { id: 'evaporite', label: 'Gypsum & other evaporites', color: '#ce4aaf' },
+    { id: 'fine', label: 'Marl, shale & flysch', color: '#a7bd70' },
+    { id: 'clastic', label: 'Sandstone & conglomerate', color: '#e3cc84' },
+    { id: 'plutonic', label: 'Granite & other plutonic rocks', color: '#e9849b' },
+    { id: 'volcanic', label: 'Volcanic rocks', color: '#f26a0f' },
+    { id: 'gneiss', label: 'Gneiss & migmatite', color: '#9761cd' },
+    { id: 'schist', label: 'Schist & phyllite', color: '#c8b0e9' },
+    { id: 'marble', label: 'Marble & quartzite', color: '#9e6a65' },
+    { id: 'mafic', label: 'Greenstone, serpentinite & amphibolite', color: '#379e6d' },
+    { id: 'loose', label: 'Moraine, scree & alluvium', color: '#eee9d3' },
+    { id: 'ice', label: 'Glacier', color: '#f6fcfd' },
+    { id: 'other', label: 'Built-up and other', color: '#c8c8c8' },
   ];
+  // Raised when colours, classes or corrections change: kept and saved tiles carry it.
+  const PALETTE = 2;
   const ROCK = Object.fromEntries(ROCKS.map(r => [r.id, r]));
   const expand = groups => Object.fromEntries(Object.entries(groups).flatMap(([rock, keys]) => keys.split(' ').map(k => [k.replace(/_/g, ' '), rock])));
   // ISPRA, Carta litologica 1:100,000 (cod_lito).
   const IT_LITHOLOGY = expand({
-    carbonate: 'A1 A2 A3 A15', fine: 'A4 A6 A7 A10 A11 A12 C1', clastic: 'A5 A8 A9 A14', loose: 'A13 B1 B3 B4 B5 B6 B7',
-    volcanic: 'C2 D1 D2 D3 D4 D5 D6 D7 D8', plutonic: 'E1 E2 E3', metamorphic: 'F1 F2 G1 G2 G3 G4 G5 H1', mafic: 'F3 F4 F5', ice: 'N1', other: 'N2 N3',
+    limestone: 'A1 A3 A15', dolomite: 'A2', evaporite: 'A12', fine: 'A4 A6 A7 A10 A11 C1', clastic: 'A5 A8 A9 A14', loose: 'A13 B1 B3 B4 B5 B6 B7',
+    volcanic: 'C2 D1 D2 D3 D4 D5 D6 D7 D8', plutonic: 'E1 E2 E3', gneiss: 'F2 G5', schist: 'F1 G1 H1', marble: 'G2 G3 G4', mafic: 'F3 F4 F5', ice: 'N1', other: 'N2 N3',
   });
   // ISPRA, geological map 1:500,000, zoomed out, by rock code and unit type
   // ("LITHO1,LITHOUNIT"). The code alone misleads: "foidolite" is the Latium
@@ -40,28 +47,31 @@
   // volcanics, "basalto" in metamorphic units the ophiolites; so each entry
   // was checked against the unit descriptions (FORMATION_1).
   const IT_500K = expand({
-    carbonate: 'calcare,Sedimentary dolomia,Sedimentary materiale_sedimentario,Sedimentary',
-    fine: 'evaporite,Sedimentary argilla,Sedimentary marna,Sedimentary argillite,Sedimentary roccia_modificata_o_trasformata,Sedimentary',
+    limestone: 'calcare,Sedimentary materiale_sedimentario,Sedimentary', dolomite: 'dolomia,Sedimentary', evaporite: 'evaporite,Sedimentary',
+    fine: 'argilla,Sedimentary marna,Sedimentary argillite,Sedimentary roccia_modificata_o_trasformata,Sedimentary',
     clastic: 'roccia_detritica,Sedimentary conglomerato,Sedimentary arenaria,Sedimentary',
     loose: 'diamicton,Unconsolidated sabbia,Sedimentary materiale_non_consolidato,Sedimentary materiale_non_consolidato,Unconsolidated',
     volcanic: 'andesite,Igneous anortosite,Igneous basalto,Igneous dacite,Igneous foidolite,Igneous fonolite,Igneous riolite,Igneous trachite,Igneous',
     plutonic: 'diorite,Metamorphic granito,Metamorphic monzonite,Metamorphic sienite,Metamorphic tonalite,Metamorphic',
     mafic: 'basalto,Metamorphic eclogite,Metamorphic gabbro,Metamorphic peridotite,Metamorphic serpentinite,Metamorphic',
-    metamorphic: 'fillade,Metamorphic gneiss,Metamorphic granofels,Metamorphic migmatite,Metamorphic migmatite,Sedimentary scisto,Metamorphic scisto,Sedimentary',
+    gneiss: 'gneiss,Metamorphic granofels,Metamorphic migmatite,Metamorphic migmatite,Sedimentary', schist: 'fillade,Metamorphic scisto,Metamorphic scisto,Sedimentary',
     ice: 'non_definito,Lake_and_Ice',
   });
-  // GeoSphere Austria 1:500,000, by legend row (L_SORT).
+  // GeoSphere Austria 1:500,000, by legend row (L_SORT). Its carbonates are
+  // mostly not told apart, so dolomite shows there as limestone; 280 is the
+  // Hochstegen marble.
   const AT_500K = Object.fromEntries(Object.entries(expand({
-    ice: '010', loose: '020', clastic: '030 040 080 340 360 380 430 610', carbonate: '050 170 350 370 400 410 460 600 620', fine: '180 190 440',
+    ice: '010', loose: '020', clastic: '030 040 080 340 360 380 430 610', limestone: '050 170 350 370 400 410 460 600 620', fine: '180 190 440',
     volcanic: '060 070 390 470 480 640', plutonic: '090 490 570 580 590', mafic: '130 160 200 230 330 520 540',
-    metamorphic: '100 110 120 140 150 210 220 240 250 260 270 280 290 300 310 320 420 450 500 510 530 550 560 630',
+    gneiss: '100 110 120 150 300 320 500 510 550 560', schist: '210 220 240 250 260 270 290 310 420 450 630', marble: '140 280 530',
   })).map(([row, rock]) => [`500.00${row}`, rock]));
-  // swisstopo, Lithological map 1:500,000: legend colour → rock.
+  // swisstopo, Lithological map 1:500,000: legend colour → rock ("mica
+  // schists, gneiss", #ff66ff, goes with gneiss; clay with evaporites, #66cc66, with clay).
   const CH_COLORS = {
     '#ffff99': 'loose', '#ccffcc': 'loose', '#e0e0e0': 'loose', '#66ff66': 'fine', '#99cc66': 'clastic', '#996633': 'clastic',
-    '#cc9966': 'fine', '#6699cc': 'carbonate', '#00ff99': 'carbonate', '#006633': 'fine', '#66cc66': 'fine', '#ff6600': 'plutonic',
-    '#993333': 'volcanic', '#ff6699': 'volcanic', '#669999': 'metamorphic', '#00cccc': 'metamorphic', '#ff9933': 'metamorphic',
-    '#ffcc66': 'metamorphic', '#ff66ff': 'metamorphic', '#ff6666': 'metamorphic', '#663366': 'mafic', '#cc99cc': 'mafic',
+    '#cc9966': 'fine', '#6699cc': 'limestone', '#00ff99': 'dolomite', '#006633': 'fine', '#66cc66': 'fine', '#ff6600': 'plutonic',
+    '#993333': 'volcanic', '#ff6699': 'volcanic', '#669999': 'schist', '#00cccc': 'marble', '#ff9933': 'marble',
+    '#ffcc66': 'schist', '#ff66ff': 'gneiss', '#ff6666': 'gneiss', '#663366': 'mafic', '#cc99cc': 'mafic',
     '#660000': 'mafic', '#ccffff': null, '#ffffff': 'ice', '#c8c8c8': 'ice',
   };
   const rgba = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).concat(255);
@@ -188,6 +198,16 @@
     if (planCache.size > 20000) planCache.clear();
     planCache.set(key, found);
     return found;
+  }
+  // What the map asks for a tile, for offline areas: kinds of file, and the
+  // names of the surveys in them. BRGM's scanned sheets (France) carry no clear
+  // licence to keep copies, so tiles with them are left out.
+  function savedKinds(z, x, y) {
+    const rocks = z <= 14 ? plan(z, x, y, 'rocks') : [], maps = plan(z, x, y, 'maps'), kinds = [];
+    if (rocks.length) kinds.push('rocks');
+    if (z <= 12 && !rocks.some(p => p.whole)) kinds.push('macrostrat');
+    if (!maps.some(p => p.map.id === 'fr')) kinds.push('geology');
+    return { kinds, sources: [...new Set([...rocks, ...(kinds.includes('geology') ? maps : [])].map(p => p.map.name).concat(kinds.includes('macrostrat') ? ['Macrostrat'] : []))] };
   }
   // The national map at a place (credit line, rock queries), or Macrostrat.
   function mapAt(lat, lon, style = 'maps') {
@@ -395,22 +415,26 @@
   const words = list => ['any', ...list.map(w => ['in', w, ['downcase', ['concat', ['coalesce', ['get', 'lith'], ''], ' ', ['coalesce', ['get', 'name'], '']]]])];
   const QUATERNARY = ['Holocene', 'Pleistocene', 'Late Pleistocene', 'Middle Pleistocene', 'Early Pleistocene', 'Quaternary', 'Calabrian', 'Gelasian', 'Tarantian', 'Chibanian', 'Ionian', 'Greenlandian', 'Northgrippian', 'Meghalayan'];
   const kind = ['get', 'lith_class1'], type = ['get', 'lith_type1'];
+  // Kinds of metamorphic rock; where the map says no more, gneiss (most of the
+  // old basement such words stand for).
+  const METAMORPHIC = ['case', words(['gneis', 'migmatit', 'granulit']), 'gneiss', words(['schist', 'phyllit', 'slate', 'mica', 'metasediment', 'metapelit']), 'schist', words(['marble', 'quartzit']), 'marble', 'gneiss'];
   const MACROSTRAT_ROCK = ['case',
     words(['ice, snow', 'glacier', 'gletscher', 'firn']), 'ice',
     words(['water', 'gewässer', 'gewasser']), 'none',
     ['all', ['!=', kind, 'igneous'], ['!=', kind, 'metamorphic'], ['in', ['coalesce', ['get', 'b_int'], ''], ['literal', QUATERNARY]]], 'loose',
     ['all', ['!', words(['stone', 'conglomerat', 'shale', 'breccia'])], words(['moraine', 'alluvi', 'scree', 'landslide', 'diamicton', 'unconsolidated', 'regolith', 'peat', 'gravel', 'lockergestein'])], 'loose',
     words(['serpentin', 'ophiolit', 'greenstone', 'greenschist', 'amphibolit', 'gabbro', 'peridotit', 'ultrabas', 'ultramafic', 'metabasalt', 'metagabbro', 'prasinit']), 'mafic',
-    ['==', kind, 'igneous'], ['case', ['==', type, 'volcanic'], 'volcanic', words(['volcan', 'rhyolit', 'andesit', 'basalt', 'dacit', 'tuff', 'trachyt', 'ignimbrit', 'phonolit']), 'volcanic', ['in', type, ['literal', ['metamorphic', 'metaigneous']]], 'metamorphic', 'plutonic'],
-    ['==', kind, 'metamorphic'], 'metamorphic',
-    ['==', type, 'carbonate'], 'carbonate',
-    ['in', type, ['literal', ['evaporite', 'chemical']]], 'fine',
+    ['==', kind, 'igneous'], ['case', ['==', type, 'volcanic'], 'volcanic', words(['volcan', 'rhyolit', 'andesit', 'basalt', 'dacit', 'tuff', 'trachyt', 'ignimbrit', 'phonolit']), 'volcanic', ['in', type, ['literal', ['metamorphic', 'metaigneous']]], METAMORPHIC, 'plutonic'],
+    ['==', kind, 'metamorphic'], METAMORPHIC,
+    ['any', ['==', type, 'evaporite'], ['all', ['==', kind, 'sedimentary'], words(['gypsum', 'anhydrit', 'evaporit', 'halite', 'rock salt']), ['!', words(['limestone', 'dolomit', 'dolostone', 'shale', 'sandstone', 'marl', 'clay', 'mud'])]]], 'evaporite',
+    ['==', type, 'carbonate'], ['case', ['all', words(['dolomit', 'dolostone']), ['!', words(['limestone', 'marl', 'chalk'])]], 'dolomite', 'limestone'],
+    ['==', type, 'chemical'], 'fine',
     ['in', type, ['literal', ['organic', 'regolith']]], 'loose',
     ['==', kind, 'sedimentary'], ['case', words(['sandstone', 'conglomerat', 'breccia', 'greywacke', 'arkose']), 'clastic', words(['shale', 'clay', 'mud', 'silt', 'marl', 'flysch', 'argill', 'pelit']), 'fine', 'clastic'],
-    words(['metagranit', 'metamorph', 'gneis', 'schist']), 'metamorphic',
+    words(['metagranit', 'metamorph', 'gneis', 'schist']), METAMORPHIC,
     words(['hypabyssal', 'granit']), 'plutonic',
     words(['melange']), 'fine',
     'other'];
   const MACROSTRAT_COLOR = ['match', MACROSTRAT_ROCK, ...ROCKS.flatMap(r => [r.id, r.color]), 'rgba(0,0,0,0)'];
-  globalThis.TerraGeology = { MAPS, ROCK_MAPS, UNIT_MAPS, ROCKS, IT_LITHOLOGY, IT_500K, AT_500K, CH_COLORS, MACROSTRAT_ROCK, MACROSTRAT_COLOR, plan, mapAt, corrected, renderTile, inside, decodeTile, evaluate };
+  globalThis.TerraGeology = { MAPS, ROCK_MAPS, UNIT_MAPS, ROCKS, PALETTE, IT_LITHOLOGY, IT_500K, AT_500K, CH_COLORS, MACROSTRAT_ROCK, MACROSTRAT_COLOR, plan, mapAt, savedKinds, corrected, renderTile, inside, decodeTile, evaluate };
 })();

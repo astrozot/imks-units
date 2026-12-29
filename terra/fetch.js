@@ -7,7 +7,7 @@ export async function fetchTile(url, signal, { allowMissing = false, maxBytes = 
     const timer = setTimeout(() => request.abort(new DOMException('Tile request timed out. Check the connection and try again.', 'TimeoutError')), 30000);
     signal.addEventListener('abort', abort, { once: true });
     try {
-      const response = await fetch(url, { signal: request.signal });
+      const response = await fetch(url instanceof Request ? url.clone() : url, { signal: request.signal });
       if (response.status === 404 && allowMissing) { await response.body?.cancel(); return new Response(null, { status: 404 }); }
       if (response.ok) {
         const reader = response.body?.getReader(), parts = []; let size = 0;

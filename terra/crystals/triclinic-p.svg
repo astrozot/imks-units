@@ -1,0 +1,4 @@
+<svg width="205mm" height="208mm" version="1.1" viewBox="0 0 205 208" xmlns="http://www.w3.org/2000/svg">
+ <g fill="none" stroke-width="3"><path d="m157 164c6-4 13-5 21-4m-139 10c11 3 22 12 23 24m-8-147c10-4 27 2 27 15" stroke="#080" stroke-width="2"/><path d="m172 7-27 132h-137m137 0 26 55" stroke="#999"/><path d="m35 7h137c9 18 17 37 26 55l-27 132h-137m27-132-27 132-26-55 27-132 26 55h138" stroke="#000"/></g>
+ <circle cx="35" cy="7" r="5"/><circle cx="61" cy="62" r="5"/><circle cx="172" cy="8" r="5"/><circle cx="198" cy="62" r="5"/><circle cx="8" cy="139" r="5"/><circle cx="34" cy="194" r="5"/><circle cx="171" cy="194" r="5"/><circle cx="145" cy="139" r="5" fill="#999"/>
+ <g font-family="Times" font-size="35px" font-style="italic"><text x="67" y="44" fill="#080"><tspan x="54" y="178">α</tspan><tspan x="160" y="151">β</tspan><tspan x="75" y="42">γ</tspan></text><text x="102" y="190">b</text><text x="2" y="183">a</text><text x="186" y="141">c</text></g></svg>

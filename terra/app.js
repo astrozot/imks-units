@@ -8,7 +8,7 @@ import { installIcons } from './icons.js';
 import { read, saveRegion, removeRegion, saveTileRegion } from './storage.js';
 import { showStorageProtection } from './storage-status.js';
 import { shareGeolocation } from './location.js';
-import { areaBounds, downloadPlan, aerialPlan, downloadArea, verifyRegion, tileCacheName, AERIAL_TILE_BYTES, currentMapVersion, updateAreaMap } from './download.js';
+import { areaBounds, downloadPlan, aerialPlan, downloadArea, verifyRegion, tileCacheName, AERIAL_TILE_BYTES, geologyPlan, GEOLOGY_TILE_BYTES, currentMapVersion, updateAreaMap } from './download.js';
 import { mapVersions, areaSnapshots } from './saved-tiles.js';
 import './aerial-coverage.js';
 import './aerial.js';
@@ -840,7 +840,7 @@ function showRock(dd, lat, lon) {
     // What the rock is, with a picture: loaded when opened.
     const guide = node('div', undefined, 'rock-guide');
     details.append(guide);
-    details.addEventListener('toggle', () => { if (details.open) showRockGuide(guide, rock).catch(() => {}); }, { once: true });
+    details.addEventListener('toggle', () => { if (details.open) showRockGuide(guide, rock, [lat, lon]).catch(() => {}); }, { once: true });
     details.append(node('p', 'From the geological map', 'rock-title'));
     for (const [label, text] of [[rock.rock ? 'Formation' : 'Name', rock.name], ...rock.details]) { const p = node('p'), said = node('span', text, 'rock-said'); said.translate = false; const head = node('span', `${t(label)}: `); head.translate = false; p.append(head, said); details.append(p); }
     const source = node('p', rock.source, 'rock-source');
@@ -849,7 +849,7 @@ function showRock(dd, lat, lon) {
     dd.replaceChildren(details);
   });
 }
-async function showRockGuide(box, rock) {
+async function showRockGuide(box, rock, place) {
   const [{ rockText, pictureName, formationArticle }, { ROCK_PICTURES }, { unitOf, RANKS, pick }, { timeText }] = await Promise.all([import('./rock-guide.js'), import('./rock-pictures.js'), import('./time-scale.js'), import('./time-texts.js')]);
   const language = getLanguage(), picture = ROCK_PICTURES[pictureName(rock.rock)];
   if (picture) {
@@ -866,7 +866,7 @@ async function showRockGuide(box, rock) {
   if (unit) say(`${pick(RANKS[unit.rank], language)}: ${pick(unit.names, language)}`, timeText(unit, language).short);
   const links = node('p', undefined, 'rock-more');
   for (const [tab, label] of [about && ['rock', 'Minerals and composition'], ['time', 'Geological time scale']].filter(Boolean)) {
-    const b = node('button', label); b.type = 'button'; b.onclick = async () => (await import('./geology-page.js')).openGeology($('geology-page'), rock, { language: getLanguage(), tab }); links.append(b);
+    const b = node('button', label); b.type = 'button'; b.onclick = async () => (await import('./geology-page.js')).openGeology($('geology-page'), rock, { language: getLanguage(), tab, place }); links.append(b);
   }
   box.append(links);
   const article = await formationArticle(rock).catch(() => null);
@@ -1287,6 +1287,10 @@ function aerialInfo(bounds) {
     ? `${photos.sources.join(', ')} · about ${formatBytes(photos.jobs.length * AERIAL_TILE_BYTES)}, ${photos.maxzoom >= 16 ? 'about 2 m per pixel' : `to zoom ${photos.maxzoom}; choose a smaller area for more detail`}.`
     : 'Not available here: open aerial photos can be saved in Italy, Switzerland, Austria, France and Spain. Elsewhere they need a connection.';
 }
+function geologyInfo(bounds) {
+  const { jobs, sources } = geologyPlan(bounds), noSurvey = !jobs.some(job => job.kind === 'geology');
+  $('area-geology-info').textContent = `${sources.join(', ')} · about ${formatBytes(jobs.length * GEOLOGY_TILE_BYTES)}, ${noSurvey ? 'rock types only' : 'rock types and survey maps'}.`;
+}
 function updateFrame() {
   if (!map || openSheetId !== 'packs-dialog') return;
   const c = visibleCenter(); frameCenter = [c.lng, c.lat];
@@ -1299,7 +1303,7 @@ function updateFrame() {
     $('area-summary').textContent = `${formatPlace([c.lat, c.lng])} · ${plan.base.length.toLocaleString()} map + ${plan.dem.length.toLocaleString()} elevation tiles`;
     // Aerial photos: only national orthophotos can be saved, so the option depends on the place.
     // Planned after the map stops: it tests a few thousand tiles against the outlines.
-    clearTimeout(aerialTimer); aerialTimer = setTimeout(() => aerialInfo(bounds), 150);
+    clearTimeout(aerialTimer); aerialTimer = setTimeout(() => { aerialInfo(bounds); geologyInfo(bounds); }, 150);
     $('download-area').disabled = !!areaController || !shellReady;
     const view = map.getBounds(), b = bounds;
     if (b[0] < view.getWest() || b[2] > view.getEast() || b[1] < view.getSouth() || b[3] > view.getNorth()) $('area-summary').textContent += ' · zoom out to see the whole frame';
@@ -1340,6 +1344,7 @@ async function renderRegions() {
     card.append(title, node('p', `${formatBytes(region.bytes)} · saved ${new Date(region.created).toLocaleDateString(getLocale())}${mapDate ? ` · map of ${mapDate}${snapshots.length > 1 ? ' (some tiles older)' : ''}` : ''}${outdated ? ' · newer map available' : ''}`));
     badges.append(node('span', 'Map & contours', 'badge'));
     if (region.aerialTiles) badges.append(node('span', 'Aerial photos', 'badge'));
+    if (region.geologyTiles) badges.append(node('span', 'Geological map', 'badge'));
     if (region.trailCells?.length) badges.append(node('span', 'Trail routes', 'badge'));
     if (region.strip) badges.append(node('span', 'Along a route', 'badge'));
     if (!region.strip || region.terrain) badges.append(region.terrain?.version === TERRAIN_PACKAGE_VERSION ? node('span', 'Offline panoramas', 'badge') : node('span', 'No panoramas', 'badge off'));
@@ -1504,15 +1509,15 @@ $('area-form').onsubmit = async event => {
     if (!shellReady) throw new Error('Offline support is not ready. Reload Terra over HTTPS or localhost.');
     updateFrame();
     const name = $('area-name').value.trim() || placeName();
-    const bounds = areaBounds(frameCenter, Number($('area-radius').value)), walking = $('area-mountains').checked, aerial = $('area-aerial').checked;
+    const bounds = areaBounds(frameCenter, Number($('area-radius').value)), walking = $('area-mountains').checked, aerial = $('area-aerial').checked, geology = $('area-geology').checked;
     downloadStarted(name);
     await storageReady;
-    const region = await downloadArea({ name, bounds, signal, progress, walking, aerial });
+    const region = await downloadArea({ name, bounds, signal, progress, walking, aerial, geology });
     downloadSaved();
     if (region.sourceVersion) mapSnapshot.version = region.sourceVersion;
     regionsChanged(region.id); await renderRegions(); $('area-name').value = '';
     progress(`“${name}” is saved and verified${walking ? ', with offline panoramas anywhere inside it' : ''}${region.aerialTiles ? ` and ${region.aerialTiles.toLocaleString()} aerial photo tiles` : ''}.`, 1);
-    notice(`“${name}” is ready offline.`);
+    notice(region.geologyMissing ? `“${name}” is ready offline, but part of the geological map did not answer. Save the area again later to complete it.` : `“${name}” is ready offline.`);
   } catch (error) {
     $('area-progress').textContent = signal.aborted ? 'Download cancelled. Nothing was saved.' : error.name === 'QuotaExceededError' ? 'Device storage is full. Remove an area or choose a smaller one.' : error.message;
   } finally { downloadFinished(); }

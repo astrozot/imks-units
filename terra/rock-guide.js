@@ -251,6 +251,24 @@ export const ROCK_TEXTS = {
     'Plantes mortes, surtout des mousses, accumulées en terrain humide sans se décomposer entièrement. Brun foncé, légère et spongieuse. Elle croît très lentement, stocke beaucoup de carbone et s’abîme facilement : rester sur le sentier.',
     'Abgestorbene Pflanzen, vor allem Moose, die sich in nassem Boden ansammelten, ohne ganz zu verrotten. Dunkelbraun, leicht und schwammig. Wächst sehr langsam, speichert viel Kohlenstoff und ist empfindlich: auf dem Weg bleiben.',
     'Plantas muertas, sobre todo musgos, acumuladas en suelo húmedo sin descomponerse del todo. Marrón oscura, ligera y esponjosa. Crece muy despacio, almacena mucho carbono y se daña con facilidad: no salgas del sendero.'],
+  'Peridotite': [
+    'The rock of the Earth’s mantle, tens of kilometres down, brought up where mountains formed. Heavy, olive-green inside, but its weathered surface is rusty orange-brown. Few plants grow on it.',
+    'La roccia del mantello terrestre, decine di chilometri più in basso, portata in superficie dove si sono formate le montagne. Pesante, verde oliva all’interno, ma con la superficie alterata color ruggine. Vi crescono poche piante.',
+    'La roche du manteau terrestre, à des dizaines de kilomètres de profondeur, remontée là où des montagnes se sont formées. Lourde, vert olive à l’intérieur, mais brun-orangé rouille en surface. Peu de plantes y poussent.',
+    'Das Gestein des Erdmantels aus vielen Kilometern Tiefe, bei der Gebirgsbildung an die Oberfläche gelangt. Schwer, innen olivgrün, außen rostig orangebraun verwittert. Nur wenige Pflanzen wachsen darauf.',
+    'La roca del manto terrestre, a decenas de kilómetros de profundidad, subida donde se formaron montañas. Pesada, verde oliva por dentro, pero con la superficie alterada de color herrumbre. En ella crecen pocas plantas.'],
+  'Hornfels': [
+    'Clay or marl baked by magma that stopped nearby, without being squeezed. Dark, very hard and fine-grained, it breaks with sharp edges and has no sheets. It rings the granite or tonalite that heated it.',
+    'Argilla o marna cotta dal magma che si è fermato lì vicino, senza essere schiacciata. Scura, molto dura e a grana fine, si rompe con spigoli vivi e non ha lamine. Circonda il granito o la tonalite che l’ha scaldata.',
+    'Argile ou marne cuite par un magma arrêté tout près, sans être écrasée. Sombre, très dure et à grain fin, elle casse en arêtes vives et n’a pas de feuillets. Elle entoure le granite ou la tonalite qui l’a chauffée.',
+    'Ton oder Mergel, von nahem Magma gebrannt, aber nicht gepresst. Dunkel, sehr hart und feinkörnig, bricht scharfkantig und hat keine Schieferung. Er umgibt den Granit oder Tonalit, der ihn erhitzte.',
+    'Arcilla o marga cocida por un magma que se detuvo cerca, sin ser aplastada. Oscura, muy dura y de grano fino, se rompe con aristas vivas y no tiene láminas. Rodea el granito o la tonalita que la calentó.'],
+  'Pegmatite': [
+    'The last, watery part of a granite’s magma, which filled cracks and grew crystals centimetres or more across. Pale veins with large feldspars, quartz and plates of mica, at times with black tourmaline. Aplite is its fine-grained companion.',
+    'L’ultima parte del magma di un granito, ricca d’acqua, che ha riempito le fratture formando cristalli di centimetri o più. Vene chiare con grandi feldspati, quarzo e lamine di mica, a volte con tormalina nera. L’aplite è la sua compagna a grana fine.',
+    'La dernière partie, riche en eau, du magma d’un granite, qui a rempli des fissures et formé des cristaux de plusieurs centimètres. Filons clairs à grands feldspaths, quartz et lames de mica, parfois avec de la tourmaline noire. L’aplite est sa compagne à grain fin.',
+    'Der letzte, wasserreiche Rest eines Granitmagmas, der Risse füllte und zentimetergroße oder größere Kristalle bildete. Helle Gänge mit großen Feldspäten, Quarz und Glimmertafeln, manchmal mit schwarzem Turmalin. Aplit ist sein feinkörniger Begleiter.',
+    'La última parte del magma de un granito, rica en agua, que rellenó grietas y formó cristales de centímetros o más. Vetas claras con grandes feldespatos, cuarzo y láminas de mica, a veces con turmalina negra. La aplita es su compañera de grano fino.'],
   'Travertine': [
     'Lime left by springs and streams, often around moss and leaves. Cream to brown, full of holes, sometimes with plant prints. Where water still flows it goes on growing, as terraces and curtains.',
     'Calcare depositato da sorgenti e ruscelli, spesso intorno a muschi e foglie. Da crema a marrone, pieno di buchi, a volte con impronte di piante. Dove l’acqua scorre ancora continua a crescere, in terrazze e cortine.',

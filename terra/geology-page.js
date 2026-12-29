@@ -1,11 +1,13 @@
 // The geology page, opened from a place's Rock row: more on the rock (group,
 // texture, chemistry, minerals and their crystals) and the geological time
-// scale with the rock's age on it. Loaded when opened.
+// scale with the rock's age on it, with maps of the Earth then; and the shapes
+// of the crystals, linked from the minerals. Loaded when opened.
 import { t } from '../js/i18n.js';
 import { TIME, UNITS, RANKS, pick, articleLink, unitsAt, closestUnit } from './time-scale.js';
 import { timeText } from './time-texts.js';
-import { GROUPS, TEXTURES, MINERALS, CELLS, LATTICES, SYSTEMS, OXIDES, ROCKS, SILICA, latticeName, drawCell } from './rock-book.js';
+import { GROUPS, TEXTURES, MINERALS, CELLS, LATTICES, SYSTEMS, OXIDES, ROCKS, SILICA, SCHEMES, latticeName, schemeOf, rhombohedral } from './rock-book.js';
 import { rockText } from './rock-guide.js';
+import { WIDTH, HEIGHT, COASTS, OLDEST, paleoTime, placeAt, namesAt, project } from './paleo.js';
 
 const LABELS = {
   rock: ['Rock', 'Roccia', 'Roche', 'Gestein', 'Roca'], time: ['Geological time', 'Tempo geologico', 'Temps géologiques', 'Erdzeitalter', 'Tiempo geológico'],
@@ -17,7 +19,22 @@ const LABELS = {
   main: ['Main minerals', 'Minerali principali', 'Minéraux principaux', 'Hauptminerale', 'Minerales principales'], minor: ['Often also', 'Spesso anche', 'Souvent aussi', 'Oft auch', 'A menudo también'],
   hardness: ['Hardness', 'Durezza', 'Dureté', 'Härte', 'Dureza'], crystal: ['Crystal', 'Cristallo', 'Cristal', 'Kristall', 'Cristal'],
   mohs: ['Hardness on the Mohs scale, 1 to 10: a fingernail is about 2.5, a steel blade about 5.5.', 'Durezza nella scala di Mohs, da 1 a 10: un’unghia è circa 2,5, una lama d’acciaio circa 5,5.', 'Dureté sur l’échelle de Mohs, de 1 à 10 : un ongle vaut environ 2,5, une lame d’acier environ 5,5.', 'Härte nach Mohs, 1 bis 10: ein Fingernagel hat etwa 2,5, eine Stahlklinge etwa 5,5.', 'Dureza en la escala de Mohs, de 1 a 10: una uña tiene unos 2,5 y una hoja de acero unos 5,5.'],
-  cells: ['Each drawing is the unit cell, the box of atoms that, repeated, builds the crystal, in its true proportions. The dots are the lattice points: places where the same group of atoms returns (green: besides the corners). a, b, c are its edges and α, β, γ the angles between them; 1 Å is a ten-millionth of a millimetre. Values are typical and rounded.', 'Ogni disegno è la cella elementare, la scatola di atomi che, ripetuta, forma il cristallo, nelle sue vere proporzioni. I punti sono i nodi del reticolo: i posti in cui si ripete lo stesso gruppo di atomi (in verde quelli oltre ai vertici). a, b, c sono gli spigoli e α, β, γ gli angoli tra loro; 1 Å è un decimilionesimo di millimetro. Valori tipici e arrotondati.', 'Chaque dessin est la maille, la boîte d’atomes qui, répétée, forme le cristal, dans ses vraies proportions. Les points sont les nœuds du réseau : les endroits où revient le même groupe d’atomes (en vert, ceux qui s’ajoutent aux sommets). a, b, c sont les arêtes et α, β, γ les angles entre elles ; 1 Å est un dix-millionième de millimètre. Valeurs typiques et arrondies.', 'Jede Zeichnung zeigt die Elementarzelle, die Schachtel aus Atomen, die wiederholt den Kristall aufbaut, in wahren Proportionen. Die Punkte sind Gitterpunkte: Stellen, an denen dieselbe Atomgruppe wiederkehrt (grün: zusätzlich zu den Ecken). a, b, c sind die Kanten, α, β, γ die Winkel dazwischen; 1 Å ist ein Zehnmillionstel Millimeter. Typische, gerundete Werte.', 'Cada dibujo es la celda unidad, la caja de átomos que, repetida, forma el cristal, en sus proporciones reales. Los puntos son los nudos de la red: los lugares donde se repite el mismo grupo de átomos (en verde, los que se añaden a los vértices). a, b, c son las aristas y α, β, γ los ángulos entre ellas; 1 Å es una diezmillonésima de milímetro. Valores típicos y redondeados.'],
+  crystals: ['Crystals', 'Cristalli', 'Cristaux', 'Kristalle', 'Cristales'],
+  cells: ['A crystal is one small box of atoms, the unit cell, repeated millions of times in every direction. The dots are the lattice points: places where the same group of atoms returns. a, b and c are the lengths of the box’s edges, in ångström (1 Å is a ten-millionth of a millimetre); α is the angle between b and c, β between a and c, γ between a and b.', 'Un cristallo è una piccola scatola di atomi, la cella elementare, ripetuta milioni di volte in ogni direzione. I punti sono i nodi del reticolo: i posti in cui si ripete lo stesso gruppo di atomi. a, b e c sono le lunghezze degli spigoli della scatola, in ångström (1 Å è un decimilionesimo di millimetro); α è l’angolo tra b e c, β tra a e c, γ tra a e b.', 'Un cristal est une petite boîte d’atomes, la maille, répétée des millions de fois dans toutes les directions. Les points sont les nœuds du réseau : les endroits où revient le même groupe d’atomes. a, b et c sont les longueurs des arêtes de la boîte, en ångströms (1 Å est un dix-millionième de millimètre) ; α est l’angle entre b et c, β entre a et c, γ entre a et b.', 'Ein Kristall ist eine kleine Schachtel aus Atomen, die Elementarzelle, millionenfach in alle Richtungen wiederholt. Die Punkte sind Gitterpunkte: Stellen, an denen dieselbe Atomgruppe wiederkehrt. a, b und c sind die Kantenlängen der Schachtel in Ångström (1 Å ist ein Zehnmillionstel Millimeter); α ist der Winkel zwischen b und c, β zwischen a und c, γ zwischen a und b.', 'Un cristal es una pequeña caja de átomos, la celda unidad, repetida millones de veces en todas las direcciones. Los puntos son los nudos de la red: los lugares donde se repite el mismo grupo de átomos. a, b y c son las longitudes de las aristas de la caja, en ångström (1 Å es una diezmillonésima de milímetro); α es el ángulo entre b y c, β entre a y c, γ entre a y b.'],
+  scheme: ['The drawings show the shape, not each mineral’s true proportions; angles not marked are right angles. Sizes are typical and rounded.', 'I disegni mostrano la forma, non le vere proporzioni di ogni minerale; gli angoli non segnati sono retti. Le misure sono tipiche e arrotondate.', 'Les dessins montrent la forme, pas les vraies proportions de chaque minéral ; les angles non marqués sont droits. Dimensions typiques et arrondies.', 'Die Zeichnungen zeigen die Form, nicht die wahren Proportionen der einzelnen Minerale; nicht markierte Winkel sind rechte Winkel. Typische, gerundete Maße.', 'Los dibujos muestran la forma, no las proporciones reales de cada mineral; los ángulos sin marcar son rectos. Medidas típicas y redondeadas.'],
+  rhomb: ['A cube pulled or pushed along a line between opposite corners: three equal edges, three equal angles. Points at the corners only.', 'Un cubo allungato o schiacciato lungo la linea tra due vertici opposti: tre spigoli uguali, tre angoli uguali. Punti solo ai vertici.', 'Un cube étiré ou aplati le long de la ligne entre deux sommets opposés : trois arêtes égales, trois angles égaux. Nœuds aux sommets seulement.', 'Ein Würfel, entlang der Linie zwischen zwei gegenüberliegenden Ecken gestreckt oder gestaucht: drei gleiche Kanten, drei gleiche Winkel. Punkte nur an den Ecken.', 'Un cubo estirado o aplastado a lo largo de la línea entre dos vértices opuestos: tres aristas iguales, tres ángulos iguales. Puntos solo en los vértices.'],
+  larger: ['often given for a larger, hexagonal box:', 'spesso si indica una scatola esagonale più grande:', 'souvent donné pour une boîte hexagonale plus grande :', 'oft für eine größere, hexagonale Schachtel angegeben:', 'a menudo se da para una caja hexagonal mayor:'],
+  drawing: ['Drawing', 'Disegno', 'Dessin', 'Zeichnung', 'Dibujo'], changed: ['with points added', 'con punti aggiunti', 'points ajoutés', 'mit ergänzten Punkten', 'con puntos añadidos'],
+  back: ['Back to the rock', 'Torna alla roccia', 'Retour à la roche', 'Zurück zum Gestein', 'Volver a la roca'],
+  world: ['The world {n} million years ago', 'Il mondo {n} milioni di anni fa', 'Le monde il y a {n} millions d’années', 'Die Welt vor {n} Millionen Jahren', 'El mundo hace {n} millones de años'],
+  now: ['The world was almost as today', 'Il mondo era quasi come oggi', 'Le monde était presque comme aujourd’hui', 'Die Welt war fast wie heute', 'El mundo era casi como hoy'],
+  you: ['Here', 'Qui', 'Ici', 'Hier', 'Aquí'],
+  lay: ['This place lay at about {n}.', 'Questo luogo era a circa {n}.', 'Ce lieu se trouvait à environ {n}.', 'Dieser Ort lag bei etwa {n}.', 'Este lugar estaba a unos {n}.'],
+  north: ['{n}° north', '{n}° di latitudine nord', '{n}° de latitude nord', '{n}° nördlicher Breite', '{n}° de latitud norte'], south: ['{n}° south', '{n}° di latitudine sud', '{n}° de latitude sud', '{n}° südlicher Breite', '{n}° de latitud sur'],
+  nowhere: ['This place is not marked: its crust did not exist yet, or nobody knows where it was.', 'Questo luogo non è segnato: la sua crosta non esisteva ancora, o nessuno sa dove fosse.', 'Ce lieu n’est pas indiqué : sa croûte n’existait pas encore, ou personne ne sait où elle était.', 'Dieser Ort ist nicht eingezeichnet: Seine Kruste gab es noch nicht, oder niemand weiß, wo sie lag.', 'Este lugar no está marcado: su corteza aún no existía, o nadie sabe dónde estaba.'],
+  coasts: ['Pale blue is shallow sea. A reconstruction: coasts and positions are less certain the older they are, and in mountains the rocks also slid by up to hundreds of kilometres.', 'L’azzurro chiaro è mare basso. È una ricostruzione: coste e posizioni sono tanto meno certe quanto più antiche, e nelle montagne le rocce sono anche scivolate fino a centinaia di chilometri.', 'Le bleu pâle est une mer peu profonde. C’est une reconstitution : côtes et positions sont d’autant moins sûres qu’elles sont anciennes, et dans les montagnes les roches ont aussi glissé, jusqu’à des centaines de kilomètres.', 'Hellblau ist flaches Meer. Eine Rekonstruktion: Küsten und Lagen sind umso unsicherer, je älter sie sind, und in Gebirgen wurden die Gesteine zudem bis zu Hunderte Kilometer verschoben.', 'El azul claro es mar poco profundo. Es una reconstrucción: costas y posiciones son menos seguras cuanto más antiguas, y en las montañas las rocas además se deslizaron hasta cientos de kilómetros.'],
+  crust: ['Only the pieces of old continental crust are drawn: nobody knows the coasts of that time, and the positions are uncertain.', 'Sono disegnati solo i pezzi di antica crosta continentale: nessuno conosce le coste di allora, e le posizioni sono incerte.', 'Seuls les morceaux de vieille croûte continentale sont dessinés : personne ne connaît les côtes de l’époque, et les positions sont incertaines.', 'Gezeichnet sind nur die Stücke alter kontinentaler Kruste: Die damaligen Küsten kennt niemand, und die Lagen sind unsicher.', 'Solo se dibujan los trozos de corteza continental antigua: nadie conoce las costas de entonces, y las posiciones son inciertas.'],
+  tooOld: ['No reliable map of the world goes this far back.', 'Nessuna mappa affidabile del mondo arriva così indietro.', 'Aucune carte fiable du monde ne remonte aussi loin.', 'So weit zurück reicht keine verlässliche Weltkarte.', 'Ningún mapa fiable del mundo llega tan atrás.'],
   here: ['The rock here', 'La roccia qui', 'La roche d’ici', 'Das Gestein hier', 'La roca de aquí'], ago: ['million years ago', 'milioni di anni fa', 'millions d’années', 'Millionen Jahre', 'millones de años'],
   whole: ['Each bar enlarges the part chosen in the one above. Tap a part to go into it.', 'Ogni barra ingrandisce la parte scelta in quella sopra. Tocca una parte per entrarci.', 'Chaque barre agrandit la partie choisie dans celle du dessus. Touchez une partie pour y entrer.', 'Jeder Balken vergrößert den gewählten Teil des Balkens darüber. Tippen Sie auf einen Teil, um hineinzugehen.', 'Cada barra amplía la parte elegida en la de arriba. Toca una parte para entrar en ella.'],
   today: ['today', 'oggi', 'aujourd’hui', 'heute', 'hoy'],
@@ -32,21 +49,17 @@ const capital = text => text[0].toUpperCase() + text.slice(1);
 
 const SVG = 'http://www.w3.org/2000/svg';
 const shape = (name, attributes) => { const el = document.createElementNS(SVG, name); for (const [k, v] of Object.entries(attributes)) el.setAttribute(k, typeof v === 'number' ? v.toFixed(3) : v); return el; };
-function drawing(mineral) {
-  if (!CELLS[mineral]) return null;
-  const { lines, points } = drawCell(CELLS[mineral]), size = Math.max(...lines.flatMap(l => l.slice(0, 4).map(Math.abs))), box = size * 1.12;
-  const svg = shape('svg', { viewBox: `${-box} ${-box} ${2 * box} ${2 * box}`, class: 'cell', 'aria-hidden': 'true' });
-  for (const [x1, y1, x2, y2, hidden] of lines) svg.append(shape('line', { x1, y1, x2, y2, ...(hidden ? { class: 'hidden-edge' } : {}) }));
-  for (const [cx, cy, centring] of points) svg.append(shape('circle', { cx, cy, r: size * (centring ? .085 : .06), ...(centring ? { class: 'centring' } : {}) }));
-  return svg;
+// "a = b = 4.99 Å, c = 17.06 Å" and "α = β = 90°, γ = 120°": equal ones
+// together, the letters in italics as in the drawings.
+function sizeOf(names, values, unit, language) {
+  const groups = [], out = node('span'); unit = unit.replace(' ', '\u00a0');
+  names.forEach((name, i) => { const same = groups.find(g => g.value === values[i]); if (same) same.names.push(name); else groups.push({ names: [name], value: values[i] }); });
+  groups.forEach((g, i) => { if (i) out.append(', '); const one = node('span', undefined, 'size'); for (const name of g.names) one.append(node('i', name, 'axis'), ' = '); one.append(`${g.value.toLocaleString(language, { maximumFractionDigits: 2 })}${unit}`); out.append(one); });
+  return out;
 }
-// ["a = b = 4.99 Å, c = 17.06 Å", "α = β = 90°, γ = 120°"]: equal ones together.
-function cellSize([, a, b, c, ...angles], number) {
-  const list = (names, values, unit) => { const groups = []; names.forEach((n, i) => { const g = groups.find(x => x.value === values[i]); if (g) g.names.push(n); else groups.push({ names: [n], value: values[i] }); }); return groups.map(g => `${g.names.join(' = ')} = ${number(g.value)}${unit}`).join(', '); };
-  return [list(['a', 'b', 'c'], [a, b, c], ' Å'), list(['α', 'β', 'γ'], angles, '°')];
-}
+const cellSize = ([, a, b, c, ...angles], language) => [sizeOf(['a', 'b', 'c'], [a, b, c], ' Å', language), sizeOf(['α', 'β', 'γ'], angles, '°', language)];
 
-function rockTab(rock, language) {
+function rockTab(rock, language, openCrystal) {
   const box = node('div'), L = key => pick(LABELS[key], language), info = ROCKS[rock?.rock];
   if (!info) { box.append(node('p', L('unknown'))); return box; }
   box.append(node('h2', t(rock.rock, language)), node('p', rockText(rock.rock, language)));
@@ -67,25 +80,29 @@ function rockTab(rock, language) {
     if (!ids?.length) return;
     box.append(node('h3', L(key)));
     for (const id of ids) {
-      const m = MINERALS[id], system = SYSTEMS[m.system], cell = CELLS[id], card = node('div', undefined, 'mineral'), text = node('div'), svg = drawing(id);
-      const name = node('p'); name.append(node('b', pick(m.names, language)), ' ', node('span', m.formula, 'formula'));
+      const m = MINERALS[id], cell = CELLS[id], card = node('div', undefined, 'mineral'), name = node('p');
+      name.append(node('b', pick(m.names, language)), ' ', node('span', m.formula, 'formula'));
       const hardness = language === 'en' ? m.hardness : m.hardness.replaceAll('.', ',');
-      text.append(name, node('p', pick(m.look, language)), node('p', `${L('hardness')} ${hardness}`, 'hint'));
-      const crystal = node('p', undefined, 'crystal'); crystal.append(`${L('crystal')}: `, node('b', (cell ? latticeName(id, LANGUAGES.indexOf(language)) : pick(system.names, language)).toLowerCase())); text.append(crystal);
-      if (cell) { const size = node('p', undefined, 'cell-size'); size.append(...cellSize(cell, v => v.toLocaleString(language)).map(x => node('span', x))); text.append(size); }
-      text.append(node('p', `${pick(system.text, language)}${cell ? `; ${pick(LATTICES[cell[0]].text, language)}` : ''}.`, 'hint'));
-      card.append(text); if (svg) card.append(svg);
+      card.append(name, node('p', pick(m.look, language)), node('p', `${L('hardness')} ${hardness}`, 'hint'));
+      const crystal = node('p', undefined, 'crystal'); crystal.append(`${L('crystal')}: `);
+      // Its shape is drawn once, in the crystals' tab.
+      if (cell) { const link = node('button', latticeName(id, LANGUAGES.indexOf(language)).toLowerCase()); link.type = 'button'; link.onclick = () => openCrystal(id); crystal.append(link); }
+      else { const system = SYSTEMS[m.system]; crystal.append(node('b', pick(system.names, language).toLowerCase()), `. ${pick(system.text, language)}.`); }
+      card.append(crystal);
       box.append(card);
     }
   };
   minerals('main', info.m); minerals('minor', info.x);
-  if (info.m?.length || info.x?.length) box.append(node('p', L('mohs'), 'hint'), node('p', L('cells'), 'hint')); else box.append(node('p', L('varied')));
+  if (info.m?.length || info.x?.length) box.append(node('p', L('mohs'), 'hint')); else box.append(node('p', L('varied')));
   return box;
 }
 
-function timeTab(age, language) {
+function timeTab(age, language, place) {
   const box = node('div'), L = key => pick(LABELS[key], language), touched = new Set(unitsAt(age)), buttons = new Map();
   const locale = language === 'en' ? 'en' : language, number = ma => ma.toLocaleString(locale, { maximumFractionDigits: ma < 1 ? 4 : 1 });
+  // Names wider than their part of a bar are cut short, but the chosen part's
+  // is then written in full below it (in `link`).
+  const width = Math.min(innerWidth, 640) - 36, fits = (name, share) => share / 100 * width >= name.length * 6.4 + 8;
   const zoom = node('div', undefined, 'time-zoom'), info = node('div', undefined, 'time-info'); info.setAttribute('aria-live', 'polite');
   // One bar: `units` side by side, to scale, oldest left; the rock's age above
   // it as a triangle (and a line as long as the age, where that can be seen).
@@ -95,7 +112,7 @@ function timeTab(age, language) {
       const part = node('button'), name = pick(unit.names, language), share = at(unit.to) - at(unit.from);
       part.type = 'button'; part.style.width = `${share}%`; part.style.background = unit.color; part.style.color = dark(unit.color) ? '#fff' : '#1c1c1c';
       part.title = name; part.setAttribute('aria-label', `${pick(RANKS[unit.rank], language)}: ${name}`); part.setAttribute('aria-pressed', String(unit === chosen));
-      part.append(node('span', share * 3.4 > name.length * 6 ? name : '')); part.onclick = () => show(unit); row.append(part);
+      part.append(node('span', share / 100 * width >= 26 ? name : '')); part.onclick = () => show(unit); row.append(part);
     }
     const marks = node('div', undefined, 'time-mark');
     if (age && age.from >= young && age.to <= old) {
@@ -104,18 +121,45 @@ function timeTab(age, language) {
     }
     return [marks, row];
   };
-  // From the bar above to the part of it enlarged below.
+  // From the bar above to the part of it enlarged below: its name, if the bar
+  // has no room for it, and its dates. (A last part is only named.)
   const link = (unit, above) => {
     const old = Math.max(...above.map(u => u.from)), young = Math.min(...above.map(u => u.to)), at = ma => (old - ma) / (old - young) * 100;
-    const box = node('div', undefined, 'time-link'), svg = shape('svg', { viewBox: '0 0 100 10', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    const box = node('div', undefined, 'time-link'), name = pick(unit.names, language), middle = (at(unit.from) + at(unit.to)) / 2, last = !unit.parts.length;
+    if (!fits(name, at(unit.to) - at(unit.from))) { const label = node('b', name); label.style.left = `${middle}%`; label.style.transform = `translateX(-${middle}%)`; box.classList.add('named'); box.append(label); }
+    else if (last) return null;
+    if (last) { box.classList.add('last'); return box; }
+    const svg = shape('svg', { viewBox: '0 0 100 10', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
     svg.append(shape('polygon', { points: `${at(unit.from)},0 ${at(unit.to)},0 100,10 0,10`, fill: unit.color }));
-    box.append(svg, node('small', number(unit.from)), node('small', unit.to ? number(unit.to) : L('today'))); return box;
+    box.prepend(svg); box.append(node('small', number(unit.from)), node('small', unit.to ? number(unit.to) : L('today'))); return box;
+  };
+  // The Earth in the middle of that time, with the names of its continents and
+  // seas and where this place was.
+  const world = unit => {
+    const time = paleoTime(unit);
+    if (time === null) return unit.from > OLDEST && unit.rank !== 'eon' ? node('p', L('tooOld'), 'hint') : null;
+    const figure = node('figure', undefined, 'paleo'), map = node('div', undefined, 'paleo-map'), img = node('img'), svg = shape('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, 'aria-hidden': 'true' }), said = node('p', undefined, 'paleo-here'), title = time < 5 ? L('now') : L('world').replace('{n}', number(time));
+    img.src = new URL(`paleo/${time}.webp`, import.meta.url).href; img.alt = title; img.width = WIDTH; img.height = HEIGHT; img.onerror = () => figure.remove();
+    for (const { name, x, y, sea } of namesAt(time, LANGUAGES.indexOf(language))) { const text = shape('text', { x, y, ...(sea ? { class: 'sea' } : {}) }); text.textContent = name; svg.append(text); }
+    map.append(img, svg);
+    const credit = node('a', time <= COASTS ? 'C. R. Scotese, N. Wright (PALEOMAP), CC BY 4.0' : 'X. Cao et al. 2024, CC BY 4.0'); credit.href = `https://zenodo.org/records/${time <= COASTS ? 5460860 : 11536686}`; credit.target = '_blank'; credit.rel = 'noopener';
+    const caption = node('p', `${L(time <= COASTS ? 'coasts' : 'crust')} `, 'hint'); caption.append(credit, '.');
+    figure.append(node('p', title, 'paleo-title'), map, said, caption);
+    if (place) placeAt(...place, time).then(at => {
+      if (!at) { said.textContent = L('nowhere'); return; }
+      const [x, y] = project(...at), mark = shape('g', { class: 'paleo-mark', transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }), label = shape('text', { x: x > WIDTH - 90 ? -28 : 28, y: 1, style: `text-anchor: ${x > WIDTH - 90 ? 'end' : 'start'}` });
+      // (A name under the mark moves above it.)
+      for (const text of svg.querySelectorAll('text')) if (Math.abs(text.getAttribute('x') - x) < 75 && Math.abs(text.getAttribute('y') - y) < 30) text.setAttribute('y', y > 60 ? y - 38 : y + 38);
+      label.textContent = L('you'); mark.append(shape('circle', { r: 22, class: 'halo' }), shape('circle', { r: 11, class: 'dot' }), label); svg.append(mark);
+      if (time >= 5) { const degrees = Math.round(Math.abs(at[0])); said.append(node('span', '● '), L('lay').replace('{n}', L(at[0] < 0 ? 'south' : 'north').replace('{n}', degrees))); }
+    }).catch(() => {});
+    return figure;
   };
   function show(unit) {
     const chain = []; for (let u = unit; u; u = u.parent) chain.unshift(u);
     for (const [u, b] of buttons) b.setAttribute('aria-pressed', String(u === unit || (unit.rank === 'age' && u === unit.parent)));
     zoom.replaceChildren(...bar(TIME, chain[0]));
-    chain.forEach((u, i) => { if (u.parts.length) zoom.append(link(u, i ? chain[i - 1].parts : TIME), ...bar(u.parts, chain[i + 1])); });
+    chain.forEach((u, i) => { const from = link(u, i ? chain[i - 1].parts : TIME); if (from) zoom.append(from); if (u.parts.length) zoom.append(...bar(u.parts, chain[i + 1])); });
     const title = node('p', undefined, 'time-title'), more = node('a', 'Wikipedia'), said = timeText(unit, language); more.href = articleLink(unit, language); more.target = '_blank'; more.rel = 'noopener';
     title.append(node('span', `${pick(RANKS[unit.rank], language)}: `), node('b', pick(unit.names, language)));
     const dates = node('p', undefined, 'hint'); dates.append(`${number(unit.from)}–${number(unit.to)} ${L('ago')} · `, more);
@@ -123,7 +167,8 @@ function timeTab(age, language) {
     if (chain.length > 1) { const path = node('p', undefined, 'time-path'); chain.slice(0, -1).forEach((u, i) => { const b = node('button', pick(u.names, language)); b.type = 'button'; b.onclick = () => show(u); path.append(...(i ? [' › '] : []), b); }); info.append(path); }
     // An age has its epoch's text, under the epoch's name.
     if (unit.rank === 'age') info.append(node('p', pick(unit.parent.names, language), 'time-of'));
-    info.append(node('p', said.short, 'time-short'), ...said.more.split(/(?<=[.!?…»“”)]) (?=(?:In the Alps|Life|Climate|Earth|Nelle Alpi|Vita|Clima|Terra|Dans les Alpes|Vie|Climat|Terre|In den Alpen|Leben|Klima|Erde|En los Alpes|Vida|Tierra) ?:)/).map(text => {
+    const map = world(unit);
+    info.append(node('p', said.short, 'time-short'), ...(map ? [map] : []), ...said.more.split(/(?<=[.!?…»“”)]) (?=(?:In the Alps|Life|Climate|Earth|Nelle Alpi|Vita|Clima|Terra|Dans les Alpes|Vie|Climat|Terre|In den Alpen|Leben|Klima|Erde|En los Alpes|Vida|Tierra) ?:)/).map(text => {
       const p = node('p'), head = /^([^:.]{3,16}?) ?: /.exec(text); if (head) p.append(node('b', head[1]), ` ${text.slice(head[0].length)[0].toUpperCase()}${text.slice(head[0].length + 1)}`); else p.textContent = text; return p; }));
   }
   box.append(zoom, node('p', L('whole'), 'hint'));
@@ -146,14 +191,50 @@ function timeTab(age, language) {
   return box;
 }
 
-// Fills and opens the dialog; `tab`: 'rock' or 'time'.
-export function openGeology(dialog, rock, { language = 'en', tab = 'rock' } = {}) {
-  const body = dialog.querySelector('.geo-body'), tabs = dialog.querySelector('.geo-tabs'), pages = {}, L = key => capital(pick(LABELS[key], language));
+// The shapes of the crystals, one for each kind of lattice, with its minerals.
+function crystalTab(language) {
+  const box = node('div'), L = key => pick(LABELS[key], language), at = LANGUAGES.indexOf(language);
+  box.append(node('p', L('cells')), node('p', L('scheme'), 'hint'));
+  for (const [scheme, { file, page, author, changed }] of Object.entries(SCHEMES)) {
+    const minerals = Object.keys(CELLS).filter(id => schemeOf(id) === scheme), part = node('section', undefined, 'scheme'), systems = [...new Set(minerals.map(id => MINERALS[id].system))];
+    const img = node('img'), credit = node('a', `${L('drawing')}: ${author}${changed ? ` (${L('changed')})` : ''}, CC BY-SA 3.0`), figure = node('figure'), words = node('div');
+    img.src = new URL(`crystals/${file}`, import.meta.url).href; img.alt = ''; credit.href = page; credit.target = '_blank'; credit.rel = 'noopener'; figure.append(img, credit);
+    if (scheme === 'trigonal R') words.append(node('p', L('rhomb')));
+    else for (const system of systems) words.append(node('p', `${systems.length > 1 ? `${pick(SYSTEMS[system].names, language)}: ` : ''}${pick(SYSTEMS[system].text, language)}.`));
+    const lattice = scheme.split(' ')[1]; if (lattice !== 'R') words.append(node('p', `${capital(pick(LATTICES[lattice].text, language))}.`));
+    const list = node('dl');
+    for (const id of minerals) {
+      const size = node('dd'), name = node('dt', pick(MINERALS[id].names, language)); name.dataset.mineral = id;
+      if (lattice === 'R') { const [a, alpha] = rhombohedral(CELLS[id]); size.append(sizeOf(['a'], [a], ' Å', language), sizeOf(['α'], [Math.round(alpha * 10) / 10], '°', language), node('span', L('larger'), 'aside')); }
+      size.append(...cellSize(CELLS[id], language)); list.append(name, size);
+    }
+    const heading = node('h3', [...new Set(minerals.map(id => latticeName(id, at)))].join(' · ')), pair = node('div', undefined, 'scheme-pair'); pair.append(figure, words);
+    part.append(heading, pair, list); box.append(part);
+  }
+  return box;
+}
+
+// Fills and opens the dialog; `tab`: 'rock', 'time' or 'crystals'; `place`: [lat, lon].
+export function openGeology(dialog, rock, { language = 'en', tab = 'rock', place = null } = {}) {
+  const body = dialog.querySelector('.geo-body'), tabs = dialog.querySelector('.geo-tabs'), pages = {}, left = {}, L = key => capital(pick(LABELS[key], language));
+  let shown = null;
+  // (Each tab is found again where it was left.)
   const show = which => {
+    if (shown) left[shown] = body.scrollTop;
     for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.tab === which));
-    body.replaceChildren(pages[which] ||= which === 'rock' ? rockTab(rock, language) : timeTab(rock?.age, language)); body.scrollTop = 0;
+    body.replaceChildren(pages[which] ||= which === 'rock' ? rockTab(rock, language, openCrystal) : which === 'time' ? timeTab(rock?.age, language, place) : crystalTab(language));
+    body.scrollTop = left[which] || 0; shown = which;
   };
-  tabs.replaceChildren(...['rock', 'time'].map(which => { const b = node('button', L(which)); b.type = 'button'; b.role = 'tab'; b.dataset.tab = which; b.onclick = () => show(which); return b; }));
+  // From a mineral to its shape, and back.
+  function openCrystal(id) {
+    show('crystals');
+    const page = pages.crystals, name = page.querySelector(`[data-mineral="${id}"]`), section = name.closest('.scheme');
+    for (const el of page.querySelectorAll('.chosen, .scheme-back')) if (el.matches('.scheme-back')) el.remove(); else el.classList.remove('chosen');
+    name.classList.add('chosen'); name.nextElementSibling.classList.add('chosen');
+    const back = node('button', `‹ ${L('back')}`, 'scheme-back'); back.type = 'button'; back.onclick = () => show('rock'); section.prepend(back);
+    body.scrollTop = 0; body.scrollTop = section.getBoundingClientRect().top - body.getBoundingClientRect().top - 4;
+  }
+  tabs.replaceChildren(...['rock', 'time', 'crystals'].map(which => { const b = node('button', L(which)); b.type = 'button'; b.role = 'tab'; b.dataset.tab = which; b.onclick = () => show(which); return b; }));
   dialog.querySelector('[data-geo-close]').onclick = () => dialog.close();
   if (!dialog.open) dialog.showModal();
   show(tab);

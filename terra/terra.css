@@ -888,7 +888,7 @@ html.short-view.pano-open { background: #16201e; }
 .geology-page::backdrop { background: rgba(10, 20, 15, .5); }
 .geo-head { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 14px 8px; border-bottom: 1px solid var(--line); }
 .geo-tabs { display: flex; flex: 1; gap: 4px; }
-.geo-tabs button { padding: 8px 14px; border-radius: 999px; font-weight: 600; color: var(--muted); }
+.geo-tabs button { padding: 8px 11px; border-radius: 999px; font-size: .9rem; font-weight: 600; white-space: nowrap; color: var(--muted); }
 .geo-tabs [aria-selected="true"] { background: var(--sunken); color: var(--ink); }
 .geo-head .icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--sunken); }
 .geo-body { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 18px calc(24px + env(safe-area-inset-bottom)); line-height: 1.42; font-size: .94rem; -webkit-overflow-scrolling: touch; }
@@ -898,21 +898,31 @@ html.short-view.pano-open { background: #16201e; }
 .oxides { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; font-size: .84rem; font-variant-numeric: tabular-nums; }
 .oxides .bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
 .oxides .bar i { display: block; height: 100%; background: var(--accent-2); }
-.mineral { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
-.mineral > div { flex: 1; min-width: 0; }
+.mineral { padding: 8px 0; border-top: 1px solid var(--line); }
 .mineral p { margin: 2px 0; font-size: .88rem; }
 .mineral .formula { color: var(--muted); font-size: .82rem; }
-.mineral .cell { flex: none; width: 104px; height: 104px; color: var(--ink); }
-.mineral .cell line { stroke-width: 1.3px; vector-effect: non-scaling-stroke; }
-.mineral .cell circle { fill: currentColor; stroke: none; }
-.mineral .cell .centring { fill: var(--accent-2); }
-.mineral .hidden-edge { stroke-dasharray: .1 .08; opacity: .55; }
-.mineral .crystal { margin-top: 4px; }
-.mineral .cell-size span { display: inline-block; margin-right: 10px; }
-.mineral .cell-size { font-size: .8rem; font-variant-numeric: tabular-nums; }
+.mineral .crystal button { padding: 4px 0; border: 0; background: none; color: var(--accent-2); font: inherit; font-weight: 600; text-decoration: underline; text-align: left; }
+.scheme { padding: 4px 0 12px; border-top: 1px solid var(--line); }
+.scheme-back { padding: 8px 0 0; border: 0; background: none; color: var(--accent-2); font-weight: 600; }
+.scheme h3 { margin-top: 10px; }
+.scheme-pair { display: flex; align-items: center; gap: 14px; font-size: .88rem; }
+.scheme-pair > div { flex: 1; min-width: 0; }
+.scheme figure { flex: none; width: 176px; margin: 0; }
+/* (The drawings are black on nothing: always on white.) */
+.scheme img { display: block; box-sizing: border-box; width: 100%; height: 190px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; object-fit: contain; }
+.scheme figure a { display: block; margin-top: 3px; color: var(--muted); font-size: .66rem; line-height: 1.25; }
+.scheme dl { display: grid; grid-template-columns: minmax(92px, auto) 1fr; gap: 0; margin: 10px 0 0; font-size: .84rem; }
+.scheme :is(dt, dd) { margin: 0; padding: 5px 8px; border-top: 1px solid var(--line); }
+.scheme dt { font-weight: 600; }
+.scheme dd .size { white-space: nowrap; }
+.scheme dd > span { display: block; font-variant-numeric: tabular-nums; }
+.scheme dd .aside { margin-top: 3px; color: var(--muted); font-size: .76rem; }
+.scheme .chosen { background: var(--sunken); }
+.axis { font-family: Times, "Times New Roman", serif; font-size: 1.12em; font-style: italic; }
 .time-zoom { margin: 6px 0 4px; scroll-margin-top: 8px; }
 .time-bar { display: flex; height: 27px; border-radius: 4px; overflow: hidden; }
 .time-bar button { flex: none; min-width: 0; padding: 0; overflow: hidden; border: 0; border-right: 1px solid rgba(255, 255, 255, .7); border-radius: 0; font-size: .7rem; font-weight: 600; white-space: nowrap; }
+.time-bar span { display: block; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; }
 .time-bar button:last-child { border-right: 0; }
 .time-bar button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #111; }
 .time-mark { position: relative; height: 11px; }
@@ -920,12 +930,27 @@ html.short-view.pano-open { background: #16201e; }
 .time-mark b { position: absolute; bottom: -1px; transform: translateX(-50%); font-size: 11px; line-height: 1; }
 .time-link { position: relative; display: flex; align-items: flex-end; justify-content: space-between; height: 17px; }
 .time-link svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .38; stroke: none; }
+.time-link.named { height: 34px; }
+.time-link.last { height: 18px; }
+.time-link b { position: absolute; top: 1px; white-space: nowrap; font-size: .78rem; line-height: 1.2; }
 .time-link small { position: relative; padding: 0 3px; font-size: .64rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .time-info { margin: 8px 0 14px; padding: 10px 12px; border-left: 6px solid; border-radius: 8px; background: var(--sunken); font-size: .92rem; }
 .time-info p { margin: 5px 0; }
 .time-info .time-title { margin-top: 0; font-size: 1.05rem; }
 .time-info .time-short { font-weight: 600; }
 .time-info .time-of { margin-top: 10px; color: var(--muted); font-size: .84rem; }
+.paleo { margin: 10px 0; }
+.paleo-title { font-weight: 600; }
+.paleo-map { position: relative; margin: 0 -8px; }
+.paleo-map img { display: block; width: 100%; height: auto; }
+.paleo-map svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; stroke: none; }
+.paleo-map text { fill: #1c1c1c; stroke: rgba(255, 255, 255, .8); stroke-width: 4px; paint-order: stroke; font-size: 21px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+.paleo-map .sea { fill: #14507c; stroke: rgba(255, 255, 255, .45); font-style: italic; font-weight: 500; }
+.paleo-mark text { fill: #c4001a; stroke: #fff; stroke-width: 6px; font-size: 27px; font-weight: 800; text-anchor: inherit; }
+.paleo-mark .halo { fill: rgba(255, 255, 255, .55); stroke: #c4001a; stroke-width: 4px; }
+.paleo-mark .dot { fill: #e1001e; stroke: #fff; stroke-width: 4px; }
+.paleo-here { font-weight: 600; }
+.paleo-here span { color: #e1001e; }
 .time-path { color: var(--muted); font-size: .84rem; }
 .time-path button { padding: 4px 0; border: 0; background: none; color: var(--accent-2); font: inherit; text-decoration: underline; }
 .time-table { font-size: .8rem; }

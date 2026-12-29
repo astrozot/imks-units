@@ -8,7 +8,7 @@ import { ROCK_PICTURES } from '../terra/rock-pictures.js';
 import { parseAge } from '../terra/geology.js';
 import { TIME, UNITS, RANKS, articleLink, unitOf, closestUnit, unitsAt } from '../terra/time-scale.js';
 import { timeText } from '../terra/time-texts.js';
-import { GROUPS, TEXTURES, MINERALS, CELLS, LATTICES, SYSTEMS, OXIDES, ROCKS, SILICA, latticeName, drawCell } from '../terra/rock-book.js';
+import { GROUPS, TEXTURES, MINERALS, CELLS, LATTICES, SYSTEMS, OXIDES, ROCKS, SILICA, SCHEMES, latticeName, schemeOf, rhombohedral } from '../terra/rock-book.js';
 
 const source = readFileSync(new URL('../terra/geology.js', import.meta.url), 'utf8');
 const rocks = [...source.slice(source.indexOf('const ROCKS = ['), source.indexOf('export function rockType')).matchAll(/^ {2}\['([^']+)', \//gm)].map(m => m[1]);
@@ -65,9 +65,31 @@ right.trigonal = right.hexagonal;
 for (const [id, m] of Object.entries(MINERALS)) {
   if (m.system === 'amorphous') { assert.equal(CELLS[id], undefined); continue; }
   const [lattice, ...cell] = CELLS[id]; assert.ok(right[m.system](...cell), `${id}: ${m.system}`); assert.ok(lattice !== 'R' || m.system === 'trigonal');
-  const { lines, points } = drawCell(CELLS[id]); assert.equal(lines.length, 12); assert.equal(lines.filter(l => l[4]).length, 3, `${id}: three hidden edges`); assert.equal(points.length, 8 + LATTICES[lattice].points.length); assert.ok([...lines, ...points].flat().every(v => typeof v === 'boolean' || Number.isFinite(v)), id);
+assert.ok(LATTICES[lattice] && SCHEMES[schemeOf(id)], `${id}: drawing`);
 }
 assert.equal(latticeName('magnetite'), 'Face-centred cubic'); assert.equal(latticeName('garnet', 1), 'Cubico a corpo centrato'); assert.equal(latticeName('calcite', 3), 'Trigonal rhomboedrisch');
+
+for (const [scheme, d] of Object.entries(SCHEMES)) { assert.ok(Object.keys(CELLS).some(id => schemeOf(id) === scheme), scheme); assert.match(readFileSync(new URL(`../terra/crystals/${d.file}`, import.meta.url), 'utf8'), /<svg[\s\S]*<\/svg>/); assert.match(d.page, /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/); assert.ok(d.author); }
+assert.deepEqual(readdirSync(new URL('../terra/crystals/', import.meta.url)).sort(), Object.values(SCHEMES).map(d => d.file).sort());
+{ const [a, alpha] = rhombohedral(CELLS.calcite); assert.ok(Math.abs(a - 6.375) < .01 && Math.abs(alpha - 46.1) < .1, 'calcite as in the handbooks'); }
+
+// --- The Earth in the past: a map for every unit that has one, names in five
+// languages inside it, and known positions (the GPlates service's own answers).
+const { PALEO_TIMES, PLACES, WIDTH, HEIGHT, paleoTime, project, readPlates, positionAt, namesAt } = await import('../terra/paleo.js');
+const { PALEO_NAMES } = await import('../terra/paleo-maps.js');
+assert.deepEqual(readdirSync(new URL('../terra/paleo/', import.meta.url)).filter(f => f.endsWith('.webp')).map(f => parseInt(f)).sort((a, b) => a - b), PALEO_TIMES);
+for (const u of UNITS) { const time = paleoTime(u); if (time === null) assert.ok(u.rank === 'eon' || u.from > 1801, u.id); else assert.ok(Math.abs(time - (u.from + u.to) / 2) <= 12, `${u.id}: ${time}`); }
+for (const time of PALEO_TIMES) for (const { name, x, y } of namesAt(time, 1)) assert.ok(name && x > 0 && x < WIDTH && y > 0 && y < HEIGHT, `${time}: ${name}`);
+for (const list of Object.values(PLACES)) assert.equal(list.length, 5);
+assert.ok(namesAt(250, 1).some(n => n.name === 'Pangea')); assert.ok(namesAt(150, 0).some(n => n.name === 'Gondwana'));
+assert.ok(new Set(Object.values(PALEO_NAMES).flat().map(n => n[0])).size > 20);
+{
+  const file = readFileSync(new URL('../terra/paleo/plates.bin', import.meta.url)), plates = readPlates(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+  const near = (at, lat, lon, what) => assert.ok(at && Math.abs(at[0] - lat) < .05 && Math.abs(at[1] - lon) < .05, `${what}: ${at}`);
+  near(positionAt(plates, 46.62, 12.3, 220), 24.398, 15.846, 'Tre Cime, Triassic'); near(positionAt(plates, 45, -100, 450), -13.304, -63.96, 'Dakota, Ordovician'); near(positionAt(plates, 45, -100, 680), -6.426, 132.122, 'Dakota, Cryogenian');
+  assert.deepEqual(positionAt(plates, 46, 12, 0), [46, 12]); assert.equal(positionAt(plates, 64, -19.7, 60), null, 'Iceland was not there'); assert.equal(positionAt(plates, 46.62, 12.3, 580), null);
+  assert.deepEqual(project(0, 0), [360, 180]); assert.deepEqual(project(90, 0).map(Math.round), [360, 0]);
+}
 
 const pages = list => async () => ({ ok: true, json: async () => ({ query: { pages: Object.fromEntries(list.map((p, i) => [i, p])) } }) });
 const rock = { name: 'Dolomia principale', sourceId: 'it' };

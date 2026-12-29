@@ -1,8 +1,8 @@
 # Comparison with other apps
 
 How Terra, Coelum and Aer compare with their main competitors. Internal
-documentation. Terra was checked again on 28 December 2026, Coelum and Aer on
-27 December 2026.
+documentation. Terra and PeakVisor were checked again on 29 December 2026, the
+other Terra competitors on 28 December, those of Coelum and Aer on 27 December.
 
 Our side comes from the guides and the code. Theirs comes mostly from store and
 product pages, and in a few cells from reviews; none of their apps was tested.
@@ -29,18 +29,20 @@ avalanche terrain maps, webcams and widgets.
 | | Terra | Komoot | Outdooractive | Mapy.com | PeakVisor | PeakFinder |
 |---|---|---|---|---|---|---|
 | Route planning | Yes | Yes | Yes | Yes | Yes; also ski-tour climbs off the trails | – |
-| Offline maps | Yes: areas, or a strip along a route with its forecast | Yes | Yes, paid | One country free | Yes, paid | Panorama only |
-| Track recording | **Only while open**; rebuilt along the trails, and can be corrected | Yes | Yes | Yes | Yes, shown on the lock screen | – |
+| Offline maps | Yes: areas, or a strip along a route with its forecast; recently viewed places often too, for routing as well | Yes | Yes, paid | One country free | Yes, paid | Panorama only |
+| Track recording | **Only while open**; rebuilt along the trails; the track, pauses and end can be corrected | Yes | Yes | Yes | Yes, shown on the lock screen | – |
 | Turn-by-turn voice | With the screen on; shows the way back to the route | Yes | Yes | Yes | – (lock-screen navigation) | – |
 | Warnings on the way | **Sunset, weather and avalanche terrain ahead**; screen on | Wildfires and tunnels, when planning | – | – | – | – |
 | Weather along the route | Yes, at the time you pass; suggests the best start | Yes, paid | – | – | Forecasts for places | – |
 | Weather on the map | Radar, storms, wind, temperature, fog, snow line | – | Snow depth, paid | Conditions at ski resorts | Snow depth, new snow, 48-hour snow forecast | – |
 | Avalanches: any route checked against the bulletin | **Yes, for the time you pass** | – | – | – | Ski tours on its map: where each problem applies | – |
 | Avalanches: bulletins and slopes on the map | Bulletin regions, dangerous slopes, steepness | – | Bulletins, slopes over 30° | – | Bulletins, slopes facing the problem, steepness, start and runout zones | – |
-| Route times from your own pace | Set from a recorded track, with one tap | – | – | Set by hand, paid | Learned from recordings | – |
+| Route times from your own pace | Learned from recordings, **apart with and without snow**; single trips can be left out | – | – | Set by hand, paid | Learned from recordings, also for cycling | – |
+| Your photos on a recorded hike | Yes: chosen by hand, placed by time or position; on the device only | Yes | – | – | – | – |
 | Peak panorama | Realistic: forecast light, snow, clouds | 3D maps | Skyline (user review) | Peak view, paid | Yes, also from any place | Yes |
 | Peaks on an old photo | Yes; can also solve the position; choose each name | – | – | – | Yes | Yes, manual |
-| Geological map | **Yes** | – | – | – | – | – |
+| Geological map | **Yes**; explains the rock, its minerals and its period (texts not yet checked by a geologist) | – | – | – | – | – |
+| Plants and animals | **Often seen around, near that height and season**; does not identify a photo | – | – | – | Larch season guide; wildlife rest zones | – |
 | Live webcams | **No** | – | – | – | Yes | – |
 | Sharing your live position | With friends who use Terra, only while the app is open with the screen on | Yes, paid | Yes | Yes | – | – |
 | Watch app | **No** | Apple Watch, Wear OS, Garmin | Yes | Yes, paid | Yes | – |
@@ -52,6 +54,10 @@ trails afterwards. The store pages of Komoot, Outdooractive, Mapy.com and
 PeakVisor say that they may use the position while closed. Signed routes and difficulty cover Italy, Switzerland,
 Liechtenstein, Austria, Norway and New Zealand only (see
 [COVERAGE.md](COVERAGE.md)).
+
+Geology and nature are rare among these five, not among all apps: the paid *Peak*
+plan of AllTrails identifies plants through the camera, and *TerrainHub* shows
+geological survey data and identifies rocks from photos.
 
 ### Avalanche planning
 
@@ -88,7 +94,7 @@ tools do it too, and White Risk's *RiskCheck* is new (16 December 2026).
 |---|---|---|---|
 | Forecast shown on the real skyline | **Yes** | – | – |
 | Rain amount and certainty on one map | **Yes** | – | – |
-| Models | Up to 8, with median and range | **More than 15** | Several, in one chart |
+| Models | Up to 8, with median and range for temperature, rain and wind; 51 ensemble forecasts for a day's rain further ahead | **More than 15** | Several, in one chart |
 | Radar, satellite, lightning | Yes | Yes | Yes |
 | Air quality and pollen | Yes | Yes | – |
 | Days ahead | Up to 15 | 15 with Premium | 14 |
@@ -107,7 +113,7 @@ be read.
   [website](https://www.peakfinder.com/mobile/)
 - PeakVisor: [website](https://peakvisor.com/),
   [App Store](https://apps.apple.com/us/app/3d-map-peaks-id-peakvisor/id1187259191)
-  (release notes to 5.135), [PRO](https://peakvisor.com/subscription),
+  (release notes to 5.135, December 2026), [PRO](https://peakvisor.com/subscription),
   [ski touring map](https://peakvisor.com/en/news/ski-touring-map.html)
 - Komoot: [Premium](https://www.komoot.com/premium),
   [What's new](https://www.komoot.com/whats-new),
@@ -118,6 +124,8 @@ be read.
   through a search)
 - Mapy.com: [App Store](https://apps.apple.com/us/app/mapy-com-maps-navigation/id411411020),
   [Premium](https://help.mapy.com/premium/)
+- AllTrails: [Popular Science](https://www.popsci.com/gear/alltrails-peak-subscription-hiking-app/);
+  TerrainHub: its App Store page (both read through a search)
 - White Risk: [App Store](https://apps.apple.com/us/app/id339374432),
   [SLF](https://www.slf.ch/en/services-and-products/white-risk-app/)
 - Skitourenguru: [German Alpine Club](https://www.alpenverein.de/skitourenguru),

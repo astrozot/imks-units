@@ -1,0 +1,5 @@
+<svg width="247mm" height="284mm" version="1.1" viewBox="0 0 247 284" xmlns="http://www.w3.org/2000/svg">
+ <g fill="none" stroke-width="3.6"><path d="m12 179h149l31 70-180-70m31 70 118-70m45-170-45 170" stroke="#999"/><path d="m175 211c5-7 17-15 30-11m-129-149h35l10 28m-69 135h35l-9 35" fill="none" stroke="#0a0" stroke-width="2"/><path d="m237 79c-60-23-120-47-180-70m180 70-45 170h-149m14-240-45 170 31 70 45-170 118-70l31 70h-149zh149" stroke="#000"/></g>
+ <circle cx="237" cy="79" r="7"/><circle cx="88" cy="79" r="7"/><circle cx="206" cy="9" r="7"/><circle cx="57" cy="9" r="7"/><circle cx="147" cy="44" r="7"/><circle cx="192" cy="249" r="7"/><circle cx="43" cy="249" r="7"/><circle cx="12" cy="179" r="7"/>
+ <g fill="#999"><circle cx="161" cy="179" r="7"/><circle cx="102" cy="214" r="7"/></g>
+ <g font-family="Times" font-size="39px" font-style="italic"><text x="4" y="230">a</text><text x="116" y="280">b</text><text x="221" y="172">c</text><text x="176" y="191" fill="#0a0" font-style="normal">β</text></g></svg>

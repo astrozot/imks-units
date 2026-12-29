@@ -66,13 +66,26 @@ map's own technical description. Two buttons open the geology page
 (`geology-page.js`), in five languages:
 - the rock (`rock-book.js`): its group (intrusive igneous…), texture, typical
   chemical composition (silica and the other oxides, averages after Le Maitre
-  1976), and its minerals with formula, hardness and crystal: lattice
-  (face-centred cubic…), edges and angles of the unit cell, drawn to scale;
+  1976), and its minerals with formula, hardness and crystal, linked to
+- the crystals (`SCHEMES`, `CELLS`): one drawing per kind of lattice
+  (`crystals/`, from Wikipedia, CC BY-SA 3.0, with edges a, b, c and angles
+  marked) and the sizes of the cell of each mineral that has it;
 - the geological time scale (`time-scale.js`): eons, eras, periods, epochs and
   ages, dates and colours from the data file of the International
   Chronostratigraphic Chart (version 2026-06). Bars to scale, each enlarging
-  the part chosen in the one above, with a triangle at the rock's age; below, a
-  table. Each unit has its own text (`time-texts.js`) and a Wikipedia link.
+  the part chosen in the one above, with a triangle at the rock's age; a chosen
+  part too narrow for its name has it written in full below; then a table. Each unit has its own text (`time-texts.js`) and a Wikipedia link.
+
+Each unit but the eons also shows the Earth in its middle (`paleo.js`,
+`paleo/`, `paleo-maps.js`, made by `tools/terra-paleomaps.py`): 100 maps with the
+names of continents, supercontinents and seas, and a red mark where the place
+was. To 540 million years ago they are Scotese & Wright's PALEOMAP elevations and
+plate model; before, back to 1,800, Cao et al. 2024, continental crust only (both
+CC BY 4.0). `plates.bin` holds the plate under each quarter degree of today's
+Earth, the age of its crust and each plate's rotation at each time, so the
+position is computed on the phone; it is not marked where the crust is younger or
+its position unknown (most of the Alps before 540 million years ago). The maps
+are not kept offline.
 
 The texts (also `rock-guide.js`), minerals and averages are drafts **to be
 checked by a geologist**; the pictures (`rocks/`, listed in `rock-pictures.js`)
@@ -1048,9 +1061,14 @@ relief, lakes, contours, trails and labels, as on a printed geological map.
 It replaces aerial photos (one or the other), and comes in two styles:
 
 **Rock types** (default) uses one palette everywhere, with a legend in
-Options: limestone & dolomite, marl/shale/flysch, sandstone & conglomerate,
-granite & plutonic rocks, volcanic rocks, gneiss/schist/phyllite,
-greenstone/serpentinite/amphibolite, moraine/scree/alluvium, glacier, other.
+Options, of 14 classes: limestone & mixed carbonates, dolomite, evaporites
+(gypsum), marl/shale/flysch, sandstone & conglomerate, granite & plutonic
+rocks, volcanic rocks, gneiss & migmatite, schist & phyllite, marble &
+quartzite, greenstone/serpentinite/amphibolite, moraine/scree/alluvium,
+glacier, other. The colours are chosen to stay apart also for colour-blind
+eyes. (Austria's map does not tell most limestones from dolomites: both show as
+limestone.) After any change to classes or colours raise `PALETTE`, so kept
+tiles are drawn again.
 Each survey's legend is sorted into these classes (tables in
 `geology-tiles.js`):
 
@@ -1101,6 +1119,16 @@ BRGM paints white outside France), hence the outlines. Complete tiles are
 kept for revisits and offline viewing (`terra-browse-geology`, 3000 tiles);
 a tile with a failed part is shown but not kept. Tap the map for the rock at
 a point (see **Rock**).
+
+**Offline**: an area can be saved with the geological map (option in Offline
+maps), in both styles, from z6 to z14 (or less if it would need more than 4,000
+tiles): `geologyPlan` in `download.js`, a few MB for 10 km around a place. The
+tiles are the service worker's own (`savedKinds` in `geology-tiles.js`), plus
+Macrostrat's vector units where a tile is not wholly inside a national map.
+ISPRA, GeoSphere Austria and Macrostrat publish under CC BY, swisstopo as free
+geodata; BRGM's scanned sheets have no clear licence for keeping copies, so in
+France only the rock types are saved. A survey that does not answer leaves its
+tiles out and the app says so. The rock at a point still needs a connection.
 
 The base-map button (or Options → **Base map** → **Aerial photos**) puts photos under the trails, roads, contours and
 labels (shaded relief, elevation tint and buildings are hidden under them).
