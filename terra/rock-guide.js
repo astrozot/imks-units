@@ -3,7 +3,7 @@
 // Keyed by the rock types of geology.js (tests/terra-guide.mjs checks that
 // none is missing). Texts: [English, Italian, French, German, Spanish].
 // Draft texts, general by nature: to be checked by a geologist.
-const LANGUAGES = ['en', 'it', 'fr', 'de', 'es'];
+import { EVENTS, pick } from './time-scale.js';
 export const ROCK_TEXTS = {
   'Limestone': [
     'Formed mostly in seas, from shells, corals and limy mud. Grey to whitish, scratched by a knife, and it fizzes with a drop of acid. Rain dissolves it into grooves, sinkholes and caves; fossils are common.',
@@ -303,17 +303,17 @@ export const AGE_TEXTS = [
   [358.9, 298.9, ['The time of vast swamp forests, which became coal, and of giant insects.', 'Il tempo di vaste foreste paludose, divenute carbone, e di insetti giganti.', 'Le temps de vastes forêts marécageuses, devenues charbon, et d’insectes géants.', 'Die Zeit riesiger Sumpfwälder, aus denen Kohle wurde, und riesiger Insekten.', 'El tiempo de los grandes bosques pantanosos, hoy carbón, y de los insectos gigantes.']],
   [419.2, 358.9, ['The age of fishes: the first forests grew and the first animals with legs appeared.', 'L’età dei pesci: crescevano le prime foreste e comparvero i primi animali con le zampe.', 'L’âge des poissons : les premières forêts poussaient et les premiers vertébrés à pattes apparurent.', 'Das Zeitalter der Fische: Die ersten Wälder wuchsen, die ersten Wirbeltiere mit Beinen erschienen.', 'La edad de los peces: crecían los primeros bosques y aparecieron los primeros vertebrados con patas.']],
   [538.8, 419.2, ['Life was almost all in the sea, among trilobites and the first fishes.', 'La vita era quasi tutta in mare, tra trilobiti e primi pesci.', 'La vie était presque toute dans la mer, parmi les trilobites et les premiers poissons.', 'Das Leben war fast nur im Meer, mit Trilobiten und den ersten Fischen.', 'La vida estaba casi toda en el mar, entre trilobites y los primeros peces.']],
-  [4567, 538.8, ['Very old: for most of this time life was only microscopic.', 'Antichissima: per gran parte di questo tempo la vita era solo microscopica.', 'Très ancien : pendant la plus grande partie de ce temps, la vie n’était que microscopique.', 'Sehr alt: Die meiste Zeit gab es nur mikroskopisches Leben.', 'Muy antigua: durante la mayor parte de este tiempo la vida era solo microscópica.']],
 ];
-const pick = (texts, language) => texts ? texts[Math.max(0, LANGUAGES.indexOf(language))] : null;
 export const rockText = (rock, language = 'en') => pick(ROCK_TEXTS[rock], language);
-// Only when most (80 %) of the age range lies in one period; none for
-// "Mesozoic" and the like.
-export function ageText(age, language = 'en') {
-  if (!age || !(age.from >= age.to)) return null;
-  const length = age.from - age.to;
-  const row = AGE_TEXTS.find(([from, to]) => length ? Math.min(from, age.from) - Math.max(to, age.to) >= .8 * length : age.from <= from && age.from >= to);
-  return row ? pick(row[2], language) : null;
+// What the world was like in a unit of the time scale: a period has its own
+// text, an epoch its period's, the oldest periods their eon's.
+export function timeText(unit, language = 'en') {
+  for (let u = unit; u; u = u.parent) {
+    if (EVENTS[u.id]) return pick(EVENTS[u.id], language);
+    const row = u.rank === 'period' && AGE_TEXTS.find(([from, to]) => u.from <= from && u.to >= to);
+    if (row) return pick(row[2], language);
+  }
+  return null;
 }
 export const pictureName = rock => PICTURE_OF[rock] || rock;
 

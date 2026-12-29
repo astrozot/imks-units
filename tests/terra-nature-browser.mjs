@@ -1,6 +1,7 @@
-// "Nature here" and the rock guide in the place sheet, in Italian: species with
-// photos and credits, the park, a tapped species, another place, a failure and
-// another try; the rock's picture and text. Every outside service is mocked
+// "Nature here" and the rock guide in the place sheet, in Italian: species at
+// the place's altitude with photos and credits, the park, a tapped species and
+// its details, another place, a failure and another try; the rock's picture,
+// titled texts and map description; the geology page. Every outside service is mocked
 // (LIVE=1: the real ones, for a look; SHOTS=folder saves pictures).
 // CHROME=… PLAYWRIGHT=… node tests/terra-nature-browser.mjs
 import assert from 'node:assert/strict';
@@ -26,14 +27,18 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const PLACES = { cime: [46.6187, 12.3027, 'Cima Prova'], stelvio: [46.53, 10.42, 'Monte Altro'] };
 const json = body => ({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const taxon = (id, name, kind, license_code = 'cc-by') => ({ count: 50 - id, taxon: { id, name: `Latinus nomen${id}`, preferred_common_name: name, iconic_taxon_name: kind, default_photo: { license_code, attribution_name: 'Anna Foto', url: `https://inaturalist-open-data.s3.amazonaws.com/photos/${id}/square.jpeg` } } });
+const NAMES = { 1: 'Papavero alpino', 2: 'Camedrio alpino', 3: 'Animals', 4: 'Silene', 5: 'Genziana', 6: 'Sassifraga', 7: 'Vulneraria', 9: 'Palma', 11: 'Gracchio alpino', 12: 'Marmotta', 13: 'Camoscio', 14: 'Pafia' }, KINDS = { 11: 'Aves', 12: 'Mammalia', 13: 'Mammalia', 14: 'Insecta' };
+const taxon = id => ({ id, name: `Latinus nomen${id}`, preferred_common_name: NAMES[id], iconic_taxon_name: KINDS[id] || 'Plantae', default_photo: { license_code: id === 2 ? 'cc-by-nd' : 'cc-by', attribution_name: 'Anna Foto', url: `https://inaturalist-open-data.s3.amazonaws.com/photos/${id}/square.jpeg` } });
+// Each species seen by fewer people than the one before it; 9 grows only low, in the next tile west.
+const sightings = (ids, lat, lon) => ids.flatMap((id, i) => Array.from({ length: 12 - i }, (_, who) => ({ location: `${lat},${id === 9 ? lon - .4 : lon}`, user: { id: who }, taxon: { id, rank: 'species', ancestor_ids: [id], iconic_taxon_name: KINDS[id] || 'Plantae' } })));
+// Terrain: 2300 m in the tiles of the two places, 1000 m in the others.
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block', locale: 'it-IT' });
   // (A blocked service worker is never "ready", and the app waits for it: without the API it starts at once.)
   await context.addInitScript(() => { delete Navigator.prototype.serviceWorker; globalThis.IMKS_NATURE_ONLINE = globalThis.IMKS_GEOLOGY_ONLINE = true; });
   const asked = []; let failing = false;
-  const outside = /inaturalist|overpass|sinacloud|geo\.admin|geosphere|macrostrat\.org\/api|wikipedia\.org\/w\/api/;
+  const outside = /mapterhorn|inaturalist|overpass|sinacloud|geo\.admin|geosphere|macrostrat\.org\/api|wikipedia\.org\/w\/api/;
   await context.route('**/*', route => { const url = route.request().url(); return url.startsWith(origin) || url.startsWith('blob:') || (live && outside.test(url)) ? route.continue() : route.abort(); });
   await context.route('**/weather-data/**', route => route.fulfill({ status: 404 }));
   await context.route('https://photon.komoot.io/**', route => {
@@ -41,10 +46,21 @@ try {
     route.fulfill(json({ features: [{ geometry: { coordinates: [lon, lat] }, properties: { name, osm_key: 'natural', osm_value: 'peak', osm_id: 1, osm_type: 'N' } }] }));
   });
   if (!live) {
+    const tile = async metres => { const page = await context.newPage(); const data = await page.evaluate(m => { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'); const v = m + 32768; g.fillStyle = `rgb(${v >> 8},${v & 255},0)`; g.fillRect(0, 0, 512, 512); return c.toDataURL('image/png').split(',')[1]; }, metres); await page.close(); return Buffer.from(data, 'base64'); };
+    const high = await tile(2300), low = await tile(1000);
+    await context.route(/mapterhorn/, route => {
+      const m = /\/(\d+)\/(\d+)\/\d+\.webp/.exec(route.request().url()); if (!m) { route.abort(); return; }
+      const west = m[2] / 2 ** m[1] * 360 - 180, at = [12.3027, 10.42].some(lon => lon >= west && lon < west + 360 / 2 ** m[1]);
+      route.fulfill({ contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: at ? high : low });
+    });
     await context.route('https://api.inaturalist.org/**', route => {
       const url = new URL(route.request().url()); asked.push(url);
       if (failing) { route.abort(); return; }
-      route.fulfill(json({ results: url.searchParams.get('iconic_taxa') === 'Plantae' ? [taxon(1, 'Papavero alpino', 'Plantae'), taxon(2, 'Camedrio alpino', 'Plantae', 'cc-by-nd'), taxon(3, 'Animals', 'Plantae'), taxon(4, 'Silene', 'Plantae')] : [taxon(11, 'Gracchio alpino', 'Aves'), taxon(12, 'Marmotta', 'Mammalia'), taxon(13, 'Camoscio', 'Mammalia'), taxon(14, 'Pafia', 'Insecta')] }));
+      const get = k => url.searchParams.get(k), ids = url.pathname.split('/').pop();
+      if (url.pathname.endsWith('/histogram')) route.fulfill(json({ results: { month_of_year: { 6: 20, 7: 40, 8: 25 } } }));
+      else if (url.pathname.endsWith('/observations')) { const list = sightings(get('iconic_taxa') === 'Plantae' ? [9, 1, 2, 3, 4, 5, 6, 7] : [11, 12, 13, 14], +get('lat'), +get('lng')); route.fulfill(json({ total_results: list.length, results: list })); }
+      else if (get('fields').includes('wikipedia_summary')) route.fulfill(json({ results: [{ ancestors: [{ rank: 'class', name: 'Magnoliopsida', preferred_common_name: 'dicotiledoni' }, { rank: 'family', name: 'Papaveraceae' }], conservation_statuses: [{ iucn: 10, authority: 'IUCN Red List' }], wikipedia_summary: 'Una <b>pianta</b> di montagna.' }] }));
+      else route.fulfill(json({ results: ids.split(',').map(id => taxon(+id)) }));
     });
     await context.route('https://inaturalist-open-data.s3.amazonaws.com/**', route => route.fulfill({ contentType: 'image/png', body: pixel }));
     await context.route('https://overpass-api.de/**', route => route.fulfill(json({ elements: [{ tags: { name: 'Parco Prova', boundary: 'national_park', wikipedia: 'it:Parco Prova' } }] })));
@@ -74,10 +90,22 @@ try {
   await page.locator('.rock-guide .rock-text').nth(1).waitFor();
   assert.match(await page.locator('.rock-guide .rock-text').first().textContent(), /magnesio/, 'in Italian');
   assert.match(await page.locator('.rock-guide .rock-text').nth(1).textContent(), /Pangea/);
+  assert.deepEqual(await page.locator('.rock-guide .rock-title').allTextContents(), ['Dolomia', 'Periodo: Triassico']);
+  assert.match(await page.locator('dd.rock').textContent(), /Dalla carta geologica.*Descrizione: Dolomie bianche/, 'the map’s own words');
   await page.waitForFunction(() => document.querySelector('.rock-guide img')?.naturalWidth > 0);
   assert.match(await page.locator('.rock-guide figcaption').textContent(), /Un esempio tipico, non questo luogo.+(CC|Public domain)/);
   await page.locator('.rock-guide a[href="https://it.wikipedia.org/wiki/Dolomia_Principale"]').waitFor();
   await page.locator('.rock-guide').scrollIntoViewIfNeeded(); await shot('rock');
+  // The geology page: the rock, then the time scale with its age marked.
+  await page.locator('.rock-guide button', { hasText: 'Minerali e composizione' }).click();
+  const book = page.locator('#geology-page'); await book.locator('h2', { hasText: 'Dolomia' }).waitFor();
+  assert.match(await book.textContent(), /Dolomite \(minerale\).*CaMg\(CO₃\)₂.*trigonale/); assert.ok(await book.locator('svg.cell').count() > 1); await shot('book-rock');
+  await book.locator('[role=tab]', { hasText: 'Tempo geologico' }).click();
+  assert.deepEqual(await book.locator('button.here > span').allTextContents(), ['Fanerozoico', 'Mesozoico', 'Triassico', 'Triassico superiore']);
+  assert.equal(await book.locator('.time-info a').getAttribute('href'), 'https://it.wikipedia.org/wiki/Triassico');
+  await book.locator('button', { hasText: /^Eocene/ }).click(); assert.match(await book.locator('.time-info').textContent(), /Epoca: Eocene.*Cenozoico › Paleogene › Eocene/);
+  assert.ok(await book.evaluate(e => e.scrollWidth <= e.clientWidth)); await shot('book-time');
+  await book.locator('[data-geo-close]').click(); assert.equal(await book.isVisible(), false);
   await page.locator('dd.rock summary').click();
 
   // --- Nature
@@ -91,16 +119,21 @@ try {
     await open(PLACES.stelvio[2]); await page.locator('#point-nature summary').click(); await page.locator('.species-card').first().waitFor(); await page.waitForTimeout(9000);
     console.log('Stelvio:', await page.locator('.nature-areas').textContent());
   } else {
-    assert.deepEqual(await page.locator('.nature-body h3').allTextContents(), ['Fiori e alberi visti spesso in questa stagione', 'Animali visti spesso in questa stagione']);
-    assert.equal(await page.locator('.species-card').count(), 8);
+    const heads = await page.locator('.nature-body h3').allTextContents();
+    assert.match(heads[0], /^Fiori e alberi tra 2100 e 2500 m · in questa stagione · entro 5 km$/); assert.match(heads[1], /^Animali tra 2100/);
+    assert.equal(await page.locator('.species-card').count(), 10);
+    await page.locator('.species-all').click(); assert.equal(await page.locator('.species-card').count(), 11);
+    assert.equal(await page.locator('.species-card', { hasText: 'Palma' }).count(), 0, 'the most seen, but down in the valley');
     assert.equal(await page.locator('.species-card').nth(2).textContent(), 'Animals', 'names are never translated');
     assert.equal(await page.locator('.species-card img.whole').count(), 1, 'a no-derivatives photo is not cropped');
     await page.locator('.nature-areas a[href="https://it.wikipedia.org/wiki/Parco_Prova"]').waitFor();
-    for (const url of asked) assert.equal(`${url.searchParams.get('lat')},${url.searchParams.get('lng')}`, '46.62,12.30', 'a rounded position');
+    for (const url of asked.filter(u => u.searchParams.has('lat'))) assert.equal(`${url.searchParams.get('lat')},${url.searchParams.get('lng')}`, '46.62,12.30', 'a rounded position');
     const card = page.locator('.species-card').first(), more = page.locator('.species-more').first();
     await card.click();
     assert.match(await more.textContent(), /Papavero alpino.*Latinus nomen1.*Altro su iNaturalist.*Anna Foto · CC BY/);
-    await page.locator('.species-card').nth(1).click();
+    await more.locator('.months').waitFor();
+    assert.match(await more.textContent(), /Una pianta di montagna\..*2300 m.*11 persone.*Dicotiledoni \(Magnoliopsida\).*Papaveraceae.*giu – ago/);
+    await shot('species'); await page.locator('.species-card').nth(1).click();
     assert.equal(await more.isVisible(), false, 'one open at a time'); assert.equal(await page.locator('.species-more:visible').count(), 1);
     await page.locator('#point-nature').evaluate(e => e.scrollIntoView()); await shot('nature');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scrolling');

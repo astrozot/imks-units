@@ -1,5 +1,5 @@
 import { formatCoordinates } from './coordinates.js';
-import { addMessages, initLanguage, languageOptions, getLanguage, getLocale, sourceText } from '../js/i18n.js';
+import { t, addMessages, initLanguage, languageOptions, getLanguage, getLocale, sourceText } from '../js/i18n.js';
 import { messages as terraMessages, translatedParts as terraTranslatedParts } from './translations.js';
 import { COLOR_KEYS, PACES, preferences, boundsOf, covers, validateHeader, validateLayers, featureRows, WEATHER_LAYERS } from './model.js';
 import { mapStyle, contourFadeZoom, CONTOUR_LAYERS, MAP_CREDIT, DEM_CREDIT } from './style.js';
@@ -698,7 +698,7 @@ function showPoint(options) {
   const slope = add('Slope', '…');
   slopeAt(demTile, lat, lon).then(at => { if (!at) throw new Error('no slope'); slope.textContent = at.slope < 3 ? tf('Almost flat') : tf('{1}° ({2} %), facing {3}', Math.round(at.slope), Math.round(Math.tan(at.slope * RAD) * 100), aspectWord(aspectName(at.aspect))); }).catch(() => { slope.previousElementSibling?.remove(); slope.remove(); });
   pointWeather.show(lat, lon, ground);
-  resetNature(lat, lon);
+  resetNature(lat, lon, ground);
   const position = add('Position', formatPlace([lat, lon]));
   const contactKind = saved ? saved.kind : subclass || kind, hut = isHut(contactKind), staffed = hasContacts(contactKind);
   // A saved place is looked up by the name the map gives it, never by yours.
@@ -841,7 +841,8 @@ function showRock(dd, lat, lon) {
     const guide = node('div', undefined, 'rock-guide');
     details.append(guide);
     details.addEventListener('toggle', () => { if (details.open) showRockGuide(guide, rock).catch(() => {}); }, { once: true });
-    for (const [label, text] of rock.details) { const p = node('p'); p.append(node('span', `${label}: `), text); details.append(p); }
+    details.append(node('p', 'From the geological map', 'rock-title'));
+    for (const [label, text] of [[rock.rock ? 'Formation' : 'Name', rock.name], ...rock.details]) { const p = node('p'), said = node('span', text, 'rock-said'); said.translate = false; const head = node('span', `${t(label)}: `); head.translate = false; p.append(head, said); details.append(p); }
     const source = node('p', rock.source, 'rock-source');
     if (rock.link) { const a = node('a', 'More'); a.href = rock.link; a.target = '_blank'; a.rel = 'noopener'; source.append(' · ', a); }
     details.append(source);
@@ -849,7 +850,7 @@ function showRock(dd, lat, lon) {
   });
 }
 async function showRockGuide(box, rock) {
-  const [{ rockText, ageText, pictureName, formationArticle }, { ROCK_PICTURES }] = await Promise.all([import('./rock-guide.js'), import('./rock-pictures.js')]);
+  const [{ rockText, timeText, pictureName, formationArticle }, { ROCK_PICTURES }, { unitOf, RANKS, pick }] = await Promise.all([import('./rock-guide.js'), import('./rock-pictures.js'), import('./time-scale.js')]);
   const language = getLanguage(), picture = ROCK_PICTURES[pictureName(rock.rock)];
   if (picture) {
     const figure = node('figure'), img = node('img'), caption = node('figcaption'), credit = node('a', `${picture.author} · ${picture.licence}`);
@@ -859,19 +860,29 @@ async function showRockGuide(box, rock) {
     caption.append(node('span', 'A typical example, not this place'), credit);
     figure.append(img, caption); box.append(figure);
   }
-  for (const text of [rockText(rock.rock, language), ageText(rock.age, language)]) if (text) { const p = node('p', text, 'rock-text'); p.translate = false; box.append(p); }
+  const say = (title, text) => { const h = node('p', title, 'rock-title'), p = node('p', text, 'rock-text'); h.translate = p.translate = false; box.append(h, p); };
+  const about = rockText(rock.rock, language), unit = unitOf(rock.age);
+  if (about) say(t(rock.rock), about);
+  if (unit) say(`${pick(RANKS[unit.rank], language)}: ${pick(unit.names, language)}`, timeText(unit, language));
+  const links = node('p', undefined, 'rock-more');
+  for (const [tab, label] of [about && ['rock', 'Minerals and composition'], ['time', 'Geological time scale']].filter(Boolean)) {
+    const b = node('button', label); b.type = 'button'; b.onclick = async () => (await import('./geology-page.js')).openGeology($('geology-page'), rock, { language: getLanguage(), tab }); links.append(b);
+  }
+  box.append(links);
   const article = await formationArticle(rock).catch(() => null);
   if (article) { const p = node('p'), a = node('a', rock.name); a.href = article; a.target = '_blank'; a.rel = 'noopener'; a.translate = false; p.append(node('span', 'Wikipedia'), ' · ', a); box.append(p); }
 }
 
 // Nature here: plants and animals often seen around, asked when opened.
-const nature = createNature({ load: () => remembered('nature', {}), save: value => remember('nature', value) });
+const nature = createNature({ load: () => remembered('nature', {}), save: value => remember('nature', value),
+  // (Coarser tiles than elsewhere: 50 m on the ground, a few for 20 km around.)
+  heightAt: (lat, lon) => elevationAt(lat, lon, 10) });
 const natureBox = $('point-nature'), natureBody = natureBox.querySelector('.nature-body');
 let naturePlace = null;
-function resetNature(lat, lon) { naturePlace = { lat, lon }; natureBox.hidden = !natureAvailable(); natureBox.open = false; natureBody.replaceChildren(); }
+function resetNature(lat, lon, ground) { naturePlace = { lat, lon, ground }; natureBox.hidden = !natureAvailable(); natureBox.open = false; natureBody.replaceChildren(); }
 natureBox.addEventListener('toggle', () => { if (natureBox.open && naturePlace && !natureBody.childElementCount) showNature(naturePlace); });
 async function showNature(place) {
-  const language = getLanguage(), at = { ...place, language };
+  const language = getLanguage(), at = { lat: place.lat, lon: place.lon, language };
   const status = node('p', 'Looking for plants and animals…', 'hint'), areas = node('p', undefined, 'nature-areas');
   areas.hidden = true;
   natureBody.replaceChildren(areas, status);
@@ -882,25 +893,29 @@ async function showNature(place) {
     areas.hidden = false;
   }).catch(() => { /* only a line less */ });
   let found;
-  try { found = await nature.species(at); }
+  try { found = await nature.species({ ...at, elevation: await place.ground }); }
   // Emptied when closed, so opening again asks again.
   catch { status.textContent = navigator.onLine ? 'Unavailable right now' : 'Needs a connection'; natureBox.addEventListener('toggle', () => { if (naturePlace === place && !natureBox.open) natureBody.replaceChildren(); }, { once: true }); return; }
   if (naturePlace !== place) return;
   status.remove();
-  for (const [title, { species, year }] of [['Flowers and trees', found.plants], ['Animals', found.animals]]) {
+  const metres = m => m.toLocaleString(getLocale());
+  for (const [title, { species, year, radius, band }] of [['Flowers and trees', found.plants], ['Animals', found.animals]]) {
     if (!species.length) continue;
-    const head = node('h3', title); head.append(' ', node('small', year ? 'all year (few observations in this season)' : 'often seen in this season'));
-    const list = node('div', undefined, 'species');
-    for (const s of species) list.append(...speciesCard(s, language));
-    natureBody.append(head, list);
+    const head = node('h3', title), where = [band ? `between ${metres(band[0])} and ${metres(band[1])} m` : 'at any altitude (height unknown here)', year ? 'all year (few in this season)' : 'in this season', `within ${radius} km`];
+    head.append(' ', node('small', where.join(' · ')));
+    const list = node('div', undefined, 'species'), cards = species.map(s => speciesCard(s, at));
+    const add = part => { for (const card of part) list.append(...card); };
+    add(cards.slice(0, 6)); natureBody.append(head, list);
+    if (cards.length > 6) { const more = node('button', 'Show more', 'species-all'); more.type = 'button'; more.onclick = () => { more.remove(); add(cards.slice(6)); }; natureBody.append(more); }
   }
   const some = found.plants.species.length + found.animals.species.length;
-  natureBody.append(node('p', some ? 'Observed by people within about 5 km, also at other altitudes; other species live here too. Never eat a plant or mushroom identified from here.' : 'No confirmed observations within about 5 km.', 'hint'));
+  natureBody.append(node('p', some ? 'Those reported by the most people come first; other species live here too. Never eat a plant or mushroom identified from here.' : 'No confirmed observations around here at this altitude.', 'hint'));
   const source = node('p', undefined, 'hint'), link = node('a', 'All species seen here (iNaturalist)');
   link.href = allSpeciesLink(at); link.target = '_blank'; link.rel = 'noopener'; source.append(link); natureBody.append(source);
 }
 // A species' small photo and name; tapped, the whole photo with its author.
-function speciesCard(s, language) {
+function speciesCard(s, place) {
+  const { language } = place;
   const card = node('button', undefined, 'species-card'), name = node('span', s.name), more = node('figure', undefined, 'species-more');
   card.type = 'button'; card.setAttribute('aria-expanded', 'false'); card.translate = false; more.hidden = true;
   if (s.photo) {
@@ -922,9 +937,33 @@ function speciesCard(s, language) {
     caption.append(title, latin, link);
     if (s.photo) { const credit = node('small', `© ${s.photo.author} · ${s.photo.licence}`); credit.translate = false; caption.append(credit); }
     more.append(caption);
+    speciesDetails(more, s, place);
     more.scrollIntoView({ block: 'nearest' });
   };
   return [card, more];
+}
+// Below its photo: Wikipedia's summary, classification, where and when it is seen.
+async function speciesDetails(box, s, { lat, lon, language }) {
+  const rows = node('dl', undefined, 'rows'), add = (label, text, own = true) => { const dd = node('dd', text); if (own) dd.translate = false; rows.append(node('dt', label), dd); return dd; };
+  box.append(rows);
+  if (s.low !== null) add('Mostly seen at', s.high - s.low < 100 ? `≈ ${s.low.toLocaleString(getLocale())} m` : `${s.low.toLocaleString(getLocale())}–${s.high.toLocaleString(getLocale())} m`);
+  add('Reported here by', s.people === 1 ? '1 person' : `${s.people} people`, false);
+  let more;
+  try { more = await nature.details({ id: s.id, kind: s.kind, lat, lon, language }); } catch { return; }
+  if (!more) return;
+  if (more.summary) { const p = node('p', more.summary, 'species-text'); p.translate = false; rows.before(p); const from = node('p', 'Text: Wikipedia, CC BY-SA', 'hint'); p.after(from); }
+  for (const [label, taxon] of [['Class', more.class], ['Order', more.order], ['Family', more.family]]) if (taxon) add(label, taxon.name === taxon.latin ? taxon.latin : `${taxon.name} (${taxon.latin})`);
+  if (more.status) add('Conservation (IUCN)', more.status, false);
+  const month = (m, style) => new Date(2001, m - 1, 15).toLocaleDateString(getLocale(), { month: style });
+  // Consecutive months as a range, also across the new year.
+  if (more.bloom.length) {
+    const b = new Set(more.bloom), starts = more.bloom.filter(m => !b.has(m === 1 ? 12 : m - 1));
+    add('In flower', starts.length ? starts.map(m => { let end = m; while (b.has(end % 12 + 1)) end = end % 12 + 1; return end === m ? month(m, 'short') : `${month(m, 'short')} – ${month(end, 'short')}`; }).join(', ') : '1–12');
+  }
+  if (more.months) {
+    const chart = add('Seen in', ''), most = Math.max(...more.months), today = new Date().getMonth(); chart.className = 'months';
+    more.months.forEach((n, i) => { const col = node('span'), bar = node('i'); bar.style.height = `${Math.round(n / most * 100)}%`; col.title = `${month(i + 1, 'long')}: ${n}`; if (i === today) col.className = 'now'; col.append(bar, node('small', month(i + 1, 'narrow'))); chart.append(col); });
+  }
 }
 $('point-panorama').onclick = async () => {
   if (!pointPlace) return;
@@ -1042,11 +1081,11 @@ function demTile(x, y, zoom = DEM_ZOOM) {
   }
   return pending;
 }
-async function elevationAt(lat, lon) {
+async function elevationAt(lat, lon, zoom = DEM_ZOOM) {
   try {
-    const n = 2 ** DEM_ZOOM, fx = (lon + 180) / 360 * n, fy = (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n;
+    const n = 2 ** zoom, fx = (lon + 180) / 360 * n, fy = (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n;
     const x = Math.floor(fx), y = Math.floor(fy);
-    const { size, data } = await demTile(x, y), px = Math.min(size - 1.001, Math.max(0, (fx - x) * size - .5)), py = Math.min(size - 1.001, Math.max(0, (fy - y) * size - .5));
+    const { size, data } = await demTile(x, y, zoom), px = Math.min(size - 1.001, Math.max(0, (fx - x) * size - .5)), py = Math.min(size - 1.001, Math.max(0, (fy - y) * size - .5));
     const h = (i, j) => { const k = (j * size + i) * 4; return data[k] * 256 + data[k + 1] + data[k + 2] / 256 - 32768; };
     const i = Math.floor(px), j = Math.floor(py), u = px - i, v = py - j;
     return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;

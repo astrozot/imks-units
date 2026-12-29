@@ -55,30 +55,47 @@ detailed geological map there: swisstopo GeoCover (1:25,000) in Switzerland,
 ISPRA's Carta Geologica d'Italia (1:100,000, else 1:500,000) in Italy,
 GeoSphere Austria (1:500,000) in Austria, Macrostrat elsewhere (in Europe
 mostly 1:1,000,000). In Italy ISPRA's newer 1:25,000 survey (CARG, about 220 of
-some 650 sheets) gives the name and age where it is published; the rock type
-then comes from the 1:100,000 map if the ages agree. Nothing is stored; offline
-the row is left out (`geology.js`).
+some 650 sheets) gives the name and age where it is published; the 1:100,000
+map's description is kept beside it, and its rock type is used if the ages
+agree. Nothing is stored; offline the row is left out (`geology.js`).
 
-Opened, the row first explains the rock: a picture of a typical example (not of
-this place), how it formed and how to recognise it, what the world was like at
-its age, and the formation's Wikipedia article if one has the same name. The
-texts (`rock-guide.js`, five languages) are drafts **to be checked by a
-geologist**; the pictures (`rocks/`, listed in `rock-pictures.js`) are from
-Wikimedia Commons, with author and licence shown.
+Opened, the row shows a picture of a typical example (not of this place), the
+rock (how it formed, how to recognise it), the period it dates from, the
+formation's Wikipedia article if one has the same name, and then the geological
+map's own technical description. Two buttons open the geology page
+(`geology-page.js`), in five languages:
+- the rock (`rock-book.js`): its group (intrusive igneous…), texture, typical
+  chemical composition (silica and the other oxides, averages after Le Maitre
+  1976), and its minerals with formula, hardness and crystal system, drawn;
+- the geological time scale (`time-scale.js`): eons, eras, periods and epochs
+  with their ages, the rock's own marked; tap one for a text and Wikipedia.
 
-**Nature here.** Opened, this section of the panel shows up to six plants and
-six animals often seen within 5 km in this season (last month to next), or in
-the whole year where that gives fewer than four; tap one for a larger photo,
-its Latin name and its iNaturalist page. The data are iNaturalist observations
-confirmed by its community; they show what people notice and photograph, not how
-common a species is. Animals are mixed, so that birds do not fill the list.
-Only photos with an open licence are used, with their author. The protected
-area around the point comes from OpenStreetMap through Overpass. Nothing is
-asked until the section is opened; iNaturalist gets the position rounded to
-0.01° (about 1 km), Overpass to 0.001° (about 100 m), to tell which side of a
-park's border it is on. Answers stay on the device (the last 40, asked again
-after two weeks), so places seen before also show offline, without the photos
-(`nature.js`).
+The texts (also `rock-guide.js`), minerals and averages are drafts **to be
+checked by a geologist**; the pictures (`rocks/`, listed in `rock-pictures.js`)
+are from Wikimedia Commons, with author and licence shown.
+
+**Nature here.** Opened, this section of the panel shows plants and animals
+often seen around, six of each and up to twelve with *Show more*, from
+iNaturalist observations confirmed by its community. They are chosen by
+- altitude: within 200 m of the place's height. The observations carry none, so
+  Terra takes it from its own terrain model at their coordinates; species whose
+  exact places are hidden, being at risk, are therefore left out;
+- season: last month to next;
+- how many different people reported them, among the newest 600 at most;
+  animals are mixed, so that birds do not fill the list.
+
+Where that gives fewer than four species within 5 km, the search widens to
+20 km, then to the whole year, then to 400 m up and down; the heading says
+which. The order shows what people notice and photograph, not how common a
+species is. Tap one for a larger photo, Wikipedia's summary, the heights where
+it is mostly seen, class, order and family, IUCN status, months in flower and
+months seen. Only photos with an open licence are used, with their author. The
+protected area around the point comes from OpenStreetMap through Overpass.
+Nothing is asked until the section is opened; iNaturalist gets the position
+rounded to 0.01° (about 1 km; whole degrees for a species' months) and never
+the height, Overpass gets 0.001° (about 100 m), to tell which side of a park's
+border it is on. Answers stay on the device (asked again after two weeks), so
+places seen before also show offline, without the photos (`nature.js`).
 
 **Weather.** The panel also gives the forecast for the place, at its
 elevation: a line for now (weather, temperature and how it feels, wind,

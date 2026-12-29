@@ -297,10 +297,12 @@ export const CARG = {
   url: (lat, lon) => `https://sinacloud.isprambiente.it/arcgisgeo/rest/services/geo/SGI_ISPRA_Geologia25k/MapServer/9/query?geometry=${lon},${lat}&geometryType=esriGeometryPoint&inSR=4326&outFields=foglio,nome,siglatipo,eta_inferiore,eta_superiore&returnGeometry=false&f=json`,
   parse(json) {
     const a = json?.features?.[0]?.attributes, text = value(a?.nome);
-    if (!text) return null;
-    const name = formationName(text === text.toUpperCase() ? text.toLowerCase() : text);
+    // ("Fiumi, laghi, ghiacciai": one class for all water, it says nothing.)
+    if (!text || /^area non rilevabile|non classificabil|fiumi, laghi/i.test(text)) return null;
+    const name = formationName(text === text.toUpperCase() ? text.toLowerCase() : text), age = parseAge([value(a.eta_inferiore), value(a.eta_superiore)].filter(Boolean).join(' '));
+    // Ground of the ice ages and later is loose, unless its name says otherwise.
     return {
-      name, rock: rockType(name) || (/quaternari/i.test(a.siglatipo || '') ? 'Loose sediments' : null), age: parseAge([value(a.eta_inferiore), value(a.eta_superiore)].filter(Boolean).join(' ')),
+      name, rock: rockType(name) || (/quaternari/i.test(a.siglatipo || '') || (age && age.from <= 2.58) ? 'Loose sediments' : null), age,
       details: [], source: 'ISPRA, Carta Geologica d’Italia 1:25,000 (CARG)', link: null,
     };
   },
@@ -309,10 +311,10 @@ export function refine(older, newer) {
   if (!newer) return older;
   if (!older) return newer;
   const agree = older.age && newer.age && Math.min(older.age.from, newer.age.from) > Math.max(older.age.to, newer.age.to);
-  if (!agree) return newer;
-  // The older description may be of a neighbouring formation: said to be that map's.
-  return { ...newer, rock: newer.rock || older.rock,
-    details: older.name === newer.name ? older.details : [['1:100,000 map', [older.name, older.details.find(([label]) => label === 'Description')?.[1]].filter(Boolean).join('. ')], ...older.details.filter(([label]) => !['Age (map)', 'Description'].includes(label))] };
+  // The older map's technical text always stays. Where its name differs it may
+  // be of a neighbouring or underlying formation: said to be that map's.
+  return { ...newer, rock: newer.rock || (agree ? older.rock : null),
+    details: older.name === newer.name ? older.details : [['1:100,000 map', older.name], ...older.details] };
 }
 export const inBox = ([w, s, e, n], lat, lon) => lon >= w && lon <= e && lat >= s && lat <= n;
 

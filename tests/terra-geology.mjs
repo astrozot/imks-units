@@ -98,7 +98,10 @@ assert.equal(older.details.find(([label]) => label === 'Description')[1], null, 
 const both = refine(older, esino);
 assert.equal(both.name, 'Formazione di Esino'); assert.equal(both.rock, 'Limestone'); assert.deepEqual(both.details[0], ['1:100,000 map', 'Calcari e dolomie di Esino']);
 const slide = carg({ nome: 'Deposito di frana', siglatipo: 'unità quaternaria', eta_inferiore: 'OLOCENE', eta_superiore: 'OLOCENE' });
-assert.deepEqual(refine(older, slide), slide, 'ages disagree: nothing from the older map'); assert.equal(slide.rock, 'Landslide deposit');
+assert.equal(refine(older, slide).rock, 'Landslide deposit', 'ages disagree: not the older rock');
+assert.deepEqual(refine({ ...older, details: [['Description', 'Calcari']] }, slide).details, [['1:100,000 map', 'Calcari e dolomie di Esino'], ['Description', 'Calcari']], 'the technical text always stays');
+assert.equal(carg({ nome: 'Sintema postglaciale alpino', eta_inferiore: 'PLEISTOCENE SUPERIORE', eta_superiore: 'OLOCENE' }).rock, 'Loose sediments'); assert.equal(carg({ nome: 'Fiumi, laghi, ghiacciai' }), null); assert.equal(carg({ nome: 'Area non rilevabile/non classificabile' }), null);
+ assert.equal(slide.rock, 'Landslide deposit');
 assert.equal(refine(older, null), older); assert.equal(refine(null, esino), esino);
 
 // --- Choice between sources: national maps together, the most detailed answer wins; Macrostrat last.
