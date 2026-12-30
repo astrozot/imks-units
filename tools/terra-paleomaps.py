@@ -6,7 +6,8 @@ project (Scotese & Wright 2018, https://zenodo.org/records/5460860; Scotese
 al. 2024 (https://zenodo.org/records/11536686), continental crust only, as
 nobody knows its coasts. All CC BY 4.0. Rotations from the GPlates Web Service.
 
-Writes, for each time: a map in Mollweide's projection (<time>.webp), the
+Writes, for each time: a map in Mollweide's projection (<time>.webp, and three
+times larger in large/, for zooming), the
 places of the names on it, and the plates' rotations; and, for each model, the
 plate under every quarter degree of today's Earth, with the age of its crust.
 
@@ -18,6 +19,7 @@ Usage: python tools/terra-paleomaps.py FOLDER [sheet]
 Needs numpy, h5py, pillow.
 """
 import io, json, math, re, struct, subprocess, sys, tempfile, urllib.request, zipfile
+from functools import lru_cache
 from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor
 import h5py, numpy as np
@@ -47,21 +49,24 @@ def forward(lat, lon):
         if d < 1e-9: break
         a -= (2 * a + math.sin(2 * a) - math.pi * math.sin(lat)) / d
     return WIDTH / 2 * (1 + lon / math.pi * math.cos(a)), HEIGHT / 2 * (1 - math.sin(a))
-S = 3  # drawn larger, then reduced
-yy, xx = np.mgrid[0:HEIGHT * S, 0:WIDTH * S]
-sy, sx = 1 - 2 * (yy + .5) / (HEIGHT * S), 2 * (xx + .5) / (WIDTH * S) - 1
-inside = sx ** 2 + sy ** 2 < 1
-a = np.arcsin(np.clip(sy, -1, 1))
-LAT = np.degrees(np.arcsin(np.clip((2 * a + np.sin(2 * a)) / math.pi, -1, 1)))
-LON = np.clip(180 * sx / np.maximum(np.cos(a), 1e-6), -180, 180)
+LARGE = 3
+# Each size (1 or LARGE) is drawn S times larger, then reduced.
+@lru_cache
+def earth(size):
+    """Which points of the picture are on the Earth, their latitudes and longitudes."""
+    S = size * (3 if size == 1 else 2)
+    yy, xx = np.mgrid[0:HEIGHT * S, 0:WIDTH * S]
+    sy, sx = 1 - 2 * (yy + .5) / (HEIGHT * S), 2 * (xx + .5) / (WIDTH * S) - 1
+    a = np.arcsin(np.clip(sy, -1, 1))
+    return sx ** 2 + sy ** 2 < 1, np.degrees(np.arcsin(np.clip((2 * a + np.sin(2 * a)) / math.pi, -1, 1))), np.clip(180 * sx / np.maximum(np.cos(a), 1e-6), -180, 180)
 
 LEVELS = [(-99999, '#7fb2d6'), (-3000, '#8fbfdf'), (-200, '#bfe0ee'), (0, '#a9c690'), (400, '#cdcf9a'), (1200, '#c9a878'), (2500, '#a98769')]
 CRUST, SEA = '#c9bfa8', '#9cc3dc'
 rgb = lambda h: tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
-def save(picture, time):
-    alpha = (inside * 255).astype(np.uint8)
-    image = Image.fromarray(np.dstack([picture, alpha]), 'RGBA').resize((WIDTH, HEIGHT), Image.LANCZOS)
-    image.save(OUT / f'{time}.webp', quality=62, alpha_quality=60, method=6)
+def save(picture, time, size):
+    alpha = (earth(size)[0] * 255).astype(np.uint8)
+    image = Image.fromarray(np.dstack([picture, alpha]), 'RGBA').resize((WIDTH * size, HEIGHT * size), Image.LANCZOS)
+    image.save((OUT if size == 1 else OUT / 'large') / f'{time}.webp', quality=62, alpha_quality=60, method=6)
 
 def elevations(time):
     with zipfile.ZipFile(FOLDER / 'dem6.zip') as z:
@@ -69,11 +74,14 @@ def elevations(time):
         with h5py.File(io.BytesIO(z.read(name))) as f: grid, lat = f['z'][:], f['lat' if 'lat' in f else 'latitude'][:]
     return grid if lat[0] < lat[-1] else grid[::-1]
 def draw_elevations(time):
-    grid = elevations(time); rows, cols = grid.shape
+    grid = elevations(time)
+    for size in (1, LARGE): paint_elevations(grid, time, size)
+def paint_elevations(grid, time, size):
+    rows, cols = grid.shape; _, LAT, LON = earth(size)
     r = np.clip(np.rint((LAT + 90) / 180 * (rows - 1)), 0, rows - 1).astype(int); c = np.clip(np.rint((LON + 180) / 360 * (cols - 1)), 0, cols - 1).astype(int)
     z = grid[r, c]; picture = np.zeros((*z.shape, 3), np.uint8)
     for least, color in LEVELS: picture[z >= least] = rgb(color)
-    save(picture, time)
+    save(picture, time, size)
 
 # --- Polygons on a grid of longitudes and latitudes
 def fill(draw, ring, value, size):
@@ -97,13 +105,15 @@ def service(name, path):
         with urllib.request.urlopen(urllib.request.Request(f'{SERVICE}/{path}', headers={'User-Agent': 'map-build/1.0'}), timeout=120) as r: file.write_bytes(r.read())
     return json.loads(file.read_text())
 def draw_crust(time):
-    size = 5; image = Image.new('L', (360 * size, 180 * size)); draw = ImageDraw.Draw(image)
+    cells = 12; image = Image.new('L', (360 * cells, 180 * cells)); draw = ImageDraw.Draw(image)
     for f in service(f'cao-{time}', f'reconstruct/static_polygons/?time={time}&model=cao2024')['features']:
         g = f['geometry']
-        for polygon in g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]: fill(draw, [(lat, lon) for lon, lat in polygon[0]], 1, size)
-    land = np.asarray(image)[np.clip(((90 - LAT) * size).astype(int), 0, 180 * size - 1), np.clip(((LON + 180) * size).astype(int), 0, 360 * size - 1)]
-    picture = np.empty((*land.shape, 3), np.uint8); picture[:] = rgb(SEA); picture[land > 0] = rgb(CRUST)
-    save(picture, time)
+        for polygon in g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]: fill(draw, [(lat, lon) for lon, lat in polygon[0]], 1, cells)
+    for size in (1, LARGE):
+        _, LAT, LON = earth(size)
+        land = np.asarray(image)[np.clip(((90 - LAT) * cells).astype(int), 0, 180 * cells - 1), np.clip(((LON + 180) * cells).astype(int), 0, 360 * cells - 1)]
+        picture = np.empty((*land.shape, 3), np.uint8); picture[:] = rgb(SEA); picture[land > 0] = rgb(CRUST)
+        save(picture, time, size)
 
 def draw_map(time): (draw_elevations if MODEL[time] == 'PALEOMAP' else draw_crust)(time)
 
@@ -161,7 +171,7 @@ def settle(names, time):
         for b in names[:i]:
             if abs(a[2] - b[2]) < 19 and abs(a[1] - b[1]) < (len(a[0]) + len(b[0])) * 5.4: print(f'{time} Ma: {a[0]} and {b[0]} overlap')
 def main():
-    OUT.mkdir(exist_ok=True)
+    (OUT / 'large').mkdir(parents=True, exist_ok=True)
     grids, kinds, rotations = {}, {}, {}
     for name, file in (('PALEOMAP', 'paleomap.gpml'), ('cao2024', 'cao.gpml')):
         grids[name], kinds[name] = plate_grid(name, FOLDER / file)
@@ -197,7 +207,7 @@ def main():
     (OUT / 'plates.bin').write_bytes(out)
     text = '// Generated by tools/terra-paleomaps.py: the maps of terra/paleo/, by time\n// (millions of years ago), with the names written on each: [name, x, y, 1 for seas]\n// on a map 720 × 360.\nexport const PALEO_NAMES = {\n' + ''.join(f'  {t}: {json.dumps(v, ensure_ascii=False)},\n' for t, v in names.items()) + '};\n'
     (ROOT / 'terra' / 'paleo-maps.js').write_text(text)
-    print(len(TIMES), 'maps,', sum(f.stat().st_size for f in OUT.glob('*.webp')) // 1000, 'kB; plates', len(out) // 1000, 'kB')
+    print(len(TIMES), 'maps,', sum(f.stat().st_size for f in OUT.glob('*.webp')) // 1000, 'kB; large', sum(f.stat().st_size for f in (OUT / 'large').glob('*.webp')) // 1000, 'kB; plates', len(out) // 1000, 'kB')
     if len(sys.argv) > 2 and sys.argv[2] == 'sheet':
         shown = TIMES; cols = 5; sheet = Image.new('RGB', (cols * 380, (len(shown) + cols - 1) // cols * 210), 'white')
         for i, t in enumerate(shown):

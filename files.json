@@ -6,16 +6,16 @@
    "digest": "c9963680c74076c3"
   },
   "terra/sw.js": {
-   "version": "terra-v281",
-   "digest": "e0cb0a160d700acd"
+   "version": "terra-v282",
+   "digest": "65b04753d5f58392"
   },
   "aqua/sw.js": {
-   "version": "aqua-v108",
-   "digest": "6c09c76e1d58cb2f"
+   "version": "aqua-v109",
+   "digest": "12638be67b18921d"
   },
   "aer/sw.js": {
    "version": "aer-v98",
-   "digest": "aa7bc13c0ab40138"
+   "digest": "ec6b75f6cdc9b4fd"
   }
  },
  "files": {
@@ -50,7 +50,7 @@
   "aqua/": "d33efea52aab2d43",
   "aqua/app.js": "027d3a08ba26e396",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "f5b8054a00649115",
+  "aqua/config.js": "da7686722693e9fb",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -285,7 +285,7 @@
   "terra/avalanche-layer.js": "28105238f6be951d",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "d98cf12828b04d86",
-  "terra/config.js": "0669fed4fca3109c",
+  "terra/config.js": "f1525cbea0a189a0",
   "terra/contacts.js": "28732d52eab38c20",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "e95713e6c8020417",
@@ -302,7 +302,7 @@
   "terra/friends.js": "da8d1f20a3b2de46",
   "terra/geology-drape-worker.js": "4d345a3db89297bf",
   "terra/geology-drape.js": "7e3bef226829df9d",
-  "terra/geology-page.js": "4b1ca96a4b3d7fc4",
+  "terra/geology-page.js": "86ad83241bf10b59",
   "terra/geology-tiles.js": "88843a329c3d1030",
   "terra/geology.js": "f8be47e7c98487a9",
   "terra/glide.js": "ee5675d60298dbb4",
@@ -334,7 +334,8 @@
   "terra/orientation.js": "43617a8630be34e7",
   "terra/pace-ui.js": "6e68af0d262c1991",
   "terra/paleo-maps.js": "43e6e91e71dd951b",
-  "terra/paleo.js": "45473cca50223b06",
+  "terra/paleo-view.js": "2f5390e7c0ed4425",
+  "terra/paleo.js": "6982a33c5e6c5df6",
   "terra/pano-overlay.js": "4ac4f8627e8c08e7",
   "terra/pano-phone.js": "d796b7f8258aa049",
   "terra/pano-photo.js": "396460a58039680d",
@@ -343,7 +344,7 @@
   "terra/places-ui.js": "af79da8db98d92a5",
   "terra/places.js": "7580b74d58a29c2e",
   "terra/position-log.js": "e382e73b8df01ea3",
-  "terra/README.md": "adea1b89414a1732",
+  "terra/README.md": "b8c2cac424ca838f",
   "terra/rock-book.js": "87a9ebe86884ad7f",
   "terra/rock-guide.js": "72974d6d62441c33",
   "terra/rock-pictures.js": "5ae92ddbf0bd6591",
@@ -365,7 +366,7 @@
   "terra/storage.js": "912c70cbfefa2bdf",
   "terra/style.js": "a3f35261cc6f6800",
   "terra/sun.js": "37e8e476b6d730f0",
-  "terra/terra.css": "945a81e1c15b4f05",
+  "terra/terra.css": "e0b7cb71fb569c10",
   "terra/terrain-plan.js": "574b69b1374201fe",
   "terra/terrain-region.js": "2bda2cea4d6f6b06",
   "terra/terrain-source.js": "c3efdd65f09ec777",

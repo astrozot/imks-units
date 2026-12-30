@@ -87,6 +87,14 @@ position is computed on the phone; it is not marked where the crust is younger o
 its position unknown (most of the Alps before 540 million years ago). The maps
 are not kept offline.
 
+A tap on a map opens it over the whole screen (`paleo-view.js`): zoom (pinch,
+wheel, double tap, buttons) and pan, and play all maps from 1,700 million years
+ago to today, or move through them with a slider, with the time, era, period and
+epoch above. Names and the place's mark move with their continents. The steps
+are maps, not equal times: 5 to 15 million years back to 535, wider before. Maps three
+times larger (`paleo/large/`, 5 MB in all) are loaded only when zoomed in or on
+a large screen.
+
 The texts (also `rock-guide.js`), minerals and averages are drafts **to be
 checked by a geologist**; the pictures (`rocks/`, listed in `rock-pictures.js`)
 are from Wikimedia Commons, with author and licence shown.

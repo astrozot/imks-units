@@ -7,6 +7,8 @@ export const WIDTH = 720, HEIGHT = 360, OLDEST = 1801;
 export const PALEO_TIMES = Object.keys(PALEO_NAMES).map(Number).sort((a, b) => a - b);
 // PALEOMAP (Scotese) with coasts up to here; before, Cao et al. 2024: crust only.
 export const COASTS = 540;
+export const pictureURL = (time, large = false) => new URL(`paleo/${large ? 'large/' : ''}${time}.webp`, import.meta.url).href;
+export const creditOf = time => time <= COASTS ? { text: 'C. R. Scotese, N. Wright (PALEOMAP), CC BY 4.0', href: 'https://zenodo.org/records/5460860' } : { text: 'X. Cao et al. 2024, CC BY 4.0', href: 'https://zenodo.org/records/11536686' };
 // The map nearest to the middle of a unit of time; null before the oldest one,
 // and for whole eons, whose middle would say little.
 export function paleoTime({ from, to, rank }) {

@@ -7,7 +7,8 @@ import { TIME, UNITS, RANKS, pick, articleLink, unitsAt, closestUnit } from './t
 import { timeText } from './time-texts.js';
 import { GROUPS, TEXTURES, MINERALS, CELLS, LATTICES, SYSTEMS, OXIDES, ROCKS, SILICA, SCHEMES, latticeName, schemeOf, rhombohedral } from './rock-book.js';
 import { rockText } from './rock-guide.js';
-import { WIDTH, HEIGHT, COASTS, OLDEST, paleoTime, placeAt, namesAt, project } from './paleo.js';
+import { WIDTH, HEIGHT, COASTS, OLDEST, paleoTime, placeAt, namesAt, project, pictureURL, creditOf } from './paleo.js';
+import { ORDER, openWorld } from './paleo-view.js';
 
 const LABELS = {
   rock: ['Rock', 'Roccia', 'Roche', 'Gestein', 'Roca'], time: ['Geological time', 'Tempo geologico', 'Temps géologiques', 'Erdzeitalter', 'Tiempo geológico'],
@@ -28,6 +29,8 @@ const LABELS = {
   back: ['Back to the rock', 'Torna alla roccia', 'Retour à la roche', 'Zurück zum Gestein', 'Volver a la roca'],
   world: ['The world {n} million years ago', 'Il mondo {n} milioni di anni fa', 'Le monde il y a {n} millions d’années', 'Die Welt vor {n} Millionen Jahren', 'El mundo hace {n} millones de años'],
   now: ['The world was almost as today', 'Il mondo era quasi come oggi', 'Le monde était presque comme aujourd’hui', 'Die Welt war fast wie heute', 'El mundo era casi como hoy'],
+  enlarge: ['Enlarge the map', 'Ingrandisci la mappa', 'Agrandir la carte', 'Karte vergrößern', 'Ampliar el mapa'],
+  film: ['Watch the continents move', 'Guarda i continenti muoversi', 'Voir les continents bouger', 'Die Kontinente wandern sehen', 'Ver moverse los continentes'],
   you: ['Here', 'Qui', 'Ici', 'Hier', 'Aquí'],
   lay: ['This place lay at about {n}.', 'Questo luogo era a circa {n}.', 'Ce lieu se trouvait à environ {n}.', 'Dieser Ort lag bei etwa {n}.', 'Este lugar estaba a unos {n}.'],
   north: ['{n}° north', '{n}° di latitudine nord', '{n}° de latitude nord', '{n}° nördlicher Breite', '{n}° de latitud norte'], south: ['{n}° south', '{n}° di latitudine sud', '{n}° de latitude sud', '{n}° südlicher Breite', '{n}° de latitud sur'],
@@ -138,13 +141,17 @@ function timeTab(age, language, place) {
   const world = unit => {
     const time = paleoTime(unit);
     if (time === null) return unit.from > OLDEST && unit.rank !== 'eon' ? node('p', L('tooOld'), 'hint') : null;
-    const figure = node('figure', undefined, 'paleo'), map = node('div', undefined, 'paleo-map'), img = node('img'), svg = shape('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, 'aria-hidden': 'true' }), said = node('p', undefined, 'paleo-here'), title = time < 5 ? L('now') : L('world').replace('{n}', number(time));
-    img.src = new URL(`paleo/${time}.webp`, import.meta.url).href; img.alt = title; img.width = WIDTH; img.height = HEIGHT; img.onerror = () => figure.remove();
+    const figure = node('figure', undefined, 'paleo'), map = node('button', undefined, 'paleo-map'), img = node('img'), svg = shape('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, 'aria-hidden': 'true' }), said = node('p', undefined, 'paleo-here'), title = time < 5 ? L('now') : L('world').replace('{n}', number(time));
+    img.src = pictureURL(time); img.alt = title; img.width = WIDTH; img.height = HEIGHT; img.onerror = () => figure.remove();
     for (const { name, x, y, sea } of namesAt(time, LANGUAGES.indexOf(language))) { const text = shape('text', { x, y, ...(sea ? { class: 'sea' } : {}) }); text.textContent = name; svg.append(text); }
     map.append(img, svg);
-    const credit = node('a', time <= COASTS ? 'C. R. Scotese, N. Wright (PALEOMAP), CC BY 4.0' : 'X. Cao et al. 2024, CC BY 4.0'); credit.href = `https://zenodo.org/records/${time <= COASTS ? 5460860 : 11536686}`; credit.target = '_blank'; credit.rel = 'noopener';
+    // Over the whole screen: this map, to zoom; or all of them, one after the other.
+    const open = options => openWorld({ language, place, texts: Object.fromEntries(['you', 'lay', 'north', 'south', 'nowhere', 'crust'].map(key => [key, L(key)])), onUnit: u => { show(u); zoom.scrollIntoView({ block: 'start' }); }, ...options });
+    const enlarge = node('button', L('enlarge')), film = node('button', `▶\ufe0e ${L('film')}`), more = node('div', undefined, 'paleo-more'); map.type = enlarge.type = film.type = 'button';
+    map.setAttribute('aria-label', `${title}. ${L('enlarge')}`); map.onclick = enlarge.onclick = () => open({ time }); film.onclick = () => open({ time: ORDER[0], play: true }); more.append(enlarge, film);
+    const made = creditOf(time), credit = node('a', made.text); credit.href = made.href; credit.target = '_blank'; credit.rel = 'noopener';
     const caption = node('p', `${L(time <= COASTS ? 'coasts' : 'crust')} `, 'hint'); caption.append(credit, '.');
-    figure.append(node('p', title, 'paleo-title'), map, said, caption);
+    figure.append(node('p', title, 'paleo-title'), map, more, said, caption);
     if (place) placeAt(...place, time).then(at => {
       if (!at) { said.textContent = L('nowhere'); return; }
       const [x, y] = project(...at), mark = shape('g', { class: 'paleo-mark', transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }), label = shape('text', { x: x > WIDTH - 90 ? -28 : 28, y: 1, style: `text-anchor: ${x > WIDTH - 90 ? 'end' : 'start'}` });

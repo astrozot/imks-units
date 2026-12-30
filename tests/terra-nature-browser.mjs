@@ -113,6 +113,28 @@ try {
   // The Earth then, with this place on it.
   await book.locator('.paleo-mark').waitFor(); await page.waitForFunction(() => document.querySelector('.paleo-map img').naturalWidth === 720);
   assert.match(await book.locator('.paleo').textContent(), /Il mondo 215 milioni di anni fa.*Pangea.*Panthalassa.*Qui.*Questo luogo era a circa 2\d° di latitudine nord.*CC BY 4\.0/);
+  // Over the whole screen: zoom, pan, two taps; the slider; the film; back to a period.
+  const world = page.locator('.world-view'), wide = () => world.locator('.world-map').evaluate(e => [e.offsetWidth, e.offsetLeft]), pictureShown = part => page.waitForFunction(p => [...document.querySelectorAll('.world-map img')].at(-1)?.src.endsWith(p), part);
+  await book.locator('button.paleo-map').click(); await pictureShown('/paleo/215.webp');
+  assert.match(await world.textContent(), /215 milioni di anni fa.*Mesozoico › Triassico › Triassico superiore.*Pangea.*Qui.*latitudine nord.*CC BY 4\.0/); await page.waitForTimeout(500); await shot('world');
+  assert.deepEqual(await wide(), [390, 0]);
+  await world.locator('[title="Ingrandisci"]').click(); await world.locator('[title="Ingrandisci"]').click(); await pictureShown('/paleo/large/215.webp');
+  const stage = await world.locator('.world-stage').boundingBox(), cx = stage.x + stage.width / 2, cy = stage.y + stage.height / 2, [w1, x1] = await wide(); assert.ok(w1 > 900);
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 60, cy, { steps: 4 }); await page.mouse.up(); assert.ok(Math.abs((await wide())[1] - x1 - 60) <= 1, 'dragged'); await shot('world-zoomed');
+  await page.waitForTimeout(400); await page.mouse.dblclick(cx, cy); assert.deepEqual(await wide(), [390, 0], 'two taps: all of it');
+  await page.mouse.wheel(0, -300); await page.waitForFunction(() => document.querySelector('.world-map').offsetWidth > 500); await page.mouse.wheel(0, 3000); await page.waitForFunction(() => document.querySelector('.world-map').offsetWidth === 390);
+  // (Two fingers.)
+  await world.locator('.world-stage').evaluate((stage, [x, y]) => { stage.setPointerCapture = () => {}; const send = (type, id, dx) => stage.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x + dx, clientY: y, bubbles: true })); send('pointerdown', 11, -40); send('pointerdown', 12, 40); send('pointermove', 11, -80); send('pointermove', 12, 80); send('pointerup', 11, -80); send('pointerup', 12, 80); }, [cx, cy]);
+  assert.ok(Math.abs((await wide())[0] - 780) <= 1, 'twice as large');
+  await world.locator('[title="Avvia"]').click(); await world.locator('[title="Pausa"]').waitFor();
+  await page.waitForFunction(() => /^(20|19)\d milioni/.test(document.querySelector('.world-when b').textContent)); await world.locator('[title="Pausa"]').click();
+  const held = await world.locator('.world-when b').textContent(); await page.waitForTimeout(1200); assert.equal(await world.locator('.world-when b').textContent(), held, 'paused');
+  await world.locator('input').fill('99'); assert.match(await world.textContent(), /^OggiCenozoico › Quaternario/); await world.locator('[title="Mappa precedente"]').click(); assert.match(await world.locator('.world-when b').textContent(), /^5 milioni/);
+  await world.locator('.world-units button', { hasText: 'Neogene' }).click(); await world.waitFor({ state: 'detached' }); assert.match(await book.locator('.time-info').textContent(), /Periodo: Neogene/);
+  // The film from the beginning, on a phone held sideways.
+  await page.setViewportSize({ width: 844, height: 390 }); await book.locator('.paleo-more button', { hasText: 'Guarda i continenti' }).click(); assert.match(await world.locator('.world-when b').textContent(), /^1[.]?700 milioni/);
+  await page.waitForFunction(() => /^580/.test(document.querySelector('.world-when b').textContent)); await page.waitForTimeout(500); await shot('world-wide');
+  await page.keyboard.press('Escape'); await world.waitFor({ state: 'detached' }); assert.ok(await book.isVisible(), 'back to the page'); await page.setViewportSize({ width: 390, height: 844 });
   // The chosen part of a bar is always named, also where the bar has no room.
   await book.locator('.time-table button', { hasText: 'Ediacarano' }).click();
   assert.deepEqual(await book.locator('.time-link b').allTextContents(), ['Neoproterozoico']); assert.match(await book.locator('.paleo').textContent(), /580 milioni.*Gondwana.*non è segnato/);

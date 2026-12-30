@@ -78,6 +78,19 @@ assert.deepEqual(readdirSync(new URL('../terra/crystals/', import.meta.url)).sor
 const { PALEO_TIMES, PLACES, WIDTH, HEIGHT, paleoTime, project, readPlates, positionAt, namesAt } = await import('../terra/paleo.js');
 const { PALEO_NAMES } = await import('../terra/paleo-maps.js');
 assert.deepEqual(readdirSync(new URL('../terra/paleo/', import.meta.url)).filter(f => f.endsWith('.webp')).map(f => parseInt(f)).sort((a, b) => a - b), PALEO_TIMES);
+// (The larger ones, for zooming, too.)
+assert.deepEqual(readdirSync(new URL('../terra/paleo/large/', import.meta.url)).filter(f => f.endsWith('.webp')).map(f => parseInt(f)).sort((a, b) => a - b), PALEO_TIMES);
+{
+  const { ORDER, MOST, unitsThen, settle, zoomed } = await import('../terra/paleo-view.js');
+  assert.equal(ORDER[0], 1700); assert.equal(ORDER.at(-1), 0);
+  for (const time of ORDER) assert.deepEqual(unitsThen(time).slice(0, 2).map(u => u.rank), ['era', 'period'], `${time}`);
+  assert.deepEqual(unitsThen(215).map(u => u.id), ['Mesozoic', 'Triassic', 'Upper Triassic']); assert.equal(unitsThen(0)[1].id, 'Quaternary');
+  // On a phone the whole map is in the middle; zoomed, a point stays under the finger and no edge comes inside.
+  const all = settle({ k: 1, x: 50, y: 50 }, 390, 600); assert.deepEqual(all, { k: 1, x: 0, y: 202.5, w: 390, h: 195 });
+  const near = zoomed(all, 4, 200, 300, 390, 600); assert.ok(Math.abs((200 - near.x) / near.w - 200 / 390) < 1e-9 && Math.abs((300 - near.y) / near.h - .5) < 1e-9);
+  const far = settle({ ...near, x: 1e4, y: -1e4 }, 390, 600); assert.equal(far.x, 0); assert.equal(far.y, 600 - far.h);
+  assert.equal(zoomed(near, 100, 0, 0, 390, 600).k, MOST); assert.deepEqual(zoomed(near, .01, 10, 10, 390, 600), all);
+}
 for (const u of UNITS) { const time = paleoTime(u); if (time === null) assert.ok(u.rank === 'eon' || u.from > 1801, u.id); else assert.ok(Math.abs(time - (u.from + u.to) / 2) <= 12, `${u.id}: ${time}`); }
 for (const time of PALEO_TIMES) for (const { name, x, y } of namesAt(time, 1)) assert.ok(name && x > 0 && x < WIDTH && y > 0 && y < HEIGHT, `${time}: ${name}`);
 for (const list of Object.values(PLACES)) assert.equal(list.length, 5);
