@@ -1,6 +1,7 @@
 // Terra's recorder on the ground: the location button adds no point, Stop and
 // Pause wait for a good position, and their times can be corrected.
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { onTheGround, at } from './terra-ground-helper.mjs';
 const near = (entry, x, y) => Math.hypot(entry[1] - at(x, y)[0], entry[2] - at(x, y)[1]) < 2e-5;
 await onTheGround(async ({ page, context, text, stand, log, shot, ready }) => {
@@ -41,4 +42,18 @@ await onTheGround(async ({ page, text, log, shot }) => {
   await page.click('#log-list .log-trip'); await text('#route-note', /likely walk/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 }, { store: { log: [f(0, 1000, 2000), f(10, 1500, 2000), f(20, 1500, 2004), f(40, 1800, 2000, 1), f(50, 2000, 2200), f(60, 2000, 2500)] } });
+// The trip list: two trips, the later first.
+await onTheGround(async ({ page, shot }) => {
+  await page.click('#open-track'); await page.locator('#log-list').scrollIntoViewIfNeeded(); await shot('trips');
+  // Every operation is an icon with a name; the export is of its own trip only.
+  const buttons = await page.locator('#log-list li').first().locator('button:not(.log-trip)').evaluateAll(all => all.map(b => [b.textContent, !!b.querySelector('svg use'), b.getAttribute('aria-label')]));
+  assert.equal(buttons.length, 5); assert.ok(buttons.every(([text, svg, label]) => text === '' && svg && label), JSON.stringify(buttons));
+  await page.evaluate(() => { navigator.canShare = () => false; });
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#log-list .log-export').first().click()]);
+  const gpx = await fs.readFile(await download.path(), 'utf8');
+  assert.match(download.suggestedFilename(), /^terra-trip-\d{4}-\d\d-\d\d\.gpx$/); assert.equal((gpx.match(/<trkpt/g) || []).length, 6, 'only this trip');
+  await page.locator('#log-list .log-remove').first().click(); await shot('armed'); assert.equal(await page.locator('#log-list .log-remove').first().textContent(), 'Again');
+  await page.waitForFunction(() => document.querySelector('#log-list .log-remove').querySelector('svg'));
+  for (const width of [390, 320]) { await page.setViewportSize({ width, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#log-list').scrollWidth <= document.querySelector('#log-list').clientWidth), true, `fits ${width}`); await shot(`trips-${width}`); }
+}, { store: { log: [[T - 1440 * MIN, ...at(1000, 2000), 8, T - 1440 * MIN, 0], [T - 1380 * MIN, ...at(1500, 2000), 8, T - 1440 * MIN, 0], f(0, 1000, 2000), f(10, 1500, 2000), f(20, 1500, 2004), f(40, 1800, 2000, 1), f(50, 2000, 2200), f(60, 2000, 2500)] } });
 console.log('Terra recorder: position asked without a point, waiting for the end of a stretch, corrected times passed.');

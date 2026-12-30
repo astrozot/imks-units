@@ -162,7 +162,8 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     at = i;
     const p = here[at], run = ++turn;
     if (!p) { dialog.close(); return; }
-    if (!dialog.open) dialog.showModal();
+    // (The browser would select its first button, Close.)
+    if (!dialog.open) { dialog.showModal(); dialog.focus(); }
     disarm(); stage.reset(); showOutline();
     $('photo-view-time').textContent = `${new Date(p.time).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${when(p)}`;
     $('photo-view-count').textContent = `${at + 1} / ${here.length}`;

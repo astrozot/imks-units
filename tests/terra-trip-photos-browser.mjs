@@ -61,6 +61,7 @@ try {
 
   // One at a time.
   await page.locator('#trip-photo-strip button').first().click(); await page.waitForFunction(() => document.querySelector('#photo-view').open && document.querySelector('#photo-view-image').naturalWidth === 1000);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'photo-view', 'no button is selected');
   assert.equal(await text('#photo-view-time'), 'Fri, Aug 14, 08:10 AM'); assert.equal(await text('#photo-view-count'), '1 / 3'); assert.ok(await page.locator('#photo-view-prev').isDisabled());
   if (shot) await page.screenshot({ path: `${shot}-view.png` });
   // Share, where nothing can be shared: a download of the picture as shown.

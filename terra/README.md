@@ -518,14 +518,16 @@ notice; edits of the track are kept.
 
 *Pause* / *Resume* keep the
 same trip but leave the time in between out of the track; *Stop* ends it (stop
-and start again to split), and *Join* in the trip list puts a trip together
-with the one before. *Edit track*, and *Edit* beside each trip, open it ready
+and start again to split), and the merge icon (*Join*) in the trip list puts a trip together
+with the one before. *Edit track*, and the pencil beside each trip, open it ready
 to be corrected (points moved, removed or added). A chip under the top bar shows the state while a trip is
 recorded or paused, and *Show the track while recording* draws the trip live
 (a red line with a thin dark core; along a planned route the core is drawn
 over the orange line, so the stretch already walked shows there too). The log stays in this browser (`terra:log`, entries
 `[time, lon, lat, accuracy, trip id, gap]`, at most 20 000; older entries
-without a trip are grouped by day, split after four hours) and exports as GPX.
+without a trip are grouped by day, split after four hours). The export icon beside a trip writes
+its recorded points as GPX; *Export* in the route sheet writes its track along
+the trails.
 
 Tapping a trip rebuilds the likely track in the route sheet (log-trace.js):
 every pair of fixes is routed along the trails and streets like a planned leg

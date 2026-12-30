@@ -780,8 +780,6 @@ html.short-view.pano-open { background: #16201e; }
 .mine-menu .mine-item span { display: grid; min-width: 0; }
 .mine-menu .mine-item b { padding: 0; font-size: .88rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mine-menu .mine-item small { padding: 0; font-weight: 500; }
-.log-list .log-clock { padding: 6px; display: inline-flex; }
-.log-list .log-clock svg { width: 19px; height: 19px; }
 .log-list .log-clock[aria-expanded="true"] { background: var(--accent-soft); }
 .log-list li.log-times { display: grid; gap: 4px; padding: 2px 4px 10px; border-top: 0; }
 .log-times p { margin: 0 0 2px; }
@@ -790,6 +788,11 @@ html.short-view.pano-open { background: #16201e; }
 .log-times label span { min-width: 5.6em; font-weight: 650; font-size: .88rem; }
 .log-times input { width: auto; min-width: 6.4em; padding: 6px 8px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .log-list .log-join { flex: none; padding: 8px 8px; border-radius: 10px; color: var(--accent); font-size: .8rem; font-weight: 650; }
+.log-list .log-icon { min-width: 44px; min-height: 40px; padding: 8px; display: inline-flex; align-items: center; justify-content: center; }
+/* A trip's operations on a line of their own, under its text. */
+.log-list .log-item { flex-wrap: wrap; justify-content: flex-end; padding-bottom: 4px; }
+.log-list .log-item .log-trip { flex: 1 0 100%; padding-bottom: 2px; }
+.log-list .log-icon svg { width: 19px; height: 19px; }
 
 /* Avalanche terrain along the route (avalanche.js). */
 .route-avalanche { margin: 6px 0 10px; }

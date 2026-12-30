@@ -19,6 +19,7 @@ const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 
 const clock = t => new Date(t).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
 const dayName = t => new Date(t).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 const span = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 // Parts shown joined by ' · ', each translated (as a whole, a message such as
@@ -363,11 +364,10 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     if (!now && $('log-list').querySelector('.log-times input:focus, .log-times [data-changed]')) return;
     const all = trips(log), list = all.slice().reverse();
     $('log-empty').textContent = list.length ? '' : 'No trips yet. Start recording when you set off.';
-    $('log-export').disabled = !list.length;
     $('log-list').replaceChildren(...list.flatMap(trip => {
       const li = document.createElement('li'), row = document.createElement('button'), earlier = all[all.indexOf(trip) - 1];
       const recording = trip.id === rec.trip && rec.state !== 'off';
-      row.type = 'button'; row.className = 'log-trip'; row.disabled = trip.fixes.length < 2;
+      li.className = 'log-item'; row.type = 'button'; row.className = 'log-trip'; row.disabled = trip.fixes.length < 2;
       row.innerHTML = '<b></b><small></small><small></small>';
       const [title, when, detail] = row.children, named = !!names[trip.id];
       // (Your name is kept as it is: translate="no", with the state translated here.)
@@ -381,12 +381,12 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       li.append(row);
       if (trip.fixes.length > 1) {
         const times = document.createElement('button');
-        times.type = 'button'; times.className = 'log-join log-clock'; times.title = 'Correct when you paused, resumed or stopped';
+        times.type = 'button'; times.className = 'log-join log-icon log-clock'; times.title = 'Correct when you paused, resumed or stopped';
         times.setAttribute('aria-label', t('Times')); times.setAttribute('aria-expanded', String(trip.id === timesOf));
-        times.innerHTML = '<svg aria-hidden="true"><use href="#i-clock"/></svg>'; times.onclick = () => toggleTimes(trip.id);
+        times.innerHTML = icon('clock'); times.onclick = () => toggleTimes(trip.id);
         li.append(times);
         const change = document.createElement('button');
-        change.type = 'button'; change.className = 'log-join log-edit'; change.textContent = 'Edit';
+        change.type = 'button'; change.className = 'log-join log-icon log-edit'; change.innerHTML = icon('edit');
         change.title = 'Correct the track: move or remove points, add new ones';
         change.setAttribute('aria-label', t('Edit track'));
         change.onclick = () => showTrip(described(trip), { edit: true });
@@ -394,7 +394,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       }
       if (earlier) {
         const join = document.createElement('button');
-        join.type = 'button'; join.className = 'log-join'; join.textContent = 'Join';
+        join.type = 'button'; join.className = 'log-join log-icon log-merge'; join.innerHTML = icon('join'); join.setAttribute('aria-label', t('Join'));
         join.title = `Join with the trip before (${dayName(earlier.start)}, ${clock(earlier.start)})`;
         join.onclick = () => {
           const before = log, beforeRec = { ...rec }, beforeNames = { ...names };
@@ -407,11 +407,16 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
         };
         li.append(join);
       }
+      const share = document.createElement('button');
+      share.type = 'button'; share.className = 'log-join log-icon log-export'; share.innerHTML = icon('share');
+      share.title = 'Export the recorded points of this trip as GPX'; share.setAttribute('aria-label', t('Export GPX'));
+      share.onclick = () => exportTrip(trip);
+      li.append(share);
       const remove = document.createElement('button');
-      remove.type = 'button'; remove.className = 'log-remove'; remove.textContent = 'Remove';
+      remove.type = 'button'; remove.className = 'log-remove log-icon'; remove.innerHTML = icon('trash'); remove.title = 'Remove';
       remove.setAttribute('aria-label', `Remove the trip of ${tripTitle}`);
       remove.onclick = () => {
-        if (!remove.dataset.armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; setTimeout(() => { if (remove.isConnected) { delete remove.dataset.armed; remove.textContent = 'Remove'; } }, 3000); return; }
+        if (!remove.dataset.armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; setTimeout(() => { if (remove.isConnected) { delete remove.dataset.armed; remove.innerHTML = icon('trash'); } }, 3000); return; }
         const before = log, beforeRec = { ...rec };
         log = removeTrip(log, trip); save();
         if (recording) setState('off'); else { update(); draw(true); }
@@ -422,12 +427,15 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       return trip.id === timesOf ? [li, timesEditor(trip)] : [li];
     }));
   }
-  $('log-export').onclick = async () => {
-    const file = new File([logGpx(trips(log))], `terra-trips-${new Date().toISOString().slice(0, 10)}.gpx`, { type: 'application/gpx+xml' });
-    if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ files: [file], title: 'Terra trips' }); return; } catch (error) { if (error.name === 'AbortError') return; } }
+  // One trip's recorded points (the route sheet exports its track along the trails).
+  async function exportTrip(trip) {
+    const day = new Date(trip.start), pad = n => String(n).padStart(2, '0'), title = titleOf(trip);
+    const stem = (names[trip.id] || '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || `terra-trip-${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+    const file = new File([logGpx([trip], title)], `${stem}.gpx`, { type: 'application/gpx+xml' });
+    if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ files: [file], title }); return; } catch (error) { if (error.name === 'AbortError') return; } }
     const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-  };
+  }
 
   // Tracks kept for trips that are gone (removed, joined onto another). Only
   // at start, so a removal can still be undone without rebuilding.
