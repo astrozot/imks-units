@@ -1580,11 +1580,13 @@ $('cancel-area').onclick = () => areaController?.abort();
 // --- The route on the map, saved for offline use: the map and elevations along
 // it (offline-route.js), its line as routed, its forecast, and the plants and
 // animals along it (nature-saved.js). ----------------------
-let routeSaving = null, savedLine = { line: null, regions: null, share: 0 }, legsKept = { regions: null, legs: new Map() };
+let routeSaving = null, savedLine = { line: null, regions: null, share: 0, strip: null }, legsKept = { regions: null, legs: new Map() };
 function routeSaved() {
   const line = planner?.forOffline();
   if (!line) return 0;
-  if (savedLine.line !== line || savedLine.regions !== regions) savedLine = { line, regions, share: savedAlong(regions, line.lines) };
+  if (savedLine.line !== line || savedLine.regions !== regions) savedLine = { line, regions, share: savedAlong(regions, line.lines),
+    // The newest route saved that holds all of it (null: it is only inside saved areas).
+    strip: regions.filter(r => r.strip && savedAlong([r], line.lines) === 1).sort((a, b) => b.created - a.created)[0] || null };
   return savedLine.share;
 }
 // Saved legs, by the planner's key; `fresh`: used without asking BRouter again
@@ -1595,7 +1597,7 @@ function keptLegs() {
 }
 function drawRouteOffline() {
   const b = $('route-offline'), line = planner?.forOffline(), label = b.querySelector('span');
-  b.hidden = !routeSaving && (!line || !shellReady);
+  b.hidden = !routeSaving && (!line || !shellReady); $('route-nature').hidden = true;
   if (b.hidden || routeSaving) return;
   const share = routeSaved(), ready = share === 1, online = navigator.onLine;
   b.classList.toggle('ready', ready); b.disabled = ready || !online;
@@ -1603,6 +1605,9 @@ function drawRouteOffline() {
   b.querySelector('use').setAttribute('href', ready ? '#i-check' : online ? '#i-saved' : '#i-cloud-off');
   label.textContent = ready ? 'Ready offline' : online ? (share ? 'Save the rest for offline use' : 'Save for offline use') : share ? 'Map missing on part of this route' : 'The map of this route is not on this device';
   if (ready) refreshRouteNature(line);
+  // Inside a saved area it needs no saving for its map, but only a saved route has plants and
+  // animals: saving it reuses the area's files.
+  $('route-nature').hidden = !(ready && online && !savedLine.strip && natureAvailable() && line.nature.length);
   // The newest forecast saved for an area the route starts in.
   if (ready) Promise.all(regions.filter(region => areaContains(region, [line.lines[0][0][1], line.lines[0][0][0]])).map(region => areaForecast(region, { offline: true, maxAge: Infinity }).catch(() => null))).then(grids => {
     const fetched = Math.max(0, ...grids.map(grid => grid?.fetched || 0));
@@ -1624,12 +1629,12 @@ async function keepRouteNature(region, line, { signal, progress } = {}) {
 }
 function refreshRouteNature(line) {
   if (natureJob || busyDownload() || !navigator.onLine || !natureAvailable()) return;
-  // The newest saved strip that holds all of the route.
-  const region = regions.filter(r => r.strip && savedAlong([r], line.lines) === 1).sort((a, b) => b.created - a.created)[0];
+  const region = savedLine.strip;
   if (!region || Date.now() - (natureTried.get(region.id) || 0) < 30 * 60e3) return;
   natureJob = keepRouteNature(region, line).catch(error => console.info(`No plants and animals for ${region.name}:`, error.message)).finally(() => { natureJob = null; });
 }
 $('route-offline').onclick = () => { if (routeSaving) routeSaving.abort(); else saveRouteOffline(); };
+$('route-nature').onclick = () => saveRouteOffline();
 async function saveRouteOffline() {
   const line = planner.forOffline();
   if (!line) return;
@@ -1637,7 +1642,7 @@ async function saveRouteOffline() {
   areaController = routeSaving = new AbortController(); const { signal } = areaController; keepAwake(true);
   $('download-area').disabled = true; $('cancel-area').hidden = false;
   const b = $('route-offline'), panel = progressReporter();
-  b.disabled = false; b.hidden = false; b.classList.remove('ready'); b.querySelector('use').setAttribute('href', '#i-close');
+  b.disabled = false; b.hidden = false; $('route-nature').hidden = true; b.classList.remove('ready'); b.querySelector('use').setAttribute('href', '#i-close');
   const progress = (text, fraction) => {
     panel(text, fraction);
     if (Number.isFinite(fraction)) { const percent = Math.round(Math.min(1, fraction) * 100); b.querySelector('i').style.width = `${percent}%`; b.querySelector('span').textContent = `Saving for offline use… ${percent}%`; }

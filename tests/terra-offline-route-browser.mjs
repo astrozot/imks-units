@@ -92,6 +92,14 @@ try {
   assert.deepEqual(await caught(), [true, true, true, 3], 'Species and two photos'); const requests = living;
   await page.reload(); await ready(); await page.click('#open-route'); await label('^Ready offline'); await page.waitForTimeout(1500); assert.equal(living, requests, 'Asked once');
   await page.click('#open-packs'); await page.locator('#saved-packs .badge:visible', { hasText: 'Plants and animals' }).waitFor();
+  // The same map from a saved area, not a route: ready, and its plants and animals offered; the area's files are reused.
+  await page.evaluate(async () => { const { read, saveTileRegion } = await import('/terra/storage.js'), [area] = await read('regions'); delete area.strip; area.name = 'An area'; await saveTileRegion(area); await caches.delete(`terra-nature-${area.id}`); });
+  await page.reload(); await ready(); await page.click('#open-route'); await label('^Ready offline'); assert.equal((await regions()).length, 1);
+  if (shot) await page.screenshot({ path: `${shot}-area.png` });
+  const before = tiles; await page.click('#route-nature'); await page.waitForFunction(() => /“Test ride” is ready offline\.$/.test(document.querySelector('#notice span')?.textContent || document.querySelector('#notice').textContent));
+  assert.equal(tiles, before, 'No map tile again'); assert.deepEqual((await regions()).map(r => !!r.strip).sort(), [false, true]); assert.ok(await page.locator('#route-nature').isHidden());
+  assert.deepEqual(await page.evaluate(async () => { const { savedNature } = await import('/terra/nature-saved.js'), route = (await (await import('/terra/storage.js')).read('regions')).find(r => r.strip); return (await savedNature(route.id)).complete; }), true);
+  await page.evaluate(async () => { const { read, removeRegion } = await import('/terra/storage.js'); await removeRegion((await read('regions')).find(r => !r.strip).id); }); await page.reload(); await ready();
   const line = region.strip.legs[0].coords.length, asked = routed;
   // Restarted without a connection.
   silent = true; await context.setOffline(true); await page.reload(); await ready(); await page.click('#open-route'); await label('^Ready offline · forecast');

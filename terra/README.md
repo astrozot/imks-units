@@ -412,7 +412,8 @@ one saved without them. Routes no longer opened ask for nothing. Requests are at
 most one a second, so this can add a minute to saving; Cancel then leaves only
 these out. iNaturalist gets each place's position rounded to 0.01° (about
 1 km), never its height. A route that is ready because it lies inside a saved
-area has none: they are kept only with routes.
+area has none until *Save its plants and animals too*, which saves it as a route
+of its own; the area's files are reused, not downloaded again.
 
 The avalanche bulletin is kept whenever the route is shown online (yesterday's
 to tomorrow's, as published by then; older ones are deleted): open the route the evening before to
