@@ -67,6 +67,12 @@ try {
   const rockLayers = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return ['geology', 'rocks-world', 'rocks'].map(id => map.getLayoutProperty(id, 'visibility')); });
   assert.deepEqual(await rockLayers(), ['none', 'visible', 'visible']);
   assert.deepEqual(await page.locator('#rock-legend li').allTextContents(), await page.evaluate(() => globalThis.TerraGeology.ROCKS.map(r => r.label)), 'every rock type in the legend');
+  // One kind highlighted, from the legend; its name on the map puts all back.
+  const shown = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return [map.getSource('rocks').tiles[0].split('?')[1] ?? '', JSON.stringify(map.getPaintProperty('rocks-world', 'fill-color')).includes(globalThis.TerraGeology.strong('dolomite'))]; });
+  assert.deepEqual(await shown(), ['', false]);
+  await page.click('#rock-legend [data-rock="dolomite"]'); assert.deepEqual(await shown(), ['only=dolomite', true]);
+  assert.equal(await page.getAttribute('#rock-legend [data-rock="dolomite"]', 'aria-pressed'), 'true'); assert.equal((await page.textContent('#rock-shown')).trim(), 'Dolomite');
+  await page.evaluate(() => document.querySelector('#rock-shown').click()); assert.deepEqual(await shown(), ['', false]); assert.ok(await page.locator('#rock-shown').isHidden());
   await page.click('#geology-style [data-style="maps"]');
   assert.deepEqual(await rockLayers(), ['visible', 'none', 'none']);
   assert.ok(await page.locator('#rock-legend').isHidden());
@@ -300,6 +306,11 @@ try {
   await page.click('#open-places');
   await page.waitForFunction(() => document.querySelectorAll('#places-list li').length === 2);
   assert.equal(await page.locator('#places-list img').count(), 0);
+  // Favourites and markers hidden on the map, each on its own.
+  const pins = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return (await map.getSource('saved-places').getData()).features.map(f => f.properties.favourite); });
+  assert.deepEqual((await pins()).sort(), [false, true]);
+  await page.click('#markers-map'); assert.deepEqual(await pins(), [true]); await page.click('#favourites-map'); assert.deepEqual(await pins(), []);
+  assert.equal(await page.locator('#places-list li').count(), 2); await page.click('#markers-map'); await page.click('#favourites-map'); assert.equal((await pins()).length, 2);
   await page.click('#places-filter [data-filter="favourites"]');
   assert.equal(await page.locator('#places-list li').count(), 1);
   await page.click('#places-filter [data-filter="all"]');

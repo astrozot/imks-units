@@ -57,12 +57,16 @@ GeoSphere Austria (1:500,000) in Austria, Macrostrat elsewhere (in Europe
 mostly 1:1,000,000). In Italy ISPRA's newer 1:25,000 survey (CARG, about 220 of
 some 650 sheets) gives the name and age where it is published; the 1:100,000
 map's description is kept beside it, and its rock type is used if the ages
-agree. Nothing is stored; offline the row is left out (`geology.js`).
+agree (else the 1:500,000 map's, on the same condition). Formations whose names
+say no rock ("Formazione di Monte Brione") are in `FORMATIONS` in `geology.js`,
+those of Trentino from the notes to ISPRA's sheets; for the others the row says
+that the map gives only a name. Nothing is stored; offline the row is left out (`geology.js`).
 
 Opened, the row shows a picture of a typical example (not of this place), the
 rock (how it formed, how to recognise it), the period it dates from, the
 formation's Wikipedia article if one has the same name, and then the geological
-map's own technical description. Two buttons open the geology page
+map's own technical description. *Highlight on the map* shows where that kind of
+rock is (see **Geological map**). Two buttons open the geology page
 (`geology-page.js`), in five languages, also reached without a place from
 Options › *Rocks, geological time, crystals*:
 - the rock (`rock-book.js`): its group (intrusive igneous…), texture, typical
@@ -107,7 +111,8 @@ ISPRA's legends arrive with their accented letters already lost ("pi�"):
 
 The texts (also `rock-guide.js`), minerals and averages are drafts **to be
 checked by a geologist**; the pictures (`rocks/`, listed in `rock-pictures.js`)
-are from Wikimedia Commons, with author and licence shown.
+are from Wikimedia Commons, with author and licence shown. They and the crystals'
+drawings are kept with the app, so the geology page has them offline.
 
 **Nature here.** Opened, this section of the panel shows plants and animals
 often seen around, six of each and up to twelve with *Show more*, from
@@ -126,11 +131,13 @@ species is. Tap one for a larger photo, Wikipedia's summary, the heights where
 it is mostly seen, class, order and family, IUCN status, months in flower and
 months seen. Only photos with an open licence are used, with their author. The
 protected area around the point comes from OpenStreetMap through Overpass.
-Nothing is asked until the section is opened; iNaturalist gets the position
+Nothing is asked until the section is opened (or a route is saved for offline
+use, see there); iNaturalist gets the position
 rounded to 0.01° (about 1 km; whole degrees for a species' months) and never
 the height, Overpass gets 0.001° (about 100 m), to tell which side of a park's
 border it is on. Answers stay on the device (asked again after two weeks), so
-places seen before also show offline, without the photos (`nature.js`).
+places seen before also show offline, without the photos (`nature.js`); saved
+routes have them with photos.
 
 **Weather.** The panel also gives the forecast for the place, at its
 elevation: a line for now (weather, temperature and how it feels, wind,
@@ -202,7 +209,8 @@ their type's colour, favourites with a small heart; tapping one shows its
 comment with **Edit** and **Remove** (tap twice). **Places** in the bottom bar
 lists them nearest the map centre first, filtered by favourites/markers and by
 type; swipe a place left to uncover **Remove** (a long swipe removes it at
-once, with **Undo** in the notice). Places come first in name search. The camera beside the filters shows your photos (see [Photos](#photos)). Places are kept in this browser's
+once, with **Undo** in the notice). Places come first in name search. The switches *Favourites on the map* and *Markers on the map*
+hide either kind there; a hidden one is still in the list and the search, and has a pin while its panel is open. The camera beside the filters shows your photos (see [Photos](#photos)). Places are kept in this browser's
 storage only: **Export GPX** writes them as GPX waypoints (type in `<type>`,
 comment in `<desc>`, favourites in a Terra extension) and **Import** reads
 waypoints from GPX, KML or KMZ files (e.g. Google My Maps), skipping places
@@ -389,10 +397,25 @@ the route needs without a connection:
   routed approximately on the device. While online too, for 30 days: then it
   is asked of BRouter again;
 - the forecast at places along it, renewed when Terra is open online and it is
-  older than 3 hours, like that of saved areas.
+  older than 3 hours, like that of saved areas;
+- the plants and animals of *Nature here* around up to eight places along it,
+  with their small photos (`nature-saved.js`).
+
+**Plants and animals.** The places are chosen so that every point of the route
+has one within 5 km and 300 m of height; a long route, or one with much climbing,
+has some farther. Offline, or when iNaturalist takes more than six seconds,
+*Nature here* shows the saved place most like the one asked about, within 10 km
+and 300 m of height, and says how far it is; elsewhere it shows nothing. Longer
+descriptions of species are not saved. They are chosen for the month: opening
+the route online in another month (or language) asks for them again, and so does
+one saved without them. Routes no longer opened ask for nothing. Requests are at
+most one a second, so this can add a minute to saving; Cancel then leaves only
+these out. iNaturalist gets each place's position rounded to 0.01° (about
+1 km), never its height. A route that is ready because it lies inside a saved
+area has none: they are kept only with routes.
 
 The avalanche bulletin is kept whenever the route is shown online (yesterday's
-to tomorrow's, as published by then): open the route the evening before to
+to tomorrow's, as published by then; older ones are deleted): open the route the evening before to
 have the newest one.
 
 The button then reads *Ready offline*, with the age of the forecast. It looks
@@ -802,8 +825,9 @@ and **Place here** puts them there (*Cancel* leaves them out).
 panel shows the photos within 30 m of it, wherever they were added.
 
 - They are thumbnails on the map, together where they are close, with those of all
-  trips. *Photos on the map* hides them, except those of the trip shown and the one
-  last looked for with *Map*.
+  trips. Two switches hide those taken during trips (*Photos of trips on the map*) and
+  the others (*Other photos on the map*); those of the trip open in the route sheet, and
+  the one last looked for with *Map*, are shown anyway.
 - *Move*, under a photo, puts it elsewhere on the map (*Undo* in the notice). The
   position in the picture itself is not changed.
 - A photo taken during a recorded trip shows with that trip too, but, added
@@ -1152,6 +1176,10 @@ glacier, other. The colours are chosen to stay apart also for colour-blind
 eyes. (Austria's map does not tell most limestones from dolomites: both show as
 limestone.) After any change to classes or colours raise `PALETTE`, so kept
 tiles are drawn again.
+Tap a kind in the legend to **highlight** it: it is drawn in a stronger colour and the
+rest in grey, with its name at the top of the map (tap that for all rocks again). The
+service worker recolours the plain tiles (`rocks/…?only=id`, `highlight` in
+`geology-tiles.js`), so it works offline too where they are saved. Not in the panorama.
 Each survey's legend is sorted into these classes (tables in
 `geology-tiles.js`):
 

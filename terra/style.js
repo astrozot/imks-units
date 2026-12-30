@@ -73,7 +73,7 @@ export function contourLayers(T, interval, layout) {
     line('contour-major-fine', [major, ['!', hundred]], { 'line-opacity': opacity(0, strong), 'line-width': width(bold, bold) }),
     line('contour-minor-fine', [['!', major], ['!', hundred]], { 'line-opacity': opacity(0, weak), 'line-width': width(thin, thin) })];
 }
-export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrostrat, slope, trails, settings, baseAttribution = MAP_CREDIT }) {
+export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrostrat, slope, trails, settings, rockShown = null, baseAttribution = MAP_CREDIT }) {
   const T = theme(settings.template), line = key => lineColor(settings, key), lc = T.landcoverOpacity;
   // Map for cycling: tracks and paths count as unpaved unless mapped as paved
   // (most carry no surface); paths closed to bikes fade, open ones stay.
@@ -112,8 +112,8 @@ export function mapStyle({ vector, dem, contour, aerial, geology, rocks, macrost
   const geologyOn = !!settings.geology, rockTypes = settings.geologyStyle === 'rocks';
   if (geology) layers.push({ id: 'geology', type: 'raster', source: 'geology', layout: visible(geologyOn && !rockTypes), paint: { 'raster-fade-duration': 150 } });
   if (rocks && macrostrat) {
-    layers.push({ id: 'rocks-world-coarse', type: 'fill', source: 'macrostrat-coarse', 'source-layer': 'units', minzoom: 9, layout: visible(geologyOn && rockTypes), paint: { 'fill-color': globalThis.TerraGeology.MACROSTRAT_COLOR, 'fill-antialias': false } });
-    layers.push({ id: 'rocks-world', type: 'fill', source: 'macrostrat', 'source-layer': 'units', layout: visible(geologyOn && rockTypes), paint: { 'fill-color': globalThis.TerraGeology.MACROSTRAT_COLOR, 'fill-antialias': false } });
+    layers.push({ id: 'rocks-world-coarse', type: 'fill', source: 'macrostrat-coarse', 'source-layer': 'units', minzoom: 9, layout: visible(geologyOn && rockTypes), paint: { 'fill-color': globalThis.TerraGeology.macrostratColor(rockShown), 'fill-antialias': false } });
+    layers.push({ id: 'rocks-world', type: 'fill', source: 'macrostrat', 'source-layer': 'units', layout: visible(geologyOn && rockTypes), paint: { 'fill-color': globalThis.TerraGeology.macrostratColor(rockShown), 'fill-antialias': false } });
     layers.push({ id: 'rocks', type: 'raster', source: 'rocks', layout: visible(geologyOn && rockTypes), paint: { 'raster-fade-duration': 150 } });
   }
   layers.push({ id: 'hillshade', type: 'hillshade', source: 'dem', layout: visible(settings.hillshade && !settings.aerial), paint: {

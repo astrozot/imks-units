@@ -25,6 +25,10 @@ for (const rock of rocks) {
 for (const rock of Object.keys(ROCK_TEXTS)) assert.ok(rocks.includes(rock), `unknown rock: ${rock}`);
 const files = readdirSync(new URL('../terra/rocks/', import.meta.url)).sort();
 assert.deepEqual(Object.values(ROCK_PICTURES).map(p => p.file).sort(), files, 'every picture is there and used');
+{ // Kept offline with the app: the names listed in the service worker.
+  const worker = readFileSync(new URL('../terra/sw.js', import.meta.url), 'utf8'), kept = folder => new RegExp(`\\.\\.\\.'([^']+)'\\.split\\(' '\\)\\.map\\(name => \`${folder}/\\$\\{name\\}(\\.\\w+)`).exec(worker);
+  for (const folder of ['rocks', 'crystals']) { const [, names, type] = kept(folder); assert.deepEqual(names.split(' ').map(name => name + type).sort(), readdirSync(new URL(`../terra/${folder}/`, import.meta.url)).sort(), folder); }
+}
 
 assert.match(rockText('Dolomite', 'it'), /magnesio/); assert.match(rockText('Dolomite', 'xx'), /magnesium/); assert.equal(rockText(null), null); assert.equal(rockText('Glacier or lake'), null);
 const time = (name, language) => { const unit = unitOf(parseAge(name)); return unit && [unit.id, Object.values(timeText(unit, language)).join(' ')]; };

@@ -4,6 +4,7 @@
 // choice between sources. No network.
 // Run with: node tests/terra-geology.mjs
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { restoreLetters } from '../terra/geology-letters.js';
 // Letters ISPRA's server has lost.
 for (const [lost, right] of [
@@ -11,7 +12,7 @@ for (const [lost, right] of [
   ['calcari pi� cementati', 'calcari più cementati'], ['La formazione � ricca di f�lladi. � presente', 'La formazione è ricca di filladi. È presente'], ['Falde detritiche � cementate', 'Falde detritiche ± cementate'], ['LINN� (F.� 225 I SE)', 'LINNÉ (F.° 225 I SE)'],
   ['Lave basaltiche (�2).', 'Lave basaltiche.'], ['Rio Brux�', 'Rio Brux?'], ['Unit? intrusiva dell?Annunziata', 'Unità intrusiva dell’Annunziata'], ['CARBONIFERO SUPERIORE?', 'CARBONIFERO SUPERIORE?'],
 ]) assert.equal(restoreLetters(lost), right);
-import { rockType, parseAge, formatAge, formationName, SOURCES, CARG, refine, rockAt } from '../terra/geology.js';
+import { rockType, rockClass, parseAge, formatAge, formationName, SOURCES, CARG, refine, rockAt } from '../terra/geology.js';
 
 // --- Rock types
 assert.equal(rockType('calcare della marmolada'), 'Limestone');
@@ -196,6 +197,16 @@ assert.equal(macro({ name: 'Metamorphe Gesteine, meist Metamagmatite' }), 'gneis
 // Names on the Italian sheets that say their rock in other words, and formations.
 for (const [text, rock] of Object.entries({ 'coni di deiezione': 'River deposits', 'coni di detrito': 'Scree', 'detrito incoerente': 'Scree', 'calcari detritici': 'Limestone', 'rosso ammonitico veronese': 'Limestone', 'filoni aplitici e pegmatitici': 'Pegmatite', 'peridotiti e lherzoliti': 'Peridotite', cornubianiti: 'Hornfels', 'tufi e agglomerati': 'Tuff', macigno: 'Sandstone', 'verrucano lombardo': 'Conglomerate', quarzodiorite: 'Tonalite', 'diaspri manganesiferi': 'Chert and radiolarite', 'formazione a bellerophon': 'Dolomite' })) assert.equal(rockType(text), rock, text);
 assert.equal(rockType('formazione di werfen', 'arenarie micacee e calcari'), 'Sandstone', 'the map’s own words before what the name usually means'); assert.equal(rockType('formazione di werfen', ''), 'Marl');
+for (const [text, rock] of Object.entries({ 'Formazione di Monte Brione': 'Sandstone', 'Formazione di Rotzo': 'Limestone', "Membro del Groste'": 'Limestone', 'CORNA-membro del Doss De La Torta': 'Dolomite', Corna: 'Carbonate rock', 'Formazione di Ora': 'Rhyolite (porphyry)', 'Litofacies arenacea': 'Sandstone', 'tufi calcarei': 'Travertine', 'tufi basaltici': 'Tuff', 'scisti calcarei': 'Schist', Calcareniti: 'Limestone' })) assert.equal(rockType(text), rock, text);
+{ // A name alone: the older maps' rock, from the first whose age agrees.
+  const age = (from, to) => ({ from, to }), newer = { name: 'Formazione X', rock: null, age: age(28, 16), details: [] }, older = { name: 'Quaternario', rock: 'Moraine (glacial deposit)', age: age(2.58, 0), details: [], wide: { rock: 'Sandstone', age: age(23, 16) } };
+  assert.equal(refine(older, newer).rock, 'Sandstone'); assert.equal(refine({ ...older, wide: null }, newer).rock, null); assert.equal(refine({ ...older, age: age(20, 15) }, newer).rock, 'Moraine (glacial deposit)');
+}
+// Every rock has a class on the map, but those no map colour stands for.
+{ const source = readFileSync(new URL('../terra/geology.js', import.meta.url), 'utf8'), names = [...source.slice(source.indexOf('const ROCKS = ['), source.indexOf('const FORMATIONS')).matchAll(/^ {2}\['([^']+)', \//gm)].map(m => m[1]);
+  assert.deepEqual(names.filter(name => !CLASSES.has(rockClass(name))), ['Hornfels', 'Metamorphic rock']); }
+assert.equal(new Set(G.ROCKS.map(r => G.strong(r.id))).size, 14); for (const r of G.ROCKS) assert.match(G.strong(r.id), /^#[0-9a-f]{6}$/);
+assert.equal(evaluate(G.macrostratColor('volcanic'), { lith_class1: 'igneous', lith_type1: 'volcanic', lith: 'basalt' }), G.strong('volcanic')); assert.notEqual(evaluate(G.macrostratColor('ice'), { lith_class1: 'igneous', lith_type1: 'volcanic', lith: 'basalt' }), G.strong('ice')); assert.equal(evaluate(G.macrostratColor('ice'), { lith: 'Water' }), 'rgba(0,0,0,0)');
 assert.equal(evaluate(G.MACROSTRAT_COLOR, { lith: 'Water' }), 'rgba(0,0,0,0)');
 assert.equal(evaluate(G.MACROSTRAT_COLOR, { lith_class1: 'igneous', lith_type1: 'volcanic', lith: 'basalt' }), G.ROCKS.find(r => r.id === 'volcanic').color);
 

@@ -32,6 +32,15 @@
     { id: 'ice', label: 'Glacier', color: '#f6fcfd' },
     { id: 'other', label: 'Built-up and other', color: '#c8c8c8' },
   ];
+  // One kind highlighted, the rest greyed: its colour made stronger, as the pale
+  // ones (limestone, moraine, ice) would not stand out from the grey.
+  const FADED = '#dcdedb';
+  function strong(id) {
+    if (id === 'other') return '#5f6462';
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(ROCK[id].color.slice(i, i + 2), 16) / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    const h = 60 * (max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4), a = .75 * .46;
+    return `#${[0, 8, 4].map(n => { const k = (n + h / 30) % 12; return Math.round(255 * (.46 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }).join('')}`;
+  }
   // Raised when colours, classes or corrections change: kept and saved tiles carry it.
   const PALETTE = 2;
   const ROCK = Object.fromEntries(ROCKS.map(r => [r.id, r]));
@@ -105,6 +114,26 @@
       d[i] = lastTo[0]; d[i + 1] = lastTo[1]; d[i + 2] = lastTo[2]; d[i + 3] = lastTo[3];
     }
     context.putImageData(image, 0, 0);
+  }
+  // A rock-type tile (its image) with one kind highlighted. Each pixel is taken
+  // for the nearest colour of the palette (kept tiles are compressed).
+  async function highlight(blob, id) {
+    const bitmap = await createImageBitmap(blob), canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0); bitmap.close?.();
+    const image = context.getImageData(0, 0, canvas.width, canvas.height), d = image.data, palette = ROCKS.map(r => ({ id: r.id, c: rgba(r.color) })), on = rgba(strong(id)), off = rgba(FADED), known = new Map();
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      const key = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+      let to = known.get(key);
+      if (!to) {
+        let best = Infinity, nearest = null;
+        for (const p of palette) { const e = (p.c[0] - d[i]) ** 2 + (p.c[1] - d[i + 1]) ** 2 + (p.c[2] - d[i + 2]) ** 2; if (e < best) { best = e; nearest = p.id; } }
+        known.set(key, to = nearest === id ? on : off);
+      }
+      d[i] = to[0]; d[i + 1] = to[1]; d[i + 2] = to[2];
+    }
+    context.putImageData(image, 0, 0);
+    return canvas.convertToBlob({ type: 'image/png' });
   }
   const ISPRA = 'https://sinacloud.isprambiente.it/arcgisgeo/rest/services/geo';
   // The rock-type maps, in their countries; Macrostrat (vector) elsewhere.
@@ -435,6 +464,7 @@
     words(['hypabyssal', 'granit']), 'plutonic',
     words(['melange']), 'fine',
     'other'];
-  const MACROSTRAT_COLOR = ['match', MACROSTRAT_ROCK, ...ROCKS.flatMap(r => [r.id, r.color]), 'rgba(0,0,0,0)'];
-  globalThis.TerraGeology = { MAPS, ROCK_MAPS, UNIT_MAPS, ROCKS, PALETTE, IT_LITHOLOGY, IT_500K, AT_500K, CH_COLORS, MACROSTRAT_ROCK, MACROSTRAT_COLOR, plan, mapAt, savedKinds, corrected, renderTile, inside, decodeTile, evaluate };
+  const macrostratColor = (only = null) => ['match', MACROSTRAT_ROCK, ...ROCKS.flatMap(r => [r.id, !only ? r.color : r.id === only ? strong(only) : FADED]), 'rgba(0,0,0,0)'];
+  const MACROSTRAT_COLOR = macrostratColor();
+  globalThis.TerraGeology = { MAPS, ROCK_MAPS, UNIT_MAPS, ROCKS, PALETTE, IT_LITHOLOGY, IT_500K, AT_500K, CH_COLORS, MACROSTRAT_ROCK, MACROSTRAT_COLOR, macrostratColor, strong, highlight, plan, mapAt, savedKinds, corrected, renderTile, inside, decodeTile, evaluate };
 })();

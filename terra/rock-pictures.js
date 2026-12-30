@@ -1,6 +1,6 @@
 // A typical example of each rock type (rock-guide.js), from Wikimedia Commons,
 // made smaller (rocks/*.webp): author and licence are shown with each, linked
-// to its page there. Not kept offline: the rock lookup itself needs a connection.
+// to its page there. Kept offline with the app (FILES in sw.js).
 export const ROCK_PICTURES = {
   "Amphibolite": {"file": "amphibolite.webp", "width": 480, "height": 331, "author": "Karelj", "licence": "CC BY-SA 3.0", "page": "https://commons.wikimedia.org/wiki/File:Amphibolite_Geopark_Prague_2014_1.jpg"},
   "Andesite": {"file": "andesite.webp", "width": 480, "height": 320, "author": "Smithsonian Institution", "licence": "CC0", "page": "https://commons.wikimedia.org/wiki/File:Basaltic_Andesite_from_Paricutin_volcano_in_Mexico_-_Smithsonian_Rock_Sample.jpg"},
@@ -45,7 +45,7 @@ export const ROCK_PICTURES = {
   "Shale and claystone": {"file": "shale-and-claystone.webp", "width": 480, "height": 320, "author": "Chris Woodrich", "licence": "CC BY-SA 4.0", "page": "https://commons.wikimedia.org/wiki/File:Shale_formation,_Marble_Canyon,_Kootenay_National_Park,_British_Columbia,_2025-07-11.jpg"},
   "Slate": {"file": "slate.webp", "width": 480, "height": 360, "author": "James St. John", "licence": "CC BY 2.0", "page": "https://commons.wikimedia.org/wiki/File:Slate_(Knife_Lake_Formation,_metamorphism_at_2.7_Ga,_Neoarchean;_Rt._135_roadcut,_Gilbert,_Minnesota,_USA)_3_(23140002749).jpg"},
   "Syenite": {"file": "syenite.webp", "width": 480, "height": 401, "author": "James St. John", "licence": "CC BY 2.0", "page": "https://commons.wikimedia.org/wiki/File:Porphyritic_syenite_(Wausau_Syenite_Complex,_Mesoproterozoic;_Wausau,_Wisconsin,_USA)_2_-_52188157706.jpg"},
-  "Tonalite": {"file": "tonalite.webp", "width": 480, "height": 383, "author": "Ingwik", "licence": "Public domain", "page": "https://commons.wikimedia.org/wiki/File:Tonalite.png"},
+  "Tonalite": {"file": "tonalite.webp", "width": 480, "height": 360, "author": "Khruner", "licence": "CC BY-SA 4.0", "page": "https://commons.wikimedia.org/wiki/File:Rocks_-_Tonalite.JPG"},
   "Travertine": {"file": "travertine.webp", "width": 480, "height": 320, "author": "Frank Schulenburg", "licence": "CC BY-SA 4.0", "page": "https://commons.wikimedia.org/wiki/File:Mammoth_Terraces.jpg"},
   "Tuff": {"file": "tuff.webp", "width": 480, "height": 360, "author": "Ivan Fernanadez 1011", "licence": "CC BY-SA 4.0", "page": "https://commons.wikimedia.org/wiki/File:Guadalupe_Tuff.jpg"},
 };

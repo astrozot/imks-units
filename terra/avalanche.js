@@ -441,6 +441,13 @@ async function bulletinFile(date, key) {
     throw error;
   }
 }
+// Removes kept bulletins of days before `date` (never read again).
+export async function dropOldBulletins(date, store = globalThis.caches) {
+  try {
+    const cache = await store.open(CACHE);
+    for (const request of await cache.keys()) { const day = /\/(\d{4}-\d\d-\d\d)\//.exec(request.url)?.[1]; if (day && day < date) await cache.delete(request); }
+  } catch { /* no Cache Storage */ }
+}
 // The bulletins of some areas (keys) for yesterday, today and tomorrow (the
 // next day's appears around 17:00).
 export async function loadBulletins(keys, now = Date.now()) {
@@ -449,6 +456,7 @@ export async function loadBulletins(keys, now = Date.now()) {
   await Promise.all(keys.flatMap(key => dates.map(async date => {
     try { const json = await bulletinFile(date, key); if (json) out.push(...parseBulletins(json, key)); } catch (error) { failed = error; }
   })));
+  await dropOldBulletins(dates[0]);
   if (!out.length && failed) throw new Error(`Could not reach avalanche.report (${failed.message})`);
   // The same bulletin can be in two days' files.
   const seen = new Set();

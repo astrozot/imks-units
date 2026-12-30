@@ -45,8 +45,9 @@ import { dataSources, SOURCE_KINDS } from './sources-map.js';
 import { placeTitle, placeLabel } from './places.js';
 import { correctionsUI } from './corrections-ui.js';
 import { weatherPanel } from './weather-ui.js';
-import { rockAt, formatAge, geologyAvailable } from './geology.js';
+import { rockAt, rockClass, formatAge, geologyAvailable } from './geology.js';
 import { createNature, natureAvailable, allSpeciesLink, speciesLink } from './nature.js';
+import { saveNature, savedNature, nearestNature, savedPhoto, natureCurrent, inSeason, deleteNature, sweepNature } from './nature-saved.js';
 import { loadForecastGrid, deleteForecastGrid, deleteAreaSeasonTemperatures } from '../js/weather.js';
 import { radarOverlay } from '../js/radar.js';
 import { avalancheOverlay, AVALANCHE_CREDIT } from './avalanche-layer.js';
@@ -226,6 +227,9 @@ function openPanorama(place, title) {
 }
 
 // --- Map sources ---------------------------------------------------------------
+// The kind of rock highlighted on the rock-type map (an id of TerraGeology.ROCKS), or null for all.
+let rockShown = null;
+const rocksUrl = () => autoUrl('rocks') + (rockShown ? `?only=${rockShown}` : '');
 const autoUrl = kind => new URL(`tiles/auto/${kind}/`, location.href).href + '{z}/{x}/{y}';
 // Base tiles with signed routes and difficulty written onto their trails (by the service worker).
 // The service worker writes signed routes onto the trails (?trails=1) and adds
@@ -268,9 +272,9 @@ function currentStyle() {
   const geology = { type: 'raster', tiles: [shellReady ? autoUrl('geology') : 'https://tiles.macrostrat.org/carto/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 16 };
   // Rock types: national tiles only where Italy, Austria or Switzerland are
   // (ISPRA's lithology ends at 1:10,000: deeper tiles are enlarged by the map).
-  const rocks = { type: 'raster', tiles: [autoUrl('rocks')], tileSize: 256, maxzoom: 14, bounds: [5.9, 35.4, 18.6, 49.05] };
+  const rocks = { type: 'raster', tiles: [rocksUrl()], tileSize: 256, maxzoom: 14, bounds: [5.9, 35.4, 18.6, 49.05] };
   const macrostrat = { type: 'vector', tiles: [shellReady ? autoUrl('macrostrat') : 'https://tiles.macrostrat.org/carto/{z}/{x}/{y}.mvt'], maxzoom: 12, attribution: '<a href="https://macrostrat.org/">Macrostrat</a>' };
-  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, geology, rocks, macrostrat, slope: { type: 'raster', tiles: ['terra-slope://{z}/{x}/{y}'], tileSize: 512, minzoom: SLOPE_ZOOM, maxzoom: SLOPE_MAX_ZOOM }, trails: true, settings, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
+  const style = mapStyle({ vector, dem: demSpec, contour: contourSpec, aerial, geology, rocks, macrostrat, slope: { type: 'raster', tiles: ['terra-slope://{z}/{x}/{y}'], tileSize: 512, minzoom: SLOPE_ZOOM, maxzoom: SLOPE_MAX_ZOOM }, trails: true, settings, rockShown, baseAttribution: `${MAP_CREDIT} · <a href="https://openfreemap.org/">OpenFreeMap</a>` });
   // 3D terrain gets its own DEM source, as MapLibre recommends.
   style.sources.terrain = { ...demSpec };
   return style;
@@ -283,8 +287,8 @@ $('templates').innerHTML = THEME_IDS.map(id => `<button type="button" role="radi
 for (const button of $('templates').querySelectorAll('button')) button.onclick = () => { settings.template = button.dataset.template; updateSettings(); };
 // Restyle the running map in place (template or cycling map changed): setStyle
 // would drop the route, places and overlays.
-let shownLook = null;
-const look = () => `${settings.template}/${settings.bike}/${settings.official}/${settings.interval}`;
+let shownLook = null, shownRocks = rocksUrl();
+const look = () => `${settings.template}/${settings.bike}/${settings.official}/${settings.interval}/${rockShown}`;
 function restyle() {
   shownLook = look();
   const next = currentStyle(), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -299,6 +303,7 @@ function restyle() {
 }
 function updateSettings() {
   remember('settings', settings);
+  if (rockShown && !(settings.geology && settings.geologyStyle === 'rocks')) rockShown = null;
   const t = theme(settings.template), root = document.documentElement;
   root.dataset.theme = t.ui;
   document.querySelector('meta[name="theme-color"]').content = t.ui === 'dark' ? '#1b1d1b' : '#1f4a3f';
@@ -321,7 +326,8 @@ function updateSettings() {
   $('geology-options').hidden = !settings.geology;
   for (const b of $('geology-style').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.style === settings.geologyStyle));
   for (const b of $('pano-ground').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.ground === settings.panoGround));
-  $('rock-legend').hidden = settings.geologyStyle !== 'rocks';
+  $('rock-legend').hidden = $('rock-legend-hint').hidden = settings.geologyStyle !== 'rocks';
+  showRockShown();
   const base = baseMap(), next = BASE_MAPS[(BASE_MAPS.indexOf(base) + 1) % BASE_MAPS.length];
   for (const b of $('base-map').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.base === base));
   const baseButton = $('toggle-base');
@@ -343,6 +349,7 @@ function updateSettings() {
   queueMicrotask(showWeatherBusy);
   radar.setEnabled(settings.radar && !rainForecastShown()); radarLightning.setEnabled(settings.radar && !rainForecastShown()); rainForecast?.setEnabled(rainForecastShown(), settings.rainView === 'radar' ? undefined : settings.rainView); snow.setEnabled(settings.snow); storms.setEnabled(settings.storms); wind.setEnabled(settings.wind); temperature.setEnabled(settings.temperature); cloud.setEnabled(settings.cloud); avalanche.setEnabled(settings.avalanche);
   if (shownLook !== look()) restyle();
+  if (map.getSource('rocks') && shownRocks !== rocksUrl()) replaceRocks();
   // Routes on or off: base tiles with or without the trail attributes.
   if (shellReady && map.getSource('basemap') && shownBase !== baseUrl()) { shownBase = baseUrl(); map.getSource('basemap').setTiles([shownBase]); }
   for (const [ids, visible] of [[CONTOUR_LAYERS, settings.contours], [['hillshade'], settings.hillshade && !settings.aerial], [['relief-tint'], settings.relief && !settings.aerial], [['slope'], settings.slope], [['aerial'], settings.aerial], [['geology'], settings.geology && settings.geologyStyle === 'maps'], [['rocks-world-coarse', 'rocks-world', 'rocks'], settings.geology && settings.geologyStyle === 'rocks'], [['buildings'], !settings.aerial], [['outdoor-points', 'huts', 'parking'], settings.pois], [['services', 'inns'], settings.services], [['tracks-paved', 'unpaved-roads'], settings.bike], [ROUTE_LAYERS, settings.trails], [['trail-numbers'], !settings.trails]]) {
@@ -456,9 +463,31 @@ for (const b of $('geology-style').querySelectorAll('button')) b.onclick = () =>
 for (const b of $('pano-ground').querySelectorAll('button')) b.onclick = () => { settings.panoGround = b.dataset.ground; updateSettings(); viewer.setGround(); };
 // The rock-type legend: one palette for every country.
 $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
-  const item = node('li'), swatch = node('span', undefined, 'swatch');
-  swatch.style.background = rock.color; item.append(swatch, rock.label); return item;
+  const item = node('li'), button = node('button'), swatch = node('span', undefined, 'swatch');
+  button.type = 'button'; button.dataset.rock = rock.id; button.onclick = () => showOnlyRock(rockShown === rock.id ? null : rock.id);
+  swatch.style.background = rock.color; button.append(swatch, node('span', rock.label)); item.append(button); return item;
 }));
+// The rock tiles from another address: a new source, as MapLibre's setTiles on
+// images fails to draw the tiles that had none before (where no national map is).
+function replaceRocks() {
+  shownRocks = rocksUrl();
+  const order = map.getStyle().layers.map(layer => layer.id), style = currentStyle();
+  map.removeLayer('rocks'); map.removeSource('rocks');
+  map.addSource('rocks', style.sources.rocks);
+  map.addLayer(style.layers.find(layer => layer.id === 'rocks'), order[order.indexOf('rocks') + 1]);
+}
+// One kind of rock highlighted on the map, the others greyed; null: all again.
+function showOnlyRock(id) {
+  rockShown = id;
+  if (id) { settings.geologyStyle = 'rocks'; setBaseMap('geology'); } else updateSettings();
+}
+function showRockShown() {
+  for (const b of $('rock-legend').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.rock === rockShown));
+  const chip = $('rock-shown'), rock = globalThis.TerraGeology.ROCKS.find(r => r.id === rockShown);
+  chip.hidden = !rock;
+  if (rock) { chip.querySelector('.swatch').style.background = globalThis.TerraGeology.strong(rock.id); chip.querySelector('span').textContent = rock.label; }
+}
+$('rock-shown').onclick = () => showOnlyRock(null);
 
 // --- Sheets --------------------------------------------------------------------
 const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet', 'corrections-sheet', 'here-sheet', 'friends-sheet', 'photo-place-sheet'];
@@ -684,8 +713,8 @@ function showPoint(options) {
   pointElevation = Number.isFinite(elevation) ? elevation : null;
   openSheet('point-sheet');
   pin?.remove(); pin = null;
-  // Saved places have their own pin on the map.
-  if (!saved) {
+  // Saved places have their own pin on the map (unless hidden there).
+  if (!saved || !places.drawn(saved)) {
     const el = node('div', undefined, 'pin');
     el.innerHTML = '<svg viewBox="0 0 30 40" aria-hidden="true"><path class="body" d="M15 1.2C7.4 1.2 1.2 7.2 1.2 14.7c0 9.6 11.3 20.8 12.8 22.2a1.4 1.4 0 0 0 2 0c1.5-1.4 12.8-12.6 12.8-22.2C28.8 7.2 22.6 1.2 15 1.2Z"/><circle class="eye" cx="15" cy="14.6" r="5"/></svg>';
     pin = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 1] }).setLngLat([lon, lat]).addTo(map);
@@ -840,6 +869,7 @@ function showRock(dd, lat, lon) {
     summary.append(node('span', '›', 'chev'));
     const age = formatAge(rock.age);
     if (age) summary.append(node('small', age));
+    if (!rock.rock) summary.append(node('small', 'A name from the map, which does not say what rock it is.'));
     details.append(summary);
     // What the rock is, with a picture: loaded when opened.
     const guide = node('div', undefined, 'rock-guide');
@@ -867,6 +897,8 @@ async function showRockGuide(box, rock, place) {
   for (const [tab, label] of [about && ['rock', 'Minerals and composition'], ['time', 'Geological time scale']].filter(Boolean)) {
     const b = node('button', label); b.type = 'button'; b.onclick = () => showGeology(rock, { tab, place }); links.append(b);
   }
+  const kind = rockClass(rock.rock);
+  if (kind) { const b = node('button', 'Highlight on the map'); b.type = 'button'; b.onclick = () => showOnlyRock(kind); links.append(b); }
   box.append(links);
   const article = await formationArticle(rock).catch(() => null);
   if (article) { const p = node('p'), a = node('a', rock.name); a.href = article; a.target = '_blank'; a.rel = 'noopener'; a.translate = false; p.append(node('span', 'Wikipedia'), ' · ', a); box.append(p); }
@@ -878,7 +910,11 @@ const nature = createNature({ load: () => remembered('nature', {}), save: value 
   heightAt: (lat, lon) => elevationAt(lat, lon, 10) });
 const natureBox = $('point-nature'), natureBody = natureBox.querySelector('.nature-body');
 let naturePlace = null;
-function resetNature(lat, lon, ground) { naturePlace = { lat, lon, ground }; natureBox.hidden = !natureAvailable(); natureBox.open = false; natureBody.replaceChildren(); }
+// Saved with routes (nature-saved.js): their species, and their photos, shown from the device.
+const natureRoutes = () => regions.filter(region => region.strip).map(region => region.id);
+let naturePhotos = [];
+async function keptPhoto(photo) { const image = await savedPhoto(photo.small, natureRoutes()); if (!image) return null; const url = URL.createObjectURL(image); naturePhotos.push(url); return url; }
+function resetNature(lat, lon, ground) { for (const url of naturePhotos) URL.revokeObjectURL(url); naturePhotos = []; naturePlace = { lat, lon, ground }; natureBox.hidden = !natureAvailable(); natureBox.open = false; natureBody.replaceChildren(); }
 natureBox.addEventListener('toggle', () => { if (natureBox.open && naturePlace && !natureBody.childElementCount) showNature(naturePlace); });
 async function showNature(place) {
   const language = getLanguage(), at = { lat: place.lat, lon: place.lon, language };
@@ -892,7 +928,12 @@ async function showNature(place) {
     areas.hidden = false;
   }).catch(() => { /* only a line less */ });
   let found;
-  try { found = await nature.species({ ...at, elevation: await place.ground }); }
+  try {
+    const elevation = await place.ground, live = nature.species({ ...at, elevation }), kept = () => nearestNature({ ...at, elevation }, natureRoutes());
+    // Without an answer, or while a weak signal keeps it waiting: what a saved route has for a place like this.
+    const late = new Promise(resolve => setTimeout(resolve, navigator.onLine ? 6000 : 0)).then(kept).then(saved => saved || live);
+    found = await Promise.race([live.catch(async error => { const saved = await kept(); if (saved) return saved; throw error; }), late]);
+  }
   // Emptied when closed, so opening again asks again.
   catch { status.textContent = navigator.onLine ? 'Unavailable right now' : 'Needs a connection'; natureBox.addEventListener('toggle', () => { if (naturePlace === place && !natureBox.open) natureBody.replaceChildren(); }, { once: true }); return; }
   if (naturePlace !== place) return;
@@ -900,7 +941,7 @@ async function showNature(place) {
   const metres = m => m.toLocaleString(getLocale());
   for (const [title, { species, year, radius, band }] of [['Flowers and trees', found.plants], ['Animals', found.animals]]) {
     if (!species.length) continue;
-    const head = node('h3', title), where = [band ? `between ${metres(band[0])} and ${metres(band[1])} m` : 'at any altitude (height unknown here)', year ? 'all year (few in this season)' : 'in this season', `within ${radius} km`];
+    const head = node('h3', title), where = [band ? `between ${metres(band[0])} and ${metres(band[1])} m` : 'at any altitude (height unknown here)', year ? 'all year (few in this season)' : found.saved && !found.saved.inSeason ? 'in another season' : 'in this season', `within ${radius} km`];
     head.append(' ', node('small', where.join(' · ')));
     const list = node('div', undefined, 'species'), cards = species.map(s => speciesCard(s, at));
     const add = part => { for (const card of part) list.append(...card); };
@@ -909,6 +950,7 @@ async function showNature(place) {
   }
   const some = found.plants.species.length + found.animals.species.length;
   natureBody.append(node('p', some ? 'Those reported by the most people come first; other species live here too. Never eat a plant or mushroom identified from here.' : 'No confirmed observations around here at this altitude.', 'hint'));
+  if (found.saved) natureBody.append(node('p', `Saved with a route on ${new Date(found.saved.at).toLocaleDateString(getLocale())}, for a place ${found.saved.km.toLocaleString(getLocale(), { maximumFractionDigits: 1 })} km away.`, 'hint'));
   const source = node('p', undefined, 'hint'), link = node('a', 'All species seen here (iNaturalist)');
   link.href = allSpeciesLink(at); link.target = '_blank'; link.rel = 'noopener'; source.append(link); natureBody.append(source);
 }
@@ -918,7 +960,7 @@ function speciesCard(s, place) {
   const card = node('button', undefined, 'species-card'), name = node('span', s.name), more = node('figure', undefined, 'species-more');
   card.type = 'button'; card.setAttribute('aria-expanded', 'false'); card.translate = false; more.hidden = true;
   if (s.photo) {
-    const img = node('img'); img.src = s.photo.small; img.alt = ''; img.loading = 'lazy';
+    const img = node('img'); img.alt = ''; img.loading = 'lazy'; keptPhoto(s.photo).then(kept => { img.src = kept || s.photo.small; });
     // A "no derivatives" photo is shown whole, not cropped.
     if (/ND/.test(s.photo.licence)) img.className = 'whole';
     img.onerror = () => img.replaceWith(node('i'));
@@ -930,7 +972,12 @@ function speciesCard(s, place) {
     for (const other of natureBody.querySelectorAll('.species-more')) { other.hidden = true; other.previousElementSibling.setAttribute('aria-expanded', 'false'); }
     more.hidden = !open; card.setAttribute('aria-expanded', String(open));
     if (!open || more.childElementCount) return;
-    if (s.photo) { const img = node('img'); img.src = s.photo.medium; img.alt = s.name; img.translate = false; more.append(img); }
+    if (s.photo) {
+      const img = node('img'); img.alt = s.name; img.translate = false; more.append(img);
+      // Offline, the small one saved with a route.
+      img.onerror = async () => { img.onerror = () => img.remove(); const kept = await keptPhoto(s.photo); if (kept) img.src = kept; else img.remove(); };
+      img.src = s.photo.medium;
+    }
     const caption = node('figcaption'), title = node('b', s.name), latin = node('i', s.latin), link = node('a', 'More on iNaturalist');
     title.translate = latin.translate = false; link.href = speciesLink(s.id, language); link.target = '_blank'; link.rel = 'noopener';
     caption.append(title, latin, link);
@@ -1093,7 +1140,7 @@ async function elevationAt(lat, lon, zoom = DEM_ZOOM) {
 
 // --- Route planning: online with BRouter, offline from the saved map tiles ---------
 // --- Saved places: favourites and your own markers ------------------------------------
-const places = placesUI({ notice, elevationAt, formatDistance: m => formatDistance(m), showPoint: options => showPoint(options), openSheet, closeSheet: () => closeSheet(), showPhotos: () => photos?.listed(),
+const places = placesUI({ notice, elevationAt, formatDistance: m => formatDistance(m), showPoint: options => showPoint(options), openSheet, closeSheet: () => closeSheet(), showPhotos: () => photos?.listed(), remember, remembered,
   center: () => { const c = map ? map.getCenter() : { lat: 0, lng: 0 }; return [c.lat, c.lng]; } });
 
 // Your corrections of the map, kept on this device.
@@ -1342,12 +1389,17 @@ async function renderRegions() {
     const snapshots = region.type === 'tiles' ? mapVersions(region) : [], mapDate = snapshotDate(snapshots[0]);
     const outdated = region.type === 'tiles' && !!mapSnapshot.version && areaSnapshots(region).some(v => v !== mapSnapshot.version);
     const title = node('strong', region.name); title.translate = false;
-    card.append(title, node('p', `${formatBytes(region.bytes)} · saved ${new Date(region.created).toLocaleDateString(getLocale())}${mapDate ? ` · map of ${mapDate}${snapshots.length > 1 ? ' (some tiles older)' : ''}` : ''}${outdated ? ' · newer map available' : ''}`));
+    const about = bytes => `${formatBytes(bytes)} · saved ${new Date(region.created).toLocaleDateString(getLocale())}${mapDate ? ` · map of ${mapDate}${snapshots.length > 1 ? ' (some tiles older)' : ''}` : ''}${outdated ? ' · newer map available' : ''}`;
+    const size = node('p', about(region.bytes)); card.append(title, size);
     badges.append(node('span', 'Map & contours', 'badge'));
     if (region.aerialTiles) badges.append(node('span', 'Aerial photos', 'badge'));
     if (region.geologyTiles) badges.append(node('span', 'Geological map', 'badge'));
     if (region.trailCells?.length) badges.append(node('span', 'Trail routes', 'badge'));
-    if (region.strip) badges.append(node('span', 'Along a route', 'badge'));
+    if (region.strip) {
+      badges.append(node('span', 'Along a route', 'badge'));
+      const natureBadge = node('span', 'Plants and animals', 'badge'); natureBadge.hidden = true; badges.append(natureBadge);
+      savedNature(region.id).then(saved => { if (!saved) return; natureBadge.hidden = false; if (!inSeason(saved.month)) natureBadge.className = 'badge off'; size.textContent = about(region.bytes + saved.bytes); });
+    }
     if (!region.strip || region.terrain) badges.append(region.terrain?.version === TERRAIN_PACKAGE_VERSION ? node('span', 'Offline panoramas', 'badge') : node('span', 'No panoramas', 'badge off'));
     if (center && areaContains(region, [center.lat, center.lng])) badges.append(node('span', 'In view', 'badge'));
     const forecastBadge = node('span', 'Forecast', 'badge off'); forecastBadge.hidden = true; badges.append(forecastBadge);
@@ -1370,6 +1422,7 @@ async function renderRegions() {
       await removeRegion(region.id);
       await caches.delete(tileCacheName(region.id));
       await deleteForecastGrid(`area-${region.id}`);
+      await deleteNature(region.id);
       if (region.terrain) { await caches.delete(terrainCacheName(region.terrain.id)); await deleteAreaSeasonTemperatures(region.terrain.id); }
       regionsChanged(region.id);
       await renderRegions();
@@ -1422,7 +1475,7 @@ async function refreshAreaForecasts() {
   // Show the new forecasts' age (renderRegions calls back here, but every area was just tried).
   if (changed) renderRegions().catch(() => {});
 }
-addEventListener('online', () => { forecastTried.clear(); refreshAreaForecasts(); drawRouteOffline(); });
+addEventListener('online', () => { forecastTried.clear(); natureTried.clear(); refreshAreaForecasts(); drawRouteOffline(); });
 addEventListener('offline', () => drawRouteOffline());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAreaForecasts(); });
 async function areaForecastBadge(region, badge) {
@@ -1525,7 +1578,8 @@ $('area-form').onsubmit = async event => {
 };
 $('cancel-area').onclick = () => areaController?.abort();
 // --- The route on the map, saved for offline use: the map and elevations along
-// it (offline-route.js), its line as routed, and its forecast. ----------------------
+// it (offline-route.js), its line as routed, its forecast, and the plants and
+// animals along it (nature-saved.js). ----------------------
 let routeSaving = null, savedLine = { line: null, regions: null, share: 0 }, legsKept = { regions: null, legs: new Map() };
 function routeSaved() {
   const line = planner?.forOffline();
@@ -1548,11 +1602,32 @@ function drawRouteOffline() {
   b.querySelector('i').style.width = '';
   b.querySelector('use').setAttribute('href', ready ? '#i-check' : online ? '#i-saved' : '#i-cloud-off');
   label.textContent = ready ? 'Ready offline' : online ? (share ? 'Save the rest for offline use' : 'Save for offline use') : share ? 'Map missing on part of this route' : 'The map of this route is not on this device';
+  if (ready) refreshRouteNature(line);
   // The newest forecast saved for an area the route starts in.
   if (ready) Promise.all(regions.filter(region => areaContains(region, [line.lines[0][0][1], line.lines[0][0][0]])).map(region => areaForecast(region, { offline: true, maxAge: Infinity }).catch(() => null))).then(grids => {
     const fetched = Math.max(0, ...grids.map(grid => grid?.fetched || 0));
     if (fetched && planner.forOffline() === line && b.classList.contains('ready') && !routeSaving) label.textContent = `Ready offline · forecast ${ago(Date.now() - fetched)} old`;
   });
+}
+// The plants and animals along a saved route → whether they are all there. Asked
+// for when it is saved, and when it is opened again online in another month (or
+// language, or with some missing): routes no longer opened ask for nothing.
+const natureTried = new Map();
+let natureJob = null;
+async function keepRouteNature(region, line, { signal, progress } = {}) {
+  if (!natureAvailable() || !line.nature.length) return true;
+  const want = { places: line.nature, month: new Date().getMonth(), language: getLanguage() };
+  natureTried.set(region.id, Date.now());
+  if (natureCurrent(await savedNature(region.id), want)) return true;
+  const saved = await saveNature({ id: region.id, ...want, signal, progress, heightAt: (lat, lon) => elevationAt(lat, lon, 10), wanted: async () => !!await read('regions', region.id) });
+  return !!saved?.complete;
+}
+function refreshRouteNature(line) {
+  if (natureJob || busyDownload() || !navigator.onLine || !natureAvailable()) return;
+  // The newest saved strip that holds all of the route.
+  const region = regions.filter(r => r.strip && savedAlong([r], line.lines) === 1).sort((a, b) => b.created - a.created)[0];
+  if (!region || Date.now() - (natureTried.get(region.id) || 0) < 30 * 60e3) return;
+  natureJob = keepRouteNature(region, line).catch(error => console.info(`No plants and animals for ${region.name}:`, error.message)).finally(() => { natureJob = null; });
 }
 $('route-offline').onclick = () => { if (routeSaving) routeSaving.abort(); else saveRouteOffline(); };
 async function saveRouteOffline() {
@@ -1575,13 +1650,17 @@ async function saveRouteOffline() {
     downloadSaved();
     if (region.sourceVersion) mapSnapshot.version = region.sourceVersion;
     // The same route saved again takes the place of the first.
-    for (const old of regions.filter(old => replaces(region, old))) { await removeRegion(old.id); await deleteForecastGrid(`area-${old.id}`); regionsChanged(old.id); }
+    for (const old of regions.filter(old => replaces(region, old))) { await removeRegion(old.id); await deleteForecastGrid(`area-${old.id}`); await deleteNature(old.id); regionsChanged(old.id); }
     await sweepSavedTiles().catch(() => {});
-    routeSaving = null;
     await areaForecast(region).catch(() => null); forecastTried.set(region.id, Date.now());
     regionsChanged(region.id); await renderRegions();
     follow.mapSaved();
-    panel(`“${line.name}” is ready offline.`, 1); notice(`“${line.name}” is ready offline.`);
+    // From here on the route is saved: a failure or Cancel only leaves these out.
+    const living = await keepRouteNature(region, line, { signal, progress: (done, all) => progress(`Saving plants and animals… ${done}/${all}`, .9 + .1 * done / all) }).catch(() => false);
+    routeSaving = null;
+    await renderRegions();
+    const text = living ? `“${line.name}” is ready offline.` : `“${line.name}” is ready offline, but some of its plants and animals are missing. Open this route again with a connection to add them.`;
+    panel(text, 1); notice(text);
   } catch (error) {
     const text = signal.aborted ? 'Download cancelled. Nothing was saved.' : error.name === 'QuotaExceededError' ? 'Device storage is full. Remove an area or choose a smaller one.' : error.message;
     $('area-progress').textContent = text; notice(text);
@@ -2028,6 +2107,7 @@ async function start() {
   storageReady = migrateSavedAreas({ progress: notice }).then(async moved => {
     if (moved?.length) { regionsChanged(); await renderRegions(); notice('Offline storage updated: overlapping areas now share their files.'); }
     await sweepSavedTiles();
+    await sweepNature((await read('regions')).map(region => region.id));
   }).catch(error => console.warn('Offline storage update', error));
   createMap();
   // A link opens at once: the map is only ready when all its tiles have come,

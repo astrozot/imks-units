@@ -98,6 +98,7 @@
     <button id="rec-chip" class="rec-chip" type="button" hidden aria-label="Track recording"><span class="rec-dot" aria-hidden="true"></span><span id="rec-chip-text"></span></button><button id="rec-add" class="rec-chip rec-add" type="button" hidden title="Add a point to the track, here" aria-label="Add a point to the track, here"><svg aria-hidden="true"><use href="#i-pin"/></svg></button>
     <span id="route-busy" class="rec-chip route-busy" role="status" hidden><i aria-hidden="true"></i><span id="route-busy-text"></span></span>
     <button id="share-chip" class="rec-chip share-chip" type="button" hidden aria-label="Friends"><span class="rec-dot" aria-hidden="true"></span><span id="share-chip-text"></span></button>
+    <button id="rock-shown" class="rec-chip" type="button" hidden aria-label="Show all rocks again" title="Show all rocks again"><i class="swatch" aria-hidden="true"></i><span></span><svg aria-hidden="true"><use href="#i-close"/></svg></button>
     <button id="slope-key" class="slope-key" type="button" hidden aria-label="Slope steepness: what the colours mean"></button>
     <span id="terrain-status" class="sr-only" aria-live="polite"></span>
   </header>
@@ -313,12 +314,16 @@
       <div id="places-photos" class="trip-photos" hidden>
         <button id="photos-add" type="button"><svg aria-hidden="true"><use href="#i-photo"/></svg>Add photos</button>
         <input id="photos-file" type="file" accept="image/*,video/*" multiple hidden>
-        <label class="row map-switch"><span>Photos on the map</span><input id="photos-map" class="switch" type="checkbox"></label>
+        <label class="row map-switch"><span>Photos of trips on the map</span><input id="trip-photos-map" class="switch" type="checkbox"></label>
+        <label class="row map-switch"><span>Other photos on the map</span><input id="photos-map" class="switch" type="checkbox"></label>
+        <p class="hint">The photos of the trip you open are always shown.</p>
         <p id="photos-empty" class="hint">No photos yet. Each goes on the map where it was taken; if it does not say where, you choose the place.</p>
         <div id="photos-grid"></div>
         <p class="hint">Terra keeps small copies, in this browser only: keep your originals.</p>
       </div>
       <div id="places-saved">
+      <label class="row map-switch" data-shows="favourites"><span>Favourites on the map</span><input id="favourites-map" class="switch" type="checkbox"></label>
+      <label class="row map-switch" data-shows="markers"><span>Markers on the map</span><input id="markers-map" class="switch" type="checkbox"></label>
       <select id="places-type" aria-label="Type of place"><option value="">All types</option></select>
       <ul id="places-list" class="places-list"></ul>
       <p id="places-empty" class="hint"></p>
@@ -397,6 +402,7 @@
       <div id="geology-options" hidden>
         <div id="geology-style" class="modes geology-style" role="radiogroup" aria-label="Geological map style"><button type="button" role="radio" data-style="rocks" aria-checked="true">Rock types</button><button type="button" role="radio" data-style="maps" aria-checked="false">Survey maps</button></div>
         <ul id="rock-legend" class="rock-legend" aria-label="Rock types"></ul>
+        <p id="rock-legend-hint" class="hint">Tap a kind of rock to highlight where it is; tap it again for all.</p>
         <p class="hint">Tap the map for the rock at a point. Needs a connection.</p>
       </div>
       <div class="actions"><button id="open-geology" type="button"><svg aria-hidden="true"><use href="#i-rock"/></svg>Rocks, geological time, crystals</button></div>

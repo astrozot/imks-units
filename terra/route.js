@@ -5,6 +5,7 @@
 // An imported track (GPX, KML, KMZ) takes the planned route's place: the same
 // figures and profile, but its line comes from the file.
 import { routeWeather, routePoints } from './route-weather.js';
+import { naturePlaces } from './nature-saved.js';
 import { routeAvalanche, CLASS_COLOURS } from './avalanche.js';
 import { resample, bridgeGaps, climb, hikingSeconds, walkingSeconds, cyclingSeconds, climbAt, lineLength, formatDuration, gpx, haversine, timeShape, GRADE_COLOURS, GRADE_LIMITS, gradeClass, steepest } from './route-profile.js';
 import { parseTrackFile, buildTrack, recordedSeconds } from './track-file.js';
@@ -469,18 +470,24 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, remem
     return open({ id: null, mode: what.mode, name: what.name || (what.parts ? 'Imported track' : ''), ...(what.parts ? { track: { segments: what.parts.map(part => part.map(([lon, lat]) => [lon, lat, null, null])) } } : { points: what.points, loop: what.loop }) });
   }
   // What to save for using the route offline: its lines, its routed legs (to
-  // find them again as they are), and the places its forecast is for. Null
+  // find them again as they are), and the places its forecast and its plants
+  // and animals are for. Null
   // while it is being routed, and for a recorded trip.
   let offlineOf = null, offlineLine = null;
   function forOffline() {
     if (!profile || track?.log || editing || !legs.length || legs.some(l => l.pending || l.error || !l.coords)) return null;
     // (The same answer while the route is the same.)
-    if (offlineOf !== null && offlineOf.length === legs.length && legs.every((l, i) => l.coords === offlineOf[i]) && offlineLine.name === ((track ? track.name : name) || defaultName())) return offlineLine;
+    if (offlineOf !== null && offlineOf.length === legs.length && legs.every((l, i) => l.coords === offlineOf[i]) && offlineLine.name === ((track ? track.name : name) || defaultName())) {
+      // (Heights can come later than the line.)
+      if (!offlineLine.nature.length) offlineLine.nature = naturePlaces(profile.samples);
+      return offlineLine;
+    }
     offlineOf = legs.map(l => l.coords);
     return offlineLine = {
       name: (track ? track.name : name) || defaultName(), lines: legs.map(l => l.coords.map(c => [c[0], c[1]])),
       legs: legs.filter(l => l.key).map(l => ({ key: l.key, coords: l.coords, brunnel: l.brunnel ?? null, seconds: l.seconds ?? null, source: l.source })),
       forecast: routePoints(profile.samples).map(p => [+p.lat.toFixed(4), +p.lon.toFixed(4)]),
+      nature: naturePlaces(profile.samples),
     };
   }
   // --- Name, times, and saving ------------------------------------------------------

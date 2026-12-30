@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 const KEY = 'terra:places';
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
-export function placesUI({ notice, elevationAt, formatDistance, showPoint, openSheet, closeSheet, center, showPhotos = () => {} }) {
+export function placesUI({ notice, elevationAt, formatDistance, showPoint, openSheet, closeSheet, center, showPhotos = () => {}, remember = () => {}, remembered = (key, fallback) => fallback }) {
   const store = placeStore({
     load: () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return []; } },
     // Unlike preferences, a place that cannot be stored must say so.
@@ -20,10 +20,14 @@ export function placesUI({ notice, elevationAt, formatDistance, showPoint, openS
     },
   });
   let map = null, point = null, draft = null, filter = 'all';
+  // Which are drawn on the map: a choice for favourites, one for markers.
+  const onMap = { favourites: remembered('favourites-map', true) !== false, markers: remembered('markers-map', true) !== false };
+  const groupOf = p => p.favourite ? 'favourites' : 'markers', drawn = p => onMap[groupOf(p)];
+  function setOnMap(group, on) { onMap[group] = on; $(`${group}-map`).checked = on; remember(`${group}-map`, on); refresh(); }
 
   // --- Map layer ------------------------------------------------------------------
   const refresh = () => {
-    map?.getSource('saved-places')?.setData(placesGeoJSON(store.all()));
+    map?.getSource('saved-places')?.setData(placesGeoJSON(store.all().filter(drawn)));
     if (!$('places-sheet').hidden) renderList();
   };
   function attach(m) {
@@ -89,7 +93,9 @@ export function placesUI({ notice, elevationAt, formatDistance, showPoint, openS
     let place;
     try { place = store.put(record); } catch (error) { notice(error.message); return; }
     refresh();
-    notice(point.place ? 'Place updated.' : place.favourite ? 'Added to your favourites.' : 'Marker saved.');
+    const group = groupOf(place);
+    if (drawn(place)) notice(point.place ? 'Place updated.' : place.favourite ? 'Added to your favourites.' : 'Marker saved.');
+    else notice(place.favourite ? 'Saved. Your favourites are hidden on the map.' : 'Saved. Your markers are hidden on the map.', { label: 'Show', run: () => setOnMap(group, true) });
     showPoint({ placeId: place.id });
   };
   const remove = $('point-remove');
@@ -111,11 +117,13 @@ export function placesUI({ notice, elevationAt, formatDistance, showPoint, openS
     renderList();
   };
   $('places-type').onchange = renderList;
+  for (const group of ['favourites', 'markers']) { $(`${group}-map`).checked = onMap[group]; $(`${group}-map`).onchange = event => setOnMap(group, event.target.checked); }
   function renderList() {
     // (Photos are not places: trip-photos-ui.js lists them.)
     const pictures = filter === 'photos';
     $('places-saved').hidden = pictures; $('places-photos').hidden = !pictures;
     if (pictures) { showPhotos(); return; }
+    for (const row of document.querySelectorAll('#places-saved [data-shows]')) row.hidden = filter !== 'all' && filter !== row.dataset.shows;
     const here = center(), type = $('places-type').value, all = store.all();
     const shown = all.filter(p => (filter === 'all' || (filter === 'favourites') === p.favourite) && (!type || p.type === type))
       .map(p => ({ p, d: placeDistance(p, here) })).sort((a, b) => a.d - b.d);
@@ -221,6 +229,8 @@ export function placesUI({ notice, elevationAt, formatDistance, showPoint, openS
   return {
     attach, show,
     get: id => store.get(id),
+    // Whether its own pin is on the map.
+    drawn,
     near: (lat, lon) => store.near(lat, lon),
     opened: renderList,
     // For the name search: saved places first, coloured by type.

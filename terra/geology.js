@@ -29,20 +29,20 @@ const safeLink = url => { try { const u = new URL(url); return u.protocol === 'h
 // --- Rock types. The earliest match in the first text that has one wins
 // (ties: the longer match, so "calcescisti" is calcschist, not schist).
 const ROCKS = [
-  ['Limestone', /\bcalcar[ei]\b|\bcalcarenit|\boolit[ei]|\bcalcaires?\b|kalk(stein|e|en)?\b|limestone/],
+  ['Limestone', /\bcalcar[ei]\b|\bcalci(lutit|rudit|torbidit)|\bencrinit|\bcalcarenit|\boolit[ei]|\bcalcaires?\b|kalk(stein|e|en)?\b|limestone/],
   ['Dolomite', /dolomi[aet]|dolostone/],
   ['Marl', /\bmarn[ae]|mergel|\bmarls?\b/],
-  ['Sandstone', /arenari[ae]|\barenit|sandstein|\bgres\b|sandstone/],
+  ['Sandstone', /arenari[ae]|\b(met)?arcos[ei]\b|\barenit|sandstein|\bgres\b|sandstone/],
   ['Conglomerate', /conglomerat|konglomerat|\bpudding|\banagenit|\bcepp[oi]\b/],
   ['Breccia', /\bbrecc|brekzie|\bbreche/],
   ['Shale and claystone', /\bargill|tonstein|tonschiefer|\bshale|claystone|mudstone|siltstone|siltit|\bpelit/],
-  ['Chert and radiolarite', /\bselc[ei]|radiolarit|\bchert|hornstein|\bdiaspr|\bftanit/],
+  ['Chert and radiolarite', /\blidit[ei]|\bselc[ei]|radiolarit|\bchert|hornstein|\bdiaspr|\bftanit/],
   ['Gypsum', /\bgess[oi]|\bgips|\bgypse|gypsum|anhydrit|evaporit/],
-  ['Flysch', /flysch/],
+  ['Flysch', /flysch|\bflysh\b/],
   ['Granite', /granit/],
   ['Pegmatite', /pegmatit|\baplit/],
   ['Granodiorite', /granodiorit/],
-  ['Tonalite', /tonalit|\bquar[zt]+o?diorit/],
+  ['Tonalite', /tonalit|\b(leuco)?quar[zt]+o?diorit|trondh?jemit/],
   ['Diorite', /\b(monzo)?diorit|monzonit/],
   ['Gabbro', /gabbr|\beufotid/],
   ['Syenite', /sienit|syenit/],
@@ -54,13 +54,13 @@ const ROCKS = [
   ['Mica schist', /micascist|glimmerschiefer|micaschist|mica schist/],
   ['Calcschist', /calcescist|kalkschiefer|calcschist|bundnerschiefer|schistes lustres/],
   ['Phyllite', /fillad|phyllit|phyllade/],
-  ['Schist', /\bscist|\bparascist|schiefer|schist/],
+  ['Schist', /\bscist|\b(clorito|quarzo)scist|\bparascist|schiefer|schist/],
   ['Greenstone', /prasinit|grunschiefer|greenschist|greenstone|ophiolit|\bofiolit|metabasalt|metabasit/],
   ['Amphibolite', /anfibolit|amphibolit/],
-  ['Serpentinite', /serpentin/],
-  ['Peridotite', /peridotit|lherzolit|harzburgit|\bdunit/],
+  ['Serpentinite', /serpentin|\boficalc/],
+  ['Peridotite', /peridotit|lherzolit|harzburgit|\bdunit|\bultramafit|\bultrafemic/],
   ['Hornfels', /hornfels|cornubianit|\bcornean/],
-  ['Marble', /\bmarm[oi]\b|marmor|\bmarbre|marble/],
+  ['Marble', /\bmarm[oi]\b|\bmetacalcar|marmor|\bmarbre|marble/],
   ['Quartzite', /quarzit|quartzit/],
   ['Granulite', /granulit|stronalit/],
   ['Eclogite', /eclogit|eklogit/],
@@ -73,21 +73,43 @@ const ROCKS = [
   ['Lake deposits', /lacustr|palustr|seeablagerung/],
   ['Glacier', /ghiacciai|gletscher|\bglaciers?\b|glacial body|\bfirn\b/],
   ['Peat', /\btorb[ae]|\btorf|\btourbe|\bpeat/],
-  ['Travertine', /travertin|kalktuff|calcareous tufa/],
+  ['Travertine', /travertin|\btuf[io] calcare|kalktuff|calcareous tufa/],
   ['Loose sediments', /\bloess|sabbie di asti|\bghiai[ae]\b|\bdepositi (ghiaios|sabbios)|clastic sediment|lockersediment|unconsolidated|sediments? sciolt/],
   ['Carbonate rock', /carbonat|karbonat/],
-  ['Volcanic rock', /vulcanit|volcanic|vulkanit|vulcanic|\blav[ae]\b|subvulcan/],
-  ['Metamorphic rock', /metamorph|metamorf|\bmilonit|mylonit/],
+  ['Volcanic rock', /vulcanit|volcanic|vulkanit|vulcanic|\blav[ae]\b|subvulcan|\b(rio)?dacit|\blatit|\bcomendit/],
+  ['Metamorphic rock', /metamorph|metamorf|\bmilonit|mylonit|\bfillonit/],
   ['Sedimentary rock', /sediment/],
 ];
 // Formations whose names say no rock, by what they are mostly made of: used
-// only when neither the name nor the map's description names a rock.
+// only when neither the name nor the map's description names a rock. The first
+// that fits wins. Those of Trentino and nearby are from the notes to ISPRA's
+// sheets 026, 059, 060, 079 and 080 (read 2026-12-31): the 1:25,000 map itself
+// gives names only.
 const FORMATIONS = [
+  ['Dolomite', /doss de la torta|carniol[ae]|formazione d(el|i) contrin|formazione dello sciliar|val di bondo/],
+  ['Sandstone', /monte brione|m\. ?brione|membr[oi] di campil|pietra simona/],
+  ['Marl', /bregn da l.ors|sarca di campiglio|san giovanni bianco|s\. ?giovanni bianco|formazione di gorno|membr[oi] di (andraz|tesero|mazzin|siusi|val badia|cencenighe|san lucano)|orizzonte di (andraz|tesero)|\btrubi\b/],
+  ['Limestone', /monte zugna|\brotzo\b|membro di tovel|bocchetta slavazi|malga tenera|val degli inferni|torrente duina|membro di tremalzo|\bgroste\b|formazione di chiusole|coste di grual|formazione di ponte pia|formazione di breno/],
+  ['Carbonate rock', /^corna\b/], ['Breccia', /supersintema del monte spinale/], ['Flysch', /marnoso.arenace/],
+  ['Rhyolite (porphyry)', /formazione d(i|el) (ora|gargazzone|andriano|gries|nalles|bosco|castelliere)\b|membro di predonico/],
+  ['Andesite', /formazione di cembra/], ['Volcanic rock', /formazione d(i|el) (monte luco|monte macaone|regnana|lona)\b|membro di val dorizzo/],
+  ['Tuff', /cosma e damiano|membro di lenzima|m(onte|\.) ?biaena/], ['Shale and claystone', /pian delle baste/],
   ['Limestone', /rosso ammonitico|biancone|maiolica|scaglia (rossa|bianca|variegata)|\bscaglia\b(?! (cinerea|grigia))|alberese|livinallongo|buchenstein|corniola|calpionell/],
   ['Dolomite', /bellerophon/], ['Marl', /scaglia (cinerea|grigia)|werfen|s(an|\.) cassiano|sankt cassian|st\.? cassian/],
   ['Sandstone', /macigno|\bservino|wengen|la valle\b|formazione di molare|val gardena|groden/], ['Conglomerate', /verrucano/],
   ['Shale and claystone', /(terreni|complesso|complessi) (caotic|eterogene)|\bcaotic[oi]\b|argilloscist/],
+  // Adjectives alone ("litofacies arenacea").
+  ['Sandstone', /\barenace[aoie]/], ['Limestone', /\bcalcare[ao]\b/], ['Marl', /\bmarnos[aoie]\b/],
 ];
+// The class of each rock on the rock-type map (TerraGeology.ROCKS), to highlight it there.
+const CLASS_OF = Object.fromEntries(Object.entries({
+  limestone: ['Limestone', 'Carbonate rock', 'Travertine'], dolomite: ['Dolomite'], evaporite: ['Gypsum'], fine: ['Marl', 'Shale and claystone', 'Flysch', 'Chert and radiolarite'],
+  clastic: ['Sandstone', 'Conglomerate', 'Breccia', 'Sedimentary rock'], plutonic: ['Granite', 'Pegmatite', 'Granodiorite', 'Tonalite', 'Diorite', 'Gabbro', 'Syenite'],
+  volcanic: ['Rhyolite (porphyry)', 'Andesite', 'Basalt', 'Tuff', 'Volcanic rock'], gneiss: ['Gneiss', 'Migmatite', 'Granulite'], schist: ['Mica schist', 'Calcschist', 'Phyllite', 'Schist', 'Slate'],
+  marble: ['Marble', 'Quartzite'], mafic: ['Greenstone', 'Amphibolite', 'Serpentinite', 'Peridotite', 'Eclogite'],
+  loose: ['Moraine (glacial deposit)', 'Scree', 'Landslide deposit', 'River deposits', 'Lake deposits', 'Peat', 'Loose sediments'], ice: ['Glacier'],
+}).flatMap(([id, rocks]) => rocks.map(rock => [rock, id])));
+export const rockClass = rock => CLASS_OF[rock] ?? null;
 export function rockType(...texts) {
   for (const text of texts) {
     const s = plain(text);
@@ -249,6 +271,8 @@ export const SOURCES = [
     parse(json, lat, lon) {
       const results = json?.results || [], fine = results.find(r => r.layerId === 14)?.attributes, coarse = results.find(r => r.layerId === 15)?.attributes;
       const regional = value(coarse?.FORMATION_1);
+      // The 1:500,000 map's rock and age, for refine() where the finer map has other ground.
+      const wide = coarse && coarse.LITHOUNIT !== 'Lake and Ice' ? { rock: rockType(regional, coarse.LITHO1), age: parseAge(`${coarse.ETAINF} ${coarse.ETASUP}`) } : null;
       if (inBox(MISNAMED, lat, lon) && /^(granodioriti|dioriti e gabbrodioriti)$/i.test(value(fine?.NOME_FORMAZIONE) || '')) return {
         name: 'Basalti e tufi basaltici', rock: 'Basalt', age: parseAge('Paleogene'),
         details: [['Corrected', `ISPRA 1:100,000: “${value(fine.NOME_FORMAZIONE)}”`], ['Regional unit', regional]],
@@ -267,7 +291,7 @@ export const SOURCES = [
           // fields are sometimes wrong (Mont Blanc granite "Cenozoic").
           age: parseAge(value(fine.ETA_FORMAZIONE)),
           details: [['Description', text], ['Age (map)', value(fine.ETA_FORMAZIONE)], ['Regional unit', regional]],
-          source: 'ISPRA, Carta Geologica d’Italia 1:100,000', link: null,
+          source: 'ISPRA, Carta Geologica d’Italia 1:100,000', link: null, wide,
         };
       }
       if (!regional) return null;
@@ -336,10 +360,10 @@ export const CARG = {
 export function refine(older, newer) {
   if (!newer) return older;
   if (!older) return newer;
-  const agree = older.age && newer.age && Math.min(older.age.from, newer.age.from) > Math.max(older.age.to, newer.age.to);
+  const agrees = map => map?.age && newer.age && Math.min(map.age.from, newer.age.from) > Math.max(map.age.to, newer.age.to);
   // The older map's technical text always stays. Where its name differs it may
   // be of a neighbouring or underlying formation: said to be that map's.
-  return { ...newer, rock: newer.rock || (agree ? older.rock : null),
+  return { ...newer, rock: newer.rock || (agrees(older) && older.rock) || (agrees(older.wide) && older.wide.rock) || null,
     details: older.name === newer.name ? older.details : [['1:100,000 map', older.name], ...older.details] };
 }
 

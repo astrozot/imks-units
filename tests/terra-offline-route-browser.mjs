@@ -28,7 +28,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, permissions: ['geolocation'], geolocation: { longitude: at(1000, 2000)[0], latitude: at(1000, 2000)[1], accuracy: 5 } });
-  let tiles = 0, routed = 0, hold = null; const forecasts = [], cors = { 'Access-Control-Allow-Origin': '*' };
+  let tiles = 0, routed = 0, living = 0, silent = true, hold = null; const forecasts = [], cors = { 'Access-Control-Allow-Origin': '*' };
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin === origin || url.protocol === 'blob:') return route.continue();
@@ -49,10 +49,17 @@ try {
       const one = () => ({ elevation: 700, hourly: { time: Array.from({ length: 192 }, (_, i) => start + i * 3600), ...Object.fromEntries(names.map(name => [name, Array.from({ length: 192 }, () => 7)])) } });
       return route.fulfill({ json: lats.length > 1 ? lats.map(one) : one(), headers: cors });
     }
+    // One plant and one bird, seen here; `silent`: iNaturalist does not answer.
+    if (url.hostname === 'api.inaturalist.org' && !silent) {
+      living++; const get = k => url.searchParams.get(k), one = get('iconic_taxa') === 'Plantae' ? [1, 'Plantae'] : [2, 'Aves'], small = id => ({ url: `https://inaturalist-open-data.s3.amazonaws.com/photos/${id}/square.png`, license_code: 'cc-by', attribution_name: 'Anna Foto' });
+      if (url.pathname.endsWith('/observations')) return route.fulfill({ json: { total_results: 1, results: [{ location: `${get('lat')},${get('lng')}`, user: { id: 1 }, taxon: { id: one[0], rank: 'species', ancestor_ids: [one[0]], iconic_taxon_name: one[1] } }] }, headers: cors });
+      return route.fulfill({ json: { results: url.pathname.split('/').pop().split(',').map(id => ({ id: +id, name: `Species ${id}`, preferred_common_name: id === '1' ? 'Alpine poppy' : 'Alpine chough', iconic_taxon_name: id === '1' ? 'Plantae' : 'Aves', default_photo: small(id) })) }, headers: cors });
+    }
+    if (url.hostname === 'inaturalist-open-data.s3.amazonaws.com' && !silent) return route.fulfill({ contentType: 'image/png', body: fixture.demTile, headers: cors });
     return route.abort();
   });
   await context.addInitScript(({ points, camera }) => {
-    globalThis.IMKS_WEATHER_ONLINE = true;
+    globalThis.IMKS_WEATHER_ONLINE = globalThis.IMKS_NATURE_ONLINE = true;
     if (!localStorage.getItem('terra:route')) { localStorage.setItem('terra:route', JSON.stringify({ mode: 'hike', points, loop: false, name: 'Test ride' })); localStorage.setItem('terra:camera', JSON.stringify(camera)); localStorage.setItem('terra:offline-tip', 'true'); }
   }, { points: [at(1000, 2000), at(2000, 3000)], camera: { center: at(1000, 2000), zoom: 14 } });
   const page = await context.newPage(), errors = []; page.setDefaultTimeout(15000);
@@ -77,9 +84,17 @@ try {
   await page.click('#open-packs'); assert.match(await page.locator('#saved-packs .pack').textContent(), /Along a route/); assert.equal(await page.locator('#saved-packs button', { hasText: 'Add panoramas' }).count(), 0);
   await page.locator('#saved-packs button', { hasText: 'Check' }).click(); await page.waitForFunction(() => /verified/.test(document.querySelector('#notice').textContent));
   if (shot) await page.screenshot({ path: `${shot}-packs.png` });
+  // iNaturalist did not answer: the route is saved all the same, and opening it again asks again.
+  const caught = () => page.evaluate(async () => { const { savedNature } = await import('/terra/nature-saved.js'), [{ id }] = await (await import('/terra/storage.js')).read('regions'), r = await savedNature(id); return r && [r.complete, r.places.length > 0, r.bytes > 100, (await (await caches.open(`terra-nature-${id}`)).keys()).length]; });
+  assert.equal(await caught(), null); assert.equal(living, 0);
+  silent = false; await page.reload(); await ready(); await page.click('#open-route'); await label('^Ready offline');
+  for (let i = 0; i < 60 && !await caught(); i++) await page.waitForTimeout(250);
+  assert.deepEqual(await caught(), [true, true, true, 3], 'Species and two photos'); const requests = living;
+  await page.reload(); await ready(); await page.click('#open-route'); await label('^Ready offline'); await page.waitForTimeout(1500); assert.equal(living, requests, 'Asked once');
+  await page.click('#open-packs'); await page.locator('#saved-packs .badge:visible', { hasText: 'Plants and animals' }).waitFor();
   const line = region.strip.legs[0].coords.length, asked = routed;
   // Restarted without a connection.
-  await context.setOffline(true); await page.reload(); await ready(); await page.click('#open-route'); await label('^Ready offline · forecast');
+  silent = true; await context.setOffline(true); await page.reload(); await ready(); await page.click('#open-route'); await label('^Ready offline · forecast');
   assert.equal(routed, asked); assert.match(await page.locator('#route-note').textContent(), /BRouter/, 'The line as it was saved, not routed again');
   assert.equal(await page.evaluate(async () => { const { map } = await import('/terra/app.js'); for (let i = 0; i < 50 && !map.getSource('route'); i++) await new Promise(r => setTimeout(r, 200)); return (await map.getSource('route').getData()).features[0].geometry.coordinates.length; }), line);
   await page.waitForFunction(() => !/No forecast/.test(document.querySelector('#route-weather .wx-now').textContent));
@@ -90,12 +105,21 @@ try {
   // (A new position: the first one is old by now, and an old one does not start the route.)
   await context.setGeolocation({ longitude: at(1000, 2000)[0], latitude: at(1000, 2000)[1], accuracy: 5 });
   await page.click('#route-follow'); await page.waitForFunction(() => document.querySelector('#follow-what').textContent === 'Turn right'); await page.click('#follow-stop');
+  // Nature here beside the route, from what was saved, with its photos.
+  if (await page.locator('#route-sheet').isVisible()) await page.click('#route-sheet [data-close]');
+  await page.evaluate(async ([lon, lat]) => { const { map } = await import('/terra/app.js'); const p = map.project([lon, lat]); map.fire('click', { lngLat: map.unproject(p), point: p, originalEvent: new MouseEvent('click') }); }, at(1200, 2600));
+  await page.locator('#point-nature summary').click(); await page.locator('.species-card', { hasText: 'Alpine poppy' }).waitFor();
+  assert.match(await page.locator('#point-nature').textContent(), /Alpine chough.*Saved with a route on .*, for a place [\d.]+ km away/);
+  await page.waitForFunction(() => { const all = [...document.querySelectorAll('.species-card img')]; return all.length === 2 && all.every(i => i.src.startsWith('blob:') && i.naturalWidth > 0); });
+  await page.locator('.species-card').first().click(); await page.waitForFunction(() => { const i = document.querySelector('.species-more img'); return i?.src.startsWith('blob:') && i.naturalWidth > 0; });
+  if (shot) await page.screenshot({ path: `${shot}-nature.png` });
   // A route elsewhere is not on the device, and says so.
   await page.evaluate(url => { location.href = url; }, `${origin}/terra/#route=${(await import('../terra/share.js')).packLine([[11.5, 46.5], [11.51, 46.51, 1]])}&straight=0&mode=hike`);
   await label('is not on this device'); assert.ok(await page.locator('#route-offline').isDisabled());
   // Removed, with its files.
   await context.setOffline(false); await label('^Save for offline use$'); await page.click('#open-packs'); const remove = page.locator('#saved-packs button.danger'); await remove.click(); await remove.click();
   await page.waitForFunction(async () => !(await (await caches.open('terra-saved')).keys()).length); assert.equal((await regions()).length, 0);
+  await page.waitForFunction(async () => !(await caches.keys()).some(name => name.startsWith('terra-nature-')));
   assert.deepEqual(errors, []);
   console.log(`Route saved for offline use: ${tiles} map tiles, cancel, save, restart offline, follow, elsewhere and removal passed.`);
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

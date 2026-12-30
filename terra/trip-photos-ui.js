@@ -33,7 +33,8 @@ const SHORTCUT_KEY = 'terra:photo-shortcut';
 export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, reveal, remember, remembered, positionAt, openSheet, closeSheet, aim, centre }) {
   // live: all but those of a trip just removed (gone at the next start); here: the photos of the trip shown; seen: those the viewer goes through, `at` the one open.
   let map = null, photos = [], live = [], known = { list: [], recording: null }, here = [], seen = [], markers = [], drawn = '', adding = false, at = -1, large = null, turn = 0;
-  let onMap = remembered('photos-map', true) !== false, revealed = null, point = null, drawnPoint = '', drawnGrid = '', placing = null;
+  // (Before there were two switches, one said it for all.)
+  let onMap = remembered('photos-map', true) !== false, tripsOnMap = remembered('trip-photos-map', onMap) !== false, ofTrips = new Set(), revealed = null, point = null, drawnPoint = '', drawnGrid = '', placing = null;
   const thumbs = new Map();
   const thumb = p => { let url = thumbs.get(p.id); if (!url) thumbs.set(p.id, url = URL.createObjectURL(new Blob([p.thumb], { type: 'image/jpeg' }))); return url; };
   const owner = (p, { list, recording } = trips()) => { return tripOf(p, list, { recording }); };
@@ -219,12 +220,15 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     $('photos-empty').hidden = live.length > 0;
   }
   $('photos-map').checked = onMap;
-  $('photos-map').onchange = event => { onMap = event.target.checked; revealed = null; remember('photos-map', onMap); drawMarkers(); };
+  $('photos-map').onchange = event => { remember('trip-photos-map', tripsOnMap); onMap = event.target.checked; revealed = null; remember('photos-map', onMap); drawMarkers(); };
+  $('trip-photos-map').checked = tripsOnMap;
+  $('trip-photos-map').onchange = event => { tripsOnMap = event.target.checked; revealed = null; remember('trip-photos-map', tripsOnMap); drawMarkers(); };
 
   // --- The trip's strip and the map -----------------------------------------------
   function update() {
     spots.clear(); known = trips();
     live = photos.filter(p => !p.gone && (p.kept || owner(p, known) !== null));
+    ofTrips = new Set(live.filter(p => owner(p, known) !== null));
     const trip = shown();
     here = trip ? live.filter(p => owner(p, known) === trip.id) : [];
     $('trip-photos').hidden = !trip;
@@ -241,8 +245,8 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     for (const m of markers) m.remove();
     markers = [];
     if (!map || shown()?.editing) return;
-    // The trip's always, the others as chosen; only those in view (or just outside).
-    const { clientWidth: width, clientHeight: height } = map.getContainer(), list = onMap ? [...here, ...live.filter(p => !here.includes(p))] : revealed && !here.includes(revealed) ? [...here, revealed] : here;
+    // Those of the trip shown always, of other trips and on their own as chosen; only those in view (or just outside).
+    const { clientWidth: width, clientHeight: height } = map.getContainer(), list = [...here, ...live.filter(p => !here.includes(p) && (p === revealed || (ofTrips.has(p) ? tripsOnMap : onMap)))];
     const marks = list.map(item => {
       const place = placeOf(item); if (!place) return null;
       const { x, y } = map.project([place[1], place[0]]);

@@ -67,7 +67,10 @@ try {
 
   // The switch: hidden, but for the one looked for.
   await list(); await page.waitForFunction(() => document.querySelectorAll('.trip-photo-mark').length > 0);
-  await page.click('#photos-map'); await marks(0);
+  // (Those on their own and those taken during trips each have theirs.)
+  const zoom = z => page.evaluate(async z => { const { map } = await import('/terra/app.js'); map.jumpTo({ zoom: z }); }, z);
+  await zoom(11);
+  await page.click('#photos-map'); await marks(1); await page.click('#photos-map'); await page.click('#trip-photos-map'); await page.waitForFunction(() => document.querySelectorAll('.trip-photo-mark').length > 0); await page.click('#photos-map'); await marks(0); await zoom(13);
   await page.locator('#photos-grid button').nth(2).click(); assert.equal(await text('#photo-view-count'), '3 / 4'); await page.click('#photo-view-map'); await marks(1);
   await page.click('#photos-map'); await page.locator('#photos-grid button').last().click(); assert.equal(await text('#photo-view-time'), 'Without a date');
   if (shot) await page.screenshot({ path: `${shot}-view.png` });
