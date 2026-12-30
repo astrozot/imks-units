@@ -1,6 +1,6 @@
 // Photos of recorded trips: which trip each belongs to, and where on the track.
 import assert from 'node:assert/strict';
-import { tripOf, placeOnTrack, grouped, MARGIN } from '../terra/trip-photos.js';
+import { tripOf, placeOnTrack, grouped, MARGIN, originalName, googlePhotosLink } from '../terra/trip-photos.js';
 import { trips, joinTrips, removeTrip } from '../terra/position-log.js';
 
 const T = Date.UTC(2026, 7, 14, 6), MIN = 60000, at = m => T + m * MIN;
@@ -31,3 +31,34 @@ close(placeOnTrack([[[10.8, 45.9, 0, at(0)], [10.8, 45.9, 0, at(0)], [10.8, 45.9
 
 assert.deepEqual(grouped([{ x: 0, y: 0, item: 'a' }, { x: 100, y: 0, item: 'b' }, { x: 20, y: 0, item: 'c' }]).map(g => g.items), [['a', 'c'], ['b']]);
 console.log('Terra trip photos: trips by time, joins and removals, places along the track and grouping passed.');
+
+// The original's name, as Google Photos knows it.
+{
+  const apple = { apple: true };
+  assert.equal(originalName('IMG_1234.jpeg', apple), 'IMG_1234.HEIC');
+  assert.equal(originalName('IMG_1234.HEIC', apple), 'IMG_1234.HEIC');
+  assert.equal(originalName('IMG_0716.JPG', apple), 'IMG_0716.JPG');
+  assert.equal(originalName('IMG_1234.mp4', { apple: true, video: true }), 'IMG_1234.MOV');
+  assert.equal(originalName('IMG_20260814_081000.jpg'), 'IMG_20260814_081000.jpg');
+  for (const name of ['image.jpg', '1000012345.jpg', '0EF5FD5C-5988-4553-A054-B1822CF35B60.jpeg', '', undefined, 'a"b.jpg']) assert.equal(originalName(name), null);
+  assert.equal(googlePhotosLink('IMG_1234.HEIC'), 'https://photos.google.com/search/%22IMG_1234.HEIC%22');
+}
+// A video's time and place.
+{
+  const { videoMetaFromFile } = await import('../terra/video-meta.js');
+  const u32 = v => { const b = Buffer.alloc(4); b.writeUInt32BE(v); return b; }, str = s => Buffer.from(s, 'latin1');
+  const box = (type, ...parts) => { const b = Buffer.concat(parts); return Buffer.concat([u32(b.length + 8), str(type), b]); };
+  const ms = Date.UTC(2026, 7, 14, 6, 10), mvhd = box('mvhd', u32(0), u32(ms / 1000 + 2082844800), Buffer.alloc(92));
+  const film = (...moov) => new Blob([box('ftyp', str('qt  '), u32(0)), box('mdat', Buffer.alloc(5000)), box('moov', ...moov)]);
+  const android = await videoMetaFromFile(film(mvhd, box('udta', box('\xa9xyz', Buffer.from([0, 18, 21, 199]), str('+45.8700+010.8600/')))));
+  assert.equal(android.taken.ms, ms); assert.deepEqual(android.gps, { lat: 45.87, lon: 10.86 }); assert.equal(android.make, null);
+  const values = { make: 'Apple', creationdate: '2026-08-14T08:05:00+0200', 'location.ISO6709': '+45.8800+010.8700+070.5/' };
+  const keys = box('keys', u32(0), u32(3), ...Object.keys(values).map(k => box('mdta', str(`com.apple.quicktime.${k}`))));
+  const ilst = box('ilst', ...Object.values(values).map((v, i) => { const data = box('data', u32(1), u32(0), str(v)); return Buffer.concat([u32(data.length + 8), u32(i + 1), data]); }));
+  for (const skip of [Buffer.alloc(0), u32(0)]) {
+    const phone = await videoMetaFromFile(film(mvhd, box('meta', skip, keys, ilst)));
+    assert.deepEqual(phone, { make: 'Apple', taken: { ms: ms - 5 * 60e3, local: '2026-08-14T08:05:00', offset: 120 }, gps: { lat: 45.88, lon: 10.87 } });
+  }
+  assert.equal(await videoMetaFromFile(new Blob(['not a video at all'])), null);
+  assert.equal((await videoMetaFromFile(film(box('mvhd', Buffer.alloc(100))))).taken, null);
+}

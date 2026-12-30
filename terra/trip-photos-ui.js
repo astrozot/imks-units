@@ -1,14 +1,15 @@
 // The photos of the recorded trip shown in the route sheet: added from the
 // phone's picker (those taken during the trip are kept), as a strip, on the map
 // and one at a time over the whole screen. See trip-photos.js.
-import { tripOf, placeOnTrack, grouped, loadPhotos, loadImage, savePhoto, removePhotos } from './trip-photos.js';
+import { tripOf, placeOnTrack, grouped, loadPhotos, loadImage, savePhoto, saveRecord, removePhotos, originalName, googlePhotosLink } from './trip-photos.js';
 import { photoMetaFromFile, originalExif, exifBlock, withExif } from '../js/photometa.js';
+import { videoMetaFromFile } from './video-meta.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
 const $ = id => document.getElementById(id);
 const node = (tag, className) => { const el = document.createElement(tag); if (className) el.className = className; return el; };
 // The copies: their long side (pixels).
-const LARGE = 1600, SMALL = 240;
+const LARGE = 1000, SMALL = 240;
 
 // trips(): { list, recording }; shown(): the trip in the route sheet
 // { id, fixes, segments, editing } or null; changed(): the photos of some trip did.
@@ -18,6 +19,7 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
   const thumb = p => { let url = thumbs.get(p.id); if (!url) thumbs.set(p.id, url = URL.createObjectURL(p.thumb)); return url; };
   const owner = p => { const { list, recording } = trips(); return tripOf(p, list, { recording }); };
   const when = p => new Date(p.time).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
+  const label = p => `${p.video ? 'Video' : 'Photo'} at ${when(p)}`;
   const placeOf = p => p.gps || placeOnTrack(shown()?.segments, shown()?.fixes, p.time);
   const ready = loadPhotos().then(list => { photos = list.sort((a, b) => a.time - b.time); }, () => {});
 
@@ -34,14 +36,19 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
       await ready;
       for (const [i, file] of files.entries()) {
         notice(`Reading photo ${i + 1} of ${files.length}…`);
-        const meta = await photoMetaFromFile(file).catch(() => null), time = meta?.taken?.ms;
+        const video = isVideo(file), meta = await (video ? videoMetaFromFile(file) : photoMetaFromFile(file)).catch(() => null), time = meta?.taken?.ms;
         if (!Number.isFinite(time)) { n.timeless++; continue; }
         if (owner({ time }) !== trip.id) { n.other++; continue; }
         const id = `${Math.round(time)}-${file.size}`;
-        if (photos.some(p => p.id === id)) { n.same++; continue; }
+        const name = originalName(file.name, { apple: meta.make === 'Apple', video }), same = photos.find(p => p.id === id);
+        if (same) {
+          // (Those added before names were kept get theirs.)
+          if (name && !same.name) { same.name = name; await saveRecord(same).catch(() => {}); }
+          n.same++; continue;
+        }
         let made;
-        try { made = await copies(file, meta); } catch { n.broken++; continue; }
-        const record = { id, trip: trip.id, time, gps: meta.gps ? [meta.gps.lat, meta.gps.lon] : null, width: made.width, height: made.height, thumb: made.small };
+        try { made = await copies(file, meta, video); } catch { n.broken++; continue; }
+        const record = { id, trip: trip.id, time, gps: meta.gps ? [meta.gps.lat, meta.gps.lon] : null, width: made.width, height: made.height, thumb: made.small, name, video };
         if (!n.added) navigator.storage?.persist?.();
         try { await savePhoto(record, made.large); } catch { full = true; break; }
         photos = [...photos, record].sort((a, b) => a.time - b.time); n.added++;
@@ -54,26 +61,39 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
       n.same && `${n.same} already here`, n.other && `${n.other} not taken during this trip`, n.timeless && `${n.timeless} without the time`, n.broken && `${n.broken} could not be opened`, full && 'no space left on this device'];
     notice(said.filter(Boolean).map(s => t(s)).join(' · '));
   }
-  // A large and a small JPEG of a picture, upright. The large one keeps when,
+  const isVideo = file => file.type.startsWith('video/') || /\.(mov|mp4|m4v|3gp)$/i.test(file.name);
+  // A video's central frame, ready to draw.
+  const frameOf = (video, url) => new Promise((resolve, reject) => {
+    const late = setTimeout(() => reject(new Error('No frame')), 20000), done = work => { clearTimeout(late); work(); };
+    video.muted = video.playsInline = true; video.preload = 'auto';
+    video.onerror = () => done(() => reject(new Error('No video')));
+    video.onloadeddata = () => {
+      if (!video.videoWidth) { done(() => reject(new Error('No picture'))); return; }
+      video.onseeked = () => done(resolve);
+      video.currentTime = Number.isFinite(video.duration) ? video.duration / 2 : 0;
+    };
+    video.src = url; video.load();
+  });
+  // A large and a small JPEG of a picture (or a video's frame), upright. The large one keeps when,
   // where and with which lens it was taken, so the skyline can be drawn on it.
-  async function copies(file, meta) {
-    const url = URL.createObjectURL(file), img = new Image(), jpeg = (canvas, q) => new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('No picture')), 'image/jpeg', q));
+  async function copies(file, meta, video) {
+    const url = URL.createObjectURL(file), img = video ? document.createElement('video') : new Image(), jpeg = (canvas, q) => new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('No picture')), 'image/jpeg', q));
     const scaled = (source, w, h, side) => { const s = Math.min(1, side / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(source, 0, 0, c.width, c.height); return c; };
     try {
-      await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
-      const big = scaled(img, img.naturalWidth, img.naturalHeight, LARGE), tiny = scaled(big, big.width, big.height, SMALL), { width, height } = big;
+      if (video) await frameOf(img, url); else await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+      const big = scaled(img, video ? img.videoWidth : img.naturalWidth, video ? img.videoHeight : img.naturalHeight, LARGE), tiny = scaled(big, big.width, big.height, SMALL), { width, height } = big;
       let bytes = new Uint8Array(await (await jpeg(big, .82)).arrayBuffer());
       const small = await jpeg(tiny, .8);
       try {
-        const original = await originalExif(file);
+        const original = video ? null : await originalExif(file);
         // (Apple's note says how the phone was held for the picture as stored, not upright.)
         if (original && meta.orientation !== 1) original.exif = original.exif.filter(e => e.tag !== 0x927C);
-        bytes = withExif(bytes, exifBlock({ taken: { ms: meta.taken.ms, local: meta.taken.local }, width, height }, original));
+        bytes = withExif(bytes, exifBlock({ taken: { ms: meta.taken.ms, local: meta.taken.local, offset: video ? meta.taken.offset : null }, ...(video && meta.gps), width, height }, original));
       } catch { /* the picture alone */ }
       // (Canvases are freed at once: iPhones allow little memory for them.)
       for (const c of [big, tiny]) c.width = c.height = 0;
       return { large: new Blob([bytes], { type: 'image/jpeg' }), small, width, height };
-    } finally { img.src = ''; URL.revokeObjectURL(url); }
+    } finally { img.onerror = null; if (video) { img.removeAttribute('src'); img.load(); } else img.src = ''; URL.revokeObjectURL(url); }
   }
 
   // --- The strip and the map --------------------------------------------------
@@ -88,7 +108,7 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
       $('trip-photo-strip').hidden = !here.length;
       $('trip-photo-strip').replaceChildren(...here.map((p, i) => {
         const b = node('button'), img = node('img'), time = node('small');
-        b.type = 'button'; img.src = thumb(p); img.alt = ''; time.textContent = when(p); b.setAttribute('aria-label', `Photo at ${when(p)}`);
+        b.type = 'button'; b.classList.toggle('video', !!p.video); img.src = thumb(p); img.alt = ''; time.textContent = when(p); b.setAttribute('aria-label', label(p));
         b.append(img, time); b.onclick = () => view(i);
         return b;
       }));
@@ -102,7 +122,7 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     const marks = here.map((item, i) => { const place = placeOf(item); if (!place) return null; const { x, y } = map.project([place[1], place[0]]); return { x, y, item: { i, place, photo: item } }; }).filter(Boolean);
     for (const { items } of grouped(marks)) {
       const [first] = items, el = node('button', 'trip-photo-mark'), img = node('img');
-      el.type = 'button'; img.src = thumb(first.photo); img.alt = ''; el.setAttribute('aria-label', items.length > 1 ? `${items.length} photos` : `Photo at ${when(first.photo)}`);
+      el.type = 'button'; img.src = thumb(first.photo); img.alt = ''; el.setAttribute('aria-label', items.length > 1 ? `${items.length} photos` : label(first.photo));
       el.append(img);
       if (items.length > 1) { const count = node('span'); count.textContent = items.length; el.append(count); }
       el.onclick = event => { event.stopPropagation(); view(first.i); };
@@ -124,7 +144,8 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     // (A button switched off would lose the keys to the page beneath.)
     if (document.activeElement?.disabled || !dialog.contains(document.activeElement)) dialog.focus();
     // The small one at once, the large one when read.
-    picture.src = thumb(p); picture.alt = t(`Photo at ${when(p)}`);
+    picture.src = thumb(p); picture.alt = t(label(p));
+    const link = $('photo-view-google'); link.hidden = !p.name; if (p.name) link.href = googlePhotosLink(p.name); else link.removeAttribute('href');
     const blob = await loadImage(p.id).catch(() => null);
     if (run !== turn || !blob) return;
     if (large) URL.revokeObjectURL(large);

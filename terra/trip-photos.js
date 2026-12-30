@@ -63,8 +63,20 @@ export function grouped(marks, apart = 36) {
   return out;
 }
 
+// The name by which Google Photos finds the original, or null if the picker gave
+// another (a UUID, a number, "image.jpg"). iPhones hand over IMG_1234.HEIC
+// converted, as IMG_1234.jpeg; their own JPEGs end in capitals.
+export function originalName(name, { apple = false, video = false } = {}) {
+  const m = /^(.+)\.([a-z0-9]{2,5})$/i.exec((name || '').trim());
+  if (!m || /["/\\]/.test(name) || /^(\d+|image|video|photo|blob|trim[._].*|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(m[1])) return null;
+  if (apple && /^IMG_E?\d+$/.test(m[1])) return `${m[1]}.${video ? 'MOV' : /^jpe?g$/.test(m[2]) ? 'HEIC' : m[2]}`;
+  return m[0];
+}
+// Quoted: Google Photos then looks for exactly this name.
+export const googlePhotosLink = name => `https://photos.google.com/search/${encodeURIComponent(`"${name}"`)}`;
+
 // --- Kept on this device: { id, trip, time, gps: [lat, lon] | null, width,
-// height, thumb } in `photos`, the larger picture (a JPEG Blob) in `images`.
+// height, thumb, name (originalName), video (true: a frame of one) } in `photos`, the larger picture (a JPEG Blob) in `images`.
 let connection;
 function database() {
   return connection ||= new Promise((resolve, reject) => {
@@ -85,4 +97,5 @@ async function run(mode, work) {
 export const loadPhotos = () => run('readonly', photos => photos.getAll());
 export const loadImage = id => run('readonly', (photos, images) => images.get(id));
 export const savePhoto = (record, image) => run('readwrite', (photos, images) => { photos.put(record); images.put(image, record.id); });
+export const saveRecord = record => run('readwrite', photos => { photos.put(record); });
 export const removePhotos = ids => run('readwrite', (photos, images) => { for (const id of ids) { photos.delete(id); images.delete(id); } });

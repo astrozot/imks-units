@@ -272,9 +272,9 @@
       </div>
       <div id="trip-photos" class="trip-photos" hidden>
         <div id="trip-photo-strip" class="photo-strip" hidden></div>
-        <button id="trip-photo-add" type="button"><svg aria-hidden="true"><use href="#i-photo"/></svg>Add photos</button>
-        <input id="trip-photo-file" type="file" accept="image/*" multiple hidden>
-        <p id="trip-photo-hint" class="hint">Choose your photos of that day: Terra keeps those taken during this trip, as small copies on this device.</p>
+        <button id="trip-photo-add" type="button"><svg aria-hidden="true"><use href="#i-photo"/></svg>Add photos and videos</button>
+        <input id="trip-photo-file" type="file" accept="image/*,video/*" multiple hidden>
+        <p id="trip-photo-hint" class="hint">Choose your photos and videos of that day: Terra keeps those taken during this trip, as small copies on this device (of videos, one frame).</p>
       </div>
       <details id="route-stops" class="route-stops" hidden><summary>Points along the route</summary><ol id="route-stop-list"></ol></details>
       <details id="route-saved" class="route-saved"><summary>Saved routes <span id="route-saved-count"></span></summary>
@@ -484,7 +484,7 @@
     <div class="photo-view-head"><button id="photo-view-close" class="icon" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button><b id="photo-view-time"></b><span id="photo-view-count"></span></div>
     <div class="photo-view-main"><img id="photo-view-image" alt="" draggable="false">
       <button id="photo-view-prev" class="icon" type="button" aria-label="Previous photo"><svg><use href="#i-back"/></svg></button><button id="photo-view-next" class="icon" type="button" aria-label="Next photo"><svg><use href="#i-back"/></svg></button></div>
-    <div class="photo-view-actions"><button id="photo-view-map" type="button">Show on map</button><button id="photo-view-outline" type="button">Outline</button><button id="photo-view-remove" type="button">Remove</button></div>
+    <div class="photo-view-actions"><button id="photo-view-map" type="button">Show on map</button><button id="photo-view-outline" type="button">Outline</button><a id="photo-view-google" target="_blank" rel="noopener" translate="no" hidden>Google Photos</a><button id="photo-view-remove" type="button">Remove</button></div>
   </dialog>
 
   <section id="friends-sheet" class="sheet" hidden aria-labelledby="friends-title">

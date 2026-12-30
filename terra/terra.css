@@ -1208,6 +1208,7 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .photo-strip button { position: relative; flex: none; width: 74px; height: 74px; border-radius: 10px; overflow: hidden; background: var(--sunken); }
 .photo-strip img, .trip-photo-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .photo-strip small { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 4px 2px; background: linear-gradient(transparent, rgba(0, 0, 0, .7)); color: #fff; font-size: .68rem; font-variant-numeric: tabular-nums; }
+.photo-strip .video::before { content: '▶\FE0E'; position: absolute; right: 5px; top: 3px; color: #fff; font-size: .72rem; text-shadow: 0 0 3px #000; }
 .trip-photo-mark { width: 36px; height: 36px; padding: 0; border: 2.5px solid #fff; border-radius: 9px; background: var(--sunken); box-shadow: 0 1px 5px rgba(0, 0, 0, .45); }
 .trip-photo-mark img { border-radius: 6px; }
 .trip-photo-mark span { position: absolute; right: -8px; top: -8px; min-width: 19px; padding: 0 5px; border-radius: 10px; background: #1f4a3f; color: #fff; font-size: .7rem; font-weight: 700; line-height: 19px; }
@@ -1221,8 +1222,10 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .photo-view-main .icon { position: absolute; top: calc(50% - 21px); left: 8px; background: rgba(0, 0, 0, .45); }
 .photo-view-main #photo-view-next { left: auto; right: 8px; transform: scaleX(-1); }
 .photo-view-main .icon:disabled { visibility: hidden; }
-.photo-view-actions { display: flex; justify-content: center; gap: 8px; padding: 10px 12px calc(var(--safe-bottom) + 12px); }
-.photo-view-actions button { min-height: 40px; padding: 0 14px; border-radius: 11px; background: rgba(255, 255, 255, .14); font-size: .88rem; font-weight: 650; }
+.photo-view-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 10px 12px calc(var(--safe-bottom) + 12px); }
+.photo-view-actions a[hidden] { display: none; }
+.photo-view-actions a { display: flex; align-items: center; color: inherit; text-decoration: none; }
+.photo-view-actions :is(button, a) { min-height: 40px; padding: 0 14px; border-radius: 11px; background: rgba(255, 255, 255, .14); font-size: .88rem; font-weight: 650; }
 .photo-view-actions #photo-view-remove { color: #ffb39c; } .photo-view-actions #photo-view-remove[data-armed] { background: #9d3b1d; color: #fff; }
 
 /* Learned pace, in a trip's panel */

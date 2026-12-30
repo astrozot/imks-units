@@ -60,7 +60,7 @@ try {
   if (shot) await page.screenshot({ path: `${shot}-sheet.png` });
 
   // One at a time.
-  await page.locator('#trip-photo-strip button').first().click(); await page.waitForFunction(() => document.querySelector('#photo-view').open && document.querySelector('#photo-view-image').naturalWidth === 1600);
+  await page.locator('#trip-photo-strip button').first().click(); await page.waitForFunction(() => document.querySelector('#photo-view').open && document.querySelector('#photo-view-image').naturalWidth === 1000);
   assert.equal(await text('#photo-view-time'), 'Fri, Aug 14, 08:10 AM'); assert.equal(await text('#photo-view-count'), '1 / 3'); assert.ok(await page.locator('#photo-view-prev').isDisabled());
   if (shot) await page.screenshot({ path: `${shot}-view.png` });
   await page.click('#photo-view-next'); assert.equal(await text('#photo-view-count'), '2 / 3'); await page.keyboard.press('ArrowRight'); assert.equal(await text('#photo-view-count'), '3 / 3');
@@ -74,7 +74,7 @@ try {
 
   // The copy keeps its time, place and lens.
   const kept = Buffer.from(await page.evaluate(() => new Promise(resolve => { const r = indexedDB.open('terra-photos', 1); r.onsuccess = () => { const q = r.result.transaction('images').objectStore('images').getAll(); q.onsuccess = async () => resolve([...new Uint8Array(await q.result.at(-1).arrayBuffer())]); }; }))), meta = readPhotoMeta(kept);
-  assert.equal(meta.taken.ms, T + 110 * MIN); assert.ok(Math.abs(meta.gps.lat - 45.8745) < 1e-5); assert.equal(meta.focal35, 26); assert.equal(meta.width, 1600);
+  assert.equal(meta.taken.ms, T + 110 * MIN); assert.ok(Math.abs(meta.gps.lat - 45.8745) < 1e-5); assert.equal(meta.focal35, 26); assert.equal(meta.width, 1000);
 
   // Kept after a reload; counted in the list of trips; the other trip has none.
   await ready(); await page.click('#open-track'); await page.waitForFunction(() => /3 photos/.test(document.querySelector('#log-list').textContent)); assert.ok(!/photo/.test(await page.locator('#log-list li').first().textContent()));
@@ -92,6 +92,26 @@ try {
     const wide = await page.evaluate(() => { const a = document.querySelector('.photo-view-actions'), b = document.querySelector('#route-sheet .sheet-body'); return [a.scrollWidth - a.clientWidth, b.scrollWidth - b.clientWidth, document.querySelector('#trip-photo-add').textContent]; });
     assert.ok(wide[0] <= 0 && wide[1] <= 0, `${language}: ${wide}`); if (shot && language === 'de') await page.screenshot({ path: `${shot}-de.png` });
     await page.click('#photo-view-close');
+  }
+  // The link to the original; a video leaves its central frame.
+  await page.evaluate(async () => (await import('/js/i18n.js')).setLanguage('en'));
+  await page.locator('#trip-photo-strip button').first().click(); assert.match(await page.getAttribute('#photo-view-google', 'href'), /^https:\/\/photos\.google\.com\/search\/%22IMG_\d+\.jpg%22$/); assert.ok(await page.locator('#photo-view-google').isVisible()); await page.click('#photo-view-close');
+  const film = await page.evaluate(async () => {
+    const type = 'video/mp4;codecs=vp9'; if (!MediaRecorder.isTypeSupported(type)) return null;
+    const c = document.createElement('canvas'); c.width = 1280; c.height = 720; const g = c.getContext('2d'), r = new MediaRecorder(c.captureStream(20), { mimeType: type }), parts = [];
+    r.ondataavailable = e => parts.push(e.data); const over = new Promise(done => { r.onstop = done; }); r.start();
+    for (let i = 0; i < 20; i++) { g.fillStyle = `hsl(${i * 9} 80% 50%)`; g.fillRect(0, 0, 1280, 720); await new Promise(done => setTimeout(done, 50)); }
+    r.stop(); await over; return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
+  });
+  if (!film) console.log('(no MP4 recorder here: the video was not tested)');
+  else {
+    const bytes = Buffer.from(film), mvhd = bytes.indexOf('mvhd') + 4, seconds = (T + 30 * MIN) / 1000 + 2082844800;
+    if (bytes[mvhd] === 1) bytes.writeBigUInt64BE(BigInt(seconds), mvhd + 4); else bytes.writeUInt32BE(seconds, mvhd + 4);
+    const before = await strip(); await pick([{ name: 'PXL_20260814_063000000.mp4', mimeType: 'video/mp4', buffer: bytes }]); await said('^1 photo added$');
+    assert.equal(await strip(), before + 1); assert.equal(await page.locator('#trip-photo-strip .video small').textContent(), '08:30 AM');
+    await page.locator('#trip-photo-strip .video').click(); await page.waitForFunction(() => document.querySelector('#photo-view-image').naturalWidth === 1000);
+    if (shot) await page.screenshot({ path: `${shot}-video.png` });
+    await page.click('#photo-view-remove'); await page.click('#photo-view-remove'); await page.waitForFunction(n => document.querySelectorAll('#trip-photo-strip button').length === n, before); await page.click('#photo-view-close');
   }
   // The trip removed: its photos go at the next start, not before (Undo).
   await page.evaluate(() => { const list = JSON.parse(localStorage.getItem('terra:log')); localStorage.setItem('terra:log', JSON.stringify(list.slice(7))); });

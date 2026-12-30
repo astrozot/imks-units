@@ -775,7 +775,7 @@ not a verdict. Not for cars.
 
 ### Photos of a trip
 
-Open a recorded trip and tap **Add photos**. Choose all the photos of that day at
+Open a recorded trip and tap **Add photos and videos**. Choose all those of that day at
 once: Terra reads when each was taken and keeps those of this trip, from half an
 hour before its first point to half an hour after its last (phones are often
 locked then). A notice counts the ones left out, and why. Web apps cannot search
@@ -783,19 +783,27 @@ the photo library, so Terra never finds photos by itself.
 
 - They show as a strip in the trip's panel and as thumbnails on the map, together
   where they are close. A tap opens them one at a time: swipe, *Show on map*,
-  *Outline* (the skyline and its names, as in *Outline a photo*) or *Remove*.
+  *Outline* (the skyline and its names, as in *Outline a photo*), *Google Photos*
+  or *Remove*.
 - A photo is placed where it says it was taken; without a position (iPhones leave
   it out unless *Options › Location* is on in the picker), at its time along the track.
-- Terra keeps **small copies** (1600 pixels, a few hundred kB each), on this device
+- Terra keeps **small copies** (1000 pixels, about 200 kB each), on this device
   only: a web page cannot keep a link to the original, which is never changed. They
   are not in the GPX or in shared links, and go with the browser's data for Terra.
+- Of a **video** (MP4 or MOV), Terra keeps only the central frame, marked ▶, with
+  the time and place the file gives.
+- *Google Photos* searches there for the original by its exact file name
+  (`"IMG_1234.HEIC"`), so older files of the same name may show too. iPhones may hand
+  over a HEIC photo as `.jpeg`: Terra then looks for the HEIC. The button is missing
+  where the picker gave no real name, and for photos added before names were
+  kept: choose those again to get it.
 - Photos without the time cannot be used: copies from chats and screenshots often
   lack it. A camera that writes no time zone is read in this device's.
 - Photos follow the time, so they stay right when trips are joined. After a trip is
   removed, its photos go the next time Terra starts, so *Undo* brings them back too.
 
 The code: trip-photos.js (which trip, where, and the storage: IndexedDB
-`terra-photos`) and trip-photos-ui.js.
+`terra-photos`), trip-photos-ui.js and video-meta.js (a video's time and place).
 
 ## Map and appearance
 
