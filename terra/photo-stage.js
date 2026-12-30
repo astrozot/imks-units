@@ -1,7 +1,8 @@
 // A trip's photo on the screen (trip-photos-ui.js): fitted, zoomed and moved,
 // over the whole screen turned to fill it, and its kept outline drawn over it
 // (pano-photo.js's snapshot: never drawn into the picture).
-import { strokeSkyline, drawNames } from './pano-overlay.js';
+import { strokeSkyline, drawNames, imageUnit } from './pano-overlay.js';
+import { originalExif, exifBlock, withExif } from '../js/photometa.js';
 
 const MAX_ZOOM = 8, TAP = 8, DOUBLE = 320;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -11,6 +12,28 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export function fitted(iw, ih, W, H, full = false) {
   const turned = full && iw !== ih && W !== H && iw > ih !== W > H, s = Math.min((turned ? H : W) / iw, (turned ? W : H) / ih);
   return { turned, width: iw * s, height: ih * s };
+}
+
+// The kept outline on a picture whose long side is L, centred at the origin; seen:
+// the part of it names may use.
+function paint(g, outline, { L, seen, unit = 1, blur = 1, placements }) {
+  const at = ([x, y]) => ({ x: x * L, y: y * L });
+  if (outline.outline) strokeSkyline(g, outline.lines.map(line => line.map(at)), { unit, blur });
+  const candidates = outline.labels.map(({ u, group, score, ...f }) => ({ f, group, score, ...at(u) })).filter(c => c.x > seen[0] + 4 * unit && c.x < seen[2] - 4 * unit && c.y > seen[1] && c.y < seen[3]);
+  return drawNames(g, candidates, { base: outline.base, chosen: new Map(Object.entries(outline.chosen)), box: seen, unit, blur, limit: Math.max(8, Math.round((seen[2] - seen[0]) / (26 * unit))), placements });
+}
+// The picture (a JPEG Blob) with its outline drawn in, as large as on the screen,
+// where its long side is `shown` pixels; its photo data is kept.
+export async function pictureWith(blob, outline, shown) {
+  const url = URL.createObjectURL(blob), img = new Image(), c = document.createElement('canvas');
+  try {
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+    const w = c.width = img.naturalWidth, h = c.height = img.naturalHeight, L = Math.max(w, h), g = c.getContext('2d');
+    g.drawImage(img, 0, 0); g.translate(w / 2, h / 2);
+    paint(g, outline, { L, seen: [-w / 2, -h / 2, w / 2, h / 2], unit: imageUnit(L, shown) });
+    const made = await new Promise((resolve, reject) => c.toBlob(b => b ? resolve(b) : reject(new Error('No picture')), 'image/jpeg', .92));
+    try { return new Blob([withExif(new Uint8Array(await made.arrayBuffer()), exifBlock({ width: w, height: h }, await originalExif(blob)))], { type: 'image/jpeg' }); } catch { return made; }
+  } finally { c.width = c.height = 0; img.src = ''; URL.revokeObjectURL(url); }
 }
 
 // main: the box, holding the picture and the overlay canvas; swiped(±1): to the
@@ -38,14 +61,11 @@ export function photoStage({ main, picture, overlay, swiped }) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.translate(W / 2 + pan[0], H / 2 + pan[1]);
     if (turned) g.rotate(Math.PI / 2);
     g.beginPath(); g.rect(-w / 2, -h / 2, w, h); g.clip();
-    const L = Math.max(w, h), at = ([x, y]) => ({ x: x * L, y: y * L });
-    if (outline.outline) strokeSkyline(g, outline.lines.map(line => line.map(at)), { blur: dpr });
     // What of the picture is on the screen, along its own sides.
     const across = [-W / 2 - pan[0], W / 2 - pan[0]], down = [-H / 2 - pan[1], H / 2 - pan[1]];
     const [x, y] = turned ? [down, [-across[1], -across[0]]] : [across, down];
     const seen = [Math.max(x[0], -w / 2), Math.max(y[0], -h / 2), Math.min(x[1], w / 2), Math.min(y[1], h / 2)];
-    const candidates = outline.labels.map(({ u, group, score, ...f }) => ({ f, group, score, ...at(u) })).filter(c => c.x > seen[0] + 4 && c.x < seen[2] - 4 && c.y > seen[1] && c.y < seen[3]);
-    placements = drawNames(g, candidates, { base: outline.base, chosen: new Map(Object.entries(outline.chosen)), box: seen, blur: dpr, limit: Math.max(8, Math.round((seen[2] - seen[0]) / 26)), placements }).placements;
+    placements = paint(g, outline, { L: Math.max(w, h), seen, blur: dpr, placements }).placements;
   }
   function reset() { zoom = 1; pan = [0, 0]; placements = new Map(); layout(); }
 
@@ -87,6 +107,8 @@ export function photoStage({ main, picture, overlay, swiped }) {
   new ResizeObserver(soon).observe(main);
   return {
     reset,
+    // The picture's long side on the screen, fitted.
+    shown: () => { const b = box(); return Math.max(b.width, b.height); },
     full: on => { full = on; reset(); },
     outline: data => { outline = data; placements = new Map(); soon(); },
   };

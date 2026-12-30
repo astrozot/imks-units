@@ -196,7 +196,7 @@ const pad = n => String(n).padStart(2, '0');
 // unlabelledNames(place): places the labels leave out, for the search to test
 // too ({ features, complete }). With it the search finds what is visible and
 // nothing else; without (Aqua), every name around.
-export function mountainViewer({ search = null, unlabelledNames = null, positionAt = () => null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, onSkyline = () => {}, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {}, towns = () => ({}), onTowns = () => {} } = {}) {
+export function mountainViewer({ search = null, unlabelledNames = null, positionAt = () => null, resolveArea = () => null, onPosition = () => {}, onVisibility = () => {}, onShowOnMap = () => {}, labels: labelSettings = () => ({}), skyline = () => false, onSkyline = () => {}, weather: weatherOn = () => false, onWeather = () => {}, ground = () => 'cover', onGround = () => {}, towns = () => ({}), onTowns = () => {}, onNotice = () => {} } = {}) {
   const root = $('mountain-dialog'), canvas = $('mountain-canvas'), overlay = $('mountain-labels');
   const precipitation = createPrecipitation($('mountain-precipitation'), { visible: () => !root.hidden });
   if (SHOW_COMPASS) $('mountain-bearing').classList.add('readout');
@@ -285,6 +285,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     labelSettings: () => labelSettings(),
     status: s => status(s),
     requestDraw: () => requestDraw(),
+    notify: message => { if (isOpen()) status({ kind: 'note', message }); else onNotice(message); },
     onActive: on => {
       if (on) {
         // The view must stay the photo's: no new ones as the GPS moves on.
@@ -1352,10 +1353,17 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     pushed = false;
   }
   // (A photo is left first: back to the camera or the panorama, if it came from there.)
-  root.querySelector('[data-close]').onclick = () => { if (photo.active()) photo.close(); else close(); };
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && isOpen() && !search?.isOpen()) close(); });
+  root.querySelector('[data-close]').onclick = () => { if (photo.active()) photo.leave(); else close(); };
+  document.addEventListener('keydown', event => { if (event.key !== 'Escape' || !isOpen() || search?.isOpen()) return; if (photo.active()) photo.leave(); else close(); });
   // The phone's back gesture closes the panorama instead of leaving Terra.
-  window.addEventListener('popstate', () => { if (isOpen()) { pushed = false; close(); } });
+  window.addEventListener('popstate', () => {
+    if (!isOpen()) return;
+    pushed = false;
+    if (!photo.active()) { close(); return; }
+    // A photo is left first, if it may be.
+    photo.leave();
+    if (isOpen()) { history.pushState({ terraPanorama: true }, ''); pushed = true; }
+  });
 
   // Show the dialog (the phone's back gesture then closes it).
   function reveal() {

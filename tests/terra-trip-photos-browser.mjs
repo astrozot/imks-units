@@ -63,6 +63,8 @@ try {
   await page.locator('#trip-photo-strip button').first().click(); await page.waitForFunction(() => document.querySelector('#photo-view').open && document.querySelector('#photo-view-image').naturalWidth === 1000);
   assert.equal(await text('#photo-view-time'), 'Fri, Aug 14, 08:10 AM'); assert.equal(await text('#photo-view-count'), '1 / 3'); assert.ok(await page.locator('#photo-view-prev').isDisabled());
   if (shot) await page.screenshot({ path: `${shot}-view.png` });
+  // Share, where nothing can be shared: a download of the picture as shown.
+  { const [file] = await Promise.all([page.waitForEvent('download'), page.click('#photo-view-share')]); assert.match(file.suggestedFilename(), /^terra-2026-08-14-06-10\.jpg$/); await page.waitForFunction(() => { const r = document.querySelector('#photo-view-said').getBoundingClientRect(); return r.width > 50 && r.left >= 0 && r.right <= innerWidth; }); assert.equal(await text('#photo-view-said'), 'Image saved in your downloads'); if (shot) await page.screenshot({ path: `${shot}-shared.png` }); }
   await page.click('#photo-view-next'); assert.equal(await text('#photo-view-count'), '2 / 3'); await page.keyboard.press('ArrowRight'); assert.equal(await text('#photo-view-count'), '3 / 3');
   // The keys still work at the end, where Next is off; Escape closes the photo, not the sheet beneath.
   await page.waitForTimeout(200); await page.keyboard.press('ArrowLeft'); assert.equal(await text('#photo-view-count'), '2 / 3'); await page.click('#photo-view-next'); await page.waitForTimeout(200);
@@ -102,7 +104,9 @@ try {
   for (const language of ['en', 'it', 'fr', 'de', 'es']) {
     await page.evaluate(async language => { (await import('/js/i18n.js')).setLanguage(language); await new Promise(r => setTimeout(r, 200)); document.querySelector('#trip-photo-strip button').click(); await new Promise(r => setTimeout(r, 150)); }, language);
     const wide = await page.evaluate(() => { const a = document.querySelector('.photo-view-actions'), b = document.querySelector('#route-sheet .sheet-body'); return [Math.max(a.scrollWidth - a.clientWidth, ...[...a.children].filter(c => !c.hidden).map(c => Math.max(c.scrollWidth - c.clientWidth, c.scrollHeight - c.clientHeight))), b.scrollWidth - b.clientWidth, document.querySelector('#trip-photo-add').textContent]; });
-    assert.ok(wide[0] <= 0 && wide[1] <= 0, `${language}: ${wide}`); if (shot && language === 'de') await page.screenshot({ path: `${shot}-de.png` });
+    assert.ok(wide[0] <= 0 && wide[1] <= 0, `${language}: ${wide}`);
+    const head = await page.evaluate(() => { const parts = [...document.querySelector('#photo-view-share').parentElement.children].filter(c => c.offsetWidth).map(c => c.getBoundingClientRect()).sort((a, b) => a.left - b.left); return parts.every((r, i) => r.left >= 0 && r.right <= innerWidth && (!i || r.left >= parts[i - 1].right - 1)); });
+    assert.ok(head, `${language}: the head fits`); if (shot && language === 'de') await page.screenshot({ path: `${shot}-de.png` });
     await page.click('#photo-view-close');
   }
   // The link to the original; a video leaves its central frame.

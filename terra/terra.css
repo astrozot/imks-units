@@ -337,10 +337,8 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .photo-save { flex: none; height: 40px; margin-left: auto; padding: 0 18px; border: 0; border-radius: 20px; background: #f0b44c; color: #1d2b26; font: 700 .9rem system-ui, -apple-system, sans-serif; }
 .photo-save[hidden] { display: none; }
 .photo-save:disabled { background: #ffffff33; color: #ffffffa0; }
-/* Each label's name, dot or nothing: the tapped one's, or the list's. */
-.photo-pick, .photo-row { display: flex; align-items: center; gap: 8px; }
-.photo-pick { margin: 0 0 8px; }
-.photo-pick[hidden] { display: none; }
+/* The list of names, each shown or not. */
+.photo-row { display: flex; align-items: center; gap: 8px; }
 .photo-names { max-height: 34vh; margin: 0 0 8px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .photo-row { padding: 4px 0; border-top: 1px solid #ffffff22; }
 .photo-row.all { position: sticky; top: 0; border: 0; background: #1c2826; }
@@ -350,6 +348,13 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .photo-modes { flex: none; display: flex; border-radius: 15px; overflow: hidden; background: #ffffff26; }
 .photo-modes button { height: 30px; padding: 0 10px; border: 0; background: none; color: #fff; font: 600 .76rem system-ui, -apple-system, sans-serif; }
 .photo-modes button[aria-pressed="true"] { background: #fff; color: var(--ink); }
+.photo-confirm { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 20px; background: #0008; }
+.photo-confirm[hidden] { display: none; }
+.photo-confirm > div { max-width: 340px; padding: 18px; border-radius: 18px; background: rgba(252, 251, 246, .98); color: var(--ink); box-shadow: var(--shadow); }
+.photo-confirm p { margin: 6px 0 14px; color: var(--muted); font-size: .88rem; }
+.photo-confirm .actions { display: flex; justify-content: flex-end; gap: 8px; }
+.photo-confirm button { height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); color: #9d3b1d; font-weight: 650; }
+.photo-confirm button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
 .photo-sheet { position: absolute; z-index: 3; left: 12px; right: 12px; top: 50%; transform: translateY(-50%); max-width: 420px; max-height: 80vh; overflow: auto; margin: 0 auto; padding: 16px; border-radius: 18px; background: rgba(252, 251, 246, .97); color: var(--ink); box-shadow: var(--shadow); }
 .photo-sheet h3 { margin: 0 0 2px; font-size: 1.1rem; }
 .photo-sheet .kicker { margin: 0 0 10px; color: var(--muted); font-size: .85rem; }
@@ -1226,6 +1231,10 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .photo-view[open] { display: flex; flex-direction: column; }
 .photo-view-head { display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 8px) calc(var(--safe-right) + 14px) 8px calc(var(--safe-left) + 10px); }
 .photo-view-head b { flex: 1; } .photo-view-head span { opacity: .75; font-variant-numeric: tabular-nums; }
+#photo-view-said { position: absolute; z-index: 3; left: 50%; top: calc(var(--safe-top) + 64px); transform: translateX(-50%); width: max-content; max-width: 88vw; margin: 0; padding: 10px 16px; border-radius: 14px; background: #1d2b26f2; color: #fff; font-size: .92rem; pointer-events: none; }
+#photo-view-said:empty { display: none; }
+#photo-view-share { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px 0 11px; border-radius: 20px; background: rgba(255, 255, 255, .14); color: #fff; font-size: .86rem; font-weight: 650; }
+#photo-view-share svg { width: 18px; height: 18px; } #photo-view-share span { opacity: 1; } #photo-view-share:disabled { opacity: .5; }
 .photo-view .icon { color: #fff; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: rgba(255, 255, 255, .14); }
 .photo-view-main { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
 .photo-view-main img { position: absolute; left: 50%; top: 50%; max-width: none; transform: translate(-50%, -50%); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

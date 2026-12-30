@@ -82,21 +82,28 @@ export function drawGuide(g, marker, text, [x, y]) {
   g.restore();
 }
 
-// Names and dots in a photo: `base` ('name', 'dot' or 'off') for all but those
-// in `chosen` (key → the same). Names chosen are placed first, and always.
-// handles: those not chosen keep at least their dot. Returns placeLabels's
-// result, the dots among its hits with { dot: true }.
-export function drawNames(g, candidates, { base, chosen, box, unit = 1, blur = 1, limit, handles = false, placements = new Map() }) {
-  const mode = c => { const m = chosen.get(c.f.key) ?? base; return m === 'off' && handles && !chosen.has(c.f.key) ? 'dot' : m; };
-  const named = candidates.filter(c => mode(c) === 'name').map(c => ({ ...c, must: chosen.get(c.f.key) === 'name' })).sort((a, b) => b.must - a.must || a.score - b.score);
-  // Dots for all are as many as the names would be; chosen ones always.
-  const dots = candidates.filter(c => mode(c) === 'dot'), kept = dots.filter(c => chosen.has(c.f.key)), rest = dots.filter(c => !chosen.has(c.f.key)).slice(0, limit);
+// Names in a photo: `base` ('name': as many as there is room for, or 'off') for
+// all but those in `chosen` (key → 'name' or 'off'), which are placed first, and
+// always. others: the points without their name too, to be tapped or taken, where
+// they are not too close together. Returns placeLabels's result, those points
+// among its hits with { dot: true }.
+export function drawNames(g, candidates, { base, chosen, box, unit = 1, blur = 1, limit, others = false, placements = new Map() }) {
+  const named = candidates.filter(c => (chosen.get(c.f.key) ?? base) === 'name').map(c => ({ ...c, must: chosen.get(c.f.key) === 'name' })).sort((a, b) => b.must - a.must || a.score - b.score);
   const result = placeLabels(g, named, { box, unit, blur, placements, limit: Math.max(limit, named.filter(c => c.must).length) });
-  g.save();
-  for (const c of [...kept, ...rest]) { drawDot(g, c, { unit }); result.hits.push({ f: c.f, group: c.group, box: null, x: c.x, y: c.y, dot: true }); }
+  if (!others) return result;
+  const shown = new Set(result.hits.map(h => h.f.key));
+  g.save(); g.lineWidth = 1.5 * unit; g.strokeStyle = 'rgba(0,0,0,.6)'; g.fillStyle = 'rgba(255,255,255,.8)';
+  for (const c of candidates) {
+    if (shown.has(c.f.key) || result.hits.some(h => Math.hypot(h.x - c.x, h.y - c.y) < 16 * unit)) continue;
+    g.beginPath(); g.arc(c.x, c.y, 2.5 * unit, 0, Math.PI * 2); g.stroke(); g.fill();
+    result.hits.push({ f: c.f, group: c.group, box: null, x: c.x, y: c.y, dot: true });
+  }
   g.restore();
   return result;
 }
+// A picture's `unit`, `long` pixels on its long side, for lines and names as
+// large as they were on the screen, where that side was `shown` pixels.
+export const imageUnit = (long, shown) => long / Math.max(480, shown);
 
 // Places and draws up to `limit` labels without overlaps, each at the level
 // (a row above its point) it had before where possible. One that `must` be

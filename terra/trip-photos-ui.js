@@ -4,7 +4,8 @@
 import { tripOf, placeOnTrack, grouped, loadPhotos, loadImage, savePhoto, saveRecord, removePhotos, originalName, googlePhotosLink, applePhotosLink, applePhotosName, SHORTCUT } from './trip-photos.js';
 import { photoMetaFromFile, originalExif, exifBlock, withExif } from '../js/photometa.js';
 import { videoMetaFromFile } from './video-meta.js';
-import { photoStage } from './photo-stage.js';
+import { photoStage, pictureWith } from './photo-stage.js';
+import { sendImage } from './send-image.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
 const $ = id => document.getElementById(id);
@@ -206,6 +207,19 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     if (!p.outline) { lineUp(); return; }
     p.outline.shown = !p.outline.shown; showOutline(); saveRecord(p).catch(() => {});
   };
+  // The picture as shown: with its outline drawn in, or without.
+  const fileName = p => `terra-${new Date(p.time).toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
+  // (Said here: the map's notices are behind the photo.)
+  let saidTimer = 0;
+  const say = message => { clearTimeout(saidTimer); $('photo-view-said').textContent = message; if (message) saidTimer = setTimeout(() => say(''), 4000); };
+  $('photo-view-share').onclick = async () => {
+    const p = here[at], button = $('photo-view-share'), on = !!p.outline?.shown;
+    button.disabled = true;
+    try {
+      const blob = await loadImage(p.id), made = on ? await pictureWith(blob, p.outline, stage.shown()) : blob;
+      if (await sendImage(new File([made], `${fileName(p)}${on ? '-outline' : ''}.jpg`, { type: 'image/jpeg' })) === 'downloaded') say('Image saved in your downloads');
+    } catch { say('The photo could not be saved.'); } finally { button.disabled = false; }
+  };
   $('photo-view-adjust').onclick = () => lineUp();
   // Lined up in the panorama; then back here.
   async function lineUp() {
@@ -213,7 +227,7 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     if (!blob) return;
     const back = () => { const i = here.indexOf(p); if (i >= 0 && !dialog.open) view(i); };
     dialog.close();
-    const opened = await outline(new File([blob], `terra-${new Date(p.time).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jpg`, { type: 'image/jpeg' }), {
+    const opened = await outline(new File([blob], `${fileName(p)}.jpg`, { type: 'image/jpeg' }), {
       saved: p.outline || null, ended: back,
       keep: async data => { await saveRecord({ ...p, outline: { ...data, shown: true } }); p.outline = { ...data, shown: true }; },
     });
