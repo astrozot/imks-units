@@ -8,7 +8,8 @@
 // drawn live on the map. Pause and Stop end the track where you are: when the
 // position is not known yet, Terra waits for it (`closing`). Their times, and
 // Resume's, can be corrected afterwards (Times, in the trip list).
-import { addFix, settle, validLog, trips, removeTrip, joinTrips, logGpx, fixesKey, closeTrip, tripEvents, eventRange, moveEvent, replaceTrip, stillSince, MOVING_EVERY, STILL_EVERY, GOOD_ACCURACY, WORST_ACCURACY, SETTLE_SECONDS } from './position-log.js';
+import { addFix, settle, trips, removeTrip, joinTrips, logGpx, fixesKey, closeTrip, tripEvents, eventRange, moveEvent, replaceTrip, stillSince, MOVING_EVERY, STILL_EVERY, GOOD_ACCURACY, WORST_ACCURACY, SETTLE_SECONDS } from './position-log.js';
+import { tripLog, smallStorage, largeStorage } from './trip-log.js';
 import { pruneTripTracks, loadTripTracks, loadTripTrack, saveTripTrack, retimeTripTrack } from './trip-tracks.js';
 import { placeOnTrack } from './log-trace.js';
 import { tripLines } from './route-store.js';
@@ -40,14 +41,18 @@ const ASKED_FOR = 90000;
 const STATES = ['off', 'on', 'paused', 'stopping'];
 // Where you paused or stopped is looked for this long (ms): later you may be elsewhere.
 const CLOSE_WITHIN = 180000, CLOSE_ENOUGH = 20;
+const UNSAVED = 'The track is not being saved: this device’s storage for Terra is full or disabled. Keep Terra open, and export the trip before closing it.';
 
-export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive, prepareTrip = () => {}, mine = null, dense = () => false, photoCount = () => 0, settlePhotos = async () => async () => {} }) {
+export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive, prepareTrip = () => {}, mine = null, dense = () => false, photoCount = () => 0, settlePhotos = async () => async () => {}, onLog = () => {} }) {
   const saved = remembered('rec', {});
   // state: off | on | paused | stopping; trip: id of the trip being recorded; gap: the next fix follows a pause;
   // closing: when you paused or stopped (ms), while the position there is still looked for.
   let rec = { state: STATES.includes(saved.state) ? saved.state : 'off', trip: Number.isFinite(saved.trip) ? saved.trip : null, gap: !!saved.gap, closing: Number.isFinite(saved.closing) ? saved.closing : null };
   let live = remembered('rec-live', true) === true;
-  let log = validLog(remembered('log', []));
+  // (The recorded trip of another tab counts too.)
+  const store = tripLog({ small: smallStorage, large: largeStorage, active: () => { const other = remembered('rec', {}); return [rec.trip, other?.state !== 'off' ? other?.trip : null].filter(Number.isFinite); }, changed: () => { if (store.unsaved) notice(UNSAVED); update(); } });
+  // Until the finished trips are read (`ready`), only what the small storage has.
+  let log = store.open(), unread = false;
   // Your names for trips, by trip id (a trip without one is called by its day).
   let names = remembered('trip-names', {});
   if (!names || typeof names !== 'object' || Array.isArray(names)) names = {};
@@ -56,7 +61,8 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   let asked = null, askedAt = 0, announceNext = false, watchId = null, ticker = null, seen = null, waiting = null, waitTimer = null, closeWait = null, closeTimer = null, timesOf = null, removing = null;
   if (rec.state !== 'off' && !rec.trip) rec.state = 'off';
 
-  const save = () => remember('log', log);
+  // `removed`: the ids of trips taken out for good.
+  const save = (...removed) => { store.save(log, removed); onLog(); };
   const saveRec = () => remember('rec', rec);
   const current = () => rec.trip ? trips(log).find(t => t.id === rec.trip) ?? null : null;
   const count = () => current()?.fixes.length ?? 0;
@@ -79,7 +85,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       log = outcome.log; save();
       if (outcome.result === 'added' && rec.gap) { rec.gap = false; saveRec(); }
     }
-    if (announce) tell(outcome);
+    if (announce) { if (store.unsaved) notice(UNSAVED); else tell(outcome); }
     update();
     return outcome;
   }
@@ -131,7 +137,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   }
   // The first decision after you asked is the one to report.
   function decided(outcome, explicit) {
-    if (explicit && outcome && ['added', 'same', 'improved'].includes(outcome.result)) { if (askedAt && announceNext) tell(outcome); askedAt = 0; announceNext = false; }
+    if (explicit && outcome && ['added', 'same', 'improved'].includes(outcome.result)) { if (askedAt && announceNext) { if (store.unsaved) notice(UNSAVED); else tell(outcome); } askedAt = 0; announceNext = false; }
   }
   function stopWatch() {
     if (watchId !== null) navigator.geolocation.clearWatch(watchId);
@@ -210,12 +216,13 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   function setState(state, { trip = rec.trip, gap = rec.gap } = {}) {
     rec = { state, trip: state === 'off' ? null : trip, gap: state === 'off' ? false : gap, closing: null };
     clearTimeout(closeTimer); closeWait = null;
-    saveRec(); follow(); update();
+    // (A trip that ended goes to the large storage; one taken up again comes back.)
+    saveRec(); save(); follow(); update();
   }
   $('rec-start').onclick = () => {
     if (!navigator.geolocation) { notice('This browser cannot give your position.'); return; }
-    setState('on', { trip: Date.now(), gap: false }); ask(true);
-    notice('Recording started. Terra adds a point every couple of minutes while it is open.');
+    setState('on', { trip: Date.now(), gap: false }); ask(true); navigator.storage?.persist?.();
+    notice(store.unsaved ? UNSAVED : 'Recording started. Terra adds a point every couple of minutes while it is open.');
   };
   $('rec-pause').onclick = () => beginClosing('paused');
   // (Resumed before the place of the pause was found: the last point is where you paused.)
@@ -233,9 +240,14 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     // The track along the trails is built now and kept, so Show opens it at once.
     if (trip?.fixes.length > 1) prepareTrip(described(trip));
     changed();
-    const saved = trip && trip.fixes.length > 1 ? `Trip saved: ${plural(trip.fixes.length, 'point')}.` : 'Recording stopped.';
-    if (!missed && trip?.fixes.length > 1 && offerEarlier(trip, saved)) return;
-    notice([saved, said].filter(Boolean).map(text => t(text)).join(' '), trip?.fixes.length > 1 ? { label: 'Show', run: () => showTrip(described(trip)) } : undefined);
+    const say = () => {
+      if (store.unsaved) { notice(UNSAVED, trip?.fixes.length > 1 ? { label: 'Export', run: () => exportTrip(trip) } : undefined); return; }
+      const saved = trip && trip.fixes.length > 1 ? `Trip saved: ${plural(trip.fixes.length, 'point')}.` : 'Recording stopped.';
+      if (!missed && trip?.fixes.length > 1 && offerEarlier(trip, saved)) return;
+      notice([saved, said].filter(Boolean).map(text => t(text)).join(' '), trip?.fixes.length > 1 ? { label: 'Show', run: () => showTrip(described(trip)) } : undefined);
+    };
+    // (No room beside the settings: it may still fit in the large storage.)
+    if (store.unsaved) store.flush().then(say); else say();
   }
 
   // --- Correcting the times --------------------------------------------------------
@@ -336,15 +348,15 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     const trip = current(), n = trip?.fixes.length ?? 0, { state } = rec, finding = rec.closing !== null;
     const chip = $('rec-chip');
     chip.hidden = state === 'off';
-    chip.dataset.state = state;
+    chip.dataset.state = state; chip.classList.toggle('unsaved', store.unsaved);
     $('rec-add').hidden = state !== 'on';
-    $('rec-chip-text').textContent = finding ? t('Keep Terra open: finding your position…') : state === 'on' ? parts('Recording', plural(n, 'point'), span(Date.now() - (trip?.start ?? rec.trip))) : parts('Paused', plural(n, 'point'));
+    $('rec-chip-text').textContent = store.unsaved ? t('Not saved: storage full') : finding ? t('Keep Terra open: finding your position…') : state === 'on' ? parts('Recording', plural(n, 'point'), span(Date.now() - (trip?.start ?? rec.trip))) : parts('Paused', plural(n, 'point'));
     $('locate').classList.toggle('logging', state === 'on');
     const tab = $('open-track'); tab.classList.toggle('recording', state === 'on'); tab.classList.toggle('paused', state === 'paused');
     const panel = $('rec-panel'); panel.dataset.state = state;
     $('rec-title').textContent = { off: 'Not recording', on: 'Recording', paused: 'Paused', stopping: 'Stopped' }[state];
     const last = trip?.fixes.at(-1);
-    $('rec-detail').textContent = state === 'off' ? 'Start when you set off; Terra must stay open (the screen may lock in between).'
+    $('rec-detail').textContent = store.unsaved ? UNSAVED : state === 'off' ? 'Start when you set off; Terra must stay open (the screen may lock in between).'
       : finding ? 'Finding where you are, to end the track there: keep Terra open.'
       : parts(`Since ${clock(trip?.start ?? rec.trip)}`, plural(n, 'point'), last ? `last at ${clock(last[0])}` : '');
     for (const [id, shown] of [['rec-start', state === 'off'], ['rec-pause', state === 'on'], ['rec-resume', state === 'paused'], ['rec-stop', state === 'on' || state === 'paused'], ['rec-finish', state === 'stopping'], ['rec-times', trip ? tripEvents(trip.fixes, stateOf(trip)).length > 0 && !finding : state === 'off' && trips(log).length > 0], ['rec-now', state === 'on'], ...['rec-show', 'rec-edit'].map(id => [id, state === 'off' ? trips(log).at(-1)?.fixes.length > 1 : n > 1])]) $(id).hidden = !shown;
@@ -356,14 +368,14 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     $('log-hint').hidden = state === 'off';
     showLive(live && state !== 'off' && trip ? trip.fixes : null);
     if (!$('log-sheet').hidden) draw();
-    clearInterval(ticker); ticker = state === 'on' ? setInterval(() => { if (!document.hidden) $('rec-chip-text').textContent = parts('Recording', plural(count(), 'point'), span(Date.now() - (current()?.start ?? rec.trip))); }, 30000) : null;
+    clearInterval(ticker); ticker = state === 'on' ? setInterval(() => { if (!document.hidden && !store.unsaved) $('rec-chip-text').textContent = parts('Recording', plural(count(), 'point'), span(Date.now() - (current()?.start ?? rec.trip))); }, 30000) : null;
   }
 
   // (Not under your fingers while you set a time, unless `now`.)
   function draw(now = false) {
     if (!now && $('log-list').querySelector('.log-times input:focus, .log-times [data-changed]')) return;
     const all = trips(log), list = all.slice().reverse();
-    $('log-empty').textContent = list.length ? '' : 'No trips yet. Start recording when you set off.';
+    $('log-empty').textContent = unread ? 'Your finished trips could not be read. Open this panel again, or reopen Terra, to try once more.' : !store.loaded ? 'Reading your trips…' : list.length ? '' : 'No trips yet. Start recording when you set off.';
     $('log-list').replaceChildren(...list.flatMap(trip => {
       const li = document.createElement('li'), row = document.createElement('button'), earlier = all[all.indexOf(trip) - 1];
       const recording = trip.id === rec.trip && rec.state !== 'off';
@@ -398,7 +410,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
         join.title = `Join with the trip before (${dayName(earlier.start)}, ${clock(earlier.start)})`;
         join.onclick = () => {
           const before = log, beforeRec = { ...rec }, beforeNames = { ...names };
-          log = joinTrips(log, earlier, trip); save();
+          log = joinTrips(log, earlier, trip); save(trip.id);
           // The joined trip keeps the earlier one's name, else the later one's.
           if (!names[earlier.id] && names[trip.id]) { names = { ...names, [earlier.id]: names[trip.id] }; saveNames(); }
           if (rec.trip === trip.id) { rec.trip = earlier.id; saveRec(); }
@@ -431,7 +443,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     removing = null;
     if (photos) try { back = await settlePhotos(trip, photos === 'keep'); } catch { notice('The photos could not be changed: the trip was not removed.'); draw(true); return; }
     const before = log, beforeRec = { ...rec }, recording = trip.id === rec.trip && rec.state !== 'off';
-    log = removeTrip(log, trip); save();
+    log = removeTrip(log, trip); save(trip.id);
     if (recording) setState('off'); else { update(); draw(true); }
     changed();
     notice(photos === 'keep' ? 'Trip removed, photos kept.' : photos ? 'Trip and photos removed.' : 'Trip removed.', { label: 'Undo', run: async () => {
@@ -462,11 +474,18 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
 
   // Tracks kept for trips that are gone (removed, joined onto another). Only
   // at start, so a removal can still be undone without rebuilding.
-  pruneTripTracks(trips(log).map(t => t.id)).catch(() => {});
-  {
+  function prune() {
+    pruneTripTracks(trips(log).map(t => t.id)).catch(() => {});
     const ids = new Set(trips(log).map(t => String(t.id)));
     if (Object.keys(names).some(id => !ids.has(id))) { names = Object.fromEntries(Object.entries(names).filter(([id]) => ids.has(id))); saveNames(); }
   }
+
+  // The finished trips read, and put together with what is in memory.
+  async function read(current = () => log) {
+    try { log = await store.load(current); unread = false; } catch (error) { console.warn('Trips not read', error); unread = true; }
+    onLog(); update(); changed();
+  }
+  const ready = read().then(() => { if (store.complete) prune(); });
 
   // --- All trips on the map (my-map.js) ---------------------------------------------
   // Each along the trails where its track was built (shown, or when recording
@@ -497,8 +516,14 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   onLanguageChange(() => { update(); changed(); });
 
   return {
-    // Re-read: another tab may have recorded meanwhile.
-    opened() { removing = null; log = validLog(remembered('log', log)); update(); draw(true); },
+    // Re-read, if another tab has recorded meanwhile, or if it could not be read before.
+    opened() {
+      removing = null; update(); draw(true);
+      const other = store.loaded ? store.outside() : null, was = log;
+      if (other || unread) read(() => other && log === was ? other : log).then(() => draw(true));
+    },
+    // All points, once `ready`; `complete`: nothing is missing, so what belongs to no trip may go.
+    ready, get complete() { return store.complete; }, get log() { return log; },
     // Your name for a trip ('' for none): returns what the trip is now called.
     rename(id, name) {
       name = String(name || '').trim().slice(0, 80);
@@ -522,7 +547,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
     start() {
       if (rec.state === 'stopping' && rec.closing === null) rec.closing = 0;
       if (rec.state === 'on') ask(false);
-      follow(); close(null); update(); changed(); setTimeout(rebuildRecent, 8000);
+      follow(); close(null); update(); setTimeout(rebuildRecent, 8000);
     },
   };
 }

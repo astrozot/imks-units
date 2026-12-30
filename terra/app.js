@@ -38,7 +38,6 @@ import { paceLearner } from './pace-ui.js';
 import { areaContains, areaOutline, savedAlong, replaces } from './offline-route.js';
 import { positionLog } from './log-ui.js';
 import { keeper } from './keep-ahead.js';
-import { validLog } from './position-log.js';
 import { logPositionAt } from './photo-place.js';
 import { myMap } from './my-map.js';
 import { savedRoutes } from './saved-routes.js';
@@ -172,7 +171,7 @@ const viewer = mountainViewer({
   resolveArea: panoramaArea,
   search, unlabelledNames,
   // Where a photo was taken, from the trip log at its time (a guess: fixes are minutes apart).
-  positionAt: time => logPositionAt(validLog(remembered('log', [])), time),
+  positionAt: time => logPositionAt(positions.log, time),
   labels: () => settings.labels,
   skyline: () => settings.skyline,
   weather: () => settings.weather,
@@ -1135,13 +1134,13 @@ const offerRouteSave = () => navigator.onLine && shellReady && !busyDownload() &
 // Recently viewed places work offline too: their detailed tiles are kept (keep-ahead.js).
 const around = keeper({ url: tile => shellReady ? `${new URL(`tiles/auto/${tile}`, location.href).href}?keep=1` : null });
 // --- Track recorder: fixes taken only while Terra is open --------------------------
-const positions = positionLog({ notice, remember: (key, value) => { remember(key, value); if (key === 'log') photos?.update(); }, remembered, openSheet, mine,
+const positions = positionLog({ notice, remember, remembered, onLog: () => photos?.update(), openSheet, mine,
   showTrip: (trip, options) => { openSheet('route-sheet'); planner.rebuild(trip, options); },
   showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip), dense: () => follow.active, photoCount: trip => photos?.count(trip) ?? 0, settlePhotos: (trip, keep) => photos.settle(trip, keep) });
 learner = paceLearner({ remember, remembered, trips: () => positions.all(), measured: trip => planner.measured(trip), shown: () => planner.shownTrip(), settings: () => settings,
   changed: () => { showPaces(); planner.refresh(); } });
 photos = tripPhotos({ notice, trips: () => positions.all(), shown: () => planner.shownTrip(), changed: () => positions.photosChanged(), outline: outlinePhoto, reveal: place => revealPlace(place, 15), remember, remembered,
-  positionAt: (time, maxGap) => logPositionAt(validLog(remembered('log', [])), time, { maxGap })?.place ?? null,
+  positionAt: (time, maxGap) => logPositionAt(positions.log, time, { maxGap })?.place ?? null,
   openSheet, closeSheet: () => closeSheet(), aim: () => visiblePoint(), centre: () => centerPoint() });
 const saved = savedRoutes({ notice, remember, remembered, planner, mine });
 // --- Where am I: your position to read out, copy or send ----------------------------
@@ -2038,9 +2037,8 @@ async function start() {
   for (const id of ['open-packs', 'open-settings', 'open-mountains', 'open-route', 'open-track', 'open-places']) $(id).disabled = false;
   positions.start();
   friends.start();
-  // (Not when the log could not be read: the photos would go with it.)
-  photos.start({ prune: Array.isArray(remembered('log', null)) });
-  learner.start({ prune: Array.isArray(remembered('log', null)) });
+  // (Nothing of trips that are gone is dropped when some could not be read.)
+  positions.ready.then(() => { photos.start({ prune: positions.complete }); learner.start({ prune: positions.complete }); });
   announceUpdate();
   if (await reportInterrupted()) return;
   // Offline maps live behind the status cloud: say so once, until an area is saved.

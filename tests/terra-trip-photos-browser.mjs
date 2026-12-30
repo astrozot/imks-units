@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { dropTrips } from './terra-log-helper.mjs';
 import { exifBlock, withExif, readPhotoMeta } from '../js/photometa.js';
 let chromium;
 for (const name of [process.env.PLAYWRIGHT && path.join(process.env.PLAYWRIGHT, 'index.mjs'), 'playwright-core', 'playwright'].filter(Boolean)) { try { ({ chromium } = await import(name)); break; } catch {} }
@@ -142,7 +143,7 @@ try {
     await page.click('#photo-view-remove'); await page.click('#photo-view-remove'); await page.waitForFunction(n => document.querySelectorAll('#trip-photo-strip button').length === n, before); await page.click('#photo-view-close');
   }
   // The trip removed: its photos go at the next start, not before (Undo).
-  await page.evaluate(() => { const list = JSON.parse(localStorage.getItem('terra:log')); localStorage.setItem('terra:log', JSON.stringify(list.slice(7))); });
+  await dropTrips(page, [T]);
   const left = () => page.evaluate(() => new Promise(resolve => { const r = indexedDB.open('terra-photos', 1); r.onsuccess = () => { const s = r.result.transaction(['photos', 'images']), a = s.objectStore('photos').count(), b = s.objectStore('images').count(); s.oncomplete = () => resolve([a.result, b.result]); }; }));
   assert.deepEqual(await left(), [2, 2]); await ready(); for (const until = Date.now() + 5000; (await left())[0];) { assert.ok(Date.now() < until, 'Pruned'); await page.waitForTimeout(100); } assert.deepEqual(await left(), [0, 0]);
   assert.deepEqual(errors, []);

@@ -1,7 +1,7 @@
 // Terra's position log (fixes taken only while the app is open) and the
 // statistics of tracks with times (speeds, climbing rates, pace).
 import assert from 'node:assert/strict';
-import { addFix, settle, validLog, trips, removeTrip, joinTrips, logGpx, distance, fixesKey, LOG_LIMIT } from '../terra/position-log.js';
+import { addFix, settle, validLog, trips, removeTrip, joinTrips, logGpx, distance, fixesKey } from '../terra/position-log.js';
 import { planPairs, assemble, believable, despike, skippable, fitTrace, waypointsOf, moveWaypoint, insertWaypoint, removeWaypoint, setStraight, editableStretch, extendWaypoints } from '../terra/log-trace.js';
 import { timedStretches, trackStats, nearestPace } from '../terra/track-stats.js';
 import { resample, walkingSeconds, lineLength } from '../terra/route-profile.js';
@@ -65,7 +65,7 @@ const add = (log, f, explicit = false) => addFix(log, f, { explicit, trip: T0 })
   ({ log, result } = addFix(log, fix(24.4, .0021), { trip: T + 1 })); assert.equal(result, 'added');
   assert.equal(log.length, 7);
   assert.deepEqual(validLog([...log, ['x'], [1, 200, 0]]), log);
-  assert.ok(validLog(Array.from({ length: LOG_LIMIT + 5 }, (_, i) => [i, 10, 45, 5, 0])).length === LOG_LIMIT);
+  assert.ok(validLog(Array.from({ length: 30000 }, (_, i) => [i, 10, 45, 5, 0])).length === 30000);
   const list = trips(log);
   assert.deepEqual(list.map(t => [t.id, t.fixes.length, t.pauses]), [[T, 6, 1], [T + 1, 1, 0]]);
   // Join and split again by removing.

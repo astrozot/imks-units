@@ -747,6 +747,7 @@ html.short-view.pano-open { background: #16201e; }
 .route-steepest i { width: 12px; height: 4px; border-radius: 2px; }
 .rec-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #d0213f; }
 .rec-chip[data-state="on"] .rec-dot, .rec-panel[data-state="on"] .rec-dot { animation: rec-pulse 2s ease-in-out infinite; }
+.rec-chip.unsaved { background: #9d3b1d; color: #fff; }
 .rec-chip[data-state="paused"] .rec-dot, .rec-panel[data-state="paused"] .rec-dot { border-radius: 2px; background: linear-gradient(90deg, #b06a00 0 35%, transparent 35% 65%, #b06a00 65%); }
 .rec-panel[data-state="off"] .rec-dot { background: var(--muted); opacity: .5; }
 .rec-panel { padding: 10px 12px 12px; border-radius: 14px; background: var(--sunken); }

@@ -4,7 +4,6 @@
 // (log-trace.js). Pure functions (tested in Node).
 // An entry is [time ms, lon, lat, accuracy m, trip id, gap]: the trip id is
 // the time the trip was started; gap = 1 on the first fix after a pause.
-export const LOG_LIMIT = 20000;
 // Fixes less accurate than this are never logged: they are Wi-Fi or cell
 // positions, not GPS (uncertain GPS fixes are logged with their accuracy;
 // the trace treats them loosely, log-trace.js).
@@ -46,7 +45,7 @@ const validEntry = e => Array.isArray(e) && e.length >= 3 && e.slice(0, 3).every
 // split where no fix was taken for `gapHours`.
 export function validLog(value, { gapHours = 4, dayOf = t => new Date(t).toDateString() } = {}) {
   if (!Array.isArray(value)) return [];
-  const list = value.filter(validEntry).map(e => [Math.round(e[0]), +e[1].toFixed(6), +e[2].toFixed(6), Number.isFinite(e[3]) ? Math.round(e[3]) : null, Number.isFinite(e[4]) ? e[4] : null, e[5] ? 1 : 0]).sort((a, b) => a[0] - b[0]).slice(-LOG_LIMIT);
+  const list = value.filter(validEntry).map(e => [Math.round(e[0]), +e[1].toFixed(6), +e[2].toFixed(6), Number.isFinite(e[3]) ? Math.round(e[3]) : null, Number.isFinite(e[4]) ? e[4] : null, e[5] ? 1 : 0]).sort((a, b) => a[0] - b[0]);
   let trip = null, last = null;
   for (const e of list) {
     if (e[4] !== null) { last = e; continue; }
@@ -82,7 +81,7 @@ export function addFix(log, fix, { explicit = false, trip = null, gap = false, d
     if (!explicit && seconds < STILL_EVERY && !(seconds >= (dense ? DENSE_EVERY : MOVING_EVERY) && moved > noise)) return { log, result: 'recent', moved, seconds, noise };
     if (dense && !last[5] && last[0] !== keep && before?.[4] === entry[4] && entry[0] - before[0] <= MOVING_EVERY * 1000 && aside(before, last, entry) <= Math.min(15, Math.max(8, last[3] ?? 0))) return { log: [...log.slice(0, -1), entry], result: 'added' };
   }
-  return { log: [...log, entry].slice(-LOG_LIMIT), result: 'added' };
+  return { log: [...log, entry], result: 'added' };
 }
 
 // Waiting for a well determined position once a point is due: `waiting` is
@@ -148,7 +147,7 @@ export function closeTrip(log, trip, fix, at, gap = false) {
     if ((last[3] ?? 99) < entry[3]) entry.splice(1, 3, last[1], last[2], last[3]);
     if (entry[0] - last[0] < 60000 && !last[5] && log.at(-2)?.[4] === trip) return [...log.slice(0, -1), entry];
   }
-  return [...log, entry].slice(-LOG_LIMIT);
+  return [...log, entry];
 }
 // The first and last fix of the stretch between pauses that fix i is in.
 function stretchAt(fixes, i) {

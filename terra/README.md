@@ -534,9 +534,13 @@ with the one before. *Edit track*, and the pencil beside each trip, open it read
 to be corrected (points moved, removed or added). A chip under the top bar shows the state while a trip is
 recorded or paused, and *Show the track while recording* draws the trip live
 (a red line with a thin dark core; along a planned route the core is drawn
-over the orange line, so the stretch already walked shows there too). The log stays in this browser (`terra:log`, entries
-`[time, lon, lat, accuracy, trip id, gap]`, at most 20 000; older entries
-without a trip are grouped by day, split after four hours). The export icon beside a trip writes
+over the orange line, so the stretch already walked shows there too). The log stays in this browser (entries
+`[time, lon, lat, accuracy, trip id, gap]`; old entries
+without a trip are grouped by day, split after four hours). The trip being recorded is in
+localStorage (`terra:log`), where each point is written at once; when it stops it moves to
+IndexedDB (`terra-log`, one record per trip), which has room for any number of trips, and
+leaves localStorage only once read back equal (trip-log.js). If a point cannot be stored,
+a notice and the chip say so: Terra must then stay open until the trip is exported. The export icon beside a trip writes
 its recorded points as GPX; *Export* in the route sheet writes its track along
 the trails.
 
@@ -1893,6 +1897,7 @@ PLAYWRIGHT=/path/to/playwright-core node tests/terra-slope-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-share-browser.mjs
 node tests/terra-walk-pace.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-pace-browser.mjs
+node tests/terra-trip-log.mjs
 node tests/terra-trip-photos.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-trip-photos-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-photos-browser.mjs

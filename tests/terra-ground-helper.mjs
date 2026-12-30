@@ -1,5 +1,6 @@
 // What the Terra tests "on the ground" share: a site, a phone with a position
 // that can be moved, and synthetic map sources that can fail or be slow.
+import { wholeLog } from './terra-log-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -51,7 +52,7 @@ export async function onTheGround(run, { zoom = 14, store = {} } = {}) {
     const ready = async () => { await page.waitForFunction(() => !document.querySelector('#open-packs').disabled); await page.evaluate(async () => { window.terraTestMap = (await import('/terra/app.js')).map; }); };
     const text = (id, pattern) => page.waitForFunction(([id, source]) => new RegExp(source).test(document.querySelector(id).textContent), [id, pattern.source]).catch(async error => { throw new Error(`${id} ${pattern}: ${await page.textContent(id)} | ${await page.textContent('#notice')} (${error.message.split('\n')[0]})`); });
     const stand = (x, y, accuracy = 5) => context.setGeolocation({ longitude: at(x, y)[0], latitude: at(x, y)[1], accuracy });
-    const log = () => page.evaluate(() => JSON.parse(localStorage.getItem('terra:log') || '[]'));
+    const log = () => wholeLog(page);
     const shot = name => process.env.TERRA_GROUND_SCREENSHOT ? page.screenshot({ path: `${process.env.TERRA_GROUND_SCREENSHOT}-${name}.png` }) : null;
     await page.goto(`${origin}/terra/`); await ready();
     // (The first visit starts without the service worker: a reload has it from the start.)

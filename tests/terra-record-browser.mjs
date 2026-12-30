@@ -37,11 +37,22 @@ await onTheGround(async ({ page, text, log, shot }) => {
   assert.deepEqual(await minutes(), [0, 10, 40, 50, 60]);
   await set('resume', '09:35'); await text('#notice', /^Resumed at .*corrected/); assert.deepEqual(await minutes(), [0, 10, 35, 40, 50, 60]);
   await set('stop', '09:55'); await text('#notice', /^Stopped at .*corrected/); assert.deepEqual(await minutes(), [0, 10, 35, 40, 50, 55]);
-  await page.click('#notice button'); await page.waitForFunction(() => JSON.parse(localStorage.getItem('terra:log')).length === 6 && document.querySelector('.log-times input[data-event="stop"]')?.value === '10:00'); assert.deepEqual(await minutes(), [0, 10, 35, 40, 50, 60]);
+  await page.click('#notice button'); await page.waitForFunction(() => document.querySelector('.log-times input[data-event="stop"]')?.value === '10:00'); assert.deepEqual(await minutes(), [0, 10, 35, 40, 50, 60]);
   await set('stop', '08:00'); await text('#notice', /Choose a time between/); assert.deepEqual(await minutes(), [0, 10, 35, 40, 50, 60]);
   await page.click('#log-list .log-trip'); await text('#route-note', /likely walk/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 }, { store: { log: [f(0, 1000, 2000), f(10, 1500, 2000), f(20, 1500, 2004), f(40, 1800, 2000, 1), f(50, 2000, 2200), f(60, 2000, 2500)] } });
+// Finished trips are in the large storage, the one being recorded in the small one. A point
+// that cannot be stored is said; the trip is still saved when it stops.
+await onTheGround(async ({ page, text, stand, log, shot, ready }) => {
+  const small = () => page.evaluate(() => JSON.parse(localStorage.getItem('terra:log')).length);
+  await page.waitForFunction(() => localStorage.getItem('terra:log') === '[]'); assert.equal((await log()).length, 3);
+  await page.click('#open-track'); await page.waitForSelector('#log-list .log-trip'); await page.click('#rec-start'); await text('#rec-chip-text', /1 point/); assert.equal(await small(), 1);
+  await page.evaluate(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key === 'terra:log' && value.length > (this.getItem(key)?.length ?? 0)) throw new DOMException('Full', 'QuotaExceededError'); return set.call(this, key, value); }; });
+  await stand(1400, 2000); await page.click('#rec-now'); await text('#rec-chip-text', /^Not saved: storage full/); await text('#notice', /The track is not being saved/); await text('#rec-detail', /export the trip before closing/); assert.equal(await small(), 1); await shot('unsaved');
+  await page.click('#rec-stop'); await text('#notice', /Trip saved: 2 points/); assert.ok(await page.isHidden('#rec-chip')); assert.equal(await small(), 0);
+  await page.reload(); await ready(); assert.equal((await log()).length, 5); await page.click('#open-track'); await page.waitForFunction(() => document.querySelectorAll('#log-list .log-trip').length === 2);
+}, { store: { log: [f(0, 1000, 2000), f(10, 1500, 2000), f(20, 1500, 2004)] } });
 // The trip list: two trips, the later first.
 await onTheGround(async ({ page, shot }) => {
   await page.click('#open-track'); await page.locator('#log-list').scrollIntoViewIfNeeded(); await shot('trips');
@@ -56,4 +67,4 @@ await onTheGround(async ({ page, shot }) => {
   await page.waitForFunction(() => document.querySelector('#log-list .log-remove').querySelector('svg'));
   for (const width of [390, 320]) { await page.setViewportSize({ width, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#log-list').scrollWidth <= document.querySelector('#log-list').clientWidth), true, `fits ${width}`); await shot(`trips-${width}`); }
 }, { store: { log: [[T - 1440 * MIN, ...at(1000, 2000), 8, T - 1440 * MIN, 0], [T - 1380 * MIN, ...at(1500, 2000), 8, T - 1440 * MIN, 0], f(0, 1000, 2000), f(10, 1500, 2000), f(20, 1500, 2004), f(40, 1800, 2000, 1), f(50, 2000, 2200), f(60, 2000, 2500)] } });
-console.log('Terra recorder: position asked without a point, waiting for the end of a stretch, corrected times passed.');
+console.log('Terra recorder: position asked without a point, waiting for the end of a stretch, corrected times, both storages and a full one passed.');

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { dropTrips } from './terra-log-helper.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
@@ -655,6 +656,7 @@ try {
   console.log('Position log rebuilt offline with statistics passed.');
   // Editing a trip: the waypoints change, the line is traced again from them
   // (offline, on the device). Five fixes along the hiking path, 5 min apart.
+  await dropTrips(page);
   await page.evaluate(([a, b]) => {
     const t0 = Date.parse('2026-07-05T07:00:00Z');
     localStorage.setItem('terra:log', JSON.stringify(Array.from({ length: 5 }, (_, i) => [t0 + i * 300000, a.lng + (b.lng - a.lng) * i / 4, a.lat + (b.lat - a.lat) * i / 4, 8, t0, 0])));
