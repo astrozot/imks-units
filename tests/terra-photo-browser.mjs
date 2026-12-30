@@ -237,7 +237,7 @@ try {
   assert.ok(off < 150, `found ${Math.round(off)} m from where the photo was taken (fit ${JSON.stringify({ rms: s.fit?.rms, uncertainty: s.fit?.uncertainty })})`);
   assert.ok(terrainFeaturePosition(s.built, ...s.place).distance < 40, 'the view was built at the place found');
   assert.match(await page.locator('.photo-status').textContent(), /place/);
-  await page.click('.photo-panel [data-act="close"]');
+  await page.click('#mountain-close');
   assert.equal(await state(), undefined);
   assert.equal(await page.locator('#mountain-dialog').isHidden(), true, 'back on the map');
 
@@ -263,7 +263,7 @@ try {
 
   // --- 3. Saved: the photo's own size, as a JPEG.
   const download = page.waitForEvent('download');
-  await page.click('.photo-panel [data-act="save"]');
+  await page.click('.photo-save');
   const saved = await fs.readFile(await (await download).path());
   assert.deepEqual(jpegSize(saved), [1200, 900]);
   // Its metadata: the photo's own place (taken as exact), the terrain
@@ -279,12 +279,12 @@ try {
 
   // --- 4. Names one by one.
   const saveNow = async () => {
-    const wait = page.waitForEvent('download'); await page.click('.photo-panel [data-act="save"]');
+    const wait = page.waitForEvent('download'); await page.click('.photo-save');
     const file = await wait; return { name: file.suggestedFilename(), bytes: await fs.readFile(await file.path()) };
   };
   const drawn = async () => Object.fromEntries((await state()).dots.map(d => [d.name, d.named ? 'name' : 'dot']));
   const frames = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-  await page.click('.photo-panel [data-act="mode"]'); await frames();
+  await page.click('.photo-panel [data-stage="view"]'); await frames();
   const before = await drawn();
   assert.equal(before.Alpha, 'name'); assert.equal(before.Bravo, 'name');
   const alpha = (await state()).dots.find(d => d.name === 'Alpha');
@@ -312,7 +312,7 @@ try {
   const plain = await saveNow();
   assert.equal(plain.name, 'IMG_0001.jpg', 'nothing drawn: the photo itself');
   assert.ok(Math.abs(readPhotoMeta(plain.bytes).gps.heading - 100) < .3);
-  await page.click('.photo-panel [data-act="close"]');
+  await page.click('#mountain-close');
 
   // --- 5. The shutter.
   await page.evaluate(() => { window.phoneMoves = true; });
@@ -337,7 +337,7 @@ try {
   await drag([500, 300], [560, 300]);
   const turned = (look((await state()).rotation)[0] - look(s.rotation)[0] + 540) % 360 - 180;
   assert.ok(turned < -1 && turned > -15, `dragging right turns the outline (${turned}°)`);
-  await page.click('.photo-panel [data-act="mode"]'); await frames();
+  await page.click('.photo-panel [data-stage="view"]'); await frames();
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'shot.png') });
   const shotFile = await saveNow(), sm = readPhotoMeta(shotFile.bytes), now = await state();
   assert.match(shotFile.name, /^terra-\d{4}-\d\d-\d\d-\d{6}-outline\.jpg$/);
@@ -350,7 +350,7 @@ try {
     const g = c.getContext('2d'); g.drawImage(image, 0, 0); return [[5, 5], [5, 890]].map(([x, y]) => [...g.getImageData(x, y, 1, 1).data]);
   }, `data:image/jpeg;base64,${shotFile.bytes.toString('base64')}`);
   assert.ok(colours[0][0] > 200 && colours[0][2] < 60 && colours[1][2] > 200 && colours[1][0] < 60, JSON.stringify(colours));
-  await page.click('.photo-panel [data-act="close"]');
+  await page.click('#mountain-close');
   await page.waitForSelector('#pano-shutter:not([hidden])');
   assert.equal(await state(), undefined);
 
@@ -414,10 +414,14 @@ try {
   const painted = () => page.evaluate(() => { const c = document.querySelector('#photo-view-overlay'); if (!c.width) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n; });
   const drawnOver = on => page.waitForFunction(on => { const c = document.querySelector('#photo-view-overlay'); return on ? c.width > 0 : c.width === 0; }, on);
   await page.locator('#trip-photo-strip button').first().click(); assert.equal(await pressed(), 'false');
-  await page.click('#photo-view-outline'); await page.waitForSelector('.photo-sheet:not([hidden])'); await page.click('.photo-sheet [data-act="go"]'); await settled();
+  await page.click('#photo-view-outline'); await page.waitForSelector('.photo-sheet:not([hidden])'); await page.click('.photo-sheet [data-act="go"]');
+  // Until the names have come, their tab breathes and there is nothing to save yet.
+  const early = await page.evaluate(() => { const s = window.terraPhotoState(); return { labels: s.labels, busy: document.querySelector('.photo-panel [data-stage="view"]').getAttribute('aria-busy'), save: document.querySelector('.photo-save').disabled }; });
+  if (!early.labels) assert.deepEqual(early, { labels: 0, busy: 'true', save: true }); await settled(); await page.waitForSelector('.photo-save:enabled');
   canvasBox = await page.locator('#mountain-canvas').boundingBox();
-  await drag([800, 200], [760, 215]); await pin('Alpha'); await page.click('.photo-panel [data-act="choose"]'); await row('Bravo').locator('[data-mode="off"]').click(); await row('Charlie').locator('[data-mode="name"]').click();
-  const left = await state(); await page.click('.photo-panel [data-act="save"]');
+  await drag([800, 200], [760, 215]); await pin('Alpha'); await page.click('.photo-panel [data-stage="view"]'); await page.click('.photo-panel [data-act="choose"]'); await row('Bravo').locator('[data-mode="off"]').click(); await row('Charlie').locator('[data-mode="name"]').click();
+  assert.equal(await page.getAttribute('.photo-panel [data-stage="view"]', 'aria-busy'), 'false'); if (process.env.SHOTS) { await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(300); await page.screenshot({ path: path.join(process.env.SHOTS, 'names-tab.png') }); await page.click('.photo-panel [data-stage="align"]'); await page.waitForTimeout(300); await page.screenshot({ path: path.join(process.env.SHOTS, 'align-tab.png') }); await page.setViewportSize({ width: 1000, height: 800 }); }
+  const left = await state(); await page.click('.photo-save');
   await page.waitForFunction(() => document.querySelector('#photo-view').open && document.querySelector('#mountain-dialog').hidden); assert.equal(await pressed(), 'true'); await drawnOver(true); await frames(); assert.ok(await painted() > 500, `drawn over the photo (${await painted()})`);
   // After a reload: still shown; hidden, it stays hidden.
   await openTripPhoto(); await page.locator('#trip-photo-strip button').first().click(); assert.equal(await pressed(), 'true'); await drawnOver(true); await page.waitForTimeout(300);
@@ -427,7 +431,7 @@ try {
   // Adjusted from where it was left; closed without saving, it stays as kept.
   await page.click('#photo-view-adjust'); await settled(); const resumed = await state();
   assert.equal(resumed.stage, 'align'); left.rotation.forEach((v, i) => near(resumed.rotation[i], v, 1e-9, 'rotation')); near(resumed.focal, left.focal, 1e-9); assert.deepEqual(resumed.pins, left.pins); assert.deepEqual(resumed.chosen, left.chosen);
-  await page.click('.photo-panel [data-act="close"]'); await page.waitForFunction(() => document.querySelector('#photo-view').open); assert.equal(await pressed(), 'true'); await page.click('#photo-view-close');
+  await page.click('#mountain-close'); await page.waitForFunction(() => document.querySelector('#photo-view').open); assert.equal(await pressed(), 'true'); await page.click('#photo-view-close');
 
   assert.deepEqual(errors, []);
   console.log(`terra photo outline: ok (place found ${Math.round(off)} m from the truth, from ${Math.round(terrainFeaturePosition(opened, ...TRUE).distance)} m away)`);

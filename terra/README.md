@@ -792,7 +792,7 @@ the photo library, so Terra never finds photos by itself.
   keeps them with the photo as data (the camera, pins and choices, the line and the
   names), not in the picture, and they are drawn over it without a panorama, also
   offline. From then on *Outline* shows or hides them, as last left for each photo, and
-  *Adjust* goes on from where you were. **Save as image** (after **Done**) makes a copy with
+  *Adjust* goes on from where you were. **Image** (under **Names**) saves a copy with
   them drawn in.
 - A photo is placed where it says it was taken; without a position (iPhones leave
   it out unless *Options › Location* is on in the picker), at its time along the track.
@@ -1625,21 +1625,22 @@ phone's back gesture or Escape returns to the map.
 **shutter** takes what the camera shows, with the phone's attitude and lens at
 that moment, and freezes it under the outline. A photo taken earlier is opened
 with Options › **Outline a photo…** (or pasted, or dropped on the page). Either
-way the photo then stays still and the outline is corrected over it: drag to
-turn it, pinch to size it, twist to level it (a double tap undoes size and tilt,
+way there are two tabs. In **Line up** the photo stays still and the outline is corrected over it: drag to
+turn it, pinch to size it, twist to level it (**Reset** or a double tap undoes size and tilt,
 unless summits are pinned), or drag summits' dots onto the
-summits in the photo. **Done** shows the picture exactly as it is saved.
+summits in the photo. **Names** shows the picture exactly as it is saved; the tab breathes
+until the names have been found, and **Save** waits for them.
 Tap a label, or open **Choose names** (everything in the photo, from left to
 right), to give each one its **Name**, only its **Dot**, or **Hide** it; **All**
 sets them together, and a name chosen this way is always shown: placed before the automatic
-ones, and beside or below its point if there is no room above. **Names** and **Outline** switch each off entirely. **Save** makes a JPEG with
+ones, and beside or below its point if there is no room above. **Outline** switches the line off. **Save**, at the top right, makes a JPEG with
 the place, direction and time in its EXIF data, and the photo stays open for
 other versions. The names are part of the saved picture: to change them later,
 save it also without names and outline, and open that one with **Outline a
 photo…** (it starts from the saved place, direction and lens; only its tilt
 must be set again). A shutter photo has the video's resolution (about
 1920 × 1440), and is seen from the ground (**Height** returns to 2 m); for a
-sharper one use the phone's camera app. Closing it returns to the camera.
+sharper one use the phone's camera app. The arrow at the top left leaves without saving, back to the camera.
 
 Where panoramas come from:
 

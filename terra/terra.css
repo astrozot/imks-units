@@ -321,11 +321,22 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .pano.photo-on .pano-bar, .pano.photo-on #pano-camera, .pano.photo-on #pano-lens-button, .pano.photo-on #pano-search, .pano.photo-on .camera-zoom, .pano.photo-on #mountain-precipitation { display: none; }
 .photo-panel { position: absolute; z-index: 2; left: 8px; right: 8px; bottom: calc(var(--safe-bottom) + 10px); max-width: 560px; margin: 0 auto; padding: 10px 12px; border-radius: 18px; background: rgba(22, 32, 30, .72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .photo-status { margin: 0 0 8px; font-size: .82rem; line-height: 1.35; }
-.photo-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.photo-actions button { height: 34px; padding: 0 12px; border-radius: 17px; border: 0; background: #ffffff26; color: #fff; font: 600 .8rem system-ui, -apple-system, sans-serif; }
-.photo-actions button[aria-pressed="true"] { background: #fff; color: var(--ink); }
-.photo-actions button.primary { background: #f0b44c; color: #1d2b26; }
-.photo-actions button:disabled { opacity: .45; }
+/* The tools of the open tab, in equal places, above the two tabs. */
+.photo-tools { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.photo-tools[hidden], .photo-tools [hidden] { display: none; }
+.photo-tools button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 48px; padding: 0 2px; border: 0; border-radius: 12px; background: none; color: #fff; font: 600 .7rem system-ui, -apple-system, sans-serif; }
+.photo-tools svg { width: 20px; height: 20px; }
+.photo-tools button[aria-pressed="true"] { background: #f0b44c33; color: #ffd382; }
+.photo-tools button:disabled { opacity: .35; }
+.photo-tabs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 8px; padding: 3px; border-radius: 13px; background: #00000059; }
+.photo-tabs button { height: 36px; border: 0; border-radius: 10px; background: none; color: #fff; font: 650 .86rem system-ui, -apple-system, sans-serif; }
+.photo-tabs button[aria-pressed="true"] { background: #fff; color: var(--ink); }
+/* The names are being found: the tab breathes. */
+.photo-tabs button[aria-busy="true"] span { animation: weather-breathe 1.8s ease-in-out infinite; will-change: opacity; }
+@media (prefers-reduced-motion: reduce) { .photo-tabs button[aria-busy="true"] span { opacity: .6; animation: none; } }
+.photo-save { flex: none; height: 40px; margin-left: auto; padding: 0 18px; border: 0; border-radius: 20px; background: #f0b44c; color: #1d2b26; font: 700 .9rem system-ui, -apple-system, sans-serif; }
+.photo-save[hidden] { display: none; }
+.photo-save:disabled { background: #ffffff33; color: #ffffffa0; }
 /* Each label's name, dot or nothing: the tapped one's, or the list's. */
 .photo-pick, .photo-row { display: flex; align-items: center; gap: 8px; }
 .photo-pick { margin: 0 0 8px; }
@@ -1211,7 +1222,7 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .trip-photo-mark { width: 36px; height: 36px; padding: 0; border: 2.5px solid #fff; border-radius: 9px; background: var(--sunken); box-shadow: 0 1px 5px rgba(0, 0, 0, .45); }
 .trip-photo-mark img { border-radius: 6px; }
 .trip-photo-mark span { position: absolute; right: -8px; top: -8px; min-width: 19px; padding: 0 5px; border-radius: 10px; background: #1f4a3f; color: #fff; font-size: .7rem; font-weight: 700; line-height: 19px; }
-.photo-view { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #101513; color: #fff; }
+.photo-view { position: fixed; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #101513; color: #fff; }
 .photo-view[open] { display: flex; flex-direction: column; }
 .photo-view-head { display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 8px) calc(var(--safe-right) + 14px) 8px calc(var(--safe-left) + 10px); }
 .photo-view-head b { flex: 1; } .photo-view-head span { opacity: .75; font-variant-numeric: tabular-nums; }
@@ -1223,16 +1234,22 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .photo-view-main #photo-view-next { left: auto; right: 8px; transform: scaleX(-1); }
 .photo-view-main .icon:disabled { visibility: hidden; }
 .photo-view-main #photo-view-full { top: auto; left: auto; right: 8px; bottom: 8px; }
-.photo-view.full :is(.photo-view-head, .photo-view-actions, .photo-view-shortcut, #photo-view-prev, #photo-view-next) { display: none; }
+.photo-view.full :is(.photo-view-head, .photo-view-actions, .photo-view-shortcut, #photo-view-prev, #photo-view-next, #photo-view-adjust) { display: none; }
 .photo-view.full #photo-view-full { right: calc(var(--safe-right) + 12px); bottom: calc(var(--safe-bottom) + 12px); opacity: .75; }
-.photo-view-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 10px 12px calc(var(--safe-bottom) + 12px); }
-.photo-view :is(a, .photo-view-shortcut)[hidden] { display: none; }
-.photo-view-shortcut { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 10px 14px 0; }
-.photo-view-shortcut p { flex: 1 0 100%; margin: 0; text-align: center; font-size: .86rem; }
-.photo-view :is(.photo-view-actions, .photo-view-shortcut) a { display: flex; align-items: center; color: inherit; text-decoration: none; }
-.photo-view-shortcut a, .photo-view-actions :is(button, a) { min-height: 40px; padding: 0 14px; border-radius: 11px; background: rgba(255, 255, 255, .14); font-size: .88rem; font-weight: 650; }
-.photo-view-actions [hidden] { display: none; } .photo-view-actions button[aria-pressed="true"] { background: #fff; color: #1d2b26; }
+/* One bar of equal, fixed places: an icon above a short label. */
+.photo-view-actions { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; width: 100%; max-width: 560px; margin: 0 auto; padding: 8px 8px calc(var(--safe-bottom) + 8px); }
+.photo-view-actions :is(button, a) { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; height: 58px; padding: 7px 2px 0; border-radius: 13px; color: #fff; font-size: .7rem; font-weight: 600; line-height: 1.1; text-align: center; text-decoration: none; }
+.photo-view-actions svg { flex: none; width: 21px; height: 21px; }
+.photo-view-actions a[aria-disabled="true"] { opacity: .35; }
+.photo-view-actions button[aria-pressed="true"] { background: #fff; color: #1d2b26; }
 .photo-view-actions #photo-view-remove { color: #ffb39c; } .photo-view-actions #photo-view-remove[data-armed] { background: #9d3b1d; color: #fff; }
+.photo-view-actions [hidden], .photo-view-shortcut[hidden], .photo-view-shortcut [hidden], #photo-view-adjust[hidden] { display: none; }
+#photo-view-adjust { position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; height: 42px; padding: 0 16px 0 13px; border-radius: 21px; background: rgba(0, 0, 0, .45); color: #fff; font-size: .86rem; font-weight: 650; }
+#photo-view-adjust svg { width: 18px; height: 18px; }
+/* The shortcut's note, over the picture: nothing beneath moves. */
+.photo-view-shortcut { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: calc(var(--safe-bottom) + 80px); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 480px; margin: 0 auto; padding: 14px; border-radius: 18px; background: #22312d; box-shadow: 0 4px 24px #000a; }
+.photo-view-shortcut p { flex: 1 0 100%; margin: 0; text-align: center; font-size: .86rem; }
+.photo-view-shortcut a { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 11px; background: rgba(255, 255, 255, .14); color: inherit; font-size: .88rem; font-weight: 650; text-decoration: none; }
 
 /* Learned pace, in a trip's panel */
 #record-learn { margin-top: 8px; border-top: 1px solid var(--divider); }

@@ -169,8 +169,9 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     if (document.activeElement?.disabled || !dialog.contains(document.activeElement)) dialog.focus();
     // The small one at once, the large one when read.
     picture.src = thumb(p); picture.alt = t(label(p));
-    const link = $('photo-view-google'); link.hidden = !p.name; if (p.name) link.href = googlePhotosLink(p.name); else link.removeAttribute('href');
-    const apple = $('photo-view-apple'); apple.hidden = !p.name || !APPLE; if (apple.hidden) apple.removeAttribute('href'); else apple.href = $('photo-view-original').href = applePhotosLink(p.name, { missing: t(`Not found in Photos: ${applePhotosName(p.name)}`), video: !!p.video, safari: IN_SAFARI });
+    // (Without its name they stay in their places, switched off.)
+    const link = $('photo-view-google'); link.ariaDisabled = String(!p.name); if (p.name) link.href = googlePhotosLink(p.name); else link.removeAttribute('href');
+    const apple = $('photo-view-apple'); apple.hidden = !APPLE; apple.ariaDisabled = String(!p.name); if (apple.hidden || !p.name) apple.removeAttribute('href'); else apple.href = $('photo-view-original').href = applePhotosLink(p.name, { missing: t(`Not found in Photos: ${applePhotosName(p.name)}`), video: !!p.video, safari: IN_SAFARI });
     $('photo-view-shortcut').hidden = true;
     const blob = await loadImage(p.id).catch(() => null);
     if (run !== turn || !blob) return;
@@ -185,15 +186,17 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
   };
   $('photo-view-get').href = SHORTCUT;
   $('photo-view-apple').onclick = event => {
+    if (!event.currentTarget.hasAttribute('href')) return;
     let used = null;
     try { used = localStorage.getItem(SHORTCUT_KEY); } catch { /* asked each time */ }
     if (!used) event.preventDefault();
     offerShortcut(!used);
   };
   $('photo-view-original').onclick = () => { try { localStorage.setItem(SHORTCUT_KEY, '1'); } catch { /* asked each time */ } offerShortcut(false); };
-  const remove = $('photo-view-remove');
+  $('photo-view-main').addEventListener('pointerdown', () => { $('photo-view-shortcut').hidden = true; });
+  const remove = $('photo-view-remove'), removeText = remove.querySelector('span');
   let armed = null;
-  function disarm() { clearTimeout(armed); armed = null; delete remove.dataset.armed; remove.textContent = 'Remove'; }
+  function disarm() { clearTimeout(armed); armed = null; delete remove.dataset.armed; removeText.textContent = 'Remove'; }
   $('photo-view-prev').onclick = () => step(-1);
   $('photo-view-next').onclick = () => step(1);
   $('photo-view-close').onclick = () => dialog.close();
@@ -217,7 +220,7 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     if (opened === false) back();
   }
   remove.onclick = async () => {
-    if (!armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; armed = setTimeout(disarm, 3000); return; }
+    if (!armed) { remove.dataset.armed = '1'; removeText.textContent = 'Again'; armed = setTimeout(disarm, 3000); return; }
     disarm();
     const { id } = here[at];
     try { await removePhotos([id]); } catch { return; }

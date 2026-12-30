@@ -279,7 +279,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
   let photoOnly = false, closing = false, resume = null;
   const photo = photoMode({
     root, canvas, overlay, search, positionAt,
-    view: () => current,
+    view: () => current, pending: () => namesPending(),
     at: () => place ? { place, name: title || 'This panorama' } : null,
     openAt: (at, options) => api.open(at, options),
     labelSettings: () => labelSettings(),
@@ -1320,7 +1320,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
         if (labelJob !== job || job.controller.signal.aborted || current !== target.data) return;
         status({ kind: 'note', message: `Names unavailable: ${error.message}` });
       })
-      .finally(() => { if (labelJob !== job) return; labelJob = null; runLabels(); });
+      .finally(() => { if (labelJob !== job) return; labelJob = null; runLabels(); photo.viewChanged(); });
   }
   function cancelLabels() { labelJob?.controller.abort(); labelJob = null; labelTarget = null; autoFacing = null; }
   function applyLabels(source, labels, at = 0, profile = null) {
@@ -1351,7 +1351,8 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     if (pushed && history.state?.terraPanorama) { pushed = false; history.back(); }
     pushed = false;
   }
-  root.querySelector('[data-close]').onclick = close;
+  // (A photo is left first: back to the camera or the panorama, if it came from there.)
+  root.querySelector('[data-close]').onclick = () => { if (photo.active()) photo.close(); else close(); };
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && isOpen() && !search?.isOpen()) close(); });
   // The phone's back gesture closes the panorama instead of leaving Terra.
   window.addEventListener('popstate', () => { if (isOpen()) { pushed = false; close(); } });

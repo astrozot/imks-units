@@ -85,17 +85,25 @@ const formatMetres = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixe
 // building; at(): where it is (or is being built) and its title;
 // openAt(place, options): build the panorama there; positionAt(ms): the
 // trip log's place then ({ place, gap }) or null; labelSettings(): the
-// name groups on; onActive(on): photo mode started or ended.
-export function photoMode({ root, canvas, overlay, view, at, openAt, search = null, positionAt = () => null, labelSettings = () => ({}), status = () => {}, requestDraw, onActive = () => {} }) {
+// name groups on; pending(): its names are still being found; onActive(on): photo mode started or ended.
+export function photoMode({ root, canvas, overlay, view, at, openAt, search = null, positionAt = () => null, pending = () => false, labelSettings = () => ({}), status = () => {}, requestDraw, onActive = () => {} }) {
   const scene = root.querySelector('.mountain-scene');
   const photoCanvas = document.createElement('canvas');
   // Hidden and never a pointer target (Aqua shares the viewer, not the CSS).
   photoCanvas.className = 'pano-photo'; photoCanvas.setAttribute('aria-hidden', 'true'); photoCanvas.hidden = true; photoCanvas.style.pointerEvents = 'none';
   scene.insertBefore(photoCanvas, overlay);
+  const tool = (act, icon, label, title = '') => `<button type="button" data-act="${act}"${title ? ` title="${title}"` : ''}><svg aria-hidden="true"><use href="#${icon}"/></svg><span>${label}</span></button>`;
   const panel = document.createElement('div');
   panel.className = 'photo-panel'; panel.hidden = true;
-  panel.innerHTML = '<p class="photo-status" role="status"></p><div class="photo-names" hidden></div><div class="photo-pick" hidden></div><div class="photo-actions"></div>';
-  const statusLine = panel.querySelector('.photo-status'), namesList = panel.querySelector('.photo-names'), pickRow = panel.querySelector('.photo-pick'), actions = panel.querySelector('.photo-actions');
+  panel.innerHTML = '<p class="photo-status" role="status"></p><div class="photo-names" hidden></div><div class="photo-pick" hidden></div>'
+    + '<div class="photo-tools" data-tools="align">' + tool('exact', 'i-locate', 'Exact place', 'The photo’s place is exact (else it is found from the pins)') + tool('undo', 'i-undo', 'Undo pin') + tool('reset', 'i-loop', 'Reset', 'Size and tilt as at first') + '</div>'
+    + '<div class="photo-tools" data-tools="view" hidden>' + tool('outline', 'i-mountain', 'Outline') + tool('choose', 'i-tag', 'Choose names') + tool('image', 'i-photo', 'Image', 'Save as image') + '</div>'
+    + '<div class="photo-tabs" role="group"><button type="button" data-stage="align">Line up</button><button type="button" data-stage="view"><span>Names</span></button></div>';
+  // The one way to finish, at the top right; the arrow at the left leaves.
+  const saveButton = document.createElement('button');
+  saveButton.type = 'button'; saveButton.className = 'photo-save'; saveButton.textContent = 'Save'; saveButton.hidden = true;
+  root.querySelector('.pano-top').append(saveButton);
+  const statusLine = panel.querySelector('.photo-status'), namesList = panel.querySelector('.photo-names'), pickRow = panel.querySelector('.photo-pick');
   const sheet = document.createElement('div');
   sheet.className = 'photo-sheet'; sheet.hidden = true; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-label', 'Where the photo was taken');
   root.append(panel, sheet);
@@ -170,7 +178,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     if (!active) return;
     active = false; stage = null; image = null; preview = null; meta = null; source = null; pins = []; gesture = null; pointers.clear();
     if (url) URL.revokeObjectURL(url); url = null;
-    panel.hidden = true; sheet.hidden = true; root.classList.remove('photo-on'); photoCanvas.hidden = true;
+    panel.hidden = true; sheet.hidden = true; saveButton.hidden = true; root.classList.remove('photo-on'); photoCanvas.hidden = true;
     const g = photoCanvas.getContext('2d'); g.clearRect(0, 0, photoCanvas.width, photoCanvas.height);
     const done = ended; ended = keep = null;
     onActive(false);
@@ -319,11 +327,12 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   const needed = () => minimumLandmarks({ position: true, focal: !focalKnown });
   const lensText = () => `${Math.round(k * FULL_FRAME_DIAGONAL * L / Math.hypot(iw, ih))} mm`;
   function renderPanel() {
-    if (!active || stage === 'where') { panel.hidden = true; return; }
+    if (!active || stage === 'where') { panel.hidden = saveButton.hidden = true; return; }
     let text;
-    if (stage === 'view') text = keep ? 'Save keeps the outline with the photo. Drag and pinch to look closer; tap a name to change or hide it.' : 'This is how the photo is saved. Drag and pinch to look closer; tap a name to change or hide it.';
+    if (stage === 'view' && !rebuilding && pending()) text = 'Finding the names…';
+    else if (stage === 'view') text = keep ? 'Drag and pinch to look closer; tap a name to change or hide it.' : 'This is how the photo is saved. Drag and pinch to look closer; tap a name to change or hide it.';
     else if (rebuilding) text = `Building the view at the new place (${formatPlace(photoPlace)})…`;
-    else if (!pins.length) text = `Drag the outline onto the photo. ${matchMedia('(pointer: fine)').matches ? 'Scroll to size it, Shift+scroll to tilt its horizon' : 'Two fingers: pinch to size it, turn them to tilt its horizon'}. Double-tap to undo size and tilt. Then drag summits’ dots onto them in the photo.`;
+    else if (!pins.length) text = `Drag the outline onto the photo. ${matchMedia('(pointer: fine)').matches ? 'Scroll to size it, Shift+scroll to tilt its horizon' : 'Two fingers: pinch to size it, turn them to tilt its horizon'}. Then drag summits’ dots onto them in the photo.`;
     else {
       const parts = [`${pins.length} summit${pins.length > 1 ? 's' : ''} pinned`, `lens ${lensText()}`];
       if (fitInfo?.ok) parts.push(`off by ${fitInfo.rms < .05 ? '<0.05' : fitInfo.rms.toFixed(2)}°${fitInfo.rms > .5 && pins[fitInfo.worst] ? ` (most: ${pins[fitInfo.worst].name})` : ''}`);
@@ -332,15 +341,16 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
       text = parts.join(' · ');
     }
     statusLine.textContent = text;
-    actions.innerHTML = `${stage === 'align' ? `<button type="button" data-act="exact" aria-pressed="${exact}" title="The photo’s place is exact (else it is found from the pins)">Exact place</button>
-        <button type="button" data-act="undo" ${pins.length ? '' : 'disabled'}>Undo pin</button>` : ''}
-        <button type="button" data-act="names" aria-pressed="${base === 'name'}">Names</button>
-        ${stage === 'view' ? `<button type="button" data-act="outline" aria-pressed="${outlineOn}">Outline</button>` : ''}
-        <button type="button" data-act="choose" aria-expanded="${!namesList.hidden}" ${view()?.labels.length ? '' : 'disabled'}>Choose names</button>
-        <button type="button" data-act="mode">${stage === 'align' ? 'Done' : 'Adjust'}</button>
-        <button type="button" class="primary" data-act="save" ${view() && !rebuilding ? '' : 'disabled'}>Save</button>
-        ${keep && stage === 'view' ? `<button type="button" data-act="image" ${view() ? '' : 'disabled'}>Save as image</button>` : ''}
-        <button type="button" data-act="close" aria-label="Close the photo">Close</button>`;
+    // (Updated in place: nothing moves, and a tap or the breathing is not cut.)
+    const waiting = rebuilding || !view() || pending(), set = (act, { on = null, off = false }) => { const b = panel.querySelector(`[data-act="${act}"]`); b.disabled = off; if (on !== null) b.setAttribute('aria-pressed', String(on)); };
+    for (const b of panel.querySelectorAll('[data-stage]')) b.setAttribute('aria-pressed', String(b.dataset.stage === stage));
+    panel.querySelector('[data-stage="view"]').setAttribute('aria-busy', String(waiting));
+    for (const group of panel.querySelectorAll('[data-tools]')) group.hidden = group.dataset.tools !== stage;
+    set('exact', { on: exact }); set('undo', { off: !pins.length }); set('reset', { off: !!pins.length });
+    set('outline', { on: outlineOn }); set('choose', { on: !namesList.hidden, off: !view()?.labels.length }); set('image', { off: waiting });
+    panel.querySelector('[data-act="image"]').hidden = !keep;
+    // Not before the names have come: they are saved too.
+    saveButton.hidden = false; saveButton.disabled = waiting;
     renderPick(); renderNames();
     panel.hidden = false;
   }
@@ -360,7 +370,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     const current = view();
     if (namesList.hidden) return;
     if (!current || !V) { namesList.innerHTML = ''; rows = []; return; }
-    const [w, h] = savedSize(), shown = new Map(compose(scratch(), current, w, h).map(hit => [hit.f.key, hit.dot ? 'dot' : 'name']));
+    const [w, h] = savedSize(), shown = new Map(compose(scratch(), current, w, h, 1, keep && geometry ? Math.max(w, h) / (L * geometry.s / zoom) : undefined).map(hit => [hit.f.key, hit.dot ? 'dot' : 'name']));
     rows = inPhoto(current, w, h).sort((a, b) => a.x - b.x).map(c => c.f);
     namesList.innerHTML = `<div class="photo-row all"><span class="photo-label"><b>All</b></span>${modes('data-for="all"', chosenFor.size ? null : base)}</div>${rows.map((f, i) => {
       const chosen = chosenFor.get(f.key), now = chosen ?? shown.get(f.key) ?? 'off';
@@ -377,18 +387,18 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
       else { const f = which === 'picked' ? picked : rows[which]; if (f) chosenFor.set(f.key, mode); }
       renderPanel(); requestDraw(); return;
     }
-    const act = event.target.closest('[data-act]')?.dataset.act;
-    if (act === 'exact') { exact = !exact; rounds = 0; fit({ final: true }); }
+    const act = event.target.closest('[data-act]')?.dataset.act, tab = event.target.closest('[data-stage]')?.dataset.stage;
+    if (tab) { if (tab === stage) return; stage = tab; namesList.hidden = true; picked = null; }
+    else if (act === 'exact') { exact = !exact; rounds = 0; fit({ final: true }); }
     else if (act === 'undo') { pins.pop(); rounds = 0; fit({ final: true }); }
-    else if (act === 'names') base = base === 'name' ? 'off' : 'name';
+    else if (act === 'reset') resetSize();
     else if (act === 'outline') outlineOn = !outlineOn;
     else if (act === 'choose') { namesList.hidden = !namesList.hidden; picked = null; }
-    else if (act === 'mode') stage = stage === 'align' ? 'view' : 'align';
-    else if (act === 'save' && keep) { keepIt(); return; }
-    else if (act === 'save' || act === 'image') { save(); return; }
-    else if (act === 'close') { close(); return; }
+    else if (act === 'image') { save(); return; }
+    else return;
     renderPanel(); requestDraw();
   };
+  saveButton.onclick = () => { if (keep) keepIt(); else save(); };
 
   // --- Drawing. The photo fits the screen (contain), zoomed and shifted.
   function layout(W, H) {
@@ -413,8 +423,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   // Outline and names as saved, on a picture of w × h. Sizes as on a phone
   // screen showing the whole photo (≈ 1000 px across its long side). blur:
   // the scale of the canvas's transform.
-  function compose(g, current, w, h, blur = 1) {
-    const unit = Math.max(w, h) / 1000;
+  function compose(g, current, w, h, blur = 1, unit = Math.max(w, h) / 1000) {
     if (outlineOn) drawSkyline(g, projector(savedGeometry(w, h)), profileOf(current), { unit, blur });
     return drawNames(g, inPhoto(current, w, h), { base, chosen: chosenFor, box: [0, 0, w, h], unit, blur, limit: Math.max(8, Math.round(w / (26 * unit))) }).hits;
   }
@@ -436,7 +445,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     const current = view();
     if (stage === 'where' || !current || !V) return;
     g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
-    if (stage === 'view') {
+    if (stage === 'view' && !keep) {
       // The very picture that is saved, scaled.
       const [w, h] = savedSize(), scale = (x1 - x0) / w;
       g.save(); g.translate(x0, y0); g.scale(scale, scale);
@@ -444,14 +453,15 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
       g.restore();
     } else {
       // Lining up: names at the screen's own size, their dots the pins' handles.
+      // A trip's photo has them so in its Names too, as it is shown afterwards.
       const project = projector(G);
       drawSkyline(g, project, profileOf(current));
       const top = Math.max(y0, root.querySelector('.pano-top').getBoundingClientRect().bottom - 18);
       const bottom = Math.min(y1, (panel.hidden ? H : panel.getBoundingClientRect().top) - 8);
       const box = [Math.max(0, x0), top, Math.min(W, x1), bottom];
-      const result = drawNames(g, candidatesIn(current, project, box), { base, chosen: chosenFor, box, limit: Math.max(8, Math.round((box[2] - box[0]) / 26)), handles: true, placements });
+      const result = drawNames(g, candidatesIn(current, project, box), { base, chosen: chosenFor, box, limit: Math.max(8, Math.round((box[2] - box[0]) / 26)), handles: stage === 'align', placements });
       hits = result.hits; placements = result.placements;
-      drawPins(g, project, current);
+      if (stage === 'align') drawPins(g, project, current);
     }
     drawPicked(g);
     g.restore();
@@ -498,6 +508,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   }
   // A tap: the label there (its text, or the nearest point) is picked.
   function tapped([x, y]) {
+    if (stage !== 'view') return;
     const within = ({ box: b }) => b && x >= b[0] - 4 && x <= b[2] + 4 && y >= b[1] - 4 && y <= b[3] + 4;
     const hit = hits.find(within) || hits.map(h => ({ h, d: Math.hypot(h.x - x, h.y - y) })).filter(e => e.d < 22).sort((a, b) => a.d - b.d)[0]?.h;
     picked = hit?.f ?? null;
@@ -511,9 +522,10 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     if (!again) return false;
     picked = null;
     if (stage === 'view') { zoom = 1; pan = [0, 0]; }
-    else if (!pins.length && home) { k = home.k; V = rolled(V, home.roll); }
+    else resetSize();
     return true;
   }
+  function resetSize() { if (!pins.length && home) { k = home.k; V = rolled(V, home.roll); } }
   const twoState = () => {
     const [a, b] = [...pointers.values()];
     return { mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Math.hypot(a[0] - b[0], a[1] - b[1]), angle: Math.atan2(b[1] - a[1], b[0] - a[0]) };
@@ -599,7 +611,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   // A trip's photo: its outline is stored, and the photo closed.
   async function keepIt() {
     const current = view();
-    if (!current || rebuilding) return;
+    if (!current || rebuilding || pending()) return;
     try { await keep(snapshot(current)); } catch { status({ kind: 'note', message: 'The outline could not be saved.' }); return; }
     close();
   }

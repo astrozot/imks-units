@@ -101,7 +101,7 @@ try {
   await page.evaluate(() => document.querySelector('#route-sheet').hidden && document.querySelector('#open-route').click());
   for (const language of ['en', 'it', 'fr', 'de', 'es']) {
     await page.evaluate(async language => { (await import('/js/i18n.js')).setLanguage(language); await new Promise(r => setTimeout(r, 200)); document.querySelector('#trip-photo-strip button').click(); await new Promise(r => setTimeout(r, 150)); }, language);
-    const wide = await page.evaluate(() => { const a = document.querySelector('.photo-view-actions'), b = document.querySelector('#route-sheet .sheet-body'); return [a.scrollWidth - a.clientWidth, b.scrollWidth - b.clientWidth, document.querySelector('#trip-photo-add').textContent]; });
+    const wide = await page.evaluate(() => { const a = document.querySelector('.photo-view-actions'), b = document.querySelector('#route-sheet .sheet-body'); return [Math.max(a.scrollWidth - a.clientWidth, ...[...a.children].filter(c => !c.hidden).map(c => Math.max(c.scrollWidth - c.clientWidth, c.scrollHeight - c.clientHeight))), b.scrollWidth - b.clientWidth, document.querySelector('#trip-photo-add').textContent]; });
     assert.ok(wide[0] <= 0 && wide[1] <= 0, `${language}: ${wide}`); if (shot && language === 'de') await page.screenshot({ path: `${shot}-de.png` });
     await page.click('#photo-view-close');
   }
