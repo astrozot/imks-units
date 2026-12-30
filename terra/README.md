@@ -798,11 +798,13 @@ the photo library, so Terra never finds photos by itself.
   where the picker gave no real name, and for photos added before names were
   kept: choose those again to get them.
 - *Apple Photos* (on Apple devices) finds the original by its name in Photos, with a
-  [shortcut](https://www.icloud.com/shortcuts/21a39dd81a0046b38a2f489601eef0f0)
+  [shortcut](https://www.icloud.com/shortcuts/d3e91896141549be930c0f5c71a92001)
   called *Terra Photo*, which Terra offers the first time: add it once and do not
   rename it. Safari asks each time whether to open Shortcuts; a page cannot avoid
-  that. The link holds the shortcut as it was when shared: after a change, share it
-  again and update `SHORTCUT` in trip-photos.js.
+  that. In Safari on iPhone and iPad it comes back to Terra when the preview is closed; from the home
+  screen or in other browsers, use ◀ at the top left. The link holds the shortcut as it was when shared: after a change, share it
+  again and update `SHORTCUT` in trip-photos.js. A signed copy, in case the link
+  stops working, is in `shortcuts/` (Terra does not use it).
 - Photos without the time cannot be used: copies from chats and screenshots often
   lack it. A camera that writes no time zone is read in this device's.
 - Photos follow the time, so they stay right when trips are joined. After a trip is

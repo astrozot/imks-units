@@ -1,7 +1,7 @@
 // The photos of the recorded trip shown in the route sheet: added from the
 // phone's picker (those taken during the trip are kept), as a strip, on the map
 // and one at a time over the whole screen. See trip-photos.js.
-import { tripOf, placeOnTrack, grouped, loadPhotos, loadImage, savePhoto, saveRecord, removePhotos, originalName, googlePhotosLink, applePhotosLink, SHORTCUT } from './trip-photos.js';
+import { tripOf, placeOnTrack, grouped, loadPhotos, loadImage, savePhoto, saveRecord, removePhotos, originalName, googlePhotosLink, applePhotosLink, applePhotosName, SHORTCUT } from './trip-photos.js';
 import { photoMetaFromFile, originalExif, exifBlock, withExif } from '../js/photometa.js';
 import { videoMetaFromFile } from './video-meta.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
@@ -12,6 +12,10 @@ const node = (tag, className) => { const el = document.createElement(tag); if (c
 const LARGE = 1000, SMALL = 240;
 // Where Apple's Photos and Shortcuts are.
 const APPLE = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+// In iOS's Safari itself (not from the home screen, nor another browser) the
+// shortcut can come back here: it reopens Safari.
+const IN_SAFARI = (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
+  && /Version\/[\d.]+.* Safari\//.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPT\/|OPiOS|DuckDuckGo|GSA\//.test(navigator.userAgent) && navigator.standalone !== true;
 // Set once the shortcut was used: no page can tell whether it is there.
 const SHORTCUT_KEY = 'terra:photo-shortcut';
 
@@ -150,7 +154,7 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     // The small one at once, the large one when read.
     picture.src = thumb(p); picture.alt = t(label(p));
     const link = $('photo-view-google'); link.hidden = !p.name; if (p.name) link.href = googlePhotosLink(p.name); else link.removeAttribute('href');
-    const apple = $('photo-view-apple'); apple.hidden = !p.name || !APPLE; if (apple.hidden) apple.removeAttribute('href'); else apple.href = $('photo-view-original').href = applePhotosLink(p.name);
+    const apple = $('photo-view-apple'); apple.hidden = !p.name || !APPLE; if (apple.hidden) apple.removeAttribute('href'); else apple.href = $('photo-view-original').href = applePhotosLink(p.name, { missing: t(`Not found in Photos: ${applePhotosName(p.name)}`), video: !!p.video, safari: IN_SAFARI });
     $('photo-view-shortcut').hidden = true;
     const blob = await loadImage(p.id).catch(() => null);
     if (run !== turn || !blob) return;

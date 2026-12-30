@@ -78,9 +78,15 @@ export const googlePhotosLink = name => `https://photos.google.com/search/${enco
 // Apple's Photos has no links to its pictures: a shortcut, "Terra Photo", finds
 // the original by its name (there without extension) and shows it. People add it
 // once from SHORTCUT, a copy as it was when shared: changed, it needs a new link.
-export const SHORTCUT = 'https://www.icloud.com/shortcuts/21a39dd81a0046b38a2f489601eef0f0';
+export const SHORTCUT = 'https://www.icloud.com/shortcuts/d3e91896141549be930c0f5c71a92001';
 // (IMG_E1234 is an edited IMG_1234: one picture in Photos, by the latter name.)
-export const applePhotosLink = name => `shortcuts://run-shortcut?name=${encodeURIComponent('Terra Photo')}&input=text&text=${encodeURIComponent(name.replace(/\.[^.]+$/, '').replace(/^IMG_E(?=\d+$)/, 'IMG_'))}`;
+export const applePhotosName = name => name.replace(/\.[^.]+$/, '').replace(/^IMG_E(?=\d+$)/, 'IMG_');
+// It reads JSON: the name; `missing`, what to say if there is none; and, only when
+// true, `video` (repackaged, or its preview stays grey) and `safari` (reopened after).
+export function applePhotosLink(name, { missing = '', video = false, safari = false } = {}) {
+  const input = { name: applePhotosName(name), missing, ...(video && { video: 1 }), ...(safari && { safari: 1 }) };
+  return `shortcuts://run-shortcut?name=${encodeURIComponent('Terra Photo')}&input=text&text=${encodeURIComponent(JSON.stringify(input))}`;
+}
 
 // --- Kept on this device: { id, trip, time, gps: [lat, lon] | null, width,
 // height, thumb, name (originalName), video (true: a frame of one) } in `photos`, the larger picture (a JPEG Blob) in `images`.

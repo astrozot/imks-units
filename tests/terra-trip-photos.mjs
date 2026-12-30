@@ -41,8 +41,10 @@ console.log('Terra trip photos: trips by time, joins and removals, places along 
   assert.equal(originalName('IMG_1234.mp4', { apple: true, video: true }), 'IMG_1234.MOV');
   assert.equal(originalName('IMG_20260814_081000.jpg'), 'IMG_20260814_081000.jpg');
   for (const name of ['image.jpg', '1000012345.jpg', '0EF5FD5C-5988-4553-A054-B1822CF35B60.jpeg', '', undefined, 'a"b.jpg']) assert.equal(originalName(name), null);
-  assert.equal(applePhotosLink('IMG_1234.HEIC'), 'shortcuts://run-shortcut?name=Terra%20Photo&input=text&text=IMG_1234');
-  assert.equal(applePhotosLink('IMG_E1234.HEIC'), applePhotosLink('IMG_1234.MOV')); assert.match(applePhotosLink('a&b c.jpg'), /text=a%26b%20c$/);
+  const sent = (...args) => { const u = new URL(applePhotosLink(...args)); assert.match(u.href, /^shortcuts:\/\/run-shortcut\?name=Terra%20Photo&input=text&text=%7B/); return JSON.parse(u.searchParams.get('text')); };
+  assert.deepEqual(sent('IMG_1234.HEIC', { missing: 'Niente: "é" & co' }), { name: 'IMG_1234', missing: 'Niente: "é" & co' });
+  assert.deepEqual(sent('IMG_1234.MOV', { missing: 'x', video: true, safari: true }), { name: 'IMG_1234', missing: 'x', video: 1, safari: 1 });
+  assert.equal(applePhotosLink('IMG_E1234.HEIC'), applePhotosLink('IMG_1234.MOV')); assert.equal(sent('a&b c.jpg').name, 'a&b c');
   assert.equal(googlePhotosLink('IMG_1234.HEIC'), 'https://photos.google.com/search/%22IMG_1234.HEIC%22');
 }
 // A video's time and place.
