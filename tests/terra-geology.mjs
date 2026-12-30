@@ -4,6 +4,13 @@
 // choice between sources. No network.
 // Run with: node tests/terra-geology.mjs
 import assert from 'node:assert/strict';
+import { restoreLetters } from '../terra/geology-letters.js';
+// Letters ISPRA's server has lost.
+for (const [lost, right] of [
+  ['Morene stadiali post-w�rmiani (mo).', 'Morene stadiali post-würmiani (mo).'], ['MORENE W�RM', 'MORENE WÜRM'], ['calcari pi� o meno marnosi, d� et� incerta', 'calcari più o meno marnosi, di età incerta'],
+  ['calcari pi� cementati', 'calcari più cementati'], ['La formazione � ricca di f�lladi. � presente', 'La formazione è ricca di filladi. È presente'], ['Falde detritiche � cementate', 'Falde detritiche ± cementate'], ['LINN� (F.� 225 I SE)', 'LINNÉ (F.° 225 I SE)'],
+  ['Lave basaltiche (�2).', 'Lave basaltiche.'], ['Rio Brux�', 'Rio Brux?'], ['Unit? intrusiva dell?Annunziata', 'Unità intrusiva dell’Annunziata'], ['CARBONIFERO SUPERIORE?', 'CARBONIFERO SUPERIORE?'],
+]) assert.equal(restoreLetters(lost), right);
 import { rockType, parseAge, formatAge, formationName, SOURCES, CARG, refine, rockAt } from '../terra/geology.js';
 
 // --- Rock types

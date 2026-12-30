@@ -99,12 +99,12 @@ try {
   // The geology page: the rock, then the time scale with its age marked.
   await page.locator('.rock-guide button', { hasText: 'Minerali e composizione' }).click();
   const book = page.locator('#geology-page'); await book.locator('h2', { hasText: 'Dolomia' }).waitFor();
-  assert.match(await book.textContent(), /Dolomite \(minerale\).*CaMg\(CO₃\)₂.*trigonale romboedrico/); assert.equal(await book.locator('.geo-body img, .geo-body svg').count(), 0, 'the shapes are linked, not drawn'); await shot('book-rock');
+  assert.match(await book.textContent(), /Dolomite \(minerale\).*CaMg\(CO₃\)₂.*trigonale romboedrico/); assert.equal(await book.locator('.geo-body img, .geo-body svg').count(), 1, 'its picture; the shapes are linked, not drawn'); await shot('book-rock');
   // From a mineral to its shape, and back.
   await book.locator('.mineral .crystal button').first().click();
   assert.match(await book.locator('.scheme:has(.chosen)').textContent(), /Torna alla roccia.*Trigonale romboedrico.*Dolomite \(minerale\)a = 6,01.Åα = 47,1°.*a = b = 4,8.Å, c = 16.Å/); assert.ok(await book.locator('.scheme:has(.chosen) img').isVisible());
   await page.waitForFunction(() => { const all = [...document.querySelectorAll('.scheme img')]; return all.length === 10 && all.every(i => i.naturalWidth > 0); }); await shot('book-crystals');
-  await book.locator('.scheme-back').click(); assert.equal(await book.locator('[aria-selected=true]').textContent(), 'Roccia');
+  await book.locator('.scheme-back').click(); assert.equal(await book.locator('[aria-selected=true]').textContent(), 'Rocce');
   await book.locator('[role=tab]', { hasText: 'Tempo geologico' }).click();
   assert.deepEqual(await book.locator('button.here > span').allTextContents(), ['Fanerozoico', 'Mesozoico', 'Triassico', 'Triassico superiore']);
   assert.equal(await book.locator('.time-bar').count(), 5, 'the whole, then each part enlarged'); assert.equal(await book.locator('.time-mark b').count(), 5, 'the rock’s age on each');
@@ -142,6 +142,18 @@ try {
   assert.ok(await book.evaluate(e => e.scrollWidth <= e.clientWidth)); await shot('book-time');
   await book.locator('[data-geo-close]').click(); assert.equal(await book.isVisible(), false);
   await page.locator('dd.rock summary').click();
+  // Straight to the time scale: that tab is chosen, and no ring is on another.
+  await page.locator('dd.rock summary').click(); await page.locator('.rock-guide button', { hasText: 'Scala' }).click(); await book.locator('.time-table').waitFor();
+  assert.equal(await book.locator('[aria-selected=true]').textContent(), 'Tempo geologico'); assert.equal(await page.evaluate(() => document.activeElement.className), 'geo-body'); await shot('book-direct');
+  // From a rock to all of them, to another, to what that one was.
+  await book.locator('[role=tab]', { hasText: 'Rocce' }).click(); await book.locator('.scheme-back').click(); assert.match(await book.locator('h3').first().textContent(), /La roccia qui/);
+  await book.locator('[data-geo-close]').click(); await page.locator('dd.rock summary').click(); await page.locator('#point-sheet [data-close]').click();
+  // Without a place, from the options.
+  await page.click('#open-settings'); await page.locator('#open-geology').click(); await book.locator('.rock-card').first().waitFor(); assert.equal(await book.locator('.rock-card').count(), 46); await page.waitForFunction(() => document.querySelector('.rock-card img').naturalWidth > 0); await shot('book-list');
+  await book.locator('.rock-card', { hasText: 'Marmo' }).click(); assert.equal(await book.locator('h2').textContent(), 'Marmo'); await page.waitForFunction(() => document.querySelector('.rock-picture img').naturalWidth > 0); await shot('book-marble');
+  await book.locator('.geo-link').first().click(); assert.equal(await book.locator('h2').textContent(), 'Calcare');
+  await book.locator('[role=tab]', { hasText: 'Tempo' }).click(); assert.equal(await book.locator('.time-mark b').count(), 0, 'no rock, no age'); await book.locator('[role=tab]', { hasText: 'Cristalli' }).click(); assert.equal(await book.locator('.scheme').count(), 10);
+  await book.locator('[data-geo-close]').click(); await page.locator('#settings-dialog [data-close]').click(); await open(PLACES.cime[2]);
 
   // --- Nature
   assert.equal(asked.length, 0, 'nothing asked before it is opened');

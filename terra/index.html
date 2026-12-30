@@ -385,6 +385,7 @@
         <ul id="rock-legend" class="rock-legend" aria-label="Rock types"></ul>
         <p class="hint">Tap the map for the rock at a point. Needs a connection.</p>
       </div>
+      <div class="actions"><button id="open-geology" type="button"><svg aria-hidden="true"><use href="#i-rock"/></svg>Rocks, geological time, crystals</button></div>
       <div id="weather-layer" class="modes weather-layer" role="radiogroup" aria-label="Weather layer"><button type="button" role="radio" data-weather="none" aria-checked="true">Off</button><button type="button" role="radio" data-weather="radar" aria-checked="false">Rain radar</button><button type="button" role="radio" data-weather="snow" aria-checked="false">Snow</button><button type="button" role="radio" data-weather="storms" aria-checked="false" aria-label="Thunderstorms">Storms</button><button type="button" role="radio" data-weather="wind" aria-checked="false">Wind</button><button type="button" role="radio" data-weather="temperature" aria-checked="false">Temperature</button><button type="button" role="radio" data-weather="cloud" aria-checked="false">Fog</button><button type="button" role="radio" data-weather="avalanche" aria-checked="false">Avalanches</button></div>
       <p class="hint">Each layer has its legend and controls in a bar over the map. Most need a connection.</p>
       <div class="group">
@@ -476,7 +477,7 @@
   <!-- Friends: your position for them, theirs for you (friends-ui.js) -->
   <dialog id="geology-page" class="geology-page" aria-label="Geology">
     <div class="geo-head"><div class="geo-tabs" role="tablist" translate="no"></div><button class="icon" data-geo-close type="button" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
-    <div class="geo-body" translate="no"></div>
+    <div class="geo-body" tabindex="-1" translate="no"></div>
   </dialog>
   <dialog id="photo-view" class="photo-view" tabindex="-1" aria-label="Photos of the trip">
     <div class="photo-view-head"><button id="photo-view-close" class="icon" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button><b id="photo-view-time"></b><span id="photo-view-count"></span></div>

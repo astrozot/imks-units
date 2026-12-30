@@ -657,6 +657,7 @@ export const messages = {
   "A typical example, not this place": ["Un esempio tipico, non questo luogo", "Un exemple typique, pas ce lieu", "Ein typisches Beispiel, nicht dieser Ort", "Un ejemplo típico, no este lugar"],
   "1:100,000 map": ["Carta 1:100.000", "Carte au 1:100 000", "Karte 1:100.000", "Mapa 1:100.000"],
   "From the geological map": ["Dalla carta geologica", "D’après la carte géologique", "Aus der geologischen Karte", "Del mapa geológico"],
+  "Rocks, geological time, crystals": ["Rocce, tempo geologico, cristalli", "Roches, temps géologiques, cristaux", "Gesteine, Erdzeitalter, Kristalle", "Rocas, tiempo geológico, cristales"],
   "Minerals and composition": ["Minerali e composizione", "Minéraux et composition", "Minerale und Zusammensetzung", "Minerales y composición"],
   "Geological time scale": ["Scala dei tempi geologici", "Échelle des temps géologiques", "Geologische Zeitskala", "Escala de tiempo geológico"],
   "between {1} and {2} m": ["tra {1} e {2} m", "entre {1} et {2} m", "zwischen {1} und {2} m", "entre {1} y {2} m"],

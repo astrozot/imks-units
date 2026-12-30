@@ -898,6 +898,15 @@ html.short-view.pano-open { background: #16201e; }
 .oxides { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; font-size: .84rem; font-variant-numeric: tabular-nums; }
 .oxides .bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
 .oxides .bar i { display: block; height: 100%; background: var(--accent-2); }
+.rock-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin: 8px 0 4px; }
+.rock-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: .8rem; font-weight: 600; line-height: 1.2; text-align: left; overflow-wrap: anywhere; hyphens: auto; }
+.rock-card img { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 9px; background: var(--sunken); object-fit: cover; }
+.rock-picture { margin: 6px 0 8px; }
+.rock-picture img { display: block; width: 100%; height: auto; max-height: 260px; border-radius: 10px; object-fit: cover; }
+.rock-picture figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 3px; color: var(--muted); font-size: .72rem; }
+.rock-picture figcaption a { color: inherit; overflow-wrap: anywhere; }
+.geo-link { color: var(--accent-2); font-weight: 600; text-align: left; text-decoration: underline; }
+.geo-body:focus { outline: none; }
 .mineral { padding: 8px 0; border-top: 1px solid var(--line); }
 .mineral p { margin: 2px 0; font-size: .88rem; }
 .mineral .formula { color: var(--muted); font-size: .82rem; }

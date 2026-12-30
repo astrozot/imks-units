@@ -63,10 +63,12 @@ Opened, the row shows a picture of a typical example (not of this place), the
 rock (how it formed, how to recognise it), the period it dates from, the
 formation's Wikipedia article if one has the same name, and then the geological
 map's own technical description. Two buttons open the geology page
-(`geology-page.js`), in five languages:
+(`geology-page.js`), in five languages, also reached without a place from
+Options › *Rocks, geological time, crystals*:
 - the rock (`rock-book.js`): its group (intrusive igneous…), texture, typical
   chemical composition (silica and the other oxides, averages after Le Maitre
   1976), and its minerals with formula, hardness and crystal, linked to
+- the list of all rocks, by kind, each with its picture, for looking around;
 - the crystals (`SCHEMES`, `CELLS`): one drawing per kind of lattice
   (`crystals/`, from Wikipedia, CC BY-SA 3.0, with edges a, b, c and angles
   marked) and the sizes of the cell of each mineral that has it;
@@ -94,6 +96,9 @@ epoch above. Names and the place's mark move with their continents. The steps
 are maps, not equal times: 5 to 15 million years back to 535, wider before. Maps three
 times larger (`paleo/large/`, 5 MB in all) are loaded only when zoomed in or on
 a large screen.
+
+ISPRA's legends arrive with their accented letters already lost ("pi�"):
+`geology-letters.js` puts them back; the few it cannot tell are shown as "?".
 
 The texts (also `rock-guide.js`), minerals and averages are drafts **to be
 checked by a geologist**; the pictures (`rocks/`, listed in `rock-pictures.js`)

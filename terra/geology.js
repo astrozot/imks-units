@@ -7,6 +7,7 @@
 // years). Online only; nothing is stored.
 
 import { t, getLocale } from '../js/i18n.js';
+import { restoreLetters } from './geology-letters.js';
 
 // --- Text helpers
 const plain = text => String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -254,7 +255,7 @@ export const SOURCES = [
         source: 'ISPRA, Carta Geologica d’Italia 1:100,000', link: null,
       };
       if (value(fine?.NOME_FORMAZIONE)) {
-        const name = formationName(value(fine.NOME_FORMAZIONE)), legend = value(fine.LEGENDA);
+        const name = formationName(value(fine.NOME_FORMAZIONE)), legend = restoreLetters(value(fine.LEGENDA));
         // "CALCARE DELLA MARMOLADA - Calcari … 800 m. CARNICO INFERIORE e
         // LADINICO SUPERIORE.": the name and the age are shown on their own.
         const text = legend?.replace(/^[^a-z]*?\s[-–]\s/, '').replace(/(?<=[.;]|^)\s*([^.;]*)\.?\s*$/, (all, last) => {
@@ -321,7 +322,7 @@ export const CARG = {
   id: 'it', timeout: 3500,
   url: (lat, lon) => `https://sinacloud.isprambiente.it/arcgisgeo/rest/services/geo/SGI_ISPRA_Geologia25k/MapServer/9/query?geometry=${lon},${lat}&geometryType=esriGeometryPoint&inSR=4326&outFields=foglio,nome,siglatipo,eta_inferiore,eta_superiore&returnGeometry=false&f=json`,
   parse(json) {
-    const a = json?.features?.[0]?.attributes, text = value(a?.nome);
+    const a = json?.features?.[0]?.attributes, text = restoreLetters(value(a?.nome));
     // ("Fiumi, laghi, ghiacciai": one class for all water, it says nothing.)
     if (!text || /^area non rilevabile|non classificabil|fiumi, laghi/i.test(text)) return null;
     const name = formationName(text === text.toUpperCase() ? text.toLowerCase() : text), age = parseAge([value(a.eta_inferiore), value(a.eta_superiore)].filter(Boolean).join(' '));

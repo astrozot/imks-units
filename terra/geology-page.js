@@ -1,12 +1,14 @@
 // The geology page, opened from a place's Rock row: more on the rock (group,
 // texture, chemistry, minerals and their crystals) and the geological time
 // scale with the rock's age on it, with maps of the Earth then; and the shapes
-// of the crystals, linked from the minerals. Loaded when opened.
+// of the crystals, linked from the minerals. Opened without a rock (from the
+// options), it starts from a list of all rocks. Loaded when opened.
 import { t } from '../js/i18n.js';
 import { TIME, UNITS, RANKS, pick, articleLink, unitsAt, closestUnit } from './time-scale.js';
 import { timeText } from './time-texts.js';
 import { GROUPS, TEXTURES, MINERALS, CELLS, LATTICES, SYSTEMS, OXIDES, ROCKS, SILICA, SCHEMES, latticeName, schemeOf, rhombohedral } from './rock-book.js';
-import { rockText } from './rock-guide.js';
+import { rockText, rockFigure, rockPictureURL } from './rock-guide.js';
+import { ROCK_PICTURES } from './rock-pictures.js';
 import { WIDTH, HEIGHT, COASTS, OLDEST, paleoTime, placeAt, namesAt, project, pictureURL, creditOf } from './paleo.js';
 import { ORDER, openWorld } from './paleo-view.js';
 
@@ -26,6 +28,8 @@ const LABELS = {
   rhomb: ['A cube pulled or pushed along a line between opposite corners: three equal edges, three equal angles. Points at the corners only.', 'Un cubo allungato o schiacciato lungo la linea tra due vertici opposti: tre spigoli uguali, tre angoli uguali. Punti solo ai vertici.', 'Un cube étiré ou aplati le long de la ligne entre deux sommets opposés : trois arêtes égales, trois angles égaux. Nœuds aux sommets seulement.', 'Ein Würfel, entlang der Linie zwischen zwei gegenüberliegenden Ecken gestreckt oder gestaucht: drei gleiche Kanten, drei gleiche Winkel. Punkte nur an den Ecken.', 'Un cubo estirado o aplastado a lo largo de la línea entre dos vértices opuestos: tres aristas iguales, tres ángulos iguales. Puntos solo en los vértices.'],
   larger: ['often given for a larger, hexagonal box:', 'spesso si indica una scatola esagonale più grande:', 'souvent donné pour une boîte hexagonale plus grande :', 'oft für eine größere, hexagonale Schachtel angegeben:', 'a menudo se da para una caja hexagonal mayor:'],
   drawing: ['Drawing', 'Disegno', 'Dessin', 'Zeichnung', 'Dibujo'], changed: ['with points added', 'con punti aggiunti', 'points ajoutés', 'mit ergänzten Punkten', 'con puntos añadidos'],
+  rocks: ['Rocks', 'Rocce', 'Roches', 'Gesteine', 'Rocas'], all: ['All rocks', 'Tutte le rocce', 'Toutes les roches', 'Alle Gesteine', 'Todas las rocas'],
+  browse: ['Tap a rock to read how it formed, how to recognise it and what it is made of.', 'Tocca una roccia per leggere come si è formata, come riconoscerla e di che cosa è fatta.', 'Touchez une roche pour lire comment elle s’est formée, comment la reconnaître et de quoi elle est faite.', 'Tippen Sie auf ein Gestein, um zu lesen, wie es entstand, woran man es erkennt und woraus es besteht.', 'Toca una roca para leer cómo se formó, cómo reconocerla y de qué está hecha.'],
   back: ['Back to the rock', 'Torna alla roccia', 'Retour à la roche', 'Zurück zum Gestein', 'Volver a la roca'],
   world: ['The world {n} million years ago', 'Il mondo {n} milioni di anni fa', 'Le monde il y a {n} millions d’années', 'Die Welt vor {n} Millionen Jahren', 'El mundo hace {n} millones de años'],
   now: ['The world was almost as today', 'Il mondo era quasi come oggi', 'Le monde était presque comme aujourd’hui', 'Die Welt war fast wie heute', 'El mundo era casi como hoy'],
@@ -62,16 +66,34 @@ function sizeOf(names, values, unit, language) {
 }
 const cellSize = ([, a, b, c, ...angles], language) => [sizeOf(['a', 'b', 'c'], [a, b, c], ' Å', language), sizeOf(['α', 'β', 'γ'], angles, '°', language)];
 
-function rockTab(rock, language, openCrystal) {
-  const box = node('div'), L = key => pick(LABELS[key], language), info = ROCKS[rock?.rock];
+// All rocks with a picture, by kind; first the one here, if any.
+function rockList(here, language, openRock) {
+  const box = node('div'), L = key => pick(LABELS[key], language);
+  const card = name => {
+    const b = node('button', undefined, 'rock-card'), img = node('img'), picture = ROCK_PICTURES[name];
+    b.type = 'button'; b.dataset.rock = name; img.loading = 'lazy'; img.alt = ''; img.src = rockPictureURL(picture); b.append(img, node('span', t(name, language))); b.onclick = () => openRock(name); return b;
+  };
+  const cards = names => { const grid = node('div', undefined, 'rock-cards'); grid.append(...names.map(card)); return grid; };
+  box.append(node('p', L('browse'), 'hint'));
+  if (ROCK_PICTURES[here]) box.append(node('h3', L('here')), cards([here]));
+  for (const [group, [name, text]] of Object.entries(GROUPS)) {
+    const names = Object.keys(ROCKS).filter(r => ROCKS[r].g === group && ROCK_PICTURES[r]);
+    if (names.length) box.append(node('h3', pick(name, language)), node('p', pick(text, language), 'hint'), cards(names));
+  }
+  return box;
+}
+function rockTab(rock, language, openCrystal, openRock) {
+  const box = node('div'), L = key => pick(LABELS[key], language), info = ROCKS[rock?.rock], all = node('button', `‹ ${L('all')}`, 'scheme-back'); all.type = 'button'; all.onclick = () => openRock(null); box.append(all);
   if (!info) { box.append(node('p', L('unknown'))); return box; }
-  box.append(node('h2', t(rock.rock, language)), node('p', rockText(rock.rock, language)));
+  const figure = rockFigure(rock.rock, t(rock.rock, language), t('A typical example, not this place', language)); if (figure) figure.className = 'rock-picture';
+  box.append(node('h2', t(rock.rock, language)), ...(figure ? [figure] : []), node('p', rockText(rock.rock, language)));
   const [groupName, groupText] = GROUPS[info.g], facts = node('dl', undefined, 'rows');
   const fact = (key, text) => facts.append(node('dt', L(key)), node('dd', text));
   fact('group', pick(groupName, language));
   if (info.t) fact('texture', pick(TEXTURES[info.t], language));
-  if (info.from) fact('from', info.from.map(r => t(r, language)).join(', '));
-  if (rock.rock === 'Serpentinite') fact('from', L('mantle'));
+  const link = (text, onclick) => { const b = node('button', text, 'geo-link'); b.type = 'button'; b.onclick = onclick; return b; };
+  if (info.from) { fact('from', ''); facts.lastChild.append(...info.from.flatMap((r, i) => [...(i ? [', '] : []), link(t(r, language), () => openRock(r))])); }
+  if (rock.rock === 'Serpentinite') { fact('from', ''); facts.lastChild.append(link(L('mantle'), () => openRock('Peridotite'))); }
   if (info.tc) fact('tc', `${info.tc} °C`);
   box.append(facts, node('p', pick(groupText, language), 'hint'));
   if (info.ox) {
@@ -221,15 +243,21 @@ function crystalTab(language) {
   return box;
 }
 
-// Fills and opens the dialog; `tab`: 'rock', 'time' or 'crystals'; `place`: [lat, lon].
+// Fills and opens the dialog; `rock`: the one here, or null to look around;
+// `tab`: 'rock', 'time' or 'crystals'; `place`: [lat, lon].
 export function openGeology(dialog, rock, { language = 'en', tab = 'rock', place = null } = {}) {
   const body = dialog.querySelector('.geo-body'), tabs = dialog.querySelector('.geo-tabs'), pages = {}, left = {}, L = key => capital(pick(LABELS[key], language));
-  let shown = null;
+  let shown = null, current = rock?.rock || null, listed = 0, unknown = rock && !ROCKS[rock.rock];
+  // Another rock, or (null) the list of all, found again where it was left.
+  const openRock = name => {
+    if (!current) listed = body.scrollTop;
+    current = name; unknown = false; delete pages.rock; show('rock'); body.scrollTop = name ? 0 : listed;
+  };
   // (Each tab is found again where it was left.)
   const show = which => {
     if (shown) left[shown] = body.scrollTop;
     for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.tab === which));
-    body.replaceChildren(pages[which] ||= which === 'rock' ? rockTab(rock, language, openCrystal) : which === 'time' ? timeTab(rock?.age, language, place) : crystalTab(language));
+    body.replaceChildren(pages[which] ||= which === 'rock' ? current || unknown ? rockTab({ rock: current }, language, openCrystal, openRock) : rockList(rock?.rock, language, openRock) : which === 'time' ? timeTab(rock?.age, language, place) : crystalTab(language));
     body.scrollTop = left[which] || 0; shown = which;
   };
   // From a mineral to its shape, and back.
@@ -241,8 +269,10 @@ export function openGeology(dialog, rock, { language = 'en', tab = 'rock', place
     const back = node('button', `‹ ${L('back')}`, 'scheme-back'); back.type = 'button'; back.onclick = () => show('rock'); section.prepend(back);
     body.scrollTop = 0; body.scrollTop = section.getBoundingClientRect().top - body.getBoundingClientRect().top - 4;
   }
-  tabs.replaceChildren(...['rock', 'time', 'crystals'].map(which => { const b = node('button', L(which)); b.type = 'button'; b.role = 'tab'; b.dataset.tab = which; b.onclick = () => show(which); return b; }));
+  tabs.replaceChildren(...['rock', 'time', 'crystals'].map(which => { const b = node('button', L(which === 'rock' ? 'rocks' : which)); b.type = 'button'; b.role = 'tab'; b.dataset.tab = which; b.onclick = () => show(which); return b; }));
   dialog.querySelector('[data-geo-close]').onclick = () => dialog.close();
-  if (!dialog.open) dialog.showModal();
   show(tab);
+  // (Else the browser puts its focus ring on the first tab, as if that were chosen.)
+  if (!dialog.open) dialog.showModal();
+  body.focus({ preventScroll: true }); body.scrollTop = 0;
 }

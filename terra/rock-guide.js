@@ -4,6 +4,7 @@
 // none is missing). Texts: [English, Italian, French, German, Spanish].
 // Draft texts, general by nature: to be checked by a geologist.
 import { pick } from './time-scale.js';
+import { ROCK_PICTURES } from './rock-pictures.js';
 export const ROCK_TEXTS = {
   'Limestone': [
     'Formed mostly in seas, from shells, corals and limy mud. Grey to whitish, scratched by a knife, and it fizzes with a drop of acid. Rain dissolves it into grooves, sinkholes and caves; fossils are common.',
@@ -311,6 +312,15 @@ const PICTURE_OF = { 'Carbonate rock': 'Limestone', 'Volcanic rock': 'Basalt', '
 
 export const rockText = (rock, language = 'en') => pick(ROCK_TEXTS[rock], language);
 export const pictureName = rock => PICTURE_OF[rock] || rock;
+// Its picture with author and licence; null if there is none.
+export function rockFigure(rock, name, said) {
+  const picture = ROCK_PICTURES[pictureName(rock)]; if (!picture) return null;
+  const figure = document.createElement('figure'), img = document.createElement('img'), caption = document.createElement('figcaption'), credit = document.createElement('a'), words = document.createElement('span');
+  img.src = rockPictureURL(picture); img.alt = name; img.width = picture.width; img.height = picture.height; img.onerror = () => figure.remove();
+  words.textContent = said; credit.textContent = `${picture.author} · ${picture.licence}`; credit.href = picture.page; credit.target = '_blank'; credit.rel = 'noopener'; credit.translate = false;
+  caption.append(words, credit); figure.append(img, caption); return figure;
+}
+export const rockPictureURL = picture => new URL(`rocks/${picture.file}`, import.meta.url).href;
 
 // The Wikipedia article of a formation, in its map's language: only when the
 // title is the formation's name and the article is about rocks ("Corniola" is

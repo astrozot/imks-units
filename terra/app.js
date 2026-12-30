@@ -849,24 +849,19 @@ function showRock(dd, lat, lon) {
     dd.replaceChildren(details);
   });
 }
+const showGeology = async (rock, options) => (await import('./geology-page.js')).openGeology($('geology-page'), rock, { language: getLanguage(), ...options });
+$('open-geology').onclick = () => showGeology(null).catch(() => {});
 async function showRockGuide(box, rock, place) {
-  const [{ rockText, pictureName, formationArticle }, { ROCK_PICTURES }, { unitOf, RANKS, pick }, { timeText }] = await Promise.all([import('./rock-guide.js'), import('./rock-pictures.js'), import('./time-scale.js'), import('./time-texts.js')]);
-  const language = getLanguage(), picture = ROCK_PICTURES[pictureName(rock.rock)];
-  if (picture) {
-    const figure = node('figure'), img = node('img'), caption = node('figcaption'), credit = node('a', `${picture.author} · ${picture.licence}`);
-    img.src = new URL(`rocks/${picture.file}`, import.meta.url).href; img.alt = rock.rock; img.width = picture.width; img.height = picture.height;
-    img.onerror = () => figure.remove();
-    credit.href = picture.page; credit.target = '_blank'; credit.rel = 'noopener'; credit.translate = false;
-    caption.append(node('span', 'A typical example, not this place'), credit);
-    figure.append(img, caption); box.append(figure);
-  }
+  const [{ rockText, rockFigure, formationArticle }, { unitOf, RANKS, pick }, { timeText }] = await Promise.all([import('./rock-guide.js'), import('./time-scale.js'), import('./time-texts.js')]);
+  const language = getLanguage(), figure = rockFigure(rock.rock, rock.rock, 'A typical example, not this place');
+  if (figure) box.append(figure);
   const say = (title, text) => { const h = node('p', title, 'rock-title'), p = node('p', text, 'rock-text'); h.translate = p.translate = false; box.append(h, p); };
   const about = rockText(rock.rock, language), unit = unitOf(rock.age);
   if (about) say(t(rock.rock), about);
   if (unit) say(`${pick(RANKS[unit.rank], language)}: ${pick(unit.names, language)}`, timeText(unit, language).short);
   const links = node('p', undefined, 'rock-more');
   for (const [tab, label] of [about && ['rock', 'Minerals and composition'], ['time', 'Geological time scale']].filter(Boolean)) {
-    const b = node('button', label); b.type = 'button'; b.onclick = async () => (await import('./geology-page.js')).openGeology($('geology-page'), rock, { language: getLanguage(), tab, place }); links.append(b);
+    const b = node('button', label); b.type = 'button'; b.onclick = () => showGeology(rock, { tab, place }); links.append(b);
   }
   box.append(links);
   const article = await formationArticle(rock).catch(() => null);
