@@ -442,6 +442,8 @@ try {
 
   // --- 7. A trip's photo.
   await page.evaluate(([lat, lon, start]) => { window.phoneMoves = false; localStorage.setItem('terra:log', JSON.stringify([0, 20, 40].map(m => [start + m * 60000, lon + m * 1e-4, lat, 8, start, 0]))); }, [...TRUE, Date.UTC(2026, 7, 14, 9, 10)]);
+  // As Safari: a Blob read from the store cannot be written again (here: none at all).
+  await context.addInitScript(() => { const put = window.realPut = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (value, ...key) { if (value.thumb instanceof Blob) throw new DOMException('Error preparing Blob/File data', 'UnknownError'); return put.call(this, value, ...key); }; });
   const openTripPhoto = async () => {
     await page.reload(); await page.waitForFunction(() => !document.querySelector('#open-packs').disabled);
     await page.evaluate(() => { window.terraPhotoState = () => document.querySelector('#mountain-dialog').photoState?.(); });
@@ -463,7 +465,7 @@ try {
   for (const tab of ['align', 'view']) await page.click(`.photo-panel [data-stage="${tab}"]`); await frames(); await page.mouse.move(canvasBox.x + 500, canvasBox.y + 330); await page.mouse.wheel(0, -700); await page.waitForFunction(() => window.terraPhotoState().zoom > 1.9); await frames();
   const named = async () => (await state()).dots.filter(d => d.named).map(d => d.name).sort(), names0 = await named(), more = (await state()).dots.find(d => !d.named);
   if (more) { await tapAt([more.x, more.y]); await frames(); assert.deepEqual(await named(), [...names0, more.name].sort(), 'only that name is added'); }
-  await page.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function () { IDBObjectStore.prototype.put = put; throw new Error('no room'); }; });
+  await page.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function () { IDBObjectStore.prototype.put = put; throw new DOMException('no room', 'QuotaExceededError'); }; });
   await page.click('.photo-save'); await page.waitForFunction(() => document.querySelector('#mountain-progress').textContent === 'The outline could not be saved. (no room)');
   assert.ok(await page.evaluate(() => { const r = document.querySelector('#mountain-busy').getBoundingClientRect(), p = document.querySelector('.photo-panel').getBoundingClientRect(); return r.height > 20 && r.bottom < p.top; }), 'the message is seen');
   const left = await state(); await page.click('.photo-save');
@@ -478,7 +480,18 @@ try {
   // Adjusted from where it was left; closed without saving, it stays as kept.
   await page.click('#photo-view-adjust'); await settled(); const resumed = await state();
   assert.equal(resumed.stage, 'align'); left.rotation.forEach((v, i) => near(resumed.rotation[i], v, 1e-9, 'rotation')); near(resumed.focal, left.focal, 1e-9); assert.deepEqual(resumed.pins, left.pins); assert.deepEqual(resumed.chosen, left.chosen);
-  await page.click('#mountain-close'); await page.waitForFunction(() => document.querySelector('#photo-view').open); assert.equal(await pressed(), 'true'); await page.click('#photo-view-close');
+  await page.click('#mountain-close'); await page.waitForFunction(() => document.querySelector('#photo-view').open); assert.equal(await pressed(), 'true');
+  // A photo of before, its thumb a Blob, is saved again and again.
+  await page.evaluate(() => new Promise((done, fail) => { const open = indexedDB.open('terra-photos', 1); open.onsuccess = () => { const tx = open.result.transaction('photos', 'readwrite'), store = tx.objectStore('photos'), all = store.getAll(); all.onsuccess = () => { for (const p of all.result) window.realPut.call(store, { ...p, thumb: new Blob([p.thumb], { type: 'image/jpeg' }) }); }; tx.oncomplete = () => { open.result.close(); done(); }; tx.onabort = () => fail(tx.error); }; }));
+  await openTripPhoto(); await page.locator('#trip-photo-strip button').first().click();
+  assert.ok(await page.evaluate(async () => { const img = document.querySelector('#trip-photo-strip img'); await img.decode(); return img.naturalWidth > 50; }), 'its thumb is shown');
+  for (let n = 0; n < 3; n++) {
+    await page.click('#photo-view-adjust'); await settled(); await page.waitForSelector('.photo-save:enabled'); await page.click('.photo-panel [data-stage="view"]'); await frames();
+    const { x, y } = (await state()).dots[0]; await tapAt([x, y]); const { chosen } = await state(); await page.click('.photo-save');
+    await page.waitForFunction(() => document.querySelector('#photo-view').open && document.querySelector('#mountain-dialog').hidden);
+    assert.deepEqual(await page.evaluate(() => new Promise(done => { const open = indexedDB.open('terra-photos', 1); open.onsuccess = () => { const all = open.result.transaction('photos').objectStore('photos').getAll(); all.onsuccess = () => { open.result.close(); done(all.result[0].outline.chosen); }; }; })), chosen, `saved ${n + 1} times`);
+  }
+  await page.click('#photo-view-close');
 
   assert.deepEqual(errors, []);
   console.log(`terra photo outline: ok (place found ${Math.round(off)} m from the truth, from ${Math.round(terrainFeaturePosition(opened, ...TRUE).distance)} m away)`);

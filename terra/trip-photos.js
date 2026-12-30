@@ -89,7 +89,7 @@ export function applePhotosLink(name, { missing = '', video = false, safari = fa
 }
 
 // --- Kept on this device: { id, trip, time, gps: [lat, lon] | null, width,
-// height, thumb, name (originalName), video (true: a frame of one),
+// height, thumb (a JPEG's bytes), name (originalName), video (true: a frame of one),
 // outline (pano-photo.js's snapshot, and `shown`) } in `photos`, the larger picture (a JPEG Blob) in `images`.
 let connection;
 function database() {
@@ -100,15 +100,34 @@ function database() {
     request.onerror = () => { connection = null; reject(request.error); };
   });
 }
-async function run(mode, work) {
+async function once(mode, work) {
   const db = await database();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['photos', 'images'], mode), result = work(tx.objectStore('photos'), tx.objectStore('images'));
+    // (The reason is the failed request's; the transaction may not have it.)
+    let reason = null;
     tx.oncomplete = () => resolve(result?.result);
-    tx.onabort = tx.onerror = () => reject(tx.error || new Error('Storage full or disabled'));
+    tx.onerror = event => { reason ||= event.target.error; };
+    tx.onabort = () => reject(tx.error || reason || new Error('Storage full or disabled'));
   });
 }
-export const loadPhotos = () => run('readonly', photos => photos.getAll());
+// iOS may drop the connection while the app rests: then once more, with a new one.
+async function run(mode, work) {
+  try { return await once(mode, work); } catch (error) {
+    if (error?.name === 'QuotaExceededError') throw error;
+    const old = connection; connection = null;
+    await old?.then(db => db.close()).catch(() => {});
+    return once(mode, work);
+  }
+}
+// The thumb is kept as bytes, not as a Blob: Safari backs a stored Blob by a file,
+// which goes when its record is written again, so that it could be saved only once.
+// (Blobs of before are read here; one that is gone is replaced by the larger picture.)
+export async function loadPhotos() {
+  const bytes = async blob => new Uint8Array(await blob.arrayBuffer());
+  return Promise.all((await run('readonly', photos => photos.getAll())).map(async p => p.thumb instanceof Blob
+    ? { ...p, thumb: await bytes(p.thumb).catch(async () => bytes(await loadImage(p.id))).catch(() => new Uint8Array()) } : p));
+}
 export const loadImage = id => run('readonly', (photos, images) => images.get(id));
 export const savePhoto = (record, image) => run('readwrite', (photos, images) => { photos.put(record); images.put(image, record.id); });
 export const saveRecord = record => run('readwrite', photos => { photos.put(record); });

@@ -26,7 +26,7 @@ const SHORTCUT_KEY = 'terra:photo-shortcut';
 export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, reveal }) {
   let map = null, photos = [], here = [], markers = [], drawn = '', adding = false, at = -1, large = null, turn = 0;
   const thumbs = new Map();
-  const thumb = p => { let url = thumbs.get(p.id); if (!url) thumbs.set(p.id, url = URL.createObjectURL(p.thumb)); return url; };
+  const thumb = p => { let url = thumbs.get(p.id); if (!url) thumbs.set(p.id, url = URL.createObjectURL(new Blob([p.thumb], { type: 'image/jpeg' }))); return url; };
   const owner = p => { const { list, recording } = trips(); return tripOf(p, list, { recording }); };
   const when = p => new Date(p.time).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
   const label = p => `${p.video ? 'Video' : 'Photo'} at ${when(p)}`;
@@ -58,7 +58,7 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
         }
         let made;
         try { made = await copies(file, meta, video); } catch { n.broken++; continue; }
-        const record = { id, trip: trip.id, time, gps: meta.gps ? [meta.gps.lat, meta.gps.lon] : null, width: made.width, height: made.height, thumb: made.small, name, video };
+        const record = { id, trip: trip.id, time, gps: meta.gps ? [meta.gps.lat, meta.gps.lon] : null, width: made.width, height: made.height, thumb: new Uint8Array(await made.small.arrayBuffer()), name, video };
         if (!n.added) navigator.storage?.persist?.();
         try { await savePhoto(record, made.large); } catch { full = true; break; }
         photos = [...photos, record].sort((a, b) => a.time - b.time); n.added++;
