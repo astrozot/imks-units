@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 const KEY = 'terra:places';
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
-export function placesUI({ notice, elevationAt, formatDistance, showPoint, openSheet, closeSheet, center }) {
+export function placesUI({ notice, elevationAt, formatDistance, showPoint, openSheet, closeSheet, center, showPhotos = () => {} }) {
   const store = placeStore({
     load: () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return []; } },
     // Unlike preferences, a place that cannot be stored must say so.
@@ -112,6 +112,10 @@ export function placesUI({ notice, elevationAt, formatDistance, showPoint, openS
   };
   $('places-type').onchange = renderList;
   function renderList() {
+    // (Photos are not places: trip-photos-ui.js lists them.)
+    const pictures = filter === 'photos';
+    $('places-saved').hidden = pictures; $('places-photos').hidden = !pictures;
+    if (pictures) { showPhotos(); return; }
     const here = center(), type = $('places-type').value, all = store.all();
     const shown = all.filter(p => (filter === 'all' || (filter === 'favourites') === p.favourite) && (!type || p.type === type))
       .map(p => ({ p, d: placeDistance(p, here) })).sort((a, b) => a.d - b.d);

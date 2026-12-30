@@ -168,6 +168,16 @@ are still loading. Localities, farms and quarters are listed after towns and
 summits of the same name nearby. Choosing a result centres the map and opens
 its details.
 
+The search also takes coordinates (`46.028394 11.101640`, or in degrees, minutes
+and seconds) and **Plus Codes**, the [open codes](https://github.com/google/open-location-code)
+Google Maps shows for a position. A full code (`8FQFF57R+MQ`) works offline. A
+short one needs its town, as Google Maps writes it (`F57R+MQ Milan, Italy`): the
+town is looked up with Photon, with either setting of the globe below, or, when
+that gives nothing, among the names around the map centre. If several towns have
+that name, each gives a result that names its town. The result is the centre of
+the code's cell, about 14 m across for the usual codes. Terra itself always
+gives positions as coordinates.
+
 Opened, the search lists the last eight places chosen (**Recent searches**, kept
 in this browser only). The cross beside a place forgets that one, **Clear** all of
 them. The panorama lists those visible from it.
@@ -192,7 +202,7 @@ their type's colour, favourites with a small heart; tapping one shows its
 comment with **Edit** and **Remove** (tap twice). **Places** in the bottom bar
 lists them nearest the map centre first, filtered by favourites/markers and by
 type; swipe a place left to uncover **Remove** (a long swipe removes it at
-once, with **Undo** in the notice). Places come first in name search. Places are kept in this browser's
+once, with **Undo** in the notice). Places come first in name search. The camera beside the filters shows your photos (see [Photos](#photos)). Places are kept in this browser's
 storage only: **Export GPX** writes them as GPX waypoints (type in `<type>`,
 comment in `<desc>`, favourites in a Terra extension) and **Import** reads
 waypoints from GPX, KML or KMZ files (e.g. Google My Maps), skipping places
@@ -213,12 +223,13 @@ routes each leg between consecutive points for **Hike**, **Bike** or **Car**
 and shows the total distance, ascent and descent, an estimated duration and
 the elevation profile. Drag a point to move it; tap it twice to remove it.
 **Undo** removes the last point, **Reverse** turns the route round, **Loop**
-adds a last leg back to the first point, **Show all** fits the route on the
-screen and **Export** saves it as GPX (shared on phones, downloaded elsewhere).
+adds a last leg back to the first point, the frame icon beside *Save* fits the
+route on the screen and **Export** saves it as GPX (shared on phones, downloaded elsewhere).
 **Clear** (tap twice) removes everything. Drag along the profile to see each
 place on the map with its distance, elevation and gradient. The route stays on
 the map when the panel is closed (taps then inspect the map again) and is
-remembered for the next visit. While legs are being routed the figures dim
+remembered for the next visit. The bar at the bottom shows only the buttons that
+apply (six at most, so their names fit on a phone). While legs are being routed the figures dim
 and the note under them counts the legs, with a spinner.
 
 *Edit* changes a planned route the way it corrects a rebuilt trip (below):
@@ -234,10 +245,10 @@ and the note under them counts the legs, with a spinner.
 - Tap a point to remove it (a route keeps at least two). A tap on the map
   away from the route adds a point at the end.
 - *Undo* and *Redo* step through the edits (moving points, Loop and Reverse
-  included); *Redo* takes *Import*'s place while editing. Changing the travel
+  included); *Redo* takes *Export*'s place while editing. Changing the travel
   mode routes the route again and stays in *Edit*.
 
-**Import** shows a recorded or planned track from GPX (tracks and routes), KML
+**Import** (while the sheet is empty: *Clear* what is shown first) shows a recorded or planned track from GPX (tracks and routes), KML
 (LineStrings and `gx:Track`s) or KMZ files in place of the planned route, with
 the same figures, profile and points along the way. Several files can be
 picked at once: their parts are put in time order (file order without times),
@@ -587,7 +598,7 @@ exists. Where there is no trail near a point, no map, several ways over a long
 gap, or no way that fits the time, the pair is routed as before. A trail
 missing from the map can still mislead it: *Edit* corrects that.
 
-*Edit* (in place of *Loop* for a rebuilt trip) corrects the track where the
+*Edit*, for a rebuilt trip, corrects the track where the
 rebuild went wrong. What is edited is the list of waypoints (the recorded
 fixes), never the computed line: after every edit the trip is traced again
 from its waypoints, and only the stretches that changed are routed (the legs
@@ -775,9 +786,27 @@ class stays the same. Terrain comes from the z12 terrain model (~13 m):
 cornices, small terrain traps and the snowpack are not seen. It is a planning aid,
 not a verdict. Not for cars.
 
-### Photos of a trip
+### Photos
 
-Open a recorded trip and tap **Add photos and videos**. Choose all those of that day at
+**On their own.** **Places** → the camera at the top lists all your photos by month;
+**Add photos** there takes one or many. Each goes on the map where it says it was
+taken, or else where the recorded trips put you at that time (within half an hour of
+a point). Those without either are put there by hand, all together: the map moves
+under the first of them, a point tapped or found by the search goes under its tip,
+and **Place here** puts them there (*Cancel* leaves them out).
+**Add photos** in a place's panel puts them at that place, saved or not, and the
+panel shows the photos within 30 m of it, wherever they were added.
+
+- They are thumbnails on the map, together where they are close, with those of all
+  trips. *Photos on the map* hides them, except those of the trip shown and the one
+  last looked for with *Map*.
+- *Move*, under a photo, puts it elsewhere on the map (*Undo* in the notice). The
+  position in the picture itself is not changed.
+- A photo taken during a recorded trip shows with that trip too, but, added
+  here, does not depend on it. Pictures without a date are kept as well.
+- They are not in the places' GPX. The rest is as for the photos of a trip:
+
+**Of a trip.** Open a recorded trip and tap **Add photos and videos**. Choose all those of that day at
 once: Terra reads when each was taken and keeps those of this trip, from half an
 hour before its first point to half an hour after its last (phones are often
 locked then). A notice counts the ones left out, and why. Web apps cannot search
@@ -818,10 +847,12 @@ the photo library, so Terra never finds photos by itself.
   screen or in other browsers, use ◀ at the top left. The link holds the shortcut as it was when shared: after a change, share it
   again and update `SHORTCUT` in trip-photos.js. A signed copy, in case the link
   stops working, is in `shortcuts/` (Terra does not use it).
-- Photos without the time cannot be used: copies from chats and screenshots often
+- Photos without the time cannot be added to a trip: copies from chats and screenshots often
   lack it. A camera that writes no time zone is read in this device's.
-- Photos follow the time, so they stay right when trips are joined. After a trip is
-  removed, its photos go the next time Terra starts, so *Undo* brings them back too.
+- Photos follow the time, so they stay right when trips are joined. Removing a
+  trip that has photos asks about them: *Only the trip* keeps them on their own, where
+  they were along its track; *Trip and photos* removes all of them, also those added in
+  My places. *Undo* brings back both (the photos are deleted the next time Terra starts).
 
 The code: trip-photos.js (which trip, where, and the storage: IndexedDB
 `terra-photos`), trip-photos-ui.js, photo-stage.js (zoom, whole screen and
@@ -1864,6 +1895,7 @@ node tests/terra-walk-pace.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-pace-browser.mjs
 node tests/terra-trip-photos.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-trip-photos-browser.mjs
+PLAYWRIGHT=/path/to/playwright-core node tests/terra-photos-browser.mjs
 node tests/terra-friends.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-friends-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-offline-route-browser.mjs

@@ -261,6 +261,13 @@ assert.deepEqual(worldwide.map(f => f.name), ['Florence', 'Torre Firenze', 'Fire
 const inns = await searchWorld('graziani', [45, 10], { fetchImpl: async () => ({ ok: true, json: async () => ({ features: [answer('Graziani', 'amenity', 'restaurant', 9), answer('Albergo Graziani', 'tourism', 'hotel', 1)] }) }) });
 assert.deepEqual(inns.map(f => f.name), ['Albergo Graziani', 'Graziani']);
 assert.ok(asked.searchParams.getAll('osm_tag').includes('tourism:hotel'));
+// The town of a short Plus Code: Photon's first and its namesakes, those in the region written after it first.
+const { plusCodeTowns } = await import('../terra/search.js');
+const towns = [{ name: 'Milan', region: 'Lombardy, Italy' }, { name: 'Milano', region: 'Texas, United States' }, { name: 'Milano Due', region: 'Lombardy, Italy' }].map(f => ({ ...f, code: 'PPL', source: 'world' }));
+const hotel = { name: 'Milano', region: 'Veneto, Italy', code: null, source: 'world' };
+assert.deepEqual(plusCodeTowns([hotel, ...towns], 'Milano').map(f => f.name), ['Milan', 'Milano']);
+assert.deepEqual(plusCodeTowns(towns, 'Milano, Texas, USA').map(f => f.name), ['Milano', 'Milan']);
+assert.deepEqual(plusCodeTowns([{ name: 'Riva Alta', code: 'PPL' }, { name: 'Bolzano - Bozen', code: 'PPL' }], 'Bozen').map(f => f.name), ['Bolzano - Bozen']);
 // Terra's hut files: one hut per place although two cells hold it, unnamed and far ones left out.
 const units = (lat, lon) => { const s = Math.sin(lat * Math.PI / 180); return { x: Math.round((lon + 180) / 360 * 2 ** 26), y: Math.round((.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 2 ** 26) }; };
 const cellHuts = [{ kind: 1, ele: 2060, name: 'Rifugio Altissimo "Damiano Chiesa"', ...units(45.81038, 10.89038) }, { kind: 3, ele: null, name: 'Bivacco', ...units(45.9, 10.9) }, { kind: 2, ele: null, name: '', ...units(45.91, 10.9) }, { kind: 1, ele: null, name: 'Lontano', ...units(48.5, 10.9) }];

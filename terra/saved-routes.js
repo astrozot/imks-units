@@ -7,6 +7,7 @@ import { formatDuration } from './route-profile.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
 const $ = id => document.getElementById(id);
+const TRASH = '<svg aria-hidden="true"><use href="#i-trash"/></svg>';
 const km = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 1e4 ? 2 : 1)} km`;
 const dayName = t => new Date(t).toLocaleDateString(getLocale(), { day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 // (Each part translated: a mode, figures.)
@@ -47,10 +48,10 @@ export function savedRoutes({ notice, remember, remembered, planner, mine }) {
       if (r.id === shown) row.setAttribute('aria-current', 'true');
       row.onclick = () => open(r);
       const remove = document.createElement('button');
-      remove.type = 'button'; remove.className = 'log-remove'; remove.textContent = 'Remove';
+      remove.type = 'button'; remove.className = 'log-remove log-icon'; remove.innerHTML = TRASH; remove.title = 'Remove';
       remove.setAttribute('aria-label', `Remove the saved route ${r.name}`);
       remove.onclick = async () => {
-        if (!remove.dataset.armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; setTimeout(() => { if (remove.isConnected) { delete remove.dataset.armed; remove.textContent = 'Remove'; } }, 3000); return; }
+        if (!remove.dataset.armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; setTimeout(() => { if (remove.isConnected) { delete remove.dataset.armed; remove.innerHTML = TRASH; } }, 3000); return; }
         try { await removeRoute(r.id); } catch (error) { notice(error.message); return; }
         planner.forget(r.id); refresh();
         notice(`“${r.name}” removed.`, { label: 'Undo', run: async () => { try { await saveRoute(r); } catch (error) { notice(error.message); } refresh(); } });

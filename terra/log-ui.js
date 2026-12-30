@@ -41,7 +41,7 @@ const STATES = ['off', 'on', 'paused', 'stopping'];
 // Where you paused or stopped is looked for this long (ms): later you may be elsewhere.
 const CLOSE_WITHIN = 180000, CLOSE_ENOUGH = 20;
 
-export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive, prepareTrip = () => {}, mine = null, dense = () => false, photoCount = () => 0 }) {
+export function positionLog({ notice, remember, remembered, openSheet, showTrip, showLive, prepareTrip = () => {}, mine = null, dense = () => false, photoCount = () => 0, settlePhotos = async () => async () => {} }) {
   const saved = remembered('rec', {});
   // state: off | on | paused | stopping; trip: id of the trip being recorded; gap: the next fix follows a pause;
   // closing: when you paused or stopped (ms), while the position there is still looked for.
@@ -53,7 +53,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
   if (!names || typeof names !== 'object' || Array.isArray(names)) names = {};
   const saveNames = () => remember('trip-names', names);
   // (dense(): a route is being followed, so positions come every half minute.)
-  let asked = null, askedAt = 0, announceNext = false, watchId = null, ticker = null, seen = null, waiting = null, waitTimer = null, closeWait = null, closeTimer = null, timesOf = null;
+  let asked = null, askedAt = 0, announceNext = false, watchId = null, ticker = null, seen = null, waiting = null, waitTimer = null, closeWait = null, closeTimer = null, timesOf = null, removing = null;
   if (rec.state !== 'off' && !rec.trip) rec.state = 'off';
 
   const save = () => remember('log', log);
@@ -416,16 +416,39 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
       remove.type = 'button'; remove.className = 'log-remove log-icon'; remove.innerHTML = icon('trash'); remove.title = 'Remove';
       remove.setAttribute('aria-label', `Remove the trip of ${tripTitle}`);
       remove.onclick = () => {
+        // (With photos, the question about them takes the place of the second tap.)
+        if (photoCount(trip)) { removing = removing === trip.id ? null : trip.id; draw(true); $('log-list').querySelector('.log-ask')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
         if (!remove.dataset.armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; setTimeout(() => { if (remove.isConnected) { delete remove.dataset.armed; remove.innerHTML = icon('trash'); } }, 3000); return; }
-        const before = log, beforeRec = { ...rec };
-        log = removeTrip(log, trip); save();
-        if (recording) setState('off'); else { update(); draw(true); }
-        changed();
-        notice('Trip removed.', { label: 'Undo', run: () => { log = before; save(); if (recording) setState(beforeRec.state, beforeRec); else { update(); draw(true); } changed(); } });
+        takeAway(trip);
       };
       li.append(remove);
-      return trip.id === timesOf ? [li, timesEditor(trip)] : [li];
+      return [li, ...(trip.id === timesOf ? [timesEditor(trip)] : []), ...(trip.id === removing && photoCount(trip) ? [photoQuestion(trip)] : [])];
     }));
+  }
+  // Removes a trip; its photos, if any, go with it or stay on their own (`photos`: 'keep', 'remove').
+  async function takeAway(trip, photos = null) {
+    let back = null;
+    removing = null;
+    if (photos) try { back = await settlePhotos(trip, photos === 'keep'); } catch { notice('The photos could not be changed: the trip was not removed.'); draw(true); return; }
+    const before = log, beforeRec = { ...rec }, recording = trip.id === rec.trip && rec.state !== 'off';
+    log = removeTrip(log, trip); save();
+    if (recording) setState('off'); else { update(); draw(true); }
+    changed();
+    notice(photos === 'keep' ? 'Trip removed, photos kept.' : photos ? 'Trip and photos removed.' : 'Trip removed.', { label: 'Undo', run: async () => {
+      log = before; save(); if (recording) setState(beforeRec.state, beforeRec);
+      await back?.(); update(); draw(true); changed();
+    } });
+  }
+  function photoQuestion(trip) {
+    const li = document.createElement('li'), text = document.createElement('p'), row = document.createElement('div'), n = photoCount(trip);
+    li.className = 'log-ask'; li.setAttribute('role', 'group'); text.textContent = n === 1 ? 'Remove only the trip, or its photo too?' : `Remove only the trip, or its ${n} photos too?`;
+    for (const [label, run, className] of [['Cancel', () => { removing = null; draw(true); }], ['Only the trip', () => takeAway(trip, 'keep')], ['Trip and photos', () => takeAway(trip, 'remove'), 'danger']]) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (className) b.className = className;
+      b.onclick = () => { for (const other of row.children) other.disabled = true; run(); };
+      row.append(b);
+    }
+    li.append(text, row);
+    return li;
   }
   // One trip's recorded points (the route sheet exports its track along the trails).
   async function exportTrip(trip) {
@@ -475,7 +498,7 @@ export function positionLog({ notice, remember, remembered, openSheet, showTrip,
 
   return {
     // Re-read: another tab may have recorded meanwhile.
-    opened() { log = validLog(remembered('log', log)); update(); draw(true); },
+    opened() { removing = null; log = validLog(remembered('log', log)); update(); draw(true); },
     // Your name for a trip ('' for none): returns what the trip is now called.
     rename(id, name) {
       name = String(name || '').trim().slice(0, 80);

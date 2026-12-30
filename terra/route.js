@@ -389,13 +389,15 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, remem
     $('route-note').textContent = note;
     $('route-undo').disabled = editing ? !undoStack.length : !!track || !points.length;
     $('route-redo').hidden = !editing; $('route-redo').disabled = !redoStack.length;
-    // (A planned route keeps Loop next to Edit; a trip has no loop to make.
-    // Import makes room for Redo while editing.)
-    $('route-edit').hidden = !editable(); $('route-loop').hidden = !!track && editable();
+    // (Only what applies now, six at most, so that their names fit on a phone
+    // in every language: a track has no points to undo and no loop to make,
+    // Import is for an empty sheet, Export for an edit that is done.)
+    $('route-edit').hidden = !editable(); $('route-loop').hidden = !!track || !routed();
+    $('route-undo').hidden = !!track && !editing; $('route-reverse').hidden = !routed() || !!track && editing;
     $('route-edit').setAttribute('aria-pressed', String(editing));
     $('route-edit').title = track ? 'Correct the track: move it, add points, join stretches straight' : 'Change the route: add points along it, join legs straight';
     $('route-edit-tools').hidden = !(editing && track?.trip && !sameWaypoints(track.waypoints, waypointsOf(track.trip.fixes)));
-    $('route-import').hidden = editing;
+    $('route-import').hidden = !!track || points.length > 0; $('route-gpx').hidden = editing || !routed();
     $('route-clear').disabled = !track && !points.length;
     for (const id of ['route-reverse', 'route-fit']) $(id).disabled = !routed();
     $('route-reverse').disabled ||= editing && !!track;

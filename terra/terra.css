@@ -477,10 +477,11 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .stop-badge[data-end="loop"] { background: conic-gradient(#2f8a4f 0 50%, #c3362d 0); border-color: #fff; color: #fff; box-shadow: 0 0 0 1px #c9cfc4; }
 .stop-badge[data-end="end"] { background: #c3362d; border-color: #c3362d; color: #fff; }
 .route.routing .route-stops ol { opacity: .45; }
-.route-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }
+.route-actions { display: flex; gap: 4px; margin-top: 4px; }
 /* Always in reach, however low the sheet is dragged. */
-.sheet .route-actions { position: sticky; bottom: -12px; z-index: 1; margin: 4px -18px -12px; padding: 4px 18px 10px; background: var(--paper); }
-.route-actions button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 0 4px; border-radius: 10px; font-size: .7rem; font-weight: 650; color: var(--ink); white-space: nowrap; }
+.sheet .route-actions { position: sticky; bottom: -12px; z-index: 1; margin: 4px -18px -12px; padding: 4px 8px 10px; background: var(--paper); }
+.route-actions button { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 0 4px; border-radius: 10px; font-size: .66rem; font-weight: 650; color: var(--ink); white-space: nowrap; }
+.route-actions button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .route-actions button svg { width: 19px; height: 19px; }
 .route-actions button:not(:disabled):active { background: var(--accent-soft); }
 .route-actions button.danger { color: var(--warn); }
@@ -540,7 +541,7 @@ html.short-view.pano-open { background: #16201e; }
 #point-actions .actions.pair + .actions.pair { margin-top: 6px; }
 #point-actions .wide { grid-column: 1 / -1; }
 #point-favourite svg { color: #e0245e; }
-#point-sheet.editing :is(#point-actions, .map-links, #point-rows, #point-comment, #point-note, #point-correct, #point-correction, #point-weather, #point-nature) { display: none; }
+#point-sheet.editing :is(#point-photos, #point-actions, .map-links, #point-rows, #point-comment, #point-note, #point-correct, #point-correction, #point-weather, #point-nature) { display: none; }
 .place-form { display: grid; gap: 10px; margin: 2px 0 4px; }
 .place-form label, .place-form legend { display: grid; gap: 4px; font-size: .82rem; font-weight: 600; color: var(--muted); }
 .place-form input, .place-form textarea { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font: inherit; font-weight: 500; }
@@ -764,6 +765,8 @@ html.short-view.pano-open { background: #16201e; }
 .route-naming input::placeholder { font-weight: 500; color: var(--muted); }
 .route-naming button { flex: none; padding: 7px 14px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 650; font-size: .86rem; }
 .route-naming button:disabled { background: var(--accent-soft); color: var(--accent); opacity: 1; }
+.route-naming #route-fit { display: inline-flex; align-items: center; padding: 7px 9px; background: var(--accent-soft); color: var(--accent); }
+.route-naming #route-fit svg { width: 19px; height: 19px; }
 .route-when { margin: -2px 0 6px; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .log-list .log-trip[aria-current="true"] b { color: var(--accent); }
 .route-saved summary { padding: 6px 0 4px; font-size: .84rem; font-weight: 650; }
@@ -782,6 +785,11 @@ html.short-view.pano-open { background: #16201e; }
 .mine-menu .mine-item small { padding: 0; font-weight: 500; }
 .log-list .log-clock[aria-expanded="true"] { background: var(--accent-soft); }
 .log-list li.log-times { display: grid; gap: 4px; padding: 2px 4px 10px; border-top: 0; }
+.log-list li.log-ask { display: grid; gap: 8px; padding: 4px 4px 12px; border-top: 0; }
+.log-ask p { margin: 0; font-size: .9rem; font-weight: 600; }
+.log-ask div { display: flex; flex-wrap: wrap; gap: 6px; }
+.log-ask button { flex: 1 0 auto; min-height: 40px; padding: 0 10px; border-radius: 11px; background: var(--sunken); font-size: .86rem; font-weight: 650; }
+.log-ask button.danger { color: var(--warn); }
 .log-times p { margin: 0 0 2px; }
 .log-times div { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
 .log-times label { display: flex; align-items: center; gap: 8px; }
@@ -1226,12 +1234,21 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .trip-photos > button svg { width: 18px; height: 18px; }
 .photo-strip { display: flex; gap: 6px; margin: 0 -18px 8px; padding: 2px 18px; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x pan-y; }
 .photo-strip button { position: relative; flex: none; width: 74px; height: 74px; border-radius: 10px; overflow: hidden; background: var(--sunken); }
-.photo-strip img, .trip-photo-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.photo-strip small { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 4px 2px; background: linear-gradient(transparent, rgba(0, 0, 0, .7)); color: #fff; font-size: .68rem; font-variant-numeric: tabular-nums; }
-.photo-strip .video::before { content: '▶\FE0E'; position: absolute; right: 5px; top: 3px; color: #fff; font-size: .72rem; text-shadow: 0 0 3px #000; }
-.trip-photo-mark { width: 36px; height: 36px; padding: 0; border: 2.5px solid #fff; border-radius: 9px; background: var(--sunken); box-shadow: 0 1px 5px rgba(0, 0, 0, .45); }
-.trip-photo-mark img { border-radius: 6px; }
-.trip-photo-mark span { position: absolute; right: -8px; top: -8px; min-width: 19px; padding: 0 5px; border-radius: 10px; background: #1f4a3f; color: #fff; font-size: .7rem; font-weight: 700; line-height: 19px; }
+.photo-strip img, .photo-grid img, .trip-photo-mark img, .aim-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:is(.photo-strip, .photo-grid) small { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 4px 2px; background: linear-gradient(transparent, rgba(0, 0, 0, .7)); color: #fff; font-size: .68rem; font-variant-numeric: tabular-nums; }
+:is(.photo-strip, .photo-grid) .video::before { content: '▶\FE0E'; position: absolute; right: 5px; top: 3px; color: #fff; font-size: .72rem; text-shadow: 0 0 3px #000; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; }
+.photo-grid button { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: var(--sunken); }
+#places-photos .map-switch { min-height: 44px; padding: 2px 0; }
+/* A photo being put on the map: over the middle of what is visible, its tip there. */
+.photo-aim { position: fixed; z-index: 3; width: 0; height: 0; pointer-events: none; display: none; }
+.placing-photo .photo-aim { display: block; }
+.photo-aim .aim-mark { position: absolute; left: -32px; bottom: 11px; width: 64px; height: 64px; }
+.photo-aim .aim-mark::after { content: ''; position: absolute; left: 50%; top: 100%; margin: 1px 0 0 -8px; border: 8px solid transparent; border-top: 11px solid #fff; border-bottom: 0; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .45)); }
+.photo-aim .aim-mark span[hidden], .placing-photo .trip-photo-mark { display: none; }
+.trip-photo-mark, .aim-mark { width: 36px; height: 36px; padding: 0; border: 2.5px solid #fff; border-radius: 9px; background: var(--sunken); box-shadow: 0 1px 5px rgba(0, 0, 0, .45); }
+.trip-photo-mark img, .aim-mark img { border-radius: 6px; }
+.trip-photo-mark span, .aim-mark span { position: absolute; right: -8px; top: -8px; min-width: 19px; padding: 0 5px; border-radius: 10px; background: #1f4a3f; color: #fff; font-size: .7rem; font-weight: 700; line-height: 19px; }
 .photo-view { position: fixed; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #101513; color: #fff; }
 .photo-view[open] { display: flex; flex-direction: column; }
 .photo-view-head { display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 8px) calc(var(--safe-right) + 14px) 8px calc(var(--safe-left) + 10px); }

@@ -550,7 +550,7 @@ try {
   const planIdle = () => page.waitForFunction(() => /^Editing/.test(document.querySelector('#route-note').textContent) && !document.querySelector('#route-sheet').classList.contains('routing'), null, { timeout: 30000 });
   await page.click('#route-edit');
   await planIdle();
-  assert.ok(await page.locator('#route-redo').isVisible() && await page.locator('#route-import').isHidden());
+  assert.ok(await page.locator('#route-redo').isVisible() && await page.locator('#route-gpx').isHidden());
   const planView = () => page.evaluate(async () => (await window.terraTestMap.getSource('route').getData()).features.filter(f => Number.isInteger(f.properties.stretch)).map(f => ({ ...f.properties, coords: f.geometry.coordinates })));
   // The middle of leg 1, on the map clear of the sheet.
   const legMiddle = () => page.evaluate(async () => {
@@ -586,7 +586,7 @@ try {
   await page.click('#route-edit');
   assert.equal(await page.getAttribute('#route-edit', 'aria-pressed'), 'false');
   assert.match(await page.textContent('#route-note'), /^Routed on this device/);
-  assert.ok(await page.locator('#route-import').isVisible() && await page.locator('#route-redo').isHidden());
+  assert.ok(await page.locator('#route-gpx').isVisible() && await page.locator('#route-redo').isHidden());
   console.log('Planned route editing passed.');
   await page.locator('#route-clear').click(); await page.locator('#route-clear').click();
   await page.waitForFunction(() => document.querySelectorAll('.route-point').length === 0);

@@ -1,6 +1,6 @@
 // Photos of recorded trips: which trip each belongs to, and where on the track.
 import assert from 'node:assert/strict';
-import { tripOf, placeOnTrack, grouped, MARGIN, originalName, googlePhotosLink, applePhotosLink } from '../terra/trip-photos.js';
+import { tripOf, placeOnTrack, grouped, byMonth, MARGIN, originalName, googlePhotosLink, applePhotosLink } from '../terra/trip-photos.js';
 import { trips, joinTrips, removeTrip } from '../terra/position-log.js';
 
 const T = Date.UTC(2026, 7, 14, 6), MIN = 60000, at = m => T + m * MIN;
@@ -18,6 +18,12 @@ const joined = trips(joinTrips(log, list[0], list[1]));
 for (const m of [30, 140, 160]) assert.equal(tripOf({ time: at(m), trip: 2 }, joined), 1);
 assert.equal(tripOf({ time: at(160), trip: 2 }, trips(removeTrip(log, list[1]))), null);
 
+// By month, newest first; without a time, last.
+{
+  const p = (...d) => ({ time: new Date(...d).getTime() }), a = p(2026, 7, 1), b = p(2026, 7, 31, 23), c = p(2026, 6, 31, 23), d = { time: null }, input = [d, a, c, b];
+  assert.deepEqual(byMonth(input), [{ month: a.time, photos: [b, a] }, { month: p(2026, 6, 1).time, photos: [c] }, { month: null, photos: [d] }]);
+  assert.deepEqual(input, [d, a, c, b]); assert.deepEqual(byMonth([]), []);
+}
 // Along the track: an L walked in an hour, half of its length at the corner.
 const close = (a, b, e = 2e-5) => { assert.ok(a && Math.abs(a[0] - b[0]) < e && Math.abs(a[1] - b[1]) < e, `${a} is not ${b}`); };
 const k = Math.cos(45.9 * Math.PI / 180), L = [[[10.8, 45.9, null, at(0)], [10.8 + .01 / k, 45.9, null, null], [10.8 + .01 / k, 45.91, null, at(60)]], [[10.9, 45.95, null, at(90)], [10.9, 45.96, null, at(120)]]];

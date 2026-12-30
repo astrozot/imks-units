@@ -1,4 +1,4 @@
-// Photos of recorded trips: which trip a photo belongs to and where on its
+// Your photos, of recorded trips or on their own: which trip a photo belongs to and where on its
 // track it was taken, from its time; and the small copies kept on this device
 // (a web page can neither search the photo library nor keep a link to a photo
 // in it). The first part is pure (tested in Node).
@@ -63,6 +63,17 @@ export function grouped(marks, apart = 36) {
   return out;
 }
 
+// The photos ({ time }) by month of this device's clock, newest first; those without a
+// time last, as month null: [{ month: ms of its first day | null, photos }].
+export function byMonth(photos) {
+  const out = new Map(), timed = p => Number.isFinite(p.time);
+  for (const p of [...photos].sort((a, b) => timed(b) - timed(a) || (timed(a) ? b.time - a.time : 0))) {
+    const d = timed(p) ? new Date(p.time) : null, month = d && new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    if (out.has(month)) out.get(month).push(p); else out.set(month, [p]);
+  }
+  return [...out].map(([month, photos]) => ({ month, photos }));
+}
+
 // The name by which Google Photos finds the original, or null if the picker gave
 // another (a UUID, a number, "image.jpg"). iPhones hand over IMG_1234.HEIC
 // converted, as IMG_1234.jpeg; their own JPEGs end in capitals.
@@ -88,8 +99,11 @@ export function applePhotosLink(name, { missing = '', video = false, safari = fa
   return `shortcuts://run-shortcut?name=${encodeURIComponent('Terra Photo')}&input=text&text=${encodeURIComponent(JSON.stringify(input))}`;
 }
 
-// --- Kept on this device: { id, trip, time, gps: [lat, lon] | null, width,
-// height, thumb (a JPEG's bytes), name (originalName), video (true: a frame of one),
+// --- Kept on this device: { id, trip, time (null if unknown), gps: [lat, lon] | null, width,
+// height, kept (true: added on its own, so it stays when its trip goes), at: [lat, lon]
+// (where you put it, before gps), near: [lat, lon] (a guess from the trip log), below
+// (true: added to a place, drawn under its pin), gone (true: removed with its trip, deleted
+// at the next start), thumb (a JPEG's bytes), name (originalName), video (true: a frame of one),
 // outline (pano-photo.js's snapshot, and `shown`) } in `photos`, the larger picture (a JPEG Blob) in `images`.
 let connection;
 function database() {
@@ -131,4 +145,5 @@ export async function loadPhotos() {
 export const loadImage = id => run('readonly', (photos, images) => images.get(id));
 export const savePhoto = (record, image) => run('readwrite', (photos, images) => { photos.put(record); images.put(image, record.id); });
 export const saveRecord = record => run('readwrite', photos => { photos.put(record); });
+export const saveRecords = records => run('readwrite', photos => { for (const p of records) photos.put(p); });
 export const removePhotos = ids => run('readwrite', (photos, images) => { for (const id of ids) { photos.delete(id); images.delete(id); } });

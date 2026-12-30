@@ -44,6 +44,7 @@ try {
           ['46.028394 11.101640', `46°01'42.2"N 11°06'05.9"E`],
           [`46°01'42.2"N 11°06'05.9"E`, `46°01'42.2"N 11°06'05.9"E`],
           ['-33.8568 151.2153', `33°51'24.5"S 151°12'55.1"E`],
+          ['8FQFF57R+MQ', `45°27'51.1"N 9°11'31.0"E`],
         ]) {
           await page.click('#open-search');
           const button = page.locator('#search-scope');
@@ -57,6 +58,22 @@ try {
       }
     }
     assert.deepEqual(requests, [], 'Coordinate searches must not call the geocoder');
+    // A short Plus Code asks for its town alone, in either scope, and lists namesakes.
+    await context.setOffline(false);
+    const town = (name, state, lon, lat) => ({ properties: { osm_type: 'N', osm_id: lon, osm_key: 'place', osm_value: 'city', name, state }, geometry: { coordinates: [lon, lat] } });
+    await context.route('https://photon.komoot.io/**', route => { requests.push(route.request().url()); return route.fulfill({ json: { features: [town('Milano', 'Texas', -96.86, 30.71), town('Milano', 'Lombardy', 9.19, 45.46)] } }); });
+    for (const scope of ['near', 'world']) {
+      await page.click('#open-search');
+      const button = page.locator('#search-scope');
+      if ((await button.getAttribute('aria-pressed') === 'true') !== (scope === 'world')) await button.click();
+      await page.fill('#search-input', 'F57R+MQ Milano, Lombardy, Italy');
+      await page.waitForFunction(() => document.querySelectorAll('#search-results button').length === 2);
+      assert.match(await page.locator('#search-results button').first().innerText(), /Milano, Lombardy/);
+      await page.locator('#search-input').press('Enter');
+      await page.locator('#point-copy').click();
+      assert.equal(await page.evaluate(() => window.copiedCoordinates), `45°27'51.1"N 9°11'31.0"E`, `${app}: short code, ${scope}`);
+    }
+    assert.ok(requests.length && requests.every(url => new URL(url).searchParams.get('q') === 'Milano'), 'Only the town is looked up');
     assert.deepEqual(errors, [], app);
     await context.close();
     console.log(`${app}: decimal/DMS search and DMS clipboard passed in both scopes, online and offline.`);

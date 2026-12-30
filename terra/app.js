@@ -462,10 +462,11 @@ $('rock-legend').replaceChildren(...globalThis.TerraGeology.ROCKS.map(rock => {
 }));
 
 // --- Sheets --------------------------------------------------------------------
-const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet', 'corrections-sheet', 'here-sheet', 'friends-sheet'];
+const SHEETS = ['point-sheet', 'route-sheet', 'places-sheet', 'log-sheet', 'settings-dialog', 'packs-dialog', 'sources-sheet', 'credits-sheet', 'corrections-sheet', 'here-sheet', 'friends-sheet', 'photo-place-sheet'];
 const DOCK = { 'settings-dialog': 'open-settings', 'packs-dialog': 'open-packs', 'route-sheet': 'open-route', 'places-sheet': 'open-places', 'log-sheet': 'open-track' };
 function openSheet(id) {
   if (openSheetId === 'point-sheet' && id !== 'point-sheet') corrections.leave();
+  if (id !== 'photo-place-sheet') photos?.leavePlacing();
   openSheetId = id;
   // (A sheet opens at its own size, however it was left.)
   for (const sheet of SHEETS) { if (sheet !== id) $(sheet).style.maxHeight = ''; $(sheet).hidden = sheet !== id; }
@@ -678,6 +679,8 @@ function showPoint(options) {
   const saved = placeId ? places.get(placeId) : places.near(lat, lon);
   if (saved) { lat = saved.lat; lon = saved.lon; if (!Number.isFinite(elevation)) elevation = saved.elevation; }
   else if (placeId) return;
+  // While a photo is put on the map, a point tapped or found goes under it.
+  if (photos?.placing()) { revealPlace([lat, lon]); return; }
   pointPlace = [lat, lon];
   pointElevation = Number.isFinite(elevation) ? elevation : null;
   openSheet('point-sheet');
@@ -716,6 +719,7 @@ function showPoint(options) {
   if (saved) add('Saved', new Date(saved.updated).toLocaleDateString(getLocale()));
   $('point-note').textContent = note;
   places.show({ lat, lon, title: saved ? null : title, kind, subclass, elevation: pointElevation }, saved);
+  photos?.at([lat, lon]);
   drawRouteButton();
   const area = panoramaArea([lat, lon]);
   $('point-panorama').disabled = !area;
@@ -1090,7 +1094,7 @@ async function elevationAt(lat, lon, zoom = DEM_ZOOM) {
 
 // --- Route planning: online with BRouter, offline from the saved map tiles ---------
 // --- Saved places: favourites and your own markers ------------------------------------
-const places = placesUI({ notice, elevationAt, formatDistance: m => formatDistance(m), showPoint: options => showPoint(options), openSheet, closeSheet: () => closeSheet(),
+const places = placesUI({ notice, elevationAt, formatDistance: m => formatDistance(m), showPoint: options => showPoint(options), openSheet, closeSheet: () => closeSheet(), showPhotos: () => photos?.listed(),
   center: () => { const c = map ? map.getCenter() : { lat: 0, lng: 0 }; return [c.lat, c.lng]; } });
 
 // Your corrections of the map, kept on this device.
@@ -1131,12 +1135,14 @@ const offerRouteSave = () => navigator.onLine && shellReady && !busyDownload() &
 // Recently viewed places work offline too: their detailed tiles are kept (keep-ahead.js).
 const around = keeper({ url: tile => shellReady ? `${new URL(`tiles/auto/${tile}`, location.href).href}?keep=1` : null });
 // --- Track recorder: fixes taken only while Terra is open --------------------------
-const positions = positionLog({ notice, remember, remembered, openSheet, mine,
+const positions = positionLog({ notice, remember: (key, value) => { remember(key, value); if (key === 'log') photos?.update(); }, remembered, openSheet, mine,
   showTrip: (trip, options) => { openSheet('route-sheet'); planner.rebuild(trip, options); },
-  showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip), dense: () => follow.active, photoCount: trip => photos?.count(trip) ?? 0 });
+  showLive: fixes => planner.live(fixes), prepareTrip: trip => planner.prepareTrip(trip), dense: () => follow.active, photoCount: trip => photos?.count(trip) ?? 0, settlePhotos: (trip, keep) => photos.settle(trip, keep) });
 learner = paceLearner({ remember, remembered, trips: () => positions.all(), measured: trip => planner.measured(trip), shown: () => planner.shownTrip(), settings: () => settings,
   changed: () => { showPaces(); planner.refresh(); } });
-photos = tripPhotos({ notice, trips: () => positions.all(), shown: () => planner.shownTrip(), changed: () => positions.photosChanged(), outline: outlinePhoto, reveal: place => revealPlace(place, 15) });
+photos = tripPhotos({ notice, trips: () => positions.all(), shown: () => planner.shownTrip(), changed: () => positions.photosChanged(), outline: outlinePhoto, reveal: place => revealPlace(place, 15), remember, remembered,
+  positionAt: (time, maxGap) => logPositionAt(validLog(remembered('log', [])), time, { maxGap })?.place ?? null,
+  openSheet, closeSheet: () => closeSheet(), aim: () => visiblePoint(), centre: () => centerPoint() });
 const saved = savedRoutes({ notice, remember, remembered, planner, mine });
 // --- Where am I: your position to read out, copy or send ----------------------------
 // Whether a point on the map (pixels) is on your position's dot; with 3D

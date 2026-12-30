@@ -66,7 +66,7 @@ try {
   // Rock types by default (Macrostrat + national rock tiles), survey maps on request.
   const rockLayers = () => page.evaluate(async () => { const { map } = await import('/terra/app.js'); return ['geology', 'rocks-world', 'rocks'].map(id => map.getLayoutProperty(id, 'visibility')); });
   assert.deepEqual(await rockLayers(), ['none', 'visible', 'visible']);
-  assert.equal(await page.locator('#rock-legend li').count(), 10);
+  assert.deepEqual(await page.locator('#rock-legend li').allTextContents(), await page.evaluate(() => globalThis.TerraGeology.ROCKS.map(r => r.label)), 'every rock type in the legend');
   await page.click('#geology-style [data-style="maps"]');
   assert.deepEqual(await rockLayers(), ['visible', 'none', 'none']);
   assert.ok(await page.locator('#rock-legend').isHidden());
@@ -127,7 +127,7 @@ try {
   assert.equal(await page.locator('.maplibregl-ctrl-attrib').count(), 0);
   await page.click('#map-credit');
   await page.waitForFunction(() => !document.querySelector('#credits-sheet').hidden);
-  assert.ok(await page.locator('#credits').isVisible() && /OpenStreetMap contributors/.test(await page.locator('.credits').textContent()));
+  assert.ok(await page.locator('#credits').isVisible() && /OpenStreetMap contributors/.test((await page.locator('.credits').allTextContents()).join(' ')));
   await page.locator('#credits-sheet [data-close]').click();
   // Options ends with a way to Credits & details; the walking pace is a log slider from ½ to 2.
   await page.click('#open-settings');

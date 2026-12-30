@@ -5,7 +5,7 @@
 // Huts and bivouacs also come from Terra's hut files (see trails.js).
 // On the map, a globe switch adds worldwide names from Photon (online only).
 import { readLink } from './share.js';
-import { parseCoordinates, formatCoordinates } from './coordinates.js';
+import { parseCoordinates, parseShortPlusCode, formatCoordinates } from './coordinates.js';
 import './trails.js';
 import { SERVICE_KINDS } from './model.js';
 import { t, getLocale } from '../js/i18n.js';
@@ -194,6 +194,19 @@ export async function searchWorld(query, center, { signal, fetchImpl = fetch, li
   return out;
 }
 
+// --- The place of a short Plus Code ("Milan, Metropolitan City of Milan,
+// Italy"). Photon finds the town only without what follows it, which then
+// tells apart towns of the same name.
+const townOf = place => place.split(',')[0].trim();
+export function plusCodeTowns(features, place, limit = 3) {
+  const town = fold(townOf(place)), rest = fold(place).split(/[^\p{L}\p{N}]+/u);
+  const named = f => fold(f.name).split(/\s+[-–]\s+|\s*\/\s*/).includes(town);
+  const agrees = f => fold(f.region || '').split(/[^\p{L}\p{N}]+/u).filter(w => w && rest.includes(w)).length;
+  // Photon's first answer stays under another name: "Milano" finds Milan.
+  return features.filter(f => f.code === 'PPL').filter((f, i) => (i === 0 && f.source === 'world') || named(f))
+    .sort((a, b) => agrees(b) - agrees(a)).slice(0, limit);
+}
+
 // --- Recent searches: the results chosen last, newest first.
 const RECENT_LIMIT = 8, SEARCH_RADIUS = 150000;
 const RECENT_FIELDS = ['key', 'name', 'lat', 'lon', 'elevation', 'code', 'group', 'kindLabel', 'region', 'bounds', 'color', 'placeId', 'source'];
@@ -222,6 +235,9 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
   const worldCache = new Map();
   const worldwide = () => !!(context?.world && findWorld && scope === 'world');
   const worldKey = query => `${Math.round(context.center[0] * 2)}/${Math.round(context.center[1] * 2)}|${fold(query)}`;
+  // A short Plus Code looks its town up online in either scope.
+  const shortCode = query => context && !context.visible ? parseShortPlusCode(query) : null;
+  const codeKey = code => `code:${worldKey(townOf(code.place))}`;
   const showScope = () => {
     scopeButton.hidden = !(context?.world && findWorld);
     scopeButton.setAttribute('aria-pressed', String(scope === 'world'));
@@ -230,9 +246,9 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
   };
   function requestWorld() {
     clearTimeout(worldTimer); worldJob?.abort(); worldJob = null; worldPending = false;
-    const query = input.value.trim();
-    if (parseCoordinates(query) || !worldwide() || fold(query).length < 3) return;
-    const key = worldKey(query);
+    const code = shortCode(input.value), query = code ? townOf(code.place) : input.value.trim();
+    if (parseCoordinates(query) || !(code ? context.world && findWorld : worldwide()) || fold(query).length < 3) return;
+    const key = code ? codeKey(code) : worldKey(query);
     if (worldCache.has(key)) { world = { key, results: worldCache.get(key), error: '' }; return; }
     if (!navigator.onLine) { world = { key, results: [], error: 'Worldwide search needs a connection' }; return; }
     worldPending = true;
@@ -264,6 +280,20 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
     const empty = short ? 'Type at least 3 letters to search worldwide' : worldPending ? 'Searching worldwide…' : current && world.error ? world.error : `Nothing called “${query}” found worldwide`;
     return { results, hint: results.length ? (current && world.error ? `${world.error}; only your places and names on the map are listed.` : '') : `${empty}.` };
   }
+  // A short Plus Code near each town its place may be; without an answer from
+  // Photon, near those of that name in the catalogue and on the map.
+  function codeResults(code) {
+    const current = world.key === codeKey(code), online = current ? plusCodeTowns(world.results, code.place) : [];
+    const towns = online.length || worldPending ? online : plusCodeTowns(rankResults([...extra, ...catalogue], townOf(code.place), context.center), code.place);
+    const results = new Map();
+    for (const f of towns) {
+      const point = code.near(f.lat, f.lon), key = `coordinates:${point}`;
+      if (!results.has(key)) results.set(key, pointResult(point, [f.name, f.region].filter(Boolean).join(', ')));
+    }
+    const empty = fold(townOf(code.place)).length < 3 ? 'Type at least 3 letters to search worldwide' : worldPending ? 'Searching worldwide…' : current && world.error ? world.error : `Nothing called “${townOf(code.place)}” found worldwide`;
+    return { results: [...results.values()], hint: results.size ? '' : `${empty}.` };
+  }
+  const pointResult = ([lat, lon], region) => ({ key: `coordinates:${lat},${lon}`, lat, lon, name: formatCoordinates([lat, lon]), kindLabel: 'Coordinates', ...(region ? { region } : {}), elevation: null, source: 'coordinates', ...terrainFeaturePosition(context.center, lat, lon) });
   // Those of the recent searches that are visible, as the panorama knows them.
   const visibleRecent = list => list.flatMap(f => catalogue.find(o => o.key === f.key) || catalogue.find(o => samePlace(o, f)) || []).map(f => ({ ...f, ...terrainFeaturePosition(context.center, f.lat, f.lon) }));
   const CHECKING = 'Checking what is visible from here…';
@@ -285,16 +315,16 @@ export function createSearch({ loadCatalogue, searchWorld: findWorld = null, sco
       return;
     }
     let results;
-    const coordinates = !context.visible && parseCoordinates(query);
+    const coordinates = !context.visible && parseCoordinates(query), code = shortCode(query);
     if (context.visible) {
       results = rankResults(catalogue, query, context.center);
       hint.textContent = loading ? CHECKING : results.length ? '' : `Not visible: no summit, place or hut called “${query}” can be seen from here.${context.offlineNote ? ` ${context.offlineNote}.` : ''}`;
     }
     else if (coordinates) {
-      const [lat, lon] = coordinates;
-      results = [{ key: `coordinates:${lat},${lon}`, lat, lon, name: formatCoordinates(coordinates), kindLabel: 'Coordinates', elevation: null, source: 'coordinates', ...terrainFeaturePosition(context.center, lat, lon) }];
+      results = [pointResult(coordinates)];
       hint.textContent = '';
     }
+    else if (code) ({ results, hint: hint.textContent } = codeResults(code));
     else if (worldwide()) ({ results, hint: hint.textContent } = worldResults(query));
     else {
       results = rankResults([...extra, ...catalogue], query, context.center);
