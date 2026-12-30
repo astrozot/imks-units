@@ -126,14 +126,43 @@ try {
   // (Two fingers.)
   await world.locator('.world-stage').evaluate((stage, [x, y]) => { stage.setPointerCapture = () => {}; const send = (type, id, dx) => stage.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x + dx, clientY: y, bubbles: true })); send('pointerdown', 11, -40); send('pointerdown', 12, 40); send('pointermove', 11, -80); send('pointermove', 12, 80); send('pointerup', 11, -80); send('pointerup', 12, 80); }, [cx, cy]);
   assert.ok(Math.abs((await wide())[0] - 780) <= 1, 'twice as large');
+  // The globe and the grid: the same colours at the same places, as computed on the flat map; the place in the middle.
+  await world.locator('[title="Riduci"]').click(); await world.locator('[title="Riduci"]').click(); await world.locator('[title="Reticolo"]').click(); assert.ok(await world.locator('.world-degrees').innerText().then(s => /30° N[^]*Equatore[^]*30° S/.test(s) || /Equatore/.test(s))); await shot('world-grid');
+  const wrong = await page.evaluate(async () => {
+    const { createGlobe } = await import('/terra/paleo-globe.js'), { project, WIDTH, HEIGHT } = await import('/terra/paleo.js'), { unproject } = await import('/js/orthographic.js');
+    const img = new Image(); img.src = '/terra/paleo/215.webp'; await img.decode();
+    const flat = document.createElement('canvas'); flat.width = WIDTH; flat.height = HEIGHT; const f = flat.getContext('2d'); f.drawImage(img, 0, 0); const colors = f.getImageData(0, 0, WIDTH, HEIGHT).data;
+    const globe = createGlobe(), size = 300, dpr = Math.min(3, devicePixelRatio); let bad = 0, all = 0, holes = 0;
+    globe.show(img);
+    for (const [lat0, lon0] of [[0, 0], [30, 175], [-90, 0], [85, -60]]) {
+      globe.draw({ width: size, height: size, radius: 140, lat0, lon0 });
+      const copy = document.createElement('canvas'); copy.width = copy.height = size * dpr; const c = copy.getContext('2d'); c.drawImage(globe.canvas, 0, 0); const seen = c.getImageData(0, 0, size * dpr, size * dpr).data;
+      for (let y = 12; y < size; y += 7) for (let x = 12; x < size; x += 7) {
+        const place = unproject({ lat0, lon0, s: 140 }, size, size, x, y), i = (Math.floor(y * dpr) * size * dpr + Math.floor(x * dpr)) * 4, r = Math.hypot(x - size / 2, y - size / 2) / 140; if (!place || r > .9) continue;
+        const shade = .8 + .2 * Math.sqrt(Math.sqrt(1 - r * r)), [u, v] = project(...place), j = (Math.min(HEIGHT - 1, Math.floor(v)) * WIDTH + Math.min(WIDTH - 1, Math.floor(u))) * 4; if (seen[i + 3] < 250 || seen[i] + seen[i + 1] + seen[i + 2] < 200) holes++;
+        if (colors[j + 3] < 250) continue; all++; if ([0, 1, 2].some(k => Math.abs(seen[i + k] - colors[j + k] * shade) > 30)) bad++;
+      }
+    }
+    globe.close(); return { bad: bad / all, all, holes };
+  });
+  assert.ok(wrong.all > 3000 && wrong.bad < .06 && !wrong.holes, JSON.stringify(wrong));
+  await world.locator('[title="Globo"]').click(); await world.locator('.world-globe').waitFor(); await page.waitForTimeout(700); await shot('world-globe');
+  const spotOf = key => world.locator(key).evaluate(e => { const a = e.getBoundingClientRect(), b = document.querySelector('.world-stage').getBoundingClientRect(); return [a.left - b.left - b.width / 2, a.top - b.top - b.height / 2]; });
+  const first = await spotOf('.you'); assert.ok(Math.hypot(...first) < 2, `the place in the middle: ${first}`);
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 60, cy + 20, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(100);
+  const later = await spotOf('.you'); assert.ok(Math.abs(later[0] - 60) < 8 && Math.abs(later[1] - 20) < 8, `it follows the finger: ${later}`); await page.waitForTimeout(400);
+  await world.locator('[title="Ingrandisci"]').click(); await page.waitForTimeout(300); await shot('world-globe-near'); await world.locator('[title="Riduci"]').click();
   await world.locator('[title="Avvia"]').click(); await world.locator('[title="Pausa"]').waitFor();
-  await page.waitForFunction(() => /^(20|19)\d milioni/.test(document.querySelector('.world-when b').textContent)); await world.locator('[title="Pausa"]').click();
+  await page.waitForFunction(() => /^(20|19)\d milioni/.test(document.querySelector('.world-when b').textContent)); await world.locator('[title="Pausa"]').click(); await shot('world-globe-film');
   const held = await world.locator('.world-when b').textContent(); await page.waitForTimeout(1200); assert.equal(await world.locator('.world-when b').textContent(), held, 'paused');
   await world.locator('input').fill('99'); assert.match(await world.textContent(), /^OggiCenozoico › Quaternario/); await world.locator('[title="Mappa precedente"]').click(); assert.match(await world.locator('.world-when b').textContent(), /^5 milioni/);
   await world.locator('.world-units button', { hasText: 'Neogene' }).click(); await world.waitFor({ state: 'detached' }); assert.match(await book.locator('.time-info').textContent(), /Periodo: Neogene/);
   // The film from the beginning, on a phone held sideways.
   await page.setViewportSize({ width: 844, height: 390 }); await book.locator('.paleo-more button', { hasText: 'Guarda i continenti' }).click(); assert.match(await world.locator('.world-when b').textContent(), /^1[.]?700 milioni/);
+  await world.locator('.world-globe').waitFor(); assert.equal(await world.locator('[title="Reticolo"]').getAttribute('aria-pressed'), 'true', 'both remembered');
   await page.waitForFunction(() => /^580/.test(document.querySelector('.world-when b').textContent)); await page.waitForTimeout(500); await shot('world-wide');
+  assert.ok(await world.locator('.world-map span:not(.sea):visible').count() > 1, 'the continents are kept in view');
+  await world.locator('[title="Mappa piana"]').click(); assert.equal(await world.locator('.world-globe').count(), 0); assert.ok((await wide())[0] > 300); await page.waitForTimeout(800); await shot('world-back');
   await page.keyboard.press('Escape'); await world.waitFor({ state: 'detached' }); assert.ok(await book.isVisible(), 'back to the page'); await page.setViewportSize({ width: 390, height: 844 });
   // The chosen part of a bar is always named, also where the bar has no room.
   await book.locator('.time-table button', { hasText: 'Ediacarano' }).click();

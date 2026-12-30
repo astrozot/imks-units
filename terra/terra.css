@@ -980,6 +980,14 @@ html.short-view.pano-open { background: #16201e; }
 .world-map .you { z-index: 1; width: 0; height: 0; color: #c4001a; font-weight: 800; }
 .you i { position: absolute; left: -7px; top: -7px; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 50%; background: #e1001e; box-shadow: 0 0 0 2px #c4001a; }
 .you b { position: absolute; left: 13px; top: -.5em; font-size: 1.15em; } .you.left b { left: auto; right: 13px; }
+/* The globe (paleo-globe.js) and the grid. */
+.world-globe { position: absolute; inset: 0; width: 100%; height: 100%; } .world-globe.failed, .waiting > .world-map { visibility: hidden; }
+.round .world-map span { transition: none; }
+.world-net { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.world-net path { fill: none; stroke: rgba(20, 40, 60, .42); stroke-width: 1px; vector-effect: non-scaling-stroke; } .world-net .equator { stroke: rgba(150, 30, 20, .75); stroke-width: 1.5px; }
+.world-degrees { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.world-degrees span { position: absolute; transform: translateY(-100%); color: #22384a; font-size: 10.5px; font-weight: 600; line-height: 1.25; white-space: nowrap; text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 3px #fff; } .world-degrees .equator { transform: none; color: #96281e; }
+.world-kinds.world-zoom { right: auto; left: calc(var(--safe-left) + 12px); } .world-view .world-zoom [aria-pressed="true"] { background: #fff; color: #101513; }
 .world-zoom { position: absolute; right: calc(var(--safe-right) + 12px); bottom: 10px; display: grid; gap: 8px; }
 .world-zoom .icon { border: 1px solid rgba(255, 255, 255, .35); background: rgba(16, 21, 19, .72); font-size: 1.5rem; line-height: 1; }
 .world-note { min-height: 5.6em; padding: 8px calc(var(--safe-right) + 16px) 0 calc(var(--safe-left) + 16px); color: #cfd8d3; font-size: .8rem; line-height: 1.35; }

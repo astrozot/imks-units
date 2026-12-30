@@ -75,13 +75,13 @@ assert.deepEqual(readdirSync(new URL('../terra/crystals/', import.meta.url)).sor
 
 // --- The Earth in the past: a map for every unit that has one, names in five
 // languages inside it, and known positions (the GPlates service's own answers).
-const { PALEO_TIMES, PLACES, WIDTH, HEIGHT, paleoTime, project, readPlates, positionAt, namesAt } = await import('../terra/paleo.js');
+const { PALEO_TIMES, PLACES, WIDTH, HEIGHT, paleoTime, project, unprojectFlat, readPlates, positionAt, namesAt } = await import('../terra/paleo.js');
 const { PALEO_NAMES } = await import('../terra/paleo-maps.js');
 assert.deepEqual(readdirSync(new URL('../terra/paleo/', import.meta.url)).filter(f => f.endsWith('.webp')).map(f => parseInt(f)).sort((a, b) => a - b), PALEO_TIMES);
 // (The larger ones, for zooming, too.)
 assert.deepEqual(readdirSync(new URL('../terra/paleo/large/', import.meta.url)).filter(f => f.endsWith('.webp')).map(f => parseInt(f)).sort((a, b) => a - b), PALEO_TIMES);
 {
-  const { ORDER, MOST, unitsThen, settle, zoomed } = await import('../terra/paleo-view.js');
+  const { ORDER, MOST, unitsThen, settle, zoomed, turned, closerTo, radiusOf } = await import('../terra/paleo-view.js');
   assert.equal(ORDER[0], 1700); assert.equal(ORDER.at(-1), 0);
   for (const time of ORDER) assert.deepEqual(unitsThen(time).slice(0, 2).map(u => u.rank), ['era', 'period'], `${time}`);
   assert.deepEqual(unitsThen(215).map(u => u.id), ['Mesozoic', 'Triassic', 'Upper Triassic']); assert.equal(unitsThen(0)[1].id, 'Quaternary');
@@ -89,6 +89,10 @@ assert.deepEqual(readdirSync(new URL('../terra/paleo/large/', import.meta.url)).
   const all = settle({ k: 1, x: 50, y: 50 }, 390, 600); assert.deepEqual(all, { k: 1, x: 0, y: 202.5, w: 390, h: 195 });
   const near = zoomed(all, 4, 200, 300, 390, 600); assert.ok(Math.abs((200 - near.x) / near.w - 200 / 390) < 1e-9 && Math.abs((300 - near.y) / near.h - .5) < 1e-9);
   const far = settle({ ...near, x: 1e4, y: -1e4 }, 390, 600); assert.equal(far.x, 0); assert.equal(far.y, 600 - far.h);
+  // The globe: a drag to the right turns it west, over the poles it stops; zoomed around a point, its place stays there.
+  const { projector, unproject } = await import('../js/orthographic.js');
+  const ball = { k: 1, lat: 20, lon: 170 }, R = radiusOf(1, 390, 600); assert.ok(turned(ball, 50, 0, R).lon < 170); assert.ok(turned(ball, -50, 0, R).lon < -160, 'past 180°'); assert.equal(turned(ball, 0, 1e4, R).lat, 90);
+  const bigger = closerTo(ball, 3, 250, 220, 390, 600), was = unproject({ lat0: 20, lon0: 170, s: R }, 390, 600, 250, 220), now = projector({ lat0: bigger.lat, lon0: bigger.lon, s: 3 * R }, 390, 600)(was); assert.ok(bigger.k === 3 && Math.hypot(now[0] - 250, now[1] - 220) < 1, `${now}`);
   assert.equal(zoomed(near, 100, 0, 0, 390, 600).k, MOST); assert.deepEqual(zoomed(near, .01, 10, 10, 390, 600), all);
 }
 for (const u of UNITS) { const time = paleoTime(u); if (time === null) assert.ok(u.rank === 'eon' || u.from > 1801, u.id); else assert.ok(Math.abs(time - (u.from + u.to) / 2) <= 12, `${u.id}: ${time}`); }
@@ -101,6 +105,7 @@ assert.ok(new Set(Object.values(PALEO_NAMES).flat().map(n => n[0])).size > 20);
   const near = (at, lat, lon, what) => assert.ok(at && Math.abs(at[0] - lat) < .05 && Math.abs(at[1] - lon) < .05, `${what}: ${at}`);
   near(positionAt(plates, 46.62, 12.3, 220), 24.398, 15.846, 'Tre Cime, Triassic'); near(positionAt(plates, 45, -100, 450), -13.304, -63.96, 'Dakota, Ordovician'); near(positionAt(plates, 45, -100, 680), -6.426, 132.122, 'Dakota, Cryogenian');
   assert.deepEqual(positionAt(plates, 46, 12, 0), [46, 12]); assert.equal(positionAt(plates, 64, -19.7, 60), null, 'Iceland was not there'); assert.equal(positionAt(plates, 46.62, 12.3, 580), null);
+  for (const [lat, lon] of [[0, 0], [46.6, 12.3], [-33, 151], [-88, 170], [72, -179]]) { const back = unprojectFlat(...project(lat, lon)); assert.ok(Math.abs(back[0] - lat) < 1e-4 && Math.abs(back[1] - lon) < 1e-3, `${lat}, ${lon}: ${back}`); }
   assert.deepEqual(project(0, 0), [360, 180]); assert.deepEqual(project(90, 0).map(Math.round), [360, 0]);
 }
 

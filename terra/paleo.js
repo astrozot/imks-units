@@ -23,6 +23,11 @@ export function project(lat, lon) {
   for (let i = 0; i < 60; i++) { const d = 2 + 2 * Math.cos(2 * a); if (d < 1e-9) break; a -= (2 * a + Math.sin(2 * a) - target) / d; }
   return [WIDTH / 2 * (1 + lon / 180 * Math.cos(a)), HEIGHT / 2 * (1 - Math.sin(a))];
 }
+// (And back: [latitude, longitude].)
+export function unprojectFlat(x, y) {
+  const sine = Math.max(-1, Math.min(1, 1 - 2 * y / HEIGHT)), a = Math.asin(sine), wide = Math.cos(a), deg = 180 / Math.PI;
+  return [Math.asin(Math.max(-1, Math.min(1, (2 * a + Math.sin(2 * a)) / Math.PI))) * deg, wide < 1e-6 ? 0 : Math.max(-180, Math.min(180, 180 * (2 * x / WIDTH - 1) / wide))];
+}
 export function rotate([w, x, y, z], lat, lon) {
   const rad = Math.PI / 180, v = [Math.cos(lat * rad) * Math.cos(lon * rad), Math.cos(lat * rad) * Math.sin(lon * rad), Math.sin(lat * rad)];
   const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];

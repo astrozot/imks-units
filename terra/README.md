@@ -92,7 +92,12 @@ are not kept offline.
 A tap on a map opens it over the whole screen (`paleo-view.js`): zoom (pinch,
 wheel, double tap, buttons) and pan, and play all maps from 1,700 million years
 ago to today, or move through them with a slider, with the time, era, period and
-epoch above. Names and the place's mark move with their continents. The steps
+epoch above. The Earth is flat (Mollweide's projection: all of
+it, with true areas) or, with a button, a globe to turn (orthographic, drawn by
+WebGL from the same maps: `paleo-globe.js`; its geometry, `js/orthographic.js`, is
+that of Coelum's eclipse maps); it follows the place, or else the
+continents, just enough to keep them in view, until turned by hand; another button adds a grid every 30°, with the
+latitudes. Both choices are remembered. Names and the place's mark move with their continents. The steps
 are maps, not equal times: 5 to 15 million years back to 535, wider before. Maps three
 times larger (`paleo/large/`, 5 MB in all) are loaded only when zoomed in or on
 a large screen.
