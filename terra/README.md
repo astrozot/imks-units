@@ -792,7 +792,8 @@ the photo library, so Terra never finds photos by itself.
   keeps them with the photo as data (the camera, pins and choices, the line and the
   names), not in the picture, and they are drawn over it without a panorama, also
   offline. From then on *Outline* shows or hides them, as last left for each photo, and
-  *Adjust* goes on from where you were.
+  *Adjust* goes on from where you were. After **Save** the photo stays as you were
+  looking at it, at the same zoom.
 - **Share**, at the top, shares (or downloads) the picture as shown: with outline and
   names if they are on.
 - A photo is placed where it says it was taken; without a position (iPhones leave

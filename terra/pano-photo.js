@@ -404,7 +404,9 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   function setName(key, on) {
     const current = view(); if (!current) return;
     if (base === 'name') {
-      const now = [...namesShown(current), ...hits.filter(h => !h.dot).map(h => h.f.key)].filter(k => chosenFor.get(k) !== 'off');
+      // (On the screen those seen; beyond its edges, when zoomed in, those of the whole picture.)
+      const { W, H } = geometry, inside = new Map(inPhoto(current, ...savedSize()).map(c => { const p = projector(geometry)(c.f.vector); return [c.f.key, !!p && p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H]; }));
+      const now = [...[...namesShown(current)].filter(k => !inside.get(k)), ...hits.filter(h => !h.dot).map(h => h.f.key)].filter(k => chosenFor.get(k) !== 'off');
       base = 'off'; chosenFor.clear(); for (const k of now) chosenFor.set(k, 'name');
     }
     if (on) chosenFor.set(key, 'name'); else chosenFor.delete(key);
@@ -443,7 +445,9 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   saveButton.onclick = async () => {
     if (saving) return;
     saving = true; saveButton.disabled = true;
-    try { await (keep ? keepIt() : save()); } finally { saving = false; renderPanel(); }
+    try { await (keep ? keepIt() : save()); }
+    catch (error) { console.error(error); if (active) status({ kind: 'note', message: `${t(keep ? 'The outline could not be saved.' : 'The photo could not be saved.')} (${error?.message || error?.name || error})` }); }
+    finally { saving = false; renderPanel(); }
   };
 
   // --- Drawing. The photo fits the screen (contain), zoomed and shifted.
@@ -597,7 +601,8 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
       if (pins.length > 1) fit({ final: true });
       return;
     }
-    const [x, y] = p, hit = hits.find(({ box: b }) => b && x >= b[0] - 4 && x <= b[2] + 4 && y >= b[1] - 4 && y <= b[3] + 4) || nearest(hits, p, 36);
+    // (A point just under the finger comes before a name written over it.)
+    const [x, y] = p, hit = nearest(hits, p, 9) || hits.find(({ box: b }) => b && x >= b[0] - 4 && x <= b[2] + 4 && y >= b[1] - 4 && y <= b[3] + 4) || nearest(hits, p, 36);
     if (hit) setName(hit.f.key, !!hit.dot);
   }
   // Two taps: the photo fits the screen again; if it does, while lining up, the
@@ -688,8 +693,10 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   // A trip's photo: its outline is stored, and the photo closed.
   async function keepIt() {
     const current = view();
-    if (!current || rebuilding || pending()) return;
-    try { await keep(snapshot(current)); } catch { status({ kind: 'note', message: 'The outline could not be saved.' }); return; }
+    if (!current) return;
+    // Where the photo lies on the page now, to be shown there again: its centre and long side.
+    const r = canvas.getBoundingClientRect();
+    await keep(snapshot(current), { x: r.left + geometry.cx, y: r.top + geometry.cy, size: L * geometry.s, levels: placements });
     close();
   }
 

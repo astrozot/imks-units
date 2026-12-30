@@ -157,7 +157,8 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     $('photo-view-outline').setAttribute('aria-pressed', String(on)); $('photo-view-adjust').hidden = !on;
     stage.outline(on ? p.outline : null);
   }
-  async function view(i) {
+  // ready: where the picture, loaded already, lies on the page (stage.place).
+  async function view(i, ready = null) {
     at = i;
     const p = here[at], run = ++turn;
     if (!p) { dialog.close(); return; }
@@ -169,11 +170,13 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     // (A button switched off would lose the keys to the page beneath.)
     if (document.activeElement?.disabled || !dialog.contains(document.activeElement)) dialog.focus();
     // The small one at once, the large one when read.
-    picture.src = thumb(p); picture.alt = t(label(p));
+    if (ready) stage.place(ready); else picture.src = thumb(p);
+    picture.alt = t(label(p));
     // (Without its name they stay in their places, switched off.)
     const link = $('photo-view-google'); link.ariaDisabled = String(!p.name); if (p.name) link.href = googlePhotosLink(p.name); else link.removeAttribute('href');
     const apple = $('photo-view-apple'); apple.hidden = !APPLE; apple.ariaDisabled = String(!p.name); if (apple.hidden || !p.name) apple.removeAttribute('href'); else apple.href = $('photo-view-original').href = applePhotosLink(p.name, { missing: t(`Not found in Photos: ${applePhotosName(p.name)}`), video: !!p.video, safari: IN_SAFARI });
     $('photo-view-shortcut').hidden = true;
+    if (ready) return;
     const blob = await loadImage(p.id).catch(() => null);
     if (run !== turn || !blob) return;
     if (large) URL.revokeObjectURL(large);
@@ -229,7 +232,17 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     dialog.close();
     const opened = await outline(new File([blob], `${fileName(p)}.jpg`, { type: 'image/jpeg' }), {
       saved: p.outline || null, ended: back,
-      keep: async data => { await saveRecord({ ...p, outline: { ...data, shown: true } }); p.outline = { ...data, shown: true }; },
+      // Kept, the photo is shown over the panorama before that goes, where it was.
+      keep: async (data, place) => {
+        const kept = { ...data, shown: true };
+        await saveRecord({ ...p, outline: kept }); p.outline = kept;
+        const i = here.indexOf(p);
+        if (i < 0) return;
+        if (large) URL.revokeObjectURL(large);
+        picture.src = large = URL.createObjectURL(blob);
+        await picture.decode().catch(() => {});
+        view(i, place);
+      },
     });
     if (opened === false) back();
   }

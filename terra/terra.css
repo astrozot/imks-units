@@ -383,6 +383,8 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 .busy.quiet.progressing { grid-template-columns: 1fr; gap: 6px; min-width: 200px; width: auto; }
 /* Building with a view shown: under the title, clear of the compass scale. */
 .busy.quiet.progressing { top: calc(var(--safe-top) + 76px); bottom: auto; }
+/* (Not under the photo's panel.) */
+.pano.photo-on .busy.quiet { top: calc(var(--safe-top) + 76px); bottom: auto; z-index: 3; }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3.5px solid #ffffff40; border-top-color: #fff; animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .pano-card { position: absolute; z-index: 2; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 96px); max-width: 420px; margin: 0 auto; padding: 14px 16px; border-radius: 18px; background: rgba(252, 251, 246, .97); color: var(--ink); box-shadow: var(--shadow); }

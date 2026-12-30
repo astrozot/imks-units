@@ -4,7 +4,7 @@
 import { strokeSkyline, drawNames, imageUnit } from './pano-overlay.js';
 import { originalExif, exifBlock, withExif } from '../js/photometa.js';
 
-const MAX_ZOOM = 8, TAP = 8, DOUBLE = 320;
+const MAX_ZOOM = 16, TAP = 8, DOUBLE = 320;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // How a picture of iw × ih lies in W × H: its size, and whether it is turned
@@ -39,6 +39,8 @@ export async function pictureWith(blob, outline, shown) {
 // main: the box, holding the picture and the overlay canvas; swiped(±1): to the
 // next or previous one.
 export function photoStage({ main, picture, overlay, swiped }) {
+  // slack: how far it may lie beyond that, where it was placed so (place), until it is moved back.
+  let slack = [0, 0];
   let zoom = 1, pan = [0, 0], full = false, outline = null, placements = new Map(), frame = 0, gesture = null, last = null;
   const pointers = new Map();
   const soon = () => { frame ||= requestAnimationFrame(() => { frame = 0; layout(); }); };
@@ -48,7 +50,8 @@ export function photoStage({ main, picture, overlay, swiped }) {
     if (!W || !H) return;
     const { turned, width, height } = box(), across = (turned ? height : width) * zoom, down = (turned ? width : height) * zoom;
     // It may not leave the screen: no further than its edge at the screen's.
-    pan = [[across, W], [down, H]].map(([size, room], i) => clamp(pan[i], -Math.max(0, size - room) / 2, Math.max(0, size - room) / 2));
+    pan = [[across, W], [down, H]].map(([size, room], i) => { const most = Math.max(0, size - room, 2 * slack[i]) / 2; return clamp(pan[i], -most, most); });
+    slack = slack.map((v, i) => Math.min(v, Math.abs(pan[i])));
     Object.assign(picture.style, { width: `${width}px`, height: `${height}px`, transform: `translate(-50%, -50%) translate(${pan[0]}px, ${pan[1]}px) rotate(${turned ? 90 : 0}deg) scale(${zoom})` });
     main.dataset.turned = String(turned); main.dataset.zoom = zoom.toFixed(2);
     draw(W, H, turned, width * zoom, height * zoom);
@@ -67,7 +70,7 @@ export function photoStage({ main, picture, overlay, swiped }) {
     const seen = [Math.max(x[0], -w / 2), Math.max(y[0], -h / 2), Math.min(x[1], w / 2), Math.min(y[1], h / 2)];
     placements = paint(g, outline, { L: Math.max(w, h), seen, blur: dpr, placements }).placements;
   }
-  function reset() { zoom = 1; pan = [0, 0]; placements = new Map(); layout(); }
+  function reset() { zoom = 1; pan = slack = [0, 0]; placements = new Map(); layout(); }
 
   // --- Gestures: pinch and drag, a swipe while it is fitted, a double tap to fit.
   const local = e => { const r = main.getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2]; };
@@ -107,6 +110,14 @@ export function photoStage({ main, picture, overlay, swiped }) {
   new ResizeObserver(soon).observe(main);
   return {
     reset,
+    // As it lay elsewhere on the page: its centre and its long side there, and
+    // the levels of its names. Drawn at once.
+    place: ({ x, y, size, levels }) => {
+      const r = main.getBoundingClientRect(), b = box();
+      zoom = clamp(size / Math.max(b.width, b.height), 1, MAX_ZOOM); if (zoom < 1.01) zoom = 1;
+      pan = [x - r.left - r.width / 2, y - r.top - r.height / 2];
+      slack = zoom > 1 ? pan.map(Math.abs) : [0, 0]; placements = new Map(levels); layout();
+    },
     // The picture's long side on the screen, fitted.
     shown: () => { const b = box(); return Math.max(b.width, b.height); },
     full: on => { full = on; reset(); },
