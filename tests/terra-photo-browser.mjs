@@ -250,10 +250,10 @@ try {
   assert.ok(terrainFeaturePosition(s.built, ...s.place).distance < 40, 'the view was built at the place found');
   assert.match(await page.locator('.photo-status').textContent(), /place/);
   // Changed: leaving asks first.
-  await page.click('#mountain-close'); assert.ok(await page.locator('.photo-confirm').isVisible());
+  await page.click('#mountain-close'); assert.ok(await page.locator('.photo-confirm[aria-label^=Leave]').isVisible());
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'confirm.png') });
-  await page.click('[data-confirm="stay"]'); assert.ok(await page.locator('.photo-confirm').isHidden()); assert.equal((await state()).pins.length, 3);
-  await page.keyboard.press('Escape'); assert.ok(await page.locator('.photo-confirm').isVisible()); await page.click('[data-confirm="leave"]');
+  await page.click('[data-confirm="stay"]'); assert.ok(await page.locator('.photo-confirm[aria-label^=Leave]').isHidden()); assert.equal((await state()).pins.length, 3);
+  await page.keyboard.press('Escape'); assert.ok(await page.locator('.photo-confirm[aria-label^=Leave]').isVisible()); await page.click('[data-confirm="leave"]');
   assert.equal(await state(), undefined);
   assert.equal(await page.locator('#mountain-dialog').isHidden(), true, 'back on the map');
 
@@ -344,9 +344,14 @@ try {
   assert.deepEqual(await names(), ['Charlie']);
   await row('Charlie').locator('[data-mode="off"]').click();
   await page.click('.photo-panel [data-act="outline"]'); await frames();
+  // A share sheet refused (the tap too long ago) asks for a new tap; one that never
+  // tells it was closed does not block Save.
+  await page.evaluate(() => { window.shares = []; navigator.canShare = () => true; navigator.share = async () => { window.shares.push(1); if (window.shares.length === 1) throw new DOMException('', 'NotAllowedError'); if (window.shares.length === 2) return new Promise(() => {}); throw new DOMException('', 'InvalidStateError'); }; });
+  await page.click('.photo-save'); await page.click('[data-ready="yes"]'); await page.waitForFunction(() => window.shares.length === 2); assert.ok(await state(), 'still open');
   const plain = await saveNow();
   assert.equal(plain.name, 'IMG_0001.jpg', 'nothing drawn: the photo itself');
   assert.ok(Math.abs(readPhotoMeta(plain.bytes).gps.heading - 100) < .3); await closed();
+  await page.evaluate(() => { delete navigator.canShare; delete navigator.share; });
 
   // --- 5. The shutter.
   await page.evaluate(() => { window.phoneMoves = true; });

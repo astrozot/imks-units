@@ -921,6 +921,8 @@ export const messages = {
   "place found": ["luogo trovato", "lieu trouvé", "Ort gefunden", "lugar encontrado"],
   "The photo’s place is exact (else it is found from the pins)": ["Il luogo della foto è esatto (altrimenti viene trovato dai punti fissati)", "Le lieu de la photo est exact (sinon il est trouvé à partir des épingles)", "Der Ort des Fotos ist genau (sonst wird er aus den Markierungen bestimmt)", "El lugar de la foto es exacto (si no, se calcula a partir de los puntos fijados)"],
   "Exact place": ["Luogo esatto", "Lieu exact", "Genauer Ort", "Lugar exacto"],
+  "The image is ready": ["L’immagine è pronta", "L’image est prête", "Das Bild ist fertig", "La imagen está lista"],
+  "Share it, or save it to your photos.": ["Condividila o salvala tra le tue foto.", "Partagez-la ou enregistrez-la dans vos photos.", "Teile es oder sichere es in deinen Fotos.", "Compártela o guárdala en tus fotos."],
   "Leave without saving?": ["Uscire senza salvare?", "Quitter sans enregistrer ?", "Ohne Speichern verlassen?", "¿Salir sin guardar?"],
   "Your changes to this photo will be lost.": ["Le modifiche a questa foto andranno perse.", "Vos modifications de cette photo seront perdues.", "Ihre Änderungen an diesem Foto gehen verloren.", "Se perderán los cambios en esta foto."],
   "Leave": ["Esci", "Quitter", "Verlassen", "Salir"],

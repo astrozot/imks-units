@@ -115,7 +115,14 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   const confirm = document.createElement('div');
   confirm.className = 'photo-confirm'; confirm.hidden = true; confirm.setAttribute('role', 'alertdialog'); confirm.setAttribute('aria-label', 'Leave without saving?');
   confirm.innerHTML = '<div><b>Leave without saving?</b><p>Your changes to this photo will be lost.</p><div class="actions"><button type="button" data-confirm="leave">Leave</button><button type="button" class="primary" data-confirm="stay">Keep editing</button></div></div>';
-  root.append(panel, sheet, confirm);
+  // The image is ready, but the phone wants a new tap to share it.
+  const ready = document.createElement('div');
+  ready.className = 'photo-confirm'; ready.hidden = true; ready.setAttribute('role', 'alertdialog'); ready.setAttribute('aria-label', 'The image is ready');
+  ready.innerHTML = '<div><b>The image is ready</b><p>Share it, or save it to your photos.</p><div class="actions"><button type="button" data-ready="no">Cancel</button><button type="button" class="primary" data-ready="yes">Share</button></div></div>';
+  root.append(panel, sheet, confirm, ready);
+  let answerReady = null;
+  const tapAgain = () => new Promise(resolve => { answerReady = yes => { answerReady = null; ready.hidden = true; resolve(yes); }; ready.hidden = false; });
+  ready.onclick = event => { const answer = event.target.closest('[data-ready]')?.dataset.ready; if (answer) answerReady?.(answer === 'yes'); };
 
   let active = false, stage = null, image = null, preview = null, url = null, meta = null, name = '', source = null;
   let iw = 0, ih = 0, L = 1;
@@ -189,7 +196,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     if (!active) return;
     active = false; stage = null; image = null; preview = null; meta = null; source = null; pins = []; gesture = null; pointers.clear();
     if (url) URL.revokeObjectURL(url); url = null;
-    panel.hidden = true; sheet.hidden = true; saveButton.hidden = true; confirm.hidden = true; root.classList.remove('photo-on'); photoCanvas.hidden = true;
+    panel.hidden = true; sheet.hidden = true; saveButton.hidden = true; confirm.hidden = true; answerReady?.(false); root.classList.remove('photo-on'); photoCanvas.hidden = true;
     const g = photoCanvas.getContext('2d'); g.clearRect(0, 0, photoCanvas.width, photoCanvas.height);
     const done = ended; ended = keep = null;
     onActive(false);
@@ -712,7 +719,10 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
       console.warn('Saved without photo data:', problem);
       status({ kind: 'note', message: `Saved without the place and direction (${problem}).` });
     }
-    const sent = await sendImage(new File([bytes], `${name}${plain ? '' : '-outline'}.jpg`, { type: 'image/jpeg' }));
+    if (!active || image !== picture) return;
+    // (Save works again while the share sheet is open: its end may never be told.)
+    saving = false; renderPanel();
+    const sent = await sendImage(new File([bytes], `${name}${plain ? '' : '-outline'}.jpg`, { type: 'image/jpeg' }), { again: tapAgain });
     // Saved: it is over (unless the share sheet was closed).
     if (sent === 'cancelled' || !active || image !== picture) return;
     close();
