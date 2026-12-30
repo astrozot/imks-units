@@ -783,8 +783,8 @@ the photo library, so Terra never finds photos by itself.
 
 - They show as a strip in the trip's panel and as thumbnails on the map, together
   where they are close. A tap opens them one at a time: swipe, *Show on map*,
-  *Outline* (the skyline and its names, as in *Outline a photo*), *Google Photos*
-  or *Remove*.
+  *Outline* (the skyline and its names, as in *Outline a photo*), *Google Photos*,
+  *Apple Photos* or *Remove*.
 - A photo is placed where it says it was taken; without a position (iPhones leave
   it out unless *Options › Location* is on in the picker), at its time along the track.
 - Terra keeps **small copies** (1000 pixels, about 200 kB each), on this device
@@ -794,9 +794,15 @@ the photo library, so Terra never finds photos by itself.
   the time and place the file gives.
 - *Google Photos* searches there for the original by its exact file name
   (`"IMG_1234.HEIC"`), so older files of the same name may show too. iPhones may hand
-  over a HEIC photo as `.jpeg`: Terra then looks for the HEIC. The button is missing
+  over a HEIC photo as `.jpeg`: Terra then looks for the HEIC. Both buttons are missing
   where the picker gave no real name, and for photos added before names were
-  kept: choose those again to get it.
+  kept: choose those again to get them.
+- *Apple Photos* (on Apple devices) finds the original by its name in Photos, with a
+  [shortcut](https://www.icloud.com/shortcuts/21a39dd81a0046b38a2f489601eef0f0)
+  called *Terra Photo*, which Terra offers the first time: add it once and do not
+  rename it. Safari asks each time whether to open Shortcuts; a page cannot avoid
+  that. The link holds the shortcut as it was when shared: after a change, share it
+  again and update `SHORTCUT` in trip-photos.js.
 - Photos without the time cannot be used: copies from chats and screenshots often
   lack it. A camera that writes no time zone is read in this device's.
 - Photos follow the time, so they stay right when trips are joined. After a trip is

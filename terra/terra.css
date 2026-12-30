@@ -1223,9 +1223,11 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .photo-view-main #photo-view-next { left: auto; right: 8px; transform: scaleX(-1); }
 .photo-view-main .icon:disabled { visibility: hidden; }
 .photo-view-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 10px 12px calc(var(--safe-bottom) + 12px); }
-.photo-view-actions a[hidden] { display: none; }
-.photo-view-actions a { display: flex; align-items: center; color: inherit; text-decoration: none; }
-.photo-view-actions :is(button, a) { min-height: 40px; padding: 0 14px; border-radius: 11px; background: rgba(255, 255, 255, .14); font-size: .88rem; font-weight: 650; }
+.photo-view :is(a, .photo-view-shortcut)[hidden] { display: none; }
+.photo-view-shortcut { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 10px 14px 0; }
+.photo-view-shortcut p { flex: 1 0 100%; margin: 0; text-align: center; font-size: .86rem; }
+.photo-view :is(.photo-view-actions, .photo-view-shortcut) a { display: flex; align-items: center; color: inherit; text-decoration: none; }
+.photo-view-shortcut a, .photo-view-actions :is(button, a) { min-height: 40px; padding: 0 14px; border-radius: 11px; background: rgba(255, 255, 255, .14); font-size: .88rem; font-weight: 650; }
 .photo-view-actions #photo-view-remove { color: #ffb39c; } .photo-view-actions #photo-view-remove[data-armed] { background: #9d3b1d; color: #fff; }
 
 /* Learned pace, in a trip's panel */

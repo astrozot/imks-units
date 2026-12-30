@@ -1,6 +1,6 @@
 // Photos of recorded trips: which trip each belongs to, and where on the track.
 import assert from 'node:assert/strict';
-import { tripOf, placeOnTrack, grouped, MARGIN, originalName, googlePhotosLink } from '../terra/trip-photos.js';
+import { tripOf, placeOnTrack, grouped, MARGIN, originalName, googlePhotosLink, applePhotosLink } from '../terra/trip-photos.js';
 import { trips, joinTrips, removeTrip } from '../terra/position-log.js';
 
 const T = Date.UTC(2026, 7, 14, 6), MIN = 60000, at = m => T + m * MIN;
@@ -41,6 +41,8 @@ console.log('Terra trip photos: trips by time, joins and removals, places along 
   assert.equal(originalName('IMG_1234.mp4', { apple: true, video: true }), 'IMG_1234.MOV');
   assert.equal(originalName('IMG_20260814_081000.jpg'), 'IMG_20260814_081000.jpg');
   for (const name of ['image.jpg', '1000012345.jpg', '0EF5FD5C-5988-4553-A054-B1822CF35B60.jpeg', '', undefined, 'a"b.jpg']) assert.equal(originalName(name), null);
+  assert.equal(applePhotosLink('IMG_1234.HEIC'), 'shortcuts://run-shortcut?name=Terra%20Photo&input=text&text=IMG_1234');
+  assert.equal(applePhotosLink('IMG_E1234.HEIC'), applePhotosLink('IMG_1234.MOV')); assert.match(applePhotosLink('a&b c.jpg'), /text=a%26b%20c$/);
   assert.equal(googlePhotosLink('IMG_1234.HEIC'), 'https://photos.google.com/search/%22IMG_1234.HEIC%22');
 }
 // A video's time and place.

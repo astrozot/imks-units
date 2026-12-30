@@ -95,7 +95,18 @@ try {
   }
   // The link to the original; a video leaves its central frame.
   await page.evaluate(async () => (await import('/js/i18n.js')).setLanguage('en'));
-  await page.locator('#trip-photo-strip button').first().click(); assert.match(await page.getAttribute('#photo-view-google', 'href'), /^https:\/\/photos\.google\.com\/search\/%22IMG_\d+\.jpg%22$/); assert.ok(await page.locator('#photo-view-google').isVisible()); await page.click('#photo-view-close');
+  await page.locator('#trip-photo-strip button').first().click(); assert.match(await page.getAttribute('#photo-view-google', 'href'), /^https:\/\/photos\.google\.com\/search\/%22IMG_\d+\.jpg%22$/); assert.ok(await page.locator('#photo-view-google').isVisible());
+  // Apple's Photos, on its devices: the shortcut offered first, then used at once.
+  if (await page.evaluate(() => /Macintosh|iPhone/.test(navigator.userAgent))) {
+    await page.evaluate(() => { window.ran = []; document.addEventListener('click', e => { const a = e.target.closest('a[href^="shortcuts:"]'); if (a && !e.defaultPrevented) { window.ran.push(a.href); e.preventDefault(); } }); });
+    const ran = () => page.evaluate(() => window.ran.length);
+    await page.click('#photo-view-apple'); assert.equal(await ran(), 0); assert.ok(await page.locator('#photo-view-original').isVisible()); assert.match(await page.getAttribute('#photo-view-get', 'href'), /^https:\/\/www\.icloud\.com\/shortcuts\/[0-9a-f]{32}$/);
+    await page.evaluate(async () => { (await import('/js/i18n.js')).setLanguage('it'); await new Promise(r => setTimeout(r, 200)); }); if (shot) await page.screenshot({ path: `${shot}-apple.png` });
+    await page.click('#photo-view-original'); assert.equal(await ran(), 1); assert.ok(await page.locator('#photo-view-original').isHidden()); assert.ok(await page.locator('#photo-view-get').isVisible());
+    await page.click('#photo-view-apple'); assert.equal(await ran(), 2); assert.match(await page.evaluate(() => window.ran[1]), /^shortcuts:\/\/run-shortcut\?name=Terra%20Photo&input=text&text=IMG_\d+$/);
+    await page.evaluate(async () => (await import('/js/i18n.js')).setLanguage('en'));
+  } else console.log('(not an Apple device: the shortcut was not tested)');
+  await page.click('#photo-view-close');
   const film = await page.evaluate(async () => {
     const type = 'video/mp4;codecs=vp9'; if (!MediaRecorder.isTypeSupported(type)) return null;
     const c = document.createElement('canvas'); c.width = 1280; c.height = 720; const g = c.getContext('2d'), r = new MediaRecorder(c.captureStream(20), { mimeType: type }), parts = [];

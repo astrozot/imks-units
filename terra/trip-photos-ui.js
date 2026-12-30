@@ -1,7 +1,7 @@
 // The photos of the recorded trip shown in the route sheet: added from the
 // phone's picker (those taken during the trip are kept), as a strip, on the map
 // and one at a time over the whole screen. See trip-photos.js.
-import { tripOf, placeOnTrack, grouped, loadPhotos, loadImage, savePhoto, saveRecord, removePhotos, originalName, googlePhotosLink } from './trip-photos.js';
+import { tripOf, placeOnTrack, grouped, loadPhotos, loadImage, savePhoto, saveRecord, removePhotos, originalName, googlePhotosLink, applePhotosLink, SHORTCUT } from './trip-photos.js';
 import { photoMetaFromFile, originalExif, exifBlock, withExif } from '../js/photometa.js';
 import { videoMetaFromFile } from './video-meta.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
@@ -10,6 +10,10 @@ const $ = id => document.getElementById(id);
 const node = (tag, className) => { const el = document.createElement(tag); if (className) el.className = className; return el; };
 // The copies: their long side (pixels).
 const LARGE = 1000, SMALL = 240;
+// Where Apple's Photos and Shortcuts are.
+const APPLE = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+// Set once the shortcut was used: no page can tell whether it is there.
+const SHORTCUT_KEY = 'terra:photo-shortcut';
 
 // trips(): { list, recording }; shown(): the trip in the route sheet
 // { id, fixes, segments, editing } or null; changed(): the photos of some trip did.
@@ -146,12 +150,27 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     // The small one at once, the large one when read.
     picture.src = thumb(p); picture.alt = t(label(p));
     const link = $('photo-view-google'); link.hidden = !p.name; if (p.name) link.href = googlePhotosLink(p.name); else link.removeAttribute('href');
+    const apple = $('photo-view-apple'); apple.hidden = !p.name || !APPLE; if (apple.hidden) apple.removeAttribute('href'); else apple.href = $('photo-view-original').href = applePhotosLink(p.name);
+    $('photo-view-shortcut').hidden = true;
     const blob = await loadImage(p.id).catch(() => null);
     if (run !== turn || !blob) return;
     if (large) URL.revokeObjectURL(large);
     picture.src = large = URL.createObjectURL(blob);
   }
   const step = d => { if (here[at + d]) view(at + d); };
+  // The first time, the shortcut is offered before; later, after, in case it is gone.
+  const offerShortcut = first => {
+    $('photo-view-shortcut-text').textContent = first ? 'To find the original in Photos, add a shortcut to this device: once, without renaming it.' : 'Did nothing open? Add the shortcut again, without renaming it.';
+    $('photo-view-original').hidden = !first; $('photo-view-shortcut').hidden = false;
+  };
+  $('photo-view-get').href = SHORTCUT;
+  $('photo-view-apple').onclick = event => {
+    let used = null;
+    try { used = localStorage.getItem(SHORTCUT_KEY); } catch { /* asked each time */ }
+    if (!used) event.preventDefault();
+    offerShortcut(!used);
+  };
+  $('photo-view-original').onclick = () => { try { localStorage.setItem(SHORTCUT_KEY, '1'); } catch { /* asked each time */ } offerShortcut(false); };
   const remove = $('photo-view-remove');
   let armed = null;
   function disarm() { clearTimeout(armed); armed = null; delete remove.dataset.armed; remove.textContent = 'Remove'; }
