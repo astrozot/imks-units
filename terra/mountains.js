@@ -1368,8 +1368,8 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     close,
     // A photo taken earlier, to line the outline up on (pano-photo.js).
     // With no panorama open, `here` ({ place, name }) is the rough place
-    // offered (the map's centre).
-    async openPhoto(file, { here = null } = {}) {
+    // offered (the map's centre). saved, keep, ended: a trip's photo's outline.
+    async openPhoto(file, options = {}) {
       if (!isOpen()) {
         photoOnly = true;
         place = null; title = ''; current = null;
@@ -1377,7 +1377,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
         reveal(); loadSky();
       }
       resume = null;
-      const ok = await photo.start(file, { here });
+      const ok = await photo.start(file, options);
       if (!ok && (photoOnly || !place)) { photoOnly = false; if (isOpen()) close(); }
       return ok;
     },

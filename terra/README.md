@@ -783,8 +783,17 @@ the photo library, so Terra never finds photos by itself.
 
 - They show as a strip in the trip's panel and as thumbnails on the map, together
   where they are close. A tap opens them one at a time: swipe, *Show on map*,
-  *Outline* (the skyline and its names, as in *Outline a photo*), *Google Photos*,
+  *Outline*, *Google Photos*,
   *Apple Photos* or *Remove*.
+- Pinch to look closer, double-tap to see it all again. The button at the bottom right
+  shows the picture alone over the whole screen, turned when it fills it better so (a
+  landscape photo on an upright phone).
+- *Outline* lines up the skyline and its names, as in *Outline a photo*. **Save** there
+  keeps them with the photo as data (the camera, pins and choices, the line and the
+  names), not in the picture, and they are drawn over it without a panorama, also
+  offline. From then on *Outline* shows or hides them, as last left for each photo, and
+  *Adjust* goes on from where you were. **Save as image** (after **Done**) makes a copy with
+  them drawn in.
 - A photo is placed where it says it was taken; without a position (iPhones leave
   it out unless *Options › Location* is on in the picker), at its time along the track.
 - Terra keeps **small copies** (1000 pixels, about 200 kB each), on this device
@@ -811,7 +820,8 @@ the photo library, so Terra never finds photos by itself.
   removed, its photos go the next time Terra starts, so *Undo* brings them back too.
 
 The code: trip-photos.js (which trip, where, and the storage: IndexedDB
-`terra-photos`), trip-photos-ui.js and video-meta.js (a video's time and place).
+`terra-photos`), trip-photos-ui.js, photo-stage.js (zoom, whole screen and
+the kept outline) and video-meta.js (a video's time and place).
 
 ## Map and appearance
 
@@ -1616,12 +1626,13 @@ phone's back gesture or Escape returns to the map.
 that moment, and freezes it under the outline. A photo taken earlier is opened
 with Options › **Outline a photo…** (or pasted, or dropped on the page). Either
 way the photo then stays still and the outline is corrected over it: drag to
-turn it, pinch to size it, twist to level it, or drag summits' dots onto the
+turn it, pinch to size it, twist to level it (a double tap undoes size and tilt,
+unless summits are pinned), or drag summits' dots onto the
 summits in the photo. **Done** shows the picture exactly as it is saved.
 Tap a label, or open **Choose names** (everything in the photo, from left to
 right), to give each one its **Name**, only its **Dot**, or **Hide** it; **All**
-sets them together, and a name chosen this way is placed before the automatic
-ones. **Names** and **Outline** switch each off entirely. **Save** makes a JPEG with
+sets them together, and a name chosen this way is always shown: placed before the automatic
+ones, and beside or below its point if there is no room above. **Names** and **Outline** switch each off entirely. **Save** makes a JPEG with
 the place, direction and time in its EXIF data, and the photo stays open for
 other versions. The names are part of the saved picture: to change them later,
 save it also without names and outline, and open that one with **Outline a

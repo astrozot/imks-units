@@ -14,14 +14,23 @@ export const DOT_COLORS = { peaks: '#f6d58e', settlements: '#c9a6f2', water: '#7
 // The skyline (the terrain's profile, every 0.1°). project: a direction
 // ([east, north, up]) → { x, y } or null.
 export function drawSkyline(g, project, profile, { unit = 1, blur = 1, hidden = null } = {}) {
-  g.save(); g.lineWidth = 1.4 * unit; g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.85)'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 2 * unit * blur;
-  g.beginPath(); let pen = false;
+  strokeSkyline(g, skylineOf(project, profile, { hidden }), { unit, blur });
+}
+// Its lines, each a list of points.
+export function skylineOf(project, profile, { hidden = null } = {}) {
+  const lines = []; let line = null;
   for (let i = 0; i <= profile.length; i++) {
     const e = profile[i % profile.length], a = i * 360 / profile.length * RAD;
     const v = [Math.sin(a) * Math.cos(e * RAD), Math.cos(a) * Math.cos(e * RAD), Math.sin(e * RAD)], p = e > -89 && !hidden?.(v, Infinity) ? project(v) : null;
-    if (!p) { pen = false; continue; }
-    if (pen) g.lineTo(p.x, p.y); else { g.moveTo(p.x, p.y); pen = true; }
+    if (!p) { line = null; continue; }
+    if (line) line.push(p); else lines.push(line = [p]);
   }
+  return lines;
+}
+export function strokeSkyline(g, lines, { unit = 1, blur = 1 } = {}) {
+  g.save(); g.lineWidth = 1.4 * unit; g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.85)'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 2 * unit * blur;
+  g.beginPath();
+  for (const line of lines) line.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y));
   g.stroke(); g.restore();
 }
 
@@ -73,47 +82,81 @@ export function drawGuide(g, marker, text, [x, y]) {
   g.restore();
 }
 
+// Names and dots in a photo: `base` ('name', 'dot' or 'off') for all but those
+// in `chosen` (key → the same). Names chosen are placed first, and always.
+// handles: those not chosen keep at least their dot. Returns placeLabels's
+// result, the dots among its hits with { dot: true }.
+export function drawNames(g, candidates, { base, chosen, box, unit = 1, blur = 1, limit, handles = false, placements = new Map() }) {
+  const mode = c => { const m = chosen.get(c.f.key) ?? base; return m === 'off' && handles && !chosen.has(c.f.key) ? 'dot' : m; };
+  const named = candidates.filter(c => mode(c) === 'name').map(c => ({ ...c, must: chosen.get(c.f.key) === 'name' })).sort((a, b) => b.must - a.must || a.score - b.score);
+  // Dots for all are as many as the names would be; chosen ones always.
+  const dots = candidates.filter(c => mode(c) === 'dot'), kept = dots.filter(c => chosen.has(c.f.key)), rest = dots.filter(c => !chosen.has(c.f.key)).slice(0, limit);
+  const result = placeLabels(g, named, { box, unit, blur, placements, limit: Math.max(limit, named.filter(c => c.must).length) });
+  g.save();
+  for (const c of [...kept, ...rest]) { drawDot(g, c, { unit }); result.hits.push({ f: c.f, group: c.group, box: null, x: c.x, y: c.y, dot: true }); }
+  g.restore();
+  return result;
+}
+
 // Places and draws up to `limit` labels without overlaps, each at the level
-// (a row above its point) it had before where possible. Returns { hits:
+// (a row above its point) it had before where possible. One that `must` be
+// shown and has no such room is moved to the side, then below its point, then
+// put where it covers the others least. Returns { hits:
 // [{ f, group, box, x, y }], placements: key → level, placed }.
 export function placeLabels(g, candidates, { box, unit = 1, blur = 1, selected = null, placements = new Map(), limit = 20 }) {
-  const [left, top, right] = box, u = unit;
-  const boxes = [], leaders = [], next = new Map(), hits = [];
+  const [left, top, right, bottom] = box, u = unit;
+  const boxes = [], leaders = [], next = new Map(), hits = [], drawn = [];
+  const overlap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
   const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   const font = (weight, size) => `${weight} ${size * u}px system-ui, -apple-system, sans-serif`;
   g.save(); g.textBaseline = 'alphabetic';
-  let placed = 0;
   for (const c of candidates) {
-    if (placed >= limit) break;
+    if (drawn.length >= limit) break;
     const name = c.f.name.split(/ - | \/ /)[0] || c.f.name, chosen = c.f.key === selected;
     const sub = c.group === 'peaks' && Number.isFinite(c.f.elevation) ? ` ${Math.round(c.f.elevation)}` : '';
     g.font = font(chosen ? 700 : 600, 13); const w1 = g.measureText(name).width;
     g.font = font(500, 11); const w2 = sub ? g.measureText(sub).width : 0;
     const width = w1 + w2 + 4 * u, prior = placements.get(c.f.key);
+    // Its text at a baseline, beginning at x; the leader goes up or down to it.
+    const put = (baseline, from, level = null) => {
+      const x = Math.max(left + 4 * u, Math.min(right - width - 4 * u, from)), below = baseline > c.y;
+      return { x, baseline, level, below, box: [x - 3 * u, baseline - 14 * u, x + width + 3 * u, baseline + 4 * u], leader: below ? [c.x - u, c.y + 3 * u, c.x + u, baseline - 13 * u] : [c.x - u, baseline + 4 * u, c.x + u, c.y - 3 * u] };
+    };
+    const up = level => c.y - (16 + level * 17) * u, down = level => c.y + (26 + level * 17) * u, start = c.x - 3 * u;
+    const free = s => !boxes.some(o => overlaps(s.box, o)) && !leaders.some(l => overlaps(s.box, l)) && !boxes.some(o => overlaps(s.leader, o));
     let spot = null;
     const levels = [...Array(14).keys()];
     if (prior !== undefined) { levels.splice(levels.indexOf(prior), 1); levels.unshift(prior); }
     for (const level of levels) {
-      const baseline = c.y - (16 + level * 17) * u; if (baseline - 13 * u < top) continue;
-      const x = Math.max(left + 4 * u, Math.min(right - width - 4 * u, c.x - 3 * u)), b = [x - 3 * u, baseline - 14 * u, x + width + 3 * u, baseline + 4 * u];
-      const leader = [c.x - u, baseline + 4 * u, c.x + u, c.y - 3 * u];
-      if (boxes.some(o => overlaps(b, o)) || leaders.some(l => overlaps(b, l)) || boxes.some(o => overlaps(leader, o))) continue;
-      spot = { x, baseline, box: b, leader, level }; break;
+      if (up(level) - 13 * u < top) continue;
+      const s = put(up(level), start, level); if (free(s)) { spot = s; break; }
+    }
+    if (!spot && c.must) {
+      const sides = [start, c.x - width / 2, c.x - width + 3 * u], tries = [];
+      for (let level = 0; level < 24; level++) if (up(level) - 13 * u >= top) for (const x of sides) tries.push(put(up(level), x));
+      for (let level = 0; level < 24; level++) if (down(level) + 4 * u <= bottom) for (const x of sides) tries.push(put(down(level), x));
+      if (!tries.length) tries.push(put(Math.max(top + 14 * u, Math.min(bottom - 4 * u, c.y)), start));
+      const covered = s => boxes.reduce((sum, o) => sum + overlap(s.box, o), 0);
+      spot = tries.find(free) || tries.find(s => !covered(s)) || tries.reduce((a, b) => covered(b) < covered(a) ? b : a);
     }
     if (!spot) continue;
-    placed++; boxes.push(spot.box); leaders.push(spot.leader); next.set(c.f.key, spot.level);
-    // Leader and point.
-    g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 3 * u; g.beginPath(); g.moveTo(c.x, spot.baseline + 4 * u); g.lineTo(c.x, c.y - 2 * u); g.stroke();
-    g.strokeStyle = chosen ? '#ffd76a' : 'rgba(255,255,255,.85)'; g.lineWidth = u; g.beginPath(); g.moveTo(c.x, spot.baseline + 4 * u); g.lineTo(c.x, c.y - 2 * u); g.stroke();
+    boxes.push(spot.box); leaders.push(spot.leader); if (spot.level !== null) next.set(c.f.key, spot.level);
+    drawn.push({ c, spot, name, sub, w1, chosen });
+    hits.push({ f: c.f, group: c.group, box: spot.box, x: c.x, y: c.y });
+  }
+  // Leaders and points, then the text over them.
+  for (const { c, spot, chosen } of drawn) {
+    const [from, to] = spot.below ? [spot.baseline - 13 * u, c.y + 2 * u] : [spot.baseline + 4 * u, c.y - 2 * u];
+    for (const [style, line] of [['rgba(0,0,0,.45)', 3 * u], [chosen ? '#ffd76a' : 'rgba(255,255,255,.85)', u]]) { g.strokeStyle = style; g.lineWidth = line; g.beginPath(); g.moveTo(c.x, from); g.lineTo(c.x, to); g.stroke(); }
     drawDot(g, c, { unit: u, chosen });
-    // Text with a soft shadow, readable on bright sky and dark slopes.
-    g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 4 * u * blur;
+  }
+  // A soft shadow, readable on bright sky and dark slopes.
+  g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 4 * u * blur;
+  for (const { c, spot, name, sub, w1, chosen } of drawn) {
     g.font = font(chosen ? 700 : 600, 13); g.fillStyle = chosen ? '#ffd76a' : LABEL_COLORS[c.group];
     g.fillText(name, spot.x, spot.baseline);
     if (sub) { g.font = font(500, 11); g.fillStyle = 'rgba(255,255,255,.8)'; g.fillText(sub, spot.x + w1 + 2 * u, spot.baseline); }
-    g.shadowBlur = 0;
-    hits.push({ f: c.f, group: c.group, box: spot.box, x: c.x, y: c.y });
   }
   g.restore();
-  return { hits, placements: next, placed };
+  return { hits, placements: next, placed: drawn.length };
 }

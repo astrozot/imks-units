@@ -1,0 +1,93 @@
+// A trip's photo on the screen (trip-photos-ui.js): fitted, zoomed and moved,
+// over the whole screen turned to fill it, and its kept outline drawn over it
+// (pano-photo.js's snapshot: never drawn into the picture).
+import { strokeSkyline, drawNames } from './pano-overlay.js';
+
+const MAX_ZOOM = 8, TAP = 8, DOUBLE = 320;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// How a picture of iw × ih lies in W × H: its size, and whether it is turned
+// (a quarter clockwise), which only happens over the whole screen.
+export function fitted(iw, ih, W, H, full = false) {
+  const turned = full && iw !== ih && W !== H && iw > ih !== W > H, s = Math.min((turned ? H : W) / iw, (turned ? W : H) / ih);
+  return { turned, width: iw * s, height: ih * s };
+}
+
+// main: the box, holding the picture and the overlay canvas; swiped(±1): to the
+// next or previous one.
+export function photoStage({ main, picture, overlay, swiped }) {
+  let zoom = 1, pan = [0, 0], full = false, outline = null, placements = new Map(), frame = 0, gesture = null, last = null;
+  const pointers = new Map();
+  const soon = () => { frame ||= requestAnimationFrame(() => { frame = 0; layout(); }); };
+  const box = () => fitted(picture.naturalWidth || 4, picture.naturalHeight || 3, main.clientWidth, main.clientHeight, full);
+  function layout() {
+    const W = main.clientWidth, H = main.clientHeight;
+    if (!W || !H) return;
+    const { turned, width, height } = box(), across = (turned ? height : width) * zoom, down = (turned ? width : height) * zoom;
+    // It may not leave the screen: no further than its edge at the screen's.
+    pan = [[across, W], [down, H]].map(([size, room], i) => clamp(pan[i], -Math.max(0, size - room) / 2, Math.max(0, size - room) / 2));
+    Object.assign(picture.style, { width: `${width}px`, height: `${height}px`, transform: `translate(-50%, -50%) translate(${pan[0]}px, ${pan[1]}px) rotate(${turned ? 90 : 0}deg) scale(${zoom})` });
+    main.dataset.turned = String(turned); main.dataset.zoom = zoom.toFixed(2);
+    draw(W, H, turned, width * zoom, height * zoom);
+  }
+  // Lines and names keep their size on the screen: closer, more names fit.
+  function draw(W, H, turned, w, h) {
+    const dpr = Math.min(devicePixelRatio || 1, 2), g = overlay.getContext('2d');
+    overlay.width = outline ? Math.round(W * dpr) : 0; overlay.height = outline ? Math.round(H * dpr) : 0;
+    if (!outline) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.translate(W / 2 + pan[0], H / 2 + pan[1]);
+    if (turned) g.rotate(Math.PI / 2);
+    g.beginPath(); g.rect(-w / 2, -h / 2, w, h); g.clip();
+    const L = Math.max(w, h), at = ([x, y]) => ({ x: x * L, y: y * L });
+    if (outline.outline) strokeSkyline(g, outline.lines.map(line => line.map(at)), { blur: dpr });
+    // What of the picture is on the screen, along its own sides.
+    const across = [-W / 2 - pan[0], W / 2 - pan[0]], down = [-H / 2 - pan[1], H / 2 - pan[1]];
+    const [x, y] = turned ? [down, [-across[1], -across[0]]] : [across, down];
+    const seen = [Math.max(x[0], -w / 2), Math.max(y[0], -h / 2), Math.min(x[1], w / 2), Math.min(y[1], h / 2)];
+    const candidates = outline.labels.map(({ u, group, score, ...f }) => ({ f, group, score, ...at(u) })).filter(c => c.x > seen[0] + 4 && c.x < seen[2] - 4 && c.y > seen[1] && c.y < seen[3]);
+    placements = drawNames(g, candidates, { base: outline.base, chosen: new Map(Object.entries(outline.chosen)), box: seen, blur: dpr, limit: Math.max(8, Math.round((seen[2] - seen[0]) / 26)), placements }).placements;
+  }
+  function reset() { zoom = 1; pan = [0, 0]; placements = new Map(); layout(); }
+
+  // --- Gestures: pinch and drag, a swipe while it is fitted, a double tap to fit.
+  const local = e => { const r = main.getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2]; };
+  const zoomTo = (next, from, to = from) => { next = clamp(next, 1, MAX_ZOOM); pan = pan.map((p, i) => to[i] - (from[i] - p) * next / zoom); zoom = next; soon(); };
+  const two = () => { const [a, b] = pointers.values(); return { mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Math.hypot(a[0] - b[0], a[1] - b[1]) }; };
+  main.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    main.setPointerCapture(e.pointerId); pointers.set(e.pointerId, local(e));
+    gesture = pointers.size === 1 ? { start: local(e), last: local(e), tap: true } : { ...two(), pinch: true };
+  });
+  main.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId) || !gesture) return;
+    const p = local(e); pointers.set(e.pointerId, p);
+    if (gesture.pinch) { if (pointers.size === 2) { const now = two(); if (gesture.d) zoomTo(zoom * now.d / gesture.d, gesture.mid, now.mid); Object.assign(gesture, now); } return; }
+    if (Math.hypot(p[0] - gesture.start[0], p[1] - gesture.start[1]) > TAP) gesture.tap = false;
+    if (zoom > 1 && !gesture.tap) { pan = pan.map((v, i) => v + p[i] - gesture.last[i]); soon(); }
+    gesture.last = p;
+  });
+  const release = e => {
+    if (!pointers.delete(e.pointerId) || pointers.size) return;
+    const g = gesture, p = local(e); gesture = null;
+    if (!g || g.pinch || e.type !== 'pointerup') { last = null; return; }
+    if (g.tap) {
+      const again = last && e.timeStamp - last.time < DOUBLE && Math.hypot(p[0] - last.at[0], p[1] - last.at[1]) < 30;
+      last = again ? null : { time: e.timeStamp, at: p };
+      if (again) reset();
+      return;
+    }
+    last = null;
+    if (zoom > 1) return;
+    const d = [p[0] - g.start[0], p[1] - g.start[1]], [dx, dy] = box().turned ? [d[1], -d[0]] : d;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > 2 * Math.abs(dy)) swiped(dx < 0 ? 1 : -1);
+  };
+  for (const type of ['pointerup', 'pointercancel']) main.addEventListener(type, release);
+  main.addEventListener('wheel', e => { e.preventDefault(); zoomTo(zoom * Math.exp(-e.deltaY * .001), local(e)); }, { passive: false });
+  picture.addEventListener('load', soon);
+  new ResizeObserver(soon).observe(main);
+  return {
+    reset,
+    full: on => { full = on; reset(); },
+    outline: data => { outline = data; placements = new Map(); soon(); },
+  };
+}

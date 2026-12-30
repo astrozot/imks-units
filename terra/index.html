@@ -482,10 +482,10 @@
   </dialog>
   <dialog id="photo-view" class="photo-view" tabindex="-1" aria-label="Photos of the trip">
     <div class="photo-view-head"><button id="photo-view-close" class="icon" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button><b id="photo-view-time"></b><span id="photo-view-count"></span></div>
-    <div class="photo-view-main"><img id="photo-view-image" alt="" draggable="false">
-      <button id="photo-view-prev" class="icon" type="button" aria-label="Previous photo"><svg><use href="#i-back"/></svg></button><button id="photo-view-next" class="icon" type="button" aria-label="Next photo"><svg><use href="#i-back"/></svg></button></div>
+    <div id="photo-view-main" class="photo-view-main"><img id="photo-view-image" alt="" draggable="false"><canvas id="photo-view-overlay" aria-hidden="true"></canvas>
+      <button id="photo-view-prev" class="icon" type="button" aria-label="Previous photo"><svg><use href="#i-back"/></svg></button><button id="photo-view-next" class="icon" type="button" aria-label="Next photo"><svg><use href="#i-back"/></svg></button><button id="photo-view-full" class="icon" type="button" aria-pressed="false" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button></div>
     <div id="photo-view-shortcut" class="photo-view-shortcut" role="status" hidden><p id="photo-view-shortcut-text"></p><a id="photo-view-get" target="_blank" rel="noopener">Get the shortcut</a><a id="photo-view-original">Open the original</a></div>
-    <div class="photo-view-actions"><button id="photo-view-map" type="button">Show on map</button><button id="photo-view-outline" type="button">Outline</button><a id="photo-view-google" target="_blank" rel="noopener" translate="no" hidden>Google Photos</a><a id="photo-view-apple" hidden>Apple Photos</a><button id="photo-view-remove" type="button">Remove</button></div>
+    <div class="photo-view-actions"><button id="photo-view-map" type="button">Show on map</button><button id="photo-view-outline" type="button" aria-pressed="false">Outline</button><button id="photo-view-adjust" type="button" hidden>Adjust</button><a id="photo-view-google" target="_blank" rel="noopener" translate="no" hidden>Google Photos</a><a id="photo-view-apple" hidden>Apple Photos</a><button id="photo-view-remove" type="button">Remove</button></div>
   </dialog>
 
   <section id="friends-sheet" class="sheet" hidden aria-labelledby="friends-title">

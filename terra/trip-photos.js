@@ -89,7 +89,8 @@ export function applePhotosLink(name, { missing = '', video = false, safari = fa
 }
 
 // --- Kept on this device: { id, trip, time, gps: [lat, lon] | null, width,
-// height, thumb, name (originalName), video (true: a frame of one) } in `photos`, the larger picture (a JPEG Blob) in `images`.
+// height, thumb, name (originalName), video (true: a frame of one),
+// outline (pano-photo.js's snapshot, and `shown`) } in `photos`, the larger picture (a JPEG Blob) in `images`.
 let connection;
 function database() {
   return connection ||= new Promise((resolve, reject) => {

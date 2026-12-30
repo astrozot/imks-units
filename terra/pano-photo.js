@@ -14,6 +14,9 @@
 // Each summit or place has its name, only its dot, or nothing: as `base`
 // says for all, unless chosen for it (tapped in the photo, or in the list).
 //
+// A trip's photo is kept with its outline as data (snapshot) instead: opened
+// again with it, it starts where it was left.
+//
 // Photo geometry (js/photometa.js, js/resection.js): a picture point u is
 // its offset from the photo's centre (x right, y down) in units of the
 // photo's long side; k the focal length in the same unit; V the camera's
@@ -24,7 +27,7 @@ import { resect, minimumLandmarks, landmarkDirection, picturePoint, pictureRay }
 import { terrainFeaturePosition } from '../js/terrainfeatures.js';
 import { declination } from '../js/geomag.js';
 import { lookOf } from './pano-phone.js';
-import { drawSkyline, drawDot, labelCandidates, placeLabels } from './pano-overlay.js';
+import { drawSkyline, skylineOf, labelCandidates, drawNames } from './pano-overlay.js';
 import { surfaceEyeAt } from './photo-place.js';
 import { t, getLocale } from '../js/i18n.js';
 
@@ -48,6 +51,9 @@ const about = (axis, angle) => {
 };
 const transpose = M => [M[0], M[3], M[6], M[1], M[4], M[7], M[2], M[5], M[8]];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// The horizon's tilt in the picture, and the same view tilted so.
+const rollOf = V => Math.atan2(V[2], V[5]);
+const rolled = (V, roll) => mul(about([0, 0, 1], rollOf(V) - roll), V);
 const dotOf = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // The camera V turned about the world axis n (unit) so that the world
 // direction seen along the camera ray `to` swings, about n, onto w.
@@ -105,13 +111,17 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   const chosenFor = new Map();
   // shot: taken over the live camera, not a file.
   let shot = false;
+  // For a trip's photo: keep(snapshot) stores its outline; ended(): closed.
+  // home: the lens and tilt before any change; lastTap: for a double tap.
+  let keep = null, ended = null, home = null, lastTap = null, restored = false;
   // How the photo lies on screen: zoom over fitting it, and the centre's shift.
   let zoom = 1, pan = [0, 0], geometry = null, hits = [], placements = new Map();
   const pointers = new Map();
   let gesture = null;
 
   // --- Opening a photo.
-  async function start(file, { here = null } = {}) {
+  async function start(file, { here = null, saved = null, keep: keepWith = null, ended: endWith = null } = {}) {
+    ended = null;
     close({ quiet: true });
     let img;
     try {
@@ -119,7 +129,8 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     } catch (error) { status({ kind: 'note', message: error.message }); return false; }
     source = file; name = (file.name || 'photo').replace(/\.[^.]+$/, '');
     show(img, img.naturalWidth, img.naturalHeight, 'where');
-    askWhere(here);
+    keep = keepWith; ended = endWith;
+    if (saved) restore(saved); else askWhere(here);
     requestDraw();
     return true;
   }
@@ -127,13 +138,13 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   // the camera's rotation and focal length then (in long sides): straight to
   // lining up. known: the focal length is measured or the phone model's.
   function capture({ image: frame, place, rotation, focal, known = false }) {
-    close({ quiet: true });
+    ended = null; close({ quiet: true });
     const ms = Date.now(), local = new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
     meta = { gps: null, taken: { ms, local, source: 'zone' } };
     source = null; name = `terra-${local.replace('T', '-').replace(/:/g, '')}`;
     show(frame, frame.width, frame.height, 'align');
     shot = true; photoPlace = place.slice(0, 2); exact = true;
-    V = [...rotation]; k = focal; focalKnown = known;
+    V = [...rotation]; k = focal; focalKnown = known; home = { k, roll: rollOf(V) };
     build();
     renderPanel(); requestDraw();
   }
@@ -142,7 +153,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     const s = Math.min(1, 2560 / L);
     preview = document.createElement('canvas'); preview.width = Math.round(iw * s); preview.height = Math.round(ih * s);
     preview.getContext('2d').drawImage(img, 0, 0, preview.width, preview.height);
-    active = true; stage = first; shot = false; zoom = 1; pan = [0, 0]; pins = []; fitInfo = null; rounds = 0; rebuilding = false;
+    active = true; stage = first; shot = false; zoom = 1; pan = [0, 0]; pins = []; fitInfo = null; rounds = 0; rebuilding = false; keep = null; lastTap = null; restored = false;
     outlineOn = true; base = 'name'; picked = null; rows = []; chosenFor.clear(); placements = new Map(); namesList.hidden = true;
     root.classList.add('photo-on'); photoCanvas.hidden = false; onActive(true);
   }
@@ -161,8 +172,10 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     if (url) URL.revokeObjectURL(url); url = null;
     panel.hidden = true; sheet.hidden = true; root.classList.remove('photo-on'); photoCanvas.hidden = true;
     const g = photoCanvas.getContext('2d'); g.clearRect(0, 0, photoCanvas.width, photoCanvas.height);
+    const done = ended; ended = keep = null;
     onActive(false);
     if (!quiet) requestDraw();
+    if (done) setTimeout(done);
   }
 
   // --- Step 1: where it was taken.
@@ -214,14 +227,44 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   function begin(place, isExact) {
     sheet.hidden = true;
     photoPlace = place; exact = isExact;
-    const heading = photoHeading(meta, (lat, lon) => declination(lat, lon, { height: meta.gps?.altitude || 0 }));
-    const fromPhoto = photoFocal(meta, iw, ih);
-    focalKnown = !!fromPhoto; k = fromPhoto || DEFAULT_FOCAL;
-    V = photoRotation(heading ?? 0, meta.gravity?.down);
+    const heading = firstView();
     stage = 'align'; pins = []; fitInfo = null; rounds = 0;
     if (heading === null) status({ kind: 'note', message: 'No compass heading in the photo: drag the outline round until it matches.' });
     build();
     renderPanel(); requestDraw();
+  }
+  // The camera as the photo's data gives it; returns the heading, or null.
+  function firstView() {
+    const heading = photoHeading(meta, (lat, lon) => declination(lat, lon, { height: meta.gps?.altitude || 0 }));
+    const fromPhoto = photoFocal(meta, iw, ih);
+    focalKnown = !!fromPhoto; k = fromPhoto || DEFAULT_FOCAL;
+    V = photoRotation(heading ?? 0, meta.gravity?.down);
+    home = { k, roll: rollOf(V) };
+    return heading;
+  }
+  // As it was kept (snapshot), to be changed.
+  function restore(saved) {
+    sheet.hidden = true;
+    firstView();
+    photoPlace = [...saved.place]; exact = saved.exact; V = [...saved.rotation]; k = saved.focal;
+    pins = saved.pins.map(p => ({ ...p, u: [...p.u] }));
+    outlineOn = saved.outline; base = saved.base; for (const [key, mode] of Object.entries(saved.chosen)) chosenFor.set(key, mode);
+    stage = 'align';
+    // (Built for it: the view stays as kept, even where a new fit would differ.)
+    build(); restored = rebuilding;
+    renderPanel(); requestDraw();
+  }
+  // What a trip's photo keeps: the camera, pins and choices, to go on from; and
+  // the lines and names themselves (points as u), to be drawn without a panorama.
+  function snapshot(current) {
+    const [w, h] = savedSize(), long = Math.max(w, h), round = v => Math.round(v * 1e5) / 1e5, inside = p => Math.abs(p.x) < .6 && Math.abs(p.y) < .6;
+    const lines = [];
+    for (const line of skylineOf(projector({ cx: 0, cy: 0, s: 1 / L }), profileOf(current))) {
+      let part = null;
+      for (const p of line) { if (!inside(p)) { part = null; continue; } if (!part) lines.push(part = []); part.push([round(p.x), round(p.y)]); }
+    }
+    const labels = inPhoto(current, w, h).map(c => ({ key: c.f.key, name: c.f.name, elevation: Number.isFinite(c.f.elevation) ? c.f.elevation : null, group: c.group, score: c.score, u: [round((c.x - w / 2) / long), round((c.y - h / 2) / long)] }));
+    return { place: [...photoPlace], exact, rotation: [...V], focal: k, pins: pins.map(p => ({ key: p.key, name: p.name, target: [...p.target], u: [...p.u] })), outline: outlineOn, base, chosen: Object.fromEntries(chosenFor), lines, labels };
   }
   // Shown as the panorama's title (not translated there): in the interface's language.
   const titleText = () => `${t('Photo')}${takenText() ? ` · ${takenText()}` : ''}`;
@@ -240,7 +283,8 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
       rebuilding = false;
       // Fit again from here (the eye now known exactly), and go on if the
       // place still moves.
-      if (!exact && pins.length) fit({ final: true });
+      if (!exact && pins.length && !restored) fit({ final: true });
+      restored = false;
     }
     renderPanel(); requestDraw();
   }
@@ -277,9 +321,9 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   function renderPanel() {
     if (!active || stage === 'where') { panel.hidden = true; return; }
     let text;
-    if (stage === 'view') text = 'This is how the photo is saved. Drag and pinch to look closer; tap a name to change or hide it.';
+    if (stage === 'view') text = keep ? 'Save keeps the outline with the photo. Drag and pinch to look closer; tap a name to change or hide it.' : 'This is how the photo is saved. Drag and pinch to look closer; tap a name to change or hide it.';
     else if (rebuilding) text = `Building the view at the new place (${formatPlace(photoPlace)})…`;
-    else if (!pins.length) text = `Drag the outline onto the photo. ${matchMedia('(pointer: fine)').matches ? 'Scroll to size it, Shift+scroll to tilt its horizon' : 'Two fingers: pinch to size it, turn them to tilt its horizon'}. Then drag summits’ dots onto them in the photo.`;
+    else if (!pins.length) text = `Drag the outline onto the photo. ${matchMedia('(pointer: fine)').matches ? 'Scroll to size it, Shift+scroll to tilt its horizon' : 'Two fingers: pinch to size it, turn them to tilt its horizon'}. Double-tap to undo size and tilt. Then drag summits’ dots onto them in the photo.`;
     else {
       const parts = [`${pins.length} summit${pins.length > 1 ? 's' : ''} pinned`, `lens ${lensText()}`];
       if (fitInfo?.ok) parts.push(`off by ${fitInfo.rms < .05 ? '<0.05' : fitInfo.rms.toFixed(2)}°${fitInfo.rms > .5 && pins[fitInfo.worst] ? ` (most: ${pins[fitInfo.worst].name})` : ''}`);
@@ -294,7 +338,8 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
         ${stage === 'view' ? `<button type="button" data-act="outline" aria-pressed="${outlineOn}">Outline</button>` : ''}
         <button type="button" data-act="choose" aria-expanded="${!namesList.hidden}" ${view()?.labels.length ? '' : 'disabled'}>Choose names</button>
         <button type="button" data-act="mode">${stage === 'align' ? 'Done' : 'Adjust'}</button>
-        <button type="button" class="primary" data-act="save" ${view() ? '' : 'disabled'}>Save</button>
+        <button type="button" class="primary" data-act="save" ${view() && !rebuilding ? '' : 'disabled'}>Save</button>
+        ${keep && stage === 'view' ? `<button type="button" data-act="image" ${view() ? '' : 'disabled'}>Save as image</button>` : ''}
         <button type="button" data-act="close" aria-label="Close the photo">Close</button>`;
     renderPick(); renderNames();
     panel.hidden = false;
@@ -310,7 +355,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   }
   // The list: all that lies in the photo, from left to right, with what the
   // saved photo shows of it (a name without room there is not shown, unless
-  // chosen: those are placed first).
+  // chosen: those are placed first, and always).
   function renderNames() {
     const current = view();
     if (namesList.hidden) return;
@@ -319,7 +364,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     rows = inPhoto(current, w, h).sort((a, b) => a.x - b.x).map(c => c.f);
     namesList.innerHTML = `<div class="photo-row all"><span class="photo-label"><b>All</b></span>${modes('data-for="all"', chosenFor.size ? null : base)}</div>${rows.map((f, i) => {
       const chosen = chosenFor.get(f.key), now = chosen ?? shown.get(f.key) ?? 'off';
-      return `<div class="photo-row">${detail(f)}${chosen === 'name' && !shown.has(f.key) ? '<i>no room</i>' : ''}${modes(`data-for="${i}"`, now)}</div>`;
+      return `<div class="photo-row">${detail(f)}${modes(`data-for="${i}"`, now)}</div>`;
     }).join('')}`;
   }
   let scratchContext = null;
@@ -339,7 +384,8 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     else if (act === 'outline') outlineOn = !outlineOn;
     else if (act === 'choose') { namesList.hidden = !namesList.hidden; picked = null; }
     else if (act === 'mode') stage = stage === 'align' ? 'view' : 'align';
-    else if (act === 'save') { save(); return; }
+    else if (act === 'save' && keep) { keepIt(); return; }
+    else if (act === 'save' || act === 'image') { save(); return; }
     else if (act === 'close') { close(); return; }
     renderPanel(); requestDraw();
   };
@@ -360,21 +406,6 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   // --- The outline and names in the photo.
   const profileOf = current => current.skyline?.lift === 0 ? current.skyline.profile : current.surface.profile;
   const candidatesIn = (current, project, box) => labelCandidates(current.labels, project, { enabled: labelSettings(), box, vectorOf: f => f.vector });
-  // Draws the labels, each in its mode: those chosen by name are placed
-  // first. handles: while lining up, those not chosen keep at least their
-  // dot, to be taken as pins. Returns the hits, dots with { dot: true }.
-  function drawNames(g, candidates, { box, unit = 1, blur = 1, limit, handles = false, kept }) {
-    const mode = c => { const m = modeOf(c.f); return m === 'off' && handles && !chosenFor.has(c.f.key) ? 'dot' : m; };
-    const first = c => chosenFor.get(c.f.key) === 'name' ? 0 : 1;
-    const named = candidates.filter(c => mode(c) === 'name').sort((a, b) => first(a) - first(b) || a.score - b.score);
-    // Dots for all are as many as the names would be; chosen ones always.
-    const dots = candidates.filter(c => mode(c) === 'dot'), chosen = dots.filter(c => chosenFor.has(c.f.key)), rest = dots.filter(c => !chosenFor.has(c.f.key)).slice(0, limit);
-    const result = placeLabels(g, named, { box, unit, blur, limit: Math.max(limit, named.filter(c => !first(c)).length), ...(kept ? { placements: kept } : {}) });
-    g.save();
-    for (const c of [...chosen, ...rest]) { drawDot(g, c, { unit }); result.hits.push({ f: c.f, group: c.group, box: null, x: c.x, y: c.y, dot: true }); }
-    g.restore();
-    return result;
-  }
   // The saved photo's size: its own, within iOS's canvas limit.
   const savedSize = () => { const s = Math.min(1, Math.sqrt(MAX_PIXELS * .98 / (iw * ih))); return [Math.round(iw * s), Math.round(ih * s)]; };
   const savedGeometry = (w, h) => ({ cx: w / 2, cy: h / 2, s: Math.max(w, h) / L });
@@ -385,7 +416,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   function compose(g, current, w, h, blur = 1) {
     const unit = Math.max(w, h) / 1000;
     if (outlineOn) drawSkyline(g, projector(savedGeometry(w, h)), profileOf(current), { unit, blur });
-    return drawNames(g, inPhoto(current, w, h), { box: [0, 0, w, h], unit, blur, limit: Math.max(8, Math.round(w / (26 * unit))) }).hits;
+    return drawNames(g, inPhoto(current, w, h), { base, chosen: chosenFor, box: [0, 0, w, h], unit, blur, limit: Math.max(8, Math.round(w / (26 * unit))) }).hits;
   }
 
   function draw() {
@@ -418,7 +449,7 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
       const top = Math.max(y0, root.querySelector('.pano-top').getBoundingClientRect().bottom - 18);
       const bottom = Math.min(y1, (panel.hidden ? H : panel.getBoundingClientRect().top) - 8);
       const box = [Math.max(0, x0), top, Math.min(W, x1), bottom];
-      const result = drawNames(g, candidatesIn(current, project, box), { box, limit: Math.max(8, Math.round((box[2] - box[0]) / 26)), handles: true, kept: placements });
+      const result = drawNames(g, candidatesIn(current, project, box), { base, chosen: chosenFor, box, limit: Math.max(8, Math.round((box[2] - box[0]) / 26)), handles: true, placements });
       hits = result.hits; placements = result.placements;
       drawPins(g, project, current);
     }
@@ -471,6 +502,17 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     const hit = hits.find(within) || hits.map(h => ({ h, d: Math.hypot(h.x - x, h.y - y) })).filter(e => e.d < 22).sort((a, b) => a.d - b.d)[0]?.h;
     picked = hit?.f ?? null;
     if (picked) namesList.hidden = true;
+  }
+  // Two taps: the photo fits the screen again; while lining up, the outline's
+  // size and tilt are as at first (pins, if any, decide them).
+  function doubleTapped([x, y], time) {
+    const again = lastTap && time - lastTap.time < 320 && Math.hypot(x - lastTap.x, y - lastTap.y) < 30;
+    lastTap = again ? null : { x, y, time };
+    if (!again) return false;
+    picked = null;
+    if (stage === 'view') { zoom = 1; pan = [0, 0]; }
+    else if (!pins.length && home) { k = home.k; V = rolled(V, home.roll); }
+    return true;
   }
   const twoState = () => {
     const [a, b] = [...pointers.values()];
@@ -526,7 +568,8 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
     if (!pointers.has(event.pointerId)) return;
     pointers.delete(event.pointerId);
     if (gesture?.kind === 'pin' && gesture.moved && pointers.size === 0) { rounds = 0; fit({ final: true }); }
-    else if (gesture?.start && !gesture.moved && pointers.size === 0 && event.type === 'pointerup') tapped(gesture.start);
+    else if (gesture?.start && !gesture.moved && pointers.size === 0 && event.type === 'pointerup') { if (!doubleTapped(gesture.start, event.timeStamp)) tapped(gesture.start); }
+    else lastTap = null;
     if (pointers.size === 0) gesture = null;
     else if (pointers.size === 1) { const [q] = pointers.values(); gesture = { kind: stage === 'align' ? 'turn' : 'pan', last: q }; }
     renderPanel(); requestDraw();
@@ -552,6 +595,14 @@ export function photoMode({ root, canvas, overlay, view, at, openAt, search = nu
   canvas.addEventListener('pointermove', pointermove);
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, release);
   canvas.addEventListener('wheel', wheel, { passive: false });
+
+  // A trip's photo: its outline is stored, and the photo closed.
+  async function keepIt() {
+    const current = view();
+    if (!current || rebuilding) return;
+    try { await keep(snapshot(current)); } catch { status({ kind: 'note', message: 'The outline could not be saved.' }); return; }
+    close();
+  }
 
   // --- Step 3: the photo, at its own resolution (within iOS's canvas
   // limit), with the outline and (optionally) the names, shared or saved.

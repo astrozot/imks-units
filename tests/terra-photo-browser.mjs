@@ -14,6 +14,8 @@
 //  5. the shutter over the live camera (a synthetic one): its frame opens
 //     with the camera's attitude and lens, turns by dragging, is saved with
 //     place and direction, and closing it returns to the camera.
+//  7. a trip's photo: its outline kept as data, shown again after a reload,
+//     hidden, and lined up further from where it was left;
 //  6. the panorama's search: only what is visible; an arrow with the
 //     camera or the Compass, else the view turns to the place, ringed.
 // CHROME=… PLAYWRIGHT=… node tests/terra-photo-browser.mjs
@@ -246,6 +248,12 @@ try {
   await page.click('.photo-sheet [data-act="go"]');
   await settled();
   s = await state();
+  // Sized and tilted by the wheel, then two taps: as at first, facing the same way.
+  await page.mouse.move(canvasBox.x + 420, canvasBox.y + 200); await page.mouse.wheel(0, -400); await page.keyboard.down('Shift'); await page.mouse.wheel(0, 200); await page.keyboard.up('Shift');
+  await page.waitForFunction(focal => Math.abs(window.terraPhotoState().focal / focal - 1) > .2, s.focal); assert.ok(Math.abs(roll((await state()).rotation)) > 2, 'tilted');
+  const facing = V => (Math.atan2(V[6], V[7]) / RAD + 360) % 360, turnedTo = facing((await state()).rotation);
+  await page.mouse.click(canvasBox.x + 420, canvasBox.y + 200); await page.mouse.click(canvasBox.x + 420, canvasBox.y + 200);
+  const undone = await state(); near(undone.focal, s.focal, 1e-9, 'size undone'); near(roll(undone.rotation), roll(s.rotation), 1e-6, 'tilt undone'); near(facing(undone.rotation), turnedTo, 1e-6, 'same direction');
   assert.ok(terrainFeaturePosition(s.built, ...TRUE).distance < 5, 'built where the photo says');
   await pin('Alpha'); await pin('Bravo');
   s = await state();
@@ -393,6 +401,34 @@ try {
   assert.equal(await pano('target'), null, 'closing the card ends the highlight');
   await page.click('#mountain-close');
   assert.equal(await page.locator('#mountain-dialog').isHidden(), true);
+
+  // --- 7. A trip's photo.
+  await page.evaluate(([lat, lon, start]) => { window.phoneMoves = false; localStorage.setItem('terra:log', JSON.stringify([0, 20, 40].map(m => [start + m * 60000, lon + m * 1e-4, lat, 8, start, 0]))); }, [...TRUE, Date.UTC(2026, 7, 14, 9, 10)]);
+  const openTripPhoto = async () => {
+    await page.reload(); await page.waitForFunction(() => !document.querySelector('#open-packs').disabled);
+    await page.evaluate(() => { window.terraPhotoState = () => document.querySelector('#mountain-dialog').photoState?.(); });
+    await page.click('#open-track'); await page.locator('#log-list .log-trip').first().click(); await page.waitForSelector('#trip-photos:not([hidden])');
+  };
+  await openTripPhoto(); await page.setInputFiles('#trip-photo-file', photoFile([...TRUE, 100]));
+  const pressed = () => page.getAttribute('#photo-view-outline', 'aria-pressed');
+  const painted = () => page.evaluate(() => { const c = document.querySelector('#photo-view-overlay'); if (!c.width) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n; });
+  const drawnOver = on => page.waitForFunction(on => { const c = document.querySelector('#photo-view-overlay'); return on ? c.width > 0 : c.width === 0; }, on);
+  await page.locator('#trip-photo-strip button').first().click(); assert.equal(await pressed(), 'false');
+  await page.click('#photo-view-outline'); await page.waitForSelector('.photo-sheet:not([hidden])'); await page.click('.photo-sheet [data-act="go"]'); await settled();
+  canvasBox = await page.locator('#mountain-canvas').boundingBox();
+  await drag([800, 200], [760, 215]); await pin('Alpha'); await page.click('.photo-panel [data-act="choose"]'); await row('Bravo').locator('[data-mode="off"]').click(); await row('Charlie').locator('[data-mode="name"]').click();
+  const left = await state(); await page.click('.photo-panel [data-act="save"]');
+  await page.waitForFunction(() => document.querySelector('#photo-view').open && document.querySelector('#mountain-dialog').hidden); assert.equal(await pressed(), 'true'); await drawnOver(true); await frames(); assert.ok(await painted() > 500, `drawn over the photo (${await painted()})`);
+  // After a reload: still shown; hidden, it stays hidden.
+  await openTripPhoto(); await page.locator('#trip-photo-strip button').first().click(); assert.equal(await pressed(), 'true'); await drawnOver(true); await page.waitForTimeout(300);
+  if (process.env.SHOTS) { await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(300); await page.screenshot({ path: path.join(process.env.SHOTS, 'kept.png') }); await page.click('#photo-view-full'); await page.waitForTimeout(300); await page.screenshot({ path: path.join(process.env.SHOTS, 'kept-full.png') }); await page.click('#photo-view-full'); await page.setViewportSize({ width: 1000, height: 800 }); }
+  await page.click('#photo-view-outline'); assert.equal(await pressed(), 'false'); await drawnOver(false); assert.equal(await page.locator('#photo-view-adjust').isHidden(), true); await page.waitForTimeout(200);
+  await openTripPhoto(); await page.locator('#trip-photo-strip button').first().click(); assert.equal(await pressed(), 'false'); await page.click('#photo-view-outline'); assert.equal(await pressed(), 'true');
+  // Adjusted from where it was left; closed without saving, it stays as kept.
+  await page.click('#photo-view-adjust'); await settled(); const resumed = await state();
+  assert.equal(resumed.stage, 'align'); left.rotation.forEach((v, i) => near(resumed.rotation[i], v, 1e-9, 'rotation')); near(resumed.focal, left.focal, 1e-9); assert.deepEqual(resumed.pins, left.pins); assert.deepEqual(resumed.chosen, left.chosen);
+  await page.click('.photo-panel [data-act="close"]'); await page.waitForFunction(() => document.querySelector('#photo-view').open); assert.equal(await pressed(), 'true'); await page.click('#photo-view-close');
+
   assert.deepEqual(errors, []);
   console.log(`terra photo outline: ok (place found ${Math.round(off)} m from the truth, from ${Math.round(terrainFeaturePosition(opened, ...TRUE).distance)} m away)`);
 } finally { await browser.close(); server.close(); }

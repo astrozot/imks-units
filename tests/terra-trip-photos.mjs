@@ -66,3 +66,26 @@ console.log('Terra trip photos: trips by time, joins and removals, places along 
   assert.equal(await videoMetaFromFile(new Blob(['not a video at all'])), null);
   assert.equal((await videoMetaFromFile(film(box('mvhd', Buffer.alloc(100))))).taken, null);
 }
+
+// A photo over the whole screen is turned only when that makes it larger.
+{
+  const { fitted } = await import('../terra/photo-stage.js');
+  assert.deepEqual(fitted(1000, 500, 400, 800, true), { turned: true, width: 800, height: 400 });
+  assert.deepEqual(fitted(1000, 500, 400, 800), { turned: false, width: 400, height: 200 });
+  assert.equal(fitted(500, 1000, 400, 800, true).turned, false); assert.equal(fitted(500, 1000, 800, 400, true).turned, true);
+  assert.equal(fitted(700, 700, 400, 800, true).turned, false);
+}
+// Names chosen are always shown, without covering each other while there is room.
+{
+  const { drawNames } = await import('../terra/pano-overlay.js');
+  const g = new Proxy({ measureText: s => ({ width: 7 * s.length }) }, { get: (o, k) => o[k] ?? (() => {}), set: () => true });
+  const box = [0, 0, 400, 300], peaks = [...Array(12)].map((_, i) => ({ f: { key: `p${i}`, name: `Monte numero ${i}`, elevation: 2000 }, group: 'peaks', x: 195 + i, y: 40 + 3 * i, score: i }));
+  const shown = chosen => drawNames(g, peaks, { base: 'name', chosen: new Map(chosen), box, limit: 8 }).hits.filter(h => !h.dot);
+  const few = shown([]); assert.ok(few.length < 5, `little room near the top (${few.length})`);
+  assert.ok(!few.some(h => h.f.key === 'p11'));
+  assert.equal(shown([['p11', 'name']])[0].f.key, 'p11');
+  const all = shown(peaks.map(p => [p.f.key, 'name'])); assert.equal(all.length, 12);
+  for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) assert.ok(a.box[0] >= b.box[2] || a.box[2] <= b.box[0] || a.box[1] >= b.box[3] || a.box[3] <= b.box[1], `${a.f.name} and ${b.f.name}`);
+  for (const h of all) assert.ok(h.box[0] >= 0 && h.box[2] <= 400 && h.box[1] >= 0 && h.box[3] <= 300, h.f.name);
+  assert.equal(drawNames(g, peaks, { base: 'off', chosen: new Map(), box, limit: 8 }).hits.length, 0);
+}

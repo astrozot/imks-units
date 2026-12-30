@@ -4,6 +4,7 @@
 import { tripOf, placeOnTrack, grouped, loadPhotos, loadImage, savePhoto, saveRecord, removePhotos, originalName, googlePhotosLink, applePhotosLink, applePhotosName, SHORTCUT } from './trip-photos.js';
 import { photoMetaFromFile, originalExif, exifBlock, withExif } from '../js/photometa.js';
 import { videoMetaFromFile } from './video-meta.js';
+import { photoStage } from './photo-stage.js';
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 
 const $ = id => document.getElementById(id);
@@ -140,12 +141,27 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
 
   // --- One at a time ----------------------------------------------------------
   const dialog = $('photo-view'), picture = $('photo-view-image');
+  const stage = photoStage({ main: $('photo-view-main'), picture, overlay: $('photo-view-overlay'), swiped: d => step(d) });
+  // Over the whole screen: only the picture, turned if it fills it better so.
+  function setFull(on) {
+    dialog.classList.toggle('full', on);
+    const b = $('photo-view-full'); b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen'); b.title = b.getAttribute('aria-label');
+    stage.full(on);
+  }
+  $('photo-view-full').onclick = () => setFull(!dialog.classList.contains('full'));
+  dialog.addEventListener('cancel', event => { if (dialog.classList.contains('full')) { event.preventDefault(); setFull(false); } });
+  // Its outline, if it has one: shown or not, as it was left.
+  function showOutline() {
+    const p = here[at], on = !!p?.outline?.shown;
+    $('photo-view-outline').setAttribute('aria-pressed', String(on)); $('photo-view-adjust').hidden = !on;
+    stage.outline(on ? p.outline : null);
+  }
   async function view(i) {
     at = i;
     const p = here[at], run = ++turn;
     if (!p) { dialog.close(); return; }
     if (!dialog.open) dialog.showModal();
-    disarm();
+    disarm(); stage.reset(); showOutline();
     $('photo-view-time').textContent = `${new Date(p.time).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${when(p)}`;
     $('photo-view-count').textContent = `${at + 1} / ${here.length}`;
     $('photo-view-prev').disabled = at === 0; $('photo-view-next').disabled = at === here.length - 1;
@@ -182,11 +198,24 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
   $('photo-view-next').onclick = () => step(1);
   $('photo-view-close').onclick = () => dialog.close();
   $('photo-view-map').onclick = () => { const place = placeOf(here[at]); dialog.close(); if (place) reveal(place); };
-  $('photo-view-outline').onclick = async () => {
+  $('photo-view-outline').onclick = () => {
+    const p = here[at];
+    if (!p.outline) { lineUp(); return; }
+    p.outline.shown = !p.outline.shown; showOutline(); saveRecord(p).catch(() => {});
+  };
+  $('photo-view-adjust').onclick = () => lineUp();
+  // Lined up in the panorama; then back here.
+  async function lineUp() {
     const p = here[at], blob = await loadImage(p.id).catch(() => null);
     if (!blob) return;
-    dialog.close(); outline(new File([blob], `terra-${new Date(p.time).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jpg`, { type: 'image/jpeg' }));
-  };
+    const back = () => { const i = here.indexOf(p); if (i >= 0 && !dialog.open) view(i); };
+    dialog.close();
+    const opened = await outline(new File([blob], `terra-${new Date(p.time).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jpg`, { type: 'image/jpeg' }), {
+      saved: p.outline || null, ended: back,
+      keep: async data => { await saveRecord({ ...p, outline: { ...data, shown: true } }); p.outline = { ...data, shown: true }; },
+    });
+    if (opened === false) back();
+  }
   remove.onclick = async () => {
     if (!armed) { remove.dataset.armed = '1'; remove.textContent = 'Again'; armed = setTimeout(disarm, 3000); return; }
     disarm();
@@ -196,14 +225,9 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
     view(Math.min(at, here.length - 1));
   };
   const forget = id => { const url = thumbs.get(id); if (url) URL.revokeObjectURL(url); thumbs.delete(id); };
-  dialog.addEventListener('close', () => { turn++; disarm(); picture.removeAttribute('src'); if (large) URL.revokeObjectURL(large); large = null; });
+  dialog.addEventListener('close', () => { turn++; disarm(); setFull(false); stage.outline(null); picture.removeAttribute('src'); if (large) URL.revokeObjectURL(large); large = null; });
   // (Its keys are its own: Escape would close the sheet beneath too.)
   dialog.addEventListener('keydown', event => { event.stopPropagation(); if (event.key === 'ArrowLeft') step(-1); if (event.key === 'ArrowRight') step(1); });
-  let from = null;
-  picture.addEventListener('pointerdown', event => { from = [event.clientX, event.clientY]; });
-  picture.addEventListener('pointerup', event => { if (!from) return; const dx = event.clientX - from[0], dy = event.clientY - from[1]; from = null; if (Math.abs(dx) > 45 && Math.abs(dx) > 2 * Math.abs(dy)) step(dx < 0 ? 1 : -1); });
-  picture.addEventListener('pointercancel', () => { from = null; });
-
   onLanguageChange(update);
   return {
     // The trip shown, or its track, changed.

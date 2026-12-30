@@ -85,6 +85,18 @@ try {
   await page.locator('#trip-photo-strip button').first().click(); await page.click('#photo-view-remove'); assert.equal(await strip(), 3); await page.click('#photo-view-remove'); await page.waitForFunction(() => document.querySelectorAll('#trip-photo-strip button').length === 2); assert.equal(await text('#photo-view-count'), '1 / 2');
   // The skyline on it: the panorama's photo mode knows where and when.
   await page.click('#photo-view-next'); await page.click('#photo-view-outline'); await page.waitForFunction(() => !document.querySelector('.photo-sheet').hidden); assert.match(await text('.photo-sheet'), /Where the photo says.*45\.87450, 10\.92500/); await page.click('.photo-sheet [data-act=cancel]');
+  // Closed: back at the photo, still without an outline.
+  await page.waitForFunction(() => document.querySelector('#photo-view').open); assert.equal(await text('#photo-view-count'), '2 / 2'); assert.equal(await page.getAttribute('#photo-view-outline', 'aria-pressed'), 'false'); assert.ok(await page.locator('#photo-view-adjust').isHidden());
+  // Closer (by the wheel); a double tap fits it again.
+  const main = () => page.evaluate(() => { const m = document.querySelector('#photo-view-main'), r = document.querySelector('#photo-view-image').getBoundingClientRect(); return { ...m.dataset, width: Math.round(r.width), height: Math.round(r.height), screen: [innerWidth, innerHeight] }; });
+  await page.waitForFunction(() => document.querySelector('#photo-view-image').naturalWidth === 1000); await page.waitForTimeout(100); const fit = await main();
+  await page.evaluate(() => document.querySelector('#photo-view-main').dispatchEvent(new WheelEvent('wheel', { deltaY: -700, clientX: 150, clientY: 350, bubbles: true, cancelable: true }))); await page.waitForFunction(() => Number(document.querySelector('#photo-view-main').dataset.zoom) > 1.5);
+  await page.mouse.click(150, 350); await page.mouse.click(150, 350); await page.waitForFunction(() => document.querySelector('#photo-view-main').dataset.zoom === '1.00'); assert.deepEqual(await main(), fit);
+  // Over the whole screen, a landscape photo is turned; Escape goes back to the photo.
+  await page.click('#photo-view-full'); await page.waitForFunction(() => document.querySelector('#photo-view-main').dataset.turned === 'true'); await page.waitForTimeout(100); const whole = await main();
+  assert.ok(whole.height > fit.width * 1.3 && whole.height > whole.width, JSON.stringify([fit, whole])); assert.ok(await page.locator('.photo-view-actions').isHidden());
+  if (shot) await page.screenshot({ path: `${shot}-full.png` });
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => document.querySelector('#photo-view-main').dataset.turned === 'false'); assert.ok(await page.evaluate(() => document.querySelector('#photo-view').open)); await page.click('#photo-view-close');
   // The panel and the photo fit in every language.
   await page.evaluate(() => document.querySelector('#route-sheet').hidden && document.querySelector('#open-route').click());
   for (const language of ['en', 'it', 'fr', 'de', 'es']) {

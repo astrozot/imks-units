@@ -194,11 +194,11 @@ const viewer = mountainViewer({
 });
 // A photo pasted or dropped anywhere: outline it (the panorama's photo
 // mode), with the map's centre as the rough place when no panorama is open.
-function outlinePhoto(file) {
+function outlinePhoto(file, options = {}) {
   // (Options closed first: an open sheet moves the visible centre.)
   if (!viewer.isOpen()) closeSheet();
   const here = !viewer.isOpen() && map ? (c => ({ place: [c.lat, c.lng], name: 'The map’s centre' }))(visibleCenter()) : null;
-  viewer.openPhoto(file, { here });
+  return viewer.openPhoto(file, { here, ...options });
 }
 // Options › Outline a photo…: the same, from a photo picked.
 $('outline-photo').onclick = () => $('outline-photo-file').click();
