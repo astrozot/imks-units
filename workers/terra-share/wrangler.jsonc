@@ -5,6 +5,13 @@
   "workers_dev": true,
   "observability": { "enabled": false },
   "vars": { "ALLOWED_ORIGINS": "https://astrozot.github.io" },
-  "durable_objects": { "bindings": [{ "name": "SHARES", "class_name": "Share" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Share"] }]
+  "durable_objects": { "bindings": [
+    { "name": "SHARES", "class_name": "Share" },
+    { "name": "GROUPS", "class_name": "Group" },
+    { "name": "INVITES", "class_name": "Invite" }
+  ] },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Share"] },
+    { "tag": "v2", "new_sqlite_classes": ["Group", "Invite"] }
+  ]
 }

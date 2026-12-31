@@ -463,36 +463,56 @@ the link. The code: share.js.
 ### Friends: sharing your position
 
 **Options › Friends: share your position**, or *Let friends follow your
-position* in *Where am I*, sends a link that lets
-friends follow you on the map in Terra, for 3, 6, 12, 24 or 48 hours or until
-you stop. There are no accounts: whoever has the link sees where you are.
+position* in *Where am I*, lets friends see each other on the map in Terra.
+There are no accounts.
 
-- **To share**, write your name, choose for how long and tap *Send a link*.
-  Nothing is shared if the link is not sent. Use one link for each group, with
-  a note to tell them apart: each has its own end and its own *Stop*. While any
-  is on, *Sharing your position* stays on the map.
-- **To follow a friend**, open their link. They appear on the map with their
-  initial and name, and in the panel with the age of the position and your
-  distance; a tap opens the place. The marker fades after 15 minutes without news.
-  On iPhones, copy the link and paste it in Terra's search, as above.
+- **One friend**: tap *Add a friend* and *Create the invitation*. Terra shows a
+  QR code to scan when you are together, and a code of eight letters and digits
+  to send with its link, or read out. When
+  your friend accepts, you see each other. The invitation works once, within a
+  day.
+- **A group**: *New group*, a name, and one invitation for everybody, good for a
+  day. Your phone sends its position once for the whole group. Whoever made the
+  group can also remove people (*Invite or remove*); invitations already sent
+  then stop working.
+- **To accept**, tap *Scan a code* and point the camera at the QR code, open the
+  link, or tap *Enter a code* and type or paste it. The camera's pictures stay on
+  the phone. Accepting needs a connection, however the code came. On
+  iPhones a link, or a QR code read by the phone's own Camera app, opens in the
+  browser, not in Terra on the home screen: the page then shows the code to type
+  there.
+- **Sharing is each one's choice**, asked when inviting or accepting: for 3, 6,
+  12, 24 or 48 hours, until you stop, or not at all, to only see the others.
+  Friends stay in the panel afterwards: a switch shares again. Nothing is sent
+  while nobody else is there. While you share, *Sharing your position* stays on
+  the map.
+- **On the map**, friends show with their initial and name; the panel gives the
+  age of the position and your distance, and a tap opens the place. The marker
+  fades after 15 minutes without news. The **eye** hides a friend or a whole
+  group from your map only; *Show everybody on the map* brings all back.
+  Somebody in two of your groups is drawn once.
 - **Only while Terra is open**, with the screen on and a connection: a web app
   cannot send positions otherwise. Friends then see the last one, with its age.
   It is no emergency service: use *Where am I* for that.
 - A position is sent after 25 m, at most every 30 seconds, and every two minutes
-  when still. Friends' positions are asked for at a similar pace.
-- *Stop* deletes the position at the relay and from friends' Terra at their next
-  update. Without a connection, that waits for the next one with Terra open.
+  when still. Friends' positions come with the same request, or at a similar
+  pace.
+- Switching off, *Remove* or *Leave* deletes your position at the relay. Without
+  a connection, that waits for the next one with Terra open.
+
+Links sent by earlier versions, for one direction only, work until they end.
 
 Positions pass through a small relay
-([`workers/terra-share`](../workers/terra-share/README.md)). They are encrypted
-on the phone, and the key is only in the link, after the `#`: the relay keeps
-the last position alone, unreadable, until the chosen time or for 7 days without
-news. It can still tell that a link is in use, and from which internet address.
-A friend's name is not sent to the place search; opening their place asks for the
-forecast there, as for any other place.
+([`workers/terra-share`](../workers/terra-share/README.md)). They, and the names,
+are encrypted on the phone; the relay keeps each member's last position alone,
+unreadable, until the chosen time or for 7 days without news. It can still tell
+how many are in a group and when they are active, and from which internet
+address. The invitation's code opens the key: whoever has it within its day can
+come in, so send it only to friends. A friend's name is not sent to the place
+search; opening their place asks for the forecast there, as for any other place.
 
-The code: friends.js (pure) and friends-ui.js; the relay's address is
-`SHARE_RELAY` in config.js.
+The code: groups.js (pure), friends.js (encryption, when to send, earlier links),
+qr.js (drawing and reading QR codes) and friends-ui.js; the relay's address is `SHARE_RELAY` in config.js.
 
 ### Where am I
 
@@ -1220,7 +1240,9 @@ Macrostrat underneath where a tile reaches beyond them:
 - Switzerland: swisstopo's 1:500,000 geological map up to z10, GeoCover (the
   1:25,000 Geological Atlas) from z11, its pastel colours slightly saturated;
 - Italy: ISPRA's Carta Geologica d'Italia, 1:100,000 units from about z11 over
-  the 1:500,000 map, with faults;
+  the 1:500,000 map, with faults. Its sheets were surveyed separately, so colours
+  can change along a sheet's straight edge; a note in Options says so when the
+  map's centre is in Italy;
 - Austria: GeoSphere Austria 1:500,000 (its 1:50,000 service has no layer to draw);
 - France: BRGM's scanned geological maps (1:50,000 sheets zoomed in);
 - elsewhere: Macrostrat (in Europe mostly 1:1,000,000).
@@ -1885,6 +1907,8 @@ Vendored browser distributions, with no runtime CDN dependency:
   (unpkg npm distribution; license from the upstream repository).
 - maplibre-contour **0.1.0**, BSD-3-Clause plus included notices:
   `vendor/maplibre-contour.js`, `contour-LICENSE.txt` (unpkg npm distribution).
+- jsQR **1.4.0**, Apache-2.0: `vendor/jsqr.js`, `jsqr-LICENSE.txt` (npm
+  distribution, unchanged), to read QR codes; loaded only when scanning.
 
 Stars: AT-HYG v4.0 (David Nash, CC BY-SA 4.0) with Hipparcos V and B−V, via
 Coelum's catalogue; `stars.js` is under CC BY-SA 4.0.
@@ -1931,6 +1955,8 @@ node tests/terra-trip-photos.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-trip-photos-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-photos-browser.mjs
 node tests/terra-friends.mjs
+node tests/terra-groups.mjs
+node tests/terra-qr.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-friends-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-offline-route-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core node tests/terra-cached-browser.mjs

@@ -193,9 +193,10 @@ export function articleLink(unit, language = 'en') {
 }
 
 const overlap = (unit, age) => { const length = age.from - age.to; return length ? (Math.min(unit.from, age.from) - Math.max(unit.to, age.to)) / length : +(age.from <= unit.from && age.from >= unit.to); };
-// The units an age touches (more than a sliver of 2 %), and the one to name it
-// by: the period holding most of it (80 %), else the era, else the eon.
-export const unitsAt = age => age && age.from >= age.to ? UNITS.filter(u => overlap(u, age) > .02) : [];
+// The units an age touches: more than a sliver (2 %) of the age, or at least half
+// of the unit (short ones, such as the Pridoli, are slivers of a whole era).
+export const unitsAt = age => age && age.from >= age.to ? UNITS.filter(u => overlap(u, age) > .02 || overlap(age, u) >= .5) : [];
+// The unit to name an age by: the period holding most of it (80 %), else the era, else the eon.
 export function unitOf(age) {
   if (!age || !(age.from >= age.to)) return null;
   for (const rank of ['period', 'era', 'eon']) { const unit = UNITS.find(u => u.rank === rank && overlap(u, age) >= .8); if (unit) return unit; }

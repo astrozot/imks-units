@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
-import positionRelay, { Share } from '../workers/terra-share/index.js';
+import positionRelay, { Share, Group, Invite } from '../workers/terra-share/index.js';
 const context = vm.createContext({ TextDecoder, TextEncoder, console, Blob, Response, DecompressionStream });
 vm.runInContext(fs.readFileSync(new URL('../terra/vendor/pmtiles.js', import.meta.url), 'utf8'), context);
 const tileId = context.pmtiles.zxyToTileId;
@@ -89,20 +89,25 @@ export function trailWays(ways) {
 }
 
 // The relay for shared positions (workers/terra-share) with its storage in
-// memory: fetch(request), the objects by id, and alarms() for those due.
+// memory: fetch(request), the objects by id (shares; groups; invites), and
+// alarms() for those due.
 export function shareRelay() {
+  const spaces = [Share, Group, Invite].map(space), [objects, groups, invites] = spaces.map(s => s.objects);
+  const env = { ALLOWED_ORIGINS: 'https://astrozot.github.io', SHARES: spaces[0], GROUPS: spaces[1], INVITES: spaces[2] };
+  return {
+    objects, groups, invites, fetch: request => positionRelay.fetch(request, env),
+    async alarms() { for (const o of [objects, groups, invites].flatMap(m => [...m.values()])) if (o.alarm !== null && o.alarm <= Date.now()) { o.alarm = null; await o.share.alarm(); } },
+  };
+}
+function space(Kind) {
   const objects = new Map();
   const object = id => {
     if (!objects.has(id)) {
       const data = new Map(), o = { data, alarm: null };
-      o.share = new Share({ storage: { get: async k => data.get(k), put: async (k, v) => { data.set(k, structuredClone(v)); }, deleteAll: async () => data.clear(), getAlarm: async () => o.alarm, setAlarm: async t => { o.alarm = t; }, deleteAlarm: async () => { o.alarm = null; } } });
+      o.share = new Kind({ storage: { get: async k => structuredClone(data.get(k)), delete: async k => data.delete(k), list: async ({ prefix }) => new Map([...data].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => a < b ? -1 : 1)), put: async (k, v) => { data.set(k, structuredClone(v)); }, deleteAll: async () => data.clear(), getAlarm: async () => o.alarm, setAlarm: async t => { o.alarm = t; }, deleteAlarm: async () => { o.alarm = null; } } });
       objects.set(id, o);
     }
     return objects.get(id);
   };
-  const env = { ALLOWED_ORIGINS: 'https://astrozot.github.io', SHARES: { idFromName: id => id, get: id => ({ fetch: (url, options) => object(id).share.fetch(new Request(url, options)) }) } };
-  return {
-    objects, fetch: request => positionRelay.fetch(request, env),
-    async alarms() { for (const o of objects.values()) if (o.alarm !== null && o.alarm <= Date.now()) { o.alarm = null; await o.share.alarm(); } },
-  };
+  return { objects, idFromName: id => id, get: id => ({ fetch: (url, options) => object(id).share.fetch(new Request(url, options)) }) };
 }

@@ -1201,11 +1201,36 @@ body.layer-bar-hidden #notice { bottom: calc(var(--dock-bottom) + 92px); }
 .friends-entry { margin: 0 0 12px; }
 .friends-entry button { flex: 1; justify-content: center; }
 /* Friends: their panel, and their positions on the map (friends-ui.js). */
-.friends-list { margin-bottom: 8px; }
-.friends-list b, .friend-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#friends-list b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--c); }
-.share-form .actions { margin-top: 2px; }
-.share-form select { width: 100%; min-height: 42px; }
+.friends-setup h3 { margin: 0; }
+.friends-setup h3, .friends-scan h3, .friends-card h3 { font-size: 1.02rem; line-height: 1.3; letter-spacing: 0; text-transform: none; color: var(--ink); }
+.friends-setup select, .friends-share select { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font-weight: 500; }
+#setup-code { font-size: 1.1rem; letter-spacing: .06em; color: var(--ink); user-select: text; -webkit-user-select: text; }
+.friends-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.friends-card { padding: 4px 12px 10px; border: 1px solid var(--line); border-radius: 14px; }
+.friends-card h3 { flex: 1; min-width: 0; margin: 0; }
+.friends-card h3, .friends-row b, .friend-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friends-row { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+.friends-row .friends-who { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 6px 0; text-align: left; color: var(--ink); }
+.friends-row .friends-who:disabled { opacity: 1; }
+.friends-row small, .friends-card > small { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.friends-row b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--c); }
+.friends-eye { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: var(--accent); }
+.friends-eye[aria-pressed="false"] { color: var(--muted); }
+.friends-eye svg { width: 22px; height: 22px; }
+.friends-share { flex-wrap: wrap; border-top: 1px solid var(--divider); padding-top: 6px; }
+.friends-share label { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; font-size: .9rem; }
+.friends-share select { flex: 1 0 100%; }
+.friends-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.friends-foot button, .friends-row .friends-out { min-height: 40px; padding: 8px 10px; border-radius: 10px; color: var(--accent); font-size: .85rem; font-weight: 650; }
+.friends-foot .friends-out, .friends-row .friends-out { color: var(--warn); }
+.friends-foot .friends-out[data-armed], .friends-row .friends-out[data-armed] { background: var(--warn); color: #fff; }
+.friends-invite { display: grid; gap: 2px; justify-items: center; margin: 6px 0; padding: 10px; border-radius: 12px; background: var(--sunken); text-align: center; }
+.friends-scan video { display: block; width: min(100%, 320px); aspect-ratio: 1; margin: 10px auto; object-fit: cover; border-radius: 14px; background: #000; }
+.friends-invite svg.qr { width: 176px; height: 176px; stroke: none; border-radius: 10px; margin-bottom: 6px; }
+.friends-invite b { font-size: 1.55rem; letter-spacing: .08em; user-select: text; -webkit-user-select: text; }
+.friends-invite small { color: var(--muted); }
+.friends-start button { flex: 1 0 auto; justify-content: center; }
+.code-form { margin-top: 12px; }
 .share-chip .rec-dot { background: #1f6fb5; }
 .friend { z-index: 1; width: 30px; height: 30px; padding: 0; background: none; border: 0; cursor: pointer; }
 .friend-dot { position: absolute; inset: 0; display: grid; place-items: center; box-sizing: border-box; border: 3px solid #fff; border-radius: 50%; background: var(--c); color: #fff; font-size: .85rem; font-weight: 700; line-height: 1; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); }

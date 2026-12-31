@@ -4,9 +4,11 @@
 //   #place=45.86724,10.85986&name=…&type=alpine_hut&ele=2034
 //   #route=<points>&straight=0.3&loop=1&name=…&mode=hike   (routed again)
 //   #track=<part>.<part>&name=…&mode=hike                  (the line itself)
-//   #friend=<id>.<key>&name=…                             (friends.js)
+//   #friend=<id>.<key>&name=…                 (friends.js; older links)
+//   #join=KTRM-4829                           (groups.js: an invitation)
 // The mode comes last: a link cut short on its way is told from a whole one.
 import { simplify } from './track-file.js';
+import { readCode, showCode } from './groups.js';
 
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const UNIT = 1e5, MODES = ['hike', 'bike', 'car'];
@@ -48,6 +50,7 @@ export function unpackLine(text) {
 const cleanName = name => [...String(name || '').replace(/[\p{Cc}\p{Cs}\p{Bidi_Control}]+/gu, ' ').trim()].slice(0, MAX_NAME).join('');
 const named = name => cleanName(name) ? `&name=${encodeURIComponent(cleanName(name)).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16)}`)}` : '';
 
+export const joinLink = (base, code) => `${base}#join=${showCode(code)}`;
 // Where a friend's position is read, with its key: a secret between you.
 export const friendLink = (base, { id, key, name }) => `${base}#friend=${id}.${key}${named(name)}`;
 // { lat, lon, name, type, elevation }: type is the map's own ("alpine_hut").
@@ -70,9 +73,9 @@ export function routeLink(base, { mode, name, points, loop, parts }) {
 }
 
 // What a link (or a message holding one) shares: { kind: 'place', … },
-// { kind: 'route', … }, { kind: 'friend', … }, { kind: 'broken' }, or null when it is no such link.
+// { kind: 'route', … }, { kind: 'friend', … }, { kind: 'join', code }, { kind: 'broken' }, or null when it is no such link.
 export function readLink(text) {
-  const found = String(text).match(/#((?:place|route|track|friend)=[^\s<>"]*)/);
+  const found = String(text).match(/#((?:place|route|track|friend|join)=[^\s<>"]*)/);
   if (!found) return null;
   // (In a message, the full stop or bracket after the link is not part of it.)
   const p = new URLSearchParams(found[1].replace(/[).,;:!?\]]+$/, '')), name = cleanName(p.get('name')), broken = { kind: 'broken' };
@@ -82,6 +85,7 @@ export function readLink(text) {
     const ele = /^-?\d{1,4}$/.test(p.get('ele') || '') ? +p.get('ele') : null;
     return { kind: 'place', lat: +at[1], lon: +at[2], name, type: /^[a-z_]{1,40}$/.test(p.get('type') || '') ? p.get('type') : '', elevation: ele };
   }
+  if (p.has('join')) { const code = readCode(`#join=${p.get('join')}`); return code ? { kind: 'join', code } : broken; }
   if (p.has('friend')) {
     const secret = p.get('friend').match(/^([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{22})$/);
     return secret ? { kind: 'friend', id: secret[1], key: secret[2], name } : broken;
@@ -101,9 +105,10 @@ export function readLink(text) {
 
 // Sends a link with the phone's own share sheet, or copies it. To be called
 // in a tap. Resolves to 'shared', 'copied', 'cancelled' or 'failed'.
-export async function sendLink(url, title) {
+// `text`: said before the link.
+export async function sendLink(url, title, text) {
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-    try { await navigator.share({ title, url }); return 'shared'; } catch (error) { if (error.name === 'AbortError') return 'cancelled'; }
+    try { await navigator.share({ title, url, ...(text ? { text } : {}) }); return 'shared'; } catch (error) { if (error.name === 'AbortError') return 'cancelled'; }
   }
-  try { await navigator.clipboard.writeText(url); return 'copied'; } catch { return 'failed'; }
+  try { await navigator.clipboard.writeText(text ? `${text}\n${url}` : url); return 'copied'; } catch { return 'failed'; }
 }

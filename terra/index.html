@@ -52,6 +52,8 @@
     <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 8.5h18M3 15.5h18M8.5 3v18M15.5 3v18"/></symbol>
     <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Z"/><path d="M9 4v14m6-12v14"/></symbol>
     <symbol id="i-share-apple" viewBox="0 0 24 24"><path d="M12 15V2.500M8.500 6 12 2.500 15.500 6"/><path d="M8.500 9h-2A1.500 1.500 0 0 0 5 10.500v9A1.500 1.500 0 0 0 6.500 21h11a1.500 1.500 0 0 0 1.500-1.500v-9A1.500 1.500 0 0 0 17.500 9h-2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M9.500 5.900A9 9 0 0 1 12 5.500c6 0 9.500 6.500 9.500 6.500a17 17 0 0 1-2.700 3.400M6 7.500A16 16 0 0 0 2.500 12S6 18.500 12 18.500a9 9 0 0 0 4-.950M3.500 3.500l17 17"/></symbol>
     <symbol id="i-share-link" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.500"/><circle cx="6" cy="12" r="2.500"/><circle cx="18" cy="19" r="2.500"/><path d="m8.200 10.700 7.600-4.400M8.200 13.300l7.600 4.400"/></symbol>
     <symbol id="i-route-add" viewBox="0 0 24 24"><circle cx="5" cy="19" r="2.2"/><path d="M7.2 19H15a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h2.500M18 2.500v9M13.500 7h9"/></symbol>
     <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/></symbol>
@@ -404,6 +406,7 @@
         <div id="geology-style" class="modes geology-style" role="radiogroup" aria-label="Geological map style"><button type="button" role="radio" data-style="rocks" aria-checked="true">Rock types</button><button type="button" role="radio" data-style="maps" aria-checked="false">Survey maps</button></div>
         <ul id="rock-legend" class="rock-legend" aria-label="Rock types"></ul>
         <p id="rock-legend-hint" class="hint">Tap a kind of rock to highlight where it is; tap it again for all.</p>
+        <p id="geology-sheets" class="hint" hidden>In Italy, colours can change along straight lines: the map is made of sheets surveyed at different times.</p>
         <p class="hint">Tap the map for the rock at a point. Needs a connection.</p>
       </div>
       <div class="actions"><button id="open-geology" type="button"><svg aria-hidden="true"><use href="#i-rock"/></svg>Rocks, geological time, crystals</button></div>
@@ -529,21 +532,32 @@
   <section id="friends-sheet" class="sheet" hidden aria-labelledby="friends-title">
     <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="friends-title">Friends</h2><button class="icon" data-close type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-body">
-      <div id="friends-seen" hidden>
-        <h3>Your friends</h3>
-        <ul id="friends-list" class="log-list friends-list"></ul>
-      </div>
-      <h3>Share your position</h3>
-      <ul id="shares-list" class="log-list friends-list"></ul>
-      <p id="shares-state" class="hint" role="status" hidden></p>
-      <form id="share-form" class="place-form share-form">
-        <label>Your name, as friends will see it<input id="share-name" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
-        <label>Shared with (a note only for you)<input id="share-label" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
-        <label>For how long<select id="share-hours"><option value="3">3 hours</option><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option><option value="48">48 hours</option><option value="0">Until I stop</option></select></label>
-        <div class="actions"><button id="share-start" class="primary" type="submit"><svg aria-hidden="true"><use href="#i-share-link"/></svg>Send a link</button></div>
+      <form id="friends-setup" class="place-form friends-setup" hidden>
+        <h3 id="setup-title"></h3>
+        <p id="setup-app" class="hint" hidden><span>Is Terra on your home screen? Open it there instead, tap Options › Friends › Scan a code or Enter a code. The code is:</span> <b id="setup-code" translate="no"></b></p>
+        <label id="setup-group-label">Name of the group<input id="setup-group" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
+        <label>Your name, as friends will see it<input id="setup-name" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
+        <label>Share your position<select id="setup-hours"><option value="3">For 3 hours</option><option value="6">For 6 hours</option><option value="12">For 12 hours</option><option value="24">For 24 hours</option><option value="48">For 48 hours</option><option value="0">Until I stop</option><option value="no">No, only see the others</option></select></label>
+        <div class="actions"><button id="setup-cancel" type="button">Cancel</button><button id="setup-go" class="primary" type="submit">Continue</button></div>
       </form>
-      <p class="hint">Whoever has the link sees where you are, until the time is over or you stop. Your position is sent only while Terra is open with the screen on and there is a connection; otherwise friends see the last one, with its age.</p>
-      <p class="hint">It is encrypted on this device, and only the link can open it. To follow a friend, open their link, or copy it and paste it in Terra’s search.</p>
+      <div id="friends-scan" class="friends-scan" hidden>
+        <h3>Scan your friend’s code</h3>
+        <video id="scan-video" muted playsinline aria-label="Camera"></video>
+        <p class="hint">Hold the QR code of the invitation in the picture.</p>
+        <div class="actions"><button id="scan-cancel" type="button">Cancel</button></div>
+      </div>
+      <div id="friends-main">
+        <p id="friends-state" class="hint" role="status" hidden></p>
+        <ul id="friends-cards" class="friends-cards"></ul>
+        <div class="actions friends-start"><button id="friend-new" class="primary" type="button">Add a friend</button><button id="group-new" type="button">New group</button><button id="scan-open" type="button"><svg aria-hidden="true"><use href="#i-camera"/></svg>Scan a code</button><button id="code-open" type="button" aria-expanded="false" aria-controls="code-form">Enter a code</button></div>
+        <form id="code-form" class="place-form code-form" hidden>
+          <label>Code or link of the invitation<input id="code-text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="ABCD-1234"></label>
+          <div class="actions"><button id="code-paste" type="button"><svg aria-hidden="true"><use href="#i-copy"/></svg>Paste</button><button class="primary" type="submit">Continue</button></div>
+        </form>
+        <div class="actions friends-start"><button id="friends-all" type="button" hidden><svg aria-hidden="true"><use href="#i-fit"/></svg>Show everybody on the map</button></div>
+        <form id="friends-me" class="place-form" hidden><label>Your name, as friends will see it<input id="share-name" maxlength="40" autocomplete="off" enterkeyhint="done"></label></form>
+        <p class="hint">Your position is sent only while Terra is open with the screen on and there is a connection; otherwise friends see the last one, with its age. It is encrypted on this device: only your friends can read it.</p>
+      </div>
     </div>
   </section>
 

@@ -76,6 +76,11 @@ try {
   await page.click('#geology-style [data-style="maps"]');
   assert.deepEqual(await rockLayers(), ['visible', 'none', 'none']);
   assert.ok(await page.locator('#rock-legend').isHidden());
+  // The note on sheet edges: with ISPRA's own map only, following the map's centre.
+  const sheetsNote = center => page.evaluate(async center => { const { map } = await import('/terra/app.js'), before = map.getCenter(); map.jumpTo({ center }); const hidden = document.querySelector('#geology-sheets').hidden; map.jumpTo({ center: before }); return !hidden; }, center);
+  assert.equal(await sheetsNote([12.957, 42.452]), true, 'Italy'); assert.equal(await sheetsNote([7.45, 46.95]), false, 'Switzerland');
+  await page.click('#geology-style [data-style="rocks"]'); assert.equal(await sheetsNote([12.957, 42.452]), false, 'rock types');
+  await page.click('#geology-style [data-style="maps"]');
   assert.deepEqual(await overlays(), [false, true, 'none', 'visible']);
   await page.click('#base-map [data-base="aerial"]');
   assert.deepEqual(await overlays(), [true, false, 'visible', 'none']);

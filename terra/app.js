@@ -1072,6 +1072,7 @@ function openLink(link) {
   if (search.isOpen()) search.close();
   if (link.kind === 'broken') { notice('This link is not complete: ask for it again.'); return; }
   if (link.kind === 'friend') { friends.add(link); return; }
+  if (link.kind === 'join') { friends.invited(link.code); return; }
   if (link.kind === 'place') {
     const { lat, lon, name, elevation } = link, type = Object.hasOwn(KIND, link.type) ? link.type : undefined;
     map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 14) });
@@ -1225,9 +1226,16 @@ $('open-here').onclick = () => {
 };
 // --- Friends: your position for them, theirs on the map -----------------------------
 const friends = friendsUI({ relayURL: SHARE_RELAY, notice, remember, remembered, openSheet, showPoint: options => showPoint(options),
-  distanceTo: place => lastFix ? formatDistance(distance(lastFix, place)) : null,
+  distanceTo: (place, from) => lastFix || from ? formatDistance(distance(lastFix || from, place)) : null,
   // In the middle of the map left free by the panel.
-  reveal: place => revealPlace(place) });
+  reveal: place => revealPlace(place),
+  revealAll: places => {
+    if (!map) return;
+    openSheet(null);
+    if (places.length === 1) { revealPlace(places[0]); return; }
+    const lats = places.map(p => p[0]), lons = places.map(p => p[1]);
+    map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: { top: 110, bottom: 130, left: 60, right: 60 }, maxZoom: 15, duration: 0 });
+  } });
 function revealPlace([lat, lon], zoom = 13) {
   if (!map) return;
   const [x, y] = visiblePoint(), size = map.getContainer().getBoundingClientRect();
@@ -2006,8 +2014,10 @@ function showCredit() {
     const c = map.getCenter(), z = Math.max(globalThis.TerraAerial.MIN_ZOOM, Math.min(16, Math.round(map.getZoom())));
     text += ` · ${globalThis.TerraAerial.sourceAt(c.lng, c.lat, z).credit}`;
   } else if (settings.geology && map) {
-    const c = map.getCenter();
-    text += ` · ${settings.geologyStyle === 'rocks' ? 'Rocks' : 'Geology'} ${globalThis.TerraGeology.mapAt(c.lat, c.lng, settings.geologyStyle).name}`;
+    const c = map.getCenter(), survey = globalThis.TerraGeology.mapAt(c.lat, c.lng, settings.geologyStyle);
+    text += ` · ${settings.geologyStyle === 'rocks' ? 'Rocks' : 'Geology'} ${survey.name}`;
+    // Options: why ISPRA's own map has straight seams.
+    $('geology-sheets').hidden = settings.geologyStyle !== 'maps' || survey.id !== 'it';
   }
   if (settings.radar) text += rainForecastShown() ? ` · ${RAIN_FORECAST_CREDIT}` : ` · Radar DPC, OPERA · ${STORM_LIVE_CREDIT}`;
   if (settings.snow) text += ` · ${snow?.credit ?? SNOW_FORECAST_CREDIT}`;

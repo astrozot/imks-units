@@ -44,6 +44,11 @@ for (const u of UNITS) {
   for (const language of ['en', 'it', 'fr', 'de', 'es']) { const said = timeText(u, language); assert.ok(said.short && said.more, `${u.id} ${language}`); assert.match(articleLink(u, language), /^https:\/\/(en|it|fr|de|es)\.wikipedia\.org\/wiki\/\S+$/); }
 }
 assert.deepEqual(unitsAt(parseAge('norico')).map(u => u.id).sort(), ['Mesozoic', 'Norian', 'Phanerozoic', 'Triassic', 'Upper Triassic']);
+// A long age takes in every unit within it, however short, and none beside it.
+for (const [name, id] of [['paleozoico', 'Paleozoic'], ['mesozoico', 'Mesozoic'], ['cenozoico', 'Cenozoic']]) {
+  const era = UNITS.find(u => u.id === id), within = u => u && (u === era || within(u.parent));
+  assert.deepEqual(unitsAt(parseAge(name)).map(u => u.id), UNITS.filter(u => u.id === 'Phanerozoic' || within(u)).map(u => u.id), name);
+}
 // No sentence is said of two units (an age has its epoch's text).
 for (const language of ['en', 'it', 'fr', 'de', 'es']) {
   const seen = new Map();
