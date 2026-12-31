@@ -70,7 +70,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // `texts`: the geology page's own (you, lay, north, south, nowhere, crust) in
 // the language; `onUnit`: called with a unit of time tapped, the view closed.
-export function openWorld({ time = ORDER[0], play = false, language = 'en', place = null, texts, onUnit }) {
+export function openWorld({ time = ORDER[0], language = 'en', place = null, texts, onUnit }) {
   const L = key => pick(LABELS[key], language), at = Math.max(0, ['en', 'it', 'fr', 'de', 'es'].indexOf(language));
   const button = (name, label, onclick) => { const b = make('button', 'icon'); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.append(typeof name === 'string' && name.length > 1 ? icon(name) : name); b.onclick = onclick; return b; };
   const dialog = make('dialog', 'world-view'); dialog.setAttribute('aria-label', L('view')); dialog.translate = false;
@@ -286,5 +286,5 @@ export function openWorld({ time = ORDER[0], play = false, language = 'en', plac
   document.addEventListener('visibilitychange', hidden);
   dialog.addEventListener('close', () => { stop(); wanted++; watch.disconnect(); cancelAnimationFrame(frame); globe?.close(); document.removeEventListener('visibilitychange', hidden); dialog.remove(); });
   document.body.append(dialog); dialog.showModal(); flatGrid(); setGrid(!!kept().grid); fit(); const ball_ = !!kept().globe; stage.classList.toggle('waiting', ball_); watch.observe(stage); playing.focus({ preventScroll: true });
-  go(ORDER.indexOf(time)).then(ok => { if (ball_ && dialog.open) setGlobe(true); stage.classList.remove('waiting'); if (ok && play && dialog.open) start(); });
+  go(ORDER.indexOf(time)).then(() => { if (ball_ && dialog.open) setGlobe(true); stage.classList.remove('waiting'); });
 }

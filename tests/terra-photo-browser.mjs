@@ -451,9 +451,11 @@ try {
   };
   await openTripPhoto(); await page.setInputFiles('#trip-photo-file', photoFile([...TRUE, 100]));
   const pressed = () => page.getAttribute('#photo-view-outline', 'aria-pressed');
+  // Framed once the photo has an outline, shown or not.
+  const framed = () => page.evaluate(() => getComputedStyle(document.querySelector('#photo-view-outline')).boxShadow !== 'none');
   const painted = () => page.evaluate(() => { const c = document.querySelector('#photo-view-overlay'); if (!c.width) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n; });
   const drawnOver = on => page.waitForFunction(on => { const c = document.querySelector('#photo-view-overlay'); return on ? c.width > 0 : c.width === 0; }, on);
-  await page.locator('#trip-photo-strip button').first().click(); assert.equal(await pressed(), 'false');
+  await page.locator('#trip-photo-strip button').first().click(); assert.equal(await pressed(), 'false'); assert.equal(await framed(), false);
   await page.click('#photo-view-outline'); await page.waitForSelector('.photo-sheet:not([hidden])'); await page.click('.photo-sheet [data-act="go"]');
   // Until the names have come, their tab breathes and there is nothing to save yet.
   const early = await page.evaluate(() => { const s = window.terraPhotoState(); return { labels: s.labels, busy: document.querySelector('.photo-panel [data-stage="view"]').getAttribute('aria-busy'), save: document.querySelector('.photo-save').disabled }; });
@@ -475,7 +477,8 @@ try {
   // After a reload: still shown; hidden, it stays hidden.
   await openTripPhoto(); await page.locator('#trip-photo-strip button').first().click(); assert.equal(await pressed(), 'true'); await drawnOver(true); await page.waitForTimeout(300);
   if (process.env.SHOTS) { await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(300); await page.screenshot({ path: path.join(process.env.SHOTS, 'kept.png') }); await page.click('#photo-view-full'); await page.waitForTimeout(300); await page.screenshot({ path: path.join(process.env.SHOTS, 'kept-full.png') }); await page.click('#photo-view-full'); await page.setViewportSize({ width: 1000, height: 800 }); }
-  await page.click('#photo-view-outline'); assert.equal(await pressed(), 'false'); await drawnOver(false); assert.equal(await page.locator('#photo-view-adjust').isHidden(), true); await page.waitForTimeout(200);
+  await page.click('#photo-view-outline'); assert.equal(await pressed(), 'false'); await drawnOver(false); assert.equal(await framed(), true); assert.equal(await page.locator('#photo-view-adjust').isHidden(), true); await page.waitForTimeout(200);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'framed.png') });
   await openTripPhoto(); await page.locator('#trip-photo-strip button').first().click(); assert.equal(await pressed(), 'false'); await page.click('#photo-view-outline'); assert.equal(await pressed(), 'true');
   // Adjusted from where it was left; closed without saving, it stays as kept.
   await page.click('#photo-view-adjust'); await settled(); const resumed = await state();

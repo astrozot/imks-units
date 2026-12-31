@@ -274,10 +274,10 @@ export function tripPhotos({ notice, trips, shown, changed = () => {}, outline, 
   }
   $('photo-view-full').onclick = () => setFull(!dialog.classList.contains('full'));
   dialog.addEventListener('cancel', event => { if (dialog.classList.contains('full')) { event.preventDefault(); setFull(false); } });
-  // Its outline, if it has one: shown or not, as it was left.
+  // Its outline, if it has one (its button is then framed): shown or not, as it was left.
   function showOutline() {
     const p = seen[at], on = !!p?.outline?.shown;
-    $('photo-view-outline').setAttribute('aria-pressed', String(on)); $('photo-view-adjust').hidden = !on;
+    $('photo-view-outline').setAttribute('aria-pressed', String(on)); $('photo-view-outline').classList.toggle('lined-up', !!p?.outline); $('photo-view-adjust').hidden = !on;
     stage.outline(on ? p.outline : null);
   }
   // Opened from a list: the arrows go through it.

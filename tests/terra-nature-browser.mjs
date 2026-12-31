@@ -103,7 +103,9 @@ try {
   // From a mineral to its shape, and back.
   await book.locator('.mineral .crystal button').first().click();
   assert.match(await book.locator('.scheme:has(.chosen)').textContent(), /Torna alla roccia.*Trigonale romboedrico.*Dolomite \(minerale\)a = 6,01.Åα = 47,1°.*a = b = 4,8.Å, c = 16.Å/); assert.ok(await book.locator('.scheme:has(.chosen) img').isVisible());
-  await page.waitForFunction(() => { const all = [...document.querySelectorAll('.scheme img')]; return all.length === 10 && all.every(i => i.naturalWidth > 0); }); await shot('book-crystals');
+  await page.waitForFunction(() => { const all = [...document.querySelectorAll('.scheme img')]; return all.length === 15 && all.every(i => i.naturalWidth > 0); }); await shot('book-crystals');
+  // Quantities in italics in the text too, and only they ("e" is a word).
+  assert.equal(await book.locator('.geo-body > div > p').first().locator('i.axis').allTextContents().then(all => all.join('')), 'abcαbcβacγab'); assert.doesNotMatch(await book.locator('.geo-body').textContent(), /\*/);
   await book.locator('.scheme-back').click(); assert.equal(await book.locator('[aria-selected=true]').textContent(), 'Rocce');
   await book.locator('[role=tab]', { hasText: 'Tempo geologico' }).click();
   assert.deepEqual(await book.locator('button.here > span').allTextContents(), ['Fanerozoico', 'Mesozoico', 'Triassico', 'Triassico superiore']);
@@ -112,7 +114,9 @@ try {
   await book.locator('.time-bar button[title=Norico]').click(); assert.match(await book.locator('.time-info').textContent(), /Età: Norico.*Triassico superiore.*Dolomia Principale/);
   // The Earth then, with this place on it.
   await book.locator('.paleo-mark').waitFor(); await page.waitForFunction(() => document.querySelector('.paleo-map img').naturalWidth === 720);
-  assert.match(await book.locator('.paleo').textContent(), /Il mondo 215 milioni di anni fa.*Pangea.*Panthalassa.*Qui.*Questo luogo era a circa 2\d° di latitudine nord.*CC BY 4\.0/);
+  assert.match(await book.locator('.paleo').textContent(), /^Il mondo 215 milioni di anni fa.*Pangea.*Panthalassa.*Qui$/);
+  assert.equal(await book.locator('.paleo button').count(), 1, 'the map alone'); assert.ok(await book.locator('.paleo-open').isVisible()); await book.locator('.paleo').scrollIntoViewIfNeeded(); await shot('book-paleo');
+  assert.match(await page.locator('#credits-sheet').textContent(), /Mappe della Terra nel passato:.*Scotese.*fino a 540.*Cao et al.*ridisegnate/);
   // Over the whole screen: zoom, pan, two taps; the slider; the film; back to a period.
   const world = page.locator('.world-view'), wide = () => world.locator('.world-map').evaluate(e => [e.offsetWidth, e.offsetLeft]), pictureShown = part => page.waitForFunction(p => [...document.querySelectorAll('.world-map img')].at(-1)?.src.endsWith(p), part);
   await book.locator('button.paleo-map').click(); await pictureShown('/paleo/215.webp');
@@ -158,7 +162,7 @@ try {
   await world.locator('input').fill('99'); assert.match(await world.textContent(), /^OggiCenozoico › Quaternario/); await world.locator('[title="Mappa precedente"]').click(); assert.match(await world.locator('.world-when b').textContent(), /^5 milioni/);
   await world.locator('.world-units button', { hasText: 'Neogene' }).click(); await world.waitFor({ state: 'detached' }); assert.match(await book.locator('.time-info').textContent(), /Periodo: Neogene/);
   // The film from the beginning, on a phone held sideways.
-  await page.setViewportSize({ width: 844, height: 390 }); await book.locator('.paleo-more button', { hasText: 'Guarda i continenti' }).click(); assert.match(await world.locator('.world-when b').textContent(), /^1[.]?700 milioni/);
+  await page.setViewportSize({ width: 844, height: 390 }); await book.locator('button.paleo-map').click(); await world.locator('input').fill('0'); await world.locator('[title="Avvia"]').click(); assert.match(await world.locator('.world-when b').textContent(), /^1[.]?700 milioni/);
   await world.locator('.world-globe').waitFor(); assert.equal(await world.locator('[title="Reticolo"]').getAttribute('aria-pressed'), 'true', 'both remembered');
   await page.waitForFunction(() => /^580/.test(document.querySelector('.world-when b').textContent)); await page.waitForTimeout(500); await shot('world-wide');
   assert.ok(await world.locator('.world-map span:not(.sea):visible').count() > 1, 'the continents are kept in view');
@@ -166,7 +170,7 @@ try {
   await page.keyboard.press('Escape'); await world.waitFor({ state: 'detached' }); assert.ok(await book.isVisible(), 'back to the page'); await page.setViewportSize({ width: 390, height: 844 });
   // The chosen part of a bar is always named, also where the bar has no room.
   await book.locator('.time-table button', { hasText: 'Ediacarano' }).click();
-  assert.deepEqual(await book.locator('.time-link b').allTextContents(), ['Neoproterozoico']); assert.match(await book.locator('.paleo').textContent(), /580 milioni.*Gondwana.*non è segnato/);
+  assert.deepEqual(await book.locator('.time-link b').allTextContents(), ['Neoproterozoico']); assert.match(await book.locator('.paleo').textContent(), /580 milioni.*Gondwana/); assert.equal(await book.locator('.paleo-mark').count(), 0, 'not marked');
   await book.locator('button', { hasText: /^Eocene/ }).click(); assert.match(await book.locator('.time-info').textContent(), /Epoca: Eocene.*Cenozoico › Paleogene.*Bolca/);
   assert.ok(await book.evaluate(e => e.scrollWidth <= e.clientWidth)); await shot('book-time');
   await book.locator('[data-geo-close]').click(); assert.equal(await book.isVisible(), false);
@@ -181,7 +185,7 @@ try {
   await page.click('#open-settings'); await page.locator('#open-geology').click(); await book.locator('.rock-card').first().waitFor(); assert.equal(await book.locator('.rock-card').count(), 46); await page.waitForFunction(() => document.querySelector('.rock-card img').naturalWidth > 0); await shot('book-list');
   await book.locator('.rock-card', { hasText: 'Marmo' }).click(); assert.equal(await book.locator('h2').textContent(), 'Marmo'); await page.waitForFunction(() => document.querySelector('.rock-picture img').naturalWidth > 0); await shot('book-marble');
   await book.locator('.geo-link').first().click(); assert.equal(await book.locator('h2').textContent(), 'Calcare');
-  await book.locator('[role=tab]', { hasText: 'Tempo' }).click(); assert.equal(await book.locator('.time-mark b').count(), 0, 'no rock, no age'); await book.locator('[role=tab]', { hasText: 'Cristalli' }).click(); assert.equal(await book.locator('.scheme').count(), 10);
+  await book.locator('[role=tab]', { hasText: 'Tempo' }).click(); assert.equal(await book.locator('.time-mark b').count(), 0, 'no rock, no age'); await book.locator('[role=tab]', { hasText: 'Cristalli' }).click(); assert.equal(await book.locator('.scheme').count(), 15);
   await book.locator('[data-geo-close]').click(); await page.locator('#settings-dialog [data-close]').click(); await open(PLACES.cime[2]);
 
   // --- Nature

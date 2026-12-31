@@ -70,7 +70,7 @@ for (const [rock, r] of Object.entries(ROCKS)) {
 for (const [id, m] of Object.entries(MINERALS)) { assert.ok(SYSTEMS[m.system], id); assert.equal(m.names.length, 5); assert.equal(m.look.length, 5); }
 // Every crystal has a cell that obeys its system.
 const right = { cubic: (a, b, c, al, be, ga) => a === b && b === c && [al, be, ga].every(v => v === 90), hexagonal: (a, b, c, al, be, ga) => a === b && al === 90 && be === 90 && ga === 120, orthorhombic: (a, b, c, al, be, ga) => [al, be, ga].every(v => v === 90), monoclinic: (a, b, c, al, be, ga) => al === 90 && be !== 90 && ga === 90, triclinic: (a, b, c, al, be, ga) => be !== 90 && ga !== 90 };
-right.trigonal = right.hexagonal;
+right.trigonal = right.hexagonal; right.tetragonal = (a, b, c, ...angles) => a === b && b !== c && angles.every(v => v === 90);
 for (const [id, m] of Object.entries(MINERALS)) {
   if (m.system === 'amorphous') { assert.equal(CELLS[id], undefined); continue; }
   const [lattice, ...cell] = CELLS[id]; assert.ok(right[m.system](...cell), `${id}: ${m.system}`); assert.ok(lattice !== 'R' || m.system === 'trigonal');
@@ -80,6 +80,8 @@ assert.equal(latticeName('magnetite'), 'Face-centred cubic'); assert.equal(latti
 
 for (const [scheme, d] of Object.entries(SCHEMES)) { assert.ok(Object.keys(CELLS).some(id => schemeOf(id) === scheme), scheme); assert.match(readFileSync(new URL(`../terra/crystals/${d.file}`, import.meta.url), 'utf8'), /<svg[\s\S]*<\/svg>/); assert.match(d.page, /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/); assert.ok(d.author); }
 assert.deepEqual(readdirSync(new URL('../terra/crystals/', import.meta.url)).sort(), Object.values(SCHEMES).map(d => d.file).sort());
+// The 14 Bravais lattices, and the larger cell of the triclinic one.
+assert.deepEqual(Object.keys(SCHEMES).sort(), ['cubic P', 'cubic I', 'cubic F', 'tetragonal P', 'tetragonal I', 'orthorhombic P', 'orthorhombic C', 'orthorhombic I', 'orthorhombic F', 'hexagonal P', 'trigonal R', 'monoclinic P', 'monoclinic C', 'triclinic P', 'triclinic C'].sort());
 { const [a, alpha] = rhombohedral(CELLS.calcite); assert.ok(Math.abs(a - 6.375) < .01 && Math.abs(alpha - 46.1) < .1, 'calcite as in the handbooks'); }
 
 // --- The Earth in the past: a map for every unit that has one, names in five

@@ -9,8 +9,8 @@ import { timeText } from './time-texts.js';
 import { GROUPS, TEXTURES, MINERALS, CELLS, LATTICES, SYSTEMS, OXIDES, ROCKS, SILICA, SCHEMES, latticeName, schemeOf, rhombohedral } from './rock-book.js';
 import { rockText, rockFigure, rockPictureURL } from './rock-guide.js';
 import { ROCK_PICTURES } from './rock-pictures.js';
-import { WIDTH, HEIGHT, COASTS, OLDEST, paleoTime, placeAt, namesAt, project, pictureURL, creditOf } from './paleo.js';
-import { ORDER, openWorld } from './paleo-view.js';
+import { WIDTH, HEIGHT, OLDEST, paleoTime, placeAt, namesAt, project, pictureURL } from './paleo.js';
+import { openWorld } from './paleo-view.js';
 
 const LABELS = {
   rock: ['Rock', 'Roccia', 'Roche', 'Gestein', 'Roca'], time: ['Geological time', 'Tempo geologico', 'Temps géologiques', 'Erdzeitalter', 'Tiempo geológico'],
@@ -23,7 +23,9 @@ const LABELS = {
   hardness: ['Hardness', 'Durezza', 'Dureté', 'Härte', 'Dureza'], crystal: ['Crystal', 'Cristallo', 'Cristal', 'Kristall', 'Cristal'],
   mohs: ['Hardness on the Mohs scale, 1 to 10: a fingernail is about 2.5, a steel blade about 5.5.', 'Durezza nella scala di Mohs, da 1 a 10: un’unghia è circa 2,5, una lama d’acciaio circa 5,5.', 'Dureté sur l’échelle de Mohs, de 1 à 10 : un ongle vaut environ 2,5, une lame d’acier environ 5,5.', 'Härte nach Mohs, 1 bis 10: ein Fingernagel hat etwa 2,5, eine Stahlklinge etwa 5,5.', 'Dureza en la escala de Mohs, de 1 a 10: una uña tiene unos 2,5 y una hoja de acero unos 5,5.'],
   crystals: ['Crystals', 'Cristalli', 'Cristaux', 'Kristalle', 'Cristales'],
-  cells: ['A crystal is one small box of atoms, the unit cell, repeated millions of times in every direction. The dots are the lattice points: places where the same group of atoms returns. a, b and c are the lengths of the box’s edges, in ångström (1 Å is a ten-millionth of a millimetre); α is the angle between b and c, β between a and c, γ between a and b.', 'Un cristallo è una piccola scatola di atomi, la cella elementare, ripetuta milioni di volte in ogni direzione. I punti sono i nodi del reticolo: i posti in cui si ripete lo stesso gruppo di atomi. a, b e c sono le lunghezze degli spigoli della scatola, in ångström (1 Å è un decimilionesimo di millimetro); α è l’angolo tra b e c, β tra a e c, γ tra a e b.', 'Un cristal est une petite boîte d’atomes, la maille, répétée des millions de fois dans toutes les directions. Les points sont les nœuds du réseau : les endroits où revient le même groupe d’atomes. a, b et c sont les longueurs des arêtes de la boîte, en ångströms (1 Å est un dix-millionième de millimètre) ; α est l’angle entre b et c, β entre a et c, γ entre a et b.', 'Ein Kristall ist eine kleine Schachtel aus Atomen, die Elementarzelle, millionenfach in alle Richtungen wiederholt. Die Punkte sind Gitterpunkte: Stellen, an denen dieselbe Atomgruppe wiederkehrt. a, b und c sind die Kantenlängen der Schachtel in Ångström (1 Å ist ein Zehnmillionstel Millimeter); α ist der Winkel zwischen b und c, β zwischen a und c, γ zwischen a und b.', 'Un cristal es una pequeña caja de átomos, la celda unidad, repetida millones de veces en todas las direcciones. Los puntos son los nudos de la red: los lugares donde se repite el mismo grupo de átomos. a, b y c son las longitudes de las aristas de la caja, en ångström (1 Å es una diezmillonésima de milímetro); α es el ángulo entre b y c, β entre a y c, γ entre a y b.'],
+  cells: ['A crystal is one small box of atoms, the unit cell, repeated millions of times in every direction. The dots are the lattice points: places where the same group of atoms returns. *a*, *b* and *c* are the lengths of the box’s edges, in ångström (1 Å is a ten-millionth of a millimetre); *α* is the angle between *b* and *c*, *β* between *a* and *c*, *γ* between *a* and *b*.', 'Un cristallo è una piccola scatola di atomi, la cella elementare, ripetuta milioni di volte in ogni direzione. I punti sono i nodi del reticolo: i posti in cui si ripete lo stesso gruppo di atomi. *a*, *b* e *c* sono le lunghezze degli spigoli della scatola, in ångström (1 Å è un decimilionesimo di millimetro); *α* è l’angolo tra *b* e *c*, *β* tra *a* e *c*, *γ* tra *a* e *b*.', 'Un cristal est une petite boîte d’atomes, la maille, répétée des millions de fois dans toutes les directions. Les points sont les nœuds du réseau : les endroits où revient le même groupe d’atomes. *a*, *b* et *c* sont les longueurs des arêtes de la boîte, en ångströms (1 Å est un dix-millionième de millimètre) ; *α* est l’angle entre *b* et *c*, *β* entre *a* et *c*, *γ* entre *a* et *b*.', 'Ein Kristall ist eine kleine Schachtel aus Atomen, die Elementarzelle, millionenfach in alle Richtungen wiederholt. Die Punkte sind Gitterpunkte: Stellen, an denen dieselbe Atomgruppe wiederkehrt. *a*, *b* und *c* sind die Kantenlängen der Schachtel in Ångström (1 Å ist ein Zehnmillionstel Millimeter); *α* ist der Winkel zwischen *b* und *c*, *β* zwischen *a* und *c*, *γ* zwischen *a* und *b*.', 'Un cristal es una pequeña caja de átomos, la celda unidad, repetida millones de veces en todas las direcciones. Los puntos son los nudos de la red: los lugares donde se repite el mismo grupo de átomos. *a*, *b* y *c* son las longitudes de las aristas de la caja, en ångström (1 Å es una diezmillonésima de milímetro); *α* es el ángulo entre *b* y *c*, *β* entre *a* y *c*, *γ* entre *a* y *b*.'],
+  lattices: ['Only 14 kinds of lattice are possible, the Bravais lattices: here are all of them, each with some of its minerals.', 'I tipi di reticolo possibili sono solo 14, i reticoli di Bravais: eccoli tutti, ciascuno con alcuni dei suoi minerali.', 'Il n’y a que 14 types de réseau possibles, les réseaux de Bravais : les voici tous, chacun avec quelques-uns de ses minéraux.', 'Nur 14 Arten von Gittern sind möglich, die Bravais-Gitter: Hier sind alle, jedes mit einigen seiner Minerale.', 'Solo hay 14 tipos de red posibles, las redes de Bravais: aquí están todas, cada una con algunos de sus minerales.'],
+  regrouped: ['Not one more lattice: its points are those of the primitive triclinic one, grouped in a larger box, as is usual for these minerals.', 'Non è un reticolo in più: i nodi sono quelli del triclino primitivo, raggruppati in una scatola più grande, come si usa per questi minerali.', 'Ce n’est pas un réseau de plus : ses nœuds sont ceux du triclinique primitif, groupés dans une boîte plus grande, comme il est d’usage pour ces minéraux.', 'Kein weiteres Gitter: Die Punkte sind die des primitiven triklinen, zu einer größeren Schachtel zusammengefasst, wie bei diesen Mineralen üblich.', 'No es una red más: sus nudos son los de la triclínica primitiva, agrupados en una caja mayor, como es costumbre para estos minerales.'],
   scheme: ['The drawings show the shape, not each mineral’s true proportions; angles not marked are right angles. Sizes are typical and rounded.', 'I disegni mostrano la forma, non le vere proporzioni di ogni minerale; gli angoli non segnati sono retti. Le misure sono tipiche e arrotondate.', 'Les dessins montrent la forme, pas les vraies proportions de chaque minéral ; les angles non marqués sont droits. Dimensions typiques et arrondies.', 'Die Zeichnungen zeigen die Form, nicht die wahren Proportionen der einzelnen Minerale; nicht markierte Winkel sind rechte Winkel. Typische, gerundete Maße.', 'Los dibujos muestran la forma, no las proporciones reales de cada mineral; los ángulos sin marcar son rectos. Medidas típicas y redondeadas.'],
   rhomb: ['A cube pulled or pushed along a line between opposite corners: three equal edges, three equal angles. Points at the corners only.', 'Un cubo allungato o schiacciato lungo la linea tra due vertici opposti: tre spigoli uguali, tre angoli uguali. Punti solo ai vertici.', 'Un cube étiré ou aplati le long de la ligne entre deux sommets opposés : trois arêtes égales, trois angles égaux. Nœuds aux sommets seulement.', 'Ein Würfel, entlang der Linie zwischen zwei gegenüberliegenden Ecken gestreckt oder gestaucht: drei gleiche Kanten, drei gleiche Winkel. Punkte nur an den Ecken.', 'Un cubo estirado o aplastado a lo largo de la línea entre dos vértices opuestos: tres aristas iguales, tres ángulos iguales. Puntos solo en los vértices.'],
   larger: ['often given for a larger, hexagonal box:', 'spesso si indica una scatola esagonale più grande:', 'souvent donné pour une boîte hexagonale plus grande :', 'oft für eine größere, hexagonale Schachtel angegeben:', 'a menudo se da para una caja hexagonal mayor:'],
@@ -34,12 +36,10 @@ const LABELS = {
   world: ['The world {n} million years ago', 'Il mondo {n} milioni di anni fa', 'Le monde il y a {n} millions d’années', 'Die Welt vor {n} Millionen Jahren', 'El mundo hace {n} millones de años'],
   now: ['The world was almost as today', 'Il mondo era quasi come oggi', 'Le monde était presque comme aujourd’hui', 'Die Welt war fast wie heute', 'El mundo era casi como hoy'],
   enlarge: ['Enlarge the map', 'Ingrandisci la mappa', 'Agrandir la carte', 'Karte vergrößern', 'Ampliar el mapa'],
-  film: ['Watch the continents move', 'Guarda i continenti muoversi', 'Voir les continents bouger', 'Die Kontinente wandern sehen', 'Ver moverse los continentes'],
   you: ['Here', 'Qui', 'Ici', 'Hier', 'Aquí'],
   lay: ['This place lay at about {n}.', 'Questo luogo era a circa {n}.', 'Ce lieu se trouvait à environ {n}.', 'Dieser Ort lag bei etwa {n}.', 'Este lugar estaba a unos {n}.'],
   north: ['{n}° north', '{n}° di latitudine nord', '{n}° de latitude nord', '{n}° nördlicher Breite', '{n}° de latitud norte'], south: ['{n}° south', '{n}° di latitudine sud', '{n}° de latitude sud', '{n}° südlicher Breite', '{n}° de latitud sur'],
   nowhere: ['This place is not marked: its crust did not exist yet, or nobody knows where it was.', 'Questo luogo non è segnato: la sua crosta non esisteva ancora, o nessuno sa dove fosse.', 'Ce lieu n’est pas indiqué : sa croûte n’existait pas encore, ou personne ne sait où elle était.', 'Dieser Ort ist nicht eingezeichnet: Seine Kruste gab es noch nicht, oder niemand weiß, wo sie lag.', 'Este lugar no está marcado: su corteza aún no existía, o nadie sabe dónde estaba.'],
-  coasts: ['Pale blue is shallow sea. A reconstruction: coasts and positions are less certain the older they are, and in mountains the rocks also slid by up to hundreds of kilometres.', 'L’azzurro chiaro è mare basso. È una ricostruzione: coste e posizioni sono tanto meno certe quanto più antiche, e nelle montagne le rocce sono anche scivolate fino a centinaia di chilometri.', 'Le bleu pâle est une mer peu profonde. C’est une reconstitution : côtes et positions sont d’autant moins sûres qu’elles sont anciennes, et dans les montagnes les roches ont aussi glissé, jusqu’à des centaines de kilomètres.', 'Hellblau ist flaches Meer. Eine Rekonstruktion: Küsten und Lagen sind umso unsicherer, je älter sie sind, und in Gebirgen wurden die Gesteine zudem bis zu Hunderte Kilometer verschoben.', 'El azul claro es mar poco profundo. Es una reconstrucción: costas y posiciones son menos seguras cuanto más antiguas, y en las montañas las rocas además se deslizaron hasta cientos de kilómetros.'],
   crust: ['Only the pieces of old continental crust are drawn: nobody knows the coasts of that time, and the positions are uncertain.', 'Sono disegnati solo i pezzi di antica crosta continentale: nessuno conosce le coste di allora, e le posizioni sono incerte.', 'Seuls les morceaux de vieille croûte continentale sont dessinés : personne ne connaît les côtes de l’époque, et les positions sont incertaines.', 'Gezeichnet sind nur die Stücke alter kontinentaler Kruste: Die damaligen Küsten kennt niemand, und die Lagen sind unsicher.', 'Solo se dibujan los trozos de corteza continental antigua: nadie conoce las costas de entonces, y las posiciones son inciertas.'],
   tooOld: ['No reliable map of the world goes this far back.', 'Nessuna mappa affidabile del mondo arriva così indietro.', 'Aucune carte fiable du monde ne remonte aussi loin.', 'So weit zurück reicht keine verlässliche Weltkarte.', 'Ningún mapa fiable del mundo llega tan atrás.'],
   here: ['The rock here', 'La roccia qui', 'La roche d’ici', 'Das Gestein hier', 'La roca de aquí'], ago: ['million years ago', 'milioni di anni fa', 'millions d’années', 'Millionen Jahre', 'millones de años'],
@@ -64,6 +64,8 @@ function sizeOf(names, values, unit, language) {
   groups.forEach((g, i) => { if (i) out.append(', '); const one = node('span', undefined, 'size'); for (const name of g.names) one.append(node('i', name, 'axis'), ' = '); one.append(`${g.value.toLocaleString(language, { maximumFractionDigits: 2 })}${unit}`); out.append(one); });
   return out;
 }
+// A paragraph; the quantities, "*a*" in the texts, in the same italics.
+function mathText(text) { const p = node('p'); p.append(...text.split('*').map((part, i) => i % 2 ? node('i', part, 'axis') : part)); return p; }
 const cellSize = ([, a, b, c, ...angles], language) => [sizeOf(['a', 'b', 'c'], [a, b, c], ' Å', language), sizeOf(['α', 'β', 'γ'], angles, '°', language)];
 
 // All rocks with a picture, by kind; first the one here, if any.
@@ -159,28 +161,25 @@ function timeTab(age, language, place) {
     box.prepend(svg); box.append(node('small', number(unit.from)), node('small', unit.to ? number(unit.to) : L('today'))); return box;
   };
   // The Earth in the middle of that time, with the names of its continents and
-  // seas and where this place was.
+  // seas and where this place was. A tap opens it over the whole screen, to zoom
+  // or to play them all: the sign in its empty corner says so.
   const world = unit => {
     const time = paleoTime(unit);
     if (time === null) return unit.from > OLDEST && unit.rank !== 'eon' ? node('p', L('tooOld'), 'hint') : null;
-    const figure = node('figure', undefined, 'paleo'), map = node('button', undefined, 'paleo-map'), img = node('img'), svg = shape('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, 'aria-hidden': 'true' }), said = node('p', undefined, 'paleo-here'), title = time < 5 ? L('now') : L('world').replace('{n}', number(time));
+    const figure = node('figure', undefined, 'paleo'), map = node('button', undefined, 'paleo-map'), img = node('img'), svg = shape('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, 'aria-hidden': 'true' }), title = time < 5 ? L('now') : L('world').replace('{n}', number(time));
     img.src = pictureURL(time); img.alt = title; img.width = WIDTH; img.height = HEIGHT; img.onerror = () => figure.remove();
     for (const { name, x, y, sea } of namesAt(time, LANGUAGES.indexOf(language))) { const text = shape('text', { x, y, ...(sea ? { class: 'sea' } : {}) }); text.textContent = name; svg.append(text); }
-    map.append(img, svg);
-    // Over the whole screen: this map, to zoom; or all of them, one after the other.
-    const open = options => openWorld({ language, place, texts: Object.fromEntries(['you', 'lay', 'north', 'south', 'nowhere', 'crust'].map(key => [key, L(key)])), onUnit: u => { show(u); zoom.scrollIntoView({ block: 'start' }); }, ...options });
-    const enlarge = node('button', L('enlarge')), film = node('button', `▶\ufe0e ${L('film')}`), more = node('div', undefined, 'paleo-more'); map.type = enlarge.type = film.type = 'button';
-    map.setAttribute('aria-label', `${title}. ${L('enlarge')}`); map.onclick = enlarge.onclick = () => open({ time }); film.onclick = () => open({ time: ORDER[0], play: true }); more.append(enlarge, film);
-    const made = creditOf(time), credit = node('a', made.text); credit.href = made.href; credit.target = '_blank'; credit.rel = 'noopener';
-    const caption = node('p', `${L(time <= COASTS ? 'coasts' : 'crust')} `, 'hint'); caption.append(credit, '.');
-    figure.append(node('p', title, 'paleo-title'), map, more, said, caption);
+    const sign = node('span', undefined, 'paleo-open'), corners = shape('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); corners.append(shape('path', { d: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5' })); sign.append(corners);
+    map.append(img, svg, sign);
+    map.type = 'button'; map.title = L('enlarge'); map.setAttribute('aria-label', `${title}. ${L('enlarge')}`);
+    map.onclick = () => openWorld({ time, language, place, texts: Object.fromEntries(['you', 'lay', 'north', 'south', 'nowhere', 'crust'].map(key => [key, L(key)])), onUnit: u => { show(u); zoom.scrollIntoView({ block: 'start' }); } });
+    figure.append(node('p', title, 'paleo-title'), map);
     if (place) placeAt(...place, time).then(at => {
-      if (!at) { said.textContent = L('nowhere'); return; }
+      if (!at) return;
       const [x, y] = project(...at), mark = shape('g', { class: 'paleo-mark', transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }), label = shape('text', { x: x > WIDTH - 90 ? -28 : 28, y: 1, style: `text-anchor: ${x > WIDTH - 90 ? 'end' : 'start'}` });
       // (A name under the mark moves above it.)
       for (const text of svg.querySelectorAll('text')) if (Math.abs(text.getAttribute('x') - x) < 75 && Math.abs(text.getAttribute('y') - y) < 30) text.setAttribute('y', y > 60 ? y - 38 : y + 38);
       label.textContent = L('you'); mark.append(shape('circle', { r: 22, class: 'halo' }), shape('circle', { r: 11, class: 'dot' }), label); svg.append(mark);
-      if (time >= 5) { const degrees = Math.round(Math.abs(at[0])); said.append(node('span', '● '), L('lay').replace('{n}', L(at[0] < 0 ? 'south' : 'north').replace('{n}', degrees))); }
     }).catch(() => {});
     return figure;
   };
@@ -223,19 +222,22 @@ function timeTab(age, language, place) {
 // The shapes of the crystals, one for each kind of lattice, with its minerals.
 function crystalTab(language) {
   const box = node('div'), L = key => pick(LABELS[key], language), at = LANGUAGES.indexOf(language);
-  box.append(node('p', L('cells')), node('p', L('scheme'), 'hint'));
+  // (Minerals of none of the rocks, there for their lattice, are described here.)
+  const inRocks = new Set(Object.values(ROCKS).flatMap(r => [...r.m || [], ...r.x || []]));
+  box.append(mathText(L('cells')), node('p', L('lattices')), node('p', L('scheme'), 'hint'));
   for (const [scheme, { file, page, author, changed }] of Object.entries(SCHEMES)) {
     const minerals = Object.keys(CELLS).filter(id => schemeOf(id) === scheme), part = node('section', undefined, 'scheme'), systems = [...new Set(minerals.map(id => MINERALS[id].system))];
     const img = node('img'), credit = node('a', `${L('drawing')}: ${author}${changed ? ` (${L('changed')})` : ''}, CC BY-SA 3.0`), figure = node('figure'), words = node('div');
     img.src = new URL(`crystals/${file}`, import.meta.url).href; img.alt = ''; credit.href = page; credit.target = '_blank'; credit.rel = 'noopener'; figure.append(img, credit);
     if (scheme === 'trigonal R') words.append(node('p', L('rhomb')));
-    else for (const system of systems) words.append(node('p', `${systems.length > 1 ? `${pick(SYSTEMS[system].names, language)}: ` : ''}${pick(SYSTEMS[system].text, language)}.`));
+    else for (const system of systems) words.append(mathText(`${systems.length > 1 ? `${pick(SYSTEMS[system].names, language)}: ` : ''}${pick(SYSTEMS[system].text, language)}.`));
     const lattice = scheme.split(' ')[1]; if (lattice !== 'R') words.append(node('p', `${capital(pick(LATTICES[lattice].text, language))}.`));
+    if (scheme === 'triclinic C') words.append(node('p', L('regrouped')));
     const list = node('dl');
     for (const id of minerals) {
       const size = node('dd'), name = node('dt', pick(MINERALS[id].names, language)); name.dataset.mineral = id;
       if (lattice === 'R') { const [a, alpha] = rhombohedral(CELLS[id]); size.append(sizeOf(['a'], [a], ' Å', language), sizeOf(['α'], [Math.round(alpha * 10) / 10], '°', language), node('span', L('larger'), 'aside')); }
-      size.append(...cellSize(CELLS[id], language)); list.append(name, size);
+      size.append(...cellSize(CELLS[id], language)); if (!inRocks.has(id)) size.append(node('span', `${pick(MINERALS[id].look, language)}.`, 'aside')); list.append(name, size);
     }
     const heading = node('h3', [...new Set(minerals.map(id => latticeName(id, at)))].join(' · ')), pair = node('div', undefined, 'scheme-pair'); pair.append(figure, words);
     part.append(heading, pair, list); box.append(part);

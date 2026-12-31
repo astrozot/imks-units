@@ -73,7 +73,8 @@ Options › *Rocks, geological time, crystals*:
   chemical composition (silica and the other oxides, averages after Le Maitre
   1976), and its minerals with formula, hardness and crystal, linked to
 - the list of all rocks, by kind, each with its picture, for looking around;
-- the crystals (`SCHEMES`, `CELLS`): one drawing per kind of lattice
+- the crystals (`SCHEMES`, `CELLS`): one drawing for each of the 14 Bravais
+  lattices, and one for the larger triclinic cell usual for feldspar and clay
   (`crystals/`, from Wikipedia, CC BY-SA 3.0, with edges a, b, c and angles
   marked) and the sizes of the cell of each mineral that has it;
 - the geological time scale (`time-scale.js`): eons, eras, periods, epochs and
@@ -87,13 +88,13 @@ Each unit but the eons also shows the Earth in its middle (`paleo.js`,
 names of continents, supercontinents and seas, and a red mark where the place
 was. To 540 million years ago they are Scotese & Wright's PALEOMAP elevations and
 plate model; before, back to 1,800, Cao et al. 2024, continental crust only (both
-CC BY 4.0). `plates.bin` holds the plate under each quarter degree of today's
+CC BY 4.0; credited in *Credits & details* and over the whole screen). `plates.bin` holds the plate under each quarter degree of today's
 Earth, the age of its crust and each plate's rotation at each time, so the
 position is computed on the phone; it is not marked where the crust is younger or
 its position unknown (most of the Alps before 540 million years ago). The maps
 are not kept offline.
 
-A tap on a map opens it over the whole screen (`paleo-view.js`): zoom (pinch,
+A tap on a map (a sign in its corner tells) opens it over the whole screen (`paleo-view.js`): zoom (pinch,
 wheel, double tap, buttons) and pan, and play all maps from 1,700 million years
 ago to today, or move through them with a slider, with the time, era, period and
 epoch above. The Earth is flat (Mollweide's projection: all of
