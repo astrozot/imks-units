@@ -418,6 +418,11 @@ body.sheet-open .maplibregl-ctrl-bottom-left, body.sheet-open .maplibregl-ctrl-b
 #time-slider { width: 100%; accent-color: #f0b44c; height: 28px; margin: 0; pointer-events: none; }
 #height-slider { display: block; width: 100%; accent-color: #f0b44c; height: 32px; margin: 2px 0 6px; touch-action: none; }
 .time-head button:disabled { opacity: .45; }
+.time-head button { flex: none; margin-left: 8px; }
+.time-head span { flex: 1; min-width: 0; }
+#time-play { display: grid; place-items: center; padding: 4px 10px; }
+#time-play svg { width: 18px; height: 18px; }
+#time-play:not(.on) .pause, #time-play.on .play { display: none; }
 /* Drags on the slider are handled by the wrapper (relative, finer when the finger moves up). */
 .time-scrub { padding: 4px 0; touch-action: none; cursor: ew-resize; -webkit-user-select: none; user-select: none; }
 /* Days for the panorama (today and the forecast's next six). */

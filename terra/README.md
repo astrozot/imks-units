@@ -1560,7 +1560,7 @@ Terra uses Coelum's actual terrain builder, renderer, land-cover colours,
 water and label-visibility algorithms (five rings to a 150 km horizon, with a
 lighter mesh budget for phones). The sky and the lighting are those of the
 current time (night is night: moonlit, or a silhouette under the stars).
-**Light** opens a slider for any time of day, and a row of days: today and the next six, the forecast's range, so a panorama shows the forecast weather (air, snow, clouds) and the Sun of the day chosen; **Now** returns to the present. The thumb and the time follow the finger at once; the view (sky, shadows, air and snow) follows a moment later, a few times a second while dragging, and settles on release.
+**Light** opens a slider for any time of day, and a row of days: today and the next six, the forecast's range, so a panorama shows the forecast weather (air, snow, clouds) and the Sun of the day chosen; **Now** returns to the present. The thumb and the time follow the finger at once; the view (sky, shadows, air and snow) follows a moment later, a few times a second while dragging, and settles on release. The **play** button runs the time from the one shown, an hour a second, through the days to the end of the forecast; dragging the slider or **Now** stops it, and with the panel closed it goes on.
 
 **Layers** in the panorama's bar sets the **Outline** (the skyline line; always
 on over the camera), the **Sky** (Forecast or Clear), the **Ground**, the

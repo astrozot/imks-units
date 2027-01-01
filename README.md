@@ -354,7 +354,9 @@ replace the temporary full-light maps when ready. **Shadows in sync** retains
 all-at-once lighting. Resolution and download bytes are unchanged.
 While the light keeps moving (playback in Aer and Coelum, Terra's time slider) a
 quick set of shadows stands in for the full one: half the resolution, only the
-ground in view, and complete within four frames however slow the device. Once the
+ground in view, and complete within four frames however slow the device. Where it
+takes more than one, each set is made for where the light will be, and the picture
+has shadows between the last two sets, so that they move evenly. Once the
 light rests, the full set replaces it.
 Run `node tests/terrain-build-performance.mjs` for exact numerical comparisons,
 `node tools/terrain-3d-benchmark.mjs` for the CPU benchmark, and

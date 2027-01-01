@@ -73,7 +73,7 @@ try{
   const same=()=>{const v=p.readShadow(0).values;return v.every((x,i)=>x===latest[i]);},main={...view,sun:{az:0,alt:12},progressive:true};
   const small=(alt,most)=>{let pending=true,n=0;for(;pending&&n<most;n++)pending=p.draw({...view,W:150,H:100,sun:{az:0,alt},aside:true,progressive:true}).shadowsPending;return !pending;};
   const aside=[];
-  for(const [alts,most] of [[[20],800],[[25,30,20],800],[[35],2],[[25,35],800]]){const finished=alts.map(alt=>small(alt,most)),own=!same(),back=p.draw(main);aside.push({finished:finished.every(Boolean),own,pending:back.shadowsPending,texels:back.shadowTexels,same:same()});}
+  for(const [alts,most] of [[[20],800],[[25,30,20],800],[[35],1],[[25,35],800]]){const finished=alts.map(alt=>small(alt,most)),own=!same(),back=p.draw(main);aside.push({finished:finished.every(Boolean),own,pending:back.shadowsPending,texels:back.shadowTexels,same:same()});}
   small(20,800);r.draw({...view,sun:{az:0,alt:20}});const smallShadows=r.readShadow(0).values,smallRight=p.readShadow(0).values.every((x,i)=>x===smallShadows[i]);
   p.destroy();
   // A ridge oblique to the grid, 1.7 km from where its shadow ends: the march

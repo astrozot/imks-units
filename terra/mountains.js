@@ -20,6 +20,8 @@ import { lakeIceTable, seasonStart } from '../js/lakeice.js';
 import { loadGeologyDrape } from './geology-drape.js';
 import { rockAt, formatAge, geologyAvailable } from './geology.js';
 import { cloudLight } from '../js/cloudlayer.js';
+import { scatteringMedium, prepareScattering } from '../js/scattering.js';
+import { createQuality } from '../js/drawquality.js';
 import { drawSkyline, labelCandidates, placeLabels, drawTarget, drawGuide } from './pano-overlay.js';
 import { guideMarker } from '../js/guidemarker.js';
 import { photoMode } from './pano-photo.js';
@@ -327,7 +329,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     // Another day (lightDay days ahead, for the forecast's weather), at the
     // slider's time, or now.
     const d = new Date(now); d.setDate(d.getDate() + lightDay);
-    if (lightMinutes !== null) d.setHours(0, lightMinutes, 0, 0);
+    if (lightMinutes !== null) d.setHours(0, Math.floor(lightMinutes), lightMinutes % 1 * 60, 0);
     return d;
   };
   // --- Air: haze, humidity, temperature and pressure from the forecast
@@ -429,15 +431,23 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     const f = weatherOn() && forecast?.time ? forecastAt(forecast, date) : null;
     return f && Number.isFinite(f.wind) ? { speed: Math.round(f.wind / 3.6 * 4) / 4, direction: Number.isFinite(f.windDirection) ? Math.round(f.windDirection / 5) * 5 : null, gusts: Number.isFinite(f.gusts) ? Math.round(f.gusts / 3.6 * 2) / 2 : null } : null;
   };
+  // While time plays the last air stays until the next hour's is ready, a few
+  // ms of every frame: all at once it would hold the picture up.
+  let playing = 0, lastAir = null, playedFrom = null;
+  const airFor = (date, eye) => {
+    const next = airAt(date);
+    if (!playing || !next || !lastAir || prepareScattering(scatteringMedium(next, eye), 5).multiple) lastAir = next;
+    return lastAir;
+  };
   const sunNow = () => {
-    const where = current?.surface.place || place, date = lightDate(), air = airAt(date);
-    if (sky) {
-      const q = !lifting ? 0 : lift < 50 ? 10 : lift < 300 ? 25 : 50, raised = q ? Math.round(lift / q) * q : lift;
-      sky.update(date, where, (current?.surface.eye ?? where[2] ?? 0) + raised, air, cloudsAt(date), refractionWeather());
-      const { sun, moon, illum, physical } = sky.lighting();
-      return { sun, moon, illum, physical, date, air };
-    }
-    return { sun: sunPosition(date, where[0], where[1]), moon: { az: 0, alt: -90 }, date, air };
+    const where = current?.surface.place || place, date = lightDate();
+    if (!sky) return { sun: sunPosition(date, where[0], where[1]), moon: { az: 0, alt: -90 }, date, air: airAt(date) };
+    const q = !lifting ? 0 : lift < 50 ? 10 : lift < 300 ? 25 : 50, raised = q ? Math.round(lift / q) * q : lift;
+    const eye = (current?.surface.eye ?? where[2] ?? 0) + raised, air = airFor(date, eye);
+    // A chosen time is shown to the second (played, the stars move evenly).
+    sky.update(date, where, eye, air, cloudsAt(date), refractionWeather(), { step: lightMinutes === null ? 60 : 1, ...(playing ? { refracted: playedFrom } : {}) });
+    const { sun, moon, illum, physical } = sky.lighting();
+    return { sun, moon, illum, physical, date, air };
   };
   // The Time button is outlined while the view is not at the present
   // moment, as Height is while the eye is raised.
@@ -569,16 +579,18 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     const radius = gnomonic ? camera.geometry(W, H, { gnomonic: true }).radius * cameraZoom : W / (2 * Math.tan(fov * Math.PI / 720));
     shownFov = gnomonic ? 2 * Math.atan(W / radius) / RAD : fov;
     view = { W, H, radius, rotation, gnomonic, focal: gnomonic ? camera.focalRatio() : null };
-    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), eye = eyeNow(), moving = pointers.size > 0 || sliding || lifting || glide.moving, snow = snowAt(date), clouds = cameraOn() ? null : cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
+    const s = current.surface, { sun, moon, physical, air, date } = sunNow(), eye = eyeNow(), moving = pointers.size > 0 || sliding || lifting || glide.moving || playing > 0 && playQuality.lowest, snow = snowAt(date), clouds = cameraOn() ? null : cloudsAt(date), light = clouds && physical ? cloudLight(clouds.layers, physical) : null;
     const localWeather = weatherOn() && !cameraOn() && forecast?.time ? forecastAt(forecast, date) : null;
     try {
       // The sky is the terrain's opaque backdrop (until it has loaded, the
       // page's gradient shows through).
       // Still, the view is then drawn again at the screen's full resolution
       // (the renderer, strip by strip); the sky follows once that has begun.
-      const detail = Math.min(devicePixelRatio || 1, 3, Math.sqrt(8e6 / (W * H))), sharpSky = !moving && ['rendering', 'done'].includes(lastDetail);
-      const backdrop = sky?.draw({ W, H, radius, rotation, gnomonic, moving, planetNames: labelsOn, scale: sharpSky ? detail : undefined }) || null;
-      const result = renderer.draw({ ...towns(), W, H, radius, rotation, gnomonic, moving, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: eye.near, eyeElevation: eye.elevation, lift: eye.lift, shift: eye.shift, refraction: refractionCoefficient(s.eye + lift, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, precipitation: precipitationState(localWeather), clouds: clouds && { ...clouds, origin: eye.place, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date), windows: windowShare(hourNear(date, s.place[1])) });
+      // Played, every frame is another: no time for the sharp one; its size as Aer's.
+      const played = playing && !moving ? Math.min(1.5, devicePixelRatio || 1) * playQuality.share : 0;
+      const detail = played ? 0 : Math.min(devicePixelRatio || 1, 3, Math.sqrt(8e6 / (W * H))), sharpSky = !moving && ['rendering', 'done'].includes(lastDetail);
+      const backdrop = sky?.draw({ W, H, radius, rotation, gnomonic, moving, planetNames: labelsOn, scale: played || (sharpSky ? detail : undefined) }) || null;
+      const result = renderer.draw({ ...towns(), W, H, radius, rotation, gnomonic, moving, resolution: played, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: eye.near, eyeElevation: eye.elevation, lift: eye.lift, shift: eye.shift, refraction: refractionCoefficient(s.eye + lift, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, precipitation: precipitationState(localWeather), clouds: clouds && { ...clouds, origin: eye.place, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date), windows: windowShare(hourNear(date, s.place[1])) });
       lastDetail = result?.detail?.state ?? 'off'; housesShown = !!result?.houses;
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
@@ -844,7 +856,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     const b = event.target.closest('button[data-day]'); if (!b) return;
     lightDay = Number(b.dataset.day);
     if (lightDay && lightMinutes === null) { const now = new Date(); lightMinutes = now.getHours() * 60 + now.getMinutes(); }
-    renderDays(); timeLabel(); requestDraw();
+    renderDays(); if (!playing) timeLabel(); requestDraw();
   };
   // The Time, Height and Layers panels, one at a time (null: none). Aqua
   // has no Layers panel (its sky is in the Time panel).
@@ -897,8 +909,37 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
   for (const type of ['pointerup', 'pointercancel']) $('height-slider').addEventListener(type, endLift);
   $('height-presets').onclick = event => { const b = event.target.closest('button[data-height]'); if (b) setLift(Number(b.dataset.height) - EYE_HEIGHT); };
   $('height-ground').onclick = () => setLift(0);
+  // Play: an hour lasts this long, from the time shown on, through the days
+  // to the end of the forecast's. Dragged, or back to now, it stops.
+  const HOUR_MS = 1000, playQuality = createQuality();
+  const showPlay = () => { const b = $('time-play'); if (!b) return; b.classList.toggle('on', !!playing); b.title = playing ? 'Pause' : 'Play'; b.setAttribute('aria-label', b.title); };
+  function stopPlay() { if (!playing) return; cancelAnimationFrame(playing); playing = 0; showPlay(); if (current) { timeLabel(); requestDraw(); } }
+  function startPlay() {
+    if (lightMinutes === null) { const now = new Date(); lightMinutes = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60; }
+    playedFrom = lightDate();
+    let before = performance.now();
+    const step = now => {
+      const passed = Math.max(0, now - before); before = now;
+      if (!isOpen() || document.hidden || photo.active()) { stopPlay(); return; }
+      // First the next step, so that it comes before what drawing asks for.
+      playing = requestAnimationFrame(step);
+      if (!current) return;
+      if (passed < 250) playQuality.add(passed);
+      let minutes = lightMinutes + Math.min(100, passed) / HOUR_MS * 60;
+      if (minutes >= 1440) {
+        if (lightDay >= 6) { lightMinutes = 1439; stopPlay(); return; }
+        minutes -= 1440; lightDay++; renderDays();
+      }
+      lightMinutes = minutes; markTime();
+      const whole = Math.floor(minutes); $('time-slider').value = String(whole);
+      $('time-label').textContent = `${pad(Math.floor(whole / 60))}:${pad(whole % 60)}${dayName(lightDay)}`;
+      cancelAnimationFrame(frame); draw();
+    };
+    playing = requestAnimationFrame(step); showPlay();
+  }
+  if ($('time-play')) $('time-play').onclick = () => { if (playing) stopPlay(); else startPlay(); };
   const slideTo = (minutes, note = '') => {
-    sliding = true;
+    stopPlay(); sliding = true;
     lightMinutes = minutes; markTime();
     $('time-label').textContent = `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}${dayName(lightDay)}${note}`;
     requestDraw();
@@ -977,7 +1018,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
   };
   $('sky-forecast').onclick = () => setSky(true);
   $('sky-clear').onclick = () => setSky(false);
-  $('time-now').onclick = () => { lightMinutes = null; lightDay = 0; renderDays(); timeLabel(); requestDraw(); };
+  $('time-now').onclick = () => { stopPlay(); lightMinutes = null; lightDay = 0; renderDays(); timeLabel(); requestDraw(); };
   $('mountain-labels-toggle').onclick = () => { labelsOn = !labelsOn; $('mountain-labels-toggle').setAttribute('aria-pressed', String(labelsOn)); if (!labelsOn) select(null); requestDraw(); };
 
   // --- Compass: the view follows where the phone's back points (Coelum's
@@ -1343,7 +1384,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
   let facing = null, pushed = false;
   function close() {
     if (!isOpen()) return;
-    photoOnly = false; closing = true; resume = null; endGlide();
+    stopPlay(); photoOnly = false; closing = true; resume = null; endGlide();
     try { photo.close({ quiet: true }); } finally { closing = false; }
     root.hidden = true; precipitation.update(null); walking.close(); cancelLabels(); cancelPlaces(); setTarget(null); cancelGround(); current?.cancelCover?.(); endCompass(); search?.close(); onVisibility(false);
     cancelAnimationFrame(frame); frame = 0; renderer?.destroy(); renderer = null; current = null; pointers.clear(); cancelPress(); select(null); view = null;
@@ -1397,7 +1438,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     setGround: () => { renderGround(); updateGround(); },
     open(at, { title: name = '', facing: direction = null } = {}) {
       const area = resolveArea(at);
-      precipitation.update(null); endGlide(); walking.close(); cancelLabels(); cancelPlaces(); setTarget(null); $('pano-search').disabled = !!unlabelledNames; cancelGround(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
+      stopPlay(); precipitation.update(null); endGlide(); walking.close(); cancelLabels(); cancelPlaces(); setTarget(null); $('pano-search').disabled = !!unlabelledNames; cancelGround(); current?.cancelCover?.(); renderer?.destroy(); renderer = null; current = null; select(null); view = null;
       place = at; title = name; facing = direction;
       az = direction ?? 0; alt = 4; fov = 70; placements = new Map();
       lift = 0; lifting = false; clearTimeout(liftTimer); viewArea = null; showPanel(null); $('mountain-height').classList.remove('raised'); markTime(); delete canvas.dataset.lift;

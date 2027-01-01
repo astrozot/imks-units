@@ -11,6 +11,7 @@ import { computeWalkingView, validMountainView, cameraRotation } from '../terra/
 import { createSky } from '../terra/sky.js';
 import { nightLights, nightBuildings, streetGrids, windowShare } from '../js/nightlights.js';
 import { placeTime } from './place-time.js';
+import { createQuality } from '../js/drawquality.js';
 
 const RAD = Math.PI / 180, HOUR = 3600e3, FOV = 70, MOST_PIXELS = 1.6e6, REST = 4000;
 // Which way to look: the most open view towards the south, where the Sun
@@ -27,29 +28,7 @@ export const lookUp = (profile, az) => { const n = profile.length; let top = 0; 
 // factor on the finished picture that comes in through dusk.
 export const nightGain = sunAltitude => 1 + 1.6 * Math.max(0, Math.min(1, (-3 - sunAltitude) / 7));
 
-// The share of the full resolution to draw with while the view moves: in
-// steps, from the times between frames, ms. Lower when most frames are slow (a
-// few long ones do not count); higher again when the frames, with that many
-// more pixels, would still be fast enough.
-export const QUALITIES = [1, .8, .6];
-export function createQuality() {
-  const COUNT = 12, SLOW = 55, SPARE = 45;
-  let step = 0, gaps = [];
-  return {
-    get share() { return QUALITIES[step]; },
-    get lowest() { return step === QUALITIES.length - 1; },
-    add(gap) {
-      gaps.push(gap); if (gaps.length > COUNT) gaps.shift();
-      if (gaps.length < COUNT) return;
-      const usual = [...gaps].sort((a, b) => a - b)[COUNT / 2];
-      if (usual > SLOW && step < QUALITIES.length - 1) step++;
-      else if (step && usual * (QUALITIES[step - 1] / QUALITIES[step]) ** 2 < SPARE) step--;
-      else return;
-      gaps = [];
-    },
-  };
-}
-
+export { createQuality, QUALITIES } from '../js/drawquality.js';
 // Nothing of it is missing, so that it can be kept for good: also the ground's
 // colours, the lakes and their outlines.
 export const wholeLandscape = surface => !!validMountainView({ surface, labels: [] }) && !surface.metrics.water.osm?.error && !surface.metrics.water.osm?.failed && !surface.metrics.landCover.lakes?.error;
@@ -107,7 +86,7 @@ export function createPanorama({ onState = () => {}, kept = async () => null, to
     const full = Math.min(scale, Math.sqrt(MOST_PIXELS / (W * H))), pace = quality[moving], rough = !!pace?.lowest;
     const resolution = pace ? Math.max(Math.min(1, full), full * pace.share) : full;
     const { air, local, clouds, snow: snowLine, wind } = weather(date, moving === 'time'), rotation = cameraRotation(az, height), radius = W / (2 * Math.tan(FOV * RAD / 4)), eye = surface.eye;
-    sky.update(date, surface.place, eye, air, clouds, null);
+    sky.update(date, surface.place, eye, air, clouds, null, { step: 1 });
     const { sun, moon, physical } = sky.lighting(), backdrop = sky.draw({ W, H, radius, rotation, moving: rough, planetNames: false, scale: pace ? resolution : scale });
     const result = renderer.draw({ ...towns(), W, H, radius, rotation, brightened: nightGain(sun.alt), aside, moving: rough, resolution, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [.13, .32, .72], horizon: [.6, .73, .88] } : null, exposure: 2 ** .7,
       nearField: surface.metrics.nearField, eyeElevation: eye, lift: 0, refraction: refractionCoefficient(eye, air, az), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow: snowLine,

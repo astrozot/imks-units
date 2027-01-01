@@ -174,6 +174,25 @@ void main(){
  }
  colour=shadowEncode(tanAlt-best);
 }`;
+// Between the shadows of two directions of the light: the margins mixed, so
+// that the edges move (mixed visibility would fade from one to the other).
+const shadowMixFragment = `#version 300 es
+precision highp float;
+precision highp int;
+${SHADOW_CODEC}
+uniform highp sampler2D from,to;
+uniform float part;
+out vec4 colour;
+float marginOf(sampler2D map){vec2 c=texelFetch(map,ivec2(gl_FragCoord.xy),0).rg;return ((c.r*65280.0+c.g*255.0)/65535.0-0.5)*2.0*SHADOW_SLOPE;}
+void main(){colour=shadowEncode(mix(marginOf(from),marginOf(to),part));}`;
+const ceilingMixFragment = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2DArray from,to;
+uniform float part;
+uniform int ring;
+out vec4 colour;
+void main(){ivec3 i=ivec3(gl_FragCoord.xy,ring);colour=vec4(mix(texelFetch(from,i,0).rg,texelFetch(to,i,0).rg,part),0,1);}`;
 // Shadow ceiling for the air, in the same job and from the same heights as
 // the surface shadows: above each texel, the height of the light ray that
 // grazes the highest occluder toward the light (the ground where lit), and
@@ -2007,7 +2026,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   const waterPass = program(gl, screenVertex, waterFragment), cloudMirrorPass = program(gl, screenVertex, cloudMirrorFragment);
   // Made with the first lights.
   let lampPass = null, streakPass = null, townPass = null, poolPass = null, housePass = null, houseDepthPass = null, shadePass = null, groundShadePass = null, townShade = null, townView = null, pools = null, town = null, townMap = null, lamps = null, streaks = null, lampRevision = 0;
-  const normalPass = program(gl, screenVertex, normalFragment), shadowPass = program(gl, screenVertex, shadowFragment), skyPass = program(gl, screenVertex, skyFragment), fetchPass = program(gl, screenVertex, fetchFragment), swellPass = program(gl, screenVertex, swellFragment), featuresPass = program(gl, screenVertex, featuresFragment), ceilingPass = program(gl, screenVertex, ceilingFragment);
+  const normalPass = program(gl, screenVertex, normalFragment), shadowPass = program(gl, screenVertex, shadowFragment), skyPass = program(gl, screenVertex, skyFragment), shadowMix = program(gl, screenVertex, shadowMixFragment), ceilingMix = program(gl, screenVertex, ceilingMixFragment), fetchPass = program(gl, screenVertex, fetchFragment), swellPass = program(gl, screenVertex, swellFragment), featuresPass = program(gl, screenVertex, featuresFragment), ceilingPass = program(gl, screenVertex, ceilingFragment);
   // Shadow ceilings need half-float render targets; without them the air is unshadowed.
   const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
   let ceilings = null, shownRadius = SUN_RADIUS, shownSpread = SUN_RADIUS;
@@ -2403,11 +2422,14 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   // would come too late and in jumps. Then a quick set is drawn instead: half
   // as fine, only the ground in view, and whole within QUICK_FRAMES frames,
   // whatever the pace. Once the light rests, the full set replaces it.
-  const QUICK_FRAMES = 4, QUICK_MARGIN = 8 * Math.PI / 180, RESTING = 400, RESTING_FRAMES = 12;
-  const moved = { key: '', at: -Infinity, still: 0, on: false };
+  // Where a set takes more than a frame, it is made for where the light will
+  // be once it is shown, and the picture has shadows between the last two sets.
+  const QUICK_FRAMES = 4, MOST_AHEAD = 12, QUICK_MARGIN = 8 * Math.PI / 180, RESTING = 400, RESTING_FRAMES = 12;
+  const moved = { key: '', at: -Infinity, still: 0, on: false, az: 0, alt: 0, pace: null, last: 0, frame: 33 };
   let quick = null, quickShown = false;
   function disposeQuick() {
-    for (const set of quick?.sets ?? []) { set.maps.forEach(t => gl.deleteTexture(t)); set.targets.forEach(f => gl.deleteFramebuffer(f)); if (set.ceiling) gl.deleteTexture(set.ceiling); set.ceilingTargets.forEach(f => gl.deleteFramebuffer(f)); }
+    for (const set of quick ? [...quick.sets, quick.between] : []) {
+      if (!set) continue; set.maps.forEach(t => gl.deleteTexture(t)); set.targets.forEach(f => gl.deleteFramebuffer(f)); if (set.ceiling) gl.deleteTexture(set.ceiling); set.ceilingTargets.forEach(f => gl.deleteFramebuffer(f)); }
     quick = null; quickShown = false;
   }
   function makeQuick() {
@@ -2421,16 +2443,29 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       return { maps, targets, ceiling, ceilingTargets, key: '', wedge: null, radius: SUN_RADIUS, spread: SUN_RADIUS, ceilings: false };
     };
     gl.activeTexture(gl.TEXTURE0);
-    quick = { rings, sizes, ceilingSize, sets: [make(), make()], job: null, serial: 0 };
+    quick = { rings, sizes, ceilingSize, sets: [make(), make(), make()], between: null, make, job: null, serial: 0, part: 1 };
   }
   // Whether the light keeps moving, from one frame of the view to the next.
-  function lightMoves(key, now) {
+  function lightMoves(key, now, { az, alt }) {
+    // Its pace, ° a ms, and the time a frame takes.
+    const passed = now - moved.last; moved.last = now;
+    if (passed > 0 && passed < RESTING) {
+      const turn = ((az - moved.az + 540) % 360 - 180) / passed, rise = (alt - moved.alt) / passed;
+      moved.frame += (passed - moved.frame) * .2;
+      moved.pace = !moved.pace || turn * moved.pace[0] + rise * moved.pace[1] < 0 ? [turn, rise] : [moved.pace[0] + (turn - moved.pace[0]) * .3, moved.pace[1] + (rise - moved.pace[1]) * .3];
+    } else if (passed) moved.pace = null;
+    moved.az = az; moved.alt = alt;
     if (key !== moved.key) { moved.on = !!moved.key && now - moved.at < RESTING; moved.key = key; moved.at = now; moved.still = 0; }
     else if (++moved.still >= RESTING_FRAMES || now - moved.at >= RESTING) moved.on = false;
     return moved.on;
   }
   const covers = (wide, wedge, shift) => !wide.wedge || !!wedge && Math.hypot(shift[0] - wide.shift[0], shift[1] - wide.shift[1]) < 20 && Math.abs(Math.atan2(Math.sin(wedge.az - wide.wedge.az), Math.cos(wedge.az - wide.wedge.az))) + wedge.half <= wide.wedge.half + 1e-6;
-  function quickJob(light, sourceRadius, key, withCeilings, view, shift) {
+  // The light when a set that takes so many frames has been shown as long.
+  function lightAhead({ az, alt }, frames) {
+    const [turn, rise] = (moved.pace ?? [0, 0]).map(v => v * moved.frame * (2 * frames - 1)), less = Math.min(1, MOST_AHEAD / Math.max(1e-9, Math.hypot(turn * Math.cos(alt * Math.PI / 180), rise)));
+    return { az: az + turn * less, alt: alt + rise * less };
+  }
+  function quickJob(light, sourceRadius, key, withCeilings, view, shift, moonSource) {
     if (!quick) makeQuick();
     const wedge = view && view.half + QUICK_MARGIN < 1.5 ? { az: view.az, half: view.half + QUICK_MARGIN } : null, bands = [];
     const add = (k, S, count, ceiling) => {
@@ -2444,10 +2479,10 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     };
     quick.rings.forEach((m, k) => add(k, quick.sizes[k], 8, false));
     if (withCeilings) quick.rings.forEach((m, k) => add(k, quick.ceilingSize, 4, true));
-    return { light, sourceRadius, key, withCeilings, wedge, shift: [...shift], bands, least: Math.ceil(bands.length / QUICK_FRAMES) };
+    return { light, sourceRadius, key, withCeilings, moonSource, wedge, shift: [...shift], bands, least: Math.ceil(bands.length / QUICK_FRAMES) };
   }
   function runQuickJob(count) {
-    const { job, rings } = quick, set = quick.sets[1];
+    const { job, rings } = quick, set = quick.sets[2];
     gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(empty); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, heights); gl.enable(gl.SCISSOR_TEST);
     let done = 0;
     for (const { ceiling, k, x, y, columns, rows } of job.bands.splice(0, count)) {
@@ -2461,15 +2496,42 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     gl.disable(gl.SCISSOR_TEST);
     if (!job.bands.length) {
       for (const t of set.maps) { gl.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D); }
-      Object.assign(set, { key: job.key, wedge: job.wedge, shift: job.shift, radius: job.sourceRadius, spread: shadowSpread(job.light, job.sourceRadius), ceilings: job.withCeilings });
-      quick.sets.reverse(); quick.serial++; quick.job = null; quickShown = true;
+      Object.assign(set, { key: job.key, light: job.light, moonSource: job.moonSource, wedge: job.wedge, shift: job.shift, radius: job.sourceRadius, spread: shadowSpread(job.light, job.sourceRadius), ceilings: job.withCeilings });
+      quick.sets.unshift(quick.sets.pop()); quick.serial++; quick.part = 1; quick.job = null; quickShown = true;
     }
     return done;
   }
+  // How far the light is from the last set but one to the last; the shadows
+  // between them are made when that is between.
+  function quickBetween(light) {
+    const [to, from] = quick.sets; quick.part = 1;
+    if (!from.key || from.moonSource !== to.moonSource || from.ceilings !== to.ceilings) return;
+    const way = to.light.map((v, i) => v - from.light[i]), length = way[0] ** 2 + way[1] ** 2 + way[2] ** 2;
+    // Far apart they have little to do with each other.
+    if (length < 1e-9 || length > .04) return;
+    const part = Math.round(Math.max(0, way.reduce((sum, v, i) => sum + v * (light[i] - from.light[i]), 0) / length) * 200) / 200;
+    if (part >= 1) return;
+    quick.part = part;
+    const key = `${quick.serial} ${part}`, set = quick.between ||= quick.make();
+    if (set.key === key) return;
+    Object.assign(set, { key, radius: to.radius, spread: shadowSpread(light, to.radius), ceilings: to.ceilings });
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.bindVertexArray(empty);
+    const mix = (p, kind, a, b) => { gl.useProgram(p); [a, b].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(kind, t); }); gl.uniform1i(u(p, 'from'), 0); gl.uniform1i(u(p, 'to'), 1); gl.uniform1f(u(p, 'part'), part); };
+    set.maps.forEach((t, k) => {
+      const S = quick.sizes[k]; mix(shadowMix, gl.TEXTURE_2D, from.maps[k], to.maps[k]);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, set.targets[k]); gl.viewport(0, 0, S, S); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D);
+    });
+    if (to.ceilings) {
+      mix(ceilingMix, gl.TEXTURE_2D_ARRAY, from.ceiling, to.ceiling); gl.viewport(0, 0, quick.ceilingSize, quick.ceilingSize);
+      set.ceilingTargets.forEach((f, k) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.uniform1i(u(ceilingMix, 'ring'), k); gl.drawArrays(gl.TRIANGLES, 0, 3); });
+    }
+    gl.activeTexture(gl.TEXTURE0);
+  }
   // The shadows this frame is drawn with: { maps (one a ring), ceiling, … }.
   let lit = { maps: null, ceiling: null, ready: false, key: '', radius: SUN_RADIUS, spread: SUN_RADIUS };
-  function litBy(key, aside) {
-    if (quickShown && !aside && shownKey !== key) { const s = quick.sets[0]; return { maps: s.maps, ceiling: s.ceiling, ready: s.ceilings, key: `quick ${quick.serial}`, radius: s.radius, spread: s.spread }; }
+  function litBy(key, aside, light) {
+    if (quickShown && !aside && shownKey !== key) { quickBetween(light); const s = quick.part < 1 ? quick.between : quick.sets[0]; return { maps: s.maps, ceiling: s.ceiling, ready: s.ceilings, key: `quick ${quick.serial} ${quick.part}`, radius: s.radius, spread: s.spread }; }
     return { maps: null, ceiling: ceilings?.front ?? null, ready: !!ceilings?.ready, key: shownKey, radius: shownRadius, spread: shownSpread };
   }
   const shadowOf = m => lit.maps?.[m.ringIndex] ?? m.shadow;
@@ -2663,12 +2725,19 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const mapLight = lightVector(Math.round(source.az*20)/20, Math.round(source.alt*20)/20), withCeilings = !!(ceilings && atmosphere && !paper), key = JSON.stringify([mapLight, moonSource, withCeilings]);
       let shadowMs = 0, shadowGpuMs = 0, shadowTexels = 0;
       if (shadows && heights) chooseShadows(key, aside);
-      const moves = shadows && !!heights && !aside && lightMoves(key, start) && progressive;
+      const moves = shadows && !!heights && !aside && lightMoves(key, start, source) && progressive;
       const wedge = shadows && heights && !aside && (moves || quickShown) && shownKey !== key ? viewWedge({ W, H, radius, rotation, gnomonic }) : null;
       // Also at rest, if the view turns to what the quick set does not cover.
       const hasty = progressive && !aside && shownKey !== key && (moves || quickShown) && !!heights && shadows;
       if (hasty && moves && job) job = null;
-      if (hasty && !quick?.job && (quick?.sets[0].key !== key || !covers(quick.sets[0], wedge, shift))) { const next = quickJob(mapLight, moonSource ? MOON_RADIUS : SUN_RADIUS, key, withCeilings, wedge, shift); quick.job = next; }
+      if (hasty && !quick?.job && (quick?.sets[0].key !== key || !covers(quick.sets[0], wedge, shift))) {
+        const make = (light, name) => quickJob(light, moonSource ? MOON_RADIUS : SUN_RADIUS, name, withCeilings, wedge, shift, moonSource);
+        let next = make(mapLight, key);
+        const frames = Math.ceil(next.bands.length / Math.max(next.least, Math.floor(pace.rate)));
+        // At rest, or done within this frame: of the light itself.
+        if (moves && frames > 1 && moved.pace && !moved.still) { const to = lightAhead(source, frames); next = make(lightVector(to.az, to.alt), `ahead ${to.az} ${to.alt}`); }
+        quick.job = next;
+      }
       if (!hasty && quick && !aside) { quick.job = null; if (shownKey === key) quickShown = false; }
       if (hasty && (moves || quick.job)) {
         const t0 = performance.now(), probing = paced(t0);
@@ -2693,7 +2762,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         if (profile) { sync(); shadowGpuMs = performance.now() - t0; }
         shadowMs = performance.now() - t0;
       }
-      lit = litBy(key, aside);
+      lit = litBy(key, aside, light);
       // clouds: { layers, origin, drift, light: cloudLight(), scale } from the
       // forecast; their pattern also shades the terrain (shadows).
       const cloudSpec = clouds && !paper && atmosphere && clouds.layers?.length ? clouds : null;

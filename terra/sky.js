@@ -55,6 +55,9 @@ const bvRGB = bv => {
   return ca.map((x, k) => Math.round(x + (cb[k] - x) * u));
 };
 const STAR_COUNT = STARS.length / 4, STAR_COLOR = Array.from({ length: STAR_COUNT }, (_, i) => `${bvRGB(STARS[i * 4 + 3]).join(',')}`);
+// Their directions (J2000, equatorial).
+const STAR_J2000 = new Float64Array(STAR_COUNT * 3);
+for (let i = 0; i < STAR_COUNT; i++) { const ra = STARS[i * 4] * RAD, dec = STARS[i * 4 + 1] * RAD; STAR_J2000.set([Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)], i * 3); }
 
 let moonImage = null;
 // Weather sources, numbered for the sky's cache key.
@@ -79,10 +82,12 @@ export function starMatrix(t, place, { precess = true } = {}) {
 
 export function createSky() {
   const canvas = document.createElement('canvas'), low = document.createElement('canvas');
-  const starVectors = new Float32Array(STAR_COUNT * 3), starMargin = new Float32Array(STAR_COUNT);
+  const starVectors = new Float32Array(STAR_COUNT * 3), starMargin = new Float32Array(STAR_COUNT), starPlaced = new Uint8Array(STAR_COUNT);
   let state = null, version = 0, buffer = null, cloudRenderer = null;
 
-  // Sky radiance (exposed, linear) and luminance (physical) in each table cell.
+  // Sky radiance (exposed, linear) and luminance (physical) in each table cell,
+  // computed when first looked up: a view shows a small part of the sky, and
+  // while time runs every frame has a new one.
   // shade: cloudShade() of the forecast clouds (the air under them is lit
   // by what they let through), or null.
   function skyTable(sky, sunVector, moonVector, sun, moon, shade = null, air = null) {
@@ -99,12 +104,15 @@ export function createSky() {
     // the refracted rays meet the sea (refraction.js); the sky's own rays
     // are straight, so they stay above the geometric horizon.
     const dip = -currentTable(sky.height, air).horizon / RAD, geometric = dipOf(sky.height);
-    for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+    const known = new Uint8Array(COLS * ROWS);
+    const fill = o => {
+      known[o] = 1;
+      const j = Math.floor(o / COLS), i = o - j * COLS;
       // The row at the true horizon looks just above it: a ray exactly at
       // the dip grazes the ground and returns almost no light, which spread
       // as a dark band between the sea and the sky.
       const alt = ALTS[j], view = alt >= 0 ? Math.max(viewAlt(alt, dip), -geometric + 0.002) : Math.max(viewAlt(Math.max(alt, -0.3), dip), -geometric - 0.3);
-      const L = skyRadiance(sky, lightVector(i * AZ_STEP, view), Infinity, shade), o = j * COLS + i;
+      const L = skyRadiance(sky, lightVector(i * AZ_STEP, view), Infinity, shade);
       // Below the true horizon (only seen under the nearest terrain): ground,
       // lightly hazed. Between eye level and the horizon the view still
       // crosses hundreds of kilometres of air: sky, not ground.
@@ -117,27 +125,32 @@ export function createSky() {
       }
       // Physical luminance for the stars (see FLOOR).
       Y[o] = luminance(...light) + luminance(...night) * FLOOR_TO_DARK;
-    }
-    return { X, Y, dip };
+    };
+    return { X, Y, dip, known, fill };
   }
   const sample = (table, az, alt, out) => {
     const c = (((az % 360) + 360) % 360) / AZ_STEP, r = rowOf(tableAlt(alt, table.dip)), i = Math.min(COLS - 2, Math.floor(c)), j = Math.min(ROWS - 2, Math.floor(r)), u = c - i, w = r - j;
-    const a = j * COLS + i, b = a + 1, d = a + COLS, e = d + 1;
+    const a = j * COLS + i, b = a + 1, d = a + COLS, e = d + 1, { known, fill } = table;
+    if (!known[a]) fill(a); if (!known[b]) fill(b); if (!known[d]) fill(d); if (!known[e]) fill(e);
     const f00 = (1 - u) * (1 - w), f10 = u * (1 - w), f01 = (1 - u) * w, f11 = u * w;
     if (out) { for (let k = 0; k < 3; k++) out[k] = table.X[a * 3 + k] * f00 + table.X[b * 3 + k] * f10 + table.X[d * 3 + k] * f01 + table.X[e * 3 + k] * f11; return out; }
     return table.Y[a] * f00 + table.Y[b] * f10 + table.Y[d] * f01 + table.Y[e] * f11;
   };
 
-  // Positions for this minute and place; the table follows the Sun and Moon.
+  // Positions for this time, to `step` seconds, and place; the table follows
+  // the Sun and Moon. A minute is enough for a clock that runs by itself; time
+  // that plays needs a finer step, or the stars move by 1, 2, 1… of them.
   // `air`: atmosphere settings (atmosphere.js), e.g. from the forecast;
   // null for the standard clear sky.
   // clouds: { layers } from the forecast, or null (clear sky).
   // weather: the forecast's refraction profiles (weather.js
   // refractionSource), or null for a standard atmosphere from `air`.
-  function update(date, place, eye, air = null, clouds = null, weather = null) {
+  // refracted: the time whose profiles are used; held while time plays, as
+  // another hour's tables hold the picture up.
+  function update(date, place, eye, air = null, clouds = null, weather = null, { step = 60, refracted = date } = {}) {
     const layers = clouds?.layers?.length ? clouds.layers : null;
-    setWeatherRefraction(weather, +date);
-    const t = Math.floor(date.getTime() / 60000) * 60, key = `${t}:${place[0].toFixed(4)}:${place[1].toFixed(4)}:${Math.round(eye)}:${air ? JSON.stringify(air) : ''}:${layers ? JSON.stringify(layers.map(l => [Math.round(l.base / 20), Math.round(l.top / 20), Math.round(l.cover * 50), l.kind])) : ''}:${weather ? sourceId(weather) : ''}`;
+    setWeatherRefraction(weather, +refracted);
+    const t = Math.floor(date.getTime() / 1000 / step) * step, key = `${t}:${place[0].toFixed(4)}:${place[1].toFixed(4)}:${Math.round(eye)}:${air ? JSON.stringify(air) : ''}:${layers ? JSON.stringify(layers.map(l => [Math.round(l.base / 20), Math.round(l.top / 20), Math.round(l.cover * 50), l.kind])) : ''}:${weather ? `${sourceId(weather)}:${refracted === date ? '' : +refracted}` : ''}`;
     if (state?.key === key) return state;
     // Refraction (degrees) by ray tracing (refraction.js), with the eye's air.
     const refraction = (alt, az) => refractionAt(alt, eye, air, az);
@@ -157,18 +170,21 @@ export function createSky() {
     // stars, up to ~1.5 magnitudes at full Moon and more close to it.
     const moonUp = Math.max(0, Math.sin(moon.trueAlt * RAD)) ** 0.5 * moon.illum, mv = lightVector(moon.az, moon.alt);
     const moonPenalty = (e, n, u) => moonUp ? moonUp * (1 + 2 / (1 + ((1 - (e * mv[0] + n * mv[1] + u * mv[2])) / 0.015) ** 1)) * 0.75 : 0;
-    for (let i = 0; i < STAR_COUNT; i++) {
-      const ra = STARS[i * 4] * RAD, dec = STARS[i * 4 + 1] * RAD, x0 = Math.cos(dec) * Math.cos(ra), y0 = Math.cos(dec) * Math.sin(ra), z0 = Math.sin(dec);
+    // Where a star is seen, and by how much; worked out once it is in view.
+    const placeStar = i => {
+      starPlaced[i] = 1;
+      const x0 = STAR_J2000[i * 3], y0 = STAR_J2000[i * 3 + 1], z0 = STAR_J2000[i * 3 + 2];
       let east = M[0] * x0 + M[1] * y0 + M[2] * z0, north = M[3] * x0 + M[4] * y0 + M[5] * z0, up = M[6] * x0 + M[7] * y0 + M[8] * z0;
       const trueAlt = Math.asin(Math.max(-1, Math.min(1, up))) / RAD;
-      if (trueAlt < -3) { starMargin[i] = -1; continue; }
+      if (trueAlt < -3) { starMargin[i] = -1; return; }
       const az = Math.atan2(east, north), alt = trueAlt + refraction(trueAlt, az / RAD), c = Math.cos(alt * RAD);
       east = Math.sin(az) * c; north = Math.cos(az) * c; up = Math.sin(alt * RAD);
-      starVectors.set([east, north, up], i * 3);
+      starVectors[i * 3] = east; starVectors[i * 3 + 1] = north; starVectors[i * 3 + 2] = up;
       starMargin[i] = limitAt(table, az / RAD, alt) - moonPenalty(east, north, up) - (STARS[i * 4 + 2] + extinction * (airmass(alt) - 1));
-    }
+    };
+    starPlaced.fill(0);
     for (const body of BODIES.slice(2)) { const b = bodies[body]; b.margin = b.alt < -3 ? -1 : limitAt(table, b.az, b.alt) - moonPenalty(...b.vector) - (b.mag + extinction * (airmass(b.alt) - 1)); }
-    state = { key, t, place, eye, air, bodies, physical, table, weather };
+    state = { key, t, place, eye, air, bodies, physical, table, weather, M, placeStar };
     return state;
   }
   // Naked-eye limiting magnitude against the local sky: 6.5 on a dark sky,
@@ -215,7 +231,12 @@ export function createSky() {
     const skyY = (x, y) => { const i = Math.max(0, Math.min(bw - 1, Math.round(x / step))), j = Math.max(0, Math.min(bh - 1, Math.round(y / step))), o = (j * bw + i) * 4; return luminance(data[o], data[o + 1], data[o + 2]) / 255; };
 
     // Stars, then planets: brighter and larger the further above the limit.
+    // Only those within the picture's corners, 40 px and the refraction (2°).
+    const { M, placeStar } = state, corner = (Math.hypot(W, H) / 2 + 57) / radius, reach = Math.cos(Math.min(Math.PI, (gnomonic ? Math.atan(2 * corner) : 2 * Math.atan(corner)) + 2 * RAD));
+    const ahead = [0, 1, 2].map(c => f[0] * M[c] + f[1] * M[3 + c] + f[2] * M[6 + c]);
     for (let i = 0; i < STAR_COUNT; i++) {
+      if (ahead[0] * STAR_J2000[i * 3] + ahead[1] * STAR_J2000[i * 3 + 1] + ahead[2] * STAR_J2000[i * 3 + 2] < reach) continue;
+      if (!starPlaced[i]) placeStar(i);
       const s = starMargin[i]; if (s <= 0) continue;
       const p = project(starVectors[i * 3], starVectors[i * 3 + 1], starVectors[i * 3 + 2]); if (!p) continue;
       point(g, p, s, STAR_COLOR[i]);

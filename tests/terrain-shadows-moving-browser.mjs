@@ -41,13 +41,18 @@ try{
    const settled=pixels(play);let worst=0;for(let i=0;i<right.length;i++)worst=Math.max(worst,Math.abs(right[i]-settled[i]));
    out.push({az,alt,longest,quick,stillQuick,apart:apart(shown,right),shadows:apart(none,right),settledAfter:n,pending:x.shadowsPending,worst,endsQuick:!!x.quickShadows});
   }
+  // While it plays the shadows are where the light is, not where it was: each
+  // picture against the exact one, and against that of four frames before.
+  const follow={now:0,before:0};slow=true;
+  {const o={...view,W:300,H:160,radius:300/(2*Math.tan(70*Math.PI/720)),rotation:lookAt(0,-6)},sun=i=>({az:60+i*.7,alt:10+i*.05}),exact=i=>{full.r.draw({...o,sun:sun(i)});return pixels(full);};
+   for(let i=0;i<30;i++){draw({...o,sun:sun(i)});if(i<16||i%3)continue;const p=pixels(play);follow.now+=apart(p,exact(i)).mean;follow.before+=apart(p,exact(i-4)).mean;}slow=false;}
   // The view turns right after the time has stopped: no ground without its shadows.
   const o={...view,W:300,H:160,radius:300/(2*Math.tan(70*Math.PI/720))};
   for(let i=0;i<6;i++)draw({...o,rotation:lookAt(0,-5),sun:{az:200+i,alt:15}});
   let x;for(let i=0;i<9;i++)x=draw({...o,rotation:lookAt(180,-5),sun:{az:205,alt:15}});
   const turned=pixels(play);full.r.draw({...o,rotation:lookAt(180,-5),sun:{az:205,alt:15}});
   const error=play.c.getContext('webgl2').getError();full.r.destroy();play.r.destroy();
-  return{out,turned:{quick:!!x.quickShadows,...apart(turned,pixels(full))},error};
+  return{out,follow,turned:{quick:!!x.quickShadows,...apart(turned,pixels(full))},error};
  });
  console.log(JSON.stringify(results));
  assert.equal(results.error,0);
@@ -57,5 +62,6 @@ try{
   assert.ok(r.apart.mean<r.shadows.mean*.15,`Quick shadows must look like the full ones: ${JSON.stringify(r)}`);
   assert.ok(!r.pending&&!r.endsQuick&&r.worst<=1,`At rest the full shadows come back: ${JSON.stringify(r)}`);
  }
+ assert.ok(results.follow.now<results.follow.before*.3,`Shadows must not lag behind the light: ${JSON.stringify(results.follow)}`);
  assert.ok(results.turned.mean<2,`Turning must not uncover ground without shadows: ${JSON.stringify(results.turned)}`);
 }finally{await browser.close();await new Promise(r=>server.close(r));}
