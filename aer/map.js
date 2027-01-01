@@ -32,7 +32,35 @@ export function mapStyle(theme) {
 }
 export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); return { centre: [c.lat, c.lng], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] }; };
 
+// What a tap chooses: the place whose name is on the map under the finger, or
+// the point itself.
 const PLACES = ['cities', 'towns', 'villages'], NEAR = 24;
+function placeAt(map, { point: { x, y }, lngLat }) {
+  const away = f => { const p = map.project(f.geometry.coordinates); return Math.hypot(p.x - x, p.y - y); };
+  const named = map.queryRenderedFeatures([[x - NEAR, y - NEAR], [x + NEAR, y + NEAR]], { layers: PLACES.filter(id => map.getLayer(id)) }).map(f => ({ f, d: away(f) })).sort((a, b) => a.d - b.d)[0]?.f;
+  const [lon, lat] = named?.geometry.coordinates ?? lngLat.wrap().toArray();
+  return { name: named ? named.properties['name:latin'] || named.properties.name : null, lat: +lat.toFixed(5), lon: +lon.toFixed(5) };
+}
+// The same map without the weather, only to choose a place: one tap does, two
+// zoom in, so the first waits for a second.
+export function placePicker({ maplibregl, container, theme, place, onPick }) {
+  const map = new maplibregl.Map({ container, style: mapStyle(theme), center: [place.lon, place.lat], zoom: 8, minZoom: 1, maxZoom: 14, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false });
+  map.touchZoomRotate.disableRotation();
+  const dot = document.createElement('div'); dot.className = 'dot';
+  const marker = new maplibregl.Marker({ element: dot }).setLngLat([place.lon, place.lat]).addTo(map);
+  let tap = 0;
+  const forget = () => { clearTimeout(tap); marker.setLngLat([place.lon, place.lat]); };
+  map.on('click', event => {
+    clearTimeout(tap);
+    if (map.isZooming()) return;
+    const chosen = placeAt(map, event);
+    marker.setLngLat([chosen.lon, chosen.lat]);
+    tap = setTimeout(() => onPick(chosen), 300);
+  });
+  map.on('dblclick', forget); map.on('zoomstart', forget);
+  map.on('error', event => console.info('Map:', event.error?.message));
+  return { map, remove() { clearTimeout(tap); map.remove(); } };
+}
 const ISOBARS = ['isobars-fine', 'isobars', 'isobar-fine-names', 'isobar-names', 'centres'], FINE = 5.5;
 // `pack`: a weatherPack; tapped(point): whether something else there takes the tap; onRest(on): the moving wind rests. draw({ layer, time, height, kind, letters, quick }) shows a layer at a time (the wind at a height, m; 0 the ground; one `kind`
 // of pollen; `letters` for highs and lows; `quick`: the time is moving, so coarser colours and no numbers on the lines) and
@@ -96,14 +124,9 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
   map.getContainer().addEventListener('pointerdown', () => { waking = idle; }, true);
   const show = (id, on) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
 
-  // A tap chooses the place there: a name on the map under the finger, or
-  // the point itself.
   map.on('click', event => {
     if (waking || tapped(event.point)) return;
-    const { x, y } = event.point, named = map.queryRenderedFeatures([[x - NEAR, y - NEAR], [x + NEAR, y + NEAR]], { layers: PLACES })
-      .map(f => ({ f, d: Math.hypot(map.project(f.geometry.coordinates).x - x, map.project(f.geometry.coordinates).y - y) })).sort((a, b) => a.d - b.d)[0]?.f;
-    if (named) { const [lon, lat] = named.geometry.coordinates; onPick({ name: named.properties['name:latin'] || named.properties.name, lat, lon }); }
-    else onPick({ name: null, lat: event.lngLat.lat, lon: event.lngLat.lng });
+    onPick(placeAt(map, event));
   });
   return {
     map,

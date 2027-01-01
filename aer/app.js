@@ -15,7 +15,7 @@ import { parseCoordinates, formatCoordinates } from '../terra/coordinates.js';
 import { APP_SHELL_VERSION, WEATHER_PACK } from './config.js';
 import { placeTime, HOUR, DAY } from './place-time.js';
 import { packAhead } from './pack-ahead.js';
-import { weatherMap, viewOf } from './map.js';
+import { weatherMap, placePicker, viewOf } from './map.js';
 import { RATES, ratePlace, rainGradient, chanceAlone, cover, ranks, inkOf, SIDE } from './rain.js';
 import { SCALES, gradientOf, cloudColor, riskColor, fogColor, pollenColor } from './fields.js';
 import { symbol } from './symbols.js';
@@ -111,7 +111,7 @@ function openMap() {
   const camera = remembered('camera', null);
   weather = weatherMap({ maplibregl: globalThis.maplibregl, container: 'map', theme: theme(), pack, center: camera?.center ?? [place.lon, place.lat], zoom: camera?.zoom ?? 6.2,
     tapped: point => { const s = stationsLayer?.at(point); if (s) stationsPage.show(s); return !!s; },
-    onPick: p => choose({ ...p, lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5) }, { move: false }),
+    onPick: p => choose(p, { move: false }),
     onRest: on => { $('map-note').textContent = on ? t('Paused to save battery: touch the map to resume.') : ''; } });
   map = weather.map;
   weather.place(place, false);
@@ -972,10 +972,13 @@ function results(list, hint = '') {
 function find() {
   clearTimeout(typing); asking?.abort(); asking = null;
   const text = input.value.trim(), point = parseCoordinates(text);
+  // The weather map takes taps itself.
+  $('open-picker').hidden = !!text || mapShown();
   if (point) return results([{ name: null, lat: point[0], lon: point[1] }]);
   if (!text) {
     const mine = favourites().map(p => ({ ...p, favourite: true })), past = searches().filter(p => !mine.some(f => samePlace(f, p)));
-    if (!mine.length) return results(past, past.length ? 'Recent searches' : '');
+    // The forecast has the favourites in a row of its own.
+    if (!mine.length || document.body.dataset.view === 'forecast') return results(past, past.length ? 'Recent searches' : '');
     return results([...mine, ...(past.length ? [{ heading: 'Recent searches' }, ...past] : [])], 'Favourites');
   }
   if (text.length < 3) return results([], 'Type at least 3 letters');
@@ -998,6 +1001,15 @@ search.addEventListener('keydown', event => { if (event.key === 'Escape') { even
 search.addEventListener('focusout', event => { if (event.relatedTarget && !search.contains(event.relatedTarget)) closeSearch(); });
 globalThis.visualViewport?.addEventListener('resize', fitSearch);
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', event => { if (event.target === d) d.close(); });
+// A plain map to choose a place on, made when opened and gone when closed.
+let picker = null;
+$('open-picker').onclick = () => {
+  closeSearch(); $('picker').showModal();
+  $('picker-note').textContent = navigator.onLine === false ? t('The map needs a connection') : '';
+  picker = placePicker({ maplibregl: globalThis.maplibregl, container: 'picker-map', theme: theme(), place, onPick: p => { $('picker').close(); choose(p); } });
+};
+$('picker').querySelector('.close').onclick = () => $('picker').close();
+$('picker').addEventListener('close', () => { picker?.remove(); picker = null; });
 // The same from the bar at the top and from the search.
 $('here').onclick = $('locate').onclick = () => {
   if (!navigator.geolocation) return brieflyNote('Your position is not available');
@@ -1013,5 +1025,5 @@ load();
 // ---- New versions ----
 if ('serviceWorker' in navigator) offerUpdates(navigator.serviceWorker.register('./sw.js'), { version: APP_SHELL_VERSION, box: $('update') });
 // For tests.
-export { map, panorama, observed, stationsPage, stationsLayer, setTime, drawMap };
+export { map, picker, panorama, observed, stationsPage, stationsLayer, setTime, drawMap };
 export const state = () => ({ place, time, moment, mapTime, stops, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded });

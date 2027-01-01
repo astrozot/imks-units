@@ -192,11 +192,13 @@ streaks for more rain, slanted by the wind. Pictures are kept on
 the device and show at once the next time, while the terrain is prepared.
 
 **Place**: search a name or coordinates (Photon, OpenStreetMap; the lens widens
-into a bar, which lists the recent searches while it is empty), tap the map,
+into a bar, which lists the recent searches while it is empty), tap the weather
+map, or a plain one opened from the empty search (two taps zoom in),
 or use your position (◎ at the top, or in the search). The name of the place is under the time.
 The star beside it adds it to the **favourites**, or removes it; a place without a
 name asks for one. They are a row over the hours of the forecast, where a tap
-changes place and keeps the time, and come first in the empty search. They are
+changes place and keeps the time; in the other views, which have no such row,
+they come first in the empty search. They are
 kept in this browser, apart from Terra's. The finished landscapes of the last 4
 favourites used, and of the last 2 other places seen, are kept too
 (`landscapes.js`, about 10 MB each): their panorama

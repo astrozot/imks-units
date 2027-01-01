@@ -286,20 +286,30 @@ try {
   await page.keyboard.press('Escape'); await closed(); await page.click('#place-name'); await page.click('#close-search'); await closed(); await page.click('#open-search'); await page.mouse.click(200, 700); await closed(); assert.ok(!await page.isVisible('#search-input'));
   // Coordinates, and the recent searches when nothing is typed.
   await page.click('#open-search'); assert.equal(await page.textContent('#search-hint'), 'Recent searches'); assert.equal(await page.textContent('#search-results'), 'Athína <b>Town or village · Greece');
+  // A plain map to tap: two taps only zoom, one chooses and closes it; the cross leaves the place.
+  const ready = () => settle(() => A.picker?.map.isStyleLoaded()), centre = async () => { const b = await page.locator('#picker-map').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  await page.click('#open-picker'); await ready(); await closed(); if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/picker.png` }); }
+  await page.mouse.dblclick(...await centre()); await settle(() => A.picker.map.getZoom() > 8.9 && !A.picker.map.isZooming()); await page.waitForTimeout(500); assert.ok(await page.isVisible('#picker')); assert.equal((await state()).place.lat, 37.98);
+  await page.click('#picker .close'); await settle(() => A.picker === null); assert.equal((await state()).place.lat, 37.98);
+  await page.click('#open-search'); await page.fill('#search-input', 'a'); assert.ok(!await page.isVisible('#open-picker')); await page.fill('#search-input', ''); await page.click('#open-picker'); await ready();
+  { const [x, y] = await centre(); await page.mouse.click(x + 60, y); } await settle(() => A.picker === null && A.state().place.lon > 23.8 && A.state().hours.length); assert.equal((await state()).place.name, null); assert.ok(!await page.isVisible('#picker'));
+  await page.click('#open-search');
   await page.fill('#search-input', '45.8835, 10.8415'); await page.click('#search-results button'); await settle(() => A.state().place.lat === 45.8835 && A.state().hours.length);
   // Here, from the bar at the top.
   await page.click('#here'); await settle(() => A.state().place.lat === 46.07 && A.state().hours.length); assert.equal(await text('place-name'), 'My location'); assert.ok(await page.isEnabled('#here'));
   // A tap on the map.
   await view('map'); await settle(() => A.map?.isStyleLoaded()); await page.mouse.click(120, 200); await settle(() => A.state().place.lat !== 46.07 && A.state().hours.length); assert.equal((await state()).place.name, null); assert.match(await text('place-name'), /\d/);
   // Neither the position nor the tap is a search.
-  await page.click('#open-search'); assert.equal(await page.locator('#search-results button').count(), 2); if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/search-map.png` }); } await page.keyboard.press('Escape');
+  await page.click('#open-search'); assert.equal(await page.locator('#search-results button').count(), 2); assert.ok(!await page.isVisible('#open-picker')); if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/search-map.png` }); } await page.keyboard.press('Escape');
 
   // Favourites: the star asks a name for a point without one, the row changes place and keeps the time.
   const row = () => page.$$eval('#favourites button', all => all.map(b => [b.textContent, b.getAttribute('aria-current')])), named = answer => page.once('dialog', d => answer === null ? d.dismiss() : d.accept(answer));
   await view('forecast'); assert.ok(!await page.isVisible('#favourites')); named(null); await page.click('.named .star'); assert.deepEqual(await row(), []);
   named('Home <b>'); await page.click('.named .star'); assert.deepEqual(await row(), [['Home <b>', 'true']]); assert.equal(await text('place-name'), 'Home <b>'); const home = (await state()).place;
+  // The empty search has them only where that row is not.
+  await page.click('#open-search'); assert.equal(await page.textContent('#search-hint'), 'Recent searches'); assert.ok(!(await page.textContent('#search-results')).includes('Home')); await page.keyboard.press('Escape'); await closed(); await view('almanac');
   await page.click('#open-search'); assert.equal(await page.textContent('#search-hint'), 'Favourites'); assert.deepEqual(await page.$$eval('#search-results li', all => all.map(e => e.className || e.querySelector('b').textContent)).then(all => all.slice(0, 3)), ['Home <b>', 'heading', '45°53\'00.6"N 10°50\'29.4"E']);
-  await page.click('#search-results li:last-child button'); await settle(() => A.state().place.lat === 37.98 && A.state().hours.length); assert.deepEqual(await row(), [['Home <b>', 'false']]);
+  await page.click('#search-results li:last-child button'); await settle(() => A.state().place.lat === 37.98 && A.state().hours.length); await view('forecast'); assert.deepEqual(await row(), [['Home <b>', 'false']]);
   await page.click('.named .star'); assert.deepEqual(await row(), [['Home <b>', 'false'], ['Athína <b>', 'true']]);
   if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/favourites.png` }); await page.click('#open-search'); await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/favourites-search.png` }); await page.keyboard.press('Escape'); await closed(); }
   await page.evaluate(() => A.setTime(A.state().hours[5].t)); const then = (await state()).time; await page.click('#favourites button'); await settle(() => A.state().place.name === "Home <b>" && A.state().hours.length); assert.equal((await state()).time, then); assert.deepEqual((await state()).place, home);

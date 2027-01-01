@@ -34,7 +34,7 @@
     <div id="search-shade" hidden></div>
     <div id="search" role="search">
       <div class="field"><button id="open-search" type="button" class="icon" aria-expanded="false" aria-controls="search" aria-label="Choose a place" title="Choose a place"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 5 5"/></svg></button><input id="search-input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Towns, summits, lakes or coordinates" aria-label="Choose a place"><button id="locate" type="button" class="icon" aria-label="My location" title="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button><button id="close-search" type="button" class="icon" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-      <div id="found"><p id="search-hint" role="status"></p><ul id="search-results" translate="no"></ul></div>
+      <div id="found"><button id="open-picker" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-4-5-6.500-8-6.500-11.500a6.500 6.500 0 0 1 13 0C18.500 13 16 16 12 21Z" stroke-linejoin="round"/><circle cx="12" cy="9.500" r="2.200"/></svg><span>Choose a place on the map</span></button><p id="search-hint" role="status"></p><ul id="search-results" translate="no"></ul></div>
     </div>
   </header>
 
@@ -125,6 +125,7 @@
   </nav>
 
   <dialog id="maps" aria-label="Map layer"><div id="layers" role="radiogroup" aria-label="Map layer"></div></dialog>
+  <dialog id="picker" aria-labelledby="picker-title"><div class="sheet-head"><h2 id="picker-title">Choose a place on the map</h2><button type="button" class="icon close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p id="picker-note" role="status"></p><div id="picker-map"></div><p class="map-credit" translate="no">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://mapterhorn.com/attribution/">Mapterhorn</a></p></dialog>
   <dialog id="station" aria-labelledby="station-name"><div class="sheet-head"><h2 id="station-name" translate="no"></h2><button type="button" class="icon close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="sheet-body" translate="no"></div></dialog>
   <script src="../js/startup.js" data-worker="sw.js"></script>
   <script src="../terra/vendor/maplibre-gl.js"></script>
