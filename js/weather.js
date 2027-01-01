@@ -105,7 +105,7 @@ async function download(points, { elevations = null, hourly = HOURLY, air = true
   return out;
 }
 
-async function readCached(k, cacheName = WEATHER_CACHE) {
+export async function readCached(k, cacheName = WEATHER_CACHE) {
   try {
     const response = await (await caches.open(cacheName)).match(cacheURL(k));
     const value = response && await response.json();
@@ -114,7 +114,7 @@ async function readCached(k, cacheName = WEATHER_CACHE) {
 }
 // Store, then keep only the newest `keep` entries that `prunable` accepts
 // (Cache Storage lists in insertion order).
-async function store(k, value, { cacheName = WEATHER_CACHE, keep = KEEP, prunable = () => true } = {}) {
+export async function store(k, value, { cacheName = WEATHER_CACHE, keep = KEEP, prunable = () => true } = {}) {
   try {
     const cache = await caches.open(cacheName);
     await cache.put(cacheURL(k), new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } }));
@@ -128,6 +128,8 @@ async function store(k, value, { cacheName = WEATHER_CACHE, keep = KEEP, prunabl
 // setting globalThis.IMKS_WEATHER_ONLINE.
 const automated = () => typeof navigator !== 'undefined' && navigator.webdriver === true && !globalThis.IMKS_WEATHER_ONLINE;
 const isOffline = offline => offline || automated() || (typeof navigator !== 'undefined' && navigator.onLine === false);
+
+export { isOffline as weatherOffline };
 
 const pending = new Map();
 // The forecast for [lat, lon] at an elevation (metres; omitted: the
@@ -255,13 +257,14 @@ function meanDirection(rows) {
 // A forecast with the medians of the models at each hour (loadModels), and:
 // `models`: [{ id: °C }], `amounts`: [{ id: mm }], `ranges`: [{ precipitation,
 // wind, gusts: [lowest, highest] }] an hour. What fewer than two models have
-// stays its own. How warm it feels moves with the temperature.
+// stays its own. How warm it feels moves with the temperature. `adjust`, of
+// terraintemperature.js: what it adds to the median temperature is in `adjusted` (°C).
 const MEDIANS = ['temperature', 'cloud', 'cloudLow', 'cloudMid', 'cloudHigh', 'wind', 'gusts', 'freezingLevel'];
 const RANGES = ['precipitation', 'wind', 'gusts'];
 const shifted = (apparent, from, to) => apparent == null || from == null || to == null ? apparent ?? null : apparent + to - from;
-export function withMedian(forecast, { time, models }) {
+export function withMedian(forecast, { time, models }, adjust = null) {
   const at = new Map(time.map((s, i) => [s, i])), ids = Object.keys(models), names = Object.keys(COMPARED);
-  const out = { ...forecast, models: [], amounts: [], ranges: [] };
+  const out = { ...forecast, models: [], amounts: [], ranges: [], ...(adjust ? { adjusted: [] } : {}) };
   for (const name of names) out[name] = [...forecast[name] ?? []];
   forecast.time.forEach((s, i) => {
     const j = at.get(s), all = ids.map(id => [id, Object.fromEntries(names.map(name => [name, models[id][name]?.[j]]))]), rows = all.map(([, r]) => r);
@@ -269,6 +272,7 @@ export function withMedian(forecast, { time, models }) {
     out.models.push(each('temperature')); out.amounts.push(each('precipitation'));
     out.ranges.push(Object.fromEntries(RANGES.map(name => [name, known(rows, name)]).filter(([, v]) => v.length > 1).map(([name, v]) => [name, [Math.min(...v), Math.max(...v)]])));
     for (const name of MEDIANS) { const v = known(rows, name); if (v.length > 1) out[name][i] = median(v); }
+    if (adjust) { const change = known(rows, 'temperature').length > 1 ? adjust(s, out.models[i], each('wind'), out.temperature[i]) : 0; out.adjusted.push(change); if (change) out.temperature[i] += change; }
     if (known(rows, 'wind').length > 1) out.windDirection[i] = meanDirection(rows) ?? out.windDirection[i] ?? null;
     if (known(rows, 'precipitation').length > 1) for (const [name, v] of Object.entries(weatherOf(rows, out.temperature[i], out.cloud[i]))) out[name][i] = v;
   });
@@ -278,12 +282,13 @@ export function withMedian(forecast, { time, models }) {
 // The forecast of a place (as loadForecast, whose options it takes) with the
 // medians of the models, all at the same elevation; `count`: how many models.
 // Without two models, or with only a nearby saved forecast, it is
-// loadForecast's own. Old models only beside a forecast as old.
+// loadForecast's own. Old models only beside a forecast as old. `adjuster`:
+// terrainAdjuster (terraintemperature.js), to correct the temperatures.
 const MODELS_OLDER = 6 * HOUR;
-export async function loadMedianForecast(place, { timeout = 8000, ...options } = {}) {
-  const [own, all] = await Promise.all([loadForecast(place, options), loadModels(place, { ...options, timeout }).catch(() => null)]);
+export async function loadMedianForecast(place, { timeout = 8000, adjuster = null, ...options } = {}) {
+  const [own, all, adjust] = await Promise.all([loadForecast(place, options), loadModels(place, { ...options, timeout }).catch(() => null), adjuster?.(place, options).catch(() => null)]);
   const count = Object.keys(all?.models ?? {}).length;
-  return count < 2 || own.nearby || all.fetched <= own.fetched - MODELS_OLDER ? own : { ...withMedian(own, all), count };
+  return count < 2 || own.nearby || all.fetched <= own.fetched - MODELS_OLDER ? own : { ...withMedian(own, all, adjust?.(own.elevation, all.fetched)), count };
 }
 // The precipitation of several hours, from their `amounts`: { median, low,
 // high, count } of the models' own totals, or null with fewer than two that have all

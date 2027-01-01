@@ -150,6 +150,13 @@ Where fewer than four models have the whole day (from the fifth on, about), it i
 the median of ECMWF's 51 ensemble forecasts, its range without the most extreme
 tenth on either side. "≥ 1 mm" is the share of those 51 with so much in the whole
 day; the chance under each hour is of that hour (or step) only, and of any rain.
+In and around the Alps the median temperature is then corrected for the terrain, up to
+4 days ahead and less and less over the fifth (`../js/terraintemperature.js`,
+[how good it is](../ACCURACY.md)): without ICON-CH1, which the archive it was fitted
+on does not have. The list of models then says "adjusted", and the lowest and highest
+temperatures move with it. Without ICON-CH2, ICON-EU, IFS and GFS, or without the
+ground around the place, it stays the median. Wind is not corrected: that made some
+summits worse.
 With fewer than two models, and for the rest (humidity, visibility, UV), it is
 Open-Meteo's best model for the place. The panorama's clouds have the heights of
 that model and the amounts of the medians.

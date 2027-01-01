@@ -698,7 +698,7 @@ function inspect(event) {
   showPoint({ lat, lon, title, kind, subclass: p.subclass || p.class, rows, elevation: Number.isFinite(+p.ele) && p.ele !== null && p.ele !== '' ? +p.ele : null, note: waterNote(p.subclass) || waterNote(p.class) });
 }
 const waterNote = type => ['drinking_water', 'water_point', 'spring'].includes(type) ? 'Mapped water point: current supply and potability are not verified.' : '';
-const pointWeather = weatherPanel($('point-weather'));
+const pointWeather = weatherPanel($('point-weather'), { tile: (x, y, zoom) => demTile(x, y, zoom) });
 let shownPoint = null, sharedPlace = null;
 function showPoint(options) {
   shownPoint = options;

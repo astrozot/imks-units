@@ -3,10 +3,12 @@
 // hours), one day at a time, every hour or every 3 hours (the switch in the
 // strip's corner, remembered). Temperatures are the air's, with how warm it
 // feels (apparent temperature) under them. The values are the medians of the
-// models that cover the place. Data from js/weather.js (shared with Coelum
+// models that cover the place, the temperature in the Alps corrected for the
+// terrain. Data from js/weather.js (shared with Coelum
 // and Aer).
 import { t, getLocale, onLanguageChange } from '../js/i18n.js';
 import { loadMedianForecast, totalOf, forecastAt, forecastHours, weatherKind, uvLevel, airLevel, pollutants, WEATHER_ATTRIBUTION, WEATHER_SOURCE_URL } from '../js/weather.js';
+import { terrainAdjuster } from '../js/terraintemperature.js';
 
 const HOUR = 3600e3;
 const pad = n => String(n).padStart(2, '0');
@@ -138,7 +140,8 @@ const savedStep = () => { try { return localStorage.getItem(STEP_KEY) === '3' ? 
 const age = ms => ms < 90e3 ? t('just now') : ms < 90 * 60e3 ? tf('{1} min ago', Math.round(ms / 60e3)) : ms < 36 * HOUR ? tf('{1} h ago', Math.round(ms / HOUR)) : tf('{1} days ago', Math.round(ms / 86400e3));
 
 // root: the <details> element. show(lat, lon, elevation promise) fills it.
-export function weatherPanel(root) {
+// `tile`: (x, y, zoom) → the pixels of an elevation tile, { size, data }.
+export function weatherPanel(root, { tile } = {}) {
   const summary = root.querySelector('summary .wx-now'), list = root.querySelector('.wx-days'), source = root.querySelector('.wx-source'), air = root.querySelector('.wx-air');
   let job = 0, forecast = null, step = savedStep();
   const legend = () => `<li class="wx-legend"><button type="button" class="wx-step" aria-pressed="${step === 3}" title="${t('Every hour or every 3 hours')}">${step}h</button><span class="wx-icon" aria-hidden="true"></span><b aria-hidden="true">°C<small>${t('feels')}</small></b><span class="wx-rain" aria-hidden="true">mm<small>${t('chance')}</small></span><span class="wx-wind" aria-hidden="true">km/h<small>${t('gusts')}</small></span>${UV_AIR_LEGEND}</li>`;
@@ -193,7 +196,7 @@ export function weatherPanel(root) {
     }).join('');
     if (list.firstElementChild) toggleDay(list.firstElementChild, true);
     const near = !f.nearby ? '' : f.nearby.km < 1 ? ` ${t("(from the saved area's forecast here, adjusted for elevation)")}` : ` ${tf("(from the saved area's forecast {1} km away, adjusted for elevation)", f.nearby.km.toFixed(0))}`;
-    source.innerHTML = `${tf(f.stale ? 'Forecast for {1} m{2}, updated {3} (may be outdated).' : 'Forecast for {1} m{2}, updated {3}.', Math.round(f.elevation).toLocaleString(getLocale()), near, age(now - f.fetched))}${f.count ? ` ${tf('Median of up to {1} models.', f.count)}` : ''} ${t('Tap a day for its hours (today: the next 24), every hour or every 3 hours (the switch in the corner). Temperatures in the air, with how warm it feels (humidity, wind, sunshine) under them. Hours: precipitation in mm and its chance, wind and gusts in km/h, UV index (at this elevation), European air quality index (CAMS, 5 days, for the air near the valley floor: usually cleaner higher up, except ozone).')} <a href="${WEATHER_SOURCE_URL}" target="_blank" rel="noopener">${WEATHER_ATTRIBUTION}</a>.`;
+    source.innerHTML = `${tf(f.stale ? 'Forecast for {1} m{2}, updated {3} (may be outdated).' : 'Forecast for {1} m{2}, updated {3}.', Math.round(f.elevation).toLocaleString(getLocale()), near, age(now - f.fetched))}${f.count ? ` ${tf('Median of up to {1} models.', f.count)}` : ''}${f.adjusted?.some(Boolean) ? ` ${t('Temperatures are adjusted for the terrain in the first days.')}` : ''} ${t('Tap a day for its hours (today: the next 24), every hour or every 3 hours (the switch in the corner). Temperatures in the air, with how warm it feels (humidity, wind, sunshine) under them. Hours: precipitation in mm and its chance, wind and gusts in km/h, UV index (at this elevation), European air quality index (CAMS, 5 days, for the air near the valley floor: usually cleaner higher up, except ozone).')} <a href="${WEATHER_SOURCE_URL}" target="_blank" rel="noopener">${WEATHER_ATTRIBUTION}</a>.`;
     root.dataset.state = f.stale ? 'stale' : 'ready';
   }
   async function show(lat, lon, elevation) {
@@ -202,7 +205,7 @@ export function weatherPanel(root) {
     summary.textContent = t('Loading the forecast…'); list.replaceChildren(); source.textContent = ''; if (air) air.hidden = true;
     try {
       const h = await elevation;
-      const f = await loadMedianForecast([lat, lon], { elevation: Number.isFinite(h) ? h : null });
+      const f = await loadMedianForecast([lat, lon], { elevation: Number.isFinite(h) ? h : null, adjuster: (place, options) => terrainAdjuster(place, { ...options, tile }) });
       if (mine === job) render(f);
     } catch (error) {
       if (mine !== job) return;

@@ -5,6 +5,7 @@ import { addMessages, initLanguage, getLanguage, onLanguageChange, languageOptio
 import { messages as terraMessages, translatedParts } from '../terra/translations.js';
 import { messages } from './translations.js';
 import { loadForecast, loadModels, loadModelForecast, loadEnsemble, withMedian, withModel, totalOf, ensembleTotal, DAY_WET, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
+import { terrainAdjuster } from '../js/terraintemperature.js';
 import { createPrecipitation } from '../js/precipitation.js';
 import { dayChart, columns } from './daychart.js';
 import { uvCell, airCell } from '../terra/weather-ui.js';
@@ -541,7 +542,7 @@ function numbers() {
   const h = nearest(time);
   showWhen();
   strip.setAttribute('aria-label', t('Time')); strip.setAttribute('aria-valuemax', String(Math.max(0, hours.length - 1))); strip.setAttribute('aria-valuenow', String(Math.max(0, hours.indexOf(h))));
-  const spread = Object.values(h?.models ?? {}).map(v => Math.round(v)), range = $('now-range');
+  const spread = modelDegrees(h).map(v => Math.round(v)), range = $('now-range');
   range.textContent = spread.length > 1 ? rangeText(Math.min(...spread), Math.max(...spread)) : '';
   range.title = t('Lowest and highest of the models'); range.setAttribute('aria-label', `${range.title}: ${range.textContent}`);
   showModels(h);
@@ -553,6 +554,9 @@ function numbers() {
     : [(h.precipitation >= .1 || h.ranges.precipitation?.[1] >= .1) && `${tenths(h.precipitation)} mm${among(h.ranges.precipitation, tenths)}`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && say('Wind {1} km/h {2}, gusts {3}', `${Math.round(h.wind)}${among(h.ranges.wind)}`, compass(h.windDirection), `${Math.round(h.gusts)}${among(h.ranges.gusts)}`)].filter(Boolean).join(' · ');
   for (const d of $('days').querySelectorAll('.d')) d.setAttribute('aria-current', String(+d.dataset.day === clock.dayOf(time)));
 }
+// The temperatures of the models at an hour, moved like their median by the
+// correction for the terrain; as they are beside those of a chosen one.
+const modelDegrees = h => Object.values(h?.models ?? {}).map(v => v + (model in h.models ? 0 : h.adjusted));
 // The lowest and the highest of the models, after a value; nothing where they agree.
 const tenths = mm => mm < .05 ? '0' : mm < 10 ? mm.toFixed(1) : String(Math.round(mm));
 const among = (range, text = v => String(Math.round(v))) => { const [low, high] = (range ?? [0, 0]).map(text); return low === high ? '' : ` (${low}–${high})`; };
@@ -564,7 +568,7 @@ function showModels(h) {
   const select = $('model'), has = h.models ?? {}, count = Object.keys(has).length, degrees = v => ` · ${Math.round(v)}°`;
   $('model-row').hidden = !hours.some(x => x.models && Object.keys(x.models).length);
   const list = h.maybe ? [[model, t('Only the chance of rain, from 51 forecasts')]] : [
-    ['', count > 1 ? say('Median of {1} models', count) + degrees(h.median) : t('Best model for the place')],
+    ['', count > 1 ? say(h.adjusted ? 'Median of {1} models, adjusted' : 'Median of {1} models', count) + degrees(h.median) : t('Best model for the place')],
     ...PLACE_MODELS.filter(m => m.id in has || m.id === model).map(m => [m.id, m.id in has ? `${m.name} (${m.by})${degrees(has[m.id])}` : say('{1}: not at this time', m.name)])];
   const key = JSON.stringify(list);
   if (select.dataset.list !== key) { select.dataset.list = key; select.replaceChildren(...list.map(([value, text]) => Object.assign(node('option', text), { value }))); }
@@ -708,7 +712,7 @@ function showChart() {
   if (!row) { openDay = null; return; }
   const [start, end] = dayEnds(openDay), chart = node('div', '', 'chart');
   const own = hours.filter(h => !h.maybe && clock.dayOf(h.t) === openDay), { few } = totalsOf(own);
-  chart.innerHTML = dayChart({ hours: own, start, end, width: Math.max(280, Math.min(720, list.clientWidth - 32)),
+  chart.innerHTML = dayChart({ hours: own.map(h => ({ ...h, models: modelDegrees(h) })), start, end, width: Math.max(280, Math.min(720, list.clientWidth - 32)),
     text: { title: `${clock.day(clock.at(openDay, 12))}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: t('Temperature, °C'), rain: t('Rain, mm'), wind: t('Wind, km/h'), gusts: t('gusts'), hour: clock.hour } });
   chart.append(node('p', t('Shading and thin strokes: from the lowest to the highest of the models.')));
   if (few) chart.append(node('p', say('Only {1} models have this whole day, so its hours are uncertain and may not add up to its amount, which is from 51 forecasts.', few), 'few'));
@@ -775,16 +779,16 @@ const thisHour = () => Math.floor(Date.now() / HOUR) * HOUR;
 function hoursOf(forecast) {
   const at = new Map(forecast.time.map((s, i) => [s, i]));
   return forecastHours(forecast, thisHour(), { hours: Infinity }).filter(h => h.temperature != null && h.code != null)
-    .map(h => ({ ...h, t: h.time * 1000, day: !!h.day, precipitation: h.precipitation ?? 0, models: forecast.models?.[at.get(h.time)], median: forecast.median?.[at.get(h.time)], amounts: forecast.amounts?.[at.get(h.time)], ranges: forecast.ranges?.[at.get(h.time)] ?? {}, members: forecast.members?.[at.get(h.time)] }));
+    .map(h => ({ ...h, t: h.time * 1000, day: !!h.day, precipitation: h.precipitation ?? 0, models: forecast.models?.[at.get(h.time)], median: forecast.median?.[at.get(h.time)], adjusted: forecast.adjusted?.[at.get(h.time)] ?? 0, amounts: forecast.amounts?.[at.get(h.time)], ranges: forecast.ranges?.[at.get(h.time)] ?? {}, members: forecast.members?.[at.get(h.time)] }));
 }
 // The forecast of a place: the medians of the models, or the values of the one
 // chosen where it has them; what neither has is of Open-Meteo's best model. `strict`: fail without the chosen one, instead of doing without.
 const OLDER = 6 * HOUR;
 async function forecastFor(at, { strict = false } = {}) {
   const id = model, quietly = what => error => { console.warn(what, error); return null; };
-  const [best, all, many] = await Promise.all([loadForecast(at).catch(() => loadForecast(at)), loadModels(at, { timeout: 8000 }).catch(quietly('Models:')), loadEnsemble(at, { timeout: 8000 }).catch(quietly('Ensemble:'))]);
+  const [best, all, many, adjust] = await Promise.all([loadForecast(at).catch(() => loadForecast(at)), loadModels(at, { timeout: 8000 }).catch(quietly('Models:')), loadEnsemble(at, { timeout: 8000 }).catch(quietly('Ensemble:')), terrainAdjuster(at).catch(quietly('Terrain:'))]);
   // Old models only beside a forecast as old.
-  let forecast = all && all.fetched > best.fetched - OLDER ? withMedian(best, all) : best;
+  let forecast = all && all.fetched > best.fetched - OLDER ? withMedian(best, all, adjust?.(best.elevation, all.fetched)) : best;
   forecast = { ...forecast, median: forecast.temperature };
   if (id && (!all || id in all.models)) {
     const own = loadModelForecast(at, id), one = await (strict ? own : own.catch(quietly('Model:')));

@@ -32,7 +32,7 @@ function runs(hours, value) {
 const range = values => values.length > 1 ? [Math.min(...values), Math.max(...values)] : null;
 
 // `hours`: those of the day with a forecast ({ t, temperature, precipitation,
-// wind, gusts, models, ranges }); `start`, `end`: the day; `text`: { title,
+// wind, gusts, models: their °C, ranges }); `start`, `end`: the day; `text`: { title,
 // temperature, rain, wind, gusts, hour(t) }, plain text.
 export function dayChart({ hours, start, end, width, text }) {
   const { x, w, n } = columns(start, end, width), safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);

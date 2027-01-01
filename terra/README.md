@@ -154,7 +154,10 @@ shows the next 24 hours, and opening a day closes the one open before. Forecasts
 Open-Meteo, at the place's elevation: temperature, precipitation, clouds, wind,
 gusts and freezing level are the medians of the models that cover the place (up
 to 8 in the Alps, 2 outside Europe; `loadMedianForecast`), and a day's
-precipitation is the median of the models' totals; the rest (humidity, UV, chance
+precipitation is the median of the models' totals. In and around the Alps the
+temperature is then corrected for the terrain, up to 4 days ahead
+(`../js/terraintemperature.js`, [how good it is](../ACCURACY.md)); the note under
+the days says so. The rest (humidity, UV, chance
 of rain…), and everything where the models do not load, is of its best available
 model for the place. Routes and saved areas use the best model alone. Forecasts are kept on the device for 40 places and refreshed after an hour;
 offline, the last one is shown with its age. The module (`../js/weather.js`)

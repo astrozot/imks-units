@@ -387,6 +387,42 @@ stellar and planetary reductions above.
 | Stars in a photo | Stars detected in the photo are matched to the catalog (about V 6.5; V 8 and 9.5 at the 10× and 20× levels) by a quad index, or, failing that, with the photo's time, place and tilt; that solve is made on the refracted horizon sky and then refitted on the same stars' J2000 directions (since 23 December 2026: before, its camera was used unchanged and everything drawn over the photo, and its WCS, lay about one refraction low, 1.4 px on average in the synthetic test). The camera is a pinhole with two radial distortion terms and, for fields over 30°, a fitted optical centre. Catalog J2000 directions are used without proper motion. When the photo gives its time and place (since 23 December 2026), the camera is then refitted on the apparent sky and sees through the air: true directions are raised by the standard refraction (Sæmundsson) scaled to the density of standard air at the place's height, so the refraction's change across the frame is followed (in the synthetic test, the worst star 9.2 px off with a J2000 camera, 0.4 px through the air; rms 0.44 → 0.32 px). The temperature and pressure of the day are not known: about 1% of the refraction for 3 °C or 10 hPa, a few tenths of a pixel at most except at the horizon. The viewer says when refraction was fitted. Without time and place, refraction and aberration are absorbed into a J2000 camera, and differential refraction is not (several pixels near the horizon). Fisheyes, tangential distortion, panoramas and stacked or heavily edited images are not modelled. The time is EXIF's with its offset, else the GPS time, else the clock read in the time zone of the photo's GPS place (offline zone map; since 23 December 2026), else in the device's own zone, which the viewer then says, as it says the zone of the place; without GPS the Moon is drawn from the Earth's centre (up to about 1° off), which the viewer also says | Synthetic photos ([test](tests/platesolve.mjs); [study](work/plate-solving/README.md)): 0.02–0.5 px median precision, focal length within 0.1%, no false identifications. Against a local astrometry.net (its own detections, solving blind) on five real photos, both find the same field: centres within 2 px, scale within 0.1%, roll within 0.1°. Scored on the same stars, Coelum fits as many about as closely (0.18–2.4 px rms, against 0.22–2.2 px). Where there are stars they agree to a median of 0.1–1.6 px; in corners and over the ground, where both extrapolate, they part by up to tens of pixels on 12 MP frames ([study](work/plate-solving/README.md), [test](tests/platesolve-astrometry.mjs)). The refraction fit is checked on synthetic photos only On two real photos reaching 2° above the horizon the predicted refraction brings the misfit below 6° from 2.5 to 0.3 px and from 2.7 to 0.5 px; the strength fitted from the stars is 0.910 ± 0.011 (predicted 0.949) and 0.819 ± 0.011 (predicted 0.818; this photo's clock was corrected by 2 h 49 min) ([check](tests/platesolve-refraction.mjs)) |
 | Saved AVM/WCS | ICRS TAN projection with its reference pixel on the lens axis (CRPIX 1-based, Y up) and SIP distortion (order 3–7, fitted within 0.05 px where it converges) in `Spatial.FITSheader`; the AVM-native scale and rotation fields are TAN only. When refraction was fitted, SIP absorbs it with the lens's distortion: within 0.01 px (order 7) for a 64° field whose lower edge is 15° up, but 1 to 7 px at the lower edge of fields that reach the horizon, where the refraction bends faster than an order-7 polynomial follows. It inherits the solve's refraction and distortion errors | Round trips through the app's own WCS code ([test](tests/avm.mjs)); read back through astropy (wcslib) and PyAVM: the app and wcslib agree to 10⁻⁶″, and the saved WCS follows Coelum's camera within 0.03 px for a wide phone lens in all orientations, mirrored or saved smaller. A 13 mm ultrawide is 0.3 px off, or 20–27 px with strong barrel distortion, beyond what TAN-SIP can hold; the saved quality then says so ([test](tests/avm-wcslib.mjs)). (Before 23 December 2026 the misfit was not measured in the corners and could be reported two to three times too small.) |
 
+## Forecast temperatures in the Alps
+
+Since 1 January 2027 the median temperature of a place in and around the Alps
+is corrected for its terrain in Terra and Aer
+([terraintemperature.js](js/terraintemperature.js)). What the median of the
+models misses on average is a linear function, for every 3 hours of the day, of
+how each model departs from the median, of the wind and of the season, each
+multiplied by the height of the place and by how far it is above the mean
+ground within 1.5 and 5 km. It was fitted on the day-ahead forecasts
+(Open-Meteo's archive) and the measurements of 147 MeteoSwiss stations, in
+every other fortnight of 2026. There is one fit for each of the 8 sets of models that can be
+there beside ICON-CH2, ICON-EU, IFS and GFS. No measurement of the day is used.
+
+Errors are root mean squares against the plain median of the same models, always
+at stations (and, in Switzerland, months) left out of the fit:
+
+| Test | Stations | Error, °C | Change | Over 5% worse |
+|---|---|---|---|---|
+| Switzerland, a day ahead, 7 models | 147 | 2.01 → 1.73 | −14% | 11 |
+| of these, exposed places | 24 | 1.94 → 1.36 | −30% | 1 |
+| of these, slopes | 43 | 1.58 → 1.50 | −5% | 6 |
+| of these, valley floors and plains | 80 | 2.22 → 1.93 | −13% | 4 |
+| Switzerland, the other sets of models | 147 | | −12% to −18% | 5 to 16 |
+| Switzerland, 2 days ahead | 45 | 2.10 → 1.78 | −15% | 6 |
+| Switzerland, 4 days ahead | 45 | 2.43 → 2.04 | −16% | 4 |
+| Austria above 700 m, a day ahead, the app's own code | 58 | 2.18 → 1.85 | −15% | 8 |
+
+- It is whole for 4 days and fades out over the fifth; later days are untested.
+- In the lowlands around the Alps it was of no use, or made them up to 10%
+  worse, so it fades out over 30 km from an outline of the Alps and the Swiss
+  Plateau. The French and Italian Alps were hardly tested (Chamonix only).
+- ICON-CH1 is not in the archive, so it has no part in the corrected
+  temperature. A correction is never over 6 °C.
+- The same for the wind failed: it helped most exposed places, but made two of
+  11 Austrian ones more than 40% worse. Wind is not corrected.
+
 ## Terra's avalanche check
 
 Tried on 28 December 2026 with Terra's own code (`terra/avalanche.js`) and

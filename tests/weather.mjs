@@ -341,4 +341,33 @@ assert.deepEqual([mid.code, mid.wind], [base.code, base.wind], 'what the models 
   assert.deepEqual([own.count, own.temperature[0], own.stale], [undefined, 9, false]);
   globalThis.fetch = real;
 }
+// The temperature corrected for the terrain.
+{
+  const { terrainTemperature, terrainAdjuster, groundAround, inAlps } = await import('../js/terraintemperature.js'), { CORE, TABLES } = await import('../js/terraintemperaturedata.js');
+  for (const [more, table] of Object.entries(TABLES)) assert.ok(table.length === 8 && table.every(row => row.length === 4 * (4 + CORE.length + more.split(',').filter(Boolean).length) && row.every(Number.isFinite)), more);
+  assert.equal(Object.keys(TABLES).length, 8); assert.ok([...CORE, ...Object.keys(TABLES).join().split(',').filter(Boolean)].every(id => W.PLACE_MODELS.some(m => m.id === id)));
+  assert.deepEqual([[46.95, 7.45], [47.27, 11.39], [47.5, 13.6], [45.9, 6.87], [45.45, 9.2], [48.85, 2.35], [40, -105]].map(p => inAlps(...p)), [1, 1, 1, 1, 0, 0, 0]);
+  const near = inAlps(47.82, 12.9); assert.ok(near > 0 && near < 1, 'fading out');
+  // A cone 1000 m high on a plain at 500 m, across four tiles.
+  const n = 2 ** 9, corner = [Math.atan(Math.sinh(Math.PI * (1 - 2 * 180 / n))) * 180 / Math.PI, 270 / n * 360 - 180], metres = 40075017 / n / 512 * Math.cos(corner[0] * Math.PI / 180), asked = [];
+  const tile = async (x, y, z) => { asked.push(`${z}/${x}/${y}`); const data = new Uint8ClampedArray(512 * 512 * 4); for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) { const d = Math.hypot((x - 270) * 512 + i, (y - 180) * 512 + j) * metres, h = 32768 + 500 + Math.max(0, 1000 - d / 2), k = (j * 512 + i) * 4; data[k] = h >> 8; data[k + 1] = h & 255; } return { size: 512, data }; };
+  const ground = await groundAround(corner, tile);
+  assert.equal(new Set(asked).size, 4); assert.equal(asked.length, 4); assert.ok(Math.abs(ground.near - 1000) < 15 && Math.abs(ground.far - 553.3) < 5, JSON.stringify(ground));
+  const all = Object.fromEntries(W.PLACE_MODELS.map(m => [m.id, 2])), wind = Object.fromEntries(W.PLACE_MODELS.map(m => [m.id, 10])), night = Date.UTC(2027, 0, 5, 3) / 1000;
+  const top = terrainTemperature({ elevation: 3000, ground: { near: 2700, far: 2200 } }), floor = terrainTemperature({ elevation: 500, ground: { near: 520, far: 1100 } });
+  assert.ok(top(night, all, wind) > 2 && floor(night, all, wind) < 2, 'summits warmer than the models, valley floors colder at night');
+  assert.equal(top(night, { ...all, meteoswiss_icon_ch1: 30 }, { ...wind, meteofrance_arome_france_hd: 90 }), top(night, all, wind), 'what it was not fitted on counts for nothing');
+  const without = { ...all }; delete without.meteofrance_arome_france_hd; delete without.icon_d2; assert.ok(Number.isFinite(top(night, without, wind)));
+  delete without.ecmwf_ifs; assert.equal(top(night, without, wind), null); assert.equal(top(night, all, {}), null);
+  assert.ok(Math.abs(top(night, { ...all, icon_eu: 60 }, wind) - 2) <= 6, 'never more than 6 °C');
+  // In the forecast: all of it for 4 days, none after the fifth; the kind of precipitation goes with it.
+  const day = 86400, start = night, time = [0, 1, 3.9, 4.5, 5, 6].map(d => start + d * day), flat = v => time.map(() => v), rows = v => ({ temperature: flat(v), precipitation: flat(1), code: flat(61), snowfall: flat(0), cloud: flat(100), wind: flat(10), windDirection: flat(0) });
+  const adjust = (await terrainAdjuster([46.5, 8], { elevation: 3000, tile: async () => ({ size: 512, data: new Uint8ClampedArray(512 * 512 * 4).fill(0).map((_, i) => i % 4 === 0 ? 136 : i % 4 === 1 ? 152 : 0) }) }))(3000, start * 1000);
+  const own = { time, ...rows(0), showers: flat(0), rain: flat(1), apparent: flat(-4), freezingLevel: flat(1000) }, f = W.withMedian(own, { time, models: Object.fromEntries(W.PLACE_MODELS.map(m => [m.id, rows(0)])) }, adjust);
+  const [a, b, c, half, none, later] = f.adjusted; assert.ok(a > 0 && b > 0 && c > 0 && half > 0 && Math.abs(half) < Math.abs(c) && none === 0 && later === 0, f.adjusted.join());
+  f.temperature.forEach((v, i) => assert.ok(Math.abs(v - f.adjusted[i]) < 1e-9 && Math.abs(f.apparent[i] + 4 - v) < 1e-9)); assert.equal(f.models[0].icon_eu, 0, 'the models stay their own');
+  assert.equal(W.withMedian(own, { time, models: { a: rows(0), b: rows(0) } }).adjusted, undefined);
+  assert.equal(await terrainAdjuster([45.45, 9.2], { tile: () => assert.fail('no terrain outside the Alps') }), null);
+  const warn = console.warn; console.warn = () => {}; assert.equal(await terrainAdjuster([46.6, 8.1], { tile: async () => { throw new Error('404'); } }), null, 'without terrain, not corrected'); console.warn = warn;
+}
 console.log('weather: ok');
