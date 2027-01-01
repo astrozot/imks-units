@@ -488,6 +488,35 @@ export function nightBuildings(surface) {
   }
   return { walls: Float32Array.from(walls), roofs: new Float32Array(), ridges: new Float32Array(), reach, mapped: false };
 }
+// The street lamps close to the eye that it sees, nearest first, for the snow and
+// the rain they light (precipitation.js): [{ at: [east, north, up] from the eye,
+// candela, colour: its light on the screen }]. `near`: of nightLights, those to look at.
+const LIT = 130, LIT_MOST = 10, CLOSEST = 10;
+export function lampsNear(near, { meshes = [], town = null, sunAlt = -90, shift = [0, 0], lift = 0, bend = .87 } = {}) {
+  const found = [], rings = meshes.filter(m => m.grid?.heights), walls = town?.walls ?? [], drop = d2 => bend * d2 / (2 * 6371008.8);
+  for (let k = 0; k < near.length; k += LAMP_VALUES) {
+    const x = near[k] - shift[0], y = near[k + 1] - shift[1], d2 = x * x + y * y, z = near[k + 2] - lift - drop(d2), d = Math.hypot(x, y, z), random = near[k + 4];
+    if (d > LIT || d < CLOSEST || near[k + 5] >= 0 || sunAlt > -2 - 2 * (random * 57.31 % 1)) continue;
+    found.push({ at: [x, y, z], d, candela: near[k + 3], colour: near[k + 5] === SODIUM ? [255, 150, 45] : [255, 240, 214] });
+  }
+  const seen = [];
+  for (const lamp of found.sort((a, b) => a.d - b.d)) {
+    if (seen.length >= LIT_MOST) break;
+    const [x, y, z] = lamp.at; let hidden = false;
+    for (let s = .05; s < .95 && !hidden; s += .05) {
+      const e = x * s + shift[0], n = y * s + shift[1], m = rings.find(r => Math.max(Math.abs(e), Math.abs(n)) < r.grid.extent);
+      hidden = !!m && groundAt(m.grid, e, n) - lift - drop((x * x + y * y) * s * s) > z * s + 1;
+    }
+    for (let w = 0; w < walls.length && !hidden; w += WALL_VALUES) {
+      const ax = walls[w] - shift[0], ay = walls[w + 1] - shift[1], ux = walls[w + 2] - shift[0] - ax, uy = walls[w + 3] - shift[1] - ay, across = x * uy - y * ux;
+      if (Math.abs(across) < 1e-9) continue;
+      const s = (ax * uy - ay * ux) / across, t = (ax * y - ay * x) / across;
+      if (s > 0 && s < 1 - 2.5 / lamp.d && t >= 0 && t <= 1 && z * s < walls[w + 5] - lift && z * s > walls[w + 4] - lift) hidden = true;
+    }
+    if (!hidden) seen.push(lamp);
+  }
+  return seen;
+}
 // What the buildings hide from an eye at `shift` (m) and `lift`: (direction,
 // metres) → whether a house nearer than that stands before it.
 const NEARER = [0, 150, 300, 600, 1200, 2500, Infinity], BINS = 1440;

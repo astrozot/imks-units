@@ -27,7 +27,7 @@ export const ICONS = {
 export const LAYERS = [
   ['ground', 'Ground', 'chart sky'], ['atmosphere', 'Atmosphere', 'sky'], ['milkyway', 'Milky Way', 'chart sky'],
   ['constellations', 'Constellations', 'chart sky'], ['boundaries', 'Boundaries', 'chart sky'], ['ecliptic', 'Ecliptic', 'chart sky'],
-  ['horizontal', 'Alt / Az grid', 'chart sky'], ['equatorial', 'RA / Dec grid', 'chart sky'], ['galactic', 'Galactic l / b grid', 'chart sky'], ['deep', 'Deep sky', 'chart sky'], ['minor', 'Minor planets', 'chart sky'], ['comets', 'Bright comets', 'chart sky'], ['satellites', 'Satellites', 'chart sky'], ['framing', 'Framing', 'chart sky'], ['labels', 'Labels', 'chart sky'], ['peakNames', 'Peaks', 'sky'],
+  ['horizontal', 'Alt / Az grid', 'chart sky'], ['equatorial', 'RA / Dec grid', 'chart sky'], ['galactic', 'Galactic l / b grid', 'chart sky'], ['deep', 'Deep sky', 'chart sky'], ['minor', 'Minor planets', 'chart sky'], ['comets', 'Bright comets', 'chart sky'], ['satellites', 'Satellites', 'chart sky'], ['framing', 'Framing', 'chart sky'], ['labels', 'Labels', 'chart sky'], ['peakNames', 'Peaks', 'sky'], ['townLights', 'Town lights', 'sky'],
 ];
 // Layer controls use the approved 24-unit drawings at the rail’s 22 px size.
 const gridIcon = (label, tilt) => icon(`<g transform="translate(-0.5 4.5) scale(0.76)" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><g transform="rotate(${tilt} 12 12)"><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6.5q7 4 14 0M5 17.5q7-4 14 0"/></g></g><text x="25" y="5.5" text-anchor="end" fill="currentColor" stroke="none" font-family="system-ui, sans-serif" font-size="8.5" font-weight="700">${label}</text>`);
@@ -49,6 +49,7 @@ export const LAYER_ICONS = {
   peakNames: icon('<path d="m2 21 7-10 5 7 3-5 5 8H2Z"/><circle cx="9" cy="11" r="2.7" fill="currentColor" stroke="none"/><text x="12" y="6" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui, sans-serif" font-size="7.5" font-weight="600">Mont</text>'),
   peakPositions: icon('<path d="m2 21 7-10 5 7 3-5 5 8H2Z"/><circle cx="9" cy="11" r="2.7" fill="currentColor" stroke="none"/>'),
   peaksOff: icon('<path d="m2 21 7-10 5 7 3-5 5 8H2Z"/>'),
+  townLights: icon('<path d="M7 21V8.5A4.5 4.5 0 0 1 11.5 4H14M4.5 21h5"/><path d="M13 6.5a3 3 0 0 1 6 0Z" fill="currentColor"/><path d="M12.5 10l-1.5 3M16 10.5V14M19.5 10l1.5 3"/>'),
   horizontal: gridIcon('AZ', 0),
   equatorial: gridIcon('EQ', -25),
   galactic: gridIcon('GA', -60),
@@ -59,7 +60,7 @@ export const LAYER_ICONS = {
   configure: icon('<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>'),
 };
 export const LAYER_COLORS = [['White', '#e6edf7'], ['Gold', '#e3b45c'], ['Red', '#ed8585'], ['Green', '#7fbf8f'], ['Blue', '#6f95e6'], ['Violet', '#c2a0d7'], ['Cyan', '#7ccbd1']];
-export const CONFIGURABLE_LAYERS = ['ground', 'atmosphere', 'milkyway', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'comets', 'satellites', 'framing', 'labels', 'peakNames'];
+export const CONFIGURABLE_LAYERS = ['ground', 'atmosphere', 'milkyway', 'ecliptic', 'horizontal', 'equatorial', 'galactic', 'deep', 'comets', 'satellites', 'framing', 'labels', 'peakNames', 'townLights'];
 
 export const MODES = { chart: 'Chart', sky: 'Sky' };
 

@@ -1,4 +1,4 @@
-import { createPrecipitation, precipitationState } from './precipitation.js';
+import { createPrecipitation, precipitationState, streetWetness } from './precipitation.js';
 import { onLanguageChange, t as translate } from './i18n.js';
 import { ATMOSPHERE_DEFAULTS, atmosphereSettings } from './atmosphere.js';
 import { loadForecast, forecastAt } from './weather.js';
@@ -501,7 +501,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
     // The air (set or forecast) and snow for this place and hour.
     layers.sky.atmosphereSettings = effectiveAir(); layers.sky.terrainSnow = skySnow(); layers.sky.terrainWind = skyWind(); layers.sky.terrainLakeIce = skyLakeIce(); layers.sky.terrainSea = skySea(); layers.sky.clouds = skyClouds();
     const localWeather = mode === 'sky' && airUI.airForecast && !clearSky() && atmosphereOn() && observerOrigin(place) === 'topocentric' && airUI.skyForecast?.time && !camera.active ? forecastAt(airUI.skyForecast, t * 1000) : null;
-    layers.sky.terrainPrecipitation = precipitationState(localWeather); airControls();
+    layers.sky.terrainPrecipitation = precipitationState(localWeather); layers.sky.terrainWet = localWeather ? streetWetness(airUI.skyForecast, t * 1000) : 0; airControls();
     setWeatherRefraction(refractionWeather(), t * 1000);
     if (!playing) refreshPanels?.();
     const view = mark(), F = mountMatrix();
@@ -523,7 +523,7 @@ export function mountCoelum(root, model, formatTime, options = {}) {
       drawn = skyChart(frame, size, height, { ...layers.chart, ground: observerOrigin(place) === 'topocentric' && layers.chart.ground, horizontal: observerOrigin(place) === 'topocentric' && layers.chart.horizontal }, { ...shown, backdrop: ctx });
       svg.innerHTML = drawn.svg;
     }
-    precipitation.update({ forecast: localWeather, W: size, H: height, radius: skyRadius(size, height, view.scale), rotation: shown.rotation || lookAt(view.az, view.alt), paused: !playing, labels: drawn.hitLabels, light: Math.max(.08, Math.min(1, (frame.bodies.find(o => o.body === 'sun')?.alt ?? 10) / 18 + .3)) });
+    precipitation.update({ forecast: localWeather, W: size, H: height, radius: skyRadius(size, height, view.scale), rotation: shown.rotation || lookAt(view.az, view.alt), paused: !playing, labels: drawn.hitLabels, light: Math.max(.08, Math.min(1, (frame.bodies.find(o => o.body === 'sun')?.alt ?? 10) / 18 + .3)), lamps: drawn.lamps });
     if (camera.active && !camera.pending) camera.draw(size, height, skyRadius(size, height, view.scale));
     moonSizing.hidden = mode !== 'sky' || !drawn.moonSizing;
     if (mode === 'sky') for (const body of drawn.surfaceBodies) {
@@ -861,8 +861,9 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         button.setAttribute('aria-label', `Atmosphere: ${names[state]}. Next: ${names[next].toLowerCase()}`); button.title = `Atmosphere: ${names[state]} · Hold to configure`;
         continue;
       }
-      const on = !button.disabled && Boolean(key === 'peakNames' ? appearance.peakNames : layers[mode][key]);
+      const on = !button.disabled && Boolean(key === 'peakNames' || key === 'townLights' ? appearance[key] : layers[mode][key]);
       button.setAttribute('aria-pressed', String(on));
+      if (key === 'townLights') button.classList.toggle('coelum-peaks-muted', !surface || !layers.sky.ground || !layers.sky.atmosphere || horizon !== 'terrain');
       if (key === 'peakNames') {
         const state = peakDisplay(), next = state === 'labels' ? 'positions only' : state === 'positions' ? 'off' : 'positions and labels';
         const label = `Peaks: ${state === 'labels' ? 'Positions and labels' : state === 'positions' ? 'Positions only' : 'Off'}. Next: ${next}`;
@@ -1227,6 +1228,11 @@ export function mountCoelum(root, model, formatTime, options = {}) {
         else layers.chart.ground = layers.sky.ground = false;
       } else if (key === 'peakNames') {
         choosePeakDisplay(peakDisplay() === 'labels' ? 'positions' : peakDisplay() === 'positions' ? 'off' : 'labels');
+        return;
+      } else if (key === 'townLights') {
+        const box = $('[data-terrain-setting="townLights"]');
+        box.checked = !appearance.townLights;
+        box.dispatchEvent(new Event('input', { bubbles: true }));
         return;
       } else if (key === 'atmosphere') {
         // Atmosphere and clouds → clear sky → off → atmosphere and clouds.

@@ -448,7 +448,7 @@ function drawView(moving = false) {
     pano.getContext('2d').drawImage(source, 0, 0);
     pano.style.setProperty('--gain', gain.toFixed(2));
     pano.classList.add('drawn'); borrowed = false; placePoints(view);
-    falling.update(nearest(time)?.maybe ? null : { forecast: view.local, W: view.W, H: view.H, radius: view.radius, rotation: view.rotation, light: view.light });
+    falling.update(nearest(time)?.maybe ? null : { forecast: view.local, W: view.W, H: view.H, radius: view.radius, rotation: view.rotation, light: view.light, lamps: view.lamps });
     if (note) { note = ''; viewNote(); }
     if (done) keepPicture(pictureKey('view', at), pano, gain);
   } });

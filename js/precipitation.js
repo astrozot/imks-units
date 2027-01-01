@@ -18,6 +18,34 @@ export function precipitationState(forecast) {
     visibility: Number.isFinite(f.visibility) && f.visibility > 0 ? f.visibility : null,
     active: rainMM > 0 || snowCM > 0 };
 }
+// How murky the air is around a lamp, 0 (clear) to 1 (fog, heavy snow), from the
+// visibility of the forecast, or what such rain and snow usually leave of it.
+export function murkOf(state) {
+  if (!state) return 0;
+  const falling = Math.min(state.rain > 0 ? 14000 / (.2 + state.rain) ** .6 : Infinity, state.snow > 0 ? 1800 / (.1 + state.snow) ** .7 : Infinity), seen = Math.min(falling, state.visibility ?? Infinity);
+  return Math.round(Math.max(0, Math.min(1, Math.log(20000 / seen) / Math.log(40))) * 50) / 50;
+}
+// How wet the streets are, 0 (dry) to 1, from the hours of a forecast before
+// `date`. Rain, and snow that melts, leaves a film of at most FILM mm; that
+// dries with warmth, dry air, wind and the Sun (rates by rule of thumb: an hour
+// or two on a summer's day, all night in winter). Null fields count as mild weather.
+const FILM = .5, HOURS_BEFORE = 24;
+export function streetWetness(forecast, date) {
+  const time = forecast?.time, t = +date / 1000; if (!time?.length) return 0;
+  const of = (name, i, usual) => { const v = forecast[name]?.[i]; return Number.isFinite(v) ? v : usual; };
+  let film = 0;
+  for (let i = Math.max(1, time.findIndex(s => s > t - HOURS_BEFORE * 3600)); i < time.length && time[i - 1] < t; i++) {
+    // The values of an hour are of the one before it; the film is there soon after the rain begins.
+    const part = Math.min(1, (t - time[i - 1]) / (time[i] - time[i - 1])), hours = part * (time[i] - time[i - 1]) / 3600, warm = of('temperature', i, 12);
+    const { rain, snow } = precipitationState(Object.fromEntries(['precipitation', 'rain', 'showers', 'snowfall', 'code'].map(name => [name, forecast[name]?.[i]])));
+    const fallen = (rain + (warm > .5 ? snow * 10 / 7 : 0)) * Math.min(1, 4 * part);
+    const thirst = .611 * Math.exp(17.3 * warm / (warm + 237.3)) * (1 - Math.min(100, of('humidity', i, 75)) / 100);
+    const sun = of('day', i, 0) ? .2 * (1 - Math.min(100, of('cloud', i, 60)) / 100) : 0;
+    film = Math.max(0, Math.min(FILM, film + fallen) - hours * (fallen > 0 ? 0 : (.05 + .03 * of('wind', i, 7) / 3.6) * thirst + sun));
+  }
+  const x = Math.min(1, film / (FILM * .5));
+  return Math.round(x * x * (3 - 2 * x) * 20) / 20;
+}
 function random(seed) {
   return () => { let n = seed += 0x6D2B79F5; n = Math.imul(n ^ n >>> 15, n | 1); n ^= n + Math.imul(n ^ n >>> 7, n | 61); return ((n ^ n >>> 14) >>> 0) / 4294967296; };
 }
@@ -51,6 +79,16 @@ export function projectPrecipitation(position, { W, H, radius, rotation: r, gnom
   return { x: W / 2 - radius * (r[0] * position[0] + r[1] * position[1] + r[2] * position[2]) / denominator,
     y: H / 2 - radius * (r[3] * position[0] + r[4] * position[1] + r[5] * position[2]) / denominator, distance };
 }
+// Where the light of street lamps (the renderer's litLamps) falls: on what passes
+// within LAMP_BOX / 2 m of one, more than in the rest of the air (`by`).
+const LAMP_BOX = 12.5, FULL_LUX = 9;
+export const lampLux = (lamp, [x, y, z]) => lamp.candela / Math.max(1, (x - lamp.at[0]) ** 2 + (y - lamp.at[1]) ** 2 + (z - lamp.at[2]) ** 2);
+// A particle of the air around the eye, moved to that around a lamp: the box of
+// one repeats in the other, so that it falls as smoothly.
+export function besideLamp({ position: [x, y, z], ...more }, { at }) {
+  const into = (v, c) => c + ((v - c) % LAMP_BOX + LAMP_BOX * 1.5) % LAMP_BOX - LAMP_BOX / 2;
+  return { ...more, position: [into(x, at[0]), into(y, at[1]), into(z, at[2] - 1.5)] };
+}
 // How rain and snow are drawn. As the eye sees them: faint, and lost in the
 // dark. `vivid`, to tell the weather at a glance (Aer): more and larger ones,
 // as clear by night as by day, each with a dark side to show before a pale sky,
@@ -76,28 +114,40 @@ export function createPrecipitation(canvas, { visible = () => true, vivid = fals
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     if (!state.active) return;
+    const lamps = settings.lamps ?? [];
     for (const snow of [false, true]) {
       const count = look.more * precipitationBudget(snow ? state.snow : state.rain, snow, Math.max(look.areaFrom, W * H / 600000), state.drizzle);
       ctx.fillStyle = '#e6ecf1'; ctx.lineCap = vivid ? 'round' : 'butt';
-      for (let i = 0; i < Math.ceil(count); i++) {
-        const particle = precipitationParticle(i + (snow ? 600 : 0), snow, state, time, settings.ground ?? look.ground), q = projectPrecipitation(particle.position, settings);
+      // Then those in the light of each lamp, fewer where it is far.
+      const beside = lamps.map(lamp => (snow ? 260 : 200) * precipitationBudget(snow ? state.snow : state.rain, snow, 1, state.drizzle) / (snow ? 1800 : 2400) * Math.min(1, 45 / lamp.d)), total = Math.ceil(count) + beside.reduce((sum, n) => sum + Math.ceil(n), 0);
+      for (let i = 0, of = -1, end = Math.ceil(count), many = count, first = 0; i < total; i++) {
+        while (i >= end) { first = end; many = beside[++of]; end += Math.ceil(many); }
+        let particle = precipitationParticle(i - first + (snow ? 600 : 0) + (of + 1) * 137, snow, state, time, settings.ground ?? look.ground);
+        if (of >= 0) particle = besideLamp(particle, lamps[of]);
+        const q = projectPrecipitation(particle.position, settings);
         if (!q || q.x < -20 || q.x > W + 20 || q.y < -20 || q.y > H + 20) continue;
         if (settings.labels?.some(({ box }) => q.x > box[0] - 4 && q.x < box[2] + 4 && q.y > box[1] - 4 && q.y < box[3] + 4)) continue;
-        ctx.globalAlpha = Math.min(1, count - i) * (snow ? look.snow : state.drizzle ? look.drizzle : look.rain) * Math.min(1, look.reach / q.distance) * (vivid ? 1 : settings.light ?? 1);
-        const alpha = ctx.globalAlpha;
+        let brightest = null, lux = 0;
+        for (const lamp of of >= 0 ? [lamps[of]] : lamps) { const v = lampLux(lamp, particle.position); if (v > lux) { lux = v; brightest = lamp; } }
+        const lit = lux / (lux + FULL_LUX), whole = Math.min(1, many - (i - first));
+        if (of >= 0 && lit < .12) continue;
+        const own = of >= 0 ? 0 : whole * (snow ? look.snow : state.drizzle ? look.drizzle : look.rain) * Math.min(1, look.reach / q.distance) * (vivid ? 1 : settings.light ?? 1);
+        // In a lamp's light: its colour, and as bright as it is there.
+        const alpha = ctx.globalAlpha = Math.max(own, whole * (snow ? .95 : .6) * lit * Math.min(1, 60 / q.distance)), tone = brightest && lit > .05 ? `rgb(${brightest.colour.map((v, k) => Math.round(v * lit + [230, 236, 241][k] * (1 - lit))).join()})` : null;
+        ctx.fillStyle = tone ?? '#e6ecf1';
         if (snow) {
-          const size = look.size * Math.min(3, Math.max(.45, (10 + 16 * particle.size) / q.distance));
+          const size = look.size * Math.min(3, Math.max(of < 0 ? .45 : .6, (10 + 16 * particle.size) / q.distance));
           ctx.beginPath(); ctx.ellipse(q.x, q.y, size, size * (.6 + .3 * particle.size), particle.angle, 0, Math.PI * 2);
-          if (look.edge) { ctx.globalAlpha = alpha * look.edge; ctx.strokeStyle = '#24384a'; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = alpha; }
+          if (look.edge && of < 0) { ctx.globalAlpha = alpha * look.edge; ctx.strokeStyle = '#24384a'; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = alpha; }
           ctx.fill();
         } else {
           const shutter = look.shutter * (state.drizzle ? .018 : .025);
-          const end = projectPrecipitation(particle.position.map((v, k) => v + particle.velocity[k] * shutter), settings);
-          if (!end || Math.hypot(end.x - q.x, end.y - q.y) > look.longest) continue;
+          const tail = projectPrecipitation(particle.position.map((v, k) => v + particle.velocity[k] * shutter), settings);
+          if (!tail || Math.hypot(tail.x - q.x, tail.y - q.y) > look.longest) continue;
           const width = state.drizzle ? look.fine : look.width;
           ctx.lineWidth = width;
-          if (look.edge) { ctx.globalAlpha = alpha * look.edge; ctx.strokeStyle = '#24384a'; ctx.beginPath(); ctx.moveTo(q.x + width, q.y); ctx.lineTo(end.x + width, end.y); ctx.stroke(); ctx.globalAlpha = alpha; }
-          ctx.strokeStyle = '#d7e3ed'; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(end.x, end.y); ctx.stroke();
+          if (look.edge && of < 0) { ctx.globalAlpha = alpha * look.edge; ctx.strokeStyle = '#24384a'; ctx.beginPath(); ctx.moveTo(q.x + width, q.y); ctx.lineTo(tail.x + width, tail.y); ctx.stroke(); ctx.globalAlpha = alpha; }
+          ctx.strokeStyle = tone ?? '#d7e3ed'; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(tail.x, tail.y); ctx.stroke();
         }
       }
     }
@@ -118,7 +168,7 @@ export function createPrecipitation(canvas, { visible = () => true, vivid = fals
       settings = next; state = precipitationState(next?.forecast); canvas.hidden = !state.active;
       canvas.dataset.rain = String(state.rain); canvas.dataset.snow = String(state.snow); canvas.dataset.wind = JSON.stringify(state.wind);
       if (!next || !state.active) { key = ''; cancel(); ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
-      const nextKey = JSON.stringify([state, next.W, next.H, next.radius, next.rotation, next.gnomonic, next.light, next.paused]);
+      const nextKey = JSON.stringify([state, next.W, next.H, next.radius, next.rotation, next.gnomonic, next.light, next.paused, next.lamps]);
       if (nextKey !== key) { key = nextKey; paint(next.paused || motion.matches); }
       if (!running()) cancel(); else schedule();
     },

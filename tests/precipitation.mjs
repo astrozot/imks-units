@@ -36,4 +36,24 @@ for(const snow of [true,false])for(let i=0;i<100;i++) {
 }
 const a=precipitationParticle(20,false,mixed,.1),b=precipitationParticle(20,false,mixed,.11);
 assert.ok(Math.abs(b.position[0]-a.position[0]-.1)<1e-9, 'Eastward forecast wind advects drops in metres per second');
-console.log('precipitation: amounts, mixed phases, continuous density, accumulation intervals, wind units/direction and camera projection passed');
+// Wet streets: 30 hours; 2 mm fall in the tenth.
+{
+  const { streetWetness } = await import('../js/precipitation.js'), fill = v => Array(30).fill(v), day = (more = {}) => ({ time: fill(0).map((_, i) => i * 3600), precipitation: fill(0).with(10, 2), rain: fill(0).with(10, 2), showers: fill(0), snowfall: fill(0), code: fill(3), temperature: fill(4), humidity: fill(92), wind: fill(4), cloud: fill(100), day: fill(0), ...more });
+  const at = (f, hour) => streetWetness(f, hour * 3600e3), winter = day(), summer = day({ temperature: fill(28), humidity: fill(40), wind: fill(12), cloud: fill(20), day: fill(1) });
+  assert.equal(at(winter, 9), 0, 'dry before the rain'); assert.equal(at(winter, 10), 1, 'wet after it');
+  assert.ok(at(winter, 9.5) > .9, 'soon after it begins');
+  assert.ok(at(winter, 18) > .9, 'all night in winter'); assert.ok(at(summer, 10.3) > 0 && at(summer, 13) === 0, 'dry within hours in summer');
+  for (let h = 9; h < 14; h += .1) assert.ok(at(summer, h) >= 0 && at(summer, h) <= 1);
+  const snow = { precipitation: fill(0).with(10, 2), rain: fill(0), snowfall: fill(0).with(10, 1.4), code: fill(73) };
+  assert.equal(at(day({ ...snow, temperature: fill(-5) }), 10), 0, 'snow that stays does not wet'); assert.ok(at(day({ ...snow, temperature: fill(2) }), 10) > .9, 'melting snow does');
+  assert.equal(streetWetness(null, 0), 0); assert.ok(at({ time: [0, 3600], precipitation: [null, 1] }, 1) > .9, 'with what an old forecast has');
+}
+// How murky the air is, and the flakes and drops around a lamp.
+{
+  const { murkOf, besideLamp } = await import('../js/precipitation.js');
+  assert.equal(murkOf(null), 0); assert.equal(murkOf({ rain: 0, snow: 0, visibility: null }), 0, 'clear air');
+  assert.ok(murkOf({ rain: 1, snow: 0 }) < murkOf({ rain: 20, snow: 0 }) && murkOf({ rain: 1, snow: 0 }) < murkOf({ rain: 0, snow: 1 }), 'heavier rain, and snow, more');
+  assert.equal(murkOf({ rain: 0, snow: 0, visibility: 100 }), 1, 'fog');
+  for (let i = 0; i < 200; i++) { const q = besideLamp(precipitationParticle(i, true, still, i * .37), { at: [30, -40, 6] }).position; assert.ok(Math.abs(q[0] - 30) <= 6.26 && Math.abs(q[1] + 40) <= 6.26 && Math.abs(q[2] - 4.5) <= 6.26, q.join()); }
+}
+console.log('precipitation: wet streets, amounts, mixed phases, continuous density, accumulation intervals, wind units/direction and camera projection passed');

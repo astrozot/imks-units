@@ -14,6 +14,7 @@ import { showDeepObject } from './deepcatalog.js';
 import { R, pen, lookAt, planetMoons, hasMoons, diskRadius, saturnRings, skyGrid, gridLabelAt, projectVector, unprojectSky, pointVector, refractVector, eachFaint, FaintHit, placeLabels, horizonToJ2000, findObject, reticle, trackedNames, binaryCenterVisible, binaryCenterSymbol, deepColor, fontFor } from './coelum.js';
 import { skyRaster, skyLight, skyColours } from './skyraster.js';
 import { terrainRaster } from './terrainraster.js';
+import { hourNear } from './nightlights.js';
 import { terrainForeground, moonFlux as lunarIrradiance } from './terrainmesh.js';
 import { lunarLimb, covered, tracePlanet, planetMap, planetPixelRatio, earthshineBrightness, lunarShadowLight, lunarShadowMean, lunarEclipseColor } from './skyview.js';
 import { observerOrigin, moonDisk, moons, planetDisk, equatorial, earthShadow } from './astro.js';
@@ -183,7 +184,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   // Forecast clouds (opts.clouds: { layers, origin, drift }): over the sky's
   // objects, under the ground; they also dim the terrain's light.
   const clouds = opts.atmosphere && sky?.physical && opts.clouds?.layers?.length ? opts.clouds : null, cloudLit = clouds ? cloudLight(clouds.layers, sky.physical) : null;
-  const surface = opts.ground && opts.horizon === 'terrain' && opts.terrainSurface ? terrainRaster(ctx, opts.terrainSurface, { W, H, radius, rotation, moving: !!(view.moving || view.animating), sun, lightingSunAlt: sunAlt, solarFlux: 1 - eclipsed, moon, appearance: opts.terrainAppearance, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, snow: opts.terrainSnow, precipitation: opts.terrainPrecipitation, wind: opts.terrainWind, lakeIce: opts.terrainLakeIce, sea: opts.terrainSea, clouds: clouds && { ...clouds, light: cloudLit }, sky, onRedraw: opts.onTerrainRedraw }) : null;
+  const surface = opts.ground && opts.horizon === 'terrain' && opts.terrainSurface ? terrainRaster(ctx, opts.terrainSurface, { W, H, radius, rotation, moving: !!(view.moving || view.animating), sun, lightingSunAlt: sunAlt, solarFlux: 1 - eclipsed, moon, appearance: opts.terrainAppearance, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, snow: opts.terrainSnow, precipitation: opts.terrainPrecipitation, streetWet: opts.terrainWet || 0, hour: hourNear(new Date(frame.t * 1000), frame.place[1]), wind: opts.terrainWind, lakeIce: opts.terrainLakeIce, sea: opts.terrainSea, clouds: clouds && { ...clouds, light: cloudLit }, sky, onRedraw: opts.onTerrainRedraw }) : null;
   const bg = skyRaster(ctx, {
     W, H, radius, camera: { rotation, stereographic: true }, samples: view.moving ? 22000 : 45000, toJ2000: horizonToJ2000(frame), kind: 'sky',
     milkyWay: opts.milkyway, ground: opts.ground, atmosphere: opts.atmosphere, atmosphereSettings: opts.atmosphereSettings, eyeElevation: frame.place[2] || 0, hill: surface ? terrainForeground(opts.terrainSurface) : hill,
@@ -614,7 +615,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     } else reticle(p, selectedMars.x, selectedMars.y, 4, selectionColor || MARS_COLOR);
   }
   }
-  return { objects, radius, hitLabels, light, lunarFeatures, marsFeatures, terrainFeatures, surfaceBodies, moonSizing, terrainSurface: !!surface };
+  return { objects, radius, hitLabels, light, lunarFeatures, marsFeatures, terrainFeatures, surfaceBodies, moonSizing, terrainSurface: !!surface, lamps: surface?.lamps ?? [] };
 }
 
 // Keep the physical disk and moon-shadow geometry with the frame, independent

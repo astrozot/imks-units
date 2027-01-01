@@ -1810,8 +1810,11 @@ the built-up ground farther out, and are lit by the hour: most go dark between
 time zone). Each keeps its colour however bright it is. Some street lamps are still the old
 orange sodium ones, in whole quarters (`sodium`, a guess too), the others white; windows are
 mostly warm, of uneven brightness. Sodium ones look more golden from afar. Lamps within 450 m have their mast,
-bent over the street, and light the ground under them, where the mast casts its shadow;
-near ones dazzle, with a glow around them. Windows
+bent over the street, and light the ground under them, where the mast casts its shadow
+(not where a house that is not shown hides the lamp: light from nowhere);
+near ones dazzle, with a glow around them, wider in rain, snow and fog, and light the
+flakes and drops near them. Wet asphalt mirrors them, and snow throws more of their light
+back (`../aer/README.md`). Windows
 closer than some 800 m fade out where the buildings are not shown, as they would hang in the air.
 Lakes and the sea mirror the lights near the shore as streaks that
 follow the wind. In the shelter of a mountain a lake is smooth; the wind comes

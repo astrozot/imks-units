@@ -2,6 +2,7 @@ import { atmosphericState, atmosphericExtinction } from './atmosphere.js';
 // Transparent mountain overlay, composited at the sky's existing ground pass.
 // The unchanged sky raster remains the fallback when WebGL is unavailable.
 import { createTerrainRenderer } from './terrainrender.js';
+import { nightLights, nightBuildings, streetGrids, windowShare } from './nightlights.js';
 import { moonFlux } from './terrainmesh.js';
 import { terrainExposure } from './terrainlighting.js';
 import { terrainAppearance } from './skyterrain.js';
@@ -9,10 +10,12 @@ import { skyColours } from './skyraster.js';
 import { lightVector } from './terrainmesh.js';
 import { refractionCoefficient } from './refraction.js';
 const renderers=new WeakMap();
+// The towns' lights and streets: made from the land cover, so again with it.
+const townsOf=(renderer,surface)=>{renderer.setLights(nightLights(surface),nightBuildings(surface));renderer.setStreets(streetGrids(surface));};
 // Diagnostics (?perf): GPU-synchronised timings of the latest terrain frame.
 export const terrainStats={profile:false,last:null};
 export function releaseTerrainRaster(ctx){const entry=renderers.get(ctx);entry?.renderer?.destroy();renderers.delete(ctx);}
-export function terrainRaster(ctx,surface,{W,H,radius,rotation,moving=false,sun,moon,lightingSunAlt=sun.alt,solarFlux=1,appearance=null,atmosphere=true,atmosphereSettings=null,snow=null,precipitation=null,clouds=null,wind=null,lakeIce=null,sea=null,sky=null,onRedraw=null}){
+export function terrainRaster(ctx,surface,{W,H,radius,rotation,moving=false,sun,moon,lightingSunAlt=sun.alt,solarFlux=1,appearance=null,atmosphere=true,atmosphereSettings=null,snow=null,precipitation=null,clouds=null,wind=null,lakeIce=null,sea=null,sky=null,streetWet=0,hour=22,onRedraw=null}){
   if(!surface)return null;
   let entry=renderers.get(ctx);
   if(!entry){
@@ -24,10 +27,11 @@ export function terrainRaster(ctx,surface,{W,H,radius,rotation,moving=false,sun,
   }
   if(entry.canvas.getContext('webgl2').isContextLost())return null;
   try{
-    if(entry.surface!==surface){entry.renderer.setMeshes(surface.meshes);entry.surface=surface;entry.coverRevision=surface.coverRevision;}
+    if(entry.surface!==surface){entry.renderer.setMeshes(surface.meshes);entry.surface=surface;entry.coverRevision=surface.coverRevision;entry.towns=false;}
     // Land cover that arrived after the meshes (skyterrain.js prepareTerrain).
-    else if(entry.coverRevision!==surface.coverRevision){entry.renderer.setCover(surface.meshes.map(m=>m.cover??null));entry.coverRevision=surface.coverRevision;}
+    else if(entry.coverRevision!==surface.coverRevision){entry.renderer.setCover(surface.meshes.map(m=>m.cover??null));entry.coverRevision=surface.coverRevision;entry.towns=false;}
     const preferences=appearance||terrainAppearance(),night=sun.alt < -6;
+    if(!entry.towns&&(preferences.townLights||preferences.streets)){entry.towns=true;try{townsOf(entry.renderer,surface);}catch(e){console.warn('Town lights:',e.message);}}
 
     const air=atmosphericState(atmosphereSettings,surface.eye||0);
     const flux=moon?moonFlux(moon.phase??180,moon.dist)*10**(-.4*(atmosphere?atmosphericExtinction(moon.alt,air):0)):0;
@@ -35,13 +39,15 @@ export function terrainRaster(ctx,surface,{W,H,radius,rotation,moving=false,sun,
       // Shadows catch up over a few frames (smooth playback), or are redrawn
       // whole whenever the light moves (in sync, slower).
       progressive:!preferences.shadowSync,atmosphere,atmosphereSettings,snow,precipitation,clouds,wind,lakeIce,sea,eyeElevation:surface.eye,
+      // Never the buildings: near ones would hide the sky.
+      lights:!!preferences.townLights,streets:preferences.streets?'always':'off',buildings:'off',streetWet,windows:windowShare(hour),
       // The air's refraction coefficient toward the view (refraction.js).
       refraction:atmosphere?refractionCoefficient(surface.eye||0,atmosphereSettings,Math.atan2(rotation[6],rotation[7])*180/Math.PI):0.13,
       // Ground-anchored noise: the place in metres, folded to keep precision.
       noiseOrigin:surface.place?[(surface.place[1]*111320*Math.cos(surface.place[0]*Math.PI/180))%100000,(surface.place[0]*110574)%100000]:[0,0],
       // The sky's own colours, so haze and sky light match the visible sky.
       sky:sky||skyColours({sun:{alt:sun.alt,vector:lightVector(sun.az,sun.alt),flux:solarFlux},moon:moon?{alt:moon.alt,vector:lightVector(moon.az,moon.alt),illum:(1+Math.cos((moon.phase??180)*Math.PI/180))/2}:null,atmosphere,atmosphereSettings,eyeElevation:surface.eye||0})});
-    terrainStats.last=result;
+    terrainStats.last=result;if(result)result.lamps=entry.renderer.litLamps;
     // Unfinished shadow bands need one more frame, unless the app draws anyway
     // (playback, gestures). Check after all of the next frame's callbacks have
     // run: the app's own may come after this one, and must not be doubled.

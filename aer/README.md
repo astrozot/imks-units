@@ -263,6 +263,20 @@ The **options** also set what the panorama shows of the towns near the place:
 their lights (off at first: open maps have few of the lamps, so they are placed by rule), and their streets (off, at night, or always), as in Terra
 (`../terra/README.md`). Buildings are never drawn: near ones would hide the view.
 
+**Wet streets**: after rain, or snow that melts, asphalt and paving are darker and
+mirror the sky, the mountains and, with the town lights on, the street lamps, as long
+streaks; gravel and the ground near by only darken. How wet they are (`streetWetness` in
+`../js/precipitation.js`) is reckoned from the forecast of the 24 hours before: a film
+of at most half a millimetre, which warmth, dry air, wind and the Sun dry up, by rule of
+thumb, within a couple of hours in summer, hardly in a winter's night. There are no
+puddles, as no map has them, and roads on steep slopes only darken.
+
+**Rain, snow and fog at the street lamps**: with the town lights on, each lamp has a wider
+glow the worse the visibility, and the flakes and drops near the closest ten shine in its
+light. Snowy ground throws more of the light back. Lamps stand before the clouds and the
+haze of what is behind them, and fade by their own distance. All this is shared with Terra
+and Coelum.
+
 ## How it works
 
 - `app.js` the page (`showView`: the body's `data-view` is the view shown, and

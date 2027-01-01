@@ -2,7 +2,7 @@
 // renderer off screen and copied to the page: the large view, and the small
 // noon pictures of the days. One renderer draws everything, in turn.
 import { createTerrainRenderer } from '../js/terrainrender.js';
-import { precipitationState } from '../js/precipitation.js';
+import { precipitationState, streetWetness } from '../js/precipitation.js';
 import { cloudLight } from '../js/cloudlayer.js';
 import { scatteringMedium, prepareScattering } from '../js/scattering.js';
 import { refractionCoefficient } from '../js/refraction.js';
@@ -105,10 +105,10 @@ export function createPanorama({ onState = () => {}, kept = async () => null, to
     const { sun, moon, physical } = sky.lighting(), backdrop = sky.draw({ W, H, radius, rotation, moving: rough, planetNames: false, scale: pace ? resolution : scale });
     const result = renderer.draw({ ...towns(), W, H, radius, rotation, brightened: nightGain(sun.alt), aside, moving: rough, resolution, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [.13, .32, .72], horizon: [.6, .73, .88] } : null, exposure: 2 ** .7,
       nearField: surface.metrics.nearField, eyeElevation: eye, lift: 0, refraction: refractionCoefficient(eye, air, az), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow: snowLine,
-      precipitation: precipitationState(local), clouds: clouds && { ...clouds, light: physical ? cloudLight(clouds.layers, physical) : null },
+      precipitation: precipitationState(local), streetWet: streetWetness(forecast, date), clouds: clouds && { ...clouds, light: physical ? cloudLight(clouds.layers, physical) : null },
       noiseOrigin: [(surface.place[1] * 111320 * Math.cos(surface.place[0] * RAD)) % 100000, (surface.place[0] * 110574) % 100000], detail: pace ? resolution : scale, wind, lakeIce: null, sea: null, windows: windowShare(clock.hourOf(+date)) });
     // While the sharp frame is made strip by strip, the canvas is not drawn.
-    return { drawn: result?.detail?.state !== 'rendering', done: !!result && !result.shadowsPending && !result.detailPending && result.detail?.state !== 'rendering', gain: nightGain(sun.alt), view: { W, H, radius, rotation, local, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)) } };
+    return { drawn: result?.detail?.state !== 'rendering', done: !!result && !result.shadowsPending && !result.detailPending && result.detail?.state !== 'rendering', gain: nightGain(sun.alt), view: { W, H, radius, rotation, local, lamps: renderer.litLamps, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)) } };
   }
   const ready = () => renderer && surface && sky;
   // The small pictures wait until the large view has been still for a while

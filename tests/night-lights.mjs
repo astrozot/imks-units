@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeHeights, heightLookup, heightTiles, loadHeights } from '../js/buildingheights.js';
 import { shrinkOutline } from '../js/roofs.js';
 import { storeysOf, frontOf, styleOf, packKnown, givenColour, CIVIL, SHED, STYLES } from '../js/facades.js';
-import { roadLamps, buildingWindows, buildingHeights, buildingOutlines, nightBuildings, nightLights, triangulate, ROOF_VALUES, townHorizon, streetLines, streetGrids, WALL_VALUES, windowShare, hourNear, litRoad, LAMP, SODIUM, sodium, LAMP_VALUES } from '../js/nightlights.js';
+import { roadLamps, buildingWindows, buildingHeights, buildingOutlines, nightBuildings, nightLights, triangulate, ROOF_VALUES, townHorizon, streetLines, streetGrids, WALL_VALUES, windowShare, hourNear, litRoad, LAMP, SODIUM, sodium, LAMP_VALUES, lampsNear } from '../js/nightlights.js';
 import { tileXY } from '../js/terrainmodel.js';
 
 const place = [45.88, 10.84], z = 14, [fx, fy] = tileXY(...place, z), x = Math.floor(fx), y = Math.floor(fy);
@@ -149,6 +149,17 @@ const flat = { walls: Float32Array.from([-10, 100, 10, 100, -5, 20, 0, 0, 1, 0, 
 const lines = []; streetLines(lines, { place, extent: 1000 }, 0, { z, x, y }, { extent: 4096, features: [{ props: { class: 'minor' }, rings: [[0, 2000, 4096, 2000]] }] });
 const ground = streetGrids({ meshes: [mesh(1000)], lamps: { extent: 1000, streets: Float32Array.from(lines) } })[0], share = ground.data.reduce((s, v) => s + (v >> 5 === 1 ? (v & 31) / 31 : 0), 0) * (2000 / ground.size) ** 2;
 assert(ground.size === 2048 && ground.data.every((v, k) => !v || v >> 5 === 1 || v >> 5 === 5 && k >= 2048 * 1024) && share / 5.5 > 1000 && share / 5.5 < 2001, `a strip of asphalt (${(share / 5.5).toFixed(0)} m)`);
+// The lamps close by that light the snow falling: nearest first, lit, and neither
+// behind the ground nor behind a wall.
+{
+  const lamps = (...l) => Float32Array.from(l.flatMap(([e, n, z = 6, kind = -1]) => [e, n, z, 300, .5, kind, 0, 0])), places = (near, more) => lampsNear(near, more).map(l => l.at.slice(0, 2).map(Math.round).join());
+  assert.equal(LAMP_VALUES, 8);
+  assert.deepEqual(places(lamps([0, 50], [20, 0], [0, 200], [3, 0, 1], [0, 30, 6, 1])), ['20,0', '0,50'], 'not far ones, those at the eye, nor windows');
+  assert.deepEqual(places(lamps([20, 0]), { sunAlt: 5 }), [], 'none by day');
+  const wall = new Array(WALL_VALUES).fill(0); wall.splice(0, 6, -10, 20, 10, 20, -2, 9);
+  assert.deepEqual(places(lamps([0, 50], [30, 50]), { town: { walls: Float32Array.from(wall) } }), ['30,50'], 'behind a house');
+  assert.equal(places(lamps(...Array.from({ length: 30 }, (_, k) => [15 + k, 0]))).length, 10);
+}
 console.log('Night lights: lamps along streets in towns, once each; farther out from the built-up area');
 // Old orange lamps: some of them, in quarters, the same from wherever one looks.
 {

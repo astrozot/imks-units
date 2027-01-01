@@ -1,4 +1,4 @@
-import { createPrecipitation, precipitationState } from '../js/precipitation.js';
+import { createPrecipitation, precipitationState, streetWetness } from '../js/precipitation.js';
 import { createTerrainRenderer } from '../js/terrainrender.js';
 import { nightLights, nightBuildings, streetGrids, townHorizon, windowShare, hourNear } from '../js/nightlights.js';
 import { TERRAIN_SURFACE_VERSION, EYE_HEIGHT, NEAR_FIELD, nearFieldFor, shiftedLift } from '../js/terrainmesh.js';
@@ -590,14 +590,14 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
       const played = playing && !moving ? Math.min(1.5, devicePixelRatio || 1) * playQuality.share : 0;
       const detail = played ? 0 : Math.min(devicePixelRatio || 1, 3, Math.sqrt(8e6 / (W * H))), sharpSky = !moving && ['rendering', 'done'].includes(lastDetail);
       const backdrop = sky?.draw({ W, H, radius, rotation, gnomonic, moving, planetNames: labelsOn, scale: played || (sharpSky ? detail : undefined) }) || null;
-      const result = renderer.draw({ ...towns(), W, H, radius, rotation, gnomonic, moving, resolution: played, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: eye.near, eyeElevation: eye.elevation, lift: eye.lift, shift: eye.shift, refraction: refractionCoefficient(s.eye + lift, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, precipitation: precipitationState(localWeather), clouds: clouds && { ...clouds, origin: eye.place, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date), windows: windowShare(hourNear(date, s.place[1])) });
+      const result = renderer.draw({ ...towns(), W, H, radius, rotation, gnomonic, moving, resolution: played, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [0.13, 0.32, 0.72], horizon: [0.6, 0.73, 0.88] } : null, exposure: 2 ** .7, nearField: eye.near, eyeElevation: eye.elevation, lift: eye.lift, shift: eye.shift, refraction: refractionCoefficient(s.eye + lift, air, Math.atan2(rotation[6], rotation[7]) / RAD), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow, precipitation: precipitationState(localWeather), streetWet: localWeather ? streetWetness(forecast, date) : 0, clouds: clouds && { ...clouds, origin: eye.place, light }, noiseOrigin: [(s.place[1] * 111320 * Math.cos(s.place[0] * RAD)) % 100000, (s.place[0] * 110574) % 100000], detail, wind: windAt(date), lakeIce: lakeIceAt(date), sea: seaAt(date), windows: windowShare(hourNear(date, s.place[1])) });
       lastDetail = result?.detail?.state ?? 'off'; housesShown = !!result?.houses;
       // Below the nearest terrain (looking steeply down in portrait) show
       // ground rather than the page background.
       const horizon = H / 2 + radius * (gnomonic ? Math.tan(Math.max(-80, Math.min(80, alt)) * RAD) / 2 : Math.tan(alt * RAD / 2));
       root.style.background = `linear-gradient(#93adc4 0, #c4d3da ${horizon.toFixed(0)}px, #75705f ${horizon.toFixed(0)}px, #5d5a4c 100%)`;
       if (cameraOn()) camera.draw(W, H, radius, gnomonic);
-      precipitation.update({ forecast: localWeather, W, H, radius, rotation, gnomonic, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)) });
+      precipitation.update({ forecast: localWeather, W, H, radius, rotation, gnomonic, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)), lamps: renderer.litLamps });
       drawLens(W, H, radius, rotation, gnomonic);
       drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2), gnomonic);
       $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(shownFov)}° wide${SHOW_COMPASS ? compassReadout(phone?.tracker) + frameReadout(camera) : ''}${SHOW_PERF && result?.detail?.state === 'done' ? ` · ${result.width}×${result.height} in ${Math.round(result.detail.ms)} ms (${result.detail.strips} strips)` : ''}`;

@@ -205,7 +205,7 @@ Flamsteed number, HIP, HD and HR numbers), planets, deep-sky objects (also
 by their other names, as "Andromeda Galaxy") and constellations, and flies
 to the object. The layers button opens a single row of icon buttons to its
 left: ground, atmosphere (Sky), Milky Way, constellations, boundaries, the
-ecliptic, grids, deep-sky objects, minor planets, satellites, labels and peak labels (Sky).
+ecliptic, grids, deep-sky objects, minor planets, satellites, labels, peak labels and town lights (Sky).
 Selected icons mark visible layers; ground cycles through local terrain,
 flat and off. On narrow screens the whole row scrolls, including the configure gear;
 subdued arrows fade over the row’s edges to indicate available scroll
@@ -267,6 +267,13 @@ The mountain icon in the Layers bar also cycles through positions with labels,
 positions only, and off, independently of the sky Labels switch.
 The icon shows tiny summit text, a summit dot, or an unselected mountain;
 its lines turn grey when local terrain is not displayed.
+
+**Town lights** (the street lamp in the Layers bar, or Configuration → Town lights and
+streets; off at first) shows, on local terrain at night, the lamps and lit windows of the
+towns, and the ground under the lamps near by. They are those of Terra and Aer, with the
+same glow in rain, snow and fog; streets, shown by default, are wet after rain
+([how](aer/README.md)). Buildings are not drawn, as near ones would hide the sky. The
+lights do not change the brightness of the sky: that is **Light pollution**.
 Markers and names hide when the Sun is below −6° (civil dusk), and return
 at civil dawn if enabled.
 Names come from a static, geographically tiled [catalog](data/terrain-names/README.md)

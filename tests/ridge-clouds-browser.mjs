@@ -1,0 +1,56 @@
+// Clouds and town lights at a ridge (js/terrainrender.js): no line along it,
+// where the clouds' coarser picture is cut by the land, at any scale; a lamp
+// stands before the clouds, and shows through rain and snow; snow is brighter.
+// PLAYWRIGHT=…/playwright-core CHROME=… node tests/ridge-clouds-browser.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const { chromium } = await import(process.env.PLAYWRIGHT ? `${process.env.PLAYWRIGHT}/index.mjs` : 'playwright');
+const root = fileURLToPath(new URL('../', import.meta.url)), server = http.createServer((req, res) => {
+  const name = path.join(root, new URL(req.url, 'http://localhost').pathname);
+  if (!name.startsWith(root) || !fs.existsSync(name) || fs.statSync(name).isDirectory()) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'content-type': name.endsWith('.js') ? 'text/javascript' : 'text/html' }); res.end(fs.readFileSync(name));
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+try {
+  const page = await browser.newPage(); await page.goto(`http://127.0.0.1:${server.address().port}/coelum/index.html`);
+  const out = await page.evaluate(async () => {
+    const { createTerrainRenderer } = await import('/js/terrainrender.js'), { lookAt } = await import('/js/coelum.js'), { makeRing } = await import('/js/terrainmesh.js'), { createSky } = await import('/terra/sky.js');
+    const sky = createSky(), result = { bare: {}, error: 0 };
+    // A mountain to the north, its top sloping from left to right.
+    const hill = (lat, lon) => { const n = lat * 110574, e = lon * 111320; return n < 1000 ? -2 : Math.min(1, (n - 1000) / 1500) * (700 - e * .2); };
+    // A sky of pure magenta, which the clouds cover whole.
+    const back = document.createElement('canvas'); back.width = back.height = 8; const g2 = back.getContext('2d'); g2.fillStyle = '#f0f'; g2.fillRect(0, 0, 8, 8);
+    const make = () => { const c = document.createElement('canvas'), r = createTerrainRenderer(c); r.setMeshes([makeRing({ place: [0, 0, 0], sample: hill, extent: 4000, divisions: 128, gridSize: 256 })]); r.setCover([{ size: 256, classes: new Uint8Array(65536).fill(3) }]); return { c, r }; };
+    const overcast = { layers: [{ kind: 'stratus', level: 850, base: 1500, top: 2500, cover: 1, wind: [0, 0] }], origin: [0, 0], drift: null, cover: null };
+    const look = ({ c, r }, when, alt, more = {}) => {
+      sky.update(new Date(when), [0, 0], 0, null, null, null); const physical = sky.lighting().physical;
+      const i = r.draw({ W: 600, H: 400, radius: 500, rotation: lookAt(0, 10), sun: { az: 180, alt }, moon: { az: 0, alt: -40, phase: 0 }, flux: 0, exposure: 2 ** .7, nearField: 0, shadows: false, eyeElevation: 0, lift: 0, sky: { physical, zenith: [.1, .3, .7], horizon: [.6, .7, .9] }, backdrop: { canvas: back, version: 1 }, clouds: overcast, ...more });
+      const g = c.getContext('webgl2'), p = new Uint8Array(c.width * c.height * 4); g.readPixels(0, 0, c.width, c.height, g.RGBA, g.UNSIGNED_BYTE, p); result.error ||= i.glError;
+      return { w: c.width, h: c.height, p };
+    };
+    const magenta = ({ p }) => { let n = 0; for (let k = 0; k < p.length; k += 4) if (Math.min(p[k], p[k + 2]) - p[k + 1] > 40) n++; return n; };
+    const noon = '2026-12-21T12:00:00Z', midnight = '2026-12-21T00:00:00Z', plain = make();
+    result.sky = magenta(look(plain, noon, 60, { clouds: null }));
+    for (const resolution of [1, 1.25, 1.5, 2]) result.bare[resolution] = magenta(look(plain, noon, 60, { resolution }));
+    // By night, a lamp before the sky and one before the mountain, equally far.
+    const lit = make(), lamp = (e, n, z) => [e, n, z, 300, 0, -2, 0, 0];
+    lit.r.setLights(Object.assign(Float32Array.from([...lamp(20, 40, 14), ...lamp(-20, 40, 14)]), { toward: Float32Array.of(0, 0) }), null);
+    const night = more => { const s = look(lit, midnight, -60, { resolution: 1, lights: true, streets: 'off', ...more }), red = { left: 0, right: 0, ground: 0 }; for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const v = s.p[(y * s.w + x) * 4]; if (y > s.h * .45) red[x < s.w / 2 ? 'left' : 'right'] += v; else if (y < s.h * .2) red.ground += v; } return red; };
+    const falling = { active: true, rain: 0, snow: 0, visibility: 1500 }, black = document.createElement('canvas'); black.width = black.height = 8; black.getContext('2d').fillRect(0, 0, 8, 8);
+    const dark = { backdrop: { canvas: black, version: 2 } };
+    result.clear = night({ ...dark, clouds: null }); result.cloudy = night(dark); result.low = night({ ...dark, clouds: { ...overcast, layers: [{ ...overcast.layers[0], base: 60, top: 400 }] } });
+    result.rain = night({ ...dark, precipitation: { ...falling, rain: 3 } }); result.snow = night({ ...dark, snow: { line: -500, width: 60, south: 0 } });
+    return result;
+  });
+  const text = JSON.stringify(out);
+  assert.equal(out.error, 0, text); assert(out.sky > 1000, `the sky shows without clouds (${text})`);
+  for (const [scale, n] of Object.entries(out.bare)) assert.equal(n, 0, `no bare sky along the ridge at ${scale}× (${text})`);
+  for (const k of ['cloudy', 'low']) for (const side of ['left', 'right']) assert(out[k][side] > out.clear[side] * .85, `the lamps before the clouds (${k}, ${side}: ${text})`);
+  for (const side of ['left', 'right']) assert(out.rain[side] > out.clear[side] * .9, `and in rain, with a wider glow (${side}: ${text})`);
+  assert(out.snow.ground > out.cloudy.ground * 1.15, `snow throws back more light (${text})`);
+  console.log('ridge and clouds passed', text);
+} finally { await browser.close(); server.close(); }

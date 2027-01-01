@@ -6,23 +6,39 @@ import { WATER_TOLERANCE } from './terrainwater.js';
 import { LAKE_PALETTE } from './terrainlakes.js';
 import { ICE_ALTITUDES, ICE_DEPTHS } from './lakeice.js';
 import { CLOUD_GLSL, cloudUniforms, setCloudUniforms, cloudShade } from './cloudlayer.js';
-import { LAMP_VALUES, WALL_VALUES, ROOF_VALUES, ROOF_CODES } from './nightlights.js';
+import { LAMP_VALUES, WALL_VALUES, ROOF_VALUES, ROOF_CODES, lampsNear } from './nightlights.js';
+import { murkOf } from './precipitation.js';
 import { STYLES } from './facades.js';
 // Geometry only carries shape. Shading normals and Sun/Moon shadows are
 // per-pixel lookups into per-ring textures derived from the height grids, so
 // triangle edges and mesh simplification never show in the lighting.
 // The colour and share of the streets at q in a ring's cover texture; 1
 // asphalt, 2 paving, 3 gravel, 4 ballast, 5 pavement (streetGrids).
+// The water flag of the scene's mask, without the wet streets there: these have
+// no waves (B and A 0, where level water has a half).
+const WATER_SHARE = `bool wetStreet(vec4 flag){return flag.b+flag.a<0.01;}
+float waterShare(vec4 flag){return wetStreet(flag)?0.0:flag.r;}`;
+// How much snow lies at P, as in the scene (snow: the line there): without the
+// ground's slope and patches. Less on streets (cleared).
+const SNOW_GLSL = `uniform vec4 snow;
+float snowOn(vec3 P,float eye,float bend){
+ return snow.w>0.0?smoothstep(snow.x-snow.y,snow.x+snow.y,eye+P.z+bend*dot(P.xy,P.xy)/(2.0*6371008.8)):0.0;
+}`;
 const STREET_GLSL = `const vec3 STREET[6]=vec3[6](vec3(0),vec3(0.105,0.105,0.11),vec3(0.165,0.158,0.15),vec3(0.33,0.29,0.22),vec3(0.17,0.15,0.135),vec3(0.15,0.149,0.147));
+// How much of the last streetAt was sealed (1, 2, 5): rain stands on that as a film.
+float sealed=0.0;
 vec4 streetAt(highp usampler2D map,float E,vec2 q,float pixel){
+ sealed=0.0;
  ivec2 size=textureSize(map,0);
  vec2 t=(q+E)/(2.0*E)*vec2(size)-0.5,f=fract(t);ivec2 i=ivec2(floor(t));vec4 sum=vec4(0);
  for(int k=0;k<4;k++){
   ivec2 o=ivec2(k&1,k>>1);uint c=texelFetch(map,clamp(i+o,ivec2(0),size-1),0).g;
   float w=(o.x==1?f.x:1.0-f.x)*(o.y==1?f.y:1.0-f.y)*float(c&31u)/31.0;
   sum+=vec4(STREET[min(c>>5,5u)],1)*w;
+  if((c>>5)!=3u&&(c>>5)!=4u)sealed+=w;
  }
- return sum*(1.0-smoothstep(6.0,24.0,pixel*float(size.x)/(2.0*E)));
+ float near=1.0-smoothstep(6.0,24.0,pixel*float(size.x)/(2.0*E));sealed*=near;
+ return sum*near;
 }`;
 const vertex = `#version 300 es
 precision highp float;
@@ -461,6 +477,8 @@ void main(){
 // span the range left, so the weights change smoothly with g.
 // Resolved waves: wind waves and swell components (waveSet).
 export const WIND_WAVES = 33, SWELL_WAVES = 3;
+// The slopes of the film on a wet street, for asphalt's grain.
+const WET_SLOPE = .09;
 const WATER_OPTICS = `
 #define WATER_RAYS 8
 // The water flag's G channel carries the scene's mean square slope to the
@@ -577,6 +595,7 @@ vec4 coverAt(highp usampler2D map,int block,float E,vec2 q,vec3 n,out vec4 drape
 // texel. → albedo, share; they fade where a pixel spans many texels.
 uniform ivec2 streetBlock;   // this ring's block and the next's; 0: none
 uniform float streetShare;   // 0: not shown now
+uniform float streetWet;     // 0 dry to 1 (streetWetness)
 ${STREET_GLSL}
 // Geological map colours as ground albedo: their sRGB made linear and
 // scaled, so the palest (~0.9) stays below fresh snow and shading reads.
@@ -993,7 +1012,7 @@ void main(){
  // over an Earth of radius R/bend, so it leans by bend·d/R, not d/R.
  vec3 radial=normalize(vec3(bend*P.xy,ATM_R+eyeElevation+P.z));
  vec3 tint=atmosphere&&!paper?sunlight(asin(clamp(dot(radial,light),-1.0,1.0)),height):vec3(1);
- vec3 albedo=vec3(0.79);
+ vec3 albedo=vec3(0.79);float film=0.0;
  vec2 variation=vec2(0);
  if(!paper){
   vec4 drape=vec4(0),nextDrape=vec4(0);
@@ -1002,8 +1021,9 @@ void main(){
   if(edge>0.0&&nextHasCover){surface=mix(surface,coverAt(nextCoverMap,max(streetBlock.y,1),nextExtent,G,n,nextDrape),edge);drape=mix(drape,nextDrape,edge);}
   float pixel=min(length(Px),length(Py))+0.15*max(length(Px),length(Py));
   vec4 street=streetBlock.x>0?streetAt(coverMap,extent,G,pixel):vec4(0);
-  if(edge>0.0)street=mix(street,streetBlock.y>0?streetAt(nextCoverMap,nextExtent,G,pixel):vec4(0),edge);
-  street*=streetShare;
+  float firm=sealed;sealed=0.0;
+  if(edge>0.0){street=mix(street,streetBlock.y>0?streetAt(nextCoverMap,nextExtent,G,pixel):vec4(0),edge);firm=mix(firm,sealed,edge);}
+  street*=streetShare;film=firm*streetShare;
   surface=vec4(surface.rgb*(1.0-street.a)+street.rgb,surface.a*(1.0-street.a));
   albedo=surface.rgb;
   // Geological colours, where a map gives them, replace the cover (and
@@ -1016,6 +1036,13 @@ void main(){
   albedo*=1.0+0.13*variation.x;
   float hue=0.14*surface.a*variation.y;
   albedo*=vec3(1.0+hue,1.0,1.0-hue);
+  // Rain darkens the ground near by, what grows less, and streets most; those
+  // dry in patches.
+  if(streetWet>0.0){
+   film*=clamp(streetWet*1.3+0.8*variation.x*(1.0-streetWet)-0.15,0.0,1.0);
+   albedo*=1.0-streetWet*mix(0.25,0.08,surface.a)*(1.0-street.a)*(1.0-smoothstep(1500.0,6000.0,length(P)));
+   albedo*=1.0-0.45*film-0.3*streetWet*max(street.a-firm*streetShare,0.0);
+  }
   if(snow.w>0.0){
    // Above the snow line, rising on sunny (south) faces and ragged with the
    // ground noise; cliffs steeper than ~50° shed it, and forest canopy (the
@@ -1023,7 +1050,7 @@ void main(){
    float line=snow.x-snow.z*n.y+0.6*snow.y*variation.x;
    float cover=smoothstep(line-snow.y,line+snow.y,height)*smoothstep(0.6,0.75,n.z);
    cover*=mix(0.5,1.0,max(smoothstep(0.11,0.15,surface.g),street.a))*(1.0-geology)*(1.0-0.7*street.a);
-   albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.04*variation.x),cover);
+   albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.04*variation.x),cover);film*=1.0-cover;
   }
   albedo=mix(albedo,vec3(0.82,0.84,0.88)*(1.0+0.03*variation.x),wet*snowIce);
  }
@@ -1059,6 +1086,9 @@ void main(){
   vec3 waveNormal=normalize(radial+vec3(-waveSlope,0));
   if(lake)radiance=mix(radiance,waterRadiance(P,radial,waveNormal,tint*incident*cloudLight.x*visible*cloudShadow,moonE,waterColor?mix(waterBody(height,waterMaps.b,vec2(texelFetch(skyMap,ivec3(clamp(ivec2(uv*vec2(textureSize(skyMap,0).xy)),ivec2(0),textureSize(skyMap,0).xy-1),0),0).a,texelFetch(nextSkyMap,ivec3(clamp(ivec2(nextUV*vec2(textureSize(nextSkyMap,0).xy)),ivec2(0),textureSize(nextSkyMap,0).xy-1),0),0).a),edge),mix(vec3(0.005,0.007,0.009),vec3(0.09,0.10,0.11),smoothstep(5.0,25.0,iceH)),bareIce):vec3(0.025),skyIrradiance*cloudLight.y*skyView),wet);
   waterFlag=vec4(wet,lake?sqrt(WATER_M2/WATER_M2_MAX):0.0,clamp(waveSlope/WAVE_SLOPE_RANGE*0.5+0.5,0.0,1.0));
+  // The film on a wet street mirrors as water does, in part, and blurred by its
+  // grain; on a slope only darker, as the pass takes what mirrors for level.
+  if(!lake&&film>0.0)waterFlag=vec4(0.6*film*smoothstep(0.95,0.985,n.z),0,0,0);
  }
  // Soft shoulder instead of clipping; unchanged below 0.8.
  vec3 x=radiance*exposure;
@@ -1081,6 +1111,9 @@ void main(){
 }`;
 // Forecast clouds in front of the terrain or the sky: each ray (at reduced
 // resolution) stops at the terrain's depth.
+// The pixel of the depth under a cloud texel: 0.21 off its middle, which at 1.5 or
+// 2 px a texel falls just between two, and rounds either way.
+const CLOUD_TEXEL = 'ivec2 cloudPixel(vec2 at,ivec2 n){return clamp(ivec2(floor(at*vec2(n)-0.21)),ivec2(0),n-1);}';
 const cloudFragment = `#version 300 es
 precision highp float;precision highp int;
 in vec2 uv;
@@ -1090,11 +1123,12 @@ uniform vec3 right,up,forward;
 uniform highp sampler2D depth;
 out vec4 colour;
 ${CLOUD_GLSL}
+${CLOUD_TEXEL}
 void main(){
  vec2 px=vec2(gl_FragCoord.x,size.y*scale-gl_FragCoord.y)/scale;
  float sx=(size.x*0.5-px.x)/radius,sy=(size.y*0.5-px.y)/radius,q=sx*sx+sy*sy;
  vec3 v=normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward);
- float dd=texture(depth,uv).r,dist=dd<1.0?exp2(dd*log2(1000001.0))-1.0:1e12;
+ float dd=texelFetch(depth,cloudPixel(uv,textureSize(depth,0)),0).r,dist=dd<1.0?exp2(dd*log2(1000001.0))-1.0:1e12;
  colour=clAlong(vec3(0,0,CL_EARTH+clEye),v,dist,fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))));
 }`;
 // The clouds a flat water surface at each pixel's terrain point P would
@@ -1137,6 +1171,7 @@ void main(){
 // display value 1 − exp(−y): exactly y + Δ on the display curve.
 const waterFragment = `#version 300 es
 ${RINGS}
+${WATER_SHARE}
 uniform vec2 size;
 uniform float radius,scale,copyScale,exposure,bend,eyeElevation,ceilingTop;
 uniform vec3 right,up,forward;
@@ -1170,8 +1205,8 @@ void main(){
  vec3 v=normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward);
  vec3 P=v*(exp2(texelFetch(depth,pix,0).r*log2(1000001.0))-1.0);
  vec3 radial=normalize(vec3(bend*P.xy,EARTH+eyeElevation+P.z));
- float cv=max(-dot(v,radial),1e-4),g=asin(cv),s=sqrt(0.5*WATER_M2_MAX)*flag.g;
- vec2 waveSlope=(flag.ba*2.0-1.0)*WAVE_SLOPE_RANGE;
+ float cv=max(-dot(v,radial),1e-4),g=asin(cv),s=wetStreet(flag)?${WET_SLOPE.toFixed(3)}:sqrt(0.5*WATER_M2_MAX)*flag.g;
+ vec2 waveSlope=wetStreet(flag)?vec2(0):(flag.ba*2.0-1.0)*WAVE_SLOPE_RANGE;
  float lh=length(v.xy);vec2 dir=lh>1e-6?v.xy/lh:vec2(0,1);
  // Resolved waves sloping sideways turn the mirrored view's azimuth by φ
  // (≈ 2·slope·tan g: barely at grazing, more looking down): reflected
@@ -1257,16 +1292,39 @@ void main(){
  }
  colour=vec4((1.0-exp(-(total>0.0?sum/total:vec3(0))))*wet,1);
 }`;
+// The clouds' texture is coarser than the frame: take only its texels that see
+// what this pixel does, the sky or the land. Smoothed across a ridge, the clouds
+// of the sky would darken its edge, and the bare sky show through beside it.
+// cloudDepth: the depth those clouds were drawn with, read at the same pixel
+// (a texel's middle can fall just between two).
+const CLOUD_CUT = `
+uniform highp sampler2D cloudDepth;
+${CLOUD_TEXEL}
+bool openSky(vec2 at){return texelFetch(cloudDepth,cloudPixel(at,textureSize(cloudDepth,0)),0).r>=1.0;}
+vec4 cloudsAt(vec2 p,bool sky){
+ vec2 n=vec2(textureSize(clouds,0)),q=p*n-0.5,b=floor(q),f=q-b;
+ vec4 sum=vec4(0);float total=0.0;
+ for(int i=0;i<4;i++){
+  vec2 o=vec2(i&1,i>>1),t=clamp(b+o,vec2(0),n-1.0),w=mix(1.0-f,f,o);
+  if(openSky((t+0.5)/n)==sky){float k=w.x*w.y+1e-4;sum+=k*texelFetch(clouds,ivec2(t),0);total+=k;}
+ }
+ if(total==0.0)for(int i=0;i<16;i++){
+  vec2 t=clamp(b+vec2(i&3,i>>2)-1.0,vec2(0),n-1.0);
+  if(openSky((t+0.5)/n)==sky){sum+=texelFetch(clouds,ivec2(t),0);total+=1.0;}
+ }
+ return total>0.0?sum/total:texture(clouds,p);
+}`;
 const postFragment = `#version 300 es
 precision highp float;
 in vec2 uv;
 uniform highp sampler2D image,depth;
 uniform sampler2D backdrop,clouds;
-uniform bool outlines,edgeAA,hasBackdrop,hasClouds;
+uniform bool outlines,edgeAA,hasBackdrop,hasClouds,cloudsLaid;
 uniform float precipitationVisibility,lampGain;
 uniform vec3 precipitationHaze;
 out vec4 colour;
 float distanceAt(vec2 p){return exp2(texture(depth,p).r*log2(1000001.0))-1.0;}
+${CLOUD_CUT}
 // The frame is stored sRGB-encoded and read back linear: encode it again,
 // so coverage filtering and compositing stay in display values as before.
 vec4 tap(vec2 p){vec4 c=texture(image,p);return vec4(mix(12.92*c.rgb,1.055*pow(max(c.rgb,vec3(0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c.rgb)),c.a);}
@@ -1295,21 +1353,28 @@ if(precipitationVisibility>0.0 && sampleColor.a>0.0)c=mix(precipitationHaze,c,ex
 // An opaque backdrop (a sky drawn by the caller) under the terrain's coverage:
 // the canvas then has no partly transparent silhouette pixels to composite.
 // Clouds (premultiplied) over both: in front of the terrain where they are
-// nearer, and over the sky.
-vec4 k=hasClouds?texture(clouds,uv):vec4(0);
-if(hasBackdrop){colour=vec4(k.rgb+(1.0-k.a)*mix(texture(backdrop,uv).rgb,c,sampleColor.a),1);return;}
-float a=k.a+(1.0-k.a)*sampleColor.a;
-colour=vec4(a>0.0?(k.rgb+(1.0-k.a)*c*sampleColor.a)/a:vec3(0),a);}`;
+// nearer, and over the sky. cloudsLaid: those before the terrain are in the
+// frame already, behind the town's lights (cloudVeilFragment).
+float a=sampleColor.a;
+vec4 open=vec4(0),land=vec4(c,1);
+if(hasClouds){
+ if(a<1.0)open=cloudsAt(uv,true);
+ if(a>0.0&&!cloudsLaid){vec4 k=cloudsAt(uv,false);land.rgb=k.rgb+(1.0-k.a)*c;}
+}
+if(hasBackdrop)open=vec4(open.rgb+(1.0-open.a)*texture(backdrop,uv).rgb,1);
+vec4 all=mix(open,land,a);
+colour=vec4(all.a>0.0?all.rgb/all.a:vec3(0),all.a);}`;
 // Town lights (nightlights.js), one point each, in physical terms: a lamp's
 // illuminance at the eye over the Sun's, through the air, spread over a spot
 // about a pixel wide and exposed as the scene is. Bright ones saturate and so
 // look larger. pool: instead the ground each one lights: a foreshortened
 // spot, where it is too far for poolFragment.
-const LUX_SUN = 1.28e5, POOLS_NEAR = 700, POOL = 24, POLES = 450, CLOSE = 20, POLE_STEPS = 12;
+const LUX_SUN = 1.28e5, POOLS_NEAR = 700, POOL = 24, POLES = 450, CLOSE = 10, POLE_STEPS = 12;
 // place: east, north, height, candela; lamp: random, facing (nightlights.js),
 // what the water sees of it, that water's height.
 const LAMP_GLSL = `
 uniform float bend,lift,sunAlt,windows;
+uniform float veil;   // 1 / the visibility (m) in rain and snow, or 0
 vec3 lampPlace(){vec3 P=place.xyz;P.xy-=shift;P.z-=lift+bend*dot(P.xy,P.xy)/(2.0*6371008.8);return P;}
 // Toward an eye at the origin, now: street lamps come on one after another in
 // the dusk; windows are lit by the hour, and shine to the side they face.
@@ -1601,16 +1666,17 @@ layout(location=1) in vec4 lamp;
 uniform vec3 right,up,forward,rayleigh,haze;
 uniform vec2 size,shift;
 ${LAMP_GLSL}
-uniform float radius,scale,exposure,eyeElevation;
+${SNOW_GLSL}
+uniform float radius,scale,exposure,eyeElevation,murk;
 uniform bool gnomonic,pool,mapped;
 uniform highp sampler2D depth;
 ${TOWN_GLSL}
 flat out vec3 light;
 flat out vec2 narrow;
-flat out float reach,glow;
+flat out float reach,glow,haloed;
 float far(vec2 p){return exp2(texelFetch(depth,clamp(ivec2(p),ivec2(0),textureSize(depth,0)-1),0).r*log2(1000001.0))-1.0;}
 void main(){
- gl_Position=vec4(2,2,2,1);gl_PointSize=1.0;light=vec3(0);narrow=vec2(1);reach=1.0;glow=0.0;
+ gl_Position=vec4(2,2,2,1);gl_PointSize=1.0;light=vec3(0);narrow=vec2(1);reach=1.0;glow=haloed=0.0;
  bool street=lamp.y<0.0;
  if(pool&&!street)return;
  vec3 P=lampPlace();if(pool)P.z-=7.7;
@@ -1628,9 +1694,9 @@ void main(){
  if(!mapped&&!street&&lamp.y<8.0)candela*=smoothstep(400.0,1200.0,d);
  if(street&&!pool&&d<${CLOSE.toFixed(1)})return;
  if(candela<=0.0||hiddenByTown(P))return;
- // Beyond the known buildings, others hide most lamps seen from low down.
+ // Beyond the known buildings (and the lamps with a mast), others hide most lamps seen from low down.
  float down=max(-P.z/d,0.0);
- if(max(abs(place.x),abs(place.y))>max(townReach,150.0)&&lamp.z<0.5&&third>mix(0.35,1.0,smoothstep(0.0,0.3,down)))return;
+ if(max(abs(place.x),abs(place.y))>max(townReach,${POLES.toFixed(1)})&&lamp.z<0.5&&third>mix(0.35,1.0,smoothstep(0.0,0.3,down)))return;
  // Hidden by terrain, allowing for the simplified mesh.
  float seen=0.0,limit=d*0.985-10.0;
  for(int i=0;i<5;i++){vec2 o=i==0?vec2(0):i==1?vec2(1,0):i==2?vec2(-1,0):i==3?vec2(0,1):vec2(0,-1);if(far(at+o)>limit)seen+=0.2;}
@@ -1649,15 +1715,21 @@ void main(){
   // From low down unknown houses in front hide the ground first.
   peak=0.35*smoothstep(${(POOLS_NEAR * .8).toFixed(1)},${POOLS_NEAR.toFixed(1)},d)*smoothstep(0.03,0.45,down)/${LUX_SUN.toFixed(1)}*min(candela/120.0,3.0)*real.x*real.y/(sigma.x*sigma.y);
   // A lamp that stands for many lights that many pools.
-  peak*=max(1.0,candela/360.0);
+  peak*=max(1.0,candela/360.0)*mix(1.0,3.5,snowOn(P,eyeElevation,bend));
  }else peak=candela/(d*d*${LUX_SUN.toFixed(1)})*perRadian*perRadian/(6.2832*spot*spot);
- light=peak*exposure*seen*air*tint;
+ // A lamp shows farther through rain and snow than what it lights.
+ light=peak*exposure*seen*air*tint*exp(-(pool?3.912:1.5)*d*veil);
  float most=max(light.r,max(light.g,light.b));
  if(most<0.0015)return;
  float wide=max(sigma.x,sigma.y)*sqrt(2.0*log(max(most/0.002,1.7)));
  reach=min(wide+0.5,pool?120.0:32.0);
  // A lamp close by dazzles: a glow around it, some degrees wide.
- if(street&&!pool){glow=(1.0-smoothstep(80.0,600.0,d))*smoothstep(3.0,60.0,most);reach=max(reach,min(glow*0.09*perRadian,160.0));}
+ if(street&&!pool){
+  glow=(1.0-smoothstep(80.0,600.0,d))*smoothstep(3.0,60.0,most);
+  // In fog, rain and snow a wider one, and around lamps farther away too.
+  haloed=murk*min(1.0,candela/(0.12*d*d))*(1.0-smoothstep(300.0,900.0,d));
+  reach=max(reach,min(max(glow*0.09,step(0.004,haloed)*(0.05+0.13*murk)*sqrt(min(1.0,50.0/d)))*perRadian,250.0));
+ }
  narrow=1.0/(2.0*sigma*sigma);
  gl_Position=vec4(ndc,0,1);gl_PointSize=2.0*reach;
 }`;
@@ -1665,7 +1737,7 @@ const lampFragment = `#version 300 es
 precision highp float;
 flat in vec3 light;
 flat in vec2 narrow;
-flat in float reach,glow;
+flat in float reach,glow,haloed;
 uniform float brightened;
 out vec4 colour;
 void main(){
@@ -1676,6 +1748,7 @@ void main(){
  // paler middle: each channel on its own would end in white.
  float most=max(light.r,max(light.g,light.b)),power=most*exp(-dot(p*p,narrow))*edge*pow(brightened,1.2);
  if(glow>0.0){float q=length(p)/reach;power+=glow*edge*3.0*pow(1.0-min(q,1.0),2.0)/(1.0+400.0*q*q);}
+ if(haloed>0.0){float q=length(p)/reach;power+=haloed*edge*0.45*pow(1.0-min(q,1.0),2.0)/(1.0+9.0*q);}
  // Laid over what is behind: added up, overlapping lamps would pass the
  // brightest red there is, and orange turn yellow. The picture is brightened
  // in screen values, and this is linear light: hence the power.
@@ -1722,7 +1795,7 @@ void main(){
  // As wide as it is, but a pixel at least, then fainter; half a pixel more to fade at the edges.
  float pixel=1.0/scale,real=0.5*radius*mix(0.13,0.055,min(t/0.55,1.0))/d,wide=max(real,pixel);
  along=t;half2=0.5*wide/pixel;across=(float(gl_VertexID%2)*2.0-1.0)*(half2+0.5);
- tint=lampTint()/1.75;cover=min(1.0,0.4+0.6*real/wide)*(1.0-smoothstep(${(POLES * .6).toFixed(1)},${POLES.toFixed(1)},d));
+ tint=lampTint()/1.75;cover=min(1.0,0.4+0.6*real/wide)*exp(-3.912*d*veil)*(1.0-smoothstep(${(POLES * .6).toFixed(1)},${POLES.toFixed(1)},d));
  gl_Position=vec4(2.0*(at+aside*across*pixel)/size,0,1);
 }`;
 const poleFragment = `#version 300 es
@@ -1767,7 +1840,8 @@ uniform vec3 right,up,forward,rayleigh,haze;
 uniform vec2 size,shift;
 ${LAMP_GLSL}
 uniform float radius,exposure,eyeElevation;
-uniform bool gnomonic,mapped;
+uniform bool gnomonic,mapped,housesSeen;
+${TOWN_GLSL}
 flat out vec3 source,light,mast;
 void main(){
  gl_Position=vec4(2,2,2,1);
@@ -1776,8 +1850,11 @@ void main(){
  // Its foot from under the lamp, and how much its shadow shows.
  mast=vec3(-1.5*lamp.zw,d<${CLOSE.toFixed(1)}?0.0:1.0-smoothstep(${(POLES * .6).toFixed(1)},${POLES.toFixed(1)},d));
  if(candela<=0.0||d>${POOLS_NEAR.toFixed(1)})return;
+ // A house that is not shown hides the lamp: then not its light alone, which
+ // would lie on the ground from nowhere.
+ if(!housesSeen&&d>=${CLOSE.toFixed(1)}&&hiddenByTown(P))return;
  vec3 air=exp(-d*(rayleigh*exp(-max(eyeElevation,0.0)/8000.0)+haze*exp(-max(eyeElevation,0.0)/1500.0)));
- light=0.35/${LUX_SUN.toFixed(1)}*min(candela/120.0,3.0)*exposure*air*lampTint()*(1.0-smoothstep(${(POOLS_NEAR * .8).toFixed(1)},${POOLS_NEAR.toFixed(1)},d));
+ light=0.35/${LUX_SUN.toFixed(1)}*min(candela/120.0,3.0)*exposure*air*exp(-3.912*d*veil)*lampTint()*(1.0-smoothstep(${(POOLS_NEAR * .8).toFixed(1)},${POOLS_NEAR.toFixed(1)},d));
  // Houses that are not drawn hide the ground first, seen from low down; but
  // not that under the lamps close by, whose poles show.
  if(!mapped)light*=max(smoothstep(0.03,0.45,-P.z/d),1.0-smoothstep(100.0,300.0,d));
@@ -1794,32 +1871,34 @@ void main(){
 }`;
 const poolFragment = `#version 300 es
 precision highp float;
+${WATER_SHARE}
 flat in vec3 source,light,mast;
 uniform vec3 right,up,forward;
 uniform vec2 size;
 uniform float radius,scale;
 uniform bool gnomonic,mapped;
-uniform float brightened,bend,lift;
+uniform float brightened,bend,lift,eyeElevation;
 uniform vec2 shift;
 uniform highp sampler2D depth,waterMask;
 uniform highp usampler2D coverA,coverB;   // of the two inner rings
 uniform vec2 coverExtent;
 uniform ivec2 coverBlock;                 // 0: without streets; -1: no cover
-uniform float streetShare;
+uniform float streetShare,streetWet;
 ${TOWN_GLSL}
 ${FRONT_GLSL}
 ${STREET_GLSL}
+${SNOW_GLSL}
 // The ground at q, against the light grey that lamps are set for: streets,
 // what grows, or a town's grey.
-vec3 groundColour(vec2 q,float pixel){
+vec3 groundColour(vec2 q,float pixel,float snowed){
  float far=max(abs(q.x),abs(q.y));bool inner=far<coverExtent.x;int block=inner?coverBlock.x:coverBlock.y;
- if(block<0||far>=max(coverExtent.x,coverExtent.y))return vec3(0.4);
+ if(block<0||far>=max(coverExtent.x,coverExtent.y))return mix(vec3(0.4),vec3(1.7),snowed);
  float E=inner?coverExtent.x:coverExtent.y;vec2 uv=(q+E)/(2.0*E);
  uint c=inner?texelFetch(coverA,ivec2(uv*vec2(textureSize(coverA,0))),0).r:texelFetch(coverB,ivec2(uv*vec2(textureSize(coverB,0))),0).r;
  c&=127u;
  vec4 street=block==0?vec4(0):(inner?streetAt(coverA,E,q,pixel):streetAt(coverB,E,q,pixel))*streetShare;
  vec3 ground=c>=1u&&c<=4u||c>=9u?vec3(0.10,0.13,0.06):vec3(0.13,0.129,0.127);
- return (ground*(1.0-street.a)+street.rgb)/0.36;
+ return (ground*(1.0-street.a)*(1.0-0.2*streetWet)+street.rgb*(1.0-0.45*streetWet))/0.36*(1.0-snowed*(1.0-0.7*street.a))+vec3(1.7,1.72,1.77)*snowed*(1.0-0.7*street.a);
 }
 out vec4 colour;
 void main(){
@@ -1836,7 +1915,7 @@ void main(){
   Front f;
   if(houseFront(v,bend,lift,shift,1.0/(radius*scale),f)<2)discard;
   lit=1.2*64.0*max(dot(f.n,L.xy),0.0)/(d*max(d*d,30.0))*smoothstep(-4.0,3.0,L.z)*frontColour(f);
- }else lit=groundColour(P.xy+shift,ground/(radius*scale)*2.0)*pow(max(d,4.0)/8.0,-3.0)*smoothstep(0.0,6.0,L.z)*(1.0-texelFetch(waterMask,ivec2(gl_FragCoord.xy),0).r);
+ }else lit=groundColour(P.xy+shift,ground/(radius*scale)*2.0,snowOn(P,eyeElevation,bend))*pow(max(d,4.0)/8.0,-3.0)*smoothstep(0.0,6.0,L.z)*(1.0-waterShare(texelFetch(waterMask,ivec2(gl_FragCoord.xy),0)));
  // The mast's shadow, away from the street: where the lamp is hidden behind it,
  // in part, as the lamp is wider than the mast is.
  vec2 to=P.xy-source.xy;float r=max(length(to),0.01),t=dot(mast.xy,to)/r;
@@ -1851,8 +1930,8 @@ void main(){
  vec3 power=seen*lit*(1.0-smoothstep(${(POOL / 2).toFixed(1)},${POOL.toFixed(1)},d))*pow(brightened,1.2);
  float most=max(power.r,max(power.g,power.b));
  vec3 shown=(1.0-exp(-most))*power/max(most,1e-9)/pow(brightened,2.2);
- // The alpha counts before the sky.
- colour=vec4(shown,max(shown.r,max(shown.g,shown.b)));
+ // Laid over the light of the others, as the lamps: added up, orange turns yellow.
+ colour=vec4(shown,1.0-exp(-most));
 }`;
 // Before them the buildings themselves, solid, in the light of the sky, the
 // Sun and the Moon, in the mountains' and the clouds' shadow. On
@@ -1922,6 +2001,7 @@ void main(){
 const groundShadeFragment = `${DAYLIGHT_GLSL}
 vec3 unpackNormal(vec2 v){v=v*2.0-1.0;return vec3(v,sqrt(max(0.0,1.0-dot(v,v))));}
 uniform highp sampler2D normalA,normalB,waterMask;
+${WATER_SHARE}
 out vec4 colour;
 void main(){
  vec2 px=gl_FragCoord.xy/scale;
@@ -1932,7 +2012,7 @@ void main(){
  vec3 P=v*ground;vec2 G=P.xy+shift;float far=max(abs(G.x),abs(G.y));
  if(far>=shadeExtent.y)discard;
  float dark=1.0-pastTown(vec3(G,P.z+lift+bend*dot(P.xy,P.xy)/(2.0*6371008.8)),vec3(0,0,1),0.05+0.0005*ground);
- dark*=solid*(1.0-texelFetch(waterMask,ivec2(gl_FragCoord.xy),0).r);
+ dark*=solid*(1.0-waterShare(texelFetch(waterMask,ivec2(gl_FragCoord.xy),0)));
  if(dark<0.004)discard;
  vec2 e=(far<shadeExtent.x?textureLod(normalA,G/(2.0*shadeExtent.x)+0.5,0.0):textureLod(normalB,G/(2.0*shadeExtent.y)+0.5,0.0)).rg;
  vec3 n=unpackNormal(e),T,air=aerialAt(P,T);
@@ -1941,6 +2021,52 @@ void main(){
  vec3 back=from*vec3(0.15,0.13,0.105)*min(3.0*max(toward.z,0.0),1.0);
  vec3 k=0.15*exposure*T/3.141592653589793;
  colour=vec4((1.0-exp(-(k*(sky+sun*(1.0-dark)+back*dark)+air)))/max(1.0-exp(-(k*(sky+sun)+air)),vec3(1e-6)),1);
+}`;
+// The clouds before the land, when the town's lights are on: laid on the frame
+// first, as the lights stand in front of them. Not on buildings, nearer still.
+const cloudVeilFragment = `#version 300 es
+precision highp float;
+uniform vec3 right,up,forward;
+uniform vec2 size;
+uniform float radius,scale;
+uniform bool gnomonic,mapped;
+uniform highp sampler2D depth;
+uniform sampler2D clouds;
+${TOWN_GLSL}
+${CLOUD_CUT}
+out vec4 colour;
+void main(){
+ if(texelFetch(depth,ivec2(gl_FragCoord.xy),0).r>=1.0)discard;
+ if(mapped){
+  vec2 px=gl_FragCoord.xy/scale;
+  float sx=(size.x*0.5-px.x)/radius,sy=(px.y-size.y*0.5)/radius,q=sx*sx+sy*sy;
+  if(townWall(normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward))<1e8)discard;
+ }
+ vec4 k=cloudsAt(gl_FragCoord.xy/vec2(textureSize(depth,0)),false);
+ if(k.a<=0.0)discard;
+ vec3 c=min(k.rgb/k.a,1.0);
+ colour=vec4(mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c))*k.a,k.a);
+}`;
+// The veil of rain and snow (postFragment's), before the town's lights: these
+// stand in front of what is behind them, and fade by their own distance.
+const veilFragment = `#version 300 es
+precision highp float;
+uniform vec3 right,up,forward,veilColour;
+uniform vec2 size;
+uniform float radius,scale,veil;
+uniform bool gnomonic,mapped;
+uniform highp sampler2D depth;
+${TOWN_GLSL}
+out vec4 colour;
+void main(){
+ float at=texelFetch(depth,ivec2(gl_FragCoord.xy),0).r,far=at<1.0?exp2(at*log2(1000001.0))-1.0:1e9;
+ if(mapped){
+  vec2 px=gl_FragCoord.xy/scale;
+  float sx=(size.x*0.5-px.x)/radius,sy=(px.y-size.y*0.5)/radius,q=sx*sx+sy*sy;
+  far=min(far,townWall(normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward)));
+ }
+ if(far>1e8)discard;
+ colour=vec4(veilColour,1)*(1.0-exp(-3.912*far*veil));
 }`;
 // Last, their distance goes into the frame's depth, for the clouds and the
 // rain's haze: these stop at a house as at the ground (standsBefore).
@@ -1981,7 +2107,7 @@ void main(){
  float g=atan((eye+high)/D),away=D*high/(eye+high),s=max(spread,0.02);
  float F=0.02+0.98*pow(1.0-sin(g),5.0),calm=0.02;
  vec3 air=exp(-D*(rayleigh*exp(-max(eyeElevation,0.0)/8000.0)+haze*exp(-max(eyeElevation,0.0)/1500.0)));
- light=candela/${LUX_SUN.toFixed(1)}*exposure*air*lampTint();source=P;
+ light=candela/${LUX_SUN.toFixed(1)}*exposure*air*exp(-1.5*D*veil)*lampTint();source=P;
  float peak=max(light.r,max(light.g,light.b))*F/((away*away+high*high)*25.13*calm*calm*max(sin(g),0.5*calm));
  if(peak<0.002)return;
  float n=min(3.2,sqrt(2.0*log(peak/0.0006))),low=max(atan(eye/D),g-2.0*n*s)-0.002,deep=min(g+2.0*n*s,1.45);
@@ -1993,6 +2119,7 @@ void main(){
 }`;
 const streakFragment = `#version 300 es
 precision highp float;
+${WATER_SHARE}
 flat in vec3 source,light;
 uniform vec3 right,up,forward;
 uniform vec2 size;
@@ -2005,7 +2132,7 @@ out vec4 colour;
 void main(){
  ivec2 pix=ivec2(gl_FragCoord.xy);
  vec4 flag=texelFetch(waterMask,pix,0);
- if(flag.r<0.002)discard;
+ if(flag.r<0.002||wetStreet(flag))discard;
  vec2 px=gl_FragCoord.xy/scale;
  float sx=(size.x*0.5-px.x)/radius,sy=(px.y-size.y*0.5)/radius,q=sx*sx+sy*sy;
  vec3 v=normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward);
@@ -2021,6 +2148,90 @@ void main(){
  float glint=fresnelWater(-dot(v,facet))*exp(-0.5*dot(slope,slope)/s2)/(25.1327*s2*c*z2*z2);
  // In the lamp's colour, and laid over, as the lamps (lampFragment).
  float most=max(light.r,max(light.g,light.b)),cover=(1.0-exp(-most*pow(brightened,1.2)*glint/(d*d)))*flag.r;
+ colour=vec4(cover*light/max(most,1e-9)/pow(brightened,2.2),cover);
+}`;
+// What a wet street mirrors of the street lamps within POOLS_NEAR: as the
+// streaks on water, with the slopes of a film over asphalt, which at a glance
+// draws each lamp out into a long streak toward the eye, broken where the
+// film is thin. One strip per lamp, from its foot down to before the eye.
+const WET_STEPS = 6;
+const wetVertex = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 place;
+layout(location=1) in vec4 lamp;
+uniform vec3 right,up,forward,rayleigh,haze;
+uniform vec2 size,shift;
+${LAMP_GLSL}
+uniform float radius,exposure,eyeElevation;
+uniform bool gnomonic;
+uniform highp sampler2D depth;
+${TOWN_GLSL}
+flat out vec3 source,light;
+float far(vec2 p){return exp2(texelFetch(depth,clamp(ivec2(p),ivec2(0),textureSize(depth,0)-1),0).r*log2(1000001.0))-1.0;}
+void main(){
+ gl_Position=vec4(2,2,2,1);source=light=vec3(0);
+ vec3 P=lampPlace();float d=length(P),D=max(length(P.xy),1.0),candela=lampCandela(P);
+ if(candela<=0.0||d>${POOLS_NEAR.toFixed(1)}||hiddenByTown(P))return;
+ // Nor where a hill hides the lamp, as far as the picture shows it.
+ float z=dot(P,forward),w=gnomonic?2.0*z:d+z;
+ if(w>0.1*d){vec2 at=vec2(-2.0*radius*dot(P,right)/size.x,2.0*radius*dot(P,up)/size.y)/w;if(max(abs(at.x),abs(at.y))<1.0&&far((at*0.5+0.5)*vec2(textureSize(depth,0)))<d*0.985-10.0)return;}
+ vec3 air=exp(-d*(rayleigh*exp(-max(eyeElevation,0.0)/8000.0)+haze*exp(-max(eyeElevation,0.0)/1500.0)));
+ source=P;light=0.5*candela/${LUX_SUN.toFixed(1)}*exposure*air*exp(-3.912*d*veil)*lampTint()*(1.0-smoothstep(${(POOLS_NEAR * .7).toFixed(1)},${POOLS_NEAR.toFixed(1)},d));
+ float t=float(gl_VertexID/2)/${WET_STEPS.toFixed(1)},top=atan((P.z-5.0)/D),a=mix(top,min(top,0.0)-1.2,t*t);
+ // Wider further down: that near the eye lies at more of an angle.
+ vec2 to=P.xy/D,side=vec2(-to.y,to.x)*min(0.03+2.0/D+${(WET_SLOPE * 7).toFixed(3)}*tan(min(top-a,1.1)),1.5)*(gl_VertexID%2==0?1.0:-1.0);
+ vec3 v=normalize(vec3((to+side)*cos(a),sin(a)));
+ z=dot(v,forward);w=gnomonic?2.0*z:1.0+z;
+ gl_Position=vec4(-2.0*radius*dot(v,right)/size.x,2.0*radius*dot(v,up)/size.y,0,w);
+}`;
+const wetFragment = `#version 300 es
+precision highp float;
+${WATER_SHARE}
+flat in vec3 source,light;
+uniform vec3 right,up,forward;
+uniform vec2 size,shift;
+uniform float radius,scale,brightened,streetShare,streetWet;
+uniform bool gnomonic,mapped,housesSeen;
+uniform highp sampler2D depth,waterMask;
+uniform highp usampler2D coverA,coverB;   // as in poolFragment
+uniform vec2 coverExtent;
+uniform ivec2 coverBlock;
+${WATER_OPTICS}
+${TOWN_GLSL}
+${STREET_GLSL}
+${SNOW_GLSL}
+uniform float bend,eyeElevation;
+out vec4 colour;
+float chance(vec2 c){return fract(sin(dot(mod(c,512.0),vec2(12.9898,78.233)))*43758.5453);}
+float grain(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.0-2.0*f);return mix(mix(chance(i),chance(i+vec2(1,0)),f.x),mix(chance(i+vec2(0,1)),chance(i+vec2(1,1)),f.x),f.y);}
+void main(){
+ ivec2 pix=ivec2(gl_FragCoord.xy);
+ vec2 px=gl_FragCoord.xy/scale;
+ float sx=(size.x*0.5-px.x)/radius,sy=(px.y-size.y*0.5)/radius,q=sx*sx+sy*sy;
+ vec3 v=normalize(2.0*sx*right+2.0*sy*up+(gnomonic?1.0:1.0-q)*forward);
+ float ground=exp2(texelFetch(depth,pix,0).r*log2(1000001.0))-1.0;
+ if(ground>${POOLS_NEAR.toFixed(1)})discard;
+ vec3 P=v*ground,L=source-P;
+ if(L.z<1.0)discard;
+ float d=max(length(L),4.0);
+ vec3 facet=normalize(L/d-v);
+ if(facet.z<0.3)discard;
+ const float s2=${(WET_SLOPE ** 2).toFixed(5)};
+ vec2 slope=facet.xy/facet.z;
+ float c=max(-v.z,0.05),z2=facet.z*facet.z,most=max(light.r,max(light.g,light.b));
+ float power=most*fresnelWater(-dot(v,facet))*exp(-0.5*dot(slope,slope)/s2)/(25.1327*s2*c*z2*z2*d*d)*pow(brightened,1.2);
+ if(power<0.002)discard;
+ // Only where the street lies: looked up last, as it costs most.
+ vec2 G=P.xy+shift;float off=max(abs(G.x),abs(G.y)),pixel=ground/(radius*scale)*2.0;
+ bool inner=off<coverExtent.x;
+ if(off>=max(coverExtent.x,coverExtent.y)||(inner?coverBlock.x:coverBlock.y)<=0)discard;
+ if(inner)streetAt(coverA,coverExtent.x,G,pixel);else streetAt(coverB,coverExtent.y,G,pixel);
+ float film=sealed*streetShare*(1.0-waterShare(texelFetch(waterMask,pix,0)))*(1.0-0.3*snowOn(P,eyeElevation,bend));
+ if(film<0.01||mapped&&housesSeen&&standsBefore(townWall(v),ground))discard;
+ // Thick and thin places, as far as the picture can show them.
+ float deep=pixel/max(c,0.02),broken=mix(0.55,smoothstep(0.25,0.8,grain(G*1.1)),1.0-smoothstep(0.5,2.0,deep))*0.6+mix(0.5,grain(G*6.0),1.0-smoothstep(0.1,0.4,deep))*0.4;
+ film*=mix(smoothstep(1.0-streetWet,1.3-streetWet,broken),0.1+1.8*broken*broken,streetWet);
+ float cover=1.0-exp(-power*film);
  colour=vec4(cover*light/max(most,1e-9)/pow(brightened,2.2),cover);
 }`;
 function program(gl, vs, fs) {
@@ -2138,7 +2349,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   const transport=scatteringUniforms(gl,scene),aerial=createAerialPerspective(gl);
   const waterPass = program(gl, screenVertex, waterFragment), cloudMirrorPass = program(gl, screenVertex, cloudMirrorFragment);
   // Made with the first lights.
-  let lampPass = null, polePass = null, streakPass = null, townPass = null, poolPass = null, housePass = null, houseDepthPass = null, shadePass = null, groundShadePass = null, townShade = null, townView = null, pools = null, town = null, townMap = null, lamps = null, streaks = null, lampRevision = 0;
+  let veilPass = null, cloudVeilPass = null, litLamps = [], litKey = '', lampPass = null, wetPass = null, polePass = null, streakPass = null, townPass = null, poolPass = null, housePass = null, houseDepthPass = null, shadePass = null, groundShadePass = null, townShade = null, townView = null, pools = null, town = null, townMap = null, lamps = null, streaks = null, lampRevision = 0;
   const normalPass = program(gl, screenVertex, normalFragment), shadowPass = program(gl, screenVertex, shadowFragment), skyPass = program(gl, screenVertex, skyFragment), shadowMix = program(gl, screenVertex, shadowMixFragment), ceilingMix = program(gl, screenVertex, ceilingMixFragment), fetchPass = program(gl, screenVertex, fetchFragment), swellPass = program(gl, screenVertex, swellFragment), featuresPass = program(gl, screenVertex, featuresFragment), ceilingPass = program(gl, screenVertex, ceilingFragment);
   // Shadow ceilings need half-float render targets; without them the air is unshadowed.
   const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
@@ -2698,7 +2909,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // The street lamps near enough, wherever the eye goes on this surface.
       const near = [], toward = [];
       for (let k = 0; k < values.length; k += LAMP_VALUES) if (values[k + 5] < 0 && Math.hypot(values[k], values[k + 1]) < POOLS_NEAR * 1.5) { for (let i = 0; i < LAMP_VALUES; i++) near.push(values[k + i]); toward.push(values.toward?.[k / LAMP_VALUES] ?? NaN); }
-      if (near.length) { poolPass ||= program(gl, poolVertex, poolFragment); polePass ||= program(gl, poleVertex, poleFragment); pools = upload(armsOf(near, toward), 1); }
+      if (near.length) { poolPass ||= program(gl, poolVertex, poolFragment); polePass ||= program(gl, poleVertex, poleFragment); pools = upload(armsOf(near, toward), 1); pools.values = near; }
       // The strongest of those that water mirrors, in each direction: a
       // village close by must not take those of a town across the lake.
       const shore = [];
@@ -2818,7 +3029,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     // profile: wait for the GPU after each pass (diagnostics only: it stalls).
     // resolution: canvas px per CSS px of this frame, instead of the usual.
     // aside: a picture between frames of the view, which keeps its shadows.
-    draw({ W, H, radius, rotation, moving = false, aside = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, precipitation = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, lift = 0, shift = [0, 0], detail = 0, resolution = 0, wind = null, lakeIce = null, sea = null, windows = 0.5, brightened = 1, lights = true, buildings = 'night', streets = 'always' }) {
+    draw({ W, H, radius, rotation, moving = false, aside = false, sun, moon, flux, lightingSunAlt = sun.alt, solarFlux = 1, shadows = true, paper = false, outlines = false, exposure = 1, nearField = 100, farField = 150000, waterColor = true, landCover = true, cull = true, gnomonic = false, profile = false, progressive = false, atmosphere = true, atmosphereSettings = null, snow = null, precipitation = null, clouds = null, eyeElevation = 0, sky = null, noiseOrigin = [0, 0], backdrop = null, refraction = 0.13, lift = 0, shift = [0, 0], detail = 0, resolution = 0, wind = null, lakeIce = null, sea = null, windows = 0.5, brightened = 1, lights = true, buildings = 'night', streets = 'always', streetWet = 0 }) {
       // globalThis.IMKS_WATER_WIND and IMKS_WATER_SEA override the wind and the
       // sea (renders for comparison).
       const water = waterWindParameters(globalThis.IMKS_WATER_WIND ?? wind);
@@ -2883,6 +3094,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const cloudList=cloudSpec&&physical?cloudUniforms(cloudSpec.layers,{physical,eye:eyeElevation,origin:cloudSpec.origin||[0,0],drift:cloudSpec.drift,cover:cloudSpec.cover}):null;
       // The haze under the clouds gets the light they let through.
       const airShade=cloudSpec&&physical?cloudShade(cloudSpec.layers,physical):null;
+      const hazeOf=()=>{const level=Math.hypot(rotation[6],rotation[7])||1;return displayRadiance(skyRadiance(physical,[rotation[6]/level,rotation[7]/level,0],Infinity,airShade),physical.exposure);};
       // Old form: clouds = { direct, diffuse } only (no pattern).
       const cloudFactors=cloudSpec?.light||(clouds&&'diffuse' in clouds?clouds:null);
       // Camera/lighting-independent UI redraws and unfinished shadow bands
@@ -2894,9 +3106,14 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // lights: whether the towns have any; buildings, streets: when they are
       // shown (SHOWN).
       const lightsOn=lights&&!!lamps&&sun.alt<DUSK&&!!physical&&!paper,windowsLit=lightsOn?Math.round(windows*250)/250:0;
+      const snowLine=[snow?.line??0,snow?.width??0,snow?.south??0,snow&&Number.isFinite(snow.line)?1:0],murk=murkOf(precipitation);
+      const veiled=!!(lightsOn&&atmosphere&&precipitation?.active&&precipitation.visibility);
+      // Only while something falls: this looks at every wall.
+      const falls=lightsOn&&pools&&precipitation?.active,nextLit=falls?JSON.stringify([lampRevision,shift,lift,refraction,sun.alt>-5?Math.round(sun.alt*10):-5]):'';
+      if(nextLit!==litKey){litKey=nextLit;litLamps=falls?lampsNear(pools.values,{meshes,town,sunAlt:sun.alt,shift,lift,bend:1-refraction}):[];}
       const houseShare=town?.mapped&&physical&&!paper?shareShown(buildings,sun.alt):0,streetShare=shareShown(streets,sun.alt);
       const volumeShadows = !!(shadows && atmosphere && !paper && lit.ready);
-      const sceneKey=JSON.stringify([lampRevision,lightsOn?[windowsLit,brightened]:0,houseShare,streetShare,w,h,W,H,radius,gnomonic,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
+      const sceneKey=JSON.stringify([lampRevision,lightsOn?[windowsLit,brightened]:0,houseShare,streetShare,streetWet,lightsOn?[murk,veiled&&precipitation.visibility,!!cloudList?.length&&moving]:0,w,h,W,H,radius,gnomonic,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
         shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,lift,shift,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,lit.key,airShade,
         lit.ready,lit.spread,lit.radius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
@@ -2924,7 +3141,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // With the cloud pattern, direct light is shaded per pixel (clShadow).
       gl.uniform2f(u(scene,'cloudLight'),cloudList?.length?1:cloudFactors?.direct??1,cloudFactors?.diffuse??1);
       setCloudUniforms(gl,scene,cloudList,{sun:physical?.sun||light,eye:eyeElevation,pixelAngle:1/radius});
-      gl.uniform4f(u(scene,'snow'),snow?.line??0,snow?.width??0,snow?.south??0,snow&&Number.isFinite(snow.line)?1:0);
+      gl.uniform4fv(u(scene,'snow'),snowLine);
 
       if(physical){transport.set(physical,11,airShade);if(!paper)aerial.bind(scene);}
       gl.uniform3fv(u(scene,'lakePalette'),lakeColours);
@@ -2948,7 +3165,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform3fv(u(scene,'skyZenith'),skyColour.zenith);gl.uniform3fv(u(scene,'skyHorizon'),skyColour.horizon);
       gl.uniform1f(u(scene,'eyeElevation'),eyeElevation);gl.uniform1f(u(scene,'lift'),lift);gl.uniform2fv(u(scene,'shift'),shift);gl.uniform1f(u(scene,'bend'),1-refraction);gl.uniform1i(u(scene,'atmosphere'),atmosphere);gl.uniform1f(u(scene,'waterTolerance'),WATER_TOLERANCE);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D_ARRAY,heights);
-      gl.uniform1f(u(scene,'streetShare'),streetShare);
+      gl.uniform1f(u(scene,'streetShare'),streetShare);gl.uniform1f(u(scene,'streetWet'),streetWet);
       useCover=landCover;
       const triangles=drawMeshes(cull?forward:null,gnomonic?Math.atan(Math.hypot(W,H)/radius):2*Math.atan(Math.hypot(W,H)/(2*radius)),Math.hypot(lift,...shift)); gl.disable(gl.DEPTH_TEST);
       if(strip)gl.disable(gl.SCISSOR_TEST);
@@ -2957,6 +3174,28 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // What water mirrors, onto frame f (after its terrain is complete:
       // the copy it reads is taken with the first strip).
       const mirror=!!physical&&!paper;
+      // Clouds: their own pass at reduced resolution, redone when the view,
+      // the terrain or the clouds change.
+      const hasClouds=!!cloudList?.length,cloudsLaid=hasClouds&&lightsOn&&mirror;
+      const drawClouds=()=>{
+        const cs=moving?0.4:1,cw=Math.max(1,Math.round(W*cs)),ch=Math.max(1,Math.round(H*cs));
+        if(!cloudTarget||cw!==cloudW||ch!==cloudH){
+          if(cloudTarget){gl.deleteFramebuffer(cloudTarget);gl.deleteTexture(cloudTexture);}
+          cloudTexture=texture(gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,cw,ch,{filter:gl.LINEAR});cloudW=cw;cloudH=ch;
+          cloudTarget=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,cloudTarget);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,cloudTexture,0);
+          lastCloudKey=null;
+        }
+        const cloudKey=JSON.stringify([sceneKey,cw,ch,cloudList]);
+        if(cloudKey!==lastCloudKey){
+          gl.bindFramebuffer(gl.FRAMEBUFFER,cloudTarget);gl.viewport(0,0,cw,ch);gl.bindVertexArray(empty);gl.useProgram(cloudPass);
+          gl.uniform2f(u(cloudPass,'size'),W,H);gl.uniform1f(u(cloudPass,'radius'),radius);gl.uniform1i(u(cloudPass,'gnomonic'),gnomonic);gl.uniform1f(u(cloudPass,'scale'),cw/W);
+          gl.uniform3fv(u(cloudPass,'right'),rotation.slice(0,3));gl.uniform3fv(u(cloudPass,'up'),rotation.slice(3,6));gl.uniform3fv(u(cloudPass,'forward'),rotation.slice(6,9));
+          gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,depth);gl.uniform1i(u(cloudPass,'depth'),0);
+          setCloudUniforms(gl,cloudPass,cloudList,{sun:physical.sun,eye:eyeElevation,pixelAngle:1/radius});
+          gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,3);
+          lastCloudKey=cloudKey;
+        }
+      };
       // The town lights and their streaks on the water, over the finished
       // frame (the general mirror is too coarse for points of light).
       const shadeLights=(f,strip)=>{
@@ -2974,7 +3213,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const use=p=>{
         gl.useProgram(p);gl.uniform1i(u(p,'depth'),0);gl.uniform1i(u(p,'town'),2);gl.uniform1f(u(p,'townReach'),town?.reach??0);gl.uniform1i(u(p,'wallNumbers'),14);gl.uniform1i(u(p,'townView'),VIEW_UNITS[0]);gl.uniform1i(u(p,'viewNumbers'),VIEW_UNITS[1]);gl.uniform2fv(u(p,'viewWide'),town?townView.wide:[0,0]);if(town)for(const [name,v] of [['viewRight',townView.right],['viewUp',townView.up],['viewForward',townView.forward]])gl.uniform3fv(u(p,name),v);gl.uniform1i(u(p,'wallData'),15);gl.uniform1i(u(p,'mapped'),houseShare>0);gl.uniform1f(u(p,'brightened'),brightened);
         for(const [name,v] of Object.entries({right:rotation.slice(0,3),up:rotation.slice(3,6),forward:rotation.slice(6,9),rayleigh:RAYLEIGH.map(v=>v*physical.medium.molecular),haze:physical.medium.haze}))gl.uniform3fv(u(p,name),v);
-        gl.uniform2f(u(p,'size'),W,H);gl.uniform2fv(u(p,'shift'),shift);gl.uniform1i(u(p,'gnomonic'),gnomonic);
+        gl.uniform2f(u(p,'size'),W,H);gl.uniform2fv(u(p,'shift'),shift);gl.uniform1i(u(p,'gnomonic'),gnomonic);gl.uniform4fv(u(p,'snow'),snowLine);gl.uniform1f(u(p,'murk'),murk);gl.uniform1f(u(p,'veil'),veiled?1/precipitation.visibility:0);
         for(const [name,v] of Object.entries({radius,lift,eyeElevation,bend:1-refraction,scale:f.width/W,exposure:exposure*physical.exposure,sunAlt:sun.alt,windows:windowsLit}))gl.uniform1f(u(p,name),v);
       };
       if(houseShare){
@@ -3004,6 +3243,18 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       }
       if(lightsOn){
+      if(veiled){
+        veilPass||=program(gl,screenVertex,veilFragment);
+        use(veilPass);gl.uniform3fv(u(veilPass,'veilColour'),hazeOf().map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4));
+        gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);gl.bindVertexArray(empty);gl.drawArrays(gl.TRIANGLES,0,3);
+        gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      }
+      if(cloudsLaid){
+        cloudVeilPass||=program(gl,screenVertex,cloudVeilFragment);
+        use(cloudVeilPass);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);gl.uniform1i(u(cloudVeilPass,'clouds'),3);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,depth);gl.uniform1i(u(cloudVeilPass,'cloudDepth'),4);
+        gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);gl.bindVertexArray(empty);gl.drawArrays(gl.TRIANGLES,0,3);
+        gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      }
       if(streaks){
         // All the waves' slope, per axis: how far the streaks can reach.
         use(streakPass);gl.uniform1i(u(streakPass,'waterMask'),1);gl.uniform1f(u(streakPass,'spread'),Math.sqrt(.5*(.0005+.0055*water.speed)));
@@ -3011,12 +3262,21 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         gl.bindVertexArray(streaks.vao);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,2*STREAK_STEPS+2,streaks.count);
         gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       }
-      if(pools){use(poolPass);gl.uniform1i(u(poolPass,'waterMask'),1);
+      if(pools){use(poolPass);gl.uniform1i(u(poolPass,'housesSeen'),houseShare>.5);gl.uniform1i(u(poolPass,'waterMask'),1);
         const inner=meshes.filter(m=>m.grid).sort((a,b)=>a.ringIndex-b.ringIndex).slice(0,2);
-        [0,1].forEach(k=>{gl.activeTexture(gl.TEXTURE3+k);gl.bindTexture(gl.TEXTURE_2D,inner[k]?.cover??noCover);gl.uniform1i(u(poolPass,k?'coverB':'coverA'),3+k);});
-        gl.uniform2f(u(poolPass,'coverExtent'),inner[0]?.grid.extent??0,inner[1]?.grid.extent??0);gl.uniform2i(u(poolPass,'coverBlock'),...[0,1].map(k=>inner[k]?.cover?inner[k].streetBlock||0:-1));gl.uniform1f(u(poolPass,'streetShare'),streetShare);
+        const ground=p=>{
+        [0,1].forEach(k=>{gl.activeTexture(gl.TEXTURE3+k);gl.bindTexture(gl.TEXTURE_2D,inner[k]?.cover??noCover);gl.uniform1i(u(p,k?'coverB':'coverA'),3+k);});
+        gl.uniform2f(u(p,'coverExtent'),inner[0]?.grid.extent??0,inner[1]?.grid.extent??0);gl.uniform2i(u(p,'coverBlock'),...[0,1].map(k=>inner[k]?.cover?inner[k].streetBlock||0:-1));gl.uniform1f(u(p,'streetShare'),streetShare);gl.uniform1f(u(p,'streetWet'),streetWet);
+        };
+        ground(poolPass);
+        gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
         gl.bindVertexArray(pools.vao);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,pools.count);
-        use(polePass);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,2*POLE_STEPS+2,pools.count);}
+        if(streetWet>0&&streetShare>0){
+          wetPass||=program(gl,wetVertex,wetFragment);
+          use(wetPass);ground(wetPass);gl.uniform1i(u(wetPass,'waterMask'),1);gl.uniform1i(u(wetPass,'housesSeen'),houseShare>.5);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,2*WET_STEPS+2,pools.count);
+        }
+        use(polePass);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,2*POLE_STEPS+2,pools.count);}
       use(lampPass);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.bindVertexArray(lamps.vao);
       for(const pool of [true,false]){gl.uniform1i(u(lampPass,'pool'),pool);gl.drawArrays(gl.POINTS,0,lamps.count);}
       }
@@ -3120,31 +3380,11 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       if(physical&&!paper)aerial.render(physical,{W,H,radius,rotation,farField,shade:airShade,gnomonic});
       if(profile)sync();aerialMs=performance.now()-aerialStart;
       drawnTriangles=shade(framebuffer,w,h);
+      if(cloudsLaid)drawClouds();
       shadeWater(frame);
       lastDrawnTriangles=drawnTriangles;lastSceneKey=sceneKey;
       }
-      // Clouds: their own pass at reduced resolution, redone when the view,
-      // the terrain or the clouds change.
-      const hasClouds=!!cloudList?.length;
-      if(hasClouds){
-        const cs=moving?0.4:1,cw=Math.max(1,Math.round(W*cs)),ch=Math.max(1,Math.round(H*cs));
-        if(!cloudTarget||cw!==cloudW||ch!==cloudH){
-          if(cloudTarget){gl.deleteFramebuffer(cloudTarget);gl.deleteTexture(cloudTexture);}
-          cloudTexture=texture(gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,cw,ch,{filter:gl.LINEAR});cloudW=cw;cloudH=ch;
-          cloudTarget=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,cloudTarget);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,cloudTexture,0);
-          lastCloudKey=null;
-        }
-        const cloudKey=JSON.stringify([sceneKey,cw,ch,cloudList]);
-        if(cloudKey!==lastCloudKey){
-          gl.bindFramebuffer(gl.FRAMEBUFFER,cloudTarget);gl.viewport(0,0,cw,ch);gl.bindVertexArray(empty);gl.useProgram(cloudPass);
-          gl.uniform2f(u(cloudPass,'size'),W,H);gl.uniform1f(u(cloudPass,'radius'),radius);gl.uniform1i(u(cloudPass,'gnomonic'),gnomonic);gl.uniform1f(u(cloudPass,'scale'),cw/W);
-          gl.uniform3fv(u(cloudPass,'right'),rotation.slice(0,3));gl.uniform3fv(u(cloudPass,'up'),rotation.slice(3,6));gl.uniform3fv(u(cloudPass,'forward'),rotation.slice(6,9));
-          gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,depth);gl.uniform1i(u(cloudPass,'depth'),0);
-          setCloudUniforms(gl,cloudPass,cloudList,{sun:physical.sun,eye:eyeElevation,pixelAngle:1/radius});
-          gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,3);
-          lastCloudKey=cloudKey;
-        }
-      }
+      if(hasClouds)drawClouds();
       const shadowsPending = shadows && (!!job || (!!heights && shownKey !== key));
       // detail (px per CSS px, above this frame's scale): once the view has
       // been shown unchanged and its shadows are done, the same terrain is
@@ -3179,14 +3419,14 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       }
       if (canvas.width !== shown.width || canvas.height !== shown.height) { canvas.width = shown.width; canvas.height = shown.height; }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0,0,shown.width,shown.height); gl.bindVertexArray(empty); gl.useProgram(post);
-      gl.uniform1f(u(post,'precipitationVisibility'),atmosphere && precipitation?.active ? precipitation.visibility ?? 0 : 0);
+      gl.uniform1f(u(post,'precipitationVisibility'),atmosphere && precipitation?.active && !veiled ? precipitation.visibility ?? 0 : 0);
       // Use the physical sky under the forecast clouds, including at night;
       // callers may supply placeholder display horizon colours.
-      const horizontal = Math.hypot(rotation[6], rotation[7]) || 1;
-      const haze = physical && precipitation?.active ? displayRadiance(skyRadiance(physical,[rotation[6]/horizontal,rotation[7]/horizontal,0],Infinity,airShade),physical.exposure) : [0,0,0];
+      const haze = physical && precipitation?.active ? hazeOf() : [0,0,0];
       gl.uniform3fv(u(post,'precipitationHaze'),haze);
-      gl.uniform1i(u(post,'hasClouds'),hasClouds);
+      gl.uniform1i(u(post,'hasClouds'),hasClouds);gl.uniform1i(u(post,'cloudsLaid'),cloudsLaid);
       if(hasClouds){gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);gl.uniform1i(u(post,'clouds'),3);}
+      gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,hasClouds?depth:null);gl.uniform1i(u(post,'cloudDepth'),4);
       for (const [i, tex] of [shown.image, shown.depth].entries()) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u(post, i ? 'depth' : 'image'), i); }
       gl.uniform1i(u(post, 'outlines'), outlines);gl.uniform1f(u(post,'lampGain'),lightsOn?brightened:0);gl.uniform1i(u(post,'edgeAA'),antialias===true);
       // backdrop: { canvas, version }; uploaded again only when its version changes.
@@ -3232,6 +3472,9 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       for (let i = 0; i < values.length; i++) { values[i] = rgba[i * 4]; distance[i] = rgba[i * 4 + 1] * 1000; }
       return { size: n, extent: meshes.filter(m => m.grid)[k].grid.extent, values, distance };
     },
-    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); dropLights(); if (townMap) { gl.deleteTexture(townMap.texture); gl.deleteTexture(townMap.numbers); townMap.faces.forEach(f => gl.deleteFramebuffer(f)); } dropView(); if (townShade) { gl.deleteTexture(townShade.texture); townShade.layers.forEach(f => gl.deleteFramebuffer(f)); } for (const p of [lampPass, polePass, streakPass, townPass, poolPass, housePass, houseDepthPass, shadePass, groundShadePass]) if (p) gl.deleteProgram(p); [scene, post, cloudPass, waterPass, cloudMirrorPass, normalPass, shadowPass, skyPass, fetchPass, swellPass, featuresPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
+    // The street lamps near the eye that the last picture showed (lampsNear), for
+    // what falls in their light.
+    get litLamps() { return litLamps; },
+    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); dropLights(); if (townMap) { gl.deleteTexture(townMap.texture); gl.deleteTexture(townMap.numbers); townMap.faces.forEach(f => gl.deleteFramebuffer(f)); } dropView(); if (townShade) { gl.deleteTexture(townShade.texture); townShade.layers.forEach(f => gl.deleteFramebuffer(f)); } for (const p of [lampPass, wetPass, veilPass, cloudVeilPass, polePass, streakPass, townPass, poolPass, housePass, houseDepthPass, shadePass, groundShadePass]) if (p) gl.deleteProgram(p); [scene, post, cloudPass, waterPass, cloudMirrorPass, normalPass, shadowPass, skyPass, fetchPass, swellPass, featuresPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
   };
 }
