@@ -532,6 +532,8 @@ const panorama = createPanorama({ kept: keptLandscape, towns: () => towns, onSta
   if (kind === 'error') { note = navigator.onLine === false ? 'The panorama needs a connection' : 'No panorama here right now'; console.warn('Panorama:', message); }
   if (kind === 'ready') { azimuth = remembered('azimuths', {})[keyOf(place)] ?? openView(panorama.surface.profile); }
   if (kind === 'ready' || kind === 'weather') { drawView(); drawDays(); }
+  // Light pollution: the days' pictures are of noon.
+  if (kind === 'glow') drawView();
   if (kind === 'ready') { keepSkyline(); if (!hours.length) note = ''; }
   skylineFailed = kind === 'error';
   if (skylineFailed || kind === 'ready' && !hours.length) giveBack();

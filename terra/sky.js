@@ -104,7 +104,7 @@ export function createSky() {
     // the refracted rays meet the sea (refraction.js); the sky's own rays
     // are straight, so they stay above the geometric horizon.
     const dip = -currentTable(sky.height, air).horizon / RAD, geometric = dipOf(sky.height);
-    const known = new Uint8Array(COLS * ROWS);
+    const known = new Uint8Array(COLS * ROWS), lost = 10 ** (3.8 * Math.sqrt(sky.pollution) / 1.25) - 1;
     const fill = o => {
       known[o] = 1;
       const j = Math.floor(o / COLS), i = o - j * COLS;
@@ -123,8 +123,9 @@ export function createSky() {
         // Never darker than the moonless night sky, so silhouettes stay visible.
         X[o * 3 + k] = Math.max((light[k] + night[k]) * sky.exposure, FLOOR[k] * 40000);
       }
-      // Physical luminance for the stars (see FLOOR).
-      Y[o] = luminance(...light) + luminance(...night) * FLOOR_TO_DARK;
+      // Physical luminance for the stars (see FLOOR); light pollution takes as
+      // much from the faintest one overhead as in Coelum (skyLight, skyglow.js).
+      Y[o] = luminance(...light) + luminance(...FLOOR) * FLOOR_TO_DARK * (1 + lost * (1 + 3 * Math.exp(-Math.max(alt, 0) / 8.6)));
     };
     return { X, Y, dip, known, fill };
   }
@@ -147,10 +148,11 @@ export function createSky() {
   // refractionSource), or null for a standard atmosphere from `air`.
   // refracted: the time whose profiles are used; held while time plays, as
   // another hour's tables hold the picture up.
-  function update(date, place, eye, air = null, clouds = null, weather = null, { step = 60, refracted = date } = {}) {
+  // lightPollution: the level of the place (skyglow.js), 0 to 9.
+  function update(date, place, eye, air = null, clouds = null, weather = null, { step = 60, refracted = date, lightPollution = 0 } = {}) {
     const layers = clouds?.layers?.length ? clouds.layers : null;
     setWeatherRefraction(weather, +refracted);
-    const t = Math.floor(date.getTime() / 1000 / step) * step, key = `${t}:${place[0].toFixed(4)}:${place[1].toFixed(4)}:${Math.round(eye)}:${air ? JSON.stringify(air) : ''}:${layers ? JSON.stringify(layers.map(l => [Math.round(l.base / 20), Math.round(l.top / 20), Math.round(l.cover * 50), l.kind])) : ''}:${weather ? `${sourceId(weather)}:${refracted === date ? '' : +refracted}` : ''}`;
+    const t = Math.floor(date.getTime() / 1000 / step) * step, key = `${t}:${place[0].toFixed(4)}:${place[1].toFixed(4)}:${Math.round(eye)}:${air ? JSON.stringify(air) : ''}:${layers ? JSON.stringify(layers.map(l => [Math.round(l.base / 20), Math.round(l.top / 20), Math.round(l.cover * 50), l.kind])) : ''}:${weather ? `${sourceId(weather)}:${refracted === date ? '' : +refracted}` : ''}:${lightPollution}`;
     if (state?.key === key) return state;
     // Refraction (degrees) by ray tracing (refraction.js), with the eye's air.
     const refraction = (alt, az) => refractionAt(alt, eye, air, az);
@@ -163,7 +165,7 @@ export function createSky() {
     moon.phase = aspect('moon', t, where).phase; moon.illum = (1 + Math.cos(moon.phase * RAD)) / 2;
     sun.radius = 0.2666 * RAD * 149597870.7 / sun.dist; moon.radius = Math.asin(1737.4 / moon.dist);
     // The renderer computes the same physical sky from these arguments (cached).
-    const physical = physicalSky(air, eye, { alt: sun.alt, vector: lightVector(sun.az, sun.alt), flux: 1 }, { alt: moon.alt, vector: lightVector(moon.az, moon.alt), illum: moon.illum });
+    const physical = physicalSky(lightPollution ? { ...air, lightPollution } : air, eye, { alt: sun.alt, vector: lightVector(sun.az, sun.alt), flux: 1 }, { alt: moon.alt, vector: lightVector(moon.az, moon.alt), illum: moon.illum });
     const table = skyTable(physical, lightVector(sun.az, sun.alt), lightVector(moon.az, moon.alt), sun, moon, layers ? cloudShade(layers, physical) : null, air);
     const M = starMatrix(t, place), extinction = 0.2 * Math.exp(-eye / 8000);
     // The scattering model's moonlit sky is faint: moonlight still hides faint

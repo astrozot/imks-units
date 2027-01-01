@@ -127,7 +127,7 @@ const skyline = open => Float32Array.from({ length: 3600 }, (_, i) => Math.abs(i
 assert.ok(Math.abs(openView(skyline(200)) - 200) <= 8); assert.equal(openView(new Float32Array(3600)), 180);
 assert.ok(openView(skyline(20)) >= 110, 'never towards the north');
 assert.equal(lookUp(new Float32Array(3600), 180), 4); assert.ok(lookUp(skyline(20), 180) > 10);
-assert.equal(nightGain(20), 1); assert.equal(nightGain(-3), 1); assert.ok(nightGain(-20) > 2);
+assert.equal(nightGain(20), 1); assert.equal(nightGain(-3), 1); assert.ok(nightGain(-20) > 2); assert.ok(nightGain(-20, .14) < 2 && nightGain(-20, .14) > 1.3); assert.equal(nightGain(20, .14), 1);
 
 // A landscape kept: the same after packing, NaN and odd lengths included, and smaller.
 {

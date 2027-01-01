@@ -13,6 +13,7 @@ import { projectView } from '../terra/pano-phone.js';
 import { nightLights, nightBuildings, streetGrids, windowShare } from '../js/nightlights.js';
 import { placeTime } from './place-time.js';
 import { createQuality } from '../js/drawquality.js';
+import { skyglowAt } from '../js/skyglow.js';
 
 const RAD = Math.PI / 180, HOUR = 3600e3, FOV = 70, MOST_PIXELS = 1.6e6, REST = 4000;
 // Which way to look: the most open view towards the south, where the Sun
@@ -40,21 +41,22 @@ export function compassMarks({ W, H, radius, rotation }, row) {
   return marks;
 }
 // The night drawn as an eye used to the dark would have it: brighter, by a
-// factor on the finished picture that comes in through dusk.
-export const nightGain = sunAltitude => 1 + 1.6 * Math.max(0, Math.min(1, (-3 - sunAltitude) / 7));
+// factor on the finished picture that comes in through dusk. Less so where
+// light pollution (physicalSky's, 0 to 1) keeps the eye from it.
+export const nightGain = (sunAltitude, pollution = 0) => 1 + 1.6 * Math.max(0, Math.min(1, (-3 - sunAltitude) / 7)) / (1 + 10 * pollution);
 
 export { createQuality, QUALITIES } from '../js/drawquality.js';
 // Nothing of it is missing, so that it can be kept for good: also the ground's
 // colours, the lakes and their outlines.
 export const wholeLandscape = surface => !!validMountainView({ surface, labels: [] }) && !surface.metrics.water.osm?.error && !surface.metrics.water.osm?.failed && !surface.metrics.landCover.lakes?.error;
 
-// `onState({ kind: 'building' | 'ready' | 'weather' | 'whole' | 'error', message })`;
+// `onState({ kind: 'building' | 'ready' | 'weather' | 'glow' | 'whole' | 'error', message })`;
 // whole: the landscape just made can be kept. `kept(place)`: the one kept, or null.
 // towns(): what is shown of them, { lights, buildings, streets } as draw() of
 // the renderer has them.
 export function createPanorama({ onState = () => {}, kept = async () => null, towns = () => ({}) } = {}) {
   const canvas = document.createElement('canvas');
-  let clock = null, renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, height = 4, latitudeLongitude = null, failed = false, whole = false, early = null, past = false;
+  let clock = null, renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, lightPollution = 0, abort = null, ground = 0, height = 4, latitudeLongitude = null, failed = false, whole = false, early = null, past = false;
   let main = null, queue = [], frame = 0, job = null, tries = 0, held = 0, rest = 0;
   // While it turns ('pan') or time runs ('time') the picture keeps its full
   // quality, unless the device proves too slow for that.
@@ -101,14 +103,14 @@ export function createPanorama({ onState = () => {}, kept = async () => null, to
     const full = Math.min(scale, Math.sqrt(MOST_PIXELS / (W * H))), pace = quality[moving], rough = !!pace?.lowest;
     const resolution = pace ? Math.max(Math.min(1, full), full * pace.share) : full;
     const { air, local, clouds, snow: snowLine, wind } = weather(date, moving === 'time'), rotation = cameraRotation(az, height), radius = W / (2 * Math.tan(FOV * RAD / 4)), eye = surface.eye;
-    sky.update(date, surface.place, eye, air, clouds, null, { step: 1 });
-    const { sun, moon, physical } = sky.lighting(), backdrop = sky.draw({ W, H, radius, rotation, moving: rough, planetNames: false, scale: pace ? resolution : scale });
-    const result = renderer.draw({ ...towns(), W, H, radius, rotation, brightened: nightGain(sun.alt), aside, moving: rough, resolution, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [.13, .32, .72], horizon: [.6, .73, .88] } : null, exposure: 2 ** .7,
+    sky.update(date, surface.place, eye, air, clouds, null, { step: 1, lightPollution });
+    const { sun, moon, physical } = sky.lighting(), gain = nightGain(sun.alt, physical?.pollution), backdrop = sky.draw({ W, H, radius, rotation, moving: rough, planetNames: false, scale: pace ? resolution : scale });
+    const result = renderer.draw({ ...towns(), W, H, radius, rotation, brightened: gain, aside, moving: rough, resolution, sun: { az: sun.az, alt: sun.alt }, moon, flux: 0, backdrop, sky: physical ? { physical, zenith: [.13, .32, .72], horizon: [.6, .73, .88] } : null, exposure: 2 ** .7,
       nearField: surface.metrics.nearField, eyeElevation: eye, lift: 0, refraction: refractionCoefficient(eye, air, az), landCover: true, waterColor: true, shadows: true, progressive: true, atmosphere: true, atmosphereSettings: air, snow: snowLine,
       precipitation: precipitationState(local), streetWet: streetWetness(forecast, date), clouds: clouds && { ...clouds, light: physical ? cloudLight(clouds.layers, physical) : null },
       noiseOrigin: [(surface.place[1] * 111320 * Math.cos(surface.place[0] * RAD)) % 100000, (surface.place[0] * 110574) % 100000], detail: pace ? resolution : scale, wind, lakeIce: null, sea: null, windows: windowShare(clock.hourOf(+date)) });
     // While the sharp frame is made strip by strip, the canvas is not drawn.
-    return { drawn: result?.detail?.state !== 'rendering', done: !!result && !result.shadowsPending && !result.detailPending && result.detail?.state !== 'rendering', gain: nightGain(sun.alt), view: { W, H, radius, rotation, local, lamps: renderer.litLamps, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)) } };
+    return { drawn: result?.detail?.state !== 'rendering', done: !!result && !result.shadowsPending && !result.detailPending && result.detail?.state !== 'rendering', gain, view: { W, H, radius, rotation, local, lamps: renderer.litLamps, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)) } };
   }
   const ready = () => renderer && surface && sky;
   // The small pictures wait until the large view has been still for a while
@@ -142,6 +144,8 @@ export function createPanorama({ onState = () => {}, kept = async () => null, to
   }
   // The clouds' heights and the snow line come when they come; they are of the present only.
   function above(place, key) {
+    // The light pollution (js/skyglow.js) brightens the night sky, of the past too.
+    if (!lightPollution) skyglowAt(place).then(g => { if (latitudeLongitude === key && g?.level) { lightPollution = g.level; onState({ kind: 'glow' }); } }).catch(() => {});
     if (past) return;
     loadCloudProfile(place).then(p => { if (latitudeLongitude === key) { profile = p; onState({ kind: 'weather' }); } }).catch(() => {});
     snowForecasts(place).then(s => { if (latitudeLongitude === key) { snow = s; onState({ kind: 'weather' }); } }).catch(() => {});
@@ -212,7 +216,7 @@ export function createPanorama({ onState = () => {}, kept = async () => null, to
     // Stops them at once, for so long, ms; then they go on.
     hold(time = REST) { held = performance.now() + time; wake(); },
     close() {
-      abort?.abort(); abort = null; failed = whole = false; early = null; surface = forecast = profile = snow = lastAir = null; main = null; queue = []; job = null;
+      abort?.abort(); abort = null; failed = whole = false; early = null; surface = forecast = profile = snow = lastAir = null; lightPollution = 0; main = null; queue = []; job = null;
       cancelAnimationFrame(frame); clearTimeout(rest); frame = held = 0;
     },
   };

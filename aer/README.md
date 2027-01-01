@@ -293,6 +293,9 @@ light. Snowy ground throws more of the light back. Lamps stand before the clouds
 haze of what is behind them, and fade by their own distance. All this is shared with Terra
 and Coelum.
 
+**Light pollution** brightens the night sky and the clouds, from the Light Pollution Atlas
+(`../js/skyglow.js`), as in Terra and Coelum; the picture does not wait for it.
+
 **Fog**: where the forecast gives a visibility under 10 km and no rain or snow falls, a layer
 of fog lies on the ground (`fogOf` in `../js/precipitation.js`), by day and by night. What
 it hides adds up with distance: mountains and stars go first, then the far lamps and the

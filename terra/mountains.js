@@ -1,5 +1,6 @@
 import { createPrecipitation, precipitationState, shownThrough, streetWetness } from '../js/precipitation.js';
 import { createTerrainRenderer } from '../js/terrainrender.js';
+import { skyglowAt } from '../js/skyglow.js';
 import { nightLights, nightBuildings, streetGrids, townHorizon, windowShare, hourNear } from '../js/nightlights.js';
 import { TERRAIN_SURFACE_VERSION, EYE_HEIGHT, NEAR_FIELD, nearFieldFor, shiftedLift } from '../js/terrainmesh.js';
 import { terrainFeatureGroup, terrainFeaturePosition } from '../js/terrainfeatures.js';
@@ -343,6 +344,16 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
   let marine = null, marineKey = '';
   const seaAt = date => weatherOn() ? marineAt(marine, date) : null;
   let forecast = null, forecastKey = '', snowSamples = null, snowKey = '', profile = null, profileKey = '', cloudMemo = null, coverGrid = null;
+  // The light pollution of the place (js/skyglow.js), 0 until known: it only
+  // brightens the night sky, so a view never waits for it.
+  let lightPollution = 0, glowKey = '';
+  const loadGlow = (at, near) => {
+    const key = `${at[0].toFixed(2)},${at[1].toFixed(2)}`;
+    if (key === glowKey) return;
+    glowKey = key; if (!near) lightPollution = 0;
+    skyglowAt(at).then(g => { if (glowKey === key) { lightPollution = g?.level ?? 0; requestDraw(); } })
+      .catch(error => { if (glowKey === key) { glowKey = ''; console.info('No light pollution for the panorama:', error.message); } });
+  };
   // Refraction (js/refraction.js): the temperature profile from the sea or
   // ground surface a horizon distance away up through the pressure levels.
   let surfaceLayer = null, surfaceKey = '', refractionMemo = null;
@@ -353,6 +364,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
   };
   // near: a step from the previous view, whose forecast stays until the new one comes.
   const loadWeather = (at, eye, near = false) => {
+    loadGlow(at, near);
     const key = `${at[0].toFixed(2)},${at[1].toFixed(2)},${Math.round(eye / 10)}`;
     if (key === forecastKey) return;
     forecastKey = key; if (!near) forecast = null;
@@ -445,7 +457,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     const q = !lifting ? 0 : lift < 50 ? 10 : lift < 300 ? 25 : 50, raised = q ? Math.round(lift / q) * q : lift;
     const eye = (current?.surface.eye ?? where[2] ?? 0) + raised, air = airFor(date, eye);
     // A chosen time is shown to the second (played, the stars move evenly).
-    sky.update(date, where, eye, air, cloudsAt(date), refractionWeather(), { step: lightMinutes === null ? 60 : 1, ...(playing ? { refracted: playedFrom } : {}) });
+    sky.update(date, where, eye, air, cloudsAt(date), refractionWeather(), { step: lightMinutes === null ? 60 : 1, lightPollution, ...(playing ? { refracted: playedFrom } : {}) });
     const { sun, moon, illum, physical } = sky.lighting();
     return { sun, moon, illum, physical, date, air };
   };
