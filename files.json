@@ -14,21 +14,21 @@
    "digest": "a39783ab41058290"
   },
   "aer/sw.js": {
-   "version": "aer-v138",
-   "digest": "93b2eb29c598aac4"
+   "version": "aer-v139",
+   "digest": "7c3ee97b4e6f268d"
   }
  },
  "files": {
   "": "bfccac56aac72696",
   "aer/": "3183e9ad24bb0ec7",
-  "aer/aer.css": "049bcd64259ef3aa",
+  "aer/aer.css": "803116c23501195a",
   "aer/almanac.js": "3919c95bf2613fe6",
-  "aer/app.js": "a7fbf84d50b3631c",
+  "aer/app.js": "79c12f005a9a7b75",
   "aer/climate-charts.js": "ccc5fe7f1e28d668",
   "aer/climate-page.js": "06dcdf05a3e26783",
   "aer/climate.js": "635be17455dedcac",
   "aer/confidence.js": "a3501f17e43bdba6",
-  "aer/config.js": "fb1348569db0fe1a",
+  "aer/config.js": "bdabd4d8d12e7299",
   "aer/daychart.js": "a8af91e666360c94",
   "aer/fields.js": "fc298a1b627f7e90",
   "aer/icon-180.png": "a99dd75f6d72cd2c",

@@ -349,7 +349,9 @@ function showVariants() {
   box.value = String(windy ? height : stations ? measured : kind);
 }
 $('variant').onchange = ({ target }) => { if (layer === 'stations') { measured = target.value; remember('measured', measured); stationsLayer?.show(measured); return; } if (layer === 'pollen') { kind = target.value; remember('pollen', kind); } else { height = +target.value; remember('height', height); } settled(); };
-$('open-maps').onclick = () => { $('maps').showModal(); $('layers').querySelector('[aria-checked=true]').focus(); };
+// A click from the keyboard has no detail; the focus ring is for the keyboard only.
+$('open-maps').onclick = event => { $('maps').classList.toggle('tapped', event.detail > 0); $('maps').showModal(); $('layers').querySelector('[aria-checked=true]').focus(); };
+$('maps').addEventListener('keydown', () => $('maps').classList.remove('tapped'));
 $('layers').onkeydown = event => { const s = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key], all = layerButtons; if (s) { event.preventDefault(); all[(all.indexOf(document.activeElement) + s + all.length) % all.length].focus(); } };
 $('layers').onclick = event => {
   const b = event.target.closest('[data-layer]'); if (!b) return;

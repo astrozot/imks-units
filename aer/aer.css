@@ -35,8 +35,10 @@ header>*{pointer-events:auto}
 #variant{grid-area:2/1;justify-self:start;height:38px;padding:0 32px 0 14px;-webkit-appearance:none;appearance:none;border:0;border-radius:19px;background:linear-gradient(45deg,#0000 50%,currentColor 51%) right 17px center/5px 5px no-repeat,linear-gradient(-45deg,#0000 50%,currentColor 51%) right 12px center/5px 5px no-repeat,var(--glass);color:inherit;box-shadow:0 1px 4px #0003;font:600 16px system-ui,sans-serif}#variant[hidden]{display:none}
 #open-maps svg{display:block;flex:none;width:20px;height:20px}#map-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #maps{margin-left:10px;width:min(440px,calc(100vw - 20px));padding:6px}
-#layers{display:grid;grid-template-columns:1fr 1fr;gap:0 2px}#layers h3{grid-column:1/-1;margin:8px 0 0 9px;font-size:15px;font-weight:700}#layers h3:first-child{margin-top:4px}
+#layers{display:grid;grid-template-columns:1fr 1fr;gap:0 2px}#layers h3{grid-column:1/-1;margin:8px 0 0 9px;font-size:15px;font-weight:600;color:var(--soft)}#layers h3:first-child{margin-top:4px}
 #layers button{display:flex;align-items:center;gap:9px;min-width:0;min-height:40px;padding:3px 6px 3px 9px;border-radius:11px;text-align:left;font-size:15px;line-height:1.15}#layers span{min-width:0;overflow-wrap:anywhere}#layers svg{flex:none;width:22px;height:22px;stroke-width:1.8;color:var(--soft)}
+/* Safari rings the focused map even when the list was opened by a tap. */
+#maps.tapped :focus-visible{outline:none}
 /* The map shown: a pill around its sign and name only, not the whole cell. */
 #layers [aria-checked=true]{justify-self:start;max-width:100%;min-height:34px;margin:3px 0;padding-right:14px;border-radius:17px;background:var(--pick);color:var(--accent);font-weight:600}#layers [aria-checked=true] svg{color:inherit;stroke-width:2.2}
 #legend-box{position:absolute;right:10px;bottom:calc(100% + 10px);max-width:calc(100vw - 20px);display:flex;align-items:start;border-radius:9px;background:var(--glass);pointer-events:none}
