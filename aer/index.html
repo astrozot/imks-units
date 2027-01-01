@@ -73,7 +73,7 @@
       <p>What Meteosat saw in the last two hours, about half an hour late. By day in natural colours, where snow is as white as cloud; by night high cloud is white, fog and low cloud blue, and the towns’ lights are always the same picture.</p>
       <h3>Weather stations</h3>
       <p>What the stations of the weather services and the airports last measured. Some networks answer every few minutes, others hours late: the older values are fainter on the map. They are shown as they come, mostly not yet checked. Altitudes with ≈ are from a terrain model.</p>
-      <p>Records and usual values are of the station’s own long series, or else of the nearest and most alike one within 60 km. Usual values are means of the last 30 years in Switzerland, Austria and the worldwide archive, and of all years in Trentino.</p>
+      <p>Records and means are of the station’s own long series, or else of the nearest and most alike one within 60 km. Means are of the last 30 full years, or of as many as there are; records are of the whole series.</p>
       <h3>Lightning</h3>
       <p>On the radar and the satellite, crosses mark where Meteosat saw lightning: red in the 10 minutes before the time shown, orange up to 30 minutes before. It comes about 15 minutes late.</p>
       <h3>Thunderstorms</h3>
@@ -110,16 +110,16 @@
     </section>
     <section aria-label="Days"><div id="days" translate="no"></div></section>
     <section id="stations" aria-label="Weather stations">
-      <h2>Weather stations nearby<small>What they measure now, and how much higher or lower they are</small></h2>
+      <div class="stations-head"><h2>Weather stations nearby<small>What they measure now, and how much higher or lower they are</small></h2><button type="button" class="stations-on-map">On the map</button></div>
       <div class="station-list" translate="no"></div>
       <p class="station-note" role="status" translate="no"></p>
-      <div class="station-buttons"><button type="button" class="more-stations" translate="no" hidden></button><button type="button" class="stations-on-map">On the map</button></div>
     </section>
     <p class="credit">Forecast: MeteoSwiss, ItaliaMeteo–ARPAE, DWD, Météo-France, ECMWF, NOAA, Open-Meteo · Map: © OpenStreetMap contributors</p>
   </main>
   <nav id="views" aria-label="View">
     <button type="button" data-view="forecast" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16.5" cy="7" r="3"/><path d="m2 19 6-9 4 6 3-4 7 7Z" stroke-linejoin="round"/></svg><span>Forecast</span></button>
     <button type="button" data-view="map" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14" stroke-linejoin="round"/></svg><span>Map</span></button>
+    <button type="button" data-view="stations" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9M8 21h8M5 9h14M5 6.500v5M19 9l-2.500-2.500M19 9l-2.500 2.500"/><circle cx="12" cy="5" r="2"/></svg><span>Stations</span></button>
     <button type="button" data-view="almanac" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h20M6 18a6 6 0 0 1 12 0M12 5v3M4.200 9.200l2 2M19.800 9.200l-2 2M8 22h8" stroke-linejoin="round"/></svg><span>Almanac</span></button>
     <button type="button" data-view="options" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg><span>Options</span></button>
   </nav>

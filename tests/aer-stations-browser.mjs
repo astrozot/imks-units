@@ -43,19 +43,20 @@ try {
     return route.abort();
   });
   const page = await context.newPage(); page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(e.message));
-  const open = async () => { await page.goto(`${site}/aer/`); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); await page.evaluate(() => document.querySelector('#stations').scrollIntoView()); };
+  const open = async () => { await page.goto(`${site}/aer/`); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); assert.ok(!await page.isVisible('#stations')); const before = asked; await page.waitForTimeout(300); assert.equal(asked, before, 'nothing is asked before the view is opened'); await page.click('#views [data-view="stations"]'); assert.ok(!await page.isVisible('#view') && !await page.isVisible('#days') && await page.isVisible('#almanac-place')); assert.ok((await page.textContent('#almanac-place')).length > 2); };
   await open(); await page.waitForSelector('.station'); await page.waitForFunction(() => /MeteoGate/.test(document.querySelector('.station-note').textContent));
 
-  // The nearest five, then all; names and units in order; markup in a name is only text.
+  // The nearest, from the top; names and units in order; markup in a name is only text.
   const list = () => page.$$eval('.station', all => all.map(b => b.innerText.replace(/\s+/g, ' ')));
-  let rows = await list(); assert.equal(rows.length, 5); assert.match(rows[0], /^Trento <b> 1\.0 km N.*10\.0° 18 km\/h W · 2\.0 mm$/); assert.match(rows[1], /^Gardolo 2\.0 km N.*9\.0°/);
-  await page.click('.more-stations'); rows = await list(); assert.equal(rows.length, 8); assert.match(rows[7], /^MeteoNetwork trn099/); await page.click('.more-stations'); assert.equal((await list()).length, 5);
+  let rows = await list(); assert.equal(rows.length, 8); assert.ok(await page.evaluate(() => document.querySelector('.station').getBoundingClientRect().top < 200)); assert.match(rows[0], /^Trento <b> 1\.0 km N.*10\.0° 18 km\/h W · 2\.0 mm$/); assert.match(rows[1], /^Gardolo 2\.0 km N.*9\.0°/);
+  assert.match(rows[7], /^MeteoNetwork trn099/);
 
   // One station: where, what it measures, the day, the records; its own altitude instead of the terrain's.
   await page.click('.station'); await page.waitForSelector('#station table'); await page.waitForSelector('#station svg'); await page.waitForFunction(() => /1000 m/.test(document.querySelector('#station dl').textContent));
   const sheet = await page.innerText('#station'); assert.equal(await page.textContent('#station-name'), 'Trento <b>'); assert.ok(!sheet.includes('≈') && !/undefined|NaN|null/.test(sheet), sheet);
-  for (const wanted of [/N of Trento/, /19\.0°/, /64 %/, /18 km\/h W/, /48\.0 mm|47\.5 mm/, /1990–2025/, /38\.8°/, /9 July? 2003/, /ItaliaMeteo MeteoHub/, /NOAA GHCN-Daily/]) assert.match(sheet, wanted);
+  for (const wanted of [/N of Trento/, /19\.0°/, /64 %/, /18 km\/h W/, /48\.0 mm|47\.5 mm/, /1990–2025/, /38\.8°/, /9 July? 2003/, /Mean min \/ max: the average .* years 19\d\d–2025/, /38\.8° 2003/, /ItaliaMeteo MeteoHub/, /NOAA GHCN-Daily/]) assert.match(sheet, wanted);
   assert.equal(await page.locator('#station table tr').count(), 13); assert.ok(await page.evaluate(() => { const d = document.querySelector('#station'); return d.scrollWidth <= d.clientWidth; }), 'nothing wider than the phone');
+  for (const width of [320, 360, 390]) { await page.setViewportSize({ width, height: 844 }); assert.ok(await page.evaluate(() => { const d = document.querySelector('#station'), t = d.querySelector('table'); return d.scrollWidth <= d.clientWidth && t.getBoundingClientRect().right <= d.getBoundingClientRect().right - 8; }), `the table fits ${width} px`); }
   await page.click('#station .close');
 
   // The map: a number for each, another quantity, a tap.
@@ -70,7 +71,10 @@ try {
   await page.click('#views [data-view="map"]'); await page.waitForFunction(() => A.stationsLayer.state === 'shown'); await page.evaluate(() => A.map.jumpTo({ zoom: 4 })); await page.waitForFunction(() => A.stationsLayer.state === 'far' && /Zoom in/.test(document.querySelector('#legend').textContent));
 
   // Nothing answers: said, in the reader's language.
-  down = true; await page.evaluate(() => localStorage.setItem('imks.aer.language', 'it')); const before = asked; await open(); await page.click('#views [data-view="forecast"]'); await page.evaluate(() => document.querySelector('#stations').scrollIntoView());
+  down = true; await page.evaluate(() => localStorage.setItem('imks.aer.language', 'it')); const before = asked; await open();
+  // The five names of the views fit a small phone in every language.
+  await page.setViewportSize({ width: 320, height: 640 }); for (const code of ['it', 'fr', 'de', 'es', 'en']) { await page.evaluate(async c => (await import('/js/i18n.js')).setLanguage(c), code); for (const name of ['forecast', 'almanac', 'stations']) { await page.click(`#views [data-view="${name}"]`); assert.deepEqual(await page.$$eval('#views button', all => all.filter(b => b.querySelector('span').getBoundingClientRect().width > b.getBoundingClientRect().width - 2).map(b => b.textContent)), [], `${code}, ${name}`); } }
+  await page.evaluate(async () => (await import('/js/i18n.js')).setLanguage('it'));
   await page.waitForFunction(() => document.querySelector('.station-note').textContent.length > 10 && !document.querySelector('.station')); assert.match(await page.textContent('.station-note'), /stazioni/i); assert.ok(asked > before);
   assert.deepEqual(errors, []);
   console.log('Aer stations: list, one station, its day and records, map, quantities, tap, no network.');

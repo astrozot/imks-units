@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { distance, bearing, cleanRow, rainIn, latest, summary, hourly, gateRows, coveragesOf, trentinoRows, venetianValue, hubRows, merge, joinRows, stationsIn, heightOf, withDistance } from '../aer/stations.js';
-import { fromDays, fromMonths, fromCalendar, gunzip, choose } from '../aer/station-records.js';
+import { fromDays, fromMonths, fromSeries, gunzip, choose } from '../aer/station-records.js';
 
 const MINUTE = 6e4, HOUR = 36e5, now = Date.UTC(2026, 6, 15, 12), close = (a, b, e = .01) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
 
@@ -69,10 +69,13 @@ days.push(line('19500810', 'TMAX', 401), line('19500811', 'TMAX', 990, 'X'), lin
 const long = fromDays(days.join('\n'), new Date(2026, 6, 15));
 assert.deepEqual(long.high, { value: 40.1, when: { y: 1950, m: 8, d: 10 } }, 'not the values that failed a check'); assert.equal(long.low.value, -18.5); assert.equal(long.wet.value, 150); assert.equal(long.from, 1950); assert.equal(long.to, 2025);
 close(long.months[6].warm, 30); close(long.months[6].rain, 62); assert.equal(long.months[0].rain, null); close(long.today.cold, 15);
-const months = fromMonths([{ y: 1900, m: 1, high: 12, low: -20, mean: 9, rain: 90 }, { y: 2024, m: 1, high: 15, low: -5, mean: 1, rain: 50 }, { y: 2025, m: 1, high: 11, low: -7, mean: 3, rain: 70 }]);
+const months = fromMonths([{ y: 1900, m: 1, high: 12, low: -20, mean: 9, rain: 90 }, { y: 2024, m: 1, high: 15, low: -5, mean: 1, rain: 50 }, { y: 2025, m: 1, high: 11, low: -7, mean: 3, rain: 70 }], new Date(2026, 6, 15));
 assert.equal(months.low.when.y, 1900); close(months.months[0].mean, 2); close(months.months[0].rain, 60);
-const calendar = fromCalendar([{ mese: 7, giorno: 15, minass: 5, maxass: 36, medmin: 14, medmax: 28 }, { mese: 1, giorno: 3, minass: -12, maxass: 9, medmin: -3, medmax: 4 }], [{ mese: 1, media: 40 }, { mese: 2, media: 75 }], new Date(2026, 6, 15));
-assert.equal(calendar.high.value, 36); assert.equal(calendar.today.warm, 28); close(calendar.months[1].rain, 35);
+const warmth = (date, low, high) => ({ date, data: { 'tmin(°C)': String(low), 'tmax(°C)': String(high) } });
+const trentine = fromSeries([warmth('1985-07-15', 9, 20), warmth('2000-07-15', 12, 39.6), warmth('2012-02-06', -9.9, 1), warmth('2025-07-15', 16, 30), warmth('2026-07-15', -50, 50)], [{ date: '2023-10-30', data: { 'totprec(mm)': '124.4' } }], new Date(2026, 6, 15));
+assert.deepEqual(trentine.high, { value: 39.6, when: { y: 2000, m: 7, d: 15 } }, 'with its year, and without the day under way'); assert.deepEqual(trentine.low.when, { y: 2012, m: 2, d: 6 }); assert.equal(trentine.wet.value, 124.4);
+assert.deepEqual(trentine.means, [1996, 2025]); close(trentine.months[6].cold, 14, .001); close(trentine.today.warm, 34.8); assert.equal(trentine.from, 1985);
+assert.deepEqual(long.means, [1996, 2025]); assert.deepEqual(months.means, [1996, 2025]);
 // NOAA's files may be several streams in one.
 assert.equal(await gunzip(new Uint8Array(Buffer.concat([gzipSync('one\n'), gzipSync('two\n')]))), 'one\ntwo\n'); assert.equal(await gunzip(new TextEncoder().encode('open')), 'open');
 // The station's own series if it is long enough, else the most alike, never one too far.

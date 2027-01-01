@@ -1,18 +1,18 @@
-// What a station measured over the years: its records, and what each month is
-// usually like. From the long series of the network itself where it gives
+// What a station measured over the years: its records, and the means of each
+// month. From the long series of the network itself where it gives
 // them (Trentino, Switzerland, Austria), else from NOAA's GHCN-Daily. A
 // station without a long series gets that of the nearest and most alike one,
 // said to be so. All give the same:
 //   { site: { name, lat, lon, elevation }, source, url, from, to,
-//     high, low, wet, gust, snow: { value, when } — when: { y?, m, d? } —,
+//     means: [first, last year], high, low, wet, gust, snow: { value, when } — when: { y, m, d? } —,
 //     months: 12 × { high, low, warm, cold, mean, rain }, today: { high, low, warm, cold } | null }
 // high, low: the highest and lowest ever (°C); wet: a day's rain, mm; gust km/h; snow
-// cm; warm, cold: the mean highest and lowest of a day; rain: a month's mean.
+// cm; warm, cold: the mean highest and lowest of a day; rain: a month's mean; both over `means`.
 import { ask, distance, swissStations, table, cleanRow } from './stations.js';
 
 const DAY = 864e5, AUSTRIA = 'https://dataset.api.hub.geosphere.at/v1/station/historical/klima-v2-1m', TRENTO = 'https://dati.meteotrentino.it/service.asmx/', SWISS = 'https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn/', GHCN = 'https://noaa-ghcn-pds.s3.amazonaws.com/csv.gz/by_station/';
-// Means are of the last so many years, records of all.
-const MEAN_YEARS = 30;
+// Means are of the last so many full years, records of all.
+const MEAN_YEARS = 30, meanYears = (last, now) => { const until = Math.min(last, now.getFullYear() - 1); return [until - MEAN_YEARS + 1, until]; };
 const number = v => v === undefined || v === null || v === '' ? null : Number.isFinite(+v) ? +v : null;
 const mean = list => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
 const higher = (a, b) => a > b, lower = (a, b) => a < b;
@@ -21,8 +21,8 @@ const beat = (box, name, value, when, better) => { if (value !== null && (!box[n
 const plausible = (q, v) => v !== null && cleanRow({ t: 0, [q]: v }) ? v : null;
 
 // Monthly values, one at a time: { y, m, high, low, warm, cold, mean, rain, gust }.
-export function fromMonths(list) {
-  const out = { months: [], today: null }, years = list.map(r => r.y), to = Math.max(...years), recent = list.filter(r => r.y > to - MEAN_YEARS - 1);
+export function fromMonths(list, now = new Date()) {
+  const out = { months: [], today: null }, years = list.map(r => r.y), to = Math.max(...years), [since, until] = meanYears(to, now), recent = list.filter(r => r.y >= since && r.y <= until);
   for (const r of list) { const when = { y: r.y, m: r.m }; beat(out, 'high', r.high, when, higher); beat(out, 'low', r.low, when, lower); beat(out, 'gust', r.gust ?? null, when, higher); beat(out, 'snow', r.snow ?? null, when, higher); }
   for (let m = 1; m <= 12; m++) {
     const own = list.filter(r => r.m === m), late = recent.filter(r => r.m === m), month = {};
@@ -30,44 +30,47 @@ export function fromMonths(list) {
     for (const q of ['warm', 'cold', 'mean', 'rain']) month[q] = mean(late.map(r => r[q] ?? null).filter(v => v !== null));
     out.months.push(month);
   }
-  return { ...out, from: Math.min(...years), to };
+  return { ...out, from: Math.min(...years), to, means: [Math.max(Math.min(...years), since), until] };
 }
 // GHCN-Daily's file of a station: ID,DATE,ELEMENT,DATA_VALUE,M_FLAG,Q_FLAG,S_FLAG,OBS_TIME;
 // tenths of °C, mm and m/s, snow in mm. A Q_FLAG marks a value that failed a check.
 const DAILY = { TMAX: ['high', .1, 'temperature', higher], TMIN: ['low', .1, 'temperature', lower], PRCP: ['wet', .1, 'rain', higher], SNWD: ['snow', .1, 'snow', higher], WSFG: ['gust', .36, 'gust', higher] };
 export function fromDays(text, now = new Date()) {
-  const out = { months: Array.from({ length: 12 }, () => ({})), today: {} }; let last = 0;
-  for (const [, y] of text.matchAll(/^[^,]{11},(\d{4})/gm)) last = Math.max(last, +y);
-  const sums = Array.from({ length: 12 }, () => ({ TMAX: [], TMIN: [], wet: new Map() })), same = { TMAX: [], TMIN: [] };
-  const M = now.getMonth() + 1, D = now.getDate(), since = last - MEAN_YEARS; let from = Infinity, to = 0;
+  let last = 0; for (const [, y] of text.matchAll(/^[^,]{11},(\d{4})/gm)) last = Math.max(last, +y);
+  const all = daily(last, now);
   for (let i = 0, end; i < text.length; i = end + 1) {
     end = text.indexOf('\n', i); if (end < 0) end = text.length;
-    const [, date, element, value, , bad] = text.slice(i, end).split(','), kind = DAILY[element];
-    if (!kind || bad) continue;
-    const [name, factor, q, better] = kind, v = plausible(q, Math.round(value * factor * 10) / 10); if (v === null) continue;
-    const y = +date.slice(0, 4), m = +date.slice(4, 6), d = +date.slice(6, 8), when = { y, m, d };
-    if (element[0] === 'T') { from = Math.min(from, y); to = Math.max(to, y); beat(out.months[m - 1], name, v, when, better); if (y > since) sums[m - 1][element].push(v); if (m === M && d === D) { beat(out.today, name, v, when, better); same[element].push(v); } }
-    beat(out, name, v, when, better);
-    if (element === 'PRCP' && y > since) { const { wet } = sums[m - 1], [mm, n] = wet.get(y) ?? [0, 0]; wet.set(y, [mm + v, n + 1]); }
+    const [, date, element, value, , bad] = text.slice(i, end).split(',');
+    if (DAILY[element] && !bad) all.add(element, +date.slice(0, 4), +date.slice(4, 6), +date.slice(6, 8), value * DAILY[element][1]);
   }
-  // A month's rain only where hardly a day is missing.
-  out.months = out.months.map((month, i) => { const wet = [...sums[i].wet.values()].filter(([, n]) => n >= 26).map(([mm]) => mm); return { ...month, warm: mean(sums[i].TMAX), cold: mean(sums[i].TMIN), mean: null, rain: wet.length >= 8 ? mean(wet) : null }; });
-  out.today = out.today.high && out.today.low ? { ...out.today, warm: mean(same.TMAX), cold: mean(same.TMIN) } : null;
-  return { ...out, from, to };
+  return all.done();
 }
-// Meteotrentino's tables: for each day of the year the extremes and means of all
-// years, without the year; and the rain summed from the first of January on.
-export function fromCalendar(days, sums = [], now = new Date()) {
-  const out = { months: Array.from({ length: 12 }, () => ({})), today: null }, means = Array.from({ length: 12 }, () => ({ warm: [], cold: [] }));
-  for (const { mese: m, giorno: d, minass, maxass, medmin, medmax } of days) {
-    const when = { m, d }, low = plausible('temperature', number(minass)), high = plausible('temperature', number(maxass));
-    for (const box of [out, out.months[m - 1]]) { beat(box, 'high', high, when, higher); beat(box, 'low', low, when, lower); }
-    if (number(medmax) !== null) means[m - 1].warm.push(+medmax); if (number(medmin) !== null) means[m - 1].cold.push(+medmin);
-    if (m === now.getMonth() + 1 && d === now.getDate() && high !== null && low !== null) out.today = { high: { value: high, when }, low: { value: low, when }, warm: number(medmax), cold: number(medmin) };
-  }
-  const ends = Array.from({ length: 12 }, (_, i) => sums.findLast(r => r.mese === i + 1)?.media ?? null);
-  out.months = out.months.map((month, i) => ({ ...month, warm: mean(means[i].warm), cold: mean(means[i].cold), mean: null, rain: ends[i] === null ? null : ends[i] - (i ? ends[i - 1] ?? 0 : 0) }));
-  return out;
+// Meteotrentino's series of an area: { date: 'YYYY-MM-DD', data: { 'tmin(°C)', 'tmax(°C)' } or
+// { 'totprec(mm)' } }. The day that is not over yet is left out.
+export function fromSeries(temperatures, rain = [], now = new Date()) {
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`, past = temperatures.filter(r => r.date < today), all = daily(+(past.at(-1)?.date.slice(0, 4) ?? 0), now);
+  for (const { date, data } of [...past, ...rain.filter(r => r.date < today)]) { const [y, m, d] = date.split('-').map(Number); for (const [name, element] of [['tmax(°C)', 'TMAX'], ['tmin(°C)', 'TMIN'], ['totprec(mm)', 'PRCP']]) { const v = number(data[name]); if (v !== null) all.add(element, y, m, d, v); } }
+  return all.done();
+}
+// Daily values one at a time, then what they amount to. `last`: their last year.
+function daily(last, now) {
+  const out = { months: Array.from({ length: 12 }, () => ({})), today: {} }, [since, until] = meanYears(last, now), M = now.getMonth() + 1, D = now.getDate();
+  const sums = Array.from({ length: 12 }, () => ({ TMAX: [], TMIN: [], wet: new Map() })), same = { TMAX: [], TMIN: [] }; let from = Infinity, to = 0;
+  return {
+    add(element, y, m, d, value) {
+      const [name, , q, better] = DAILY[element], v = plausible(q, Math.round(value * 10) / 10); if (v === null) return;
+      const when = { y, m, d }, late = y >= since && y <= until;
+      if (element[0] === 'T') { from = Math.min(from, y); to = Math.max(to, y); beat(out.months[m - 1], name, v, when, better); if (late) sums[m - 1][element].push(v); if (m === M && d === D) { beat(out.today, name, v, when, better); if (late) same[element].push(v); } }
+      beat(out, name, v, when, better);
+      if (element === 'PRCP' && late) { const { wet } = sums[m - 1], [mm, n] = wet.get(y) ?? [0, 0]; wet.set(y, [mm + v, n + 1]); }
+    },
+    done() {
+      // A month's rain only where hardly a day is missing.
+      out.months = out.months.map((month, i) => { const wet = [...sums[i].wet.values()].filter(([, n]) => n >= 26).map(([mm]) => mm); return { ...month, warm: mean(sums[i].TMAX), cold: mean(sums[i].TMIN), mean: null, rain: wet.length >= 8 ? mean(wet) : null }; });
+      out.today = out.today.high && out.today.low ? { ...out.today, warm: mean(same.TMAX), cold: mean(same.TMIN) } : null;
+      return { ...out, from, to, means: [Math.max(from, since), until] };
+    },
+  };
 }
 
 // NOAA's files may be several gzip streams one after the other, of which
@@ -85,8 +88,8 @@ const near = ([w, s, e, n], { lat, lon }) => lon > w && lon < e && lat > s && la
 const INDEXES = {
   trento: async () => (await ask(`${TRENTO}datiStoriciCaratteristiciJsonListaAree`, 'json', DAY)).aree.filter(a => a.inizioTemperature).map(a => ({ name: a.stazioneriferimento, lat: a.lat, lon: a.lon, elevation: a.quotastazione, from: +a.inizioTemperature.slice(0, 4), source: 'Meteotrentino', url: 'https://www.meteotrentino.it/',
     async read() {
-      const at = `UnArea?codice=${a.codice}`, [days, rain] = await Promise.all([ask(`${TRENTO}datiStoriciCaratteristiciSerieTemperatureAssolute${at}`, 'json', DAY), ask(`${TRENTO}datiStoriciCaratteristiciMinMaxPrecipitazioni${at}`, 'json', DAY).catch(() => ({ dati: [] }))]);
-      return { ...fromCalendar(days.dati, rain.dati), from: +a.inizioTemperature.slice(0, 4), to: +a.fineTemperature.slice(0, 4) };
+      const series = kind => ask(`${TRENTO}datiStoriciCaratteristiciTimeSerie${kind}UnArea?codice=${a.codice}`, 'json', DAY, 40e3).then(d => d.features[0].properties.timeseries);
+      return fromSeries(...await Promise.all([series('Temperature'), series('Precipitazioni').catch(() => [])]));
     } })),
   swiss: async () => (await swissStations()).map(s => ({ ...s, from: s.since, source: 'MeteoSwiss', url: 'https://www.meteoswiss.admin.ch/',
     async read() {

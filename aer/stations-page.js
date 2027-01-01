@@ -1,4 +1,4 @@
-// The weather stations of the forecast page: those nearest to the place, in a
+// The stations' view: those nearest to the place, in a
 // list, and the sheet of one of them: what it measures now, its last 24 hours,
 // and its historical records.
 import { t, getLocale } from '../js/i18n.js';
@@ -6,7 +6,7 @@ import { NETWORKS, stationsNear, seriesOf, heightOf, summary, hourly, distance, 
 import { recordsOf } from './station-records.js';
 import { dayChart } from './daychart.js';
 
-const MINUTE = 60e3, AGAIN = 5 * MINUTE, FEW = 5, MANY = 25, LATE = 90;
+const MINUTE = 60e3, AGAIN = 5 * MINUTE, MOST = 25, LATE = 90;
 const node = (tag, text = '', name = '') => { const e = document.createElement(tag); e.textContent = text; if (name) e.className = name; return e; };
 const minus = text => String(text).replace(/^-(?=[\d.]*[1-9])/, '−').replace(/^-/, '');
 const degrees = v => `${minus(v.toFixed(1))}°`, whole = v => minus(Math.round(v)), amount = mm => `${mm < .05 ? '0' : mm < 100 ? mm.toFixed(1) : Math.round(mm)} mm`;
@@ -15,8 +15,8 @@ const link = (text, href) => { const a = node('a', text); a.href = href; a.targe
 // `say`, `compass`: as app.js; clock(): the place's; place(): with its `name` and `ground`
 // (m, or null while unknown); onMap(), onPlace(station).
 export function createStationsPage({ section, sheet, say, compass, clock, place, onMap, onPlace }) {
-  const list = section.querySelector('.station-list'), note = section.querySelector('.station-note'), more = section.querySelector('.more-stations');
-  let stations = [], failed = [], key = '', asked = 0, state = '', all = false, seen = false, round = 0, open = null;
+  const list = section.querySelector('.station-list'), note = section.querySelector('.station-note');
+  let stations = [], failed = [], key = '', asked = 0, state = '', seen = false, round = 0, open = null;
   const away = km => `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
   const where = s => `${away(s.distance)} ${compass(s.bearing)}`;
   const height = s => s.elevation === null ? '' : `${s.terrain ? '≈ ' : ''}${s.elevation} m`;
@@ -27,7 +27,7 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
 
   // ---- The list ----
   function render() {
-    const useful = stations.filter(s => s.now.temperature !== undefined || s.now.wind !== undefined), shown = useful.slice(0, all ? MANY : FEW);
+    const useful = stations.filter(s => s.now.temperature !== undefined || s.now.wind !== undefined), shown = useful.slice(0, MOST);
     list.replaceChildren(...shown.map(s => {
       const b = node('button', '', 'station'), about = node('span'), up = apart(s), values = node('span', '', 't'), { now } = s;
       b.type = 'button'; b.dataset.station = s.id;
@@ -36,15 +36,13 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
       b.append(about, values); b.onclick = () => show(s);
       return b;
     }));
-    more.hidden = useful.length <= FEW; more.textContent = t(all ? 'Fewer stations' : 'More stations'); more.setAttribute('aria-expanded', String(all));
     note.textContent = state === 'loading' && !shown.length ? t('Looking for weather stations…') : state === 'shown' && !shown.length ? t(failed.length ? 'The weather stations are not available right now.' : 'No weather stations nearby.') : failed.length ? say('Not available right now: {1}', failed.join(', ')) : '';
   }
-  more.onclick = () => { all = !all; render(); };
   section.querySelector('.stations-on-map').onclick = () => onMap();
   // Asked only when the list is about to be seen.
   async function update() {
     const p = place(), next = `${p.lat},${p.lon}`;
-    if (next !== key) { key = next; asked = 0; stations = []; failed = []; all = false; state = ''; round++; render(); }
+    if (next !== key) { key = next; asked = 0; stations = []; failed = []; state = ''; round++; render(); }
     if (!seen || document.hidden || Date.now() - asked < AGAIN) return;
     const mine = ++round; asked = Date.now(); state = 'loading'; render();
     const got = await stationsNear(p, { most: 12, onUpdate: some => { if (mine === round && some.length >= stations.length) { stations = some; render(); } } }).catch(error => { console.warn('Stations:', error); return { stations: [], failed: [] }; });
@@ -81,14 +79,15 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
     out.push(facts([...row('Highest temperature', r.high, degrees), ...row('Lowest temperature', r.low, degrees), ...row('Wettest day', r.wet, amount), ...row('Strongest gust', r.gust, v => `${whole(v)} km/h`), ...row('Deepest snow', r.snow, v => `${whole(v)} cm`)]));
     if (r.today) {
       const { high, low, warm, cold } = r.today, year = x => x.when.y ? ` (${x.when.y})` : '', today = node('p');
-      today.append(node('b', `${dated({ m: high.when.m, d: high.when.d }, { month: 'long' })}: `), [warm !== null && cold !== null && say('usually from {1} to {2}', degrees(cold), degrees(warm)), say('at most {1}, at least {2}', `${degrees(high.value)}${year(high)}`, `${degrees(low.value)}${year(low)}`)].filter(Boolean).join('; '));
+      today.append(node('b', `${dated({ m: high.when.m, d: high.when.d }, { month: 'long' })}: `), [warm !== null && cold !== null && say('mean lowest {1}, mean highest {2}', degrees(cold), degrees(warm)), say('at most {1}, at least {2}', `${degrees(high.value)}${year(high)}`, `${degrees(low.value)}${year(low)}`)].filter(Boolean).join('; '));
       out.push(today);
     }
     const means = r.months.some(m => m.warm !== null && m.cold !== null), rainy = r.months.some(m => m.rain !== null), grid = node('table'), head = node('tr'), line = (tr, tag, cells) => { for (const c of cells) tr.append(node(tag, c)); return tr; };
-    grid.append(line(head, 'th', ['', t(means ? 'Usual' : 'Mean'), t('Highest'), t('Lowest'), ...(rainy ? [t('Rain, mm')] : [])]));
-    r.months.forEach((m, i) => { const tr = node('tr'), name = node('th', dated({ m: i + 1 })); name.scope = 'row'; tr.append(name); grid.append(line(tr, 'td', [means ? m.warm === null || m.cold === null ? '–' : `${whole(m.cold)} / ${whole(m.warm)}°` : m.mean == null ? '–' : degrees(m.mean), m.high ? degrees(m.high.value) : '–', m.low ? degrees(m.low.value) : '–', ...(rainy ? [m.rain === null ? '–' : whole(m.rain)] : [])])); });
+    grid.append(line(head, 'th', ['', t(means ? 'Mean min / max' : 'Mean'), t('Record max'), t('Record min'), ...(rainy ? [t('Rain, mm')] : [])]));
+    r.months.forEach((m, i) => { const tr = node('tr'), name = node('th', dated({ m: i + 1 })); name.scope = 'row'; tr.append(name); grid.append(line(tr, 'td', [means ? m.warm === null || m.cold === null ? '–' : `${whole(m.cold)} / ${whole(m.warm)}°` : m.mean == null ? '–' : degrees(m.mean), '', '', ...(rainy ? [m.rain === null ? '–' : whole(m.rain)] : [])])); [m.high, m.low].forEach((x, k) => tr.children[k + 2].append(x ? degrees(x.value) : '–', x ? node('small', ` ${x.when.y}`) : '')); });
     const source = node('p', `${t('Records:')} `, 'sources'); source.append(link(r.source, r.url));
-    out.push(grid, source);
+    const [first, last] = r.means, notes = [say(means ? 'Mean min / max: the average of the lowest and of the highest temperatures of each day, over the years {1}–{2}. Single days are often colder or warmer.' : 'Mean: the average temperature of the month, over the years {1}–{2}.', first, last), rainy && t('Rain: the average total of the month, over the same years.'), t('The records are of the whole series, each with its year.')];
+    out.push(grid, node('p', notes.filter(Boolean).join(' '), 'table-note'), source);
     return out;
   }
   const body = sheet.querySelector('.sheet-body'), title = sheet.querySelector('h2');

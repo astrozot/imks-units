@@ -158,7 +158,6 @@ function showAlmanac() {
   const day = almanacDay ?? clock.dayOf(Date.now()), key = JSON.stringify([day, place, from, getLanguage()]), field = $('almanac-day'), value = new Date(day * DAY).toISOString().slice(0, 10);
   if (key === almanacKey) return;
   almanacKey = key;
-  $('almanac-place').textContent = nameOf(place);
   $('almanac-date').textContent = clock.fullDay(clock.at(day, 12));
   if (field.value !== value) field.value = value;
   $('almanac-cards').replaceChildren(...almanacCards({ day, clock, place: [place.lat, place.lon, skyline?.ground ?? 0], profile: skyline?.profile ?? null, say }));
@@ -745,7 +744,7 @@ function markChart() {
   if (on) line.setAttribute('transform', `translate(${columns(start, end, svg.viewBox.baseVal.width).x(moment).toFixed(1)} 0)`);
 }
 function render() {
-  $('place-name').textContent = nameOf(place);
+  $('place-name').textContent = $('almanac-place').textContent = nameOf(place);
   strip.innerHTML = hours.map((h, i) => {
     const first = !i || clock.dayOf(h.t) !== clock.dayOf(hours[i - 1].t), chance = Math.round(h.chance ?? 0), top = `${first ? `<em>${clock.day(h.t)}</em>` : ''}<small class="hour">${clock.hour(h.t)}</small>`;
     return h.maybe ? `<div class="h maybe">${top}<u style="--mm:${chance * .6}px"></u><b>${chance}%</b></div>`
@@ -929,7 +928,7 @@ function toggleFavourite() {
       const name = prompt(t('Name of the place'), '');
       if (name === null) return;
       place = { ...place, name: name.trim().slice(0, 80) || null }; remember('place', place);
-      $('place-name').textContent = nameOf(place); showAlmanac();
+      $('place-name').textContent = $('almanac-place').textContent = nameOf(place); showAlmanac();
     }
     rest.push({ name: place.name, lat: place.lat, lon: place.lon });
   }

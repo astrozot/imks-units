@@ -3,9 +3,10 @@
 Each place's own skyline under the sky to come, and the weather on a quiet map
 of Europe. No account, no key, no advertising.
 
-**Four views**, chosen in the bar at the bottom. **Forecast**: the panorama,
+**Five views**, chosen in the bar at the bottom. **Forecast**: the panorama,
 always at the top, and under it the hours and the days, which scroll. **Map**:
-the map on the whole screen, with the time under it. **Almanac**: the Sun and
+the map on the whole screen, with the time under it.
+**Stations**: the nearest weather stations. **Almanac**: the Sun and
 the Moon of a day. **Options**: the language, more rows under the hours, and
 the **Credits** page, with the sources and how to read the forecast. Aer opens on the forecast;
 the map is loaded only when asked for.
@@ -127,15 +128,15 @@ in colours. On all maps the mountains are faintly shaded
 low cloud. **Snow**: the depth on the ground, in centimetres. Like the wind,
 these reach about a week ahead.
 
-**Weather stations** (map, and under the days of the forecast): what is measured,
+**Weather stations** (map, and a view of their own): what is measured,
 not forecast. The map has a number for each station of one quantity at a time
 (temperature, wind, gusts, rain of the last hour, humidity, pressure at sea level,
 snow depth), from zoom 5.5 in; those more than two hours old are faint. The
-forecast page lists the nearest, with their distance, direction, elevation and
+view lists the 25 nearest, asked for only when it is opened, with their distance, direction, elevation and
 how much higher or lower than the place they are (than the ground of its
 skyline, once known). A tap opens a station: all that it measures, the chart of
-its last 24 hours, its records, what each month is usually like, and what this day
-of the year has been. A station without a series of its own has the records of the most
+its last 24 hours, its records, the means of each month (of each day's
+lowest and highest, over the last 30 full years), and what this day of the year has been. A station without a series of its own has the records of the most
 alike one within 60 km (25 m of height count as 1 km), and its sheet says so.
 Measurements are as the networks send them: only what cannot be is left out.
 An elevation with ≈ is that of a terrain model.
