@@ -30,13 +30,12 @@
           "α Gem B"
         ]
       ],
-      "stellariumPrimaryId": "36850",
       "note": "Outer A–B orbit only; the inner spectroscopic pairs and Castor C are not modelled. Absolute astrometry is anchored to Hipparcos component A.",
-      "review": "USNO grade 3 CIA2022d outer orbit. Adopted subsystem masses, distance and systemic velocity/proper motion come from Stellarium 26.3. Hipparcos I/239 HIP 36850 has AstroRef=A, so the component-A orbital displacement is removed from its J1991.25 position to obtain the barycentre anchor. Gaia DR3 G=2.925 identifies B; its shared AT-HYG Gaia alias is assigned only to B. Catalogue and adopted systemic-motion uncertainties limit absolute positions.",
+      "review": "USNO grade 3 CIA2022d outer orbit. Subsystem masses, distance, systemic velocity and proper motion from Torres et al. 2022. Hipparcos I/239 HIP 36850 has AstroRef=A, so the component-A orbital displacement is removed from its J1991.25 position to obtain the barycentre anchor. Gaia DR3 G=2.925 identifies B; its shared AT-HYG Gaia alias is assigned only to B. Catalogue uncertainties limit absolute positions.",
       "sources": [
         "https://crf.usno.navy.mil/data_products/WDS/orb6/orb6orbits.txt",
-        "https://github.com/Stellarium/stellarium/blob/v26.3/stars/hip_gaia3/binary_orbitparam.dat",
-        "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=I/239/hip_main&HIP=36850&-out.all"
+        "data/binary-barycentre-sources.json",
+        "https://arxiv.org/abs/2210.16322"
       ],
       "sourceFiles": [
         "castor-gaia.csv",
@@ -109,17 +108,16 @@
           "70 Oph B"
         ]
       ],
-      "stellariumPrimaryId": "4468557611984384512",
-      "review": "USNO grade 1 Izm2019 orbit and adopted masses 0.9/0.7 from Stellarium 26.3. Absolute astrometry is the mass-weighted Gaia DR3 component solution at J2016.0. Stellarium uses a J2000 label for essentially J2016 component data; the original reference epoch is preserved here. Median component radial velocities are adopted, with catalogue limitations.",
+      "review": "USNO grade 1 Izm2019 orbit; dynamical masses from Li et al. 2026. Absolute astrometry is the mass-weighted Gaia DR3 component solution at J2016.0. Mean component radial velocities are adopted, with catalogue limitations.",
       "sources": [
         "https://crf.usno.navy.mil/data_products/WDS/orb6/orb6orbits.txt",
-        "https://github.com/Stellarium/stellarium/blob/v26.3/stars/hip_gaia3/binary_orbitparam.dat",
-        "https://gea.esac.esa.int/archive/"
+        "data/binary-barycentre-sources.json",
+        "https://arxiv.org/abs/2611.27031"
       ],
       "sourceFiles": [
         "expansion-gaia-astrometry.csv"
       ],
-      "note": "Barycentre derived from the two resolved Gaia DR3 sources at their actual J2016.0 reference epoch, with adopted component masses 0.9/0.7."
+      "note": "Barycentre derived from the two resolved Gaia DR3 sources at their actual J2016.0 reference epoch, with the dynamical masses of Li et al. (2026)."
     },
     {
       "name": "μ Cassiopeiae",

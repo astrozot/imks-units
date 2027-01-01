@@ -4,12 +4,13 @@
 import { t, getLocale } from '../js/i18n.js';
 import { NETWORKS, stationsNear, seriesOf, heightOf, summary, hourly, distance, bearing } from './stations.js';
 import { recordsOf } from './station-records.js';
+import { warmth, windy, windUnit, leastWind, inUnits, chartHours } from './units.js';
 import { dayChart, columns } from './daychart.js';
 
 const MINUTE = 60e3, AGAIN = 5 * MINUTE, MOST = 25, LATE = 90;
 const node = (tag, text = '', name = '') => { const e = document.createElement(tag); e.textContent = text; if (name) e.className = name; return e; };
 const minus = text => String(text).replace(/^-(?=[\d.]*[1-9])/, '−').replace(/^-/, '');
-const degrees = v => `${minus(v.toFixed(1))}°`, whole = v => minus(Math.round(v)), amount = mm => `${mm < .05 ? '0' : mm < 100 ? mm.toFixed(1) : Math.round(mm)} mm`;
+const degrees = v => `${minus(warmth(v).toFixed(1))}°`, whole = v => minus(Math.round(v)), blowing = v => `${whole(windy(v))} ${windUnit()}`, amount = mm => `${mm < .05 ? '0' : mm < 100 ? mm.toFixed(1) : Math.round(mm)} mm`;
 const link = (text, href) => { const a = node('a', text); a.href = href; a.target = '_blank'; a.rel = 'noopener'; return a; };
 
 // `say`, `compass`: as app.js; clock(): the place's; place(): with its `name` and `ground`
@@ -25,7 +26,7 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
   const age = at => { const m = Math.max(0, Math.round((Date.now() - at) / MINUTE)); return m < LATE ? say('{1} min ago', m) : say('{1} h ago', Math.round(m / 60)); };
   // The moment of what is shown; the last measurement as said for it.
   const nowOf = () => when() ?? Date.now(), ageOf = at => when() === null ? age(at) : clock().clock(at);
-  const windText = now => `${whole(now.wind)} km/h${now.direction !== undefined && now.wind >= 2 ? ` ${compass(now.direction)}` : ''}`;
+  const windText = now => `${blowing(now.wind)}${now.direction !== undefined && now.wind >= 2 ? ` ${compass(now.direction)}` : ''}`;
 
   // ---- The list ----
   function render() {
@@ -63,7 +64,7 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
     const add = (name, value, extra = '') => { const tile = node('div'); tile.append(node('small', t(name)), node('b', value)); if (extra) tile.append(node('span', extra)); box.append(tile); };
     if (has('temperature')) add('Temperature', degrees(now.temperature), between && say('{1} in 24 h', between));
     if (has('wind')) add('Wind', windText(now));
-    if (has('gust') || day?.gust) add('Gusts', has('gust') ? `${whole(now.gust)} km/h` : '–', day?.gust ? say('up to {1} at {2}', `${whole(day.gust.value)} km/h`, clock().clock(day.gust.t)) : '');
+    if (has('gust') || day?.gust) add('Gusts', has('gust') ? blowing(now.gust) : '–', day?.gust ? say('up to {1} at {2}', blowing(day.gust.value), clock().clock(day.gust.t)) : '');
     if (has('rain') || day && day.rain !== null) add('Rain', day && day.rain !== null ? amount(day.rain) : amount(now.rain), day && day.rain !== null ? [t('in 24 h'), has('rain') && say('{1} in the last hour', amount(now.rain))].filter(Boolean).join(', ') : t('in the last hour'));
     if (has('humidity')) add('Humidity', `${whole(now.humidity)} %`, has('dew') ? say('dew point {1}', degrees(now.dew)) : '');
     const q = has('msl') ? 'msl' : 'pressure';
@@ -79,7 +80,7 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
     const out = [node('h3', say('Historical records, {1}–{2}', r.from, r.to))];
     if (!r.same) out.push(node('p', say('This station has no long series. These are the records of {1}, {2} away{3}.', r.site.name, away(r.distance), r.site.elevation === null ? '' : ` ${say('at {1} m', r.site.elevation)}`), 'other'));
     const row = (name, record, text) => record ? [[t(name), text(record.value), dated(record.when)]] : [];
-    out.push(facts([...row('Highest temperature', r.high, degrees), ...row('Lowest temperature', r.low, degrees), ...row('Wettest day', r.wet, amount), ...row('Strongest gust', r.gust, v => `${whole(v)} km/h`), ...row('Deepest snow', r.snow, v => `${whole(v)} cm`)]));
+    out.push(facts([...row('Highest temperature', r.high, degrees), ...row('Lowest temperature', r.low, degrees), ...row('Wettest day', r.wet, amount), ...row('Strongest gust', r.gust, blowing), ...row('Deepest snow', r.snow, v => `${whole(v)} cm`)]));
     if (r.today) {
       const { high, low, warm, cold } = r.today, year = x => x.when.y ? ` (${x.when.y})` : '', today = node('p');
       today.append(node('b', `${dated({ m: high.when.m, d: high.when.d }, { month: 'long' })}: `), [warm !== null && cold !== null && say('mean lowest {1}, mean highest {2}', degrees(cold), degrees(warm)), say('at most {1}, at least {2}', `${degrees(high.value)}${year(high)}`, `${degrees(low.value)}${year(low)}`)].filter(Boolean).join('; '));
@@ -87,7 +88,7 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
     }
     const means = r.months.some(m => m.warm !== null && m.cold !== null), rainy = r.months.some(m => m.rain !== null), grid = node('table'), head = node('tr'), line = (tr, tag, cells) => { for (const c of cells) tr.append(node(tag, c)); return tr; };
     grid.append(line(head, 'th', ['', t(means ? 'Mean min / max' : 'Mean'), t('Record max'), t('Record min'), ...(rainy ? [t('Rain, mm')] : [])]));
-    r.months.forEach((m, i) => { const tr = node('tr'), name = node('th', dated({ m: i + 1 })); name.scope = 'row'; tr.append(name); grid.append(line(tr, 'td', [means ? m.warm === null || m.cold === null ? '–' : `${whole(m.cold)} / ${whole(m.warm)}°` : m.mean == null ? '–' : degrees(m.mean), '', '', ...(rainy ? [m.rain === null ? '–' : whole(m.rain)] : [])])); [m.high, m.low].forEach((x, k) => tr.children[k + 2].append(x ? degrees(x.value) : '–', x ? node('small', ` ${x.when.y}`) : '')); });
+    r.months.forEach((m, i) => { const tr = node('tr'), name = node('th', dated({ m: i + 1 })); name.scope = 'row'; tr.append(name); grid.append(line(tr, 'td', [means ? m.warm === null || m.cold === null ? '–' : `${whole(warmth(m.cold))} / ${whole(warmth(m.warm))}°` : m.mean == null ? '–' : degrees(m.mean), '', '', ...(rainy ? [m.rain === null ? '–' : whole(m.rain)] : [])])); [m.high, m.low].forEach((x, k) => tr.children[k + 2].append(x ? degrees(x.value) : '–', x ? node('small', ` ${x.when.y}`) : '')); });
     const source = node('p', `${t('Records:')} `, 'sources'); source.append(link(r.source, r.url));
     const [first, last] = r.means, notes = [say(means ? 'Mean min / max: the average of the lowest and of the highest temperatures of each day, over the years {1}–{2}. Single days are often colder or warmer.' : 'Mean: the average temperature of the month, over the years {1}–{2}.', first, last), rainy && t('Rain: the average total of the month, over the same years.'), t('The records are of the whole series, each with its year.')];
     out.push(grid, node('p', notes.filter(Boolean).join(' '), 'table-note'), source);
@@ -107,7 +108,7 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
     else if (rows === 'failed' || !day?.hours && !rows.length) parts.push(node('p', t(at === null ? 'The last 24 hours are not available.' : 'The hours around it are not available.')));
     else {
       const h = hourly(rows, end), chart = node('div', '', 'chart'), wide = Math.max(280, Math.min(720, (sheet.clientWidth || 360) - 32)), title = t(at === null ? 'The last 24 hours' : 'The 24 hours around it');
-      chart.innerHTML = dayChart({ ...h, width: wide, text: { title: `${title}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: t('Temperature, °C'), rain: t('Rain, mm'), wind: t('Wind, km/h'), gusts: t('gusts'), hour: clock().hour } });
+      chart.innerHTML = dayChart({ ...h, hours: chartHours(h.hours), least: leastWind(), width: wide, text: { title: `${title}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: inUnits(t('Temperature, °C')), rain: t('Rain, mm'), wind: inUnits(t('Wind, km/h')), gusts: t('gusts'), hour: clock().hour } });
       // The moment gone back to.
       if (at !== null) { const line = chart.querySelector('.cursor'); line.setAttribute('visibility', 'visible'); line.setAttribute('transform', `translate(${columns(h.start, h.end, wide).x(at).toFixed(1)} 0)`); }
       parts.push(node('h3', title), chart);

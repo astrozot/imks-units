@@ -1,5 +1,6 @@
-:root{color-scheme:light dark;--sheet:#fbfaf7;--ink:#1c2730;--soft:#5d6a74;--line:#e3e2dc;--glass:#fff;--accent:#1f6fb2;--rain:#3c8fe0;--maybe:#5a52c4;--pick:#1f6fb21f;--warm:#c4532a;--air:#1d8a4e}
-@media(prefers-color-scheme:dark){:root{--sheet:#141a20;--ink:#eef2f4;--soft:#9aa7b0;--line:#2a333b;--glass:#1b232b;--accent:#7fc0f5;--rain:#5aa9f2;--maybe:#b0adf5;--pick:#7fc0f524;--warm:#e07a45;--air:#35a565}}
+:root{color-scheme:light;--sheet:#fbfaf7;--ink:#1c2730;--soft:#5d6a74;--line:#e3e2dc;--glass:#fff;--accent:#1f6fb2;--rain:#3c8fe0;--maybe:#5a52c4;--pick:#1f6fb21f;--warm:#c4532a;--air:#1d8a4e}
+/* data-theme: the device's or the one chosen, set by index.html and app.js. */
+:root[data-theme=dark]{color-scheme:dark;--sheet:#141a20;--ink:#eef2f4;--soft:#9aa7b0;--line:#2a333b;--glass:#1b232b;--accent:#7fc0f5;--rain:#5aa9f2;--maybe:#b0adf5;--pick:#7fc0f524;--warm:#e07a45;--air:#35a565}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{font:15px/1.35 system-ui,sans-serif;color:var(--ink);background:var(--sheet);-webkit-text-size-adjust:100%}
@@ -112,11 +113,11 @@ body:is([data-view=almanac],[data-view=climate],[data-view=stations],[data-view=
 .needle{position:absolute;left:calc(50% - 6.5px);left:round(down,calc(50% - 6.5px),1px);width:13px;top:-7px;bottom:0;pointer-events:none}
 .needle::before{content:"";position:absolute;top:0;left:0;width:13px;height:9px;background:var(--accent);clip-path:polygon(0 0,100% 0,50% 100%)}
 .needle::after{content:"";position:absolute;z-index:-1;top:8px;bottom:1px;left:6px;width:1px;background:var(--accent);opacity:.45}
-.d{display:grid;grid-template-columns:62px 96px 34px 1fr auto;gap:10px;align-items:center;width:100%;min-height:61px;text-align:left;padding:7px 16px;border-bottom:1px solid var(--line)}
+.d{display:grid;grid-template-columns:67px 96px 34px 1fr auto;gap:10px;align-items:center;width:100%;min-height:61px;text-align:left;padding:7px 16px;border-bottom:1px solid var(--line)}
 .d[aria-current=true]{background:var(--pick)}
 .d .thumb{width:96px;height:46px;border-radius:7px;background:var(--line) center/cover;display:block}
 .d b{display:block}.d small{color:var(--soft);font-size:13px}.d i{display:block;font-style:normal;color:var(--maybe);font-weight:500}.d .t{text-align:right;font-variant-numeric:tabular-nums}
-.d.maybe{grid-template-columns:62px 1fr 110px}
+.d.maybe{grid-template-columns:67px 1fr 110px}
 .meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.meter::before{content:"";display:block;height:100%;width:var(--p);background:var(--maybe)}
 /* A day's chart (daychart.js): one colour a panel; what is uncertain is paler. */
 .chart{padding:10px 16px 8px;border-bottom:1px solid var(--line);touch-action:pan-y;cursor:pointer;-webkit-user-select:none;user-select:none}
@@ -161,8 +162,11 @@ body:not([data-view=forecast]) .field,.open .field{color:var(--ink);background:v
 #options,#credits{max-width:760px;margin:auto;padding:14px 16px 20px}#options h2,#credits h2{font-size:22px;margin:0 0 8px}#options h3,#credits h3{font-size:15px;margin:20px 0 2px}#credits p{margin:4px 0}
 #options label,#open-credits{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:48px;border-bottom:1px solid var(--line)}#open-credits{margin-top:20px;border-top:1px solid var(--line)}#open-credits svg,#close-credits svg{width:20px;height:20px}
 #close-credits{display:flex;align-items:center;gap:2px;height:44px;margin:-8px 0 0 -6px;color:var(--accent)}
-#options select{font:16px system-ui,sans-serif;height:44px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--glass);color:inherit}
+#options select{font:16px system-ui,sans-serif;height:34px;padding:0 8px;border-radius:10px;border:1px solid var(--line);background:var(--glass);color:inherit}
 #options input{width:22px;height:22px;accent-color:var(--accent)}
+#options select{max-width:60%;text-overflow:ellipsis}#options label small{display:block;font-size:13px;color:var(--soft)}
+/* Yesterday and the hours gone by. */
+.h.gone>*{opacity:.6}.d .yesterday{font-size:12.5px;line-height:20px}
 .sources{font-size:13px;color:var(--soft)}
 /* The past: a bar with its day and hour over the forecast and the stations. */
 #past{padding:10px 16px 2px;max-width:760px;margin-inline:auto}[data-view=stations] #past{padding-top:2px}#past-note{margin:6px 2px 2px;font-size:13px;color:var(--soft)}#past-note:empty{display:none}
@@ -170,7 +174,7 @@ body:not([data-view=forecast]) .field,.open .field{color:var(--ink);background:v
 #go-back{position:relative;flex:none;height:34px;width:46px;border-radius:18px;background:var(--line);display:grid;place-items:center;overflow:hidden}#go-back:focus-within{outline:2px solid var(--accent);outline-offset:2px}#go-back svg{width:20px;fill:none;stroke:currentColor}#go-back input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;font-size:16px;opacity:0;cursor:pointer}
 [data-past] #go-back,[data-view=map] #go-back{display:none}
 /* The climate: one colour for each period, in the table and in the charts. */
-:root{--early:#1f6fb2;--late:#c4532a}@media(prefers-color-scheme:dark){:root{--early:#3c8fe0;--late:#e07a45}}
+:root{--early:#1f6fb2;--late:#c4532a}:root[data-theme=dark]{--early:#3c8fe0;--late:#e07a45}
 #climate{max-width:760px;margin:auto;padding:4px 16px 20px}#climate h2{font-size:19px;margin:4px 0 8px}#climate h3{font-size:16px;margin:22px 0 2px}
 #climate label{display:block;min-width:0;font-size:13px;color:var(--soft)}#climate label>span{display:flex;align-items:center;gap:5px;margin:0 0 3px 2px}#climate select{width:100%;height:40px;padding:0 8px;font:16px system-ui,sans-serif;color:var(--ink);background:var(--glass);border:1px solid var(--line);border-radius:12px;text-overflow:ellipsis}#climate select:disabled{opacity:.5}
 .climate-choices{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:10px 0 12px}.key{flex:none;display:inline-block;width:10px;height:10px;border-radius:3px}.key.early{background:var(--early)}.key.late{background:var(--late)}

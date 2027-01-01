@@ -3333,12 +3333,10 @@ function openAbout(status = "") {
     <p class="about-ver">Version ${APP_VERSION}<span id="about-build"></span></p>
     ${checkForUpdate ? `<button class="about-update" id="about-update">Check for updates</button>
     <p class="about-status" id="about-status" role="status" aria-live="polite"></p>` : ""}
-    <p>Copyright © 2026 Marco Lombardi.</p>
-    <p class="small">This program is free software: you can redistribute it and/or modify it under the terms of the
-      <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GNU General Public License</a>
-      as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-      It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
-      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.</p>
+    <p>Copyright © 2026–2027 Marco Lombardi.</p>
+    <p class="small">You may use, change and share this program for any noncommercial purpose, under the
+      <a href="https://github.com/astrozot/imks-units/blob/main/LICENSE" target="_blank" rel="noopener">PolyForm Noncommercial License 1.0.0</a>.
+      It comes as is, without any warranty.</p>
     <p class="small">Source code: <a href="https://github.com/astrozot/imks-units" target="_blank" rel="noopener">github.com/astrozot/imks-units</a></p>
     <p class="small muted">Unit system after iMKS. Data: NIST CODATA constants; NASA planetary fact sheets; Particle Data Group;
       IAU 2015 nominal values; Planck 2018 and WMAP 9-year cosmological parameters (with and without BAO); WGS 84; IUPAC atomic weights; nuclide half-lives from evaluated nuclear data.

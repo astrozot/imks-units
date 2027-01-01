@@ -33,8 +33,8 @@ function runs(hours, value) {
 
 // `hours`: those of the day with a forecast ({ t, temperature, precipitation,
 // wind, gusts, intervals }); `start`, `end`: the day; `text`: { title,
-// temperature, rain, wind, gusts, hour(t) }, plain text.
-export function dayChart({ hours, start, end, width, text }) {
+// temperature, rain, wind, gusts, hour(t) }, plain text; `least`: the wind its scale reaches at least.
+export function dayChart({ hours, start, end, width, text, least = 10 }) {
   const { x, w, n } = columns(start, end, width), safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
   const within = what => h => h.intervals?.[what] ?? null, finite = v => Number.isFinite(v) ? v : null;
   let top = 0, body = '';
@@ -58,7 +58,7 @@ export function dayChart({ hours, start, end, width, text }) {
       + [['whisker', low, high], ['whisker likely', from, to]].map(([name, a, b]) => b >= .05 && b > a ? `<path class="${name}" d="M${n1(at)} ${n1(y(a))}V${n1(y(b))}"/>` : '').join('');
   }).join(''));
   const windy = all(h => h.wind, h => h.gusts, within('wind'));
-  if (windy.length) panel('wind', `${safe(text.wind)}<tspan class="key" dx="10">- - ${safe(text.gusts)}</tspan>`, scaleOf(0, Math.max(10, ...windy), 2), y => band('wind', y) + line(h => h.gusts, y, 'gusts') + line(h => h.wind, y, 'main'));
+  if (windy.length) panel('wind', `${safe(text.wind)}<tspan class="key" dx="10">- - ${safe(text.gusts)}</tspan>`, scaleOf(0, Math.max(least, ...windy), 2), y => band('wind', y) + line(h => h.gusts, y, 'gusts') + line(h => h.wind, y, 'main'));
 
   const foot = top - GAP, tall = foot + FOOT;
   const every = Array.from({ length: n }, (_, i) => start + i * 36e5).filter(t => +text.hour(t) % 6 === 0);

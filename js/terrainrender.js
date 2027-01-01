@@ -1263,7 +1263,7 @@ in vec2 uv;
 uniform highp sampler2D image,depth;
 uniform sampler2D backdrop,clouds;
 uniform bool outlines,edgeAA,hasBackdrop,hasClouds;
-uniform float precipitationVisibility;
+uniform float precipitationVisibility,lampGain;
 uniform vec3 precipitationHaze;
 out vec4 colour;
 float distanceAt(vec2 p){return exp2(texture(depth,p).r*log2(1000001.0))-1.0;}
@@ -1279,6 +1279,10 @@ if(edgeAA){
  vec4 c=tap(uv+vec2(0,px.y)),d=tap(uv-vec2(0,px.y));
  if(a.a!=sampleColor.a||b.a!=sampleColor.a||c.a!=sampleColor.a||d.a!=sampleColor.a)sampleColor=(sampleColor*4.0+a+b+c+d)/8.0;
 }
+// Faint light over the open sky (a lamp's glow), encoded and then brightened by
+// the app, is more than its coverage: cut at that, every channel would be the
+// same, and orange turn green. lampGain: that brightening, 0 without town lights.
+sampleColor.a=max(sampleColor.a,min(1.0,lampGain*max(sampleColor.r,max(sampleColor.g,sampleColor.b))));
 // Coverage filtering averages against transparent black. Undo that
 // premultiplication for this straight-alpha canvas to avoid a dark fringe.
 vec3 c=sampleColor.a>0.0?sampleColor.rgb/sampleColor.a:vec3(0);
@@ -1301,7 +1305,7 @@ colour=vec4(a>0.0?(k.rgb+(1.0-k.a)*c*sampleColor.a)/a:vec3(0),a);}`;
 // about a pixel wide and exposed as the scene is. Bright ones saturate and so
 // look larger. pool: instead the ground each one lights: a foreshortened
 // spot, where it is too far for poolFragment.
-const LUX_SUN = 1.28e5, POOLS_NEAR = 700, POOL = 24;
+const LUX_SUN = 1.28e5, POOLS_NEAR = 700, POOL = 24, POLES = 450, CLOSE = 20, POLE_STEPS = 12;
 // place: east, north, height, candela; lamp: random, facing (nightlights.js),
 // what the water sees of it, that water's height.
 const LAMP_GLSL = `
@@ -1315,14 +1319,17 @@ float lampCandela(vec3 P){
  if(sunAlt>-1.0-3.0*other)return 0.0;
  if(lamp.y>8.0)return place.w*windows*0.5;
  float lit=1.0-smoothstep(windows-0.005,windows+0.005,lamp.x);
- return place.w*lit*max(0.0,-dot(P.xy,vec2(sin(lamp.y),cos(lamp.y)))/max(length(P.xy),1.0));
+ // Some rooms are bright, more are dim.
+ float bright=fract(lamp.x*311.3);
+ return place.w*mix(0.25,2.3,bright*bright)*lit*max(0.0,-dot(P.xy,vec2(sin(lamp.y),cos(lamp.y)))/max(length(P.xy),1.0));
 }
-// A third of the street lamps are old sodium ones, the others warm to neutral
-// white LEDs; rooms are warm, a few cool.
+// Street lamps are old sodium ones (SODIUM; x 0.519, y 0.418: #ff9119 on a
+// screen, here in linear light) or warm to neutral white LEDs; rooms are warm, some neutral, a few
+// cool or in the blue of a television.
 vec3 lampTint(){
  float other=fract(lamp.x*57.31),third=fract(lamp.x*911.7);
- if(lamp.y>=0.0)return other<0.12?vec3(0.85,1.0,1.25):mix(vec3(1.55,0.88,0.38),vec3(1.3,0.95,0.6),third);
- return other<0.33?vec3(1.75,0.86,0.12):mix(vec3(1.4,0.92,0.45),vec3(1.12,0.98,0.8),third);
+ if(lamp.y>=0.0)return other<0.06?vec3(0.55,0.8,1.5):other<0.16?vec3(0.95,1.0,1.1):other<0.35?vec3(1.15,1.0,0.78):mix(vec3(1.6,0.88,0.34),vec3(1.35,0.95,0.55),third);
+ return lamp.y<-1.5?vec3(2.4,0.68,0.025):mix(vec3(1.25,0.98,0.66),vec3(1.08,1.0,0.88),third);
 }`;
 // The buildings (nightBuildings) are kept as a map around the eye, the six
 // faces of a cube (north, east, south, west, up, down): the log distance to
@@ -1600,10 +1607,10 @@ uniform highp sampler2D depth;
 ${TOWN_GLSL}
 flat out vec3 light;
 flat out vec2 narrow;
-flat out float reach;
+flat out float reach,glow;
 float far(vec2 p){return exp2(texelFetch(depth,clamp(ivec2(p),ivec2(0),textureSize(depth,0)-1),0).r*log2(1000001.0))-1.0;}
 void main(){
- gl_Position=vec4(2,2,2,1);gl_PointSize=1.0;light=vec3(0);narrow=vec2(1);reach=1.0;
+ gl_Position=vec4(2,2,2,1);gl_PointSize=1.0;light=vec3(0);narrow=vec2(1);reach=1.0;glow=0.0;
  bool street=lamp.y<0.0;
  if(pool&&!street)return;
  vec3 P=lampPlace();if(pool)P.z-=7.7;
@@ -1617,6 +1624,9 @@ void main(){
  if(any(greaterThan(abs(ndc),vec2(1.1))))return;
  // Windows close by are drawn on their walls (houseFragment).
  if(mapped&&!street&&lamp.y<8.0&&max(abs(place.x),abs(place.y))<townReach)candela*=smoothstep(${WINDOWS_NEAR.toFixed(1)},${WINDOWS_FAR.toFixed(1)},d/(radius*scale));
+ // Without their houses those close by would hang in the air.
+ if(!mapped&&!street&&lamp.y<8.0)candela*=smoothstep(400.0,1200.0,d);
+ if(street&&!pool&&d<${CLOSE.toFixed(1)})return;
  if(candela<=0.0||hiddenByTown(P))return;
  // Beyond the known buildings, others hide most lamps seen from low down.
  float down=max(-P.z/d,0.0);
@@ -1630,6 +1640,9 @@ void main(){
  float h=eyeElevation+0.5*P.z;
  vec3 air=exp(-d*(rayleigh*exp(-max(h,0.0)/8000.0)+haze*exp(-max(h,0.0)/1500.0)));
  vec3 tint=lampTint();
+ // The bowls of the old lamps shine more sideways than LEDs do. Far away they
+ // look golden more than orange.
+ if(lamp.y<-1.5)tint=mix(1.5*tint,vec3(3.6,2.3,0.9),pool?0.0:0.5*smoothstep(150.0,900.0,d));
  float spot=max(0.6,0.5*scale);vec2 sigma=vec2(spot);float peak;
  if(pool){
   vec2 real=vec2(7.0,7.0*down)/d*perRadian;sigma=max(real,vec2(spot));
@@ -1642,22 +1655,107 @@ void main(){
  float most=max(light.r,max(light.g,light.b));
  if(most<0.0015)return;
  float wide=max(sigma.x,sigma.y)*sqrt(2.0*log(max(most/0.002,1.7)));
- reach=min(wide+0.5,pool?120.0:32.0);narrow=1.0/(2.0*sigma*sigma);
+ reach=min(wide+0.5,pool?120.0:32.0);
+ // A lamp close by dazzles: a glow around it, some degrees wide.
+ if(street&&!pool){glow=(1.0-smoothstep(80.0,600.0,d))*smoothstep(3.0,60.0,most);reach=max(reach,min(glow*0.09*perRadian,160.0));}
+ narrow=1.0/(2.0*sigma*sigma);
  gl_Position=vec4(ndc,0,1);gl_PointSize=2.0*reach;
 }`;
 const lampFragment = `#version 300 es
 precision highp float;
 flat in vec3 light;
 flat in vec2 narrow;
-flat in float reach;
+flat in float reach,glow;
+uniform float brightened;
 out vec4 colour;
 void main(){
  vec2 p=(gl_PointCoord*2.0-1.0)*reach;
  // To nothing at the sprite's edge, where it was cut short.
  float edge=1.0-smoothstep(0.8,1.0,length(p)/reach);
- vec3 shown=1.0-exp(-light*exp(-dot(p*p,narrow))*edge);
- colour=vec4(shown,max(shown.r,max(shown.g,shown.b)));
+ // The colour stays however bright it is, as the eye has it, but for a slightly
+ // paler middle: each channel on its own would end in white.
+ float most=max(light.r,max(light.g,light.b)),power=most*exp(-dot(p*p,narrow))*edge*pow(brightened,1.2);
+ if(glow>0.0){float q=length(p)/reach;power+=glow*edge*3.0*pow(1.0-min(q,1.0),2.0)/(1.0+400.0*q*q);}
+ // Laid over what is behind: added up, overlapping lamps would pass the
+ // brightest red there is, and orange turn yellow. The picture is brightened
+ // in screen values, and this is linear light: hence the power.
+ float cover=1.0-exp(-power);
+ vec3 hue=light/max(most,1e-9);
+ colour=vec4(cover*mix(hue,sqrt(hue),0.06*smoothstep(2.0,40.0,power)+0.6*glow*smoothstep(3.0,60.0,power))/pow(brightened,2.2),cover);
 }`;
+// The masts of the street lamps within POLES m, in the light of their own lamp, so that it
+// does not hang in the air: slim, narrower upward, and bent over the street at the
+// top. lamp.zw: toward the street (armsOf). One strip per lamp. Right before the
+// eye there is none, nor its lamp (CLOSE, m): it would stand in the whole view.
+const poleVertex = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 place;
+layout(location=1) in vec4 lamp;
+uniform vec3 right,up,forward;
+uniform vec2 size,shift;
+${LAMP_GLSL}
+uniform float radius,scale;
+uniform bool gnomonic,mapped;
+uniform highp sampler2D depth;
+${TOWN_GLSL}
+out float along,across;
+flat out vec3 tint;
+out float cover,half2;
+float far(vec2 p){return exp2(texelFetch(depth,clamp(ivec2(p),ivec2(0),textureSize(depth,0)-1),0).r*log2(1000001.0))-1.0;}
+// On the picture, in its px from the middle.
+vec2 seenAt(vec3 P){float z=dot(P,forward),w=gnomonic?2.0*z:length(P)+z;return vec2(-radius*dot(P,right),radius*dot(P,up))/w;}
+// The mast from its foot (0) to the lamp (1), and how thick it is, m.
+vec3 mastAt(vec3 P,float t){
+ float a=max(t-0.55,0.0)/0.45*1.5708,low=min(t/0.55,1.0);
+ return P+vec3(-lamp.zw*1.5*cos(a),t<0.55?mix(-8.0,-1.3,low):-1.3*(1.0-sin(a)));
+}
+void main(){
+ gl_Position=vec4(2,2,2,1);along=across=0.0;tint=vec3(0);cover=half2=0.0;
+ vec3 P=lampPlace();float d=length(P),t=float(gl_VertexID/2)/${POLE_STEPS.toFixed(1)};
+ if(d>${POLES.toFixed(1)}||d<${CLOSE.toFixed(1)}||lampCandela(P)<=0.0)return;
+ vec3 foot=mastAt(P,0.0);
+ if(dot(P,forward)<0.1*d||dot(foot,forward)<0.1*d||hiddenByTown(P))return;
+ vec2 head=2.0*seenAt(P)/size,frame=vec2(textureSize(depth,0));
+ if(any(greaterThan(abs(head),vec2(1)))||far((head*0.5+0.5)*frame)<d*0.985-10.0)return;
+ vec2 at=seenAt(mastAt(P,t)),line=seenAt(mastAt(P,min(t+0.04,1.0)))-seenAt(mastAt(P,max(t-0.04,0.0)));
+ vec2 aside=normalize(vec2(-line.y,line.x)+vec2(1e-6,0));
+ // As wide as it is, but a pixel at least, then fainter; half a pixel more to fade at the edges.
+ float pixel=1.0/scale,real=0.5*radius*mix(0.13,0.055,min(t/0.55,1.0))/d,wide=max(real,pixel);
+ along=t;half2=0.5*wide/pixel;across=(float(gl_VertexID%2)*2.0-1.0)*(half2+0.5);
+ tint=lampTint()/1.75;cover=min(1.0,0.4+0.6*real/wide)*(1.0-smoothstep(${(POLES * .6).toFixed(1)},${POLES.toFixed(1)},d));
+ gl_Position=vec4(2.0*(at+aside*across*pixel)/size,0,1);
+}`;
+const poleFragment = `#version 300 es
+precision highp float;
+in float along,across;
+in float cover,half2;
+flat in vec3 tint;
+uniform float brightened;
+out vec4 colour;
+void main(){
+ // Rounder toward its edges; the arm under the lamp is the brightest.
+ float round2=1.0-0.45*pow(min(abs(across)/max(half2,0.5),1.0),2.0);
+ colour=vec4(tint*mix(0.03,0.13,along*along)*round2/brightened,1)*cover*clamp(half2+0.5-abs(across),0.0,1.0);
+}`;
+// For each of `near` (LAMP_VALUES each), toward its street, in place of what
+// water sees: `toward` has the azimuths, or (surfaces kept from before) NaN: then
+// across the line to the nearest lamp, on the side where that is.
+function armsOf(near, toward) {
+  const n = near.length / LAMP_VALUES, out = Float32Array.from(near), cells = new Map(), cell = (x, y) => `${Math.floor(x / 50)},${Math.floor(y / 50)}`;
+  for (let i = 0; i < n; i++) { const k = cell(near[i * LAMP_VALUES], near[i * LAMP_VALUES + 1]); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i); }
+  for (let i = 0; i < n; i++) {
+    if (Number.isFinite(toward[i])) { out[i * LAMP_VALUES + 6] = Math.sin(toward[i]); out[i * LAMP_VALUES + 7] = Math.cos(toward[i]); continue; }
+    const x = near[i * LAMP_VALUES], y = near[i * LAMP_VALUES + 1], close = [];
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of cells.get(cell(x + a * 50, y + b * 50)) ?? []) if (j !== i) close.push([near[j * LAMP_VALUES] - x, near[j * LAMP_VALUES + 1] - y]);
+    close.sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
+    const first = close[0] ?? [1, 0], back = close.find(([u, v]) => u * first[0] + v * first[1] < 0) ?? [-first[0], -first[1]];
+    // Along the street from the one behind to the one ahead; the middle of both lies over it.
+    let u = first[0] - back[0], v = first[1] - back[1]; const long = Math.hypot(u, v) || 1; u /= long; v /= long;
+    const side = (first[0] + back[0]) * -v + (first[1] + back[1]) * u < 0 ? -1 : 1;
+    out[i * LAMP_VALUES + 6] = -v * side; out[i * LAMP_VALUES + 7] = u * side;
+  }
+  return out;
+}
 // What the street lamps within POOLS_NEAR light: at every pixel the ground it
 // shows, or the wall of a building before it (which is seen only so), as a
 // lamp eight metres up that shines downward gives it. One quad per lamp.
@@ -1670,16 +1768,19 @@ uniform vec2 size,shift;
 ${LAMP_GLSL}
 uniform float radius,exposure,eyeElevation;
 uniform bool gnomonic,mapped;
-flat out vec3 source,light;
+flat out vec3 source,light,mast;
 void main(){
  gl_Position=vec4(2,2,2,1);
  vec3 P=lampPlace();source=P;light=vec3(0);
  float d=length(P),candela=lampCandela(P);
+ // Its foot from under the lamp, and how much its shadow shows.
+ mast=vec3(-1.5*lamp.zw,d<${CLOSE.toFixed(1)}?0.0:1.0-smoothstep(${(POLES * .6).toFixed(1)},${POLES.toFixed(1)},d));
  if(candela<=0.0||d>${POOLS_NEAR.toFixed(1)})return;
  vec3 air=exp(-d*(rayleigh*exp(-max(eyeElevation,0.0)/8000.0)+haze*exp(-max(eyeElevation,0.0)/1500.0)));
  light=0.35/${LUX_SUN.toFixed(1)}*min(candela/120.0,3.0)*exposure*air*lampTint()*(1.0-smoothstep(${(POOLS_NEAR * .8).toFixed(1)},${POOLS_NEAR.toFixed(1)},d));
- // Unknown houses in front hide the ground first, seen from low down.
- if(!mapped)light*=smoothstep(0.03,0.45,-P.z/d);
+ // Houses that are not drawn hide the ground first, seen from low down; but
+ // not that under the lamps close by, whose poles show.
+ if(!mapped)light*=max(smoothstep(0.03,0.45,-P.z/d),1.0-smoothstep(100.0,300.0,d));
  vec2 corner=vec2(gl_VertexID%2,gl_VertexID/2)*2.0-1.0;
  // Close by it may lie anywhere: the whole picture.
  if(d<${(POOL * 2).toFixed(1)}){gl_Position=vec4(corner,0,1);return;}
@@ -1693,7 +1794,7 @@ void main(){
 }`;
 const poolFragment = `#version 300 es
 precision highp float;
-flat in vec3 source,light;
+flat in vec3 source,light,mast;
 uniform vec3 right,up,forward;
 uniform vec2 size;
 uniform float radius,scale;
@@ -1736,10 +1837,20 @@ void main(){
   if(houseFront(v,bend,lift,shift,1.0/(radius*scale),f)<2)discard;
   lit=1.2*64.0*max(dot(f.n,L.xy),0.0)/(d*max(d*d,30.0))*smoothstep(-4.0,3.0,L.z)*frontColour(f);
  }else lit=groundColour(P.xy+shift,ground/(radius*scale)*2.0)*pow(max(d,4.0)/8.0,-3.0)*smoothstep(0.0,6.0,L.z)*(1.0-texelFetch(waterMask,ivec2(gl_FragCoord.xy),0).r);
- // Eyes adapt to the lamps' colour, in part.
- vec3 seen=built?light:mix(light,vec3(dot(light,vec3(0.3,0.6,0.1))),0.65);
- vec3 shown=1.0-exp(-seen*lit*(1.0-smoothstep(${(POOL / 2).toFixed(1)},${POOL.toFixed(1)},d)));
- shown/=brightened;
+ // The mast's shadow, away from the street: where the lamp is hidden behind it,
+ // in part, as the lamp is wider than the mast is.
+ vec2 to=P.xy-source.xy;float r=max(length(to),0.01),t=dot(mast.xy,to)/r;
+ if(mast.z>0.0&&t>0.0&&r>t){
+  float off=abs(mast.x*to.y-mast.y*to.x)/r,lampWide=0.14*(1.0-t/r),edge=lampWide+ground/(radius*scale)*t/r;
+  lit*=1.0-0.9*mast.z*min(1.0,0.065/max(edge,0.065))*(1.0-smoothstep(max(0.065-edge,0.0),0.065+edge,off));
+ }
+ // Eyes adapt to the lamps' colour, a little.
+ vec3 seen=mix(light,vec3(dot(light,vec3(0.3,0.6,0.1))),0.12);
+ // In linear light, and the picture is brightened in screen values
+ // (lampFragment): as bright as it would be, but without losing its colour.
+ vec3 power=seen*lit*(1.0-smoothstep(${(POOL / 2).toFixed(1)},${POOL.toFixed(1)},d))*pow(brightened,1.2);
+ float most=max(power.r,max(power.g,power.b));
+ vec3 shown=(1.0-exp(-most))*power/max(most,1e-9)/pow(brightened,2.2);
  // The alpha counts before the sky.
  colour=vec4(shown,max(shown.r,max(shown.g,shown.b)));
 }`;
@@ -1885,7 +1996,7 @@ precision highp float;
 flat in vec3 source,light;
 uniform vec3 right,up,forward;
 uniform vec2 size;
-uniform float radius,scale,bend,eyeElevation;
+uniform float radius,scale,bend,eyeElevation,brightened;
 uniform bool gnomonic;
 uniform highp sampler2D depth,waterMask;
 ${WATER_OPTICS}
@@ -1908,7 +2019,9 @@ void main(){
  vec2 slope=radial.xy/radial.z-facet.xy/facet.z-(flag.ba*2.0-1.0)*WAVE_SLOPE_RANGE;
  float s2=max(0.5*WATER_M2_MAX*flag.g*flag.g,2.25e-4),c=max(-dot(v,radial),0.5*sqrt(s2)),z2=facet.z*facet.z;
  float glint=fresnelWater(-dot(v,facet))*exp(-0.5*dot(slope,slope)/s2)/(25.1327*s2*c*z2*z2);
- colour=vec4((1.0-exp(-light*glint/(d*d)))*flag.r,1);
+ // In the lamp's colour, and laid over, as the lamps (lampFragment).
+ float most=max(light.r,max(light.g,light.b)),cover=(1.0-exp(-most*pow(brightened,1.2)*glint/(d*d)))*flag.r;
+ colour=vec4(cover*light/max(most,1e-9)/pow(brightened,2.2),cover);
 }`;
 function program(gl, vs, fs) {
   const shaders = [vs, fs].map((code, i) => { const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER); if (!s) throw new Error('WebGL unavailable (context lost)'); gl.shaderSource(s, code); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; });
@@ -2025,7 +2138,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   const transport=scatteringUniforms(gl,scene),aerial=createAerialPerspective(gl);
   const waterPass = program(gl, screenVertex, waterFragment), cloudMirrorPass = program(gl, screenVertex, cloudMirrorFragment);
   // Made with the first lights.
-  let lampPass = null, streakPass = null, townPass = null, poolPass = null, housePass = null, houseDepthPass = null, shadePass = null, groundShadePass = null, townShade = null, townView = null, pools = null, town = null, townMap = null, lamps = null, streaks = null, lampRevision = 0;
+  let lampPass = null, polePass = null, streakPass = null, townPass = null, poolPass = null, housePass = null, houseDepthPass = null, shadePass = null, groundShadePass = null, townShade = null, townView = null, pools = null, town = null, townMap = null, lamps = null, streaks = null, lampRevision = 0;
   const normalPass = program(gl, screenVertex, normalFragment), shadowPass = program(gl, screenVertex, shadowFragment), skyPass = program(gl, screenVertex, skyFragment), shadowMix = program(gl, screenVertex, shadowMixFragment), ceilingMix = program(gl, screenVertex, ceilingMixFragment), fetchPass = program(gl, screenVertex, fetchFragment), swellPass = program(gl, screenVertex, swellFragment), featuresPass = program(gl, screenVertex, featuresFragment), ceilingPass = program(gl, screenVertex, ceilingFragment);
   // Shadow ceilings need half-float render targets; without them the air is unshadowed.
   const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
@@ -2583,9 +2696,9 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       };
       lamps = upload(values, 0);
       // The street lamps near enough, wherever the eye goes on this surface.
-      const near = [];
-      for (let k = 0; k < values.length; k += LAMP_VALUES) if (values[k + 5] < 0 && Math.hypot(values[k], values[k + 1]) < POOLS_NEAR * 1.5) for (let i = 0; i < LAMP_VALUES; i++) near.push(values[k + i]);
-      if (near.length) { poolPass ||= program(gl, poolVertex, poolFragment); pools = upload(Float32Array.from(near), 1); }
+      const near = [], toward = [];
+      for (let k = 0; k < values.length; k += LAMP_VALUES) if (values[k + 5] < 0 && Math.hypot(values[k], values[k + 1]) < POOLS_NEAR * 1.5) { for (let i = 0; i < LAMP_VALUES; i++) near.push(values[k + i]); toward.push(values.toward?.[k / LAMP_VALUES] ?? NaN); }
+      if (near.length) { poolPass ||= program(gl, poolVertex, poolFragment); polePass ||= program(gl, poleVertex, poleFragment); pools = upload(armsOf(near, toward), 1); }
       // The strongest of those that water mirrors, in each direction: a
       // village close by must not take those of a town across the lake.
       const shore = [];
@@ -2894,14 +3007,17 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       if(streaks){
         // All the waves' slope, per axis: how far the streaks can reach.
         use(streakPass);gl.uniform1i(u(streakPass,'waterMask'),1);gl.uniform1f(u(streakPass,'spread'),Math.sqrt(.5*(.0005+.0055*water.speed)));
+        gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
         gl.bindVertexArray(streaks.vao);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,2*STREAK_STEPS+2,streaks.count);
+        gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       }
       if(pools){use(poolPass);gl.uniform1i(u(poolPass,'waterMask'),1);
         const inner=meshes.filter(m=>m.grid).sort((a,b)=>a.ringIndex-b.ringIndex).slice(0,2);
         [0,1].forEach(k=>{gl.activeTexture(gl.TEXTURE3+k);gl.bindTexture(gl.TEXTURE_2D,inner[k]?.cover??noCover);gl.uniform1i(u(poolPass,k?'coverB':'coverA'),3+k);});
         gl.uniform2f(u(poolPass,'coverExtent'),inner[0]?.grid.extent??0,inner[1]?.grid.extent??0);gl.uniform2i(u(poolPass,'coverBlock'),...[0,1].map(k=>inner[k]?.cover?inner[k].streetBlock||0:-1));gl.uniform1f(u(poolPass,'streetShare'),streetShare);
-        gl.bindVertexArray(pools.vao);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,pools.count);}
-      use(lampPass);gl.bindVertexArray(lamps.vao);
+        gl.bindVertexArray(pools.vao);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,pools.count);
+        use(polePass);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,2*POLE_STEPS+2,pools.count);}
+      use(lampPass);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.bindVertexArray(lamps.vao);
       for(const pool of [true,false]){gl.uniform1i(u(lampPass,'pool'),pool);gl.drawArrays(gl.POINTS,0,lamps.count);}
       }
       gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
@@ -3072,7 +3188,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform1i(u(post,'hasClouds'),hasClouds);
       if(hasClouds){gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);gl.uniform1i(u(post,'clouds'),3);}
       for (const [i, tex] of [shown.image, shown.depth].entries()) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u(post, i ? 'depth' : 'image'), i); }
-      gl.uniform1i(u(post, 'outlines'), outlines);gl.uniform1i(u(post,'edgeAA'),antialias===true);
+      gl.uniform1i(u(post, 'outlines'), outlines);gl.uniform1f(u(post,'lampGain'),lightsOn?brightened:0);gl.uniform1i(u(post,'edgeAA'),antialias===true);
       // backdrop: { canvas, version }; uploaded again only when its version changes.
       gl.uniform1i(u(post, 'hasBackdrop'), !!backdrop);
       if (backdrop) {
@@ -3116,6 +3232,6 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       for (let i = 0; i < values.length; i++) { values[i] = rgba[i * 4]; distance[i] = rgba[i * 4 + 1] * 1000; }
       return { size: n, extent: meshes.filter(m => m.grid)[k].grid.extent, values, distance };
     },
-    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); dropLights(); if (townMap) { gl.deleteTexture(townMap.texture); gl.deleteTexture(townMap.numbers); townMap.faces.forEach(f => gl.deleteFramebuffer(f)); } dropView(); if (townShade) { gl.deleteTexture(townShade.texture); townShade.layers.forEach(f => gl.deleteFramebuffer(f)); } for (const p of [lampPass, streakPass, townPass, poolPass, housePass, houseDepthPass, shadePass, groundShadePass]) if (p) gl.deleteProgram(p); [scene, post, cloudPass, waterPass, cloudMirrorPass, normalPass, shadowPass, skyPass, fetchPass, swellPass, featuresPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
+    destroy() { if (backdropTexture) gl.deleteTexture(backdropTexture); aerial.dispose();transport.dispose(); destroyed = true; disposeMeshes(); dropLights(); if (townMap) { gl.deleteTexture(townMap.texture); gl.deleteTexture(townMap.numbers); townMap.faces.forEach(f => gl.deleteFramebuffer(f)); } dropView(); if (townShade) { gl.deleteTexture(townShade.texture); townShade.layers.forEach(f => gl.deleteFramebuffer(f)); } for (const p of [lampPass, polePass, streakPass, townPass, poolPass, housePass, houseDepthPass, shadePass, groundShadePass]) if (p) gl.deleteProgram(p); [scene, post, cloudPass, waterPass, cloudMirrorPass, normalPass, shadowPass, skyPass, fetchPass, swellPass, featuresPass, ceilingPass].forEach((p) => gl.deleteProgram(p)); if (cloudTarget) { gl.deleteFramebuffer(cloudTarget); gl.deleteTexture(cloudTexture); } gl.deleteTexture(noCeiling); gl.deleteVertexArray(empty); gl.deleteTexture(flatNormal); gl.deleteTexture(fullLight); gl.deleteTexture(litShadow); gl.deleteTexture(noWater); gl.deleteTexture(noCover); gl.deleteTexture(noise); disposeFrame(); releaseSharp(); },
   };
 }

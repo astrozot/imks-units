@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeHeights, heightLookup, heightTiles, loadHeights } from '../js/buildingheights.js';
 import { shrinkOutline } from '../js/roofs.js';
 import { storeysOf, frontOf, styleOf, packKnown, givenColour, CIVIL, SHED, STYLES } from '../js/facades.js';
-import { roadLamps, buildingWindows, buildingHeights, buildingOutlines, nightBuildings, nightLights, triangulate, ROOF_VALUES, townHorizon, streetLines, streetGrids, WALL_VALUES, windowShare, hourNear, litRoad, LAMP, LAMP_VALUES } from '../js/nightlights.js';
+import { roadLamps, buildingWindows, buildingHeights, buildingOutlines, nightBuildings, nightLights, triangulate, ROOF_VALUES, townHorizon, streetLines, streetGrids, WALL_VALUES, windowShare, hourNear, litRoad, LAMP, SODIUM, sodium, LAMP_VALUES } from '../js/nightlights.js';
 import { tileXY } from '../js/terrainmodel.js';
 
 const place = [45.88, 10.84], z = 14, [fx, fy] = tileXY(...place, z), x = Math.floor(fx), y = Math.floor(fy);
@@ -19,12 +19,20 @@ assert(!litRoad({ class: 'path', subclass: 'footway' }) && !litRoad({ class: 'ra
 const street = lines => { const out = []; roadLamps(out, { place, extent: 1e5 }, { z, x, y }, { extent: 4096, features: [{ props: { class: 'minor' }, rings: lines }] }); return out; };
 const whole = street([[-64, 2000, 4160, 2000]]), bent = street([[-64, 2000, 1500, 2000, 1511, 2000, 4160, 2000]]);
 const width = 40075017 * Math.cos(place[0] * Math.PI / 180) / 2 ** z;
-assert(Math.abs(whole.length / 3 - width / 30) <= 1, `a lamp every 30 m inside the tile only (${whole.length / 3} on ${width.toFixed(0)} m)`);
+assert(Math.abs(whole.length / 4 - width / 33) <= 1, `a lamp every 33 m inside the tile only (${whole.length / 4} on ${width.toFixed(0)} m)`);
 assert.equal(bent.length, whole.length, 'spacing runs on through the bends');
-const step = Math.hypot(whole[6] - whole[0], whole[7] - whole[1]);
-assert(Math.abs(step - 60) < 1, `lamps of one side 60 m apart (${step})`);
+const step = Math.hypot(whole[8] - whole[0], whole[9] - whole[1]);
+assert(Math.abs(step - 66) < 1, `every other lamp 66 m apart, always on the same side (${step})`);
+{ // Most streets have one row; every lamp knows where its street is.
+  let rows = 0; for (let k = 0; k < 400; k++) {
+    const Y = 50 + k * 10, l = street([[1000, Y, 1600, Y]]), middle = street([[1000, Y, 1600, Y]]).filter((_, i) => i % 4 === 1);
+    const aside = Math.cos(l[3]); assert(Math.abs(Math.abs(aside) - 1) < 1e-9); rows += Math.abs(middle[1] - middle[0]) < 1;
+    if (Math.abs(middle[1] - middle[0]) > 1) assert(Math.sign(Math.cos(l[3])) === Math.sign(middle[1] - middle[0]), 'the arm points across the street to the other row');
+  }
+  assert(rows > 260 && rows < 325, `${rows} of 400 with one row`);
+}
 const inner = []; roadLamps(inner, { place, inner: 300, extent: 600 }, { z, x, y }, { extent: 4096, features: [{ props: { class: 'minor' }, rings: [[0, 2000, 4096, 2000]] }] });
-for (let k = 0; k < inner.length; k += 3) { const far = Math.max(Math.abs(inner[k]), Math.abs(inner[k + 1])); assert(far >= 300 && far < 600); }
+for (let k = 0; k < inner.length; k += 4) { const far = Math.max(Math.abs(inner[k]), Math.abs(inner[k + 1])); assert(far >= 300 && far < 600); }
 
 // A plane rising to the east at 10 %, built-up in its northern half.
 const mesh = (extent, size = 64, cover = 256) => {
@@ -36,7 +44,7 @@ const mesh = (extent, size = 64, cover = 256) => {
 const each = (lights, fn) => { for (let k = 0; k < lights.length; k += LAMP_VALUES) fn(...lights.subarray(k, k + LAMP_VALUES)); };
 const surface = { meshes: [mesh(1000), mesh(4000)], lamps: { extent: 1000, points: Float32Array.from([200, 500, 120, 200, -500, 120, 2000, 500, 120]) } };
 const lights = nightLights(surface), near = [], far = [];
-each(lights, (...l) => l[5] === LAMP && (Math.max(Math.abs(l[0]), Math.abs(l[1])) < 1000 ? near : far).push(l));
+each(lights, (...l) => (l[5] === LAMP || l[5] === SODIUM) && (Math.max(Math.abs(l[0]), Math.abs(l[1])) < 1000 ? near : far).push(l));
 assert.equal(near.length, 1, 'of the streets near, only the lamp in the town'); assert(Math.abs(near[0][2] - 28) < .5, 'eight metres above the ground');
 for (const [e, n, h, , random] of far) { assert(n > -1); assert(Math.abs(h - 8 - e * .1) < 8); assert(random >= 0 && random < 1); }
 const candela = far.reduce((s, l) => s + l[3], 0), expected = (8000 * 4000 - 2000 * 1000) / 2200 * 130;
@@ -142,3 +150,10 @@ const lines = []; streetLines(lines, { place, extent: 1000 }, 0, { z, x, y }, { 
 const ground = streetGrids({ meshes: [mesh(1000)], lamps: { extent: 1000, streets: Float32Array.from(lines) } })[0], share = ground.data.reduce((s, v) => s + (v >> 5 === 1 ? (v & 31) / 31 : 0), 0) * (2000 / ground.size) ** 2;
 assert(ground.size === 2048 && ground.data.every((v, k) => !v || v >> 5 === 1 || v >> 5 === 5 && k >= 2048 * 1024) && share / 5.5 > 1000 && share / 5.5 < 2001, `a strip of asphalt (${(share / 5.5).toFixed(0)} m)`);
 console.log('Night lights: lamps along streets in towns, once each; farther out from the built-up area');
+// Old orange lamps: some of them, in quarters, the same from wherever one looks.
+{
+  const at = (place, e, n) => sodium(place, e, n, .5), place = [45.9, 10.8]; let old = 0, alike = 0;
+  for (let i = 0; i < 2000; i++) { const e = i * 97 % 9000, n = i * 61 % 8000; old += at(place, e, n); alike += at(place, e, n) === at(place, e + 40, n); }
+  assert(old > 500 && old < 1100, `${old} of 2000`); assert(alike > 1750, `neighbours alike: ${alike}`);
+  const east = .01 * 111320 * Math.cos(46 * Math.PI / 180); for (let i = 0; i < 200; i++) assert.equal(at(place, i * 37, i * 53), at([45.9, 10.81], i * 37 - east, i * 53));
+}

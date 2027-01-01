@@ -1,0 +1,513 @@
+{
+ "scope": "What the barycentres of these binaries are made from (tools/binary_barycentres.py). Relative orbits: js/binarydata.js, from USNO ORB6.",
+ "catalogues": {
+  "gaia": "ESA Gaia DR3 gaia_source, J2016.0, https://gea.esac.esa.int/archive/",
+  "hipparcos": "ESA Hipparcos, J1991.25: I/239 for astroRef (A: the primary, +: the centre of mass), the new reduction (van Leeuwen 2007, I/311) for the numbers, both from https://gea.esac.esa.int/archive/; Castor’s position I/239",
+  "tycho2": "Tycho-2 (Høg et al. 2000, I/259), from https://heasarc.gsfc.nasa.gov/xamin/",
+  "rv": "Where no rvSource is given: the primary’s, in js/stardata.js"
+ },
+ "systems": {
+  "α Centauri": {
+   "method": "published",
+   "masses": [
+    1.0788,
+    0.9092
+   ],
+   "massSource": "Akeson et al. 2021, dynamical masses",
+   "published": {
+    "epoch": 2458667.375,
+    "ra": 219.85892215,
+    "dec": -60.83163195,
+    "pmra": -3639.95,
+    "pmdec": 700.4,
+    "parallax": 750.81,
+    "rv": -22.3796,
+    "errors": [
+     0.42,
+     0.38,
+     0.01
+    ]
+   },
+   "rvSource": "Akeson et al. 2021",
+   "sources": [
+    "https://arxiv.org/abs/2104.10086"
+   ]
+  },
+  "Sirius": {
+   "method": "centreAndSecondary",
+   "masses": [
+    2.063,
+    1.018
+   ],
+   "massSource": "Bond et al. 2017, dynamical masses",
+   "parallax": 378.9,
+   "parallaxError": 1.4,
+   "hipparcos": {
+    "hip": 32349,
+    "astroRef": "+",
+    "ra": 101.2885410520664,
+    "dec": -16.713143062644765,
+    "parallax": 379.21,
+    "parallax_error": 1.58,
+    "pmra": -546.01,
+    "pmra_error": 1.33,
+    "pmdec": -1223.07,
+    "pmdec_error": 1.24
+   },
+   "gaia": [
+    {
+     "source": "2947050466531873024",
+     "ra": 101.28662552099249,
+     "dec": -16.720932526023173,
+     "parallax": 374.48958852876103,
+     "parallax_error": 0.2313347,
+     "pmra": -461.570505530133,
+     "pmra_error": 0.2779457,
+     "pmdec": -914.5196209016666,
+     "pmdec_error": 0.33150372,
+     "radial_velocity": null,
+     "radial_velocity_error": null,
+     "ruwe": 2.4190555
+    }
+   ],
+   "rv": -8.47,
+   "rvError": 0.5,
+   "rvSource": "Bond et al. 2017, corrected for the gravitational redshift",
+   "sources": [
+    "https://arxiv.org/abs/1703.10625"
+   ],
+   "note": "Centre of mass in 1991.25 (Hipparcos) and in 2016.0 (Gaia DR3’s Sirius B and the orbit)."
+  },
+  "61 Cygni": {
+   "method": "gaiaPair",
+   "masses": [
+    0.6772,
+    0.6289
+   ],
+   "massSource": "Giovinazzi et al. 2025, dynamical masses",
+   "gaia": [
+    {
+     "source": "1872046609345556480",
+     "ra": 316.7484792940004,
+     "dec": 38.76386244649797,
+     "parallax": 285.99494829578117,
+     "parallax_error": 0.05989728,
+     "pmra": 4164.2086922846665,
+     "pmra_error": 0.055289943,
+     "pmdec": 3249.613883848584,
+     "pmdec_error": 0.055022996,
+     "radial_velocity": -65.97495,
+     "radial_velocity_error": 0.11701901,
+     "ruwe": 1.2043179
+    },
+    {
+     "source": "1872046574983497216",
+     "ra": 316.753662752556,
+     "dec": 38.75607277205679,
+     "parallax": 286.0053518616485,
+     "parallax_error": 0.028940246,
+     "pmra": 4105.976428209489,
+     "pmra_error": 0.025807729,
+     "pmdec": 3155.9416398273515,
+     "pmdec_error": 0.026797226,
+     "radial_velocity": -64.593544,
+     "radial_velocity_error": 0.118319444,
+     "ruwe": 0.9611461
+    }
+   ],
+   "rv": -65.83,
+   "rvError": 0.14,
+   "rvSource": "Gaia DR4 nearest stars (2026), barycentre",
+   "sources": [
+    "https://arxiv.org/abs/2505.12563",
+    "https://arxiv.org/abs/2612.03619"
+   ]
+  },
+  "γ Virginis": {
+   "method": "hipparcosPrimary",
+   "masses": "luminosity",
+   "massSource": "Masses from each star’s V magnitude and the parallax, L = M⁴",
+   "hipparcos": {
+    "hip": 61941,
+    "astroRef": "A",
+    "ra": 190.41667566749734,
+    "dec": -1.4495219094673257,
+    "parallax": 85.58,
+    "parallax_error": 0.6,
+    "pmra": -614.76,
+    "pmra_error": 0.88,
+    "pmdec": 61.34,
+    "pmdec_error": 0.47
+   },
+   "rv": -19.8,
+   "rvError": 0.5
+  },
+  "Alula Australis": {
+   "method": "tychoPair",
+   "massFraction": 0.5283,
+   "parallax": 120.6,
+   "parallaxError": 2.2,
+   "massSource": "Mass ratio from Griffin’s 1998 velocity amplitudes, 4.85 and 4.33 km/s, sum from the orbit and the parallax; both include their close companions",
+   "rv": -15.9,
+   "rvError": 5,
+   "sources": [
+    "https://arxiv.org/abs/1203.5764"
+   ],
+   "tycho2": {
+    "epoch": 1991.67,
+    "pmra": -453.7,
+    "pmdec": -591.4,
+    "pmError": 10,
+    "components": [
+     {
+      "name": "TYC 2520-2634-1",
+      "ra": 169.54664306,
+      "dec": 31.53051583
+     },
+     {
+      "name": "TYC 2520-2634-2",
+      "ra": 169.54684333,
+      "dec": 31.53072611
+     }
+    ]
+   }
+  },
+  "Achird": {
+   "method": "gaiaPair",
+   "masses": [
+    1.0258,
+    0.5487
+   ],
+   "massSource": "Giovinazzi et al. 2025, dynamical masses",
+   "gaia": [
+    {
+     "source": "425040000962559616",
+     "ra": 12.285227381524425,
+     "dec": 57.81272812559009,
+     "parallax": 168.83216034019418,
+     "parallax_error": 0.1663396,
+     "pmra": 1078.6091666696218,
+     "pmra_error": 0.1266705,
+     "pmdec": -551.1334202185512,
+     "pmdec_error": 0.1531009,
+     "radial_velocity": null,
+     "radial_velocity_error": null,
+     "ruwe": 3.1213033
+    },
+    {
+     "source": "425040000962497792",
+     "ra": 12.281184764215306,
+     "dec": 57.815739188554126,
+     "parallax": 168.71856118825883,
+     "parallax_error": 0.021581342,
+     "pmra": 1144.6933944408322,
+     "pmra_error": 0.018388271,
+     "pmdec": -469.66761852950583,
+     "pmdec_error": 0.019459886,
+     "radial_velocity": 10.332795,
+     "radial_velocity_error": 0.11883571,
+     "ruwe": 1.0389044
+    }
+   ],
+   "rv": 9.08,
+   "rvError": 0.5,
+   "rvSource": "mass-weighted: the catalogue’s 8.404 for A, Gaia DR3’s 10.333 for B",
+   "sources": [
+    "https://arxiv.org/abs/2505.12563"
+   ]
+  },
+  "ε¹ Lyrae": {
+   "method": "gaiaPair",
+   "masses": "luminosity",
+   "massSource": "Masses from each star’s V magnitude and the parallax, L = M⁴",
+   "gaia": [
+    {
+     "source": "2098237660364079232",
+     "ra": 281.08484586953585,
+     "dec": 39.67040646268997,
+     "parallax": 20.691106189684007,
+     "parallax_error": 0.40264186,
+     "pmra": 13.900250879932765,
+     "pmra_error": 0.42395082,
+     "pmdec": 62.391257020952544,
+     "pmdec_error": 0.48942384,
+     "radial_velocity": null,
+     "radial_velocity_error": null,
+     "ruwe": 4.581124
+    },
+    {
+     "source": "2098237656065233792",
+     "ra": 281.08464514383775,
+     "dec": 39.671021627825006,
+     "parallax": 20.457373951790505,
+     "parallax_error": 0.030902842,
+     "pmra": 2.1558041474632703,
+     "pmra_error": 0.036050502,
+     "pmdec": 49.33905574914755,
+     "pmdec_error": 0.03297864,
+     "radial_velocity": null,
+     "radial_velocity_error": null,
+     "ruwe": 1.2119921
+    }
+   ],
+   "rv": -31.0,
+   "rvError": 1.7
+  },
+  "ε² Lyrae": {
+   "method": "gaiaPair",
+   "masses": "luminosity",
+   "massSource": "Masses from each star’s V magnitude and the parallax, L = M⁴",
+   "gaia": [
+    {
+     "source": "2098202128093842432",
+     "ra": 281.0949541298853,
+     "dec": 39.61293241826713,
+     "parallax": 20.339302116807925,
+     "parallax_error": 0.08749504,
+     "pmra": 7.207420772674561,
+     "pmra_error": 0.11929298,
+     "pmdec": 49.008521519413094,
+     "pmdec_error": 0.12797652,
+     "radial_velocity": null,
+     "radial_velocity_error": null,
+     "ruwe": 1.2258888
+    },
+    {
+     "source": "2098202128100428288",
+     "ra": 281.0957896420729,
+     "dec": 39.61308741452066,
+     "parallax": 20.4543739021164,
+     "parallax_error": 0.06558542,
+     "pmra": 4.371198440799434,
+     "pmra_error": 0.07484151,
+     "pmdec": 65.84447746548841,
+     "pmdec_error": 0.068043984,
+     "radial_velocity": null,
+     "radial_velocity_error": null,
+     "ruwe": 0.84845823
+    }
+   ],
+   "rv": -24.0,
+   "rvError": 5
+  },
+  "β Muscae": {
+   "method": "gaiaPair",
+   "masses": [
+    7.35,
+    6.4
+   ],
+   "massSource": "Adopted B-star masses",
+   "gaia": [
+    {
+     "source": "5855802671046171648",
+     "ra": 191.5695494796672,
+     "dec": -68.10814700338375,
+     "parallax": 10.240972344520857,
+     "parallax_error": 0.41784337,
+     "pmra": -37.42794157539902,
+     "pmra_error": 0.44734827,
+     "pmdec": -10.57772674182435,
+     "pmdec_error": 0.7031145,
+     "radial_velocity": null,
+     "radial_velocity_error": null,
+     "ruwe": 2.7305975
+    },
+    {
+     "source": "5855802671045627648",
+     "ra": 191.5701496043282,
+     "dec": -68.10797814773593,
+     "parallax": 10.428486475901787,
+     "parallax_error": 0.45688984,
+     "pmra": -37.538781793621766,
+     "pmra_error": 0.41047043,
+     "pmdec": -23.116315960622565,
+     "pmdec_error": 0.60566837,
+     "radial_velocity": null,
+     "radial_velocity_error": null,
+     "ruwe": 4.905454
+    }
+   ],
+   "rv": 42.0,
+   "rvError": 5
+  },
+  "Dalim": {
+   "method": "gaiaPair",
+   "massFraction": 0.465,
+   "massSource": "Mass ratio from both stars’ motion between Hipparcos (1991) and Gaia (2016), sum from the orbit and the parallax; B with its unseen companion",
+   "gaia": [
+    {
+     "source": "5059348952161258624",
+     "ra": 48.020701120552644,
+     "dec": -28.98487006133274,
+     "parallax": 71.43370405378651,
+     "parallax_error": 0.13195507,
+     "pmra": 359.56470853011956,
+     "pmra_error": 0.08196032,
+     "pmdec": 619.1858578778375,
+     "pmdec_error": 0.117282845,
+     "radial_velocity": -16.970135,
+     "radial_velocity_error": 0.13274048,
+     "ruwe": 2.5998335
+    },
+    {
+     "source": "5059349158319689344",
+     "ra": 48.019242438399225,
+     "dec": -28.984121178116506,
+     "parallax": 71.00889596182354,
+     "parallax_error": 0.08736323,
+     "pmra": 343.69952014135924,
+     "pmra_error": 0.046431676,
+     "pmdec": 635.8944923055649,
+     "pmdec_error": 0.0698526,
+     "radial_velocity": -22.525036,
+     "radial_velocity_error": 15.751931,
+     "ruwe": 2.8498602
+    }
+   ],
+   "rv": -17.52,
+   "rvError": 1.5
+  },
+  "ψ Velorum": {
+   "method": "hipparcosPrimary",
+   "masses": "luminosity",
+   "massSource": "Masses from each star’s V magnitude and the parallax, L = M⁴",
+   "hipparcos": {
+    "hip": 46651,
+    "astroRef": "A",
+    "ra": 142.6754710009347,
+    "dec": -40.466888462045596,
+    "parallax": 53.15,
+    "parallax_error": 0.37,
+    "pmra": -147.98,
+    "pmra_error": 0.29,
+    "pmdec": 61.35,
+    "pmdec_error": 0.37
+   },
+   "rv": 8.8,
+   "rvError": 5
+  },
+  "ζ Herculis": {
+   "method": "hipparcosPrimary",
+   "masses": [
+    1.45,
+    0.98
+   ],
+   "massSource": "Morel et al. 2001",
+   "hipparcos": {
+    "hip": 81693,
+    "astroRef": "A",
+    "ra": 250.3228213993284,
+    "dec": 31.60188677693646,
+    "parallax": 93.32,
+    "parallax_error": 0.47,
+    "pmra": -461.52,
+    "pmra_error": 0.38,
+    "pmdec": 342.28,
+    "pmdec_error": 0.48
+   },
+   "rv": -67.8,
+   "rvError": 1,
+   "sources": [
+    "https://arxiv.org/abs/astro-ph/0110004"
+   ]
+  },
+  "η Ophiuchi": {
+   "method": "hipparcosPrimary",
+   "masses": [
+    2.25,
+    2.03
+   ],
+   "massSource": "Waisberg et al. 2025, from isochrones",
+   "hipparcos": {
+    "hip": 84012,
+    "astroRef": "A",
+    "ra": 257.59442738169423,
+    "dec": -15.725147681240587,
+    "parallax": 36.91,
+    "parallax_error": 0.8,
+    "pmra": 40.13,
+    "pmra_error": 1.06,
+    "pmdec": 99.17,
+    "pmdec_error": 0.39
+   },
+   "rv": -2.4,
+   "rvError": 1,
+   "sources": [
+    "https://arxiv.org/abs/2504.17858"
+   ]
+  },
+  "Castor": {
+   "method": "hipparcosPrimary",
+   "masses": [
+    2.757,
+    2.176
+   ],
+   "massSource": "Torres et al. 2022, dynamical masses of the subsystems",
+   "hipparcos": {
+    "hip": 36850,
+    "astroRef": "A",
+    "ra": 113.65001898,
+    "dec": 31.88863645
+   },
+   "systemic": {
+    "pmra": -175.88,
+    "pmdec": -99.28,
+    "parallax": 66.356,
+    "errors": [
+     0.46,
+     0.041
+    ]
+   },
+   "rv": 2.057,
+   "rvError": 0.084,
+   "rvSource": "Torres et al. 2022",
+   "sources": [
+    "https://arxiv.org/abs/2210.16322"
+   ]
+  },
+  "70 Ophiuchi": {
+   "method": "gaiaPair",
+   "masses": [
+    0.8827,
+    0.7319
+   ],
+   "massSource": "Li et al. 2026, dynamical masses",
+   "gaia": [
+    {
+     "source": "4468557611984384512",
+     "ra": 271.364453818457,
+     "dec": 2.495224095912567,
+     "parallax": 195.5673545594233,
+     "parallax_error": 0.19638827,
+     "pmra": 206.52500310614036,
+     "pmra_error": 0.24627137,
+     "pmdec": -1107.4919291637984,
+     "pmdec_error": 0.1637304,
+     "radial_velocity": -5.730343,
+     "radial_velocity_error": 0.18063655,
+     "ruwe": 3.2666097
+    },
+    {
+     "source": "4468557611977674496",
+     "ra": 271.36591160903725,
+     "dec": 2.4941987580927343,
+     "parallax": 195.85633153170514,
+     "parallax_error": 0.25345382,
+     "pmra": 333.2920983081072,
+     "pmra_error": 0.26375088,
+     "pmdec": -1068.353909555673,
+     "pmdec_error": 0.21460679,
+     "radial_velocity": -9.467006,
+     "radial_velocity_error": 0.22338918,
+     "ruwe": 3.7063498
+    }
+   ],
+   "rv": -7.4,
+   "rvError": 0.5,
+   "rvSource": "mass-weighted Gaia DR3 velocities",
+   "sources": [
+    "https://arxiv.org/abs/2611.27031"
+   ]
+  }
+ }
+}

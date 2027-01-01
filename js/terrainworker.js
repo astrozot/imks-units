@@ -4,7 +4,7 @@ import { providers, tilesFor, tileSampler, tileXY } from './terrainmodel.js';
 import { terrainHeights, commitTerrainHeights } from './terrainheights.js';
 import { loadWaterMask, waterLevels, WATER_TOLERANCE } from './terrainwater.js';
 import { loadOsmWater, osmWaterTemplate, decodeLayer, osmWaterTiles, OSM_WATER_RINGS } from './terrainosmwater.js';
-import { roadLamps, litRoad, buildingWindows, buildingOutlines, streetLines, groundStreet, litBuilding, BUILDING_LAYER, LAMP_LAYER, LAMP_RINGS } from './nightlights.js';
+import { ROAD_LAMP, roadLamps, litRoad, buildingWindows, buildingOutlines, streetLines, groundStreet, litBuilding, BUILDING_LAYER, LAMP_LAYER, LAMP_RINGS } from './nightlights.js';
 import { loadHeights } from './buildingheights.js';
 import { findLakes, nearbyPalette, lakeMemory, paletteFromTable, LAKE_TABLE_URL } from './terrainlakes.js';
 import { PANORAMA_RINGS, TERRAIN_GEOMETRY_REVISION, TERRAIN_SURFACE_VERSION, nearFieldFor, EYE_HEIGHT, TERRAIN_GRID_SIZES, TERRAIN_DIVISIONS, meshHorizon } from './terrainmesh.js';
@@ -167,7 +167,7 @@ self.onmessage = async ({ data }) => {
         };
         const result = await loadOsmWater(place, rings.slice(0, OSM_WATER_RINGS.length).map(r => r[1]), { onTile, template, fetchTile: url => store.fetch(url), progress: text => progress(text, 0) });
         let whole = 0; while (whole < LAMP_RINGS && lamps[whole] && !result.metrics.failedRings.includes(whole)) whole++;
-        const town = whole ? { extent: rings[whole - 1][1], points: Float32Array.from(lamps.slice(0, whole).flat()), windows: Float32Array.from(windows.slice(0, whole).flat()), buildings: Float32Array.from(buildings.slice(0, whole).flat()), streets: Float32Array.from(streets.slice(0, whole).flat()) } : null;
+        const town = whole ? { extent: rings[whole - 1][1], each: ROAD_LAMP, points: Float32Array.from(lamps.slice(0, whole).flat()), windows: Float32Array.from(windows.slice(0, whole).flat()), buildings: Float32Array.from(buildings.slice(0, whole).flat()), streets: Float32Array.from(streets.slice(0, whole).flat()) } : null;
         return { grids: result.grids, lamps: town, metrics: { ...result.metrics, available: result.grids.some(Boolean) } };
       } catch (e) { return { grids: [], metrics: { available: false, error: e.message } }; }
     })();

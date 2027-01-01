@@ -2,7 +2,6 @@
   "sources": {
     "athyg_40.csv.gz": "69ad04dd33d7c7bb4f5e1b4682798075811547ea9fb8d0e802e5b319c46818a6",
     "gaia-rv.csv": "619feead400ce5ff728a1baa4f830f585ab43441d46455dee64ad09c9984e967",
-    "binary_orbitparam.dat": "9c207bfe1814440658b5e1664fca676da491a6bc703c4e30a5a3d967795614c1",
     "orb6.txt": "ac7db7711d638f4d8bc47f9a876fb7294f25436d36942d74eb023aa42325824c",
     "orb6-ephemerides.txt": "4e7b6111422c7c7d7d5afc49c4de923f1f238a1ed586f551fce6bada095c23da"
   },
@@ -42,7 +41,7 @@
     "AT-HYG v4.0: David Nash, CC BY-SA 4.0, https://codeberg.org/astronexus/athyg",
     "ESA Gaia DR3 radial_velocity, https://gea.esac.esa.int/archive/",
     "USNO Sixth Catalog of Orbits of Visual Binary Stars, https://crf.usno.navy.mil/wds-orb6",
-    "Stellarium v26.3 binary_orbitparam.dat: barycentres and adopted mass ratios, GPL-2.0-or-later. https://github.com/Stellarium/stellarium/blob/v26.3/stars/hip_gaia3/binary_orbitparam.dat",
+    "Barycentres and masses of the binaries: Gaia DR3, Hipparcos and Tycho-2 rows and the papers listed in data/binary-barycentre-sources.json (tools/binary_barycentres.py)",
     "ESA Hipparcos I/239: Castor component-A and Procyon barycentric J1991.25 astrometry, https://vizier.cfa.harvard.edu/ftp/cats/I/239/ReadMe",
     "ESA Gaia DR3: resolved 70 Ophiuchi J2016.0 astrometry, https://gea.esac.esa.int/archive/",
     "Bond et al. 2015: Procyon adopted masses, parallax and systemic velocity, https://arxiv.org/abs/1510.00485",
@@ -60,14 +59,12 @@
   "limitations": [
     "Uniform space motion and fixed Kepler orbits are extrapolations, not all-date accuracy guarantees.",
     "USNO grades 4 and 5 have uncertain orbits. Component masses are adopted; rho Oph uses equal masses and an AT-HYG mean barycentre.",
-    "The Stellarium guide lists rho Oph, but its data row is 70 Oph. We implement the actual rho Oph AB. Its beta Mus row copies Achird orbital elements; USNO elements replace them.",
     "Existing catalogue positions, proper motions and parallaxes are preserved; source radial velocities are adopted at J2000, with no claim of new astrometric calibration.",
     "AT-HYG HYG-source zero radial velocities are conservatively unknown; missing values are never reported as measured zero.",
-    "Stellarium also gives psi Velorum exactly the same periastron JD as Dalim; the app uses the USNO Msn2023 epoch. Full 14-system audit: data/binary-stellarium-audit.json.",
     "New Hipparcos additions: μ Cas and β CrB retain barycentric J1991.25 catalogue astrometry, with published adopted parallaxes and dynamical masses. β CrB systemic RV: SB9's γ, −18.0 ± 2 km/s (tools/stellar-uncertainty.py). Fixed orbits and old absolute anchors do not imply modern observational accuracy.",
-    "80 Tauri uses resolved Gaia DR3 J2016.0 positions with Torres 2019 dynamical masses, adopted parallax and fitted systemic proper motion. Its systemic RV is the primary's, 29.3 km/s (Pulkovo), ± its orbital velocity (tools/stellar-uncertainty.py). Published mass and grade-3 orbit uncertainties remain."
+    "80 Tauri uses resolved Gaia DR3 J2016.0 positions with Torres 2019 dynamical masses, adopted parallax and fitted systemic proper motion. Its systemic RV is the primary's, 29.3 km/s (Pulkovo), ± its orbital velocity (tools/stellar-uncertainty.py). Published mass and grade-3 orbit uncertainties remain.",
+    "ξ Ursae Majoris is in neither Hipparcos nor Gaia DR3: its motion is Tycho-2’s, its velocity good to some 5 km/s. Masses from magnitudes (γ Vir, ε Lyr, ψ Vel) are estimates."
   ],
-  "stellariumAudit": "data/binary-stellarium-audit.json",
   "reviewedExpansion": "data/binary-selection.json",
   "catalogUncertainty": {
     "details": "data/stellar-uncertainty.json",
@@ -76,5 +73,6 @@
     "filled": 14,
     "replaced": 197,
     "parallaxChecks": 74
-  }
+  },
+  "binaryOrbitAudit": "data/binary-orbit-audit.json"
 }

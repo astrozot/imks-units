@@ -54,13 +54,13 @@ const cacheURL = k => `https://weather.imks.invalid/v${FORMAT}/${k}`;
 // answers with a list). Elevations: one per place, or null for the
 // provider's terrain model at each place.
 const BATCH = 50;
-// `days`: [past, forecast] days.
-function forecastURL(points, elevations, hourly, days = [1, 7], models = 'best_match') {
+// `days`: [past, forecast] days, of UTC: two, to hold the whole of yesterday in any time zone.
+function forecastURL(points, elevations, hourly, days = [2, 7], models = 'best_match') {
   const q = new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(hourly).join(','), models, timezone: 'GMT', timeformat: 'unixtime', past_days: String(days[0]), forecast_days: String(days[1]) });
   if (elevations) q.set('elevation', elevations.map(h => String(Math.round(h))).join(','));
   return `https://api.open-meteo.com/v1/forecast?${q}`;
 }
-const airURL = points => `https://air-quality-api.open-meteo.com/v1/air-quality?${new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(AIR).join(','), timezone: 'GMT', timeformat: 'unixtime', past_days: '1', forecast_days: '5' })}`;
+const airURL = points => `https://air-quality-api.open-meteo.com/v1/air-quality?${new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(AIR).join(','), timezone: 'GMT', timeformat: 'unixtime', past_days: '2', forecast_days: '5' })}`;
 
 export async function getJSON(url, signal, timeout = TIMEOUT) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);

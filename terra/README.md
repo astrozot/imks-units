@@ -1099,8 +1099,8 @@ node tools/weather-pack.mjs --reader /some/folder
 ```
 
 The files go to `terra/weather-data/` (not in git); only models with a new
-run are made again. Open-Meteo's reader is GPL-2.0-only and this project
-GPL-3.0, so the tool loads it from outside and the page never does.
+run are made again. Open-Meteo's reader is GPL-2.0-only, unlike this
+project, so the tool loads it from outside and the page never does.
 Publishing: `workers/weather-static/README.md`. `node
 tests/terra-weather-pack.mjs` checks the format, grids and choice of model,
 `tests/terra-weather-pack-browser.mjs` the layers with a made-up pack.
@@ -1775,7 +1775,11 @@ Where panoramas come from:
 After dusk the panorama shows the lights of towns (`js/nightlights.js`). They
 are plausible, not surveyed: lamps are spaced along the OpenStreetMap streets
 within 4 km, where ESA WorldCover has built-up ground, and farther out are
-spread over the built-up ground itself. Terrain hides them, and so do
+spread over the built-up ground itself. How far apart (22 to 36 m by kind of
+street), how far from the middle of the street and how often in a single row
+(about three streets in four) were measured with `tools/street-lamps.py` on the
+some 28,000 lamps that OpenStreetMap has in 13 European cities where it maps them
+well (© OpenStreetMap contributors, ODbL); few service ways are lit. Terrain hides them, and so do
 the OpenStreetMap buildings within 4 km, also where these are not shown. Shown
 (from dusk, or by day too), they stand solid in the view, in the light of the
 Sun, the sky and the Moon and in the mountains' and clouds' shadow, and cast
@@ -1803,7 +1807,13 @@ shows the OpenStreetMap streets within 4 km in asphalt with its pavements, pavin
 gravel or railway ballast. Windows are placed on the OpenStreetMap building outlines, or over
 the built-up ground farther out, and are lit by the hour: most go dark between
 22 and midnight (the device's clock, or the Sun's time at places far from its
-time zone). Lakes and the sea mirror the lights near the shore as streaks that
+time zone). Each keeps its colour however bright it is. Some street lamps are still the old
+orange sodium ones, in whole quarters (`sodium`, a guess too), the others white; windows are
+mostly warm, of uneven brightness. Sodium ones look more golden from afar. Lamps within 450 m have their mast,
+bent over the street, and light the ground under them, where the mast casts its shadow;
+near ones dazzle, with a glow around them. Windows
+closer than some 800 m fade out where the buildings are not shown, as they would hang in the air.
+Lakes and the sea mirror the lights near the shore as streaks that
 follow the wind. In the shelter of a mountain a lake is smooth; the wind comes
 back over it in patches, more of them farther from the shore. They need no download beyond the water outlines' tiles, so saved
 areas have them too.

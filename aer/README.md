@@ -7,7 +7,7 @@ of Europe. No account, no key, no advertising.
 always at the top, and under it the hours and the days, which scroll. **Map**:
 the map on the whole screen, with the time under it.
 **Stations**: the nearest weather stations. **Almanac**: the Sun and
-the Moon of a day. **Climate**: how the weather of the place has changed over many years. **Options**: the language, more rows under the hours, and
+the Moon of a day. **Climate**: how the weather of the place has changed over many years. **Options**: the language, the starting place, the colours, the units, yesterday, more rows under the hours, and
 the **Credits** page, with the sources and how to read the forecast. Aer opens on the forecast;
 the map is loaded only when asked for.
 
@@ -249,8 +249,18 @@ needs no download. Any place seen before shows its last picture at once, even of
 another hour, until the new one is drawn. Outside Europe there is no map forecast and no chance of
 rain, but the hours, the days and the panorama work.
 
+**Options** (kept in this browser). Aer starts from the last place shown, from where
+one is (the last place shows until the position is known), or from a place: a favourite or
+the one shown. The colours are the device's, light or dark (`data-theme`, set in
+`index.html` before anything is drawn). Temperatures are in °C or °F, winds in km/h, m/s, mph,
+knots or Beaufort (`units.js`): all is reckoned in °C and km/h, and only what is written is converted.
+**Yesterday too** starts the hours and the days from yesterday's first hour; those gone by are fainter,
+without a chance of rain, and as they were forecast shortly before, not as measured. Today's row
+is then of the whole day. **Always upright** is there only where the browser can lock the
+screen: on Android, in the installed app or full screen; Safari cannot.
+
 The **options** also set what the panorama shows of the towns near the place:
-their lights, and their streets (off, at night, or always), as in Terra
+their lights (off at first: open maps have few of the lamps, so they are placed by rule), and their streets (off, at night, or always), as in Terra
 (`../terra/README.md`). Buildings are never drawn: near ones would hide the view.
 
 ## How it works
@@ -264,7 +274,7 @@ their lights, and their streets (off, at night, or always), as in Terra
   rain whole, then two days of rain, of the layer shown and of the last one
   looked at;
   `panorama.js` the skyline; `daychart.js` the chart of a day; `almanac.js` the almanac, with the times of Coelum's
-  (`../js/dayalmanac.js`); `place-time.js` the place's clock; `symbols.js`.
+  (`../js/dayalmanac.js`); `place-time.js` the place's clock; `units.js` the units; `symbols.js`.
 - `stations.js` the networks of stations: one reader each, all giving the same rows, and
   `merge`, which makes one station of a site that several networks have. They are read
   by the page itself, so only those that need no key and allow other sites (CORS):

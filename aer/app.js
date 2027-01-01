@@ -11,6 +11,7 @@ import { createPrecipitation } from '../js/precipitation.js';
 import { dayChart, columns } from './daychart.js';
 import { intervals, rainInterval, holding, daysAhead } from './confidence.js';
 import { uvCell, airCell } from '../terra/weather-ui.js';
+import { TEMPERATURES, WINDS, setUnits, warmth, windy, windUnit, leastWind, inUnits, chartHours, marksOf } from './units.js';
 import { rainAt } from '../terra/weather-pack.js';
 import { searchWorld, KINDS } from '../terra/search.js';
 import { parseCoordinates, formatCoordinates } from '../terra/coordinates.js';
@@ -91,7 +92,17 @@ let measured = Object.hasOwn(STATION_SHOWS, remembered('measured', '')) ? rememb
 const packed = name => WINDY.includes(name) ? [`wind${height}`] : name === 'fog' ? ['fog', 'cloud'] : name === 'pollen' && kind ? [`pollen-${kind}`] : [MAPS[name]?.[1]].filter(Boolean);
 const signOf = name => `<svg viewBox="0 0 24 24" stroke-linejoin="round" aria-hidden="true">${MAPS[name][2]}</svg>`;
 const START = { name: 'Riva del Garda', lat: 45.8835, lon: 10.8415 };
-const darkScheme = matchMedia('(prefers-color-scheme: dark)'), theme = () => darkScheme.matches ? 'dark' : 'light';
+// The colours: those of the device ('auto'), 'light' or 'dark'.
+const darkScheme = matchMedia('(prefers-color-scheme: dark)');
+let scheme = remembered('scheme', 'auto');
+const theme = () => (scheme === 'auto' ? darkScheme.matches : scheme === 'dark') ? 'dark' : 'light';
+const units = { temperature: 'C', wind: 'kmh', ...remembered('units', {}) };
+setUnits(units);
+// Where Aer opens: 'last', the place shown last; 'here', where one is; or a place.
+let startAt = remembered('start', 'last');
+if (Number.isFinite(startAt?.lat) && Number.isFinite(startAt?.lon)) { remember('place', startAt); remember('camera', { center: [startAt.lon, startAt.lat], zoom: Math.max(remembered('camera', null)?.zoom ?? 6.2, 6) }); }
+// Whether the hours begin with yesterday's.
+let yesterday = remembered('yesterday', false);
 let place = remembered('place', START), clock = placeTime(place.lat, place.lon), layer = Object.hasOwn(MAPS, remembered('layer', 'rain')) ? remembered('layer', 'rain') : 'rain';
 // The model chosen for the place, or '' for the median of all; and those of
 // the map's pack that are the same.
@@ -140,7 +151,7 @@ function showView(name) {
   if (hours.length) placeStrip();
   showWhen();
   if (almanacShown()) { almanacDay = live ? null : clock.dayOf(moment); showAlmanac(); }
-  showPast(); stationsPage.update(); climatePage.update();
+  showPast(); stationsPage.update(); climatePage.update(); if (name === 'options') showStart();
 }
 $('views').onclick = event => { const b = event.target.closest('[data-view]'); if (b) showView(b.dataset.view); };
 $('open-credits').onclick = () => { showView('credits'); $('close-credits').focus(); };
@@ -223,7 +234,7 @@ function satelliteLegend(box) {
 }
 function stationsLegend(box) {
   const { state, failed, count, any } = stationsLayer;
-  box.append(node('b', t(STATION_SHOWS[measured][0]), 'none'));
+  box.append(node('b', inUnits(t(STATION_SHOWS[measured][0])), 'none'));
   if (state === 'far') { box.append(node('small', t('Zoom in to see the stations'))); return; }
   box.append(node('small', state === 'loading' && !count ? t('Looking for weather stations…') : count ? say('{1} stations: tap one for more', count) : t(failed.length && !any ? 'The weather stations are not available right now.' : 'No station here measures this')));
   const out = failed.join(', '); if (out && count) box.append(node('small', say('Not available right now: {1}', out)));
@@ -286,8 +297,8 @@ function legend() {
   if (scale) {
     const ramp = node('i'), marks = node('div', '', 'rates inner');
     ramp.style.background = gradientOf(shown.layer, theme());
-    for (const v of scale.marks) { const mark = node('span', String(v).replace('-', '−')); mark.style.left = `${scale.place(v) * 100}%`; marks.append(mark); }
-    box.append(node('b', t(scale.title)), ramp, marks);
+    for (const [text, v] of marksOf(shown.layer, scale.marks)) { const mark = node('span', String(text).replace('-', '−')); mark.style.left = `${scale.place(v) * 100}%`; marks.append(mark); }
+    box.append(node('b', inUnits(t(scale.title))), ramp, marks);
   } else if (shown.field && LEVELS[shown.layer]) {
     const levels = node('div', '', 'levels'), { words: names, color, middle = 0 } = LEVELS[shown.layer];
     names.forEach((words, i) => { const level = node('span'), dot = node('i'); dot.style.background = `rgb(${color(i + 1 + middle, theme()).slice(0, 3)})`; level.append(dot, t(words)); levels.append(level); });
@@ -313,9 +324,9 @@ function legend() {
   }
   if (wind) for (const [speed, size] of [[5, .5], [20, .8], [60, 1.35]]) {
     const swatch = node('span'); swatch.innerHTML = `<svg viewBox="0 0 24 24" style="transform:rotate(90deg) scale(${size / 1.35});opacity:${speed < 20 ? .5 : 1}"><path d="M12 21V3M7 9l5-6 5 6"/></svg>`;
-    swatch.append(String(speed)); swatches.append(swatch);
+    swatch.append(String(Math.round(windy(speed)))); swatches.append(swatch);
   }
-  if (swatches.childElementCount) box.append(node('b', t(chance ? 'Chance' : 'Wind, km/h')), swatches);
+  if (swatches.childElementCount) box.append(node('b', inUnits(t(chance ? 'Chance' : 'Wind, km/h'))), swatches);
   if (shown.empty && NOTHING[shown.layer]) box.append(node('small', t(NOTHING[shown.layer]), 'none'));
   // The 24 hours of a total.
   const stamp = when => `${clock.weekday(when)} ${clock.clock(when)}`;
@@ -330,7 +341,13 @@ const tooFar = () => [packed(layer)[0], 'rain'].every(name => mapTime > pack.tim
 // the one looked at before it.
 const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')].flatMap(packed))];
 const settled = () => drawMap().then(() => { if (map && mapShown() && !observing() && !stationed()) ahead(mapView(), wanted()); });
-darkScheme.addEventListener('change', () => { if (map) { weather.setTheme(theme()); map.once('idle', () => drawMap()); } });
+function showScheme() {
+  const now = theme(), root = document.documentElement;
+  if (root.dataset.theme === now) return;
+  root.dataset.theme = now; document.querySelector('meta[name=theme-color]').content = now === 'dark' ? '#141a20' : '#fbfaf7';
+  if (map) { weather.setTheme(now); map.once('idle', () => drawMap()); }
+}
+darkScheme.addEventListener('change', showScheme);
 // One button names the map shown and opens the list of all.
 $('layers').innerHTML = Object.entries(MAPS).map(([name, [words]]) => `${GROUPS[name] ? `<h3>${GROUPS[name]}</h3>` : ''}<button type="button" role="radio" data-layer="${name}">${signOf(name)}<span>${words}</span></button>`).join('');
 const layerButtons = [...$('layers').querySelectorAll('button')];
@@ -345,7 +362,7 @@ function showVariants() {
   box.hidden = !windy && !stations && layer !== 'pollen';
   if (box.hidden) return;
   box.setAttribute('aria-label', t(windy ? 'Wind height' : stations ? 'What the stations show' : 'Kind of pollen'));
-  box.innerHTML = (windy ? HEIGHTS.map(h => [h, h ? `${h.toLocaleString(getLanguage())} m` : t('Ground')]) : stations ? Object.entries(STATION_SHOWS).map(([name, [words]]) => [name, t(words)]) : Object.entries(POLLENS).map(([name, words]) => [name, t(words)])).map(([value, words]) => `<option value="${value}">${words}</option>`).join('');
+  box.innerHTML = (windy ? HEIGHTS.map(h => [h, h ? `${h.toLocaleString(getLanguage())} m` : t('Ground')]) : stations ? Object.entries(STATION_SHOWS).map(([name, [words]]) => [name, inUnits(t(words))]) : Object.entries(POLLENS).map(([name, words]) => [name, t(words)])).map(([value, words]) => `<option value="${value}">${words}</option>`).join('');
   box.value = String(windy ? height : stations ? measured : kind);
 }
 $('variant').onchange = ({ target }) => { if (layer === 'stations') { measured = target.value; remember('measured', measured); stationsLayer?.show(measured); return; } if (layer === 'pollen') { kind = target.value; remember('pollen', kind); } else { height = +target.value; remember('height', height); } settled(); };
@@ -402,9 +419,9 @@ async function keptLandscape([lat, lon]) {
 function keepLandscape() {
   if (panorama.whole) saveLandscape(landscapeKey(place), panorama.whole, isFavourite);
 }
-// What it shows of the towns: lights, or not; streets: 'off', 'night'
+// What it shows of the towns: lights, or not (at first not: where lamps stand is a guess); streets: 'off', 'night'
 // or 'always'. Never the buildings (also where an older version kept a choice).
-const towns = { lights: true, streets: 'always', ...remembered('towns', {}), buildings: 'off' };
+const towns = { lights: false, streets: 'always', ...remembered('towns', {}), buildings: 'off' };
 for (const what of ['lights', 'streets']) {
   const box = $(`town-${what}`), field = what === 'lights' ? 'checked' : 'value';
   box[field] = towns[what];
@@ -437,7 +454,7 @@ function drawView(moving = false) {
   } });
 }
 // The days' small pictures: the sky at noon, or now when noon is past.
-const pictureTime = d => Math.max(hours[0]?.t ?? 0, clock.at(d, 12));
+const pictureTime = d => Math.max(past === null && d >= clock.dayOf(Date.now()) ? thisHour() : 0, hours[0]?.t ?? 0, clock.at(d, 12));
 const forecastDays = () => [...new Set(hours.filter(h => !h.maybe).map(h => clock.dayOf(h.t)))];
 function setPicture(d, blob, gain) {
   const old = noonPictures.get(d); if (old) URL.revokeObjectURL(old.url);
@@ -585,15 +602,15 @@ function numbers() {
   showWhen();
   strip.setAttribute('aria-label', t('Time')); strip.setAttribute('aria-valuemax', String(Math.max(0, hours.length - 1))); strip.setAttribute('aria-valuenow', String(Math.max(0, hours.indexOf(h))));
   const sure = h?.intervals ?? {}, range = $('now-range');
-  range.textContent = sure.temperature ? rangeText(...ends(sure.temperature).map(v => Math.round(v))) : '';
+  range.textContent = sure.temperature ? rangeText(...ends(sure.temperature).map(v => Math.round(warmth(v)))) : '';
   range.title = t('95% confidence interval'); range.setAttribute('aria-label', `${range.title}: ${range.textContent}`);
   showModels(h);
   if (!h) return;
   const chance = Math.round(h.chance ?? 0);
-  $('now-number').textContent = h.maybe ? `${chance}%` : `${Math.round(h.temperature)}°`;
+  $('now-number').textContent = h.maybe ? `${chance}%` : `${Math.round(warmth(h.temperature))}°`;
   $('now-sky').textContent = h.maybe ? t('Chance of rain') : skyWords(h.code);
   $('now-more').textContent = h.maybe ? say('{1} of 51 forecasts have rain', Math.round(h.chance * .51))
-    : [(h.precipitation >= .1 || sure.precipitation?.[3] >= POSSIBLE) && `${tenths(h.precipitation)} mm${among(sure.precipitation, tenths)}`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && say('Wind {1} km/h {2}, gusts {3}', `${Math.round(h.wind)}${among(sure.wind)}`, compass(h.windDirection), `${Math.round(h.gusts)}${among(sure.gusts)}`)].filter(Boolean).join(' · ');
+    : [(h.precipitation >= .1 || sure.precipitation?.[3] >= POSSIBLE) && `${tenths(h.precipitation)} mm${among(sure.precipitation, tenths)}`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && inUnits(say('Wind {1} km/h {2}, gusts {3}', `${Math.round(windy(h.wind))}${among(sure.wind, windText)}`, compass(h.windDirection), `${Math.round(windy(h.gusts))}${among(sure.gusts, windText)}`))].filter(Boolean).join(' · ');
   for (const d of $('days').querySelectorAll('.d')) d.setAttribute('aria-current', String(+d.dataset.day === clock.dayOf(time)));
 }
 // Rain of a dry hour is mentioned where this much (mm) is within the interval.
@@ -601,13 +618,14 @@ const POSSIBLE = .5;
 // The ends of the interval of 95 % (confidence.js), after a value; nothing where they are alike.
 const ends = interval => [interval[0], interval[3]];
 const tenths = mm => mm < .05 ? '0' : mm < 10 ? mm.toFixed(1) : String(Math.round(mm));
-const among = (interval, text = v => String(Math.round(v))) => { const [low, high] = ends(interval ?? [0, 0, 0, 0]).map(text); return low === high ? '' : ` (${low}–${high})`; };
+const windText = v => String(Math.round(windy(v)));
+const among = (interval, text) => { const [low, high] = ends(interval ?? [0, 0, 0, 0]).map(text); return low === high ? '' : ` (${low}–${high})`; };
 const rangeText = (low, high) => low === high ? '' : low < 0 ? `${low} – ${high}°`.replaceAll('-', '−') : `${low}–${high}°`;
 // The models that have the hour shown, each with its temperature. The one
 // chosen stays chosen where it has none; the median is shown there.
 function showModels(h) {
   if (!h) return;
-  const select = $('model'), has = h.models ?? {}, count = Object.keys(has).length, degrees = v => ` · ${Math.round(v)}°`;
+  const select = $('model'), has = h.models ?? {}, count = Object.keys(has).length, degrees = v => ` · ${Math.round(warmth(v))}°`;
   $('model-row').hidden = !hours.some(x => x.models && Object.keys(x.models).length);
   const list = h.maybe ? [[model, t('Only the chance of rain, from 51 forecasts')]] : [
     ['', count === 1 && past !== null ? say('Only {1}', modelOf(Object.keys(has)[0]).name) + degrees(h.median) : count > 1 ? say(h.adjusted ? 'Median of {1} models, adjusted' : 'Median of {1} models', count) + degrees(h.median) : t('Best model for the place')],
@@ -724,7 +742,7 @@ $('play').onclick = () => {
 // ---- Hours and days ----
 // The rows one can add under the hours: what they are called, and their value.
 const ROWS = {
-  freezing: [() => '0 °C, m', h => h.freezingLevel == null ? '' : Math.round(h.freezingLevel / 50) * 50],
+  freezing: [() => `${Math.round(warmth(0))} ${TEMPERATURES[units.temperature] ?? '°C'}, m`, h => h.freezingLevel == null ? '' : Math.round(h.freezingLevel / 50) * 50],
   humidity: [() => t('humid. %'), h => h.humidity == null ? '' : Math.round(h.humidity)],
   visibility: [() => t('visib. km'), h => h.visibility == null ? '' : h.visibility < 9950 ? (h.visibility / 1000).toFixed(1) : Math.round(h.visibility / 1000)],
 };
@@ -757,8 +775,8 @@ function showChart() {
   if (!row) { openDay = null; return; }
   const [start, end] = dayEnds(openDay), chart = node('div', '', 'chart');
   const own = hours.filter(h => !h.maybe && clock.dayOf(h.t) === openDay), { few } = totalsOf(own);
-  chart.innerHTML = dayChart({ hours: own, start, end, width: Math.max(280, Math.min(720, list.clientWidth - 32)),
-    text: { title: `${clock.day(clock.at(openDay, 12))}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: t('Temperature, °C'), rain: t('Rain, mm'), wind: t('Wind, km/h'), gusts: t('gusts'), hour: clock.hour } });
+  chart.innerHTML = dayChart({ hours: chartHours(own), least: leastWind(), start, end, width: Math.max(280, Math.min(720, list.clientWidth - 32)),
+    text: { title: `${clock.day(clock.at(openDay, 12))}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: inUnits(t('Temperature, °C')), rain: t('Rain, mm'), wind: inUnits(t('Wind, km/h')), gusts: t('gusts'), hour: clock.hour } });
   chart.append(node('p', t('Shading and strokes: what will be measured is within the darker or thicker 68 times in 100, within the lighter or thinner 95.')));
   if (few) chart.append(node('p', say('Only {1} models have this whole day, so its hours are uncertain and may not add up to its amount, which is from 51 forecasts.', few), 'few'));
   row.after(chart); markChart();
@@ -775,18 +793,18 @@ function render() {
   strip.innerHTML = hours.map((h, i) => {
     const first = !i || clock.dayOf(h.t) !== clock.dayOf(hours[i - 1].t), chance = Math.round(h.chance ?? 0), top = `${first ? `<em>${clock.day(h.t)}</em>` : ''}<small class="hour">${clock.hour(h.t)}</small>`;
     return h.maybe ? `<div class="h maybe">${top}<u style="--mm:${chance * .6}px"></u><b>${chance}%</b></div>`
-      : `<div class="h">${top}${symbol(h.code, h.day)}<span>${Math.round(h.temperature)}°</span><small>${h.apparent == null ? '' : `${Math.round(h.apparent)}°`}</small><u style="--mm:${h.precipitation < .1 ? 0 : Math.min(14, 3 + h.precipitation * 3)}px"></u><b>${chance >= 10 ? `${chance}%` : ''}</b><span class="wind">${h.wind == null ? '' : Math.round(h.wind)}<i>${h.gusts == null ? '' : `/${Math.round(h.gusts)}`}</i></span><span class="badges">${uvCell(h.uv)}${airCell(h)}</span>${extra(([, of]) => of(h))}</div>`;
+      : `<div class="h${past === null && h.t < thisHour() ? ' gone' : ''}">${top}${symbol(h.code, h.day)}<span>${Math.round(warmth(h.temperature))}°</span><small>${h.apparent == null ? '' : `${Math.round(warmth(h.apparent))}°`}</small><u style="--mm:${h.precipitation < .1 ? 0 : Math.min(14, 3 + h.precipitation * 3)}px"></u><b>${chance >= 10 ? `${chance}%` : ''}</b><span class="wind">${h.wind == null ? '' : windText(h.wind)}<i>${h.gusts == null ? '' : `/${windText(h.gusts)}`}</i></span><span class="badges">${uvCell(h.uv)}${airCell(h)}</span>${extra(([, of]) => of(h))}</div>`;
   }).join('');
   // Other hours: the map's times among them.
   stops = own = []; stopsKey = ''; findStops();
   // What each row is, in front of the hours.
-  $('rows').innerHTML = `<small class="hour"></small><svg></svg><span>°C</span><small>${t('feels')}</small><u>mm</u><b>${t('chance')}</b><span class="wind">km/h</span><span class="badges">UV · ${t('air')}</span>${extra(([label]) => label())}`;
+  $('rows').innerHTML = `<small class="hour"></small><svg></svg><span>${inUnits('°C')}</span><small>${t('feels')}</small><u>mm</u><b>${t('chance')}</b><span class="wind">${windUnit()}</span><span class="badges">UV · ${t('air')}</span>${extra(([label]) => label())}`;
   const days = new Map(), today = clock.dayOf(Date.now());
   for (const h of hours) { const d = clock.dayOf(h.t); if (!days.has(d)) days.set(d, []); days.get(d).push(h); }
   let split = false;
   $('days').innerHTML = [...days].map(([d, list]) => {
     const noon = clock.at(d, 12), own = list.filter(h => !h.maybe), most = Math.round(Math.max(0, ...list.map(h => h.chance ?? 0)));
-    const name = `<span><b>${d === today ? t('Today') : clock.weekday(noon)}</b><small>${clock.date(noon)}</small></span>`;
+    const name = `<span><b${past === null && d === today - 1 ? ' class="yesterday"' : ''}>${d === today ? t('Today') : past === null && d === today - 1 ? t('Yesterday') : clock.weekday(noon)}</b><small>${clock.date(noon)}</small></span>`;
     // A day with only a few hours of full forecast left counts as far ahead.
     if (!own.length || own.length < 6 && own.length < list.length) {
       const head = split ? '' : `<h2>${t('Further ahead')}<small>${t('Only the chance of rain, from 51 forecasts')}</small></h2>`;
@@ -796,10 +814,10 @@ function render() {
     // A wet day shows its wettest hour, a dry one the hour of its picture.
     // Its chance is of the whole day, by the ensemble: the highest of the hours says less. Where
     // they agree on rain but not on the hour, no hour may be wet: showers, then.
-    const { total, many, interval } = totalsOf(own), mm = total?.median ?? own.reduce((sum, h) => sum + h.precipitation, 0), at = pictureTime(d), T = own.map(h => h.temperature);
+    const { total, many, interval } = totalsOf(own), mm = total?.median ?? own.reduce((sum, h) => sum + h.precipitation, 0), at = pictureTime(d), T = own.map(h => warmth(h.temperature)), over = past === null && d < today;
     const hour = mm >= .5 ? own.reduce((a, b) => b.precipitation > a.precipitation ? b : a) : own.reduce((a, b) => Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a);
     const code = mm >= .5 && hour.precipitation < .1 ? (hour.temperature <= 1 ? 85 : 80) : hour.code, range = mm >= .1 || interval?.[3] >= POSSIBLE ? among(interval, tenths) : '';
-    return `<button type="button" class="d" data-day="${d}">${name}<span class="thumb"></span>${symbol(code, mm >= .5 || hour.day)}<small>${amountText(mm)}${range && `<i>${range.trim().slice(1, -1)} mm</i>`}${many ? many.chance >= 10 ? `<i>≥ ${DAY_WET} mm: ${Math.round(many.chance)}%</i>` : '' : most >= 10 ? `<i>${say('{1}% chance', most)}</i>` : ''}</small><span class="t"><b>${Math.round(Math.max(...T))}°</b><small>${Math.round(Math.min(...T))}°</small></span></button>`;
+    return `<button type="button" class="d" data-day="${d}">${name}<span class="thumb"></span>${symbol(code, mm >= .5 || hour.day)}<small>${amountText(mm)}${range && `<i>${range.trim().slice(1, -1)} mm</i>`}${over ? '' : many ? many.chance >= 10 ? `<i>≥ ${DAY_WET} mm: ${Math.round(many.chance)}%</i>` : '' : most >= 10 ? `<i>${say('{1}% chance', most)}</i>` : ''}</small><span class="t"><b>${Math.round(Math.max(...T))}°</b><small>${Math.round(Math.min(...T))}°</small></span></button>`;
   }).join('');
   showPictures(); showChart();
 }
@@ -807,14 +825,14 @@ function render() {
 // steps of its own past the last hour.
 async function addChance(list, mine) {
   if (past !== null) return;
-  const here = { centre: [place.lat, place.lon], bounds: null }, last = list.at(-1).t, from = list[0].t, later = [];
+  const here = { centre: [place.lat, place.lon], bounds: null }, last = list.at(-1).t, from = Math.max(list[0].t, thisHour()), later = [];
   await pack.open();
   let before = 0;
   for (const when of pack.times('chance', here)) {
     if (when >= from) {
       const got = await pack.rain(when, here, 'chance'), chance = got && rainAt(got, place.lon, place.lat);
       if (mine !== visit) return;
-      if (chance != null) { for (const h of list) if (h.t > before && h.t <= when) h.chance = chance; if (when > last) later.push({ t: when, chance, maybe: true }); }
+      if (chance != null) { for (const h of list) if (h.t >= from && h.t > before && h.t <= when) h.chance = chance; if (when > last) later.push({ t: when, chance, maybe: true }); }
     }
     before = when;
   }
@@ -822,9 +840,11 @@ async function addChance(list, mine) {
 }
 // The hours of a forecast from the current one on, or from that of the past.
 const thisHour = () => Math.floor(Date.now() / HOUR) * HOUR;
+// The first hour shown in the present: this one, or yesterday's first.
+const firstHour = () => yesterday ? clock.at(clock.dayOf(Date.now()) - 1, 0) : thisHour();
 function hoursOf(forecast) {
   const at = new Map(forecast.time.map((s, i) => [s, i]));
-  return forecastHours(forecast, past ?? thisHour(), { hours: Infinity }).filter(h => h.temperature != null && h.code != null)
+  return forecastHours(forecast, past ?? firstHour(), { hours: Infinity }).filter(h => h.temperature != null && h.code != null)
     .map(h => ({ ...h, t: h.time * 1000, day: !!h.day, precipitation: h.precipitation ?? 0, models: forecast.models?.[at.get(h.time)], median: forecast.median?.[at.get(h.time)], adjusted: forecast.adjusted?.[at.get(h.time)] ?? 0, amounts: forecast.amounts?.[at.get(h.time)], intervals: forecast.intervals?.[at.get(h.time)], modelled: forecast.modelled, members: forecast.members?.[at.get(h.time)] }));
 }
 // The forecast of a place: the medians of the models, or the values of the one
@@ -940,9 +960,9 @@ async function refresh() {
   const start = thisHour();
   if (past !== null || document.hidden || !loaded || start <= loaded || moving() || grip !== null || Date.now() - tried < TRY_AGAIN) return;
   tried = Date.now();
-  const left = hours.filter(h => h.t >= start);
-  if (!left.some(h => !h.maybe)) { load({ keepTime: !live }); settled(); return; }
-  if (left.length < hours.length) { swap(left); settled(); }
+  const first = firstHour(), left = hours.filter(h => h.t >= first);
+  if (!left.some(h => !h.maybe && h.t >= start)) { load({ keepTime: !live }); settled(); return; }
+  if (yesterday || left.length < hours.length) { swap(left); settled(); }
   const mine = ++visit, at = [place.lat, place.lon], forecast = await forecastFor(at).catch(() => null);
   if (mine !== visit || !forecast || forecast.stale) return;
   const next = hoursOf(forecast);
@@ -1102,8 +1122,49 @@ $('here').onclick = $('locate').onclick = () => {
     () => { busy(false); brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
 };
 
-onLanguageChange(() => { showVariants(); if (layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); stationsPage.render(); showPast(); climatePage.render(); });
+// ---- The options ----
+// Everything that says a temperature or a wind, again.
+function showUnits() {
+  setUnits(units); showVariants(); if (hours.length) { render(); sameTime(); }
+  legend(); stationsPage.render(); climatePage.render(); if (stationed()) stationsLayer.show(measured);
+}
+for (const [what, list] of [['temperature', TEMPERATURES], ['wind', WINDS]]) {
+  const box = $(`unit-${what}`);
+  box.append(...Object.entries(list).map(([value, sign]) => Object.assign(node('option', [sign].flat()[0]), { value })));
+  box.value = units[what]; if (!box.value) box.value = units[what] = Object.keys(list)[0];
+  box.onchange = () => { units[what] = box.value; remember('units', units); showUnits(); };
+}
+$('scheme').value = scheme;
+$('scheme').onchange = ({ target }) => { scheme = target.value; remember('scheme', scheme); showScheme(); legend(); };
+$('yesterday').checked = yesterday;
+$('yesterday').onchange = ({ target }) => { yesterday = target.checked; remember('yesterday', yesterday); if (past === null) load({ keepTime: true }); };
+// The screen kept upright: browsers on Android can, installed or full screen; Safari cannot.
+const canLock = !!screen.orientation?.lock && matchMedia('(pointer: coarse)').matches;
+const keepUpright = on => { try { if (on) screen.orientation.lock('portrait').catch(error => console.info('Upright:', error.message)); else screen.orientation.unlock(); } catch (error) { console.info('Upright:', error.message); } };
+$('upright-row').hidden = !canLock; $('upright').checked = remembered('upright', false);
+$('upright').onchange = ({ target }) => { remember('upright', target.checked); keepUpright(target.checked); };
+if (canLock && $('upright').checked) keepUpright(true);
+// The places to start from: the last, where one is, the favourites, the one shown and the one chosen.
+function showStart() {
+  const box = $('start'), chosen = startAt?.lat === undefined ? null : startAt, all = [];
+  for (const p of [...favourites(), { name: place.name, lat: place.lat, lon: place.lon }, ...(chosen ? [chosen] : [])]) if (p.name !== t('My location') && !all.some(q => samePlace(p, q))) all.push(p);
+  box.replaceChildren(...[['last', t('The last one shown')], ['here', t('My location')], ...all.map(p => [keyOf(p), nameOf(p)])].map(([value, text]) => Object.assign(node('option', text), { value })));
+  box.value = chosen ? keyOf(all.find(p => samePlace(p, chosen)) ?? chosen) : startAt === 'here' ? 'here' : 'last';
+  box.onchange = () => { startAt = all.find(p => keyOf(p) === box.value) ?? box.value; remember('start', startAt); };
+}
+// The last place shows until the position is known; not if another was chosen meanwhile, or it is the same.
+function startHere() {
+  const before = place;
+  navigator.geolocation?.getCurrentPosition(({ coords: { latitude, longitude } }) => {
+    if (place !== before || Math.hypot(latitude - before.lat, (longitude - before.lon) * Math.cos(latitude * Math.PI / 180)) * 111 < .5) return;
+    choose({ name: t('My location'), lat: +latitude.toFixed(4), lon: +longitude.toFixed(4) });
+  }, () => brieflyNote('Your position is not available'), { timeout: 15000, maximumAge: 300000 });
+}
+
+
+onLanguageChange(() => { showVariants(); if (layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); stationsPage.render(); showPast(); climatePage.render(); showStart(); });
 load();
+if (startAt === 'here') startHere();
 
 // ---- New versions ----
 if ('serviceWorker' in navigator) offerUpdates(navigator.serviceWorker.register('./sw.js'), { version: APP_SHELL_VERSION, box: $('update') });

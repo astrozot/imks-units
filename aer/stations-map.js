@@ -3,6 +3,7 @@
 // little around it, again when it moves out of that or after five minutes.
 import { stationsIn } from './stations.js';
 import { mixStops } from '../terra/weather-layers.js';
+import { warmth, windy } from './units.js';
 import { heatColor, gustColor, breezeColor, soakColor, depthColor, pressureColor } from './fields.js';
 
 // Further out there are too many of them.
@@ -11,8 +12,8 @@ const AGAIN = 5 * 60e3, MARGIN = .15, ID = 'stations', LAYERS = ['stations-dots'
 const DAMP = [[20, 214, 170, 96, 255], [50, 196, 206, 170, 255], [75, 92, 176, 206, 255], [100, 44, 88, 184, 255]];
 // What can be shown: its name with the unit, its text on the map and its colour.
 export const SHOWN = {
-  temperature: ['Temperature, °C', v => `${Math.round(v)}°`.replace('-0°', '0°').replace('-', '−'), heatColor],
-  wind: ['Wind, km/h', v => String(Math.round(v)), breezeColor], gust: ['Gusts, km/h', v => String(Math.round(v)), gustColor],
+  temperature: ['Temperature, °C', v => `${Math.round(warmth(v))}°`.replace('-0°', '0°').replace('-', '−'), heatColor],
+  wind: ['Wind, km/h', v => String(Math.round(windy(v))), breezeColor], gust: ['Gusts, km/h', v => String(Math.round(windy(v))), gustColor],
   rain: ['Rain in the last hour, mm', v => v < .05 ? '0' : v < 10 ? v.toFixed(1) : String(Math.round(v)), v => soakColor(v * 4)],
   humidity: ['Humidity, %', v => String(Math.round(v)), v => mixStops(DAMP, v)], msl: ['Pressure at sea level, hPa', v => String(Math.round(v)), pressureColor], snow: ['Snow depth, cm', v => String(Math.round(v)), depthColor],
 };

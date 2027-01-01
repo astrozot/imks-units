@@ -28,7 +28,7 @@ try{
   const seen=(town,lift=0,az=0)=>{r.setLights(light,town);const i=r.draw({W:600,H:400,radius:500,rotation:lookAt(az,0),sun:{az:0,alt:-40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:lift,lift,sky:{physical,zenith:[.1,.3,.7],horizon:[.6,.7,.9]},windows:.012});
    const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);let n=0;for(let k=0;k<p.length;k+=4)if(p[k]>60&&(az||Math.abs(k/4%c.width-c.width/2)<20))n++;return{n,error:i.glError||g.getError()};};
   // Pixels of the sky that buildings cover, all round.
-  const covered=town=>{let n=0,error=0;for(const az of [0,90,180,270]){const shot=t=>{r.setLights(light,t);const i=r.draw({W:300,H:200,radius:250,rotation:lookAt(az,20),sun:{az:0,alt:-40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:0,lift:0,sky:{physical,zenith:[.1,.3,.7],horizon:[.6,.7,.9]},windows:.012});error||=i.glError;const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);return p;};const a=shot(null),b=shot(town);for(let k=3;k<a.length;k+=4)if(a[k]!==b[k])n++;}return{n,error};};
+  const covered=town=>{let n=0,error=0;for(const az of [0,90,180,270]){const shot=t=>{r.setLights(light,t);const i=r.draw({W:300,H:200,radius:250,rotation:lookAt(az,20),sun:{az:0,alt:-40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:0,lift:0,sky:{physical,zenith:[.1,.3,.7],horizon:[.6,.7,.9]},windows:.012});error||=i.glError;const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);return p;};const a=shot(null),b=shot(town);for(let k=3;k<a.length;k+=4)if(Math.abs(a[k]-b[k])>20)n++;}return{n,error};};
   // The front of a house 30 m away: windows, more lit in the evening.
   const front=(windows,alt=-40)=>{r.setLights(light,box(0,50,20,14));r.draw({W:600,H:400,radius:500,rotation:lookAt(0,5),sun:{az:180,alt},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:0,lift:0,sky:{physical,zenith:[.1,.3,.7],horizon:[.6,.7,.9]},windows});
    const g=c.getContext('webgl2'),p=new Uint8Array(4),at=(x,z)=>{const q=[x,30,z],v=lookAt(0,5),d=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],R=v.slice(0,3),U=v.slice(3,6),F=v.slice(6,9),w=Math.hypot(...q)+d(q,F);g.readPixels(Math.round((.5-500*d(q,R)/w/600)*c.width),Math.round((.5+500*d(q,U)/w/400)*c.height),1,1,g.RGBA,g.UNSIGNED_BYTE,p);return p[0]+p[1]+p[2];};
@@ -53,14 +53,19 @@ try{
   const edge=(()=>{r.setLights(null,box(0,310,10,20));const i=r.draw({W:600,H:400,radius:8000,rotation:lookAt(0,1),sun:{az:180,alt:40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:1,nearField:0,shadows:false,eyeElevation:0,lift:0,buildings:'always'});
    const g=c.getContext('webgl2'),k=c.width/600,x=8000*Math.tan(Math.atan(10/300)/2),line=new Uint8Array(4*c.width);g.readPixels(0,Math.round(c.height/2),c.width,1,g.RGBA,g.UNSIGNED_BYTE,line);const at=x=>line[4*Math.round((300+x)*k)];
    return{out:at(x+3)-at(x+8),across:Math.abs(at(x+3)-at(x-3)),error:i.glError||g.getError()};})();
-  return{edge,shadow,when,veil,open:seen(null),behind:seen(box(0,100,10,10)),aside:seen(box(40,100,10,10)),above:seen(box(0,100,10,10),30),low:seen(box(0,100,10,-1)),inside:seen(box(3,2,10,10)),own:seen(box(0,1010,10,10)),turned:seen(box(0,100,10,10),0,20),torn:covered({walls:Float32Array.from([5,-20,-4000,-20,-7,.0001,-2,-2,0,0,0,0,0,0,0,0]),reach:4000,mapped:true}),rooms:{evening:front(.6),night:front(.05),error:0}};
+  // A sodium lamp near by, against the open sky, as Aer shows it: brightened 2.6 times.
+  const glow=(()=>{r.setLights(Float32Array.from([0,40,8,120,0,-2,0,0]),null);const i=r.draw({W:600,H:400,radius:500,rotation:lookAt(0,10),sun:{az:0,alt:-40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:2,nearField:0,shadows:false,eyeElevation:0,lift:0,brightened:2.6,sky:{physical,zenith:[.1,.3,.7],horizon:[.6,.7,.9]},windows:.5});
+   const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);let n=0,green=0,bright=0;
+   for(let k=0;k<p.length;k+=4)if(p[k]>20&&p[k+3]>30&&p[k+3]<255){n++;const[R,G]=[p[k],p[k+1]].map(v=>Math.min(255,v*2.6));if(G>R*.8)green++;}else if(p[k+3]===255&&p[k]*2.6>240)bright++;return{n,green,bright,error:i.glError};})();
+  return{glow,edge,shadow,when,veil,open:seen(null),behind:seen(box(0,100,10,10)),aside:seen(box(40,100,10,10)),above:seen(box(0,100,10,10),30),low:seen(box(0,100,10,-1)),inside:seen(box(3,2,10,10)),own:seen(box(0,1010,10,10)),turned:seen(box(0,100,10,10),0,20),torn:covered({walls:Float32Array.from([5,-20,-4000,-20,-7,.0001,-2,-2,0,0,0,0,0,0,0,0]),reach:4000,mapped:true}),rooms:{evening:front(.6),night:front(.05),error:0}};
  });
  console.log(JSON.stringify(out));
- const{edge,shadow,when,veil}=out;delete out.edge;delete out.shadow;delete out.when;delete out.veil;
+ const{glow,edge,shadow,when,veil}=out;delete out.glow;delete out.edge;delete out.shadow;delete out.when;delete out.veil;
  assert(veil.clear.every((v,k)=>Math.abs(v-veil.rain[k])<12),`rain hazes a house by its own distance (${JSON.stringify(veil)})`);
  assert(shadow.day.behind<shadow.day.beside*.8&&Math.abs(shadow.day.before-shadow.day.beside)<25,`a house's shadow falls behind it (${JSON.stringify(shadow)})`);
  for(const k of ['off','hidden'])assert(Math.abs(shadow[k].behind-shadow[k].beside)<25,`no shadow (${k}, ${JSON.stringify(shadow[k])})`);
  assert(Math.abs(edge.out)<6&&edge.across>15&&!edge.error,`sharp when zoomed in (${JSON.stringify(edge)})`);
+ assert(glow.n>50&&glow.green===0&&glow.bright>0&&!glow.error,`a sodium lamp's glow over the sky is orange (${JSON.stringify(glow)})`);
  for(const v of [...Object.values(shadow),...Object.values(out),...Object.values(when)])assert.equal(v.error,0);
  assert.deepEqual(Object.entries(when).filter(([,v])=>v.houses).map(([k])=>k),['dayAlways','night','dark'],'when buildings show');
  assert(Math.abs(when.dayAlways.sum/when.day.sum-1)>.02,'a building by day changes the picture');

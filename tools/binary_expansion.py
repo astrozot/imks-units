@@ -135,7 +135,7 @@ def orbit_from_record(l):
 def expand_binary_systems(root,source,systems,chart,hips,proper,members,source_for):
     review=json.loads((root/'data/binary-reviewed-additions.json').read_text())
     lines=(source/'orb6.txt').read_text().splitlines()
-    source_rows=[l.split() for l in (source/'binary_orbitparam.dat').read_text().splitlines() if l and not l.startswith('#')]
+    BARYCENTRES=json.loads((root/'data/binary-barycentre-sources.json').read_text())['systems']
     candidates=screened_candidates(lines,review['selection'])
     references=[]
     for cfg in review['systems']:
@@ -150,10 +150,10 @@ def expand_binary_systems(root,source,systems,chart,hips,proper,members,source_f
             ephem=next(e for e in (source/'orb6-ephemerides.txt').read_text().splitlines() if e[:10]==system['wds'] and system['reference'] in e and l[30:44].strip() in e)
             references.append(dict(name=cfg['name'],elements=l,ephemerides=ephem))
             continue
-        if cfg.get('stellariumPrimaryId'):
-            b=next(b for b in source_rows if b[0]==cfg['stellariumPrimaryId'])
-            bary=dict(distance=float(b[9]),epoch=float(b[10]),ra=float(b[11])/R,dec=float(b[12])/R,rv=float(b[13]),pmra=float(b[14]),pmdec=float(b[15]))
-            masses=list(map(float,b[16:18]))
+        if cfg['name'] in BARYCENTRES:
+            # Castor and 70 Ophiuchi: data/binary-barycentre-sources.json.
+            from binary_barycentres import barycentre
+            bary,masses=barycentre(BARYCENTRES[cfg['name']],orbit,component_magnitudes(l))
         else:
             bary=cfg['barycentre'];masses=cfg['masses']
             # Validate the original catalogue's explicit centre-of-mass flag,
@@ -162,21 +162,6 @@ def expand_binary_systems(root,source,systems,chart,hips,proper,members,source_f
             assert record['AstroRef']=='+' and record['MultFlag']=='O'
             for a,b in [('RAICRS','ra'),('DEICRS','dec'),('pmRA','pmra'),('pmDE','pmdec')]:assert float(record[a])==bary[b]
             assert bary['epoch']==2451545-8.75*365.25
-        if cfg['name']=='Castor':
-            record=hip_record(source,'hip-castor.tsv',36850)
-            assert record['AstroRef']=='A','Castor catalogue position is component A, not its barycentre'
-            bary['epoch']=2451545-8.75*365.25
-            bary['ra'],bary['dec']=centre_from_primary(float(record['RAICRS']),float(record['DEICRS']),orbit,masses,bary['epoch'])
-        if cfg['name']=='70 Ophiuchi':
-            rows={s['source_id']:s for s in csv.DictReader((source/'expansion-gaia-astrometry.csv').open())}
-            stars=[rows['4468557611984384512'],rows['4468557611977674496']]
-            assert all(float(s['ref_epoch'])==2016 for s in stars)
-            weight=[m/sum(masses) for m in masses]
-            directions=[[math.cos(float(s['dec'])*R)*math.cos(float(s['ra'])*R),math.cos(float(s['dec'])*R)*math.sin(float(s['ra'])*R),math.sin(float(s['dec'])*R)]for s in stars]
-            v=[sum(w*d[k]for w,d in zip(weight,directions))for k in range(3)]
-            bary=dict(epoch=2451545+16*365.25,ra=math.atan2(v[1],v[0])/R%360,dec=math.atan2(v[2],math.hypot(v[0],v[1]))/R,
-                      distance=1000/sum(w*float(s['parallax'])for w,s in zip(weight,stars)),
-                      pmra=sum(w*float(s['pmra'])for w,s in zip(weight,stars)),pmdec=sum(w*float(s['pmdec'])for w,s in zip(weight,stars)),rv=sum(w*float(s['radial_velocity'])for w,s in zip(weight,stars)))
         # A Kepler consistency check is useful for detecting units or a
         # mass sum taken from a different level of a hierarchical system.
         kepler_mass=(orbit[6]*bary['distance'])**3/(orbit[0]/365.25)**2
@@ -195,7 +180,7 @@ def expand_binary_systems(root,source,systems,chart,hips,proper,members,source_f
             aliases+=[f"HIP {s['hip']}" if s['hip'] else '',f"HD {s['hd']}" if s['hd'] else '',f'Gaia DR3 {gaia}' if gaia else '',f"TYC {s['tyc']}" if s['tyc'] else '']
             tyc=list(map(int,s['tyc'].split('-'))) if s['tyc'] else None
             comps.append(dict(id=f"{cfg['idPrefix']}:{'AB'[i]}",name=cfg['componentNames'][i],hip=int(s['hip'] or 0),gaia=gaia,tyc=tyc[0]*65536+tyc[1]*4+tyc[2]-1 if tyc else 0,mag=component_magnitudes(l)[i],bv=existing[4] if existing else float(s['ci']) if s['ci'] else None,spect=s['spect'],aliases=list(dict.fromkeys(a for a in aliases if a)),replace=[f'HIP {row[0]}' if row[0] else row[9] or row[10] for row in matches]))
-        system=dict(name=cfg['name'],orbit=orbit,barycentre=bary,masses=masses,components=comps,grade=int(l[233]),reference=l[237:246].strip(),wds=l[19:29],massRatioNote='Bond et al. 2015 dynamical masses' if cfg['name']=='Procyon' else 'Stellarium 26.3 adopted subsystem masses',review=cfg['review'],sources=cfg['sources'])
+        system=dict(name=cfg['name'],orbit=orbit,barycentre=bary,masses=masses,components=comps,grade=int(l[233]),reference=l[237:246].strip(),wds=l[19:29],massRatioNote='Bond et al. 2015 dynamical masses' if cfg['name']=='Procyon' else BARYCENTRES[cfg['name']]['massSource'],review=cfg['review'],sources=cfg['sources'])
         if cfg.get('note'):system['note']=cfg['note']
         systems.append(system)
         ephem=next(e for e in (source/'orb6-ephemerides.txt').read_text().splitlines() if e[:10]==system['wds'] and system['reference'] in e and l[30:44].strip() in e)

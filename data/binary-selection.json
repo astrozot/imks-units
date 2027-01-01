@@ -533,7 +533,7 @@
       "record": "wds07346+3153r.png",
       "status": "accepted-reviewed-batch",
       "name": "Castor",
-      "review": "USNO grade 3 CIA2022d outer orbit. Adopted subsystem masses, distance and systemic velocity/proper motion come from Stellarium 26.3. Hipparcos I/239 HIP 36850 has AstroRef=A, so the component-A orbital displacement is removed from its J1991.25 position to obtain the barycentre anchor. Gaia DR3 G=2.925 identifies B; its shared AT-HYG Gaia alias is assigned only to B. Catalogue and adopted systemic-motion uncertainties limit absolute positions."
+      "review": "USNO grade 3 CIA2022d outer orbit. Subsystem masses, distance, systemic velocity and proper motion from Torres et al. 2022. Hipparcos I/239 HIP 36850 has AstroRef=A, so the component-A orbital displacement is removed from its J1991.25 position to obtain the barycentre anchor. Gaia DR3 G=2.925 identifies B; its shared AT-HYG Gaia alias is assigned only to B. Catalogue uncertainties limit absolute positions."
     },
     {
       "wds": "07374-3458",
@@ -1332,7 +1332,7 @@
       "record": "wds18055+0230d.png",
       "status": "accepted-reviewed-batch",
       "name": "70 Ophiuchi",
-      "review": "USNO grade 1 Izm2019 orbit and adopted masses 0.9/0.7 from Stellarium 26.3. Absolute astrometry is the mass-weighted Gaia DR3 component solution at J2016.0. Stellarium uses a J2000 label for essentially J2016 component data; the original reference epoch is preserved here. Median component radial velocities are adopted, with catalogue limitations."
+      "review": "USNO grade 1 Izm2019 orbit; dynamical masses from Li et al. 2026. Absolute astrometry is the mass-weighted Gaia DR3 component solution at J2016.0. Mean component radial velocities are adopted, with catalogue limitations."
     },
     {
       "wds": "18070+3034",

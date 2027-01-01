@@ -2,8 +2,7 @@
 
 python tools/stellar-catalogs.py SOURCE_DIRECTORY
 Requires numpy. Sources: AT-HYG v4.0 athyg_40.csv.gz; Gaia DR3 gaia-rv.csv
-(tools/gaia-radial-velocities.adql, FORMAT=csv, MAXREC=10000000); Stellarium
-v26.3 binary_orbitparam.dat; USNO orb6.txt and orb6-ephemerides.txt.
+(tools/gaia-radial-velocities.adql, FORMAT=csv, MAXREC=10000000); USNO orb6.txt and orb6-ephemerides.txt.
 No network access at runtime. Re-running is idempotent. Old STAR v1/v2 files
 are accepted; output v3/v4 appends float32 km/s (NaN explicitly unknown).
 """
@@ -17,16 +16,18 @@ import re
 import sys
 import numpy as np
 from binary_expansion import expand_binary_systems, component_magnitudes, annotate_hip_additions
+from binary_barycentres import apply
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = pathlib.Path(sys.argv[1])
 R = math.pi / 180
 sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
-bs = [line.split() for line in (SOURCE/'binary_orbitparam.dat').read_text().splitlines() if line and not line.startswith('#')][:14]
+# The two stars of each pair, as AT-HYG knows them: HIP or Gaia DR3.
 # Names requested from the guide, with independent USNO orbit identifiers.
 names = ['α Centauri', 'Sirius', '61 Cygni', 'γ Virginis', 'Alula Australis', 'Achird', 'ε¹ Lyrae', 'ε² Lyrae', 'β Muscae', 'Dalim', 'ψ Velorum', 'ρ Ophiuchi', 'ζ Herculis', 'η Ophiuchi']
 pngs = ['14396-6050g', '06451-1643a', '21069+3845e', '12417-0127c', '11182+3132b', '00491+5749a', '18443+3940a', '18443+3940h', '12463-6806d', '03121-2859b', '09307-4028c', '16256-2327d', '16413+3136c', '17104-1544d']
-ids = {x for i,b in enumerate(bs) if i != 11 for x in b[:2]}
+pairs = [["71683", "5877748442128924544"], ["32349", "2947050466531873024"], ["1872046609345556480", "1872046574983497216"], ["3683687763520080384", "3683687763520080256"], ["756853643638639104", "756853643637996160"], ["425040000962559616", "425040000962497792"], ["2098237660364079232", "2098237656065233792"], ["2098202128093842432", "2098202128100428288"], ["5855802671046171648", "5855802671045627648"], ["5059348952161258624", "5059349158319689344"], ["5426587107145955712", "5426587107149861120"], ["4468557611984384512", "6050943410590451328"], ["1312665361415345920", "1312665361414730624"], ["84012", "4136366183978856960"]]
+ids = {x for i, pair in enumerate(pairs) if i != 11 for x in pair}
 reviewed=json.loads((ROOT/'data/binary-reviewed-additions.json').read_text())
 ids.update(s['secondaryGaia'] for s in reviewed['systems'] if s.get('secondaryGaia'))
 raw = (ROOT/'js/stardata.js').read_text()
@@ -79,7 +80,7 @@ catalog_path.write_text(catalog[:first]+'[\n'+',\n'.join('  '+json.dumps(row,ens
 orbital_lines = (SOURCE/'orb6.txt').read_text().splitlines()
 systems = []
 references = []
-for i, (name, token, b) in enumerate(zip(names, pngs, bs)):
+for i, (name, token, b) in enumerate(zip(names, pngs, pairs)):
     l = next(l for l in orbital_lines if 'wds'+token+'.png' in l)
     n = lambda a,z: float(l[a-1:z].strip())
     period = n(81,92) * {'y':365.25,'d':1,'c':36525}[l[92]]
@@ -87,8 +88,7 @@ for i, (name, token, b) in enumerate(zip(names, pngs, bs)):
     epoch = n(163,174)
     epoch = 2415020.31352 + (epoch-1900)*365.242198781 if l[174]=='y' else epoch+2400000+(0.5 if l[174]=='m' else 0)
     orbit = [period,n(188,195),n(126,133)*R,n(144,151)*R,n(206,213)*R,epoch,axis]
-    bary = dict(distance=float(b[9]), epoch=float(b[10]), ra=float(b[11])/R, dec=float(b[12])/R, rv=float(b[13]), pmra=float(b[14]), pmdec=float(b[15]))
-    mass = [float(b[16]),float(b[17])]
+    bary, mass = None, None  # by apply(), from data/binary-barycentre-sources.json
     primary_hip = [71683,32349,104214,61941,55203,3821,91919,91926,62322,14879,46651,80473,81693,84012][i]
     primary = members.get(b[0]) or hips[primary_hip][0]
     secondary = members.get(b[1])
@@ -97,10 +97,8 @@ for i, (name, token, b) in enumerate(zip(names, pngs, bs)):
         # independently catalogued orbit and USNO component photometry.
         secondary = dict(primary, hip='', hd='', hr='', tyc='', proper='', gaia=b[1] if int(b[1])>120000 else '', spect='')
     sources = [primary,secondary] if i != 11 else [members['rhoA'], members['rhoB']]
-    if i == 8: mass = [7.35,6.40]  # β Mus: published B-star mass ratio, not Achird's copied masses.
     if i == 11:
-        # The guide says rho Oph; the corresponding Stellarium row is 70 Oph.
-        # Use rho Oph's own component astrometry and an explicitly adopted
+        # Rho Oph's own component astrometry and an explicitly adopted
         # equal-mass barycentre; this long-period orbit is grade 5.
         mass = [1,1]
         a,c = sources
@@ -124,10 +122,11 @@ for i, (name, token, b) in enumerate(zip(names, pngs, bs)):
         if mag < -5 or mag > 25: raise ValueError('Invalid binary magnitude')
         tyc = s['tyc'].split('-') if s['tyc'] else None
         comps.append(dict(id=f'{i}:{label}',name=c_name,hip=int(s['hip'] or 0),gaia=s['gaia'],tyc=int(tyc[0])*65536+int(tyc[1])*4+int(tyc[2])-1 if tyc else 0, mag=mag,bv=existing[4] if existing else float(s['ci']) if s['ci'] else None,spect=s['spect'], aliases=list(dict.fromkeys(aliases)), replace=[f'HIP {row[0]}' if row[0] else row[9] or row[10] for row in matches]))
-    system = dict(name=name, orbit=orbit, barycentre=bary,masses=mass,components=comps,grade=int(l[233]),reference=l[237:246].strip(),wds=l[19:29],massRatioNote='Adopted equal masses' if i==11 else 'Adopted B-star masses 7.35/6.40' if i==8 else 'Stellarium 26.3 adopted masses')
+    system = dict(name=name, orbit=orbit, barycentre=bary,masses=mass,components=comps,grade=int(l[233]),reference=l[237:246].strip(),wds=l[19:29],massRatioNote='Adopted equal masses' if i==11 else '')
     systems.append(system)
     ephem = next(e for e in (SOURCE/'orb6-ephemerides.txt').read_text().splitlines() if e[:10]==system['wds'] and system['reference'] in e and l[30:44].strip() in e)
     references.append(dict(name=name,elements=l,ephemerides=ephem))
+apply(systems)
 references.extend(expand_binary_systems(ROOT,SOURCE,systems,chart,hips,proper,members,source_for))
 (ROOT/'js/binarydata.js').write_text('// Generated by tools/stellar-catalogs.py. USNO ORB6 elements; source\n// records, grades, attribution and barycentre assumptions: data/stellar-motion.json.\nexport const BINARY_SYSTEMS = '+json.dumps(systems,ensure_ascii=False,indent=2)+';\n')
 (ROOT/'tests/fixtures/binary-orbits.json').write_text(json.dumps(references,ensure_ascii=False,indent=2)+'\n')
@@ -178,14 +177,12 @@ for depth in [8,10,11,12]:
     stats[str(depth)]=dict(stars=N,bytes=len(result),radialVelocities=int(np.isfinite(rv).sum()),unknown=int(np.isnan(rv).sum()),sha256=sha(file))
     print(depth,stats[str(depth)],flush=True)
 meta_path=ROOT/'data/stars-12.json';meta=json.loads(meta_path.read_text());meta.update(format='STAR v4',stars=stats['12']['stars'],retainedATHYG=stats['11']['stars'],addedGaia=stats['12']['stars']-stats['11']['stars'],bytes=stats['12']['bytes'],sha256=stats['12']['sha256'],radialVelocities=stats['12']['radialVelocities']);meta_path.write_text(json.dumps(meta,indent=2)+'\n')
-metadata=dict(sources={name:sha(SOURCE/name) for name in ['athyg_40.csv.gz','gaia-rv.csv','binary_orbitparam.dat','orb6.txt','orb6-ephemerides.txt']},catalogs=stats,binaryPairs=14,gaiaMeasuredRadialVelocities=len(gaia_rv),attribution=['AT-HYG v4.0: David Nash, CC BY-SA 4.0, https://codeberg.org/astronexus/athyg','ESA Gaia DR3 radial_velocity, https://gea.esac.esa.int/archive/','USNO Sixth Catalog of Orbits of Visual Binary Stars, https://crf.usno.navy.mil/wds-orb6','Stellarium v26.3 binary_orbitparam.dat: barycentres and adopted mass ratios, GPL-2.0-or-later. https://github.com/Stellarium/stellarium/blob/v26.3/stars/hip_gaia3/binary_orbitparam.dat'],limitations=['Uniform space motion and fixed Kepler orbits are extrapolations, not all-date accuracy guarantees.','USNO grades 4 and 5 have uncertain orbits. Component masses are adopted; rho Oph uses equal masses and an AT-HYG mean barycentre.','The Stellarium guide lists rho Oph, but its data row is 70 Oph. We implement the actual rho Oph AB. Its beta Mus row copies Achird orbital elements; USNO elements replace them.','Existing catalogue positions, proper motions and parallaxes are preserved; source radial velocities are adopted at J2000, with no claim of new astrometric calibration.','AT-HYG HYG-source zero radial velocities are conservatively unknown; missing values are never reported as measured zero.'])
-metadata['limitations'].append('Stellarium also gives psi Velorum exactly the same periastron JD as Dalim; the app uses the USNO Msn2023 epoch. Full 14-system audit: data/binary-stellarium-audit.json.')
-metadata['stellariumAudit']='data/binary-stellarium-audit.json'
+metadata=dict(sources={name:sha(SOURCE/name) for name in ['athyg_40.csv.gz','gaia-rv.csv','orb6.txt','orb6-ephemerides.txt']},catalogs=stats,binaryPairs=14,gaiaMeasuredRadialVelocities=len(gaia_rv),attribution=['AT-HYG v4.0: David Nash, CC BY-SA 4.0, https://codeberg.org/astronexus/athyg','ESA Gaia DR3 radial_velocity, https://gea.esac.esa.int/archive/','USNO Sixth Catalog of Orbits of Visual Binary Stars, https://crf.usno.navy.mil/wds-orb6','Barycentres and masses of the binaries: Gaia DR3, Hipparcos and Tycho-2 rows and the papers listed in data/binary-barycentre-sources.json (tools/binary_barycentres.py)'],limitations=['Uniform space motion and fixed Kepler orbits are extrapolations, not all-date accuracy guarantees.','USNO grades 4 and 5 have uncertain orbits. Component masses are adopted; rho Oph uses equal masses and an AT-HYG mean barycentre.','Existing catalogue positions, proper motions and parallaxes are preserved; source radial velocities are adopted at J2000, with no claim of new astrometric calibration.','AT-HYG HYG-source zero radial velocities are conservatively unknown; missing values are never reported as measured zero.'])
+metadata['binaryOrbitAudit']='data/binary-orbit-audit.json'
 metadata['binaryPairs']=len(systems)
 metadata['reviewedExpansion']='data/binary-selection.json'
 metadata['attribution'].extend([
-    'ESA Hipparcos I/239: Castor component-A and Procyon barycentric J1991.25 astrometry, https://vizier.cfa.harvard.edu/ftp/cats/I/239/ReadMe',
-    'ESA Gaia DR3: resolved 70 Ophiuchi J2016.0 astrometry, https://gea.esac.esa.int/archive/',
+    'ESA Hipparcos I/239: Procyon barycentric J1991.25 astrometry, https://vizier.cfa.harvard.edu/ftp/cats/I/239/ReadMe',
     'Bond et al. 2015: Procyon adopted masses, parallax and systemic velocity, https://arxiv.org/abs/1510.00485',
 ])
 annotate_hip_additions(metadata,reviewed)

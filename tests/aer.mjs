@@ -161,6 +161,17 @@ assert.equal(nightGain(20), 1); assert.equal(nightGain(-3), 1); assert.ok(nightG
   assert.deepEqual(f.map(Object.keys), [['precipitation', 'temperature', 'wind'], []]);
 }
 
+// Units: only what is written changes; whole Beaufort numbers begin where the table has them.
+{
+  const { setUnits, warmth, warmthBy, windy, inUnits, chartHours, marksOf, WINDS } = await import('../aer/units.js'), { SCALES } = await import('../aer/fields.js');
+  const hour = { t: 0, temperature: 10, wind: 36, gusts: null, intervals: { temperature: [0, 5, 15, 20] } }; assert.equal(chartHours([hour])[0], hour);
+  setUnits({ temperature: 'F', wind: 'ms' }); assert.equal(warmth(-40), -40); assert.equal(warmthBy(1), 1.8); assert.equal(windy(36), 10); assert.equal(inUnits('Vento, km/h; °C'), 'Vento, m/s; °F');
+  assert.deepEqual(chartHours([hour])[0], { t: 0, temperature: 50, wind: 10, gusts: null, intervals: { temperature: [32, 41, 59, 68] } });
+  setUnits({ wind: 'bft' }); assert.deepEqual([0, 1, 5, 6, 11, 12, 19, 20, 28, 29, 38, 39, 49, 50, 61, 62, 74, 75, 88, 89, 102, 103, 117, 118, 300].map(v => Math.round(windy(v))), [0, 0, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12].map((v, i) => i === 1 ? 0 : v));
+  for (const wind of Object.keys(WINDS)) { setUnits({ temperature: 'F', wind }); for (const name of ['temperature', 'sea', 'gusts', 'motion']) for (const [, v] of marksOf(name, SCALES[name].marks)) assert.ok(SCALES[name].place(v) >= 0 && SCALES[name].place(v) <= 1, `${name}, ${wind}`); }
+  setUnits({ temperature: 'K', wind: '' }); assert.equal(warmth(5), 5); assert.equal(windy(5), 5);
+}
+
 // Messages: all four languages, same values; every one the app uses is there.
 const holes = text => [...text.matchAll(/\{\d+\}/g)].map(m => m[0]).sort();
 for (const [key, list] of Object.entries(messages)) {

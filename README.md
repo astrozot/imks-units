@@ -922,19 +922,22 @@ pairs do not enlarge the optional catalogue downloads.
 
 Relative elements and V magnitudes come from the
 [USNO Sixth Catalog of Orbits of Visual Binary Stars](https://crf.usno.navy.mil/wds-orb6).
-Most barycentre parameters and adopted mass ratios come from Stellarium
-26.3. The source audit identified several inconsistencies: β Muscae's Stellarium
-entry repeats Achird's orbit, and the guide's ρ Ophiuchi corresponds to
-70 Ophiuchi in its data. This app implements the actual ρ Ophiuchi AB.
-Stellarium's ψ Velorum periastron date also exactly repeats Dalim's; this
-app uses USNO Msn2023's ψ Velorum elements and epoch instead.
+The barycentres and masses are made by `python tools/binary_barycentres.py`
+(`--check` to compare) from the rows and papers in
+`data/binary-barycentre-sources.json`: both stars in Gaia DR3 weighted by mass,
+or the primary in Hipparcos freed of its orbital motion, with published masses
+where there are some. Otherwise masses follow from the magnitudes (γ Vir, ε Lyr,
+ψ Vel), or, for α Fornacis, from both stars' motion between Hipparcos and Gaia;
+that method gives the published mass fraction of 61 Cyg, η Cas and 70 Oph within
+0.02. The motions of ζ Her, γ Vir and Sirius agree with the century-long ones of the
+Bright Star Catalogue within some 10 mas/yr; ξ UMa, in neither Hipparcos nor
+Gaia, has Tycho-2's, which differs from it by 22. This app implements the actual ρ Ophiuchi AB, with equal masses.
 Source hashes, attribution and assumptions are in `data/stellar-motion.json`.
 Displayed stellar temperatures remain colour-derived in this release; Gaia NSS orbital
 solutions are not substituted for relative visual orbits.
 
 To reproduce the enrichment, put `athyg_40.csv.gz`, `gaia-rv.csv` (query
-`tools/gaia-radial-velocities.adql`, CSV, MAXREC=10000000), Stellarium 26.3's
-`binary_orbitparam.dat`, and USNO's `orb6.txt`/`orb6-ephemerides.txt` in one
+`tools/gaia-radial-velocities.adql`, CSV, MAXREC=10000000), and USNO's `orb6.txt`/`orb6-ephemerides.txt` in one
 directory, together with the additional Hipparcos/Gaia source files listed
 in `data/binary-reviewed-additions.json`. Run `python tools/stellar-catalogs.py <directory>` (NumPy), then
 `python tools/space-motion-reference.py` (ERFA and SciPy). Source snapshots
@@ -963,15 +966,9 @@ default playback was 14.5/14.7 ms. Updating all binary components took
 0.037/0.040 ms. At 6× throttling, combined playback and rendering was
 99.9/99.0 ms. These measurements show little incremental cost; they do
 not imply that dense V12 rendering meets a phone's frame budget.
-`node tools/binary-orbit-audit.mjs` verifies all seven elements of all 14
-systems against their USNO source records, then compares them with a pinned
-Stellarium 26.3 table and 70 published USNO ephemerides. The full comparison
-is `data/binary-stellarium-audit.json`. Seven systems share Stellarium's
-shape and period, with fractional-year epoch conversion differences; six
-use different adopted elements, and ρ Ophiuchi is a different system from
-Stellarium's 70 Ophiuchi entry. The refreshed development file was identical
-to 26.3 on 2026-11-19. These comparisons do not independently validate the
-borrowed barycentre astrometry or adopted component masses.
+`node tools/binary-orbit-audit.mjs` checks all seven elements of every system
+against its USNO source record, and 100 published USNO ephemerides
+(`data/binary-orbit-audit.json`). It does not validate the barycentres or masses.
 
 Satellites (`js/satellites.js`) come from CelesTrak's groups: the space
 stations and the brightest ones by default, science, amateur radio and
@@ -1955,3 +1952,11 @@ Volumetric mountain-shadow check:
 
 Precipitation checks: `node tests/precipitation.mjs` and
 `PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/precipitation-browser.mjs`.
+
+## Copyright and licence
+
+© 2026–2027 Marco Lombardi. The programs may be used, changed
+and shared for any noncommercial purpose, under the [PolyForm Noncommercial License
+1.0.0](LICENSE). Data, map
+services and the libraries in `terra/vendor/` keep the licences of their authors, named in each
+app's credits and in the files beside them.
