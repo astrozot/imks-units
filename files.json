@@ -6,16 +6,16 @@
    "digest": "55a1cd9bb657b91b"
   },
   "terra/sw.js": {
-   "version": "terra-v325",
-   "digest": "4a9074a028a8350a"
+   "version": "terra-v326",
+   "digest": "741771b9cbb9e5ff"
   },
   "aqua/sw.js": {
-   "version": "aqua-v141",
-   "digest": "6ea723c0f0ecb3f2"
+   "version": "aqua-v142",
+   "digest": "4f33d7ec753b00f3"
   },
   "aer/sw.js": {
-   "version": "aer-v130",
-   "digest": "242d7297966ca086"
+   "version": "aer-v131",
+   "digest": "f69e6f0753aa6037"
   }
  },
  "files": {
@@ -28,7 +28,7 @@
   "aer/climate-page.js": "06dcdf05a3e26783",
   "aer/climate.js": "635be17455dedcac",
   "aer/confidence.js": "a3501f17e43bdba6",
-  "aer/config.js": "8adf2c5bceb5132c",
+  "aer/config.js": "1af9a16db404a5a6",
   "aer/daychart.js": "a8af91e666360c94",
   "aer/fields.js": "fc298a1b627f7e90",
   "aer/icon-180.png": "a99dd75f6d72cd2c",
@@ -59,7 +59,7 @@
   "aqua/": "d33efea52aab2d43",
   "aqua/app.js": "027d3a08ba26e396",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "2563fbd28799fbbc",
+  "aqua/config.js": "f5efa81930b39709",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -225,9 +225,9 @@
   "js/precisionstatic.js": "631be6d38f7fa785",
   "js/precisionui.js": "e4ef73895af0a67e",
   "js/precisionworker.js": "35017546011dd653",
-  "js/radar-core.js": "224a036711cd1f15",
-  "js/radar-worker.js": "2e14119be937028c",
-  "js/radar.js": "a5a3dbb1543dca41",
+  "js/radar-core.js": "188110ea5b635c1e",
+  "js/radar-worker.js": "e4e4e0e1b8b068f5",
+  "js/radar.js": "e4e5d98e338e9c75",
   "js/redmode.js": "e6c65e069bf03855",
   "js/refracteddisc.js": "5bdd2785235c5934",
   "js/refraction.js": "b20691d177ab18a8",
@@ -298,7 +298,7 @@
   "terra/avalanche-layer.js": "28105238f6be951d",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "463622e6886dc202",
-  "terra/config.js": "45b85976fe8d188c",
+  "terra/config.js": "ea5f6aebc4e79464",
   "terra/contacts.js": "28732d52eab38c20",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "d7ca01a29a77e301",
@@ -378,7 +378,7 @@
   "terra/places.js": "7580b74d58a29c2e",
   "terra/position-log.js": "0eb1e1de2cbedc97",
   "terra/qr.js": "944f5d7864a79b27",
-  "terra/README.md": "6a59603989e592de",
+  "terra/README.md": "e61b2285bfcc7284",
   "terra/rock-book.js": "db4d14d6e0817878",
   "terra/rock-guide.js": "7a5b5dc2f0731a32",
   "terra/rock-pictures.js": "44333e88c0b1b01c",

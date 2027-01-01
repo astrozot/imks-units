@@ -9,18 +9,25 @@ const IDS = ['radar-a', 'radar-b'], REFRESH = 5 * 60e3, FRAME_MS = 550, HOLD_MS 
 
 let worker = null, seq = 0;
 const pending = new Map();
-function call(message) {
-  worker ||= Object.assign(new Worker(new URL('./radar-worker.js', import.meta.url), { type: 'module' }), {
+function start() {
+  return worker ||= Object.assign(new Worker(new URL('./radar-worker.js', import.meta.url), { type: 'module' }), {
     onmessage: ({ data }) => { const p = pending.get(data.id); if (!p) return; pending.delete(data.id); data.error ? p.reject(new Error(data.error)) : p.resolve(data); },
   });
+}
+// `signal`: the answer is no longer wanted once it aborts.
+function call(message, signal) {
   const id = ++seq;
-  return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); worker.postMessage({ ...message, id }); });
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    start().postMessage({ ...message, id });
+    signal?.addEventListener('abort', () => { if (!pending.delete(id)) return; worker.postMessage({ type: 'cancel', tile: id }); reject(new DOMException('Aborted', 'AbortError')); }, { once: true });
+  });
 }
 let protocol = false;
 function addProtocol(maplibregl) {
   if (protocol) return;
   protocol = true;
-  maplibregl.addProtocol('radar', async params => ({ data: (await call({ type: 'tile', url: params.url })).data }));
+  maplibregl.addProtocol('radar', async (params, controller) => ({ data: (await call({ type: 'tile', url: params.url }, controller?.signal)).data }));
 }
 const frameUrl = f => f.lead ? `radar://f/${f.base}/${f.lead}/{z}/{x}/{y}` : `radar://o/${f.time}/{z}/{x}/{y}`;
 const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -35,7 +42,7 @@ const ICON = { play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v
 // is the latest measured); `onStatus(text)`: what is missing, or nothing;
 // `onPlaying(on)`.
 export function radarFrames(map, maplibregl, { under = [], onBusy = () => {}, onFrame = () => {}, onStatus: say = () => {}, onPlaying = () => {} } = {}) {
-  let enabled = false, frames = [], index = PAST, front = 0, shown = [null, null], playing = false, token = 0, timer = null, refreshed = 0, fetching = 0, waiting = 0, busy = false;
+  let enabled = false, frames = [], index = PAST, front = 0, shown = [null, null], arriving = null, playing = false, run = 0, token = 0, timer = null, refreshed = 0, fetching = 0, waiting = 0, busy = false;
   const busyNow = () => { const on = enabled && (fetching > 0 || waiting > 0); if (on !== busy) { busy = on; onBusy(on); } };
   const beforeId = () => under.find(id => map.getLayer(id)) || map.getStyle().layers.find(l => l.type === 'symbol')?.id;
   // Added once the style can take them (isStyleLoaded() is also false while
@@ -79,11 +86,12 @@ export function radarFrames(map, maplibregl, { under = [], onBusy = () => {}, on
       shown[back] = url;
       map.getSource(IDS[back]).setTiles([url]);
       map.setLayoutProperty(IDS[back], 'visibility', 'visible');
+      arriving = loaded(IDS[back]);
       // Waiting for a frame while playing is the animation's rhythm, not loading.
       const watched = !playing;
       if (watched) { waiting++; busyNow(); }
-      try { await loaded(IDS[back]); } finally { if (watched) { waiting--; busyNow(); } }
-    }
+      try { await arriving; } finally { if (watched) { waiting--; busyNow(); } }
+    } else await arriving; // asked for again while on its way
     if (mine !== token || !map.getLayer(IDS[back])) return;
     map.setPaintProperty(IDS[back], 'raster-opacity', 1);
     map.setPaintProperty(IDS[front], 'raster-opacity', 0);
@@ -102,12 +110,22 @@ export function radarFrames(map, maplibregl, { under = [], onBusy = () => {}, on
       const same = keep && !atLatest ? frames.findIndex(f => f.time === keep.time && !!f.lead === !!keep.lead) : -1;
       say(!status.dpc ? 'Italian radars (DPC) are not available right now.' : !status.opera ? 'European radars (OPERA) are not available right now.' : '');
       await show(same >= 0 ? same : PAST);
+      warm();
     } catch {
       say(navigator.onLine === false ? 'The radar needs a connection.' : 'The radar is not available right now.');
     } finally { fetching--; busyNow(); }
   }
+  // What comes next is made ready while this is looked at: the rain's motion,
+  // which the first forecast would wait for, and when playing the measured
+  // frames, in the order they will be shown.
+  function warm() {
+    if (!enabled || !frames.length) return;
+    const order = playing ? [...frames.slice(index + 1), ...frames.slice(0, index + 1)] : [];
+    start().postMessage({ type: 'warm', base: frames[PAST].time, times: order.filter(f => !f.lead).map(f => f.time) });
+  }
   async function animate() {
-    while (playing) {
+    const mine = ++run; // a pause and a new start within one frame leave one loop, not two
+    while (playing && mine === run) {
       const next = index >= frames.length - 1 ? 0 : index + 1, started = Date.now();
       await show(next);
       await sleep(Math.max(0, (next === frames.length - 1 || next === PAST ? HOLD_MS : FRAME_MS) - (Date.now() - started)));
@@ -116,7 +134,7 @@ export function radarFrames(map, maplibregl, { under = [], onBusy = () => {}, on
   function setPlaying(on) {
     playing = on && frames.length > 0;
     onPlaying(playing);
-    if (playing) animate();
+    if (playing) { warm(); animate(); }
   }
   map.on('styledata', ensureLayers);
   const tick = () => { if (enabled && document.visibilityState === 'visible' && Date.now() - refreshed > REFRESH) load(true); };

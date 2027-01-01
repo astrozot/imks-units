@@ -113,6 +113,24 @@ console.log('GeoTIFF: tiled float layout and partial headers passed');
   assert.deepEqual(R.traceBack(10, 10, 30, () => [.2, -.1]).map(x => +x.toFixed(9)), [4, 13]);
   const [rx, ry] = R.traceBack(100, 0, 60, (x, y) => [-y * Math.PI / 600, x * Math.PI / 600], 12);
   assert.ok(Math.abs(Math.hypot(rx, ry) - 100) < .5, 'circular trajectory');
+  // Box sums are those of the definition, edges repeated.
+  {
+    const bw = 23, bh = 17, r = 3, src = Float32Array.from({ length: bw * bh }, (_, k) => (k * 7919) % 101), sums = R.boxSum(src, bw, bh, r);
+    for (const [x, y] of [[0, 0], [22, 16], [11, 8], [1, 15]]) {
+      let sum = 0;
+      for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) sum += src[Math.min(bh - 1, Math.max(0, y + j)) * bw + Math.min(bw - 1, Math.max(0, x + i))];
+      assert.equal(sums[y * bw + x], sum, `box sum ${x},${y}`);
+    }
+  }
+  // A whole tile carried through the lattice is the one traced pixel by pixel.
+  {
+    const left = 17 * R.TILE, top = 11 * R.TILE, lead = 90, wind = (x, y) => [.9 + .3 * Math.sin((y - top) / 90), -.5 + .3 * Math.cos((x - left) / 110)];
+    const lattice = R.traceLattice(left, top, lead, wind), [x0, x1, y0, y1] = R.latticeTiles(lattice), code = (sx, sy) => 2 + Math.floor((sx + 2000) / 8) * 31 % 97 + Math.floor((sy + 2000) / 8) % 89;
+    const out = R.carry(lattice, (cx, cy) => { assert.ok(cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1, 'a tile not foreseen'); return Uint8Array.from({ length: R.TILE ** 2 }, (_, k) => code(cx * R.TILE + k % R.TILE, cy * R.TILE + Math.floor(k / R.TILE))); });
+    let off = 0;
+    for (let y = 0; y < R.TILE; y++) for (let x = 0; x < R.TILE; x++) { const [sx, sy] = R.traceBack(left + x + .5, top + y + .5, lead, wind); if (out[y * R.TILE + x] !== code(Math.floor(sx - left), Math.floor(sy - top))) off++; }
+    assert.ok(off < R.TILE ** 2 * .02, `${off} pixels of ${R.TILE ** 2} differ`);
+  }
 }
 console.log('Motion: optical flow, smoothing, back-trajectories passed');
 

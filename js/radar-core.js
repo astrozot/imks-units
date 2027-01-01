@@ -205,13 +205,13 @@ export function boxSum(src, w, h, r, out = new Float32Array(w * h)) {
       s += src[row + Math.min(w - 1, x + r + 1)] - src[row + Math.max(0, x - r)];
     }
   }
-  for (let x = 0; x < w; x++) {
-    let s = 0;
-    for (let y = -r; y <= r; y++) s += tmp[Math.min(h - 1, Math.max(0, y)) * w + x];
-    for (let y = 0; y < h; y++) {
-      out[y * w + x] = s;
-      s += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x];
-    }
+  // All columns together, row by row: going down one column at a time misses
+  // the processor's cache at every step, and takes several times as long.
+  const sums = new Float64Array(w);
+  for (let y = -r; y <= r; y++) { const row = Math.min(h - 1, Math.max(0, y)) * w; for (let x = 0; x < w; x++) sums[x] += tmp[row + x]; }
+  for (let y = 0; y < h; y++) {
+    const row = y * w, enter = Math.min(h - 1, y + r + 1) * w, leave = Math.max(0, y - r) * w;
+    for (let x = 0; x < w; x++) { out[row + x] = sums[x]; sums[x] += tmp[enter + x] - tmp[leave + x]; }
   }
   return out;
 }
@@ -323,6 +323,47 @@ export function traceBack(x, y, minutes, velocity, steps = Math.max(1, Math.ceil
     x -= mx * dt; y -= my * dt;
   }
   return [x, y];
+}
+// traceBack for the pixels of the tile whose top-left is global pixel
+// (left, top): the displacements at a lattice of (TILE / step + 1)² points,
+// x then y. The motion is smooth over far more than `step` pixels, so between
+// them the displacement is interpolated (carry).
+export const TRACE_STEP = 8;
+export function traceLattice(left, top, minutes, velocity, step = TRACE_STEP) {
+  const n = TILE / step + 1, out = new Float32Array(n * n * 2);
+  for (let j = 0, o = 0; j < n; j++) for (let i = 0; i < n; i++, o += 2) {
+    const [sx, sy] = traceBack(left + i * step, top + j * step, minutes, velocity);
+    out[o] = sx - left - i * step; out[o + 1] = sy - top - j * step;
+  }
+  return out;
+}
+// The tile's forecast codes: each pixel's source, `pick(column, row)` giving
+// the codes of the tile that many tiles right and down of this one (or null).
+export function carry(lattice, pick, step = TRACE_STEP) {
+  const n = TILE / step + 1, out = new Uint8Array(TILE * TILE);
+  let column = NaN, row = NaN, tile = null;
+  for (let py = 0; py < TILE; py++) {
+    const j = Math.floor(py / step), ty = (py + .5) / step - j;
+    for (let px = 0; px < TILE; px++) {
+      const i = Math.floor(px / step), tx = (px + .5) / step - i, k = (j * n + i) * 2, d = k + 2 * n;
+      const sx = px + .5 + (lattice[k] * (1 - tx) + lattice[k + 2] * tx) * (1 - ty) + (lattice[d] * (1 - tx) + lattice[d + 2] * tx) * ty;
+      const sy = py + .5 + (lattice[k + 1] * (1 - tx) + lattice[k + 3] * tx) * (1 - ty) + (lattice[d + 1] * (1 - tx) + lattice[d + 3] * tx) * ty;
+      const cx = Math.floor(sx / TILE), cy = Math.floor(sy / TILE);
+      if (cx !== column || cy !== row) { column = cx; row = cy; tile = pick(cx, cy); }
+      if (tile) out[py * TILE + px] = tile[Math.floor(sy - cy * TILE) * TILE + Math.floor(sx - cx * TILE)];
+    }
+  }
+  return out;
+}
+// The tiles those sources can lie in: [first column, last, first row, last].
+export function latticeTiles(lattice, step = TRACE_STEP) {
+  const n = TILE / step + 1;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let j = 0, o = 0; j < n; j++) for (let i = 0; i < n; i++, o += 2) {
+    const x = i * step + lattice[o], y = j * step + lattice[o + 1];
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  return [x0, x1, y0, y1].map(v => Math.floor(v / TILE));
 }
 
 // --- Frames ---------------------------------------------------------------------------

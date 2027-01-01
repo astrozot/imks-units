@@ -952,6 +952,12 @@ tracks and routes; the overlay is never saved offline.
 Everything runs in the browser (`../js/radar.js`, `../js/radar-worker.js`,
 `../js/radar-core.js`, shared with Aqua): about 0.5–2 MB for a regional view
 and its frames.
+The rain's motion is measured as soon as the latest frame is shown, and while
+playing the next frames are made ready. A request without an answer after a
+second gets a second one beside it (in Safari some of a session's first
+requests hang), and a block that comes short is asked for again: a hole in a
+composite would also bend the motion measured from it.
+Tests: `node tests/radar.mjs`, `node tests/radar-worker.mjs`.
 
 ### Aerial photos
 
