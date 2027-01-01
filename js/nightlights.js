@@ -352,7 +352,8 @@ export function nightLights(surface) {
 // then what facades.js frontOf has of it, zeros where it is not mapped),
 // known out to `reach` m; the roofs of those near, three corners to a triangle,
 // clockwise from outside: east, north, height and ROOF_VALUES' last, what it
-// is (roofCode, or −1 − the number of the wall that goes up into a gable);
+// is (roofCode, or −1 − the number of the wall that goes up into a gable, or
+// that less the number of all walls: the underside of the eaves before it);
 // and their ridges for townHorizon. Where no outlines came with the
 // surface, houses are strewn over the built-up land around the eye: which
 // light is hidden is then a guess, how many are not, and the houses never
@@ -389,7 +390,8 @@ export function triangulate(outer, holes = []) {
 }
 // Which way a roof falls (128 directions, clockwise from north), how steeply
 // (in tenths, 0 to 7) and which of four shades it has, as one number
-// (level, but to the south: the underside of the eaves, SOFFIT).
+// (level, but to the south: what the underside of eaves is drawn as, SOFFIT).
+export const SOFFIT = 64;
 export const roofCode = (east, north, pitch, shade) => (Math.round(Math.atan2(east, north) / (2 * Math.PI) * 128) + 128) % 128 + 128 * Math.min(7, Math.round(pitch * 10)) + 1024 * shade;
 // The roofs of `houses` ({ ring, holes, first: the first wall of each ring,
 // top, height, seed, style }), appended to `roofs` and `ridges`; their walls end at
@@ -398,7 +400,7 @@ export const roofCode = (east, north, pitch, shade) => (Math.round(Math.atan2(ea
 // as often as OpenStreetMap has them between Riva and Trento, some flat. High
 // blocks are flat, and so are roofs nearer the equator than SNOWLESS.
 const chances = seed => k => seed * (311 + 172 * k) % 1;
-const EAVES = .5, EAVES_NEAR = 500, SOFFIT = 64, PITCH = .4, STEEPEST = 4.5, SNOWLESS = 35;
+const EAVES = .5, EAVES_NEAR = 500, PITCH = .4, STEEPEST = 4.5, SNOWLESS = 35;
 function pitchRoofs(houses, walls, roofs, ridges, latitude) {
   // The walls near each place, by the way they run: a house wall to wall has
   // one there that runs the other way.
@@ -430,8 +432,8 @@ function pitchRoofs(houses, walls, roofs, ridges, latitude) {
       if (hang) {
         // The eaves: the slope goes on beyond the wall, the corners as they run.
         const out = (px, py, qx, qy) => { const k = Math.min(hang / high, 1.5 * hang / (Math.hypot(qx - px, qy - py) || 1)); return [px - (qx - px) * k, py - (qy - py) * k]; };
-        const [ex, ey] = out(ax, ay, cx, cy), [fx, fy] = out(bx, by, dx, dy), c = a - pitch * hang;
-        roofs.push(ex, ey, c, code, fx, fy, c, code, bx, by, a, code, ex, ey, c, code, bx, by, a, code, ax, ay, a, code, ex, ey, c, SOFFIT, bx, by, c, SOFFIT, fx, fy, c, SOFFIT, ex, ey, c, SOFFIT, ax, ay, c, SOFFIT, bx, by, c, SOFFIT);
+        const [ex, ey] = out(ax, ay, cx, cy), [fx, fy] = out(bx, by, dx, dy), c = a - pitch * hang, under = -1 - walls.length / WALL_VALUES - first[r] - i;
+        roofs.push(ex, ey, c, code, fx, fy, c, code, bx, by, a, code, ex, ey, c, code, bx, by, a, code, ax, ay, a, code, ex, ey, c, under, bx, by, c, under, fx, fy, c, under, ex, ey, c, under, ax, ay, c, under, bx, by, c, under);
       }
       if (Math.hypot(dx - cx, dy - cy) > .01) { roofs.push(ax, ay, a, code, dx, dy, b, code, cx, cy, b, code); if (!gable && high > .7 * roof.reach) ridges.push(cx, cy, dx, dy, b, walls[w], walls[w + 1]); }
     }

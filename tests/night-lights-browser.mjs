@@ -61,12 +61,18 @@ try{
   const ground=town=>{r.setLights(Float32Array.from([0,60,6,120,0,-1,0,0]),town);const i=r.draw({W:600,H:400,radius:500,rotation:lookAt(0,-5),sun:{az:0,alt:-40},moon:{az:0,alt:-40,phase:0},flux:0,exposure:2,nearField:0,shadows:false,eyeElevation:0,lift:0,brightened:2.6,buildings:'off',sky:{physical,zenith:[.1,.3,.7],horizon:[.6,.7,.9]},windows:.5});
    const g=c.getContext('webgl2'),p=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,p);let n=0;for(let k=0;k<p.length;k+=4)if(p[k]>12)n++;return{n,error:i.glError};};
   const orphan={open:ground(null),hidden:ground(box(0,30,5,14))};
-  return{orphan,glow,edge,shadow,when,veil,open:seen(null),behind:seen(box(0,100,10,10)),aside:seen(box(40,100,10,10)),above:seen(box(0,100,10,10),30),low:seen(box(0,100,10,-1)),inside:seen(box(3,2,10,10)),own:seen(box(0,1010,10,10)),turned:seen(box(0,100,10,10),0,20),torn:covered({walls:Float32Array.from([5,-20,-4000,-20,-7,.0001,-2,-2,0,0,0,0,0,0,0,0]),reach:4000,mapped:true}),rooms:{evening:front(.6),night:front(.05),error:0}};
+  // A house with eaves, from inside (1 m from its wall: none of it shows) and
+  // from under them.
+  const{nightBuildings,ROOF_VALUES}=await import('/js/nightlights.js'),mesh=makeRing({place:[0,0,0],sample:()=>-2,extent:4000,divisions:64,gridSize:256}),eaves={};
+  for(const [name,x] of [['inside',-1],['under',.25]]){const ring=[x,-9,x,9,x+14,9,x+14,-9],town=nightBuildings({place:[45.9,10.8],meshes:[mesh],lamps:{extent:4000,points:new Float32Array(),windows:new Float32Array(),buildings:Float32Array.from([4,8,0,...ring])}});
+   eaves[name]={...covered(town),undersides:town.roofs.filter((v,k)=>k%ROOF_VALUES===3&&v<-town.walls.length/16).length};}
+  return{eaves,orphan,glow,edge,shadow,when,veil,open:seen(null),behind:seen(box(0,100,10,10)),aside:seen(box(40,100,10,10)),above:seen(box(0,100,10,10),30),low:seen(box(0,100,10,-1)),inside:seen(box(3,2,10,10)),own:seen(box(0,1010,10,10)),turned:seen(box(0,100,10,10),0,20),torn:covered({walls:Float32Array.from([5,-20,-4000,-20,-7,.0001,-2,-2,0,0,0,0,0,0,0,0]),reach:4000,mapped:true}),rooms:{evening:front(.6),night:front(.05),error:0}};
  });
  console.log(JSON.stringify(out));
- const{orphan,glow,edge,shadow,when,veil}=out;delete out.orphan;delete out.glow;delete out.edge;delete out.shadow;delete out.when;delete out.veil;
+ const{eaves,orphan,glow,edge,shadow,when,veil}=out;delete out.eaves;delete out.orphan;delete out.glow;delete out.edge;delete out.shadow;delete out.when;delete out.veil;
  assert(veil.clear.every((v,k)=>Math.abs(v-veil.rain[k])<12),`rain hazes a house by its own distance (${JSON.stringify(veil)})`);
  assert(shadow.day.behind<shadow.day.beside*.8&&Math.abs(shadow.day.before-shadow.day.beside)<25,`a house's shadow falls behind it (${JSON.stringify(shadow)})`);
+ assert(eaves.inside.undersides>0&&eaves.inside.n===0&&eaves.under.n>1000&&!eaves.inside.error&&!eaves.under.error,`the eaves of a house go with its walls for an eye inside (${JSON.stringify(eaves)})`);
  for(const k of ['off','hidden'])assert(Math.abs(shadow[k].behind-shadow[k].beside)<25,`no shadow (${k}, ${JSON.stringify(shadow[k])})`);
  assert(Math.abs(edge.out)<6&&edge.across>15&&!edge.error,`sharp when zoomed in (${JSON.stringify(edge)})`);
  assert(orphan.open.n>100&&orphan.hidden.n===0&&!orphan.open.error&&!orphan.hidden.error,`no light on the ground without its lamp (${JSON.stringify(orphan)})`);

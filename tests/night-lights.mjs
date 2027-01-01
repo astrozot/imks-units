@@ -144,6 +144,8 @@ assert.deepEqual(slopes([[0, 0, 0, 30, 30, 30, 30, 0], [10, 10, 20, 10, 20, 20, 
   for (let k = 0; k < R.length; k += ROOF_VALUES) if (R[k] > 9.9 && R[k] < 20.1 && R[k + 3] < 0) codes.add(-1 - R[k + 3]);
   const eaves = W[4 * WALL_VALUES + 5], high = Math.max(...R.filter((_, k) => k % ROOF_VALUES === 2 && R[k + 1] === -5));
   assert(codes.has(4) && codes.has(6) && !codes.has(5) && !codes.has(7), `gables where they touch (${[...codes]})`); assert(Math.abs(high - eaves - 2.4) < .6, `slopes of 6 m (${high - eaves})`);
+  // The underside of the eaves, by the wall it is before: none at a gable.
+  const count = W.length / WALL_VALUES, under = new Set(R.filter((v, k) => k % ROOF_VALUES === 3 && v < -count).map(v => -1 - v - count)); assert(under.has(5) && under.has(7) && !under.has(4) && !under.has(6) && [...under].every(k => k >= 0 && k < count), `eaves of their walls (${[...under]})`);
   const flatRoofs = nightBuildings({ place: [30, 31], meshes: [mesh(1000)], lamps: { extent: 1000, points: new Float32Array(), buildings: Float32Array.from(row) } }); assert(flatRoofs.roofs.every((v, k) => k % ROOF_VALUES !== 3 || v >= 0 && Math.floor(v / 128) % 8 === 0), 'flat in the south'); }
 // What a house 100 m north, 20 m high, hides.
 const flat = { walls: Float32Array.from([-10, 100, 10, 100, -5, 20, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]), reach: 1000, mapped: true }, toward = (az, alt) => [Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt)];

@@ -6,7 +6,7 @@ import { WATER_TOLERANCE } from './terrainwater.js';
 import { LAKE_PALETTE } from './terrainlakes.js';
 import { ICE_ALTITUDES, ICE_DEPTHS } from './lakeice.js';
 import { CLOUD_GLSL, cloudUniforms, setCloudUniforms, cloudShade } from './cloudlayer.js';
-import { LAMP_VALUES, WALL_VALUES, ROOF_VALUES, ROOF_CODES, lampsNear } from './nightlights.js';
+import { LAMP_VALUES, WALL_VALUES, ROOF_VALUES, ROOF_CODES, SOFFIT, lampsNear } from './nightlights.js';
 import { fixtureShapes, SHAPE_POINTS, SHAPE_KINDS, MASTS_HUNG } from './lampfixtures.js';
 import { murkOf, fogOf } from './precipitation.js';
 import { STYLES } from './facades.js';
@@ -1451,7 +1451,8 @@ const townVertex = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 wall;
 layout(location=1) in vec2 rise;
-layout(location=2) in vec4 corner; // w: the number
+layout(location=2) in vec4 corner; // w: the number, or − that of the wall whose eaves these are, from below
+uniform highp sampler2D wallData;
 uniform float bend,lift;
 uniform vec2 shift;
 uniform vec3 face,across,over;
@@ -1460,22 +1461,30 @@ uniform bool roofs;
 out vec3 at;
 flat out uint number;
 flat out float behind;
+// From below its top a building is seen by its near walls alone: an eye
+// that stands on its outline (a place is never that exact) sees out.
+// (By one height for all its corners, or it would be torn.)
+bool away(vec2 a,vec2 b){return dot(vec2(a.y-b.y,b.x-a.x),a)>=0.0;}
+bool below(float top,vec2 a){return top>lift+bend*dot(a,a)/(2.0*6371008.8);}
 void main(){
- gl_Position=vec4(2,2,2,1);at=vec3(1);behind=0.0;
+ gl_Position=vec4(2,2,2,1);at=vec3(1);behind=0.0;number=0u;
  if(roofs){
-  number=uint(corner.w);
+  // The eaves go with their wall: seen from inside they would hang in the air.
+  if(corner.w<0.0){
+   int id=int(-corner.w)-1;ivec2 cell=ivec2(id%${WALL_ROW}*4,id/${WALL_ROW});
+   vec4 ab=texelFetch(wallData,cell,0);vec2 a=ab.xy-shift;
+   if(away(a,ab.zw-shift)&&below(texelFetch(wallData,cell+ivec2(1,0),0).y,a))return;
+  }
+  number=corner.w<0.0?${ROOF + SOFFIT}u:uint(corner.w);
   vec2 p=corner.xy-shift;at=vec3(p,corner.z-lift-bend*dot(p,p)/(2.0*6371008.8));
  }else{
   number=gl_InstanceID<${TOWN_WALLS}?uint(gl_InstanceID+1):0u;
   vec2 a=wall.xy-shift,b=wall.zw-shift,p=gl_VertexID%2==0?a:b;
-  // From below its top a building is seen by its near walls alone: an eye
-  // that stands on its outline (a place is never that exact) sees out.
-  // (By one height for all its corners, or it would be torn.)
-  bool away=dot(vec2(a.y-b.y,b.x-a.x),a)>=0.0;
-  if(rise.y>lift+bend*dot(a,a)/(2.0*6371008.8)&&away)return;
+  bool inner=away(a,b);
+  if(inner&&below(rise.y,a))return;
   // Of two houses wall to wall the front one shows; of two halves of one, from
   // tiles that overlap, always the same.
-  behind=(away?0.4:0.0)+0.1*fract(float(gl_InstanceID)*0.618034);
+  behind=(inner?0.4:0.0)+0.1*fract(float(gl_InstanceID)*0.618034);
   at=vec3(p,(gl_VertexID<2?rise.x:rise.y)-lift-bend*dot(p,p)/(2.0*6371008.8));
  }
  gl_Position=vec4(dot(at,across)/wide.x,dot(at,over)/wide.y,0,dot(at,face));
@@ -1553,7 +1562,7 @@ int houseFront(vec3 v,float bendBy,float liftBy,vec2 shiftBy,float perPixel,out 
   // Tiles, by the house; gravel or sheet metal where it is flat; the wood
   // under the eaves.
   bool level=code/128%8==0;
-  if(level&&code%128==64){f.tone=-1.0;f.paint=vec3(0.9,1.0,0.95);}else f.paint=level?vec3(0.95,1.4,1.75):ROOFS[code/1024];
+  if(level&&code%128==${SOFFIT}){f.tone=-1.0;f.paint=vec3(0.9,1.0,0.95);}else f.paint=level?vec3(0.95,1.4,1.75):ROOFS[code/1024];
   return 1;
  }
  ivec2 cell=ivec2(id%${WALL_ROW}*4,id/${WALL_ROW});
@@ -2598,6 +2607,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
   function drawTown(target, face, across, over, wide) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.clear(gl.DEPTH_BUFFER_BIT); gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0]);
       for (const [name, v] of Object.entries({ face, across, over })) gl.uniform3fv(u(townPass, name), v); gl.uniform2fv(u(townPass, 'wide'), wide);
+      gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, town.data); gl.uniform1i(u(townPass, 'wallData'), 15);
       gl.bindVertexArray(town.vao); gl.uniform1i(u(townPass, 'roofs'), 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, town.count);
       // Roofs show from outside only: an eye under its own sees out. (Some of
       // the maps are mirrored.)
@@ -2961,8 +2971,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, data); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, WALL_ROW * 4, rows, 0, gl.RGBA, gl.FLOAT, table);
         for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
         gl.bindTexture(gl.TEXTURE_2D, null);
-        // A gable is drawn as part of its wall.
-        const corners = Float32Array.from(buildings.roofs ?? []); for (let k = 3; k < corners.length; k += ROOF_VALUES) { const c = corners[k], wall = c < 0 ? place[-1 - c] + 1 : 0; corners[k] = c < 0 ? (wall > TOWN_WALLS ? 0 : wall) : ROOF + c; }
+        // A gable is drawn as part of its wall; eaves are known by theirs.
+        const corners = Float32Array.from(buildings.roofs ?? []); for (let k = 3; k < corners.length; k += ROOF_VALUES) { const c = corners[k], under = -1 - c >= place.length, wall = c < 0 ? place[-1 - c - (under ? place.length : 0)] + 1 : 0; corners[k] = c >= 0 ? ROOF + c : wall > TOWN_WALLS ? (under ? ROOF + SOFFIT : 0) : under ? -wall : wall; }
         const roofs = corners.length ? { vao: gl.createVertexArray(), buffer: gl.createBuffer(), count: corners.length / ROOF_VALUES } : null;
         if (roofs) { gl.bindVertexArray(roofs.vao); gl.bindBuffer(gl.ARRAY_BUFFER, roofs.buffer); gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); }
         town = { data, vao, buffer, roofs, walls, count: buildings.walls.length / V, reach: buildings.reach, mapped: buildings.mapped };
