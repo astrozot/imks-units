@@ -22,6 +22,8 @@ import { symbol } from './symbols.js';
 import { createObserved } from './observed.js';
 import { satelliteFrames, PAST as SATELLITE_NOW } from './satellite.js';
 import { createLightning, crossSign } from './lightning.js';
+import { createStationsLayer, SHOWN as STATION_SHOWS } from './stations-map.js';
+import { createStationsPage } from './stations-page.js';
 import { radarFrames } from '../js/radar.js';
 import { legendGradient, LEGEND_RATES, legendPosition, PAST as RADAR_NOW } from '../js/radar-core.js';
 import { createPanorama, openView } from './panorama.js';
@@ -69,15 +71,18 @@ const MAPS = {
   pollen: ['Pollen', 'pollen', '<circle cx="12" cy="12" r="4.500"/><path d="M12 7.500V4M12 20v-3.500M7.500 12H4M20 12h-3.500M8.800 8.800 6.300 6.300M17.700 17.700l-2.500-2.500M8.800 15.200l-2.500 2.500M17.700 6.300l-2.500 2.500"/>'],
   waves: ['Waves', 'waves', '<path d="M2 17c4 0 4-9 10-9 4 0 5 3 3.500 5M12 8c-1 5 2 9 10 9M2 21h20"/>'],
   sea: ['Sea temperature', 'sea', '<path d="M10 11V5a2 2 0 0 1 4 0v6a3.500 3.500 0 1 1-4 0ZM2 20c2-1.500 3-1.500 5 0s3 1.500 5 0 3-1.500 5 0 3 1.500 5 0"/>'],
+  stations: ['Weather stations', null, '<path d="M12 21V9M8 21h8M5 9h14M5 6.500v5M19 9l-2.500-2.500M19 9l-2.500 2.500"/><circle cx="12" cy="5" r="2"/>'],
 };
 // Their list's groups: the title and the first of each.
-const GROUPS = { rain: 'Rain and storms', satellite: 'Sky', temperature: 'Temperature', wind: 'Wind and pressure', fresh24: 'Snow', air: 'Air', waves: 'Sea' };
+const GROUPS = { rain: 'Rain and storms', satellite: 'Sky', temperature: 'Temperature', wind: 'Wind and pressure', fresh24: 'Snow', air: 'Air', waves: 'Sea', stations: 'Measured' };
 // The wind has heights, metres above the sea (0: 10 m above the ground).
 const WINDY = ['wind', 'motion'], HEIGHTS = [0, 1500, 2000, 2500, 3000, 3500, 4000];
 let height = HEIGHTS.includes(remembered('height', 0)) ? remembered('height', 0) : 0;
 // Of the pollen, all kinds together (the worst) or one.
 const POLLENS = { '': 'All kinds', alder: 'Alder', birch: 'Birch', grass: 'Grasses', olive: 'Olive', mugwort: 'Mugwort', ragweed: 'Ragweed' };
 let kind = Object.hasOwn(POLLENS, remembered('pollen', '')) ? remembered('pollen', '') : '';
+// Of the stations, one quantity.
+let measured = Object.hasOwn(STATION_SHOWS, remembered('measured', '')) ? remembered('measured', '') : 'temperature';
 // A map's layers in the pack, the one whose times it has first.
 const packed = name => WINDY.includes(name) ? [`wind${height}`] : name === 'fog' ? ['fog', 'cloud'] : name === 'pollen' && kind ? [`pollen-${kind}`] : [MAPS[name]?.[1]].filter(Boolean);
 const signOf = name => `<svg viewBox="0 0 24 24" stroke-linejoin="round" aria-hidden="true">${MAPS[name][2]}</svg>`;
@@ -105,6 +110,7 @@ function openMap() {
   if (weather) { map.resize(); settled(); return; }
   const camera = remembered('camera', null);
   weather = weatherMap({ maplibregl: globalThis.maplibregl, container: 'map', theme: theme(), pack, center: camera?.center ?? [place.lon, place.lat], zoom: camera?.zoom ?? 6.2,
+    tapped: point => { const s = stationsLayer?.at(point); if (s) stationsPage.show(s); return !!s; },
     onPick: p => choose({ ...p, lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5) }, { move: false }),
     onRest: on => { $('map-note').textContent = on ? t('Paused to save battery: touch the map to resume.') : ''; } });
   map = weather.map;
@@ -175,11 +181,16 @@ const OBSERVED = {
 };
 // The lightning of the same moment is over both, but there is none ahead.
 let lightning = null;
+let stationsLayer = null;
+const stationed = () => mapShown() && layer === 'stations';
 const observed = {}, observing = () => mapShown() && Object.hasOwn(OBSERVED, layer), watched = () => observing() ? observed[layer] : null;
 function showObserved() {
   const on = observing(), name = layer;
   document.body.toggleAttribute('data-observed', on);
-  if (on && playing) stop();
+  document.body.toggleAttribute('data-stations', stationed());
+  if ((on || stationed()) && playing) stop();
+  if (stationed()) { stationsLayer ||= createStationsLayer({ map, before: 'villages', theme, onChange: () => { if (stationed() && shown?.layer === 'stations') legend(); } }); stationsLayer.show(measured); }
+  stationsLayer?.setEnabled(stationed());
   for (const [other, it] of Object.entries(observed)) if (!on || other !== name) it.setEnabled(false);
   lightning?.off();
   if (!on) return;
@@ -203,6 +214,13 @@ function satelliteLegend(box) {
   if (status) box.append(node('small', t(status), 'none'));
   box.append(node('small', 'EUMETSAT · Meteosat'));
 }
+function stationsLegend(box) {
+  const { state, failed, count, any } = stationsLayer;
+  box.append(node('b', t(STATION_SHOWS[measured][0]), 'none'));
+  if (state === 'far') { box.append(node('small', t('Zoom in to see the stations'))); return; }
+  box.append(node('small', state === 'loading' && !count ? t('Looking for weather stations…') : count ? say('{1} stations: tap one for more', count) : t(failed.length && !any ? 'The weather stations are not available right now.' : 'No station here measures this')));
+  const out = failed.join(', '); if (out && count) box.append(node('small', say('Not available right now: {1}', out)));
+}
 function radarLegend(box) {
   const ramp = node('i'), marks = node('div', '', 'rates inner'), { frame, status } = observed.radar;
   ramp.style.background = legendGradient();
@@ -218,7 +236,7 @@ let retry = 0;
 async function drawMap(quick = false) {
   clearTimeout(retry);
   if (!map || !mapShown()) return;
-  if (observing()) { const got = await weather.draw({ layer }); if (got) { shown = got; legend(); } return; }
+  if (observing() || stationed()) { const got = await weather.draw({ layer }); if (got) { shown = got; legend(); } return; }
   try {
     await pack.open(); findStops();
     const got = await weather.draw({ layer, time: mapTime, height, kind: layer === 'pollen' ? kind : '', letters: t('HL'), prefer: IN_PACK[model], quick });
@@ -256,6 +274,7 @@ function legend() {
   if (shown === 'failed') { box.append(node('small', t(navigator.onLine === false ? 'The map needs a connection' : 'The forecast did not load'))); return; }
   if (shown.layer === 'radar') { radarLegend(box); return; }
   if (shown.layer === 'satellite') { satelliteLegend(box); return; }
+  if (shown.layer === 'stations') { if (stationsLayer) stationsLegend(box); return; }
   const { amount, chance, wind } = shown, field = amount || wind || chance || shown.field, scale = shown.field && SCALES[shown.layer];
   if (scale) {
     const ramp = node('i'), marks = node('div', '', 'rates inner');
@@ -302,7 +321,7 @@ const tooFar = () => [packed(layer)[0], 'rain'].every(name => mapTime > pack.tim
 // Rain comes ahead for everyone; of the other layers the one shown, then
 // the one looked at before it.
 const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')].flatMap(packed))];
-const settled = () => drawMap().then(() => { if (map && mapShown() && !observing()) ahead(mapView(), wanted()); });
+const settled = () => drawMap().then(() => { if (map && mapShown() && !observing() && !stationed()) ahead(mapView(), wanted()); });
 darkScheme.addEventListener('change', () => { if (map) { weather.setTheme(theme()); map.once('idle', () => drawMap()); } });
 // One button names the map shown and opens the list of all.
 $('layers').innerHTML = Object.entries(MAPS).map(([name, [words]]) => `${GROUPS[name] ? `<h3>${GROUPS[name]}</h3>` : ''}<button type="button" role="radio" data-layer="${name}">${signOf(name)}<span>${words}</span></button>`).join('');
@@ -312,16 +331,16 @@ function showLayer() {
   $('map-sign').innerHTML = signOf(layer); $('map-name').textContent = MAPS[layer][0];
   showVariants();
 }
-// The height of the wind or the kind of pollen: one list for both.
+// The height of the wind, the kind of pollen or what the stations show: one list for all.
 function showVariants() {
-  const box = $('variant'), windy = WINDY.includes(layer);
-  box.hidden = !windy && layer !== 'pollen';
+  const box = $('variant'), windy = WINDY.includes(layer), stations = layer === 'stations';
+  box.hidden = !windy && !stations && layer !== 'pollen';
   if (box.hidden) return;
-  box.setAttribute('aria-label', t(windy ? 'Wind height' : 'Kind of pollen'));
-  box.innerHTML = (windy ? HEIGHTS.map(h => [h, h ? `${h.toLocaleString(getLanguage())} m` : t('Ground')]) : Object.entries(POLLENS).map(([name, words]) => [name, t(words)])).map(([value, words]) => `<option value="${value}">${words}</option>`).join('');
-  box.value = String(windy ? height : kind);
+  box.setAttribute('aria-label', t(windy ? 'Wind height' : stations ? 'What the stations show' : 'Kind of pollen'));
+  box.innerHTML = (windy ? HEIGHTS.map(h => [h, h ? `${h.toLocaleString(getLanguage())} m` : t('Ground')]) : stations ? Object.entries(STATION_SHOWS).map(([name, [words]]) => [name, t(words)]) : Object.entries(POLLENS).map(([name, words]) => [name, t(words)])).map(([value, words]) => `<option value="${value}">${words}</option>`).join('');
+  box.value = String(windy ? height : stations ? measured : kind);
 }
-$('variant').onchange = ({ target }) => { if (layer === 'pollen') { kind = target.value; remember('pollen', kind); } else { height = +target.value; remember('height', height); } settled(); };
+$('variant').onchange = ({ target }) => { if (layer === 'stations') { measured = target.value; remember('measured', measured); stationsLayer?.show(measured); return; } if (layer === 'pollen') { kind = target.value; remember('pollen', kind); } else { height = +target.value; remember('height', height); } settled(); };
 $('open-maps').onclick = () => { $('maps').showModal(); $('layers').querySelector('[aria-checked=true]').focus(); };
 $('layers').onkeydown = event => { const s = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key], all = layerButtons; if (s) { event.preventDefault(); all[(all.indexOf(document.activeElement) + s + all.length) % all.length].focus(); } };
 $('layers').onclick = event => {
@@ -390,7 +409,7 @@ const panorama = createPanorama({ kept: keptLandscape, towns: () => towns, onSta
   if (kind === 'ready') { keepSkyline(); if (!hours.length) note = ''; }
   skylineFailed = kind === 'error';
   if (skylineFailed || kind === 'ready' && !hours.length) giveBack();
-  showAlmanac(); viewNote();
+  showAlmanac(); viewNote(); if (kind === 'ready') stationsPage.render();
 } });
 // `moving`: 'pan' while it is turned, 'time' while time runs.
 function drawView(moving = false) {
@@ -496,7 +515,7 @@ let dragging = false, held = false, landing = 0, playing = 0, halt = null;
 const moving = () => dragging || playing > 0;
 const nearestStop = when => stops.length ? stops.reduce((a, b) => Math.abs(b - when) < Math.abs(a - when) ? b : a) : nearest(when)?.t ?? when;
 function findStops() {
-  if (!hours.length || !map || Object.hasOwn(OBSERVED, layer)) return;
+  if (!hours.length || !map || Object.hasOwn(OBSERVED, layer) || layer === 'stations') return;
   let at = pack.times(packed(layer)[0], mapView());
   if (layer === 'rain') { const last = at.at(-1) ?? -Infinity; at = [...at, ...pack.times('chance', mapView()).filter(t => t > last)]; }
   at = at.filter(t => t >= hours[0].t && t <= hours.at(-1).t);
@@ -537,7 +556,7 @@ function setTime(when, { scroll = true, now = false, running = false, still = fa
 const toNow = options => setTime(Date.now(), { ...options, now: true });
 // The same time again, after the hours have changed.
 const sameTime = () => live ? toNow() : setTime(moment);
-function showWhen() { const at = observing() ? watched()?.frame?.time : mapShown() ? mapTime : moment; $('when').textContent = at && (observing() || nearest(time)) ? `${clock.day(at)}, ${clock.clock(at)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
+function showWhen() { if (stationed()) { $('when').textContent = t('Latest measurements'); return; } const at = observing() ? watched()?.frame?.time : mapShown() ? mapTime : moment; $('when').textContent = at && (observing() || nearest(time)) ? `${clock.day(at)}, ${clock.clock(at)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
 function numbers() {
   const h = nearest(time);
   showWhen();
@@ -645,7 +664,7 @@ function chartTime(chart, clientX) {
   if (playing) stop();
   if (h.t !== moment) setTime(h.t);
 }
-$('to-now').onclick = () => { if (observing()) return watched().latest(); stop(); toNow(); };
+$('to-now').onclick = () => { if (observing()) return watched().latest(); if (stationed()) return stationsLayer.refresh(); stop(); toNow(); };
 // Played, a cell of the strip lasts this long.
 const CELL_MS = 700;
 function playButton(on) { $('play').classList.toggle('on', on); $('play').title = on ? 'Pause' : 'Play'; $('play').setAttribute('aria-label', $('play').title); }
@@ -802,7 +821,7 @@ async function load({ keepTime = false } = {}) {
   hours = []; azimuth = null; note = ''; if (!keepTime) openDay = null;
   for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
   noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
-  clock = placeTime(...at); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); showFavourites(); numbers(); viewNote(); borrowed = false; panorama.prepare(at, painted(showLast(mine)));
+  elevation = null; clock = placeTime(...at); stationsPage.update(); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); showFavourites(); numbers(); viewNote(); borrowed = false; panorama.prepare(at, painted(showLast(mine)));
   $('now-number').textContent = ''; $('now-sky').textContent = t('Loading the forecast…'); $('now-more').textContent = '';
   let forecast;
   try { forecast = await forecastFor(at); } catch (error) {
@@ -814,7 +833,7 @@ async function load({ keepTime = false } = {}) {
     loaded = 0; panorama.open(at, null); return;
   }
   if (mine !== visit) return;
-  hours = hoursOf(forecast);
+  hours = hoursOf(forecast); elevation = forecast.elevation ?? null; stationsPage.render();
   loaded = thisHour();
   if (!hours.length) { $('now-sky').textContent = t('No forecast here'); panorama.open(at, null); return; }
   if (!keepTime) live = true;
@@ -856,11 +875,19 @@ async function refresh() {
 function tick() {
   if (live && hours.length && !document.hidden && !moving() && grip === null) toNow({ still: true });
   showAlmanac();
+  stationsPage.update(); if (stationed() && !document.hidden) stationsLayer.update();
   refresh();
 }
 setInterval(tick, 60e3);
 document.addEventListener('visibilitychange', tick);
 addEventListener('online', () => { tried = 0; if (!loaded) load(); else refresh(); settled(); });
+
+// ---- The weather stations ----
+// `elevation`: of the forecast, where the panorama has not the ground yet.
+let elevation = null;
+const stationsPage = createStationsPage({ section: $('stations'), sheet: $('station'), say, compass, clock: () => clock, place: () => ({ ...place, name: nameOf(place), ground: skylineNow()?.ground ?? elevation }),
+  onMap: () => { if (layer !== 'stations') remember('before', layer); layer = 'stations'; remember('layer', layer); remember('camera', { center: [place.lon, place.lat], zoom: Math.max(9, remembered('camera', null)?.zoom ?? 9) }); map?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(9, map.getZoom()) }); showLayer(); showView('map'); },
+  onPlace: s => { choose({ name: s.name, lat: +s.lat.toFixed(5), lon: +s.lon.toFixed(5) }); showView('forecast'); } });
 
 // ---- Choosing a place ----
 function choose(next, { move = true } = {}) {
@@ -981,11 +1008,11 @@ $('here').onclick = $('locate').onclick = () => {
     () => { busy(false); brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
 };
 
-onLanguageChange(() => { showVariants(); if (layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); });
+onLanguageChange(() => { showVariants(); if (layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); stationsPage.render(); });
 load();
 
 // ---- New versions ----
 if ('serviceWorker' in navigator) offerUpdates(navigator.serviceWorker.register('./sw.js'), { version: APP_SHELL_VERSION, box: $('update') });
 // For tests.
-export { map, panorama, observed, setTime, drawMap };
+export { map, panorama, observed, stationsPage, stationsLayer, setTime, drawMap };
 export const state = () => ({ place, time, moment, mapTime, stops, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded });

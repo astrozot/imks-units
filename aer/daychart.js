@@ -51,7 +51,8 @@ export function dayChart({ hours, start, end, width, text }) {
   const warm = all(h => h.temperature, spread);
   if (warm.length) panel('temperature', safe(text.temperature), scaleOf(Math.min(...warm), Math.max(...warm)), y => band(spread, y) + line(h => h.temperature, y, 'main'));
   // Never finer than 1 mm: a trace should look like one.
-  panel('rain', safe(text.rain), scaleOf(0, Math.max(1, ...all(h => h.precipitation, h => h.ranges?.precipitation)), 2), y => hours.map(h => {
+  // No panel where the rain is not measured.
+  if (hours.some(h => h.precipitation != null)) panel('rain', safe(text.rain), scaleOf(0, Math.max(1, ...all(h => h.precipitation, h => h.ranges?.precipitation)), 2), y => hours.map(h => {
     const wide = Math.max(2, Math.min(w - 2, 14)), at = x(h.t), mm = h.precipitation, [low, high] = h.ranges?.precipitation ?? [0, 0], r = Math.min(3, wide / 2, y(0) - y(mm));
     return (mm >= .05 ? `<path class="bar" d="M${n1(at - wide / 2)} ${n1(y(0))}V${n1(y(mm) + r)}q0 ${-n1(r)} ${n1(r)} ${-n1(r)}h${n1(wide - 2 * n1(r))}q${n1(r)} 0 ${n1(r)} ${n1(r)}V${n1(y(0))}Z"/>` : '')
       + (high >= .05 && high > low ? `<path class="whisker" d="M${n1(at)} ${n1(y(low))}V${n1(y(high))}"/>` : '');

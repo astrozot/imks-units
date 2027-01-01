@@ -127,6 +127,19 @@ in colours. On all maps the mountains are faintly shaded
 low cloud. **Snow**: the depth on the ground, in centimetres. Like the wind,
 these reach about a week ahead.
 
+**Weather stations** (map, and under the days of the forecast): what is measured,
+not forecast. The map has a number for each station of one quantity at a time
+(temperature, wind, gusts, rain of the last hour, humidity, pressure at sea level,
+snow depth), from zoom 5.5 in; those more than two hours old are faint. The
+forecast page lists the nearest, with their distance, direction, elevation and
+how much higher or lower than the place they are (than the ground of its
+skyline, once known). A tap opens a station: all that it measures, the chart of
+its last 24 hours, its records, what each month is usually like, and what this day
+of the year has been. A station without a series of its own has the records of the most
+alike one within 60 km (25 m of height count as 1 km), and its sheet says so.
+Measurements are as the networks send them: only what cannot be is left out.
+An elevation with ≈ is that of a terrain model.
+
 **Almanac**: for the place and any day, to the minute, sunrise and sunset, the
 beginning and the end of civil twilight (Sun 6° below the horizon), solar noon
 and how long the Sun is in view; moonrise and moonset, the Moon's phase, how
@@ -206,6 +219,17 @@ their lights, and their streets (off, at night, or always), as in Terra
   looked at;
   `panorama.js` the skyline; `daychart.js` the chart of a day; `almanac.js` the almanac, with the times of Coelum's
   (`../js/dayalmanac.js`); `place-time.js` the place's clock; `symbols.js`.
+- `stations.js` the networks of stations: one reader each, all giving the same rows, and
+  `merge`, which makes one station of a site that several networks have. They are read
+  by the page itself, so only those that need no key and allow other sites (CORS):
+  EUMETNET MeteoGate (the national services of Europe), ItaliaMeteo MeteoHub (the regions
+  of Italy and MeteoNetwork's volunteers, about an hour late), South Tyrol, Trentino, Veneto,
+  Lombardy (hours late), MeteoSwiss, GeoSphere Austria, Catalonia, Japan, and the airports of the world
+  (METAR, by the Iowa Environmental Mesonet). `station-records.js` the long series:
+  those of Trentino, MeteoSwiss and GeoSphere, else NOAA's GHCN-Daily.
+  `stations-page.js` the list and the sheet, `stations-map.js` the map.
+  `station-heights.json` (elevations the networks do not give) and `station-records.json`
+  (the series of GHCN of 15 years or more) are made by `../tools/weather-stations.mjs`, to be run now and then.
 - Numbers, clouds and snow line of a place come from Open-Meteo directly
   (`../js/weather.js`), one place at a time, kept for an hour. The
   values of all models are one request more, the ensemble at the place another, a chosen model another.
@@ -218,4 +242,4 @@ their lights, and their streets (off, at night, or always), as in Terra
   every hour; once one is installed the page offers **Update now**
   (`../js/updateoffer.js`, the same in the other apps).
 - Messages are in `translations.js` (Italian, French, German, Spanish).
-- Tests: `node tests/aer.mjs`, and `node tests/aer-browser.mjs` (Playwright).
+- Tests: `node tests/aer.mjs`, `node tests/aer-stations.mjs`, and with Playwright `node tests/aer-browser.mjs` and `node tests/aer-stations-browser.mjs`.

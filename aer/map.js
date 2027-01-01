@@ -34,11 +34,11 @@ export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); r
 
 const PLACES = ['cities', 'towns', 'villages'], NEAR = 24;
 const ISOBARS = ['isobars-fine', 'isobars', 'isobar-fine-names', 'isobar-names', 'centres'], FINE = 5.5;
-// `pack`: a weatherPack; onRest(on): the moving wind rests. draw({ layer, time, height, kind, letters, quick }) shows a layer at a time (the wind at a height, m; 0 the ground; one `kind`
+// `pack`: a weatherPack; tapped(point): whether something else there takes the tap; onRest(on): the moving wind rests. draw({ layer, time, height, kind, letters, quick }) shows a layer at a time (the wind at a height, m; 0 the ground; one `kind`
 // of pollen; `letters` for highs and lows; `quick`: the time is moving, so coarser colours and no numbers on the lines) and
 // resolves with what it shows: { layer, amount, chance, wind, field, empty }, each
 // a field or null, `empty` when a field has nothing to show in the view; or null when a later draw replaced it.
-export function weatherMap({ maplibregl, container, theme, center, zoom, pack, onPick, onRest = () => {} }) {
+export function weatherMap({ maplibregl, container, theme, center, zoom, pack, onPick, tapped = () => false, onRest = () => {} }) {
   const map = new maplibregl.Map({ container, style: mapStyle(theme), center, zoom, minZoom: 3, maxZoom: 12, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, maxTileCacheSize: 64 });
   map.touchZoomRotate.disableRotation();
   const dot = document.createElement('div'); dot.className = 'dot';
@@ -99,7 +99,7 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
   // A tap chooses the place there: a name on the map under the finger, or
   // the point itself.
   map.on('click', event => {
-    if (waking) return;
+    if (waking || tapped(event.point)) return;
     const { x, y } = event.point, named = map.queryRenderedFeatures([[x - NEAR, y - NEAR], [x + NEAR, y + NEAR]], { layers: PLACES })
       .map(f => ({ f, d: Math.hypot(map.project(f.geometry.coordinates).x - x, map.project(f.geometry.coordinates).y - y) })).sort((a, b) => a.d - b.d)[0]?.f;
     if (named) { const [lon, lat] = named.geometry.coordinates; onPick({ name: named.properties['name:latin'] || named.properties.name, lat, lon }); }
@@ -110,8 +110,8 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
     async draw({ layer, time, prefer, height = 0, kind = '', letters = 'HL', quick = false }) {
       const mine = ++round;
       if (layer !== 'motion') drift(null);
-      // The radar and the satellite have layers of their own.
-      if (layer === 'radar' || layer === 'satellite') { show('picture', false); show('wind', false); ISOBARS.forEach(id => show(id, false)); return { layer }; }
+      // The radar, the satellite and the stations have layers of their own.
+      if (layer === 'radar' || layer === 'satellite' || layer === 'stations') { show('picture', false); show('wind', false); ISOBARS.forEach(id => show(id, false)); return { layer }; }
       await pack.open();
       if (mine !== round || !map.getLayer('shores')) return null;
       const view = { ...viewOf(map), prefer }, wet = layer === 'rain', windy = layer === 'wind', blowing = layer === 'gusts' || layer === 'motion';

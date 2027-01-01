@@ -16,7 +16,7 @@ body{display:grid;grid-template:min(75vw,46%) minmax(0,1fr) auto/minmax(0,1fr)}
 body[data-view=map]{grid-template-rows:minmax(0,1fr) auto auto}
 body:is([data-view=options],[data-view=credits]){grid-template-rows:env(safe-area-inset-top,0px) minmax(0,1fr) auto}
 body[data-view=almanac]{grid-template-rows:calc(env(safe-area-inset-top) + 60px) minmax(0,1fr) auto}
-[data-view=forecast]>#map,[data-view=forecast] :is(#open-maps,#variant,#map-note,#legend-box,#map-credit),[data-view=map]>#view,[data-view=map] :is(#favourites,#days,#model-row,.credit),[data-view=almanac]>:is(#map,#view),[data-view=almanac] :is(#open-maps,#variant,#legend-box,#map-credit,.time,#days,.credit),body:not([data-view=almanac]) :is(#almanac,#almanac-name),body:not([data-view=options]) #options,body:not([data-view=credits]) #credits,body:is([data-view=options],[data-view=credits]) :is(#map,#view,header,#legend-box,#map-credit,.time,#days,.credit){display:none}
+[data-view=forecast]>#map,[data-view=forecast] :is(#open-maps,#variant,#map-note,#legend-box,#map-credit),[data-view=map]>#view,[data-view=map] :is(#favourites,#days,#stations,#model-row,.credit),[data-view=almanac]>:is(#map,#view),[data-view=almanac] :is(#open-maps,#variant,#legend-box,#map-credit,.time,#days,#stations,.credit),body:not([data-view=almanac]) :is(#almanac,#almanac-name),body:not([data-view=options]) #options,body:not([data-view=credits]) #credits,body:is([data-view=options],[data-view=credits]) :is(#map,#view,header,#legend-box,#map-credit,.time,#days,#stations,.credit){display:none}
 #map,#view{grid-area:1/1;min-height:0}
 #views{grid-area:3/1;z-index:1;display:flex;justify-content:center;background:var(--sheet);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 #views button{flex:1;max-width:160px;height:52px;display:grid;place-content:center;justify-items:center;gap:1px;font-size:12px;color:var(--soft)}
@@ -81,7 +81,7 @@ body:is([data-view=almanac],[data-view=options],[data-view=credits])>main{margin
 #favourites button{flex:none;max-width:200px;height:34px;padding:0 13px;border-radius:17px;background:var(--line);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#favourites button:focus-visible{outline-offset:-2px}#favourites [aria-current=true]{background:var(--pick);color:var(--accent);font-weight:600}
 #play .stop,#play.on .go{display:none}#play.on .stop{display:block}
 .ribbon{position:relative;isolation:isolate;margin-top:7px}
-#hours,#observed-times{display:flex;overflow-x:auto;scrollbar-width:none;padding:2px 50% 5px;min-height:153px;border-bottom:1px solid var(--line)}#hours::-webkit-scrollbar,#observed-times::-webkit-scrollbar{display:none}body:not([data-observed]) #observed-times,[data-observed] #hours{display:none}
+#hours,#observed-times{display:flex;overflow-x:auto;scrollbar-width:none;padding:2px 50% 5px;min-height:153px;border-bottom:1px solid var(--line)}#hours::-webkit-scrollbar,#observed-times::-webkit-scrollbar{display:none}body:not([data-observed]) #observed-times,[data-observed] #hours,[data-stations] :is(.ribbon,#play){display:none}[data-stations] .moment{padding-bottom:10px}
 .h{flex:none;width:44px;text-align:center;position:relative;padding-top:16px;font-size:14px;line-height:1.2;font-variant-numeric:tabular-nums;cursor:pointer}
 .h em{position:absolute;top:0;left:0;white-space:nowrap;font-style:normal;font-weight:600;font-size:12px;padding-left:6px;border-left:1px solid var(--soft)}
 .wind-particles{position:absolute;top:0;left:0;pointer-events:none}.wind-particles[hidden]{display:none}
@@ -120,6 +120,16 @@ body:is([data-view=almanac],[data-view=options],[data-view=credits])>main{margin
 .chart .bar{fill:var(--rain);stroke:none}.chart .whisker{stroke:var(--maybe);stroke-width:1.5}
 .chart p{margin:4px 0 0;font-size:12px;color:var(--soft)}.chart .few{color:var(--ink)}
 #days h2{font-size:15px;margin:16px 16px 4px}#days h2 small{display:block;font-weight:400;color:var(--soft);font-size:13px}
+/* The weather stations: the nearest ones in a list, and the sheet of one. */
+#stations h2{font-size:15px;margin:20px 16px 4px}#stations h2 small{display:block;font-weight:400;color:var(--soft);font-size:13px}
+.station{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;min-height:56px;padding:7px 16px;border-bottom:1px solid var(--line);text-align:left}.station b,.station small{display:block}.station small{color:var(--soft);font-size:13px}.station .t{text-align:right;font-variant-numeric:tabular-nums}.station>span:first-child b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.station-note{margin:8px 16px;font-size:13px;color:var(--soft)}.station-note:empty{display:none}
+.station-buttons{display:flex;gap:8px;padding:10px 16px}.station-buttons button,#station .wide{height:38px;padding:0 15px;border-radius:19px;background:var(--line);font-size:14px}
+.sheet-head{position:sticky;top:-12px;z-index:1;display:flex;align-items:center;gap:8px;margin:-12px -16px 0;padding:10px 6px 6px 16px;background:var(--sheet)}.sheet-head h2{flex:1;min-width:0;margin:0;font-size:20px;line-height:1.2;overflow-wrap:anywhere}
+#station dl{margin:0}#station dl div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line)}#station dt{color:var(--soft)}#station dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}#station dd small{display:block;font-weight:400;color:var(--soft);font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:8px 0}.tiles div{padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--glass)}.tiles :is(small,b,span){display:block}.tiles small,.tiles span{color:var(--soft);font-size:12.500px}.tiles b{font-size:20px;line-height:1.3;font-weight:600;font-variant-numeric:tabular-nums}
+#station h3{font-size:15px;margin:18px 0 6px}#station p{margin:8px 0;font-size:14px}#station .chart{padding:0;border:0;cursor:default}#station .other{padding:8px 12px;border-radius:10px;background:var(--pick)}#station .raw{font:12px/1.4 ui-monospace,monospace;color:var(--soft);overflow-wrap:anywhere}#station .sources{font-size:12px}
+#station table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}#station :is(td,th){padding:5px 2px;border-top:1px solid var(--line);text-align:right;font-weight:400}#station th{color:var(--soft);font-size:13px}#station th:first-child{text-align:left}
 .credit{font-size:11px;color:var(--soft);padding:6px 16px 14px;margin:0}
 .dot{width:16px;height:16px;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 1px 5px #0007;pointer-events:none}
 dialog{width:min(520px,calc(100vw - 20px));max-height:calc(100dvh - env(safe-area-inset-top) - 20px);margin:calc(env(safe-area-inset-top) + 10px) auto auto;padding:12px 16px 16px;border:0;border-radius:16px;background:var(--sheet);color:var(--ink);box-shadow:0 8px 40px #0006;overflow-y:auto}
@@ -147,6 +157,6 @@ body:not([data-view=forecast]) .field,.open .field{color:var(--ink);background:v
 @media(max-width:599px){#legend-box:not(.folded){bottom:calc(100% + 32px)}}
 @media(max-width:359px){#layers button{gap:6px;padding:3px 3px 3px 6px;font-size:14px}#layers svg{width:18px;height:18px}#legend{grid-template-columns:auto 110px}.swatches canvas{width:24px}#open-maps{grid-area:1/1/auto/-1}[data-view=map] .bar{grid-area:2/2;padding:0 0 48px}[data-view=map] #search:not(.open){top:96px}}
 @media(min-width:800px){
-  .moment,#favourites,#model-row,#days,.credit,#update{width:100%;max-width:760px;margin-inline:auto}
+  .moment,#favourites,#model-row,#days,#stations,.credit,#update{width:100%;max-width:760px;margin-inline:auto}
 }
 @media(prefers-reduced-motion:reduce){#pano,#search,.field,.open #found{transition:none}}
