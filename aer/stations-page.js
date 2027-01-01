@@ -4,7 +4,7 @@
 import { t, getLocale } from '../js/i18n.js';
 import { NETWORKS, stationsNear, seriesOf, heightOf, summary, hourly, distance, bearing } from './stations.js';
 import { recordsOf } from './station-records.js';
-import { warmth, windy, windUnit, leastWind, inUnits, chartHours } from './units.js';
+import { warmth, windy, windUnit, leastWind, inUnits, chartHours, high, heightUnit, heightText } from './units.js';
 import { dayChart, columns } from './daychart.js';
 
 const MINUTE = 60e3, AGAIN = 5 * MINUTE, MOST = 25, LATE = 90;
@@ -20,9 +20,9 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
   let stations = [], failed = [], key = '', asked = 0, state = '', seen = false, round = 0, open = null;
   const away = km => `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
   const where = s => `${away(s.distance)} ${compass(s.bearing)}`;
-  const height = s => s.elevation === null ? '' : `${s.terrain ? '≈ ' : ''}${s.elevation} m`;
+  const height = s => s.elevation === null ? '' : `${s.terrain ? '≈ ' : ''}${heightText(s.elevation)}`;
   const apart = s => { const { ground } = place(); return s.elevation === null || ground === null ? null : Math.round(s.elevation - ground); };
-  const signed = m => `${m > 0 ? '+' : m < 0 ? '−' : '±'}${Math.abs(m)} m`;
+  const signed = m => `${m > 0 ? '+' : m < 0 ? '−' : '±'}${Math.abs(Math.round(high(m)))} ${heightUnit()}`;
   const age = at => { const m = Math.max(0, Math.round((Date.now() - at) / MINUTE)); return m < LATE ? say('{1} min ago', m) : say('{1} h ago', Math.round(m / 60)); };
   // The moment of what is shown; the last measurement as said for it.
   const nowOf = () => when() ?? Date.now(), ageOf = at => when() === null ? age(at) : clock().clock(at);
@@ -78,7 +78,7 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
   const dated = ({ y, m, d }, options = {}) => new Date(Date.UTC(y ?? 2000, m - 1, d ?? 1)).toLocaleDateString(getLocale() ?? 'en-GB', { timeZone: 'UTC', month: 'short', ...(d ? { day: 'numeric' } : {}), ...(y ? { year: 'numeric' } : {}), ...options });
   function records(r) {
     const out = [node('h3', say('Historical records, {1}–{2}', r.from, r.to))];
-    if (!r.same) out.push(node('p', say('This station has no long series. These are the records of {1}, {2} away{3}.', r.site.name, away(r.distance), r.site.elevation === null ? '' : ` ${say('at {1} m', r.site.elevation)}`), 'other'));
+    if (!r.same) out.push(node('p', say('This station has no long series. These are the records of {1}, {2} away{3}.', r.site.name, away(r.distance), r.site.elevation === null ? '' : ` ${say('at an elevation of {1}', heightText(r.site.elevation))}`), 'other'));
     const row = (name, record, text) => record ? [[t(name), text(record.value), dated(record.when)]] : [];
     out.push(facts([...row('Highest temperature', r.high, degrees), ...row('Lowest temperature', r.low, degrees), ...row('Wettest day', r.wet, amount), ...row('Strongest gust', r.gust, blowing), ...row('Deepest snow', r.snow, v => `${whole(v)} cm`)]));
     if (r.today) {
@@ -102,7 +102,7 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
     const { s, rows, history, at, end } = open, p = place(), up = apart(s), here = { ...s, distance: distance(p, s), bearing: bearing(p, s) }, day = Array.isArray(rows) ? summary(rows, end) : null, parts = [], scroll = sheet.scrollTop;
     title.textContent = s.name;
     parts.push(facts([[t('Distance'), away(here.distance), say('{1} of {2}', compass(here.bearing), p.name)],
-      [t('Elevation'), height(s) || '–', [s.terrain && s.elevation !== null && t('from a terrain model'), up !== null && (up === 0 ? t('as high as the place') : say(up > 0 ? '{1} m higher than the place' : '{1} m lower than the place', Math.abs(up)))].filter(Boolean).join(', ')],
+      [t('Elevation'), height(s) || '–', [s.terrain && s.elevation !== null && t('from a terrain model'), up !== null && (up === 0 ? t('as high as the place') : say(up > 0 ? '{1} higher than the place' : '{1} lower than the place', heightText(Math.abs(up))))].filter(Boolean).join(', ')],
       [t('Measured'), clock().clock(s.now.t), at === null ? age(s.now.t) : clock().fullDay(s.now.t)]]), tiles(s.now, day));
     if (rows === null) parts.push(node('p', t(at === null ? 'Loading the last 24 hours…' : 'Loading the hours around it…')));
     else if (rows === 'failed' || !day?.hours && !rows.length) parts.push(node('p', t(at === null ? 'The last 24 hours are not available.' : 'The hours around it are not available.')));

@@ -63,4 +63,18 @@ assert.ok(Math.abs(b.position[0]-a.position[0]-.1)<1e-9, 'Eastward forecast wind
   for (const [a, b] of [[8000, 3000], [3000, 900], [900, 200]]) assert.ok(at(a).density < at(b).density && at(a).depth >= at(b).depth);
   assert.ok(Math.abs(Math.exp(-(at(400).density + 3.912 / 10e3) * 400) - .02) < .001, 'at the visibility 2 % of the contrast is left');
 }
+// Names fade with what fog and rain hide.
+{
+  const { shownThrough } = await import('../js/precipitation.js'), { labelCandidates } = await import('../terra/pano-overlay.js'), fog = { visibility: 400 }, up = a => Math.sin(a * Math.PI / 180);
+  assert.equal(shownThrough(null), null); assert.equal(shownThrough({ visibility: null }), null); assert.equal(shownThrough({ visibility: 15e3 }), null);
+  const near = shownThrough(fog);
+  assert.ok(near(0, 50) === 1 && near(0, 200) < 1 && near(0, 300) < near(0, 200) && near(.1, 5000) === 0, 'the farther, the fainter');
+  assert.ok(near(up(90), Infinity) > near(up(40), Infinity) && near(up(5), Infinity) === 0, 'stars overhead through less of it than low ones');
+  const high = shownThrough(fog, 900); assert.ok(high(.05, 5000) > .95 && high(-.3, 3000) < .5, 'from above it the summits show, the valley does not');
+  const rain = shownThrough({ active: true, rain: 5, snow: 0, visibility: 3000 }); assert.ok(rain(0, 500) === 1 && rain(.1, 4000) === 0 && rain(.5, Infinity) === 1);
+  const peaks = [['far', 9000, 3000], ['close', 180, 900], ['wanted', 8000, 2000]].map(([key, distance, elevation]) => ({ key, name: key, code: 0, distance, elevation, vector: [0, 1, 0] }));
+  const named = seen => labelCandidates(peaks, () => ({ x: 50, y: 50 }), { box: [0, 0, 100, 100], selected: 'wanted', seen }).map(c => [c.f.key, c.alpha]);
+  assert.deepEqual(named(null).map(c => c[0]), ['wanted', 'far', 'close']); assert.ok(named(null).every(c => c[1] === undefined));
+  const dim = named((v, distance) => near(v[2], distance)); assert.deepEqual(dim.map(c => c[0]), ['wanted', 'close', 'far']); assert.ok(dim[0][1] === undefined && dim[2][1] === .6);
+}
 console.log('precipitation: wet streets, amounts, mixed phases, continuous density, accumulation intervals, wind units/direction and camera projection passed');

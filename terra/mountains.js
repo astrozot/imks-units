@@ -1,4 +1,4 @@
-import { createPrecipitation, precipitationState, streetWetness } from '../js/precipitation.js';
+import { createPrecipitation, precipitationState, shownThrough, streetWetness } from '../js/precipitation.js';
 import { createTerrainRenderer } from '../js/terrainrender.js';
 import { nightLights, nightBuildings, streetGrids, townHorizon, windowShare, hourNear } from '../js/nightlights.js';
 import { TERRAIN_SURFACE_VERSION, EYE_HEIGHT, NEAR_FIELD, nearFieldFor, shiftedLift } from '../js/terrainmesh.js';
@@ -480,7 +480,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
   };
   // --- Labels: stacked above their points with leader lines, as on
   // panorama boards. Skyline summits first, then higher, then nearer.
-  const drawLabels = (W, H, radius, rotation, scale, gnomonic) => {
+  const drawLabels = (W, H, radius, rotation, scale, gnomonic, through = null) => {
     overlay.width = Math.round(W * scale); overlay.height = Math.round(H * scale);
     const g = overlay.getContext('2d'); g.scale(scale, scale);
     hits = [];
@@ -494,7 +494,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     if (!current || (!labelsOn && !goal)) return;
     const labels = labelsOn ? current.labels : [], chosen = selected || goal?.key || null;
     const box = [0, top, W, bottom];
-    const candidates = labelCandidates(goal && !labels.includes(goal) ? [...labels, goal] : labels, project, { enabled: labelSettings(), selected: chosen, vectorOf: labelVector, box, hidden: behindHouses() });
+    const candidates = labelCandidates(goal && !labels.includes(goal) ? [...labels, goal] : labels, project, { enabled: labelSettings(), selected: chosen, vectorOf: labelVector, box, hidden: behindHouses(), seen: through && ((v, distance) => through(v[2], distance)) });
     const result = placeLabels(g, candidates, { box, selected: chosen, placements, limit: Math.max(8, Math.round(W / 26)) });
     hits = result.hits; placements = result.placements;
     canvas.dataset.labels = String(result.placed);
@@ -599,7 +599,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
       if (cameraOn()) camera.draw(W, H, radius, gnomonic);
       precipitation.update({ forecast: localWeather, W, H, radius, rotation, gnomonic, light: Math.max(.08, Math.min(1, sun.alt / 18 + .3)), lamps: renderer.litLamps });
       drawLens(W, H, radius, rotation, gnomonic);
-      drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2), gnomonic);
+      drawLabels(W, H, radius, rotation, Math.min(devicePixelRatio || 1, 2), gnomonic, physical && localWeather ? shownThrough(precipitationState(localWeather), eye.lift) : null);
       $('mountain-bearing').textContent = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}° · ${Math.round(shownFov)}° wide${SHOW_COMPASS ? compassReadout(phone?.tracker) + frameReadout(camera) : ''}${SHOW_PERF && result?.detail?.state === 'done' ? ` · ${result.width}×${result.height} in ${Math.round(result.detail.ms)} ms (${result.detail.strips} strips)` : ''}`;
       canvas.dataset.ready = 'true';
       if (result?.shadowsPending || result?.detailPending || lastDetail === 'rendering') requestDraw();

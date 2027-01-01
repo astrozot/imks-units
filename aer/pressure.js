@@ -1,12 +1,13 @@
 // Lines of equal pressure at sea level and the centres of highs and lows,
 // from a field of the pack ({ grid, planes }, pressureCode).
 import { pressureOf, NONE } from '../terra/weather-pack.js';
+import { mercatorY, latitudeOf } from './rain.js';
 
 const short = v => Math.round(v * 1e4) / 1e4; // degrees
 // The field in hPa, smoothed: the bytes are half a hPa apart, and over the
 // mountains the pressure at sea level is made up and rough.
-export function smoothPressure({ grid: { nx, ny }, planes: [codes] }, passes = 5) {
-  let values = Float32Array.from(codes, pressureOf);
+export const smoothPressure = ({ grid: { nx, ny }, planes: [codes] }, passes = 5) => smooth(Float32Array.from(codes, pressureOf), nx, ny, passes);
+function smooth(values, nx, ny, passes) {
   for (let pass = 0; pass < passes; pass++) for (const [step, size] of [[1, nx], [nx, ny]]) {
     const out = values.slice();
     for (let k = 0; k < values.length; k++) {
@@ -114,3 +115,54 @@ export function pressureFeatures(field, [high, low], bounds = null) {
 }
 // The same field, smoothed, for the colours under the lines.
 export const smoothField = field => { const values = pressureNow(field); return { ...field, planes: [Uint8Array.from(values, v => Number.isNaN(v) ? NONE : Math.round((v - 930) * 2))] }; };
+
+// ---- Lines of any other field ----
+// Forecasts are finer than the screen from afar and coarser from near, so the
+// lines are drawn through a lattice of the screen (CELL pixels, fixed to the
+// map at each half zoom level), each place the mean of what is around it.
+const CELL = 8, APART = 60;
+// `lines`: how they are shown (linesOf in fields.js); `step`: that of the last
+// drawing, to keep while the time moves. Gives { data (GeoJSON), step }.
+export function contourFeatures({ grid, planes: [codes] }, { value, steps, levels, text }, { bounds: [west, south, east, north], zoom }, { margin = .15, step = null } = {}) {
+  const size = CELL / (512 * 2 ** (Math.round(zoom * 2) / 2)), xOf = lon => (lon / 360 + .5) / size, lonOf = x => (x * size - .5) * 360, dx = (east - west) * margin, dy = (mercatorY(south) - mercatorY(north)) * margin;
+  const i0 = Math.floor(xOf(Math.max(grid.west, west - dx))), i1 = Math.ceil(xOf(Math.min(grid.west + (grid.nx - 1) * grid.dLon, east + dx)));
+  const j0 = Math.floor(Math.max(mercatorY(north) - dy, mercatorY(grid.south + (grid.ny - 1) * grid.dLat)) / size), j1 = Math.ceil(Math.min(mercatorY(south) + dy, mercatorY(grid.south)) / size);
+  const nx = i1 - i0 + 1, ny = j1 - j0 + 1, data = { type: 'FeatureCollection', features: [] };
+  if (!(nx > 2 && ny > 2)) return { data, step };
+  // The part of the field that is seen, smoothed where its own steps would show.
+  const lats = [latitudeOf(j1 * size), latitudeOf(j0 * size)], within = (v, most) => Math.max(0, Math.min(most, v));
+  const a0 = within(Math.floor((lonOf(i0) - grid.west) / grid.dLon) - 3, grid.nx - 1), a1 = within(Math.ceil((lonOf(i1) - grid.west) / grid.dLon) + 3, grid.nx - 1), b0 = within(Math.floor((lats[0] - grid.south) / grid.dLat) - 3, grid.ny - 1), b1 = within(Math.ceil((lats[1] - grid.south) / grid.dLat) + 3, grid.ny - 1), wide = a1 - a0 + 1, tall = b1 - b0 + 1;
+  const shown = Float32Array.from({ length: 256 }, (_, code) => value(code));
+  let own = Float32Array.from({ length: wide * tall }, (_, k) => shown[codes[(b0 + Math.floor(k / wide)) * grid.nx + a0 + k % wide]]);
+  const share = grid.dLon / 360 / size;
+  if (share > .7) own = smooth(own, wide, tall, 3);
+  const many = Math.max(1, Math.min(4, Math.round(1 / share))), at = (x, y) => {
+    if (!(x >= 0 && y >= 0 && x <= wide - 1 && y <= tall - 1)) return NaN;
+    const i = Math.min(wide - 2, x | 0), j = Math.min(tall - 2, y | 0), u = x - i, v = y - j, k = j * wide + i;
+    return (own[k] * (1 - u) + own[k + 1] * u) * (1 - v) + (own[k + wide] * (1 - u) + own[k + wide + 1] * u) * v;
+  };
+  const xs = Float64Array.from({ length: nx * many }, (_, q) => (lonOf(i0 + Math.floor(q / many) + ((q % many) + .5) / many - .5) - grid.west) / grid.dLon - a0);
+  const ys = Float64Array.from({ length: ny * many }, (_, q) => (latitudeOf((j0 + Math.floor(q / many) + ((q % many) + .5) / many - .5) * size) - grid.south) / grid.dLat - b0);
+  let values = new Float32Array(nx * ny);
+  for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) {
+    let sum = 0, n = 0;
+    for (let q = 0; q < many * many; q++) { const v = at(xs[i * many + q % many], ys[j * many + Math.floor(q / many)]); if (v === v) { sum += v; n++; } }
+    values[k] = n ? sum / n : NaN;
+  }
+  values = smooth(values, nx, ny, 2);
+  if (steps && !steps.includes(step)) {
+    // On average no closer to each other than APART pixels.
+    let slope = 0, n = 0;
+    for (let k = nx; k < values.length; k++) { const s = Math.hypot(values[k] - values[k - 1], values[k] - values[k - nx]); if (k % nx && s === s) { slope += s; n++; } }
+    step = steps.find(s => s >= slope / n * APART / CELL) ?? (n ? steps.at(-1) : steps[0]);
+  }
+  let least = Infinity, most = -Infinity;
+  for (const v of values) { if (v < least) least = v; if (v > most) most = v; }
+  const all = levels ?? Array.from({ length: most >= least ? Math.floor(most / step) - Math.ceil(least / step) + 1 : 0 }, (_, i) => (Math.ceil(least / step) + i) * step);
+  for (const level of all) for (const line of contour({ west: 0, south: 0, dLon: 1, dLat: 1, nx, ny }, values, level + 1e-4)) {
+    // Spots too small to be read are left out.
+    if (line.length < 12 && String(line[0]) === String(line.at(-1))) continue;
+    data.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: rounded(line).map(([x, y]) => [+lonOf(x + i0).toFixed(5), +latitudeOf((y + j0) * size).toFixed(5)]) }, properties: { text: text(level), main: !!levels || Math.round(level / step) % 2 === 0 } });
+  }
+  return { data, step };
+}

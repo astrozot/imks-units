@@ -4,20 +4,22 @@
 const WIDTH = 44;
 // `make(handlers)`: the frames on the map, as radarFrames; `now`: the index of
 // the latest observation; `cell(frame)`: the strip's HTML for a frame;
-// onChange(): another frame or status; onPlaying(on).
+// onChange(): another frame or status; onPlaying(on). With another observation
+// on the map one of them leads, and the other, without the strip, follows its time.
 export function createObserved({ strip, label, now, make, cell, onChange, onPlaying }) {
-  let frame = null, index = now, count = 0, made = '', quiet = 0, status = '', enabled = false;
+  let frame = null, index = now, count = 0, made = '', quiet = 0, status = '', enabled = false, leading = true;
   const place = () => { quiet = performance.now() + 150; strip.scrollLeft = index * WIDTH + WIDTH / 2; };
   function show(f, i, all) {
     const key = all.map(x => `${x.time}${x.lead ? '+' : ''}`).join(), fresh = key !== made, moved = i !== index;
     frame = f; index = i; count = all.length;
     if (!enabled) return;
+    if (!leading) { onChange(); return; }
     if (fresh) { made = key; strip.innerHTML = all.map(cell).join(''); strip.setAttribute('aria-valuemax', String(count - 1)); }
     strip.setAttribute('aria-valuenow', String(i));
     if (fresh || moved) place();
     onChange();
   }
-  const layer = make({ onFrame: show, onStatus: text => { status = text; onChange(); }, onPlaying });
+  const layer = make({ onFrame: show, onStatus: text => { status = text; onChange(); }, onPlaying: on => { if (leading) onPlaying(on); } });
   const to = i => { layer.setPlaying(false); if (count) layer.show(Math.max(0, Math.min(count - 1, i))); };
   const handlers = {
     onscroll() {
@@ -32,15 +34,23 @@ export function createObserved({ strip, label, now, make, cell, onChange, onPlay
   // The cells again: the strip taken over, another language, or another place's clock.
   function render() { made = ''; if (count) show(frame, index, layer.frames); else strip.replaceChildren(); }
   return {
-    setEnabled(on) {
-      if (on === enabled) return;
-      enabled = on;
-      if (on) { Object.assign(strip, handlers); strip.setAttribute('aria-label', label); render(); }
+    setEnabled(on, leads = true) {
+      if (on === enabled && (!on || leads === leading)) return;
+      if (on && enabled) layer.setPlaying(false);
+      enabled = on; leading = leads;
+      if (on && leads) { Object.assign(strip, handlers); strip.setAttribute('aria-label', label); render(); }
       layer.setEnabled(on);
+    },
+    // The frame nearest to a time.
+    follow(time) {
+      const all = layer.frames; if (!enabled || leading || !all.length) return;
+      const i = all.reduce((a, f, k) => Math.abs(f.time - time) < Math.abs(all[a].time - time) ? k : a, 0);
+      if (i !== index) layer.show(i);
     },
     toggle: () => layer.setPlaying(!layer.playing),
     latest: () => to(now),
-    render() { if (enabled) render(); },
+    render() { if (enabled && leading) render(); },
+    get playing() { return layer.playing; },
     get frame() { return frame; },
     get index() { return index; },
     get status() { return status; },

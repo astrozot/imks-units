@@ -37,7 +37,7 @@
       <button id="here" type="button" class="icon" aria-label="My location" title="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
     </div>
     <button id="open-maps" type="button" aria-haspopup="dialog"><span id="map-sign"></span><span id="map-name"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke-linejoin="round"/></svg></button>
-    <select id="variant" aria-label="Wind height" translate="no" hidden></select>
+    <div id="extras" hidden><button id="second" type="button" translate="no" hidden><span id="second-sign"></span><span id="second-name"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button><select id="variant" aria-label="Wind height" translate="no" hidden></select><select id="variant-2" translate="no" hidden></select></div>
     <div id="almanac-name" translate="no"><button id="almanac-place" type="button"></button><button type="button" class="star" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.500 2.600 5.400 5.900.800-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900L3.500 9.700l5.900-.800Z" stroke-linejoin="round"/></svg></button></div>
     <p id="map-note" role="status"></p>
     <div id="search-shade" hidden></div>
@@ -72,9 +72,10 @@
       <h3>Units</h3>
       <label>Temperature <select id="unit-temperature" translate="no"></select></label>
       <label>Wind <select id="unit-wind" translate="no"></select></label>
+      <label>Heights <select id="unit-height" translate="no"></select></label>
       <h3>Hours</h3>
       <label>Yesterday too <input type="checkbox" id="yesterday"></label>
-      <label>Freezing level, m <input type="checkbox" data-row="freezing"></label>
+      <label>Freezing level <input type="checkbox" data-row="freezing"></label>
       <label>Humidity, % <input type="checkbox" data-row="humidity"></label>
       <label>Visibility, km <input type="checkbox" data-row="visibility"></label>
       <h3>Panorama</h3>
@@ -88,6 +89,8 @@
       <h3>Sources</h3>
       <p class="sources" translate="no">MeteoSwiss ICON-CH1 · ItaliaMeteo–ARPAE ICON-2I · ECMWF IFS · DWD ICON · MeteoSwiss ICON-CH2 · Météo-France AROME · NOAA GFS · <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0) · Copernicus CAMS · Copernicus Marine · <a href="https://radar.protezionecivile.it/">Radar-DPC</a> (CC BY-SA 4.0) · <a href="https://www.eumetnet.eu/observations/opera-radar-animation/">EUMETNET OPERA</a> (CC BY 4.0) · © <a href="https://view.eumetsat.int/">EUMETSAT</a>, Meteosat · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · <a href="https://mapterhorn.com/attribution/">Mapterhorn</a> · ESA WorldCover · <a href="https://eubucco.com/">EUBUCCO</a> (ODbL), Provincia autonoma di Trento · <a href="https://photon.komoot.io/">Photon</a> · Stations: <a href="https://www.eumetnet.eu/">EUMETNET MeteoGate</a> (CC BY 4.0), MeteoSwiss, GeoSphere Austria (CC BY 4.0), <a href="https://meteohub.agenziaitaliameteo.it/">ItaliaMeteo MeteoHub</a> (CC BY 4.0), MeteoNetwork, Meteo Alto Adige, Meteotrentino, ARPA Veneto, ARPA Lombardia, Meteocat, JMA, <a href="https://iem.weather.im/">Iowa Environmental Mesonet</a>, NOAA GHCN-Daily, WMO OSCAR, Climate: ERA5, ERA5-Land (Copernicus Climate Change Service, ECMWF), <a href="https://meteostat.net/">Meteostat</a> (CC BY 4.0), EU-DEM</p>
       <p class="sources"><span translate="no">Aer · © 2026–2027 Marco Lombardi</span> · <a href="https://github.com/astrozot/imks-units/blob/main/LICENSE">Licence</a> · <a href="https://github.com/astrozot/imks-units">Source code</a></p>
+      <h3>Two maps together</h3>
+      <p>In the list of maps, hold one down to add it to the one shown. One of the two gives the colours and the other goes over it as lines of equal value, as arrows or as moving wind; rain goes over clouds. With the radar or the satellite, a forecast is that for the time of the picture; with the weather stations, that for now.</p>
       <h3>Rain</h3>
       <p>Colours show how much rain the finest forecast for the map expects. The fewer the holes, the likelier the rain: the chance comes from many forecasts: around the Alps 11 to 21 by MeteoSwiss for five days, elsewhere and later 51 by ECMWF. After about a week only the chance is shown.</p>
       <h3>Rain radar</h3>
@@ -156,7 +159,7 @@
     <button type="button" data-view="options" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg><span>Options</span></button>
   </nav>
 
-  <dialog id="maps" aria-label="Map layer"><div id="layers" role="radiogroup" aria-label="Map layer"></div></dialog>
+  <dialog id="maps" aria-label="Map layer"><p id="maps-hint">Hold a map down to add it to the one shown</p><div id="layers" role="radiogroup" aria-label="Map layer"></div></dialog>
   <dialog id="picker" aria-labelledby="picker-title"><div class="sheet-head"><h2 id="picker-title">Choose a place on the map</h2><button type="button" class="icon close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p id="picker-note" role="status"></p><div id="picker-map"></div><p class="map-credit" translate="no"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p></dialog>
   <dialog id="station" aria-labelledby="station-name"><div class="sheet-head"><h2 id="station-name" translate="no"></h2><button type="button" class="icon close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="sheet-body" translate="no"></div></dialog>
   <script src="../js/startup.js" data-worker="sw.js"></script>

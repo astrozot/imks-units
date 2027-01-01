@@ -36,6 +36,24 @@ export function fogOf(state) {
   const thick = Math.max(0, Math.min(1, Math.log(CLEAR_FROM / v) / Math.log(10)));
   return { density: CONTRAST / Math.max(v, 30) - CONTRAST / CLEAR_FROM, depth: Math.round(650 - 500 * thick) };
 }
+// How well what has a name shows through the fog or the rain as they are drawn
+// (terrainrender.js's veilTo and veilAbove), from an eye `lift` m above the
+// ground: a function of its direction's sine of the altitude and of its distance
+// in m (Infinity: in the sky) → 0 (gone) to 1; or null when nothing hides it.
+export function shownThrough(state, lift = 0) {
+  const fog = fogOf(state), rain = state?.active && state.visibility ? CONTRAST / state.visibility : 0;
+  if (!fog && !rain) return null;
+  // The air above height h, or the ground itself below the layer's foot.
+  const column = h => h < 0 ? h : fog.depth * (1 - Math.exp(-h / fog.depth));
+  const lost = (up, distance) => {
+    if (distance === Infinity) return rain ? 0 : up <= -.02 ? 60 : fog.density * (fog.depth * Math.exp(-Math.max(lift, 0) / fog.depth) + Math.max(-lift, 0)) / (.02 + up);
+    if (rain) return rain * distance;
+    const rise = up * distance;
+    return fog.density * distance * (Math.abs(rise) < 1 ? Math.exp(-Math.max(lift, 0) / fog.depth) : (column(lift + rise) - column(lift)) / rise);
+  };
+  // Less than 2 % of contrast is not seen; from a quarter on a name shows in full.
+  return (up, distance) => Math.max(0, Math.min(1, (Math.exp(-lost(up, distance)) - .02) / .23));
+}
 // How wet the streets are, 0 (dry) to 1, from the hours of a forecast before
 // `date`. Rain, and snow that melts, leaves a film of at most FILM mm; that
 // dries with warmth, dry air, wind and the Sun (rates by rule of thumb: an hour

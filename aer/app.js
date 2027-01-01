@@ -11,16 +11,16 @@ import { createPrecipitation } from '../js/precipitation.js';
 import { dayChart, columns } from './daychart.js';
 import { intervals, rainInterval, holding, daysAhead } from './confidence.js';
 import { uvCell, airCell } from '../terra/weather-ui.js';
-import { TEMPERATURES, WINDS, setUnits, warmth, windy, windUnit, leastWind, inUnits, chartHours, marksOf } from './units.js';
+import { TEMPERATURES, WINDS, HEIGHTS as LENGTHS, setUnits, warmth, windy, windUnit, leastWind, heightUnit, roughly, inUnits, chartHours, marksOf } from './units.js';
 import { rainAt } from '../terra/weather-pack.js';
 import { searchWorld, KINDS } from '../terra/search.js';
 import { parseCoordinates, formatCoordinates } from '../terra/coordinates.js';
 import { APP_SHELL_VERSION, WEATHER_PACK } from './config.js';
 import { placeTime, HOUR, DAY } from './place-time.js';
 import { packAhead } from './pack-ahead.js';
-import { weatherMap, placePicker, viewOf } from './map.js';
+import { weatherMap, placePicker, viewOf, FINE } from './map.js';
 import { RATES, ratePlace, rainGradient, chanceAlone, cover, ranks, inkOf, SIDE } from './rain.js';
-import { SCALES, gradientOf, cloudColor, riskColor, fogColor, pollenColor } from './fields.js';
+import { SCALES, CLASSES, SKY, gradientOf, cloudColor, riskColor, fogColor, pollenColor } from './fields.js';
 import { symbol } from './symbols.js';
 import { createObserved } from './observed.js';
 import { satelliteFrames, PAST as SATELLITE_NOW } from './satellite.js';
@@ -88,6 +88,8 @@ const POLLENS = { '': 'All kinds', alder: 'Alder', birch: 'Birch', grass: 'Grass
 let kind = Object.hasOwn(POLLENS, remembered('pollen', '')) ? remembered('pollen', '') : '';
 // Of the stations, one quantity.
 let measured = Object.hasOwn(STATION_SHOWS, remembered('measured', '')) ? remembered('measured', '') : 'temperature';
+// What can be chosen of a map, if anything.
+const choiceOf = name => WINDY.includes(name) ? 'height' : name === 'pollen' ? 'kind' : name === 'stations' ? 'measured' : null;
 // A map's layers in the pack, the one whose times it has first.
 const packed = name => WINDY.includes(name) ? [`wind${height}`] : name === 'fog' ? ['fog', 'cloud'] : name === 'pollen' && kind ? [`pollen-${kind}`] : [MAPS[name]?.[1]].filter(Boolean);
 const signOf = name => `<svg viewBox="0 0 24 24" stroke-linejoin="round" aria-hidden="true">${MAPS[name][2]}</svg>`;
@@ -96,7 +98,7 @@ const START = { name: 'Riva del Garda', lat: 45.8835, lon: 10.8415 };
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 let scheme = remembered('scheme', 'auto');
 const theme = () => (scheme === 'auto' ? darkScheme.matches : scheme === 'dark') ? 'dark' : 'light';
-const units = { temperature: 'C', wind: 'kmh', ...remembered('units', {}) };
+const units = { temperature: 'C', wind: 'kmh', height: 'm', ...remembered('units', {}) };
 setUnits(units);
 // Where Aer opens: 'last', the place shown last; 'here', where one is; or a place.
 let startAt = remembered('start', 'last');
@@ -104,6 +106,9 @@ if (Number.isFinite(startAt?.lat) && Number.isFinite(startAt?.lon)) { remember('
 // Whether the hours begin with yesterday's.
 let yesterday = remembered('yesterday', false);
 let place = remembered('place', START), clock = placeTime(place.lat, place.lon), layer = Object.hasOwn(MAPS, remembered('layer', 'rain')) ? remembered('layer', 'rain') : 'rain';
+// The map shown together with it, or ''.
+let second = Object.hasOwn(MAPS, remembered('second', '')) && remembered('second', '') !== layer ? remembered('second', '') : '';
+const mapsShown = () => second ? [layer, second] : [layer];
 // The model chosen for the place, or '' for the median of all; and those of
 // the map's pack that are the same.
 const IN_PACK = { meteoswiss_icon_ch1: ['icon-ch1'], italia_meteo_arpae_icon_2i: ['icon-2i'], ecmwf_ifs: ['ecmwf', 'ecmwf-aloft', 'ecmwf-chance'] };
@@ -193,30 +198,50 @@ $('almanac-day').onchange = ({ target }) => { if (target.value && target.validit
 // ---- The rain radar and the satellite ----
 // Observations have times of their own: another strip takes the place of the
 // hours, and the time of everything else stays what it was.
+// Of both, the radar leads, as it reaches further; the satellite follows its time.
+const radarUnder = ['relief'];
 const OBSERVED = {
-  radar: { label: 'Radar time', now: RADAR_NOW, make: to => radarFrames(map, globalThis.maplibregl, { under: ['relief'], ...to }) },
-  satellite: { label: 'Time of the picture', now: SATELLITE_NOW, make: to => satelliteFrames(map, { before: 'shores', ...to }) },
+  radar: { label: 'Radar time', now: RADAR_NOW, make: to => radarFrames(map, globalThis.maplibregl, { under: radarUnder, ...to }) },
+  satellite: { label: 'Time of the picture', now: SATELLITE_NOW, make: to => satelliteFrames(map, { before: 'over-sky', ...to }) },
 };
 // The lightning of the same moment is over both, but there is none ahead.
 let lightning = null;
 let stationsLayer = null;
-const stationed = () => mapShown() && layer === 'stations';
-const observed = {}, observing = () => mapShown() && Object.hasOwn(OBSERVED, layer), watched = () => observing() ? observed[layer] : null;
+// Whose time is shown: that of an observation, or else of the stations, or else the strip's.
+const observations = () => Object.keys(OBSERVED).filter(name => mapsShown().includes(name)), fromPack = name => !Object.hasOwn(OBSERVED, name) && name !== 'stations';
+const observed = {}, observing = () => mapShown() && observations().length > 0, watched = () => observing() ? observed[observations()[0]] : null;
+const withStations = () => mapShown() && mapsShown().includes('stations'), stationed = () => withStations() && !observing();
 function showObserved() {
-  const on = observing(), name = layer;
+  const on = observing(), names = on ? observations() : [], [lead, other] = names;
   document.body.toggleAttribute('data-observed', on);
   document.body.toggleAttribute('data-stations', stationed());
   if ((on || stationed()) && playing) stop();
-  if (stationed()) { stationsLayer ||= createStationsLayer({ map, when: measuredAt, before: 'villages', theme, onChange: () => { if (stationed() && shown?.layer === 'stations') legend(); } }); stationsLayer.show(measured); }
-  stationsLayer?.setEnabled(stationed());
-  for (const [other, it] of Object.entries(observed)) if (!on || other !== name) it.setEnabled(false);
-  lightning?.off();
+  if (withStations()) { stationsLayer ||= createStationsLayer({ map, when: measuredAt, before: 'villages', theme, onChange: () => { if (withStations()) legend(); } }); stationsLayer.show(measured); }
+  stationsLayer?.setEnabled(withStations());
+  for (const [name, it] of Object.entries(observed)) if (!names.includes(name)) it.setEnabled(false);
+  if (lead !== leader) { lightning?.off(); frameTime = null; leader = lead; }
   if (!on) return;
-  lightning ||= createLightning({ map, before: 'villages', onChange: () => { if (observing() && shown?.layer === layer) legend(); } });
-  observed[name] ||= createObserved({ strip: $('observed-times'), ...OBSERVED[name], onPlaying: playButton,
+  // The radar's rain is over what is in the sky, if that is there.
+  radarUnder[0] = mapsShown().some(name => SKY.includes(name)) ? 'shores' : 'relief';
+  for (const id of ['radar-a', 'radar-b']) if (map.getLayer(id) && map.getLayer(radarUnder[0])) map.moveLayer(id, radarUnder[0]);
+  lightning ||= createLightning({ map, before: 'villages', onChange: () => { if (observing()) legend(); } });
+  for (const name of names) observed[name] ||= createObserved({ strip: $('observed-times'), ...OBSERVED[name], onPlaying: on => { playButton(on); if (!on) withFrame(); },
     cell: ({ time, lead }) => `<div class="h${lead ? ' ahead' : ''}"><small class="hour"><s class="stop" style="left:22px"></s>${clock.clock(time)}</small></div>`,
-    onChange: () => { if (observing() && layer === name) { const { frame } = observed[name]; if (frame) lightning.show(frame.lead ? null : frame.time); showWhen(); if (shown?.layer === name) legend(); } } });
-  observed[name].setEnabled(true);
+    onChange: () => { if (observing() && observations().includes(name)) frameShown(name); } });
+  if (other) observed[other].setEnabled(true, false);
+  observed[lead].setEnabled(true); frameShown(lead);
+}
+// Another picture of an observation: the lightning and the other map go to its time.
+let frameTime = null, leader;
+function frameShown(name) {
+  const [lead, other] = observations(), frame = observed[lead]?.frame;
+  if (frame && other) observed[other]?.follow(frame.time);
+  if (name === lead && frame) { lightning.show(frame.lead ? null : frame.time); if (frame.time !== frameTime) { frameTime = frame.time; withFrame(); } }
+  showWhen(); legend();
+}
+function withFrame() {
+  if (!observing() || !mapsShown().some(fromPack)) return;
+  if (watched()?.playing) follow(); else { clearTimeout(drawing); drawing = setTimeout(drawMap, 60); }
 }
 function lightningLegend(box) {
   if (lightning.state === 'failed') box.append(node('small', t('The lightning is not available right now.'), 'none'));
@@ -228,13 +253,13 @@ function lightningLegend(box) {
 function satelliteLegend(box) {
   const { status } = observed.satellite, line = node('div', '', 'levels'), item = node('span'), dot = node('i');
   dot.style.background = '#7fa6d4'; item.append(dot, t('Fog and low cloud at night')); line.append(item); box.append(line);
-  lightningLegend(box);
+  if (observations()[0] === 'satellite') lightningLegend(box);
   if (status) box.append(node('small', t(status), 'none'));
-  box.append(node('small', 'EUMETSAT · Meteosat'));
+  box.append(node('small', ['EUMETSAT · Meteosat', otherTime(observed.satellite.frame?.time)].filter(Boolean).join(' · ')));
 }
 function stationsLegend(box) {
   const { state, failed, count, any } = stationsLayer;
-  box.append(node('b', inUnits(t(STATION_SHOWS[measured][0])), 'none'));
+  box.append(node('b', `${second ? `${t('Weather stations')}: ` : ''}${inUnits(t(STATION_SHOWS[measured][0]))}`, 'none'));
   if (state === 'far') { box.append(node('small', t('Zoom in to see the stations'))); return; }
   box.append(node('small', state === 'loading' && !count ? t('Looking for weather stations…') : count ? say('{1} stations: tap one for more', count) : t(failed.length && !any ? 'The weather stations are not available right now.' : 'No station here measures this')));
   const out = failed.join(', '); if (out && count) box.append(node('small', say('Not available right now: {1}', out)));
@@ -250,18 +275,38 @@ function radarLegend(box) {
   box.append(node('small', 'Radar-DPC · EUMETNET OPERA · EUMETSAT'));
 }
 
-let retry = 0;
+// The time of the forecasts: of the picture observed, of the stations' latest, or of the strip.
+const baseTime = () => observing() ? watched()?.frame?.time ?? Date.now() : stationed() ? measuredAt() ?? Date.now() : mapTime;
+// The time that a map can show nearest to another: any between two steps of those that
+// change smoothly, otherwise a step; its first or last when that is not far.
+const REACH = 3 * HOUR;
+function timeFor(name, when) {
+  const all = timesOf(name), i = all.findLastIndex(t => t <= when);
+  if (!all.length || all[i] === when) return when;
+  if (i < 0 || i === all.length - 1) { const end = all.at(i < 0 ? 0 : -1); return Math.abs(end - when) <= REACH ? end : when; }
+  return all[i + 1] - all[i] <= (BLENDED[name] ?? 0) * HOUR ? when : when - all[i] <= all[i + 1] - when ? all[i] : all[i + 1];
+}
+// What is said of a time that is not the one shown.
+const otherTime = when => when && Math.abs(when - baseTime()) >= 60e3 ? `${clock.weekday(when)} ${clock.clock(when)}` : '';
+// What is shown of the second map, as `shown` of the first.
+let also = null, retry = 0;
 async function drawMap(quick = false) {
   clearTimeout(retry);
   if (!map || !mapShown()) return;
-  if (observing() || stationed()) { const got = await weather.draw({ layer }); if (got) { shown = got; legend(); } return; }
+  const names = mapsShown(), packedOnes = names.filter(fromPack), strip = !observing() && !stationed(), fail = () => { [shown, also = null] = names.map(name => fromPack(name) ? 'failed' : { layer: name }); legend(); };
   try {
-    await pack.open(); findStops();
-    const got = await weather.draw({ layer, time: mapTime, height, kind: layer === 'pollen' ? kind : '', letters: t('HL'), prefer: IN_PACK[model], quick });
-    if (got) { const same = quick && ['layer', 'empty'].every(k => got[k] === shown?.[k]) && got.field?.name === shown?.field?.name; shown = pack.ready ? got : 'failed'; if (!same) legend(); }
-  } catch (error) { console.warn('Forecast', error); shown = 'failed'; legend(); }
+    if (packedOnes.length) { await pack.open(); findStops(); }
+    const base = baseTime(), got = await weather.draw({ maps: names.map(name => ({ layer: name, time: !fromPack(name) || strip && name === timer() ? base : timeFor(name, base) })), height, kind, letters: t('HL'), words: t, prefer: IN_PACK[model], quick });
+    if (got) {
+      if (packedOnes.length && !pack.ready) fail();
+      else {
+        const like = (a, b) => a === b || ['layer', 'as', 'empty', 'step'].every(k => a?.[k] === b?.[k]) && a?.field?.name === b?.field?.name && !otherTime(a?.time) && !otherTime(b?.time);
+        const same = quick && like(got[0], shown) && like(got[1] ?? null, also); [shown, also = null] = got; if (!same) legend();
+      }
+    }
+  } catch (error) { console.warn('Forecast', error); fail(); }
   // The pack asks again a minute after a failure.
-  clearTimeout(retry); if (shown === 'failed') retry = setTimeout(settled, 61e3);
+  clearTimeout(retry); if (shown === 'failed' || also === 'failed') retry = setTimeout(settled, 61e3);
 }
 // The map while the time moves: one drawing after the other, each of the
 // latest time, never two at once.
@@ -279,29 +324,41 @@ async function follow() {
     }
   } finally { following = false; }
 }
-const LEVELS = { storm: { words: ['Possible', 'Likely', 'Expected'], color: riskColor }, fog: { words: ['Low overcast', 'Poor visibility', 'Fog'], color: fogColor }, pollen: { words: ['Weak', 'Medium', 'Strong', 'Very strong'], color: pollenColor, middle: .5 } };
+const LEVELS = { storm: { color: riskColor }, fog: { color: fogColor }, pollen: { color: pollenColor, middle: .5 } };
 const NOTHING = { fog: 'No fog here', storm: 'No thunderstorms expected', rain24: 'No rain here', fresh24: 'No fresh snow here', sun24: 'No sunshine here', dust: 'No dust here', pollen: 'No pollen here', waves: 'No sea here', sea: 'No sea here' };
 // The legend folds into its arrow, and stays so.
 function foldLegend(on) { $('legend-box').classList.toggle('folded', on); $('fold-legend').setAttribute('aria-expanded', String(!on)); $('fold-legend').title = on ? 'Show the legend' : 'Hide the legend'; $('fold-legend').setAttribute('aria-label', $('fold-legend').title); }
 $('fold-legend').onclick = () => { const on = !$('legend-box').classList.contains('folded'); remember('folded', on); foldLegend(on); };
 foldLegend(remembered('folded', false));
 function legend() {
-  const box = $('legend');
+  const box = $('legend'), notes = new Set();
   box.replaceChildren();
-  if (!shown) return;
-  if (shown === 'failed') { box.append(node('small', t(past !== null ? 'The maps do not go back in time' : navigator.onLine === false ? 'The map needs a connection' : 'The forecast did not load'))); return; }
-  if (shown.layer === 'radar') { radarLegend(box); return; }
-  if (shown.layer === 'satellite') { satelliteLegend(box); return; }
+  for (const got of [shown, also]) if (got) { if (box.childElementCount) box.append(node('hr')); legendOf(box, got, notes); }
+  for (const note of notes) box.append(node('small', note));
+}
+// That of one map; what may be said of both alike goes to `notes`, which are at the end.
+function legendOf(box, shown, notes) {
+  if (shown === 'failed') { box.append(node('small', t(past !== null && !observing() ? 'The maps do not go back in time' : navigator.onLine === false ? 'The map needs a connection' : 'The forecast did not load'))); return; }
+  if (shown.layer === 'radar') { if (observed.radar) radarLegend(box); return; }
+  if (shown.layer === 'satellite') { if (observed.satellite) satelliteLegend(box); return; }
   if (shown.layer === 'stations') { if (stationsLayer) stationsLegend(box); return; }
-  const { amount, chance, wind } = shown, field = amount || wind || chance || shown.field, scale = shown.field && SCALES[shown.layer];
-  if (scale) {
+  const { amount, chance, wind, as } = shown, field = amount || wind || chance || shown.field, scale = shown.field && SCALES[shown.layer];
+  if (as !== 'alone') {
+    // By lines, or the moving wind without its colours.
+    if (shown.field) {
+      const line = node('div', '', 'line'), title = shown.layer === 'rain' ? 'Rain, mm/h' : scale && as === 'lines' ? scale.title : MAPS[shown.layer][0], every = shown.layer === 'pressure' ? `${map.getZoom() >= FINE ? 2 : 4} hPa` : shown.step ? `${shown.step}${{ temperature: '°', sea: '°', sun24: ' h', gusts: ` ${windUnit()}`, zero: ` ${heightUnit()}`, waves: ` ${heightUnit()}` }[shown.layer] ?? ''}` : '';
+      line.append(node('span', inUnits(t(title))));
+      if (every && as === 'lines') line.append(node('small', say('A line every {1}', every)));
+      line.classList.toggle('bare', as === 'bare'); box.append(line);
+    }
+  } else if (scale) {
     const ramp = node('i'), marks = node('div', '', 'rates inner');
     ramp.style.background = gradientOf(shown.layer, theme());
     for (const [text, v] of marksOf(shown.layer, scale.marks)) { const mark = node('span', String(text).replace('-', '−')); mark.style.left = `${scale.place(v) * 100}%`; marks.append(mark); }
     box.append(node('b', inUnits(t(scale.title))), ramp, marks);
   } else if (shown.field && LEVELS[shown.layer]) {
-    const levels = node('div', '', 'levels'), { words: names, color, middle = 0 } = LEVELS[shown.layer];
-    names.forEach((words, i) => { const level = node('span'), dot = node('i'); dot.style.background = `rgb(${color(i + 1 + middle, theme()).slice(0, 3)})`; level.append(dot, t(words)); levels.append(level); });
+    const levels = node('div', '', 'levels'), { color, middle = 0 } = LEVELS[shown.layer];
+    CLASSES[shown.layer].forEach((words, i) => { const level = node('span'), dot = node('i'); dot.style.background = `rgb(${color(i + 1 + middle, theme()).slice(0, 3)})`; level.append(dot, t(words)); levels.append(level); });
     box.append(levels);
   } else if (shown.field) for (const [words, low] of [['Low cloud', 100], ['Middle and high cloud', 0]]) {
     const veil = node('i', '', 'veil'), color = (cover, [r, g, b, a] = cloudColor(cover, low && cover, theme())) => `rgba(${r},${g},${b},${a / 255})`;
@@ -330,16 +387,17 @@ function legend() {
   if (shown.empty && NOTHING[shown.layer]) box.append(node('small', t(NOTHING[shown.layer]), 'none'));
   // The 24 hours of a total.
   const stamp = when => `${clock.weekday(when)} ${clock.clock(when)}`;
-  if (shown.field && (/24$/.test(shown.layer) || shown.layer === 'pollen')) box.append(node('small', `${stamp(mapTime)} – ${stamp(mapTime + DAY)}`, 'span'));
-  if (past !== null) { box.append(node('small', t('The maps do not go back in time'))); return; }
-  box.append(node('small', field ? say('{1}, run of {2}', field.name, `${clock.weekday(field.run)} ${clock.clock(field.run)}`) : t(tooFar() ? 'Only the chance of rain reaches this far' : 'No forecast here at this time')));
+  if (shown.field && (/24$/.test(shown.layer) || shown.layer === 'pollen')) box.append(node('small', `${stamp(shown.time)} – ${stamp(shown.time + DAY)}`, 'span'));
+  else if (field && otherTime(shown.time)) box.append(node('small', otherTime(shown.time), 'span'));
+  if (past !== null && !observing()) { notes.add(t('The maps do not go back in time')); return; }
+  notes.add(field ? say('{1}, run of {2}', field.name, `${clock.weekday(field.run)} ${clock.clock(field.run)}`) : t(tooFar(shown) ? 'Only the chance of rain reaches this far' : 'No forecast here at this time'));
 }
 const mapView = () => ({ ...viewOf(map), prefer: IN_PACK[model] });
 // Whether the time is past the end of the layer, and of the rain (some end sooner).
-const tooFar = () => [packed(layer)[0], 'rain'].every(name => mapTime > pack.times(name, mapView()).at(-1));
+const tooFar = ({ layer, time }) => [packed(layer)[0], 'rain'].every(name => time > pack.times(name, mapView()).at(-1));
 // Rain comes ahead for everyone; of the other layers the one shown, then
 // the one looked at before it.
-const wanted = () => [...new Set([layer, 'rain', remembered('before', 'rain')].flatMap(packed))];
+const wanted = () => [...new Set([...mapsShown(), 'rain', remembered('before', 'rain')].flatMap(packed))];
 const settled = () => drawMap().then(() => { if (map && mapShown() && !observing() && !stationed()) ahead(mapView(), wanted()); });
 function showScheme() {
   const now = theme(), root = document.documentElement;
@@ -352,30 +410,71 @@ darkScheme.addEventListener('change', showScheme);
 $('layers').innerHTML = Object.entries(MAPS).map(([name, [words]]) => `${GROUPS[name] ? `<h3>${GROUPS[name]}</h3>` : ''}<button type="button" role="radio" data-layer="${name}">${signOf(name)}<span>${words}</span></button>`).join('');
 const layerButtons = [...$('layers').querySelectorAll('button')];
 function showLayer() {
-  for (const b of layerButtons) b.setAttribute('aria-checked', String(b.dataset.layer === layer));
+  for (const b of layerButtons) { const added = b.dataset.layer === second; b.setAttribute('aria-checked', String(b.dataset.layer === layer)); b.toggleAttribute('data-second', added); if (added) b.setAttribute('aria-description', t('Shown together')); else b.removeAttribute('aria-description'); }
   $('map-sign').innerHTML = signOf(layer); $('map-name').textContent = MAPS[layer][0];
+  $('second').hidden = !second;
+  if (second) { $('second-sign').innerHTML = signOf(second); $('second-name').textContent = t(MAPS[second][0]); $('second').setAttribute('aria-label', say('Remove {1}', t(MAPS[second][0]))); $('second').title = $('second').getAttribute('aria-label'); }
   showVariants();
 }
-// The height of the wind, the kind of pollen or what the stations show: one list for all.
+// The height of the wind, the kind of pollen or what the stations show: a list for each of the maps that has one.
+const CHOICES = {
+  height: ['Wind height', () => HEIGHTS.map(h => [h, h ? `${(heightUnit() === 'm' ? h : roughly(h)).toLocaleString(getLanguage())} ${heightUnit()}` : t('Ground')]), () => height],
+  measured: ['What the stations show', () => Object.entries(STATION_SHOWS).map(([name, [words]]) => [name, inUnits(t(words))]), () => measured],
+  kind: ['Kind of pollen', () => Object.entries(POLLENS).map(([name, words]) => [name, t(words)]), () => kind],
+};
+const variants = [$('variant'), $('variant-2')];
 function showVariants() {
-  const box = $('variant'), windy = WINDY.includes(layer), stations = layer === 'stations';
-  box.hidden = !windy && !stations && layer !== 'pollen';
-  if (box.hidden) return;
-  box.setAttribute('aria-label', t(windy ? 'Wind height' : stations ? 'What the stations show' : 'Kind of pollen'));
-  box.innerHTML = (windy ? HEIGHTS.map(h => [h, h ? `${h.toLocaleString(getLanguage())} m` : t('Ground')]) : stations ? Object.entries(STATION_SHOWS).map(([name, [words]]) => [name, inUnits(t(words))]) : Object.entries(POLLENS).map(([name, words]) => [name, t(words)])).map(([value, words]) => `<option value="${value}">${words}</option>`).join('');
-  box.value = String(windy ? height : stations ? measured : kind);
+  const choices = [...new Set(mapsShown().map(choiceOf).filter(Boolean))];
+  variants.forEach((box, i) => {
+    box.hidden = !choices[i]; box.dataset.choice = choices[i] ?? '';
+    if (box.hidden) return;
+    const [words, list, now] = CHOICES[choices[i]];
+    box.setAttribute('aria-label', t(words));
+    box.innerHTML = list().map(([value, words]) => `<option value="${value}">${words}</option>`).join('');
+    box.value = String(now());
+  });
+  $('extras').hidden = !second && !choices.length;
 }
-$('variant').onchange = ({ target }) => { if (layer === 'stations') { measured = target.value; remember('measured', measured); stationsLayer?.show(measured); return; } if (layer === 'pollen') { kind = target.value; remember('pollen', kind); } else { height = +target.value; remember('height', height); } settled(); };
+for (const box of variants) box.onchange = () => {
+  const { value, dataset: { choice } } = box;
+  if (choice === 'measured') { measured = value; remember('measured', measured); stationsLayer?.show(measured); return; }
+  if (choice === 'kind') { kind = value; remember('pollen', kind); } else { height = +value; remember('height', height); }
+  settled();
+};
 // A click from the keyboard has no detail; the focus ring is for the keyboard only.
 $('open-maps').onclick = event => { $('maps').classList.toggle('tapped', event.detail > 0); $('maps').showModal(); $('layers').querySelector('[aria-checked=true]').focus(); };
 $('maps').addEventListener('keydown', () => $('maps').classList.remove('tapped'));
 $('layers').onkeydown = event => { const s = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key], all = layerButtons; if (s) { event.preventDefault(); all[(all.indexOf(document.activeElement) + s + all.length) % all.length].focus(); } };
+// The maps to show from now on: one, or two together.
+function showMaps(first, other = '') {
+  if (first !== layer) remember('before', layer);
+  layer = first; second = other === first ? '' : other; remember('layer', layer); remember('second', second);
+  showLayer(); showObserved(); if (hours.length) placeStrip(); showWhen(); settled();
+}
+// Held down, a map is added to the one shown; one of two that is held goes away.
+const together = name => name === second ? showMaps(layer) : name === layer ? showMaps(second || layer) : showMaps(layer, name);
+$('second').onclick = () => { showMaps(layer); $('open-maps').focus({ preventScroll: true }); };
+const HOLD_MS = 450;
+let holdTimer = 0, holdAt = null, wasHeld = false;
+const holdDone = () => { clearTimeout(holdTimer); wasHeld = true; const { name } = holdAt; holdAt = null; together(name); };
+const letGo = () => { clearTimeout(holdTimer); holdAt = null; };
+$('layers').onpointerdown = event => {
+  const b = event.target.closest('[data-layer]'); letGo(); wasHeld = false;
+  if (!b || event.button) return;
+  holdAt = { x: event.clientX, y: event.clientY, when: event.timeStamp, name: b.dataset.layer }; holdTimer = setTimeout(holdDone, HOLD_MS);
+};
+$('layers').onpointermove = event => { if (holdAt && Math.hypot(event.clientX - holdAt.x, event.clientY - holdAt.y) > 10) letGo(); };
+// The list stays until the finger leaves it, and a little more, so that no tap falls through to the map.
+// On a busy page the finger may be gone before the timer is heard.
+$('layers').onpointerup = $('layers').onpointercancel = event => { if (holdAt && event.type === 'pointerup' && event.timeStamp - holdAt.when >= HOLD_MS) holdDone(); letGo(); if (wasHeld) setTimeout(() => $('maps').close(), 50); };
+$('layers').onpointerleave = letGo;
+$('layers').oncontextmenu = event => event.preventDefault();
 $('layers').onclick = event => {
   const b = event.target.closest('[data-layer]'); if (!b) return;
-  if (b.dataset.layer !== layer) remember('before', layer);
+  if (wasHeld) { wasHeld = false; return; }
   $('maps').close();
-  layer = b.dataset.layer; remember('layer', layer);
-  showLayer(); showObserved(); if (hours.length) placeStrip(); showWhen(); settled();
+  // With a key held down instead: the same from a mouse or the keyboard.
+  if (event.shiftKey || event.metaKey || event.ctrlKey) together(b.dataset.layer); else showMaps(b.dataset.layer);
 };
 showLayer();
 
@@ -547,18 +646,22 @@ const timeOf = cell => { const c = Math.max(0, Math.min(hours.length - 1, cell))
 // no map, and the legend says so).
 // `own`: the map's times; `stops`: where the strip rests; `mapTime`: the time shown.
 const BLENDED = { temperature: 3, zero: 3, wind: 3, motion: 3, pressure: 3, snow: 3, air: 3, waves: 3, sea: 12 };
+// The map that the strip rests at the times of: of two, one that has only its own steps, as the other can go there too.
+const timer = () => mapsShown().find(name => fromPack(name) && !BLENDED[name]) ?? mapsShown().find(fromPack) ?? layer;
 let own = [], stops = [], stopsKey = '', mapTime = time;
-const between = when => { const i = own.findLastIndex(t => t <= when), gap = own[i + 1] - own[i]; return own[i] !== when && gap <= (BLENDED[layer] ?? 0) * HOUR; };
+const between = when => { const i = own.findLastIndex(t => t <= when), gap = own[i + 1] - own[i]; return own[i] !== when && gap <= (BLENDED[timer()] ?? 0) * HOUR; };
 const timeShown = when => between(when) ? when : nearestStop(when);
 // The strip under a finger or still running on, and the time that plays.
 let dragging = false, held = false, landing = 0, playing = 0, halt = null;
 const moving = () => dragging || playing > 0;
 const nearestStop = when => stops.length ? stops.reduce((a, b) => Math.abs(b - when) < Math.abs(a - when) ? b : a) : nearest(when)?.t ?? when;
+function timesOf(name) {
+  const at = pack.times(packed(name)[0], mapView()), last = at.at(-1) ?? -Infinity;
+  return name === 'rain' ? [...at, ...pack.times('chance', mapView()).filter(t => t > last)] : at;
+}
 function findStops() {
-  if (!hours.length || !map || Object.hasOwn(OBSERVED, layer) || layer === 'stations') return;
-  let at = pack.times(packed(layer)[0], mapView());
-  if (layer === 'rain') { const last = at.at(-1) ?? -Infinity; at = [...at, ...pack.times('chance', mapView()).filter(t => t > last)]; }
-  at = at.filter(t => t >= hours[0].t && t <= hours.at(-1).t);
+  if (!hours.length || !map || !mapsShown().every(fromPack)) return;
+  const at = timesOf(timer()).filter(t => t >= hours[0].t && t <= hours.at(-1).t);
   own = at;
   const last = at.at(-1) ?? -Infinity, next = [...at, ...hours.map(h => h.t).filter(t => t > last || between(t))].sort((a, b) => a - b), key = [at, next].join('|');
   if (key === stopsKey) return;
@@ -725,7 +828,7 @@ $('play').onclick = () => {
     // Over the map an hour lasts as long, or for those with times of their own only, the way from one to the next.
     if (mapShown()) {
       const i = stops.findLastIndex(t => t <= moment), next = stops[i + 1], end = halt ?? stops.at(-1);
-      const cell = next === undefined ? Infinity : cellOf(moment) + passed * (BLENDED[layer] ? 1 : cellOf(next) - cellOf(stops[i] ?? moment));
+      const cell = next === undefined ? Infinity : cellOf(moment) + passed * (BLENDED[timer()] ? 1 : cellOf(next) - cellOf(stops[i] ?? moment));
       if (!(cell < cellOf(end)) || document.hidden) { const last = document.hidden ? moment : end; stop(); return setTime(last ?? moment); }
       strip.classList.add('gliding'); setTime(timeOf(cell), { running: true, free: true }); playing = requestAnimationFrame(step); return;
     }
@@ -742,7 +845,7 @@ $('play').onclick = () => {
 // ---- Hours and days ----
 // The rows one can add under the hours: what they are called, and their value.
 const ROWS = {
-  freezing: [() => `${Math.round(warmth(0))} ${TEMPERATURES[units.temperature] ?? '°C'}, m`, h => h.freezingLevel == null ? '' : Math.round(h.freezingLevel / 50) * 50],
+  freezing: [() => `${Math.round(warmth(0))} ${TEMPERATURES[units.temperature] ?? '°C'}, ${heightUnit()}`, h => h.freezingLevel == null ? '' : roughly(h.freezingLevel)],
   humidity: [() => t('humid. %'), h => h.humidity == null ? '' : Math.round(h.humidity)],
   visibility: [() => t('visib. km'), h => h.visibility == null ? '' : h.visibility < 9950 ? (h.visibility / 1000).toFixed(1) : Math.round(h.visibility / 1000)],
 };
@@ -904,7 +1007,7 @@ function goBack(when) {
   const now = when === null || when > Date.now() - HOUR;
   past = now ? null : Math.floor(Math.max(EARLIEST, when) / HOUR) * HOUR; then = null; live = now;
   if (!now) time = moment = past;
-  load({ keepTime: !now }); stationsPage.update(); if (stationed()) stationsLayer.refresh(); settled();
+  load({ keepTime: !now }); stationsPage.update(); if (withStations()) stationsLayer.refresh(); settled();
 }
 const stepPast = by => { const from = past === null ? Date.now() : document.body.dataset.view === 'stations' ? measuredAt() ?? Date.now() : past, day = clock.dayOf(from); goBack(clock.at(day + by, Math.floor(clock.hourOf(from)))); };
 $('past-before').onclick = () => stepPast(-1);
@@ -976,7 +1079,7 @@ async function refresh() {
 function tick() {
   if (live && hours.length && !document.hidden && !moving() && grip === null) toNow({ still: true });
   showAlmanac();
-  stationsPage.update(); if (stationed() && !document.hidden) stationsLayer.update();
+  stationsPage.update(); if (withStations() && !document.hidden) { stationsLayer.update(); if (stationed() && second) settled(); }
   refresh();
 }
 setInterval(tick, 60e3);
@@ -988,7 +1091,7 @@ addEventListener('online', () => { tried = 0; if (!loaded) load(); else refresh(
 let elevation = null;
 const climatePage = createClimatePage({ section: $('climate'), say, place: () => ({ ...place, name: nameOf(place), ground: skylineNow()?.ground ?? elevation }), remembered, remember });
 const stationsPage = createStationsPage({ when: measuredAt, section: $('stations'), sheet: $('station'), say, compass, clock: () => clock, place: () => ({ ...place, name: nameOf(place), ground: skylineNow()?.ground ?? elevation }),
-  onMap: () => { if (layer !== 'stations') remember('before', layer); layer = 'stations'; remember('layer', layer); remember('camera', { center: [place.lon, place.lat], zoom: Math.max(9, remembered('camera', null)?.zoom ?? 9) }); map?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(9, map.getZoom()) }); showLayer(); showView('map'); },
+  onMap: () => { if (layer !== 'stations') remember('before', layer); layer = 'stations'; second = ''; remember('layer', layer); remember('second', ''); remember('camera', { center: [place.lon, place.lat], zoom: Math.max(9, remembered('camera', null)?.zoom ?? 9) }); map?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(9, map.getZoom()) }); showLayer(); showView('map'); },
   onPlace: s => { choose({ name: s.name, lat: +s.lat.toFixed(5), lon: +s.lon.toFixed(5) }); showView('forecast'); } });
 
 // ---- Choosing a place ----
@@ -1123,12 +1226,14 @@ $('here').onclick = $('locate').onclick = () => {
 };
 
 // ---- The options ----
-// Everything that says a temperature or a wind, again.
+// Everything that says a temperature, a wind or a height, again.
 function showUnits() {
   setUnits(units); showVariants(); if (hours.length) { render(); sameTime(); }
-  legend(); stationsPage.render(); climatePage.render(); if (stationed()) stationsLayer.show(measured);
+  legend(); stationsPage.render(); climatePage.render(); if (withStations()) stationsLayer.show(measured);
+  // The numbers on the lines.
+  if (second) settled();
 }
-for (const [what, list] of [['temperature', TEMPERATURES], ['wind', WINDS]]) {
+for (const [what, list] of [['temperature', TEMPERATURES], ['wind', WINDS], ['height', LENGTHS]]) {
   const box = $(`unit-${what}`);
   box.append(...Object.entries(list).map(([value, sign]) => Object.assign(node('option', [sign].flat()[0]), { value })));
   box.value = units[what]; if (!box.value) box.value = units[what] = Object.keys(list)[0];
@@ -1162,7 +1267,7 @@ function startHere() {
 }
 
 
-onLanguageChange(() => { showVariants(); if (layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); stationsPage.render(); showPast(); climatePage.render(); showStart(); });
+onLanguageChange(() => { showLayer(); if (second || layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); stationsPage.render(); showPast(); climatePage.render(); showStart(); });
 load();
 if (startAt === 'here') startHere();
 
@@ -1170,4 +1275,4 @@ if (startAt === 'here') startHere();
 if ('serviceWorker' in navigator) offerUpdates(navigator.serviceWorker.register('./sw.js'), { version: APP_SHELL_VERSION, box: $('update') });
 // For tests.
 export { map, picker, panorama, observed, stationsPage, stationsLayer, climatePage, setTime, drawMap, goBack };
-export const state = () => ({ place, time, moment, mapTime, stops, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded, past, then });
+export const state = () => ({ place, time, moment, mapTime, stops, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded, past, then, second, also });

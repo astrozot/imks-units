@@ -1041,10 +1041,26 @@ export function fieldAt({ shape, u, v }, lon, lat) {
 // Particles drifting with the wind, on a canvas of their own over the map
 // (the map itself is not redrawn): their speed on screen grows with the
 // wind's (PX_PER_KMH, whatever the zoom), their colour is its class. The
-// motion is sampled on a coarse screen grid when the map stops; while it
+// motion is sampled on a screen grid when the map stops and is blended between
+// its points, so that the trails bend smoothly around a low; while the map
 // moves, and when the page is hidden, nothing is drawn; after IDLE_MS
 // without a touch, move or new time it stops too, to spare the battery.
-const PX_PER_KMH = .9, CELL = 24, FPS = 30, IDLE_MS = 60e3, FADE = .92;
+const PX_PER_KMH = .9, CELL = 12, FPS = 30, IDLE_MS = 60e3, FADE = .92;
+// The flow ([x, y, speed] at each point of a grid) at a place in cells,
+// blended between the four points around it; those without wind are left
+// out, and where the nearest has none there is none (null).
+export function flowAt(flow, cols, rows, x, y) {
+  if (!(x >= 0 && y >= 0 && x <= cols - 1 && y <= rows - 1)) return null;
+  if (!Number.isFinite(flow[(Math.round(y) * cols + Math.round(x)) * 3])) return null;
+  const c = Math.min(cols - 2, Math.floor(x)), r = Math.min(rows - 2, Math.floor(y)), fx = x - c, fy = y - r, out = [0, 0, 0];
+  let sum = 0;
+  for (let q = 0; q < 4; q++) {
+    const k = ((r + (q >> 1)) * cols + c + (q & 1)) * 3, w = (q & 1 ? fx : 1 - fx) * (q >> 1 ? fy : 1 - fy);
+    if (!w || !Number.isFinite(flow[k])) continue;
+    out[0] += flow[k] * w; out[1] += flow[k + 1] * w; out[2] += flow[k + 2] * w; sum += w;
+  }
+  return [out[0] / sum, out[1] / sum, out[2] / sum];
+}
 // `color()`: one colour for all, instead of the classes' (Aer's).
 export function windParticles(map, { onState = () => {}, color: ink = null, idle = IDLE_MS } = {}) {
   const canvas = document.createElement('canvas');
@@ -1077,12 +1093,7 @@ export function windParticles(map, { onState = () => {}, color: ink = null, idle
     if (resized || particles.length !== count) { particles = Array.from({ length: count }, () => spawn({})); ctx.clearRect(0, 0, canvas.width, canvas.height); }
   }
   function spawn(p) { p.x = Math.random() * canvas.width / ratio; p.y = Math.random() * canvas.height / ratio; p.age = Math.floor(Math.random() * 80); p.life = 40 + Math.random() * 60; return p; }
-  function velocity(x, y) {
-    const c = Math.round(x / CELL), r = Math.round(y / CELL);
-    if (c < 0 || r < 0 || c >= cols || r >= rows) return null;
-    const k = (r * cols + c) * 3;
-    return Number.isFinite(flow[k]) ? [flow[k], flow[k + 1], flow[k + 2]] : null;
-  }
+  const velocity = (x, y) => flowAt(flow, cols, rows, x / CELL, y / CELL);
   function draw(now) {
     if (!running) return;
     frame = requestAnimationFrame(draw);
@@ -1099,7 +1110,8 @@ export function windParticles(map, { onState = () => {}, color: ink = null, idle
     for (const p of particles) {
       const vel = velocity(p.x, p.y);
       if (!vel || ++p.age > p.life) { spawn(p); p.age = 0; continue; }
-      const x = p.x + vel[0] * dt, y = p.y + vel[1] * dt, color = colorOf(vel[2]);
+      // With the wind half way: steps along the first one would spiral out of a vortex.
+      const mid = velocity(p.x + vel[0] * dt / 2, p.y + vel[1] * dt / 2) ?? vel, x = p.x + mid[0] * dt, y = p.y + mid[1] * dt, color = colorOf(vel[2]);
       if (!paths.has(color)) paths.set(color, new Path2D());
       const path = paths.get(color);
       path.moveTo(p.x * ratio, p.y * ratio); path.lineTo(x * ratio, y * ratio);

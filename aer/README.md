@@ -53,6 +53,22 @@ hours apart (12 for the sea temperature), and rest at every hour too; the hours
 without a step of their own are a little fainter. The others show their nearest
 step: between two, a shower would fade in one place and appear in another.
 
+**Two maps together**: a map held down in the list (or clicked with Shift or
+Cmd) is added to the one shown; a tap on any shows that one alone, and the second
+map's own button takes it away. `arrange` in `fields.js` says how each is shown,
+whichever came first. Wind arrows, stations and the moving wind (then without its
+colours, except with the pressure) go over the colours of the other; rain, forecast or
+measured, goes over clouds, fog or the satellite; of any other two the smoother, or the
+more used to be read so (`LINED`: pressure, then freezing level, temperature, sea…), is shown by
+lines of equal value with a light edge, and the other by its colours. The lines
+(`contourFeatures` in `pressure.js`) are drawn through a lattice of 8 pixels, as the
+forecasts are finer than that from afar and coarser from near; their step is one
+of a few (`stepsOf` in `units.js`, in the unit shown), so that they are on average 60
+pixels apart or more. Both maps show one time: that of the picture, with the radar or the satellite
+(together, the radar leads); now, with the stations; otherwise the strip's, which rests at the
+steps of the map that does not change smoothly. Where a map has no step at that time its
+nearest is shown, and the legend says which.
+
 **Rain radar** (map): what radars measured in the last two hours, every 10
 minutes, and 90 minutes ahead along the rain's motion (`../js/radar.js`,
 described in Terra's README), with a strip of times of its own; **Now** is the
@@ -253,7 +269,7 @@ rain, but the hours, the days and the panorama work.
 one is (the last place shows until the position is known), or from a place: a favourite or
 the one shown. The colours are the device's, light or dark (`data-theme`, set in
 `index.html` before anything is drawn). Temperatures are in °C or °F, winds in km/h, m/s, mph,
-knots or Beaufort (`units.js`): all is reckoned in °C and km/h, and only what is written is converted.
+knots or Beaufort, heights in metres or feet (of the wind, the freezing level, the stations and the waves; `units.js`): all is reckoned in °C, km/h and metres, and only what is written is converted.
 **Yesterday too** starts the hours and the days from yesterday's first hour; those gone by are fainter,
 without a chance of rain, and as they were forecast shortly before, not as measured. Today's row
 is then of the whole day. **Always upright** is there only where the browser can lock the
@@ -284,7 +300,10 @@ light under them. The visibility sets how dense it is; no forecast used here say
 so that is an assumption: 650 m when thin, 150 m from 1 km of visibility down. From above
 (Terra's **Height**) it is seen as a layer. With the town lights on, the fog around the eye
 takes their colour (how much is a guess), and the spots under the lamps get paler with
-softer edges. Names of stars and mountains still show.
+softer edges. Names fade with what
+they name (`shownThrough`): in Coelum they go with the star or the mountain, but for the
+one selected; in Terra they stay, dimmed, to tell what is behind the fog, and those of what
+can be seen are placed first. In rain that hides the mountains theirs do the same.
 
 ## How it works
 
@@ -324,4 +343,4 @@ softer edges. Names of stars and mountains still show.
   every hour; once one is installed the page offers **Update now**
   (`../js/updateoffer.js`, the same in the other apps).
 - Messages are in `translations.js` (Italian, French, German, Spanish).
-- Tests: `node tests/aer.mjs`, `node tests/aer-stations.mjs`, `node tests/aer-past.mjs`, and with Playwright `node tests/aer-browser.mjs`, `node tests/aer-stations-browser.mjs` and `node tests/aer-past-browser.mjs`.
+- Tests: `node tests/aer.mjs`, `node tests/aer-stations.mjs`, `node tests/aer-past.mjs`, and with Playwright `node tests/aer-browser.mjs`, `node tests/aer-two-maps-browser.mjs`, `node tests/aer-stations-browser.mjs` and `node tests/aer-past-browser.mjs`.

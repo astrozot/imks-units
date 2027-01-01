@@ -2,7 +2,7 @@
 // forecast steps, the line in words, the satellite days, storm levels, the
 // risk in words and the live lightning window.
 import assert from 'node:assert/strict';
-import { snowRamp, forecastSteps, lineText, satelliteDates, ahead, stormLevel, stormLevels, hailFlags, gridShape, riskAt, windAt, windText, windFeatures, compassName, when, chanceColor, chanceText, rainText, windField, fieldAt, cloudBands, cloudText, liveWindow, lightningTiles, fogLevel, fogLevels, fogText, snowCoverOf, snowColor, lightningPixels, LIGHTNING_COLORS, crossLattice, crossFeatures, lightningImage, failText, gridServes } from '../terra/weather-layers.js';
+import { snowRamp, forecastSteps, lineText, satelliteDates, ahead, stormLevel, stormLevels, hailFlags, gridShape, riskAt, windAt, windText, windFeatures, flowAt, compassName, when, chanceColor, chanceText, rainText, windField, fieldAt, cloudBands, cloudText, liveWindow, lightningTiles, fogLevel, fogLevels, fogText, snowCoverOf, snowColor, lightningPixels, LIGHTNING_COLORS, crossLattice, crossFeatures, lightningImage, failText, gridServes } from '../terra/weather-layers.js';
 
 // Transparent below the transition, the full tint above it; never a zero-width ramp.
 assert.deepEqual(snowRamp({ line: 1800, width: 200 }).slice(3), [1700, 'rgba(185, 214, 242, 0)', 1900, 'rgba(185, 214, 242, 1)']);
@@ -127,6 +127,14 @@ const panned = new Set(windFeatures(field, [9.03, 45.9, 9.3, 46.2], 12).features
 assert.ok(places.filter(p => p[0] > 9.03 + step12).every(p => panned.has(p.join())));
 assert.ok(windFeatures(field, [8.9, 45.9, 9.2, 46.2], 18).features.length <= 900);
 assert.deepEqual(windFeatures(field, [20, 45.9, 21, 46.2], 12).features, [], 'a view beside the grid');
+// The moving wind: around a vortex the way turns a little at a time, and a turn closes; with the nearest point only it had corners.
+{
+  const n = 9, flow = Float32Array.from({ length: n * n * 3 }, (_, k) => { const i = Math.floor(k / 3), x = i % n - 4, y = Math.floor(i / n) - 4; return [-y, x, Math.hypot(x, y)][k % 3]; });
+  let x = 5.5, y = 4, before = null, most = 0; const dt = .05;
+  for (let i = 0; i < Math.round(2 * Math.PI / dt); i++) { const v = flowAt(flow, n, n, x, y), m = flowAt(flow, n, n, x + v[0] * dt / 2, y + v[1] * dt / 2), way = Math.atan2(m[1], m[0]); if (before !== null) most = Math.max(most, Math.abs(Math.atan2(Math.sin(way - before), Math.cos(way - before)))); before = way; x += m[0] * dt; y += m[1] * dt; }
+  assert.ok(most < .06, `turns by ${most}`); assert.ok(Math.hypot(x - 5.5, y - 4) < .05, 'the turn closes');
+  flow.fill(NaN, 0, 3); assert.equal(flowAt(flow, n, n, .2, .2), null); assert.ok(flowAt(flow, n, n, .8, .8).every(Number.isFinite)); assert.equal(flowAt(flow, n, n, 8.1, 3), null); assert.deepEqual(flowAt(flow, n, n, 8, 8), [-4, 4, Math.fround(Math.hypot(4, 4))]);
+}
 const holed = windField([westerly(46, 9, 10), { ...westerly(46, 9.1, 30), wind: [null, null] }, westerly(46.1, 9, 10), westerly(46.1, 9.1, 30)], t0, 0);
 assert.equal(fieldAt(holed, 9.05, 46.05), null, 'next to a place without wind');
 

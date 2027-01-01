@@ -34,11 +34,14 @@ export function strokeSkyline(g, lines, { unit = 1, blur = 1 } = {}) {
   g.stroke(); g.restore();
 }
 
+// How strongly the name of what fog hides is still drawn.
+const HIDDEN_NAME = .6;
 // The labels worth placing, best first: the selected one, skyline summits,
 // then higher, then nearer; then villages, huts and water. vectorOf(f):
 // the label's direction (raised with the eye); the box [left, top, right,
-// bottom] where points may lie.
-export function labelCandidates(labels, project, { enabled = {}, selected = null, vectorOf = f => f.vector, box, groups = null, hidden = null }) {
+// bottom] where points may lie. seen(v, distance): 0 to 1, how well fog and rain
+// let its point be seen; names of what they hide come last, and are drawn dimmed.
+export function labelCandidates(labels, project, { enabled = {}, selected = null, vectorOf = f => f.vector, box, groups = null, hidden = null, seen = null }) {
   const [left, top, right, bottom] = box, out = [];
   for (const f of labels) {
     const group = terrainFeatureGroup(f);
@@ -47,7 +50,8 @@ export function labelCandidates(labels, project, { enabled = {}, selected = null
     const v = vectorOf(f), p = project(v);
     if (!p || hidden?.(v, f.distance) || p.x < left + 4 || p.x > right - 4 || p.y < top || p.y > bottom) continue;
     const score = f.key === selected ? -1e9 : group === 'peaks' ? -(f.skyline ? 1e6 : 0) - (f.elevation || 0) + f.distance / 400 : group === 'settlements' ? 2e5 + f.distance : group === 'cabins' ? 3e5 + f.distance : 4e5 + f.distance;
-    out.push({ f, group, ...p, score });
+    const clear = f.key === selected ? 1 : seen?.(v, f.distance) ?? 1;
+    out.push({ f, group, ...p, score: score + (clear < .05 ? 1e7 : 0), ...(clear < 1 ? { alpha: HIDDEN_NAME + (1 - HIDDEN_NAME) * clear } : {}) });
   }
   return out.sort((a, b) => a.score - b.score);
 }
@@ -153,6 +157,7 @@ export function placeLabels(g, candidates, { box, unit = 1, blur = 1, selected =
   }
   // Leaders and points, then the text over them.
   for (const { c, spot, chosen } of drawn) {
+    g.globalAlpha = c.alpha ?? 1;
     const [from, to] = spot.below ? [spot.baseline - 13 * u, c.y + 2 * u] : [spot.baseline + 4 * u, c.y - 2 * u];
     for (const [style, line] of [['rgba(0,0,0,.45)', 3 * u], [chosen ? '#ffd76a' : 'rgba(255,255,255,.85)', u]]) { g.strokeStyle = style; g.lineWidth = line; g.beginPath(); g.moveTo(c.x, from); g.lineTo(c.x, to); g.stroke(); }
     drawDot(g, c, { unit: u, chosen });
@@ -160,6 +165,7 @@ export function placeLabels(g, candidates, { box, unit = 1, blur = 1, selected =
   // A soft shadow, readable on bright sky and dark slopes.
   g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 4 * u * blur;
   for (const { c, spot, name, sub, w1, chosen } of drawn) {
+    g.globalAlpha = c.alpha ?? 1;
     g.font = font(chosen ? 700 : 600, 13); g.fillStyle = chosen ? '#ffd76a' : LABEL_COLORS[c.group];
     g.fillText(name, spot.x, spot.baseline);
     if (sub) { g.font = font(500, 11); g.fillStyle = 'rgba(255,255,255,.8)'; g.fillText(sub, spot.x + w1 + 2 * u, spot.baseline); }

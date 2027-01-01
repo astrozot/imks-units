@@ -11,6 +11,7 @@ import { showDeepObject } from './deepcatalog.js';
 // sky's colour with the time of day, stars dimmed by twilight, moonlight and
 // extinction, the Milky Way, the Sun's glare, the textured Moon with its
 // phase, and the ground in front. Always drawn on a canvas.
+import { shownThrough } from './precipitation.js';
 import { R, pen, lookAt, planetMoons, hasMoons, diskRadius, saturnRings, skyGrid, gridLabelAt, projectVector, unprojectSky, pointVector, refractVector, eachFaint, FaintHit, placeLabels, horizonToJ2000, findObject, reticle, trackedNames, binaryCenterVisible, binaryCenterSymbol, deepColor, fontFor } from './coelum.js';
 import { skyRaster, skyLight, skyColours } from './skyraster.js';
 import { terrainRaster } from './terrainraster.js';
@@ -525,6 +526,12 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   const marsLabels = marsFeatures.filter((f) => f.label || f.key === view.selected)
     .sort((a, b) => Number(b.key === view.selected)-Number(a.key === view.selected) || Number(b.major)-Number(a.major) || b.size-a.size).slice(0, 28);
   for (const feature of marsLabels) labels.push({ ...feature, size: opts.labelSize, color: MARS_COLOR, r: 2, priority: feature.key === view.selected ? -1 : 2, key: feature.key });
+  // Names fade in the fog with what they name; that selected keeps its own.
+  const through = surface && opts.atmosphere ? shownThrough(opts.terrainPrecipitation) : null;
+  if (through) for (const l of labels) {
+    const body = l.key?.startsWith('lunar:') ? 'moon' : l.key?.startsWith('mars:') ? 'mars' : null, alt = body ? objects.find(o => o.body === body)?.alt : l.alt;
+    if (Number.isFinite(alt) && (l.key || l.name) !== view.selected) l.alpha = through(Math.sin(alt * R), Infinity);
+  }
   const surfaceFeatures = [...lunarFeatures, ...marsFeatures];
   // Terrestrial features are already occlusion-tested against the mesh.
   // Project them directly, bypassing astronomical refraction and sky clipping.
@@ -533,7 +540,8 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     // Skyline summits first, then the highest within each category.
     // A first pass takes the best two per category and screen column, so a distant high
     // range does not take every label from the rest of the panorama.
-    const ranked = (opts.terrainFeatures || []).filter(feature => terrainFeatureEnabled(feature, opts.terrainAppearance) && (sun.alt >= -6 || feature.key === view.selected)).map(feature => ({ ...feature, ...proj(feature.vector) }))
+    const ranked = (opts.terrainFeatures || []).filter(feature => terrainFeatureEnabled(feature, opts.terrainAppearance) && (sun.alt >= -6 || feature.key === view.selected))
+      .map(feature => ({ ...feature, alpha: feature.key === view.selected ? 1 : through?.(feature.vector[2], feature.distance) ?? 1 })).filter(feature => feature.alpha > 0).map(feature => ({ ...feature, ...proj(feature.vector) }))
       .filter(q => onScreen(q, 8)).sort((a, b) => Number(b.key === view.selected) - Number(a.key === view.selected) || Number(b.skyline) - Number(a.skyline)
         || (b.elevation ?? b.modelElevation) - (a.elevation ?? a.modelElevation) || a.distance - b.distance);
     // Share crowded views between enabled categories, so a dense skyline
@@ -556,7 +564,7 @@ export function skyScene(frame, W, H, layers, view, ctx) {
   }
   for (const [rank, feature] of terrainFeatures.entries()) {
     const chosen = feature.key === view.selected, color = terrainFeatureColor(feature, opts.layerColors);
-    p.circle(feature.x, feature.y, chosen ? 3 : 2, { fill: color, stroke: '#17202b', width: 1 });
+    ctx.globalAlpha = feature.alpha; p.circle(feature.x, feature.y, chosen ? 3 : 2, { fill: color, stroke: '#17202b', width: 1 }); ctx.globalAlpha = 1;
     // Bilingual OSM names ("Königspitze - Gran Zebrù"): the first on the
     // label, both in the details.
     if (chosen || terrainFeatureGroup(feature) !== 'peaks' || opts.terrainAppearance?.peakLabels !== false) labels.push({ ...feature, name: feature.name.split(/ - | \/ /)[0] || feature.name, size: opts.labelSize, color, r: 3, priority: chosen ? -1 : 3, important: true, up: true, mag: rank });
@@ -570,18 +578,18 @@ export function skyScene(frame, W, H, layers, view, ctx) {
     binaryCenterSymbol(p,q.x,q.y); objects.push({...o,...q,radius:4});
   }
   let hitLabels = [];
-  const enabledLabels = labels.filter(label => opts.labelKinds?.[label.labelKind] !== false);
+  const enabledLabels = labels.filter(label => opts.labelKinds?.[label.labelKind] !== false && label.alpha !== 0);
   const visibleLabels = opts.labels ? enabledLabels : enabledLabels.filter(l => l.key?.startsWith('terrain:') || l.key && l.key === view.selected);
   if (visibleLabels.length) {
     ctx.shadowColor = '#000c'; ctx.shadowBlur = 3;
     hitLabels = placeLabels(visibleLabels, {
       W, H, size: opts.labelSize, symbols, history: view.labelHistory,
       draw: (l, x, y) => {
-        ctx.font = fontFor(l.size || opts.labelSize); ctx.textAlign = 'left';
+        ctx.font = fontFor(l.size || opts.labelSize); ctx.textAlign = 'left'; ctx.globalAlpha = l.alpha ?? 1;
         if (l.key?.startsWith('lunar:') || l.key?.startsWith('mars:')) { ctx.strokeStyle = '#08162b'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeText(l.text, x, y); }
-        ctx.fillStyle = l.color; ctx.fillText(l.text, x, y);
+        ctx.fillStyle = l.color; ctx.fillText(l.text, x, y); ctx.globalAlpha = 1;
       },
-      leader: (l, x, y) => { ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.lineTo(x, y); ctx.strokeStyle = l.color; ctx.globalAlpha = 0.6; ctx.lineWidth = 0.7; ctx.stroke(); ctx.globalAlpha = 1; },
+      leader: (l, x, y) => { ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.lineTo(x, y); ctx.strokeStyle = l.color; ctx.globalAlpha = 0.6 * (l.alpha ?? 1); ctx.lineWidth = 0.7; ctx.stroke(); ctx.globalAlpha = 1; },
     }).filter((l) => names.has(l.name));
     ctx.shadowBlur = 0;
   }

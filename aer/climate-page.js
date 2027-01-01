@@ -4,7 +4,7 @@ import { t, getLocale } from '../js/i18n.js';
 import { loadReanalysis } from '../js/weatherpast.js';
 import { seriesNear } from './station-records.js';
 import { QUANTITIES, SEASONS, prepare, yearly, baseOf, limitsOf, periodOf, change, trendOf, smooth, periodsOf, usualPeriods } from './climate.js';
-import { warmth, warmthBy } from './units.js';
+import { warmth, warmthBy, heightText } from './units.js';
 import { yearsChart, monthsChart, yearsAt, monthAt, monthX } from './climate-charts.js';
 
 const node = (tag, text = '', name = '') => { const e = document.createElement(tag); e.textContent = text; if (name) e.className = name; return e; };
@@ -28,7 +28,7 @@ export function createClimatePage({ section, say, place, remembered, remember })
 
   // ---- Where the days come from ----
   function listSources() {
-    const all = [['', say('ERA5, for {1}', place().name)], ...(stations ?? []).map((s, i) => [String(i), `${s.name} · ${away(s.distance)}${s.elevation === null ? '' : ` · ${s.elevation} m`} · ${say('since {1}', s.from)}`])];
+    const all = [['', say('ERA5, for {1}', place().name)], ...(stations ?? []).map((s, i) => [String(i), `${s.name} · ${away(s.distance)}${s.elevation === null ? '' : ` · ${heightText(s.elevation)}`} · ${say('since {1}', s.from)}`])];
     sources.replaceChildren(...all.map(([value, text]) => Object.assign(node('option', text), { value }))); sources.value = source;
   }
   async function read() {
@@ -109,7 +109,7 @@ export function createClimatePage({ section, say, place, remembered, remember })
     const more = node('details'), list = node('table'), top = node('tr'); more.append(node('summary', t('All the years in numbers'))); top.append(node('th', t('Year')), node('th', title)); list.append(top);
     for (const { year, value } of own.toReversed()) { const tr = node('tr'); tr.append(node('th', year), node('td', text(value))); list.append(tr); }
     more.append(list); parts.push(more);
-    parts.push(node('p', station ? [say('Measured at {1}, {2} away{3}.', station.name, away(station.distance), station.elevation === null ? '' : ` ${say('at {1} m', station.elevation)}`), t(about.even ? 'The temperatures are homogenised: changes of place and of instruments are taken out.' : 'A station may have been moved, or a town have grown around it: that changes a series too.')].join(' ') : t('ERA5 is ECMWF’s reconstruction of the past weather from all measurements, on a grid of 9 km for the temperature and 25 km for the rain: it has no gaps, but it smooths the mountains and the heaviest rain. Its rain is less certain before 1980. Compare it with a station.'), 'note'));
+    parts.push(node('p', station ? [say('Measured at {1}, {2} away{3}.', station.name, away(station.distance), station.elevation === null ? '' : ` ${say('at an elevation of {1}', heightText(station.elevation))}`), t(about.even ? 'The temperatures are homogenised: changes of place and of instruments are taken out.' : 'A station may have been moved, or a town have grown around it: that changes a series too.')].join(' ') : t('ERA5 is ECMWF’s reconstruction of the past weather from all measurements, on a grid of 9 km for the temperature and 25 km for the rain: it has no gaps, but it smooths the mountains and the heaviest rain. Its rain is less certain before 1980. Compare it with a station.'), 'note'));
     parts.push(node('p', say('Exceptional: what one day in a hundred went beyond in {1}, in the same part of the year. Of years with missing days only those nearly whole are used.', span(base)), 'note'));
     const from2 = node('p', '', 'sources'), link = node('a', station ? station.source : 'ERA5, ERA5-Land · Copernicus Climate Change Service, ECMWF · Open-Meteo'); link.href = station ? station.url : 'https://open-meteo.com/en/docs/historical-weather-api'; link.target = '_blank'; link.rel = 'noopener'; from2.append(link); parts.push(from2);
     body.replaceChildren(...parts); drawn = width;

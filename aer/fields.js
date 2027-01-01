@@ -2,6 +2,7 @@
 import { temperatureOf, snowOf, rainOf, stormOf, visibilityOf, groundOf, sunOf, pressureOf, airOf, dustOf, pollenOf, waveOf, speedOf, NONE } from '../terra/weather-pack.js';
 import { mixStops } from '../terra/weather-layers.js';
 import { sampler, mercatorY, latitudeOf } from './rain.js';
+import { warmth, windy, high, heightUnit, stepsOf } from './units.js';
 
 // °C → colour, in clear steps of hue: violet and blue for frost, a pale turn
 // at zero, green, yellow from 15, orange and red for heat.
@@ -134,6 +135,31 @@ const seaSampler = ({ grid: { west, south, dLon, dLat, nx, ny }, codes }) => {
   return at;
 };
 const AT_SEA = ['waves', 'sea'];
+// ---- Two maps together ----
+// How each is shown: 'alone', as by itself; 'lines', by lines of equal value;
+// 'bare', the moving wind without its colours. Arrows, trails and stations
+// leave room for the colours of any other map. Rain and what is in the sky
+// go over each other, as they do outside. Of two others the later in LINED,
+// the smoother or the more used to be read from lines, leaves the colours to the other.
+const LINED = ['satellite', 'radar', 'rain', 'cloud', 'fog', 'storm', 'snow', 'pollen', 'fresh24', 'rain24', 'dust', 'sun24', 'gusts', 'air', 'waves', 'sea', 'temperature', 'zero', 'pressure'];
+export const SKY = ['satellite', 'cloud', 'fog'], FALLING = ['radar', 'rain'];
+export function arrange([first, second]) {
+  const alone = { [first]: 'alone', ...(second && { [second]: 'alone' }) }, both = [first, second], one = names => both.some(name => names.includes(name));
+  if (!second || one(['wind', 'stations']) || one(SKY) && one(FALLING)) return alone;
+  if (one(['motion'])) return { ...alone, ...(one(['pressure']) ? { pressure: 'lines' } : { motion: 'bare' }) };
+  return { ...alone, [LINED.indexOf(first) > LINED.indexOf(second) ? first : second]: 'lines' };
+}
+// The names of the classes, from 1 on.
+export const CLASSES = { storm: ['Possible', 'Likely', 'Expected'], fog: ['Low overcast', 'Poor visibility', 'Fog'], pollen: ['Weak', 'Medium', 'Strong', 'Very strong'] };
+// The lines of a map: `value`: a byte as the number shown; `steps`: how far
+// apart they can be, or `levels`: those there are; text(level): what is written on one.
+const AT = { storm: [.5, 1.5, 2.5], fog: [.95, 1.95, 2.9], pollen: [1, 2, 3, 4], rain: [.5, 2, 10], cloud: [50, 90], snow: [1, 10, 50, 100, 200], rain24: [1, 5, 20, 50, 100, 200], fresh24: [1, 5, 20, 50, 100], dust: [10, 50, 200, 1000] };
+const SHOWN = { temperature: warmth, sea: warmth, gusts: windy, zero: high, waves: high };
+export function linesOf(layer, t = text => text) {
+  const of = layer === 'rain' ? rainOf : layer === 'cloud' ? code => code === NONE ? NaN : code : OF[layer], to = SHOWN[layer] ?? (v => v), words = CLASSES[layer], levels = AT[layer];
+  const sign = { temperature: '°', sea: '°', cloud: '%', zero: ` ${heightUnit()}`, waves: ` ${heightUnit()}` }[layer] ?? '';
+  return { value: code => to(of(code)), ...(levels ? { levels } : { steps: stepsOf(layer) ?? { air: [10, 20, 40], sun24: [1, 2, 4] }[layer] }), text: level => words ? t(words[levels.indexOf(level)]) : `${level}${sign}`.replace('-', '−') };
+}
 // The picture (RGBA, W × H) of a view, as paintRain's: `field` from the
 // pack ({ grid, planes }).
 export function paintField(out, { W, H, bounds: [west, south, east, north], layer, field, theme = 'light' }) {

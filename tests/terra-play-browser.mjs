@@ -1,7 +1,8 @@
 // The panorama's play button: time runs evenly and the shadows with it, from
 // one day to the next, until paused, dragged or sent back to now. The terrain
-// is made up and no request leaves the machine. PLAYWRIGHT and CHROME as
-// terra-browser.mjs.
+// is made up and no request leaves the machine. Drawn by the graphics card: in
+// software each picture takes so long that the names never get their turn.
+// PLAYWRIGHT and CHROME as terra-browser.mjs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -19,7 +20,7 @@ const server = http.createServer(async (req, res) => {
   } catch { res.writeHead(404); res.end(); }
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const origin = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+const origin = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 500 }, locale: 'en-GB', timezoneId: 'Europe/Rome', permissions: ['geolocation'], geolocation: { latitude: 45.89, longitude: 10.84, accuracy: 10 } });
   let tile = null;

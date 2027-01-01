@@ -169,7 +169,31 @@ assert.equal(nightGain(20), 1); assert.equal(nightGain(-3), 1); assert.ok(nightG
   assert.deepEqual(chartHours([hour])[0], { t: 0, temperature: 50, wind: 10, gusts: null, intervals: { temperature: [32, 41, 59, 68] } });
   setUnits({ wind: 'bft' }); assert.deepEqual([0, 1, 5, 6, 11, 12, 19, 20, 28, 29, 38, 39, 49, 50, 61, 62, 74, 75, 88, 89, 102, 103, 117, 118, 300].map(v => Math.round(windy(v))), [0, 0, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12].map((v, i) => i === 1 ? 0 : v));
   for (const wind of Object.keys(WINDS)) { setUnits({ temperature: 'F', wind }); for (const name of ['temperature', 'sea', 'gusts', 'motion']) for (const [, v] of marksOf(name, SCALES[name].marks)) assert.ok(SCALES[name].place(v) >= 0 && SCALES[name].place(v) <= 1, `${name}, ${wind}`); }
+  // Heights: metres only at the end of a message; round numbers in both units.
+  const { high, roughly, heightText, stepsOf } = await import('../aer/units.js');
+  setUnits({ height: 'ft' }); assert.equal(Math.round(high(1000)), 3281); assert.deepEqual([1500, 4000].map(roughly), [4900, 13100]); assert.equal(heightText(100), '328 ft'); assert.equal(inUnits('Zero termico, m'), 'Zero termico, ft'); assert.equal(inUnits('Rain, mm'), 'Rain, mm');
+  for (const name of ['zero', 'waves']) for (const [, v] of marksOf(name, SCALES[name].marks)) assert.ok(SCALES[name].place(v) > 0 && SCALES[name].place(v) < 1, name); assert.ok(stepsOf('zero').includes(1000));
+  setUnits({ height: 'yd' }); assert.equal(heightText(100), '100 m'); assert.equal(roughly(2340), 2350); assert.deepEqual(marksOf('zero', [500]), [[500, 500]]);
   setUnits({ temperature: 'K', wind: '' }); assert.equal(warmth(5), 5); assert.equal(windy(5), 5);
+}
+
+// Two maps together: whichever two, one has the colours or both can be seen; the order does not matter.
+{
+  const { arrange, linesOf, SCALES } = await import('../aer/fields.js'), { contourFeatures } = await import('../aer/pressure.js'), { temperatureCode } = await import('../terra/weather-pack.js');
+  const names = [...new Set([...Object.keys(SCALES), 'satellite', 'radar', 'rain', 'cloud', 'fog', 'storm', 'pollen', 'wind', 'stations'])], bare = ['wind', 'stations'], sky = ['satellite', 'cloud', 'fog'], falling = ['rain', 'radar'];
+  for (const a of names) { assert.deepEqual(arrange([a]), { [a]: 'alone' }); for (const b of names) if (a !== b) {
+    const how = arrange([a, b]), coloured = [a, b].filter(n => how[n] === 'alone' && !bare.includes(n)); assert.deepEqual(how, { ...arrange([b, a]) }, `${a}, ${b}`);
+    assert.ok(coloured.length === 1 || coloured.length === 0 && bare.includes(a) && bare.includes(b) || coloured.length === 2 && coloured.some(n => sky.includes(n)) && coloured.some(n => falling.includes(n)), `${a}, ${b}`);
+    for (const n of [a, b]) if (how[n] === 'lines' && n !== 'pressure') { const l = linesOf(n); assert.ok(l.levels?.length || l.steps?.length, n); assert.ok(!/undefined|NaN/.test(l.text((l.levels ?? l.steps)[0])), n); }
+  } }
+  assert.equal(arrange(['satellite', 'pressure']).pressure, 'lines'); assert.equal(arrange(['temperature', 'motion']).motion, 'bare'); assert.equal(arrange(['gusts', 'temperature']).temperature, 'lines');
+  // Warmer by a degree each degree eastwards: straight lines from south to north, where they should be.
+  const grid = { west: 0, south: 40, dLon: .25, dLat: .25, nx: 81, ny: 41 }, codes = Uint8Array.from({ length: 81 * 41 }, (_, k) => temperatureCode((k % 81) * .25)), view = { bounds: [3, 42, 17, 48], zoom: 5 };
+  const { data, step } = contourFeatures({ grid, planes: [codes] }, linesOf('temperature'), view); assert.equal(step, 2); assert.ok(data.features.length >= 6);
+  for (const f of data.features) { const level = parseFloat(f.properties.text); assert.equal(f.properties.main, level % 4 === 0); for (const [lon, lat] of f.geometry.coordinates) assert.ok(Math.abs(lon - level) < .3 && lat > 39 && lat < 51, `${level}: ${lon}`); }
+  // The step stays while the time moves; a field with nothing, or elsewhere, has no lines.
+  assert.equal(contourFeatures({ grid, planes: [codes] }, linesOf('temperature'), view, { step: 5 }).step, 5);
+  for (const [c, v] of [[new Uint8Array(codes.length).fill(255), view], [codes, { bounds: [60, 42, 70, 48], zoom: 5 }]]) assert.deepEqual(contourFeatures({ grid, planes: [c] }, linesOf('temperature'), v).data.features, []);
 }
 
 // Messages: all four languages, same values; every one the app uses is there.
