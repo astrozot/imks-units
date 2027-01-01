@@ -3,11 +3,11 @@
 Each place's own skyline under the sky to come, and the weather on a quiet map
 of Europe. No account, no key, no advertising.
 
-**Five views**, chosen in the bar at the bottom. **Forecast**: the panorama,
+**Six views**, chosen in the bar at the bottom. **Forecast**: the panorama,
 always at the top, and under it the hours and the days, which scroll. **Map**:
 the map on the whole screen, with the time under it.
 **Stations**: the nearest weather stations. **Almanac**: the Sun and
-the Moon of a day. **Options**: the language, more rows under the hours, and
+the Moon of a day. **Climate**: how the weather of the place has changed over many years. **Options**: the language, more rows under the hours, and
 the **Credits** page, with the sources and how to read the forecast. Aer opens on the forecast;
 the map is loaded only when asked for.
 
@@ -152,6 +152,37 @@ Moon in between, for two minutes or more, that is a line of its own. It opens
 on the day shown in the forecast. The skylines of the last 12 places are kept
 on the device, and there it works without a connection.
 
+**The past**: the button with the clock beside the time goes back to any day and hour,
+and a bar with the day, ‹ and › moves from there by a day; **Now** comes back. The forecast is then the
+newest there was at that moment, from that hour on for a week (`../js/weatherpast.js`), and the bar
+says of which runs. What is archived (Open-Meteo) decides how true that is:
+
+- since April 2026 every run of all the models: the medians, the terrain's correction and the
+  intervals are as in the present. A run counts from when it was published, 2 to 6 hours
+  after its start, not from its start (`runsAt`);
+- since March 2024 the runs of ECMWF alone;
+- since 2017 no runs, but each hour as it was forecast shortly before (ECMWF alone until November 2022).
+  Such a week is better than any forecast of that day was, and the bar says so.
+
+The chance of rain, the air quality and the maps do not go back.
+The **stations** show what they measured at the time chosen, in the list and on the map, and
+a station's sheet the 12 hours before and after. How far back depends on the network: Lombardy, South
+Tyrol, MeteoSwiss, GeoSphere, Catalonia and the airports have years or decades, Trentino a week, Veneto two days,
+Japan and MeteoHub about nine days (older data there need an account). For the rest there are the national stations
+of Meteostat, hour by hour, without the forecasts that fill its gaps.
+
+**Climate** (`climate-page.js`, `climate.js`): two periods side by side, at first 1961–1990 and the last 20
+years, for the whole year or a season: mean temperature, precipitation, humidity, and the extremes: days over 30°,
+nights that stay at 20° or more, frost, the wettest day, the longest dry spell, and the days that are
+exceptional *here*, beyond what one day in a hundred was in 1961–1990 (or the first thirty years there are). A
+change is bold where it is larger than years differ by chance (twice its standard error). A tap on a row shows each year with the
+mean of ten, the trend (Theil–Sen, told only where the test of Mann and Kendall finds one at 95 %) and the months of both periods.
+The days are those of ERA5 since 1950, which has no gaps but smooths mountains and heavy rain, or of a
+station nearby with a long series (MeteoSwiss's homogenised where there is one; the others
+may have been moved). Years with more than 7 % of days missing are left out, and periods with fewer than 70 % of
+their years. The first look at a place counts as about 800 of the 10,000 requests a day Open-Meteo allows,
+so it is made only when the view is opened, and kept on the device; each month only the last days are asked again.
+
 **Model** (place): temperature, precipitation, clouds, wind and freezing level
 are each the median of the models that have the hour, of eight (ICON-CH1, AROME
 HD, ICON-CH2, ICON-2I, ICON-D2, ICON-EU, IFS, GFS), with its 95% confidence
@@ -242,9 +273,12 @@ their lights, and their streets (off, at night, or always), as in Terra
   Lombardy (hours late), MeteoSwiss, GeoSphere Austria, Catalonia, Japan, and the airports of the world
   (METAR, by the Iowa Environmental Mesonet). `station-records.js` the long series:
   those of Trentino, MeteoSwiss and GeoSphere, else NOAA's GHCN-Daily.
+  For the past each network has `listPast` and `seriesPast`; of MeteoSwiss's large files only the part
+  needed is read (`partOf`).
   `stations-page.js` the list and the sheet, `stations-map.js` the map.
   `station-heights.json` (elevations the networks do not give) and `station-records.json`
-  (the series of GHCN of 15 years or more) are made by `../tools/weather-stations.mjs`, to be run now and then.
+  (the series of GHCN of 15 years or more) and `station-history.json` (Meteostat's stations) are made by `../tools/weather-stations.mjs`, to be run now and then.
+- `climate-page.js` the climate's view, `climate.js` its numbers, `climate-charts.js` its charts.
 - Numbers, clouds and snow line of a place come from Open-Meteo directly
   (`../js/weather.js`), one place at a time, kept for an hour. The
   values of all models are one request more, the ensemble at the place another, a chosen model another.
@@ -257,4 +291,4 @@ their lights, and their streets (off, at night, or always), as in Terra
   every hour; once one is installed the page offers **Update now**
   (`../js/updateoffer.js`, the same in the other apps).
 - Messages are in `translations.js` (Italian, French, German, Spanish).
-- Tests: `node tests/aer.mjs`, `node tests/aer-stations.mjs`, and with Playwright `node tests/aer-browser.mjs` and `node tests/aer-stations-browser.mjs`.
+- Tests: `node tests/aer.mjs`, `node tests/aer-stations.mjs`, `node tests/aer-past.mjs`, and with Playwright `node tests/aer-browser.mjs`, `node tests/aer-stations-browser.mjs` and `node tests/aer-past-browser.mjs`.

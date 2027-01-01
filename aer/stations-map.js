@@ -18,16 +18,16 @@ export const SHOWN = {
 };
 // The colour of a dot: grey where the scale has (nearly) none, as for a calm.
 export const dotColor = (q, v, theme) => { const [r, g, b, a = 255] = SHOWN[q][2](v, theme); return a < 70 ? theme === 'dark' ? '#7c8993' : '#a9b3ba' : `rgb(${[r, g, b].map(Math.round)})`; };
-export const featuresOf = (stations, q, theme) => ({ type: 'FeatureCollection', features: stations.filter(s => s.now[q] !== undefined).map(s => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
-  properties: { id: s.id, text: SHOWN[q][1](s.now[q]), color: dotColor(q, s.now[q], theme), old: Date.now() - s.now.t > 2 * 36e5, ...(q === 'wind' && s.now.direction !== undefined && s.now.wind >= 2 ? { direction: s.now.direction + 180 } : {}) } })) });
+export const featuresOf = (stations, q, theme, now = Date.now()) => ({ type: 'FeatureCollection', features: stations.filter(s => s.now[q] !== undefined).map(s => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+  properties: { id: s.id, text: SHOWN[q][1](s.now[q]), color: dotColor(q, s.now[q], theme), old: now - s.now.t > 2 * 36e5, ...(q === 'wind' && s.now.direction !== undefined && s.now.wind >= 2 ? { direction: s.now.direction + 180 } : {}) } })) });
 
-// `before`: the layer they go under; theme(): 'light' or 'dark'; onChange(): another state.
-export function createStationsLayer({ map, before, theme, onChange }) {
+// `when`(): the moment of the past to show (ms), or null for the latest. `before`: the layer they go under; theme(): 'light' or 'dark'; onChange(): another state.
+export function createStationsLayer({ map, before, theme, onChange, when = () => null }) {
   let on = false, quantity = 'temperature', stations = [], failed = [], box = null, asked = 0, state = '', round = 0, timer = 0;
   const say = next => { state = next; onChange(); };
   function put() {
     if (!on) return;
-    const data = featuresOf(stations, quantity, theme());
+    const data = featuresOf(stations, quantity, theme(), when() ?? undefined);
     if (map.getSource(ID)) { map.getSource(ID).setData(data); return; }
     // Tried until the style can take it, as the lightning.
     try {
@@ -48,13 +48,14 @@ export function createStationsLayer({ map, before, theme, onChange }) {
     clearTimeout(timer);
     if (!on) return;
     if (map.getZoom() < NEAREST_ZOOM) { round++; box = null; stations = []; put(); say('far'); return; }
-    const b = map.getBounds(), view = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
-    const held = box && box[0] <= view[0] && box[1] <= view[1] && box[2] >= view[2] && box[3] >= view[3] && map.getZoom() < box.zoom + 1.5;
-    if (held && Date.now() - asked < AGAIN) { put(); return; }
-    const mine = ++round, dx = (view[2] - view[0]) * MARGIN, dy = (view[3] - view[1]) * MARGIN, next = Object.assign([view[0] - dx, view[1] - dy, view[2] + dx, view[3] + dy], { zoom: map.getZoom() }), c = map.getCenter();
+    const past = when(), b = map.getBounds(), view = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    const held = box && box.past === past && box[0] <= view[0] && box[1] <= view[1] && box[2] >= view[2] && box[3] >= view[3] && map.getZoom() < box.zoom + 1.5;
+    if (held && (past !== null && !failed.length || Date.now() - asked < AGAIN)) { put(); return; }
+    const mine = ++round, dx = (view[2] - view[0]) * MARGIN, dy = (view[3] - view[1]) * MARGIN, next = Object.assign([view[0] - dx, view[1] - dy, view[2] + dx, view[3] + dy], { zoom: map.getZoom(), past }), c = map.getCenter();
+    if (box && box.past !== past) { stations = []; put(); }
     box = next; asked = Date.now(); say('loading');
     // Those there are stay until the new ones come.
-    const got = await stationsIn(next, { centre: { lat: c.lat, lon: c.lng }, most: 30, onUpdate: list => { if (mine === round && list.length >= stations.length) { stations = list; put(); onChange(); } } });
+    const got = await stationsIn(next, { centre: { lat: c.lat, lon: c.lng }, most: 30, ...(past === null ? {} : { now: past, past: true }), onUpdate: list => { if (mine === round && list.length >= stations.length) { stations = list; put(); onChange(); } } });
     if (mine !== round) return;
     ({ stations, failed } = got); if (failed.length) asked = Date.now() - AGAIN + 60e3;
     put(); say('shown');
@@ -72,7 +73,7 @@ export function createStationsLayer({ map, before, theme, onChange }) {
     },
     show(q) { quantity = q; put(); onChange(); },
     // Again, whether the view has moved or not.
-    refresh() { asked = 0; return update(); },
+    refresh() { asked = 0; box = null; return update(); },
     update,
     // The station under a finger, or null.
     at({ x, y }) {

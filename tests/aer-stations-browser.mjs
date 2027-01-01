@@ -72,7 +72,7 @@ try {
 
   // Nothing answers: said, in the reader's language.
   down = true; await page.evaluate(() => localStorage.setItem('imks.aer.language', 'it')); const before = asked; await open();
-  // The five names of the views fit a small phone in every language.
+  // The six names of the views fit a small phone in every language.
   await page.setViewportSize({ width: 320, height: 640 }); for (const code of ['it', 'fr', 'de', 'es', 'en']) { await page.evaluate(async c => (await import('/js/i18n.js')).setLanguage(c), code); for (const name of ['forecast', 'almanac', 'stations']) { await page.click(`#views [data-view="${name}"]`); assert.deepEqual(await page.$$eval('#views button', all => all.filter(b => b.querySelector('span').getBoundingClientRect().width > b.getBoundingClientRect().width - 2).map(b => b.textContent)), [], `${code}, ${name}`); } }
   await page.evaluate(async () => (await import('/js/i18n.js')).setLanguage('it'));
   await page.waitForFunction(() => document.querySelector('.station-note').textContent.length > 10 && !document.querySelector('.station')); assert.match(await page.textContent('.station-note'), /stazioni/i); assert.ok(asked > before);

@@ -1,5 +1,6 @@
 // Weather stations: what they measure now and measured in the last 24 hours,
-// from every network that a page may read without a key. Each network has its
+// from every network that a page may read without a key; and, for a moment of the
+// past, what they measured around it (`past`: see "The past" below). Each network has its
 // own reader below; all give the same stations and the same rows:
 //   station { id, source, code, name, lat, lon, elevation, terrain?, now, also }
 //   row     { t (ms), temperature, dew °C, humidity %, wind, gust km/h, direction °,
@@ -93,16 +94,18 @@ export function hourly(rows, now = Date.now()) {
 // ---- Asking ----
 // Answers are shared and kept in memory: lists of stations for a day, measurements for five minutes.
 const FRESH = 5 * MINUTE, kept = new Map();
-async function ask(url, as = 'json', keep = FRESH, timeout = 15e3) {
-  const old = kept.get(url);
+async function ask(url, as = 'json', keep = FRESH, timeout = 15e3, range = '') {
+  const key = url + range, old = kept.get(key);
   if (old && Date.now() - old.at < keep) return old.answer;
   const answer = (async () => {
-    const r = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+    const r = await fetch(url, { signal: AbortSignal.timeout(timeout), ...(range ? { headers: { Range: `bytes=${range}` } } : {}) });
+    // Past the end of the file.
+    if (range && r.status === 416) return null;
     if (!r.ok) throw new Error(`${new URL(url).host}: HTTP ${r.status}`);
     return as === 'latin1' ? new TextDecoder('latin1').decode(await r.arrayBuffer()) : r[as]();
   })();
-  kept.set(url, { at: Date.now(), answer });
-  answer.catch(() => { if (kept.get(url)?.answer === answer) kept.delete(url); });
+  kept.set(key, { at: Date.now(), answer });
+  answer.catch(() => { if (kept.get(key)?.answer === answer) kept.delete(key); });
   if (kept.size > 300) kept.delete(kept.keys().next().value);
   return answer;
 }
@@ -141,7 +144,7 @@ export function gateRows(coverages) {
 export const coveragesOf = data => data.coverages ?? (data.ranges ? [data] : []);
 const gateAsk = (url, ...more) => ask(url, ...more).then(coveragesOf, error => { if (/HTTP 404/.test(error.message)) return []; throw error; });
 const gate = {
-  name: 'EUMETNET MeteoGate', url: 'https://www.eumetnet.eu/', licence: 'CC BY 4.0', area: [-32, 27, 46, 82],
+  name: 'EUMETNET MeteoGate', url: 'https://www.eumetnet.eu/', licence: 'CC BY 4.0', area: [-32, 27, 46, 82], reach: 21 * HOUR,
   async list(box, { now }) {
     const [w, s, e, n] = box.map(v => v.toFixed(3)), span = `${iso(now - 3 * HOUR)}:00Z/${iso(now)}:00Z`;
     const [data, { heights, terrain }, names] = await Promise.all([gateAsk(`${GATE}/area?coords=POLYGON((${w}+${s},${e}+${s},${e}+${n},${w}+${n},${w}+${s}))&datetime=${span}`),
@@ -168,6 +171,40 @@ const swiss = {
   series: async ({ code }) => cleaned(table(await ask(`${SWISS}ogd-smn/${code.toLowerCase()}/ogd-smn_${code.toLowerCase()}_t_now.csv`, 'text')).map(r => { const [d, m, y, h, min] = r.reference_timestamp.split(/[. :]/); return swissRow(r, Date.UTC(+y, m - 1, +d, +h, +min)); })),
 };
 
+// The past is in files of a year or of ten, of up to 40 MB: only the part with the time wanted
+// is asked for. A line is ten minutes, so that where a time is can be told from
+// the length of the lines, better and better. Rows from `from` to `to`, or null where the file has them not.
+const swissTime = s => { const m = s?.match(/(\d\d)\.(\d\d)\.(\d{4}) (\d\d):(\d\d)/); return m ? Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5]) : NaN; };
+export async function partOf(url, from, to, timeOf = swissTime, step = 10 * MINUTE) {
+  const part = (a, b) => ask(url, 'text', DAY, 15e3, `${Math.round(a)}-${Math.round(b)}`), head = await part(0, 2999), names = head.slice(0, head.indexOf('\n') + 1), lines = head.slice(names.length).split('\n'), start = timeOf(lines[0]);
+  if (!(start <= to)) return null;
+  let low = { at: names.length, t: start }, high = null, length = lines[0].length + 1;
+  const aim = Math.max(start, from - step);
+  for (let tries = 0; tries < 16 && aim - low.t > 3 * HOUR; tries++) {
+    const guess = low.at + (aim - low.t) / step * length, at = high && guess >= high.at ? (low.at + high.at) / 2 : guess, text = await part(at, at + 999);
+    if (high && high.at - low.at < 1000) break;
+    const skipped = text === null ? -1 : text.indexOf('\n') + 1, t = text === null ? NaN : timeOf(text.slice(skipped));
+    if (!Number.isFinite(t)) { high = { at }; continue; }
+    length = Math.max(20, (at + skipped - low.at) / Math.max(1, (t - low.t) / step));
+    if (t <= aim) low = { at: at + skipped, t }; else high = { at };
+  }
+  const text = await part(low.at, low.at + ((to - low.t) / step + 20) * (length + 30));
+  if (text === null) return null;
+  const whole = text.slice(0, text.lastIndexOf('\n')), rows = table(names + whole).filter(r => { const t = timeOf(Object.values(r)[1]); return t >= from && t <= to; });
+  return rows.length ? rows : null;
+}
+async function swissPast(code, from, to) {
+  const c = code.toLowerCase(), file = name => `${SWISS}ogd-smn/${c}/ogd-smn_${c}_t_${name}.csv`, year = new Date(from).getUTCFullYear(), ten = Math.floor(year / 10) * 10, today = Math.floor(Date.now() / DAY) * DAY;
+  const read = name => partOf(file(name), from, to).catch(error => { if (/HTTP 404/.test(error.message)) return null; throw error; });
+  const old = from >= today ? [] : (year >= new Date().getUTCFullYear() - 1 ? await read('recent') : null) ?? await read(`historical_${ten}-${ten + 9}`) ?? [];
+  const late = to >= today ? table(await ask(file('now'), 'text')) : [];
+  return cleaned([...old, ...late].map(r => swissRow(r, swissTime(r.reference_timestamp))));
+}
+Object.assign(swiss, {
+  listPast: async (box, more) => eachOf(swiss, (await swissStations()).filter(s => inside(box, s) && !(s.since > new Date(more.now).getUTCFullYear())).map(({ code, ...s }) => station('swiss', code, s)), more),
+  seriesPast: ({ code }, { now }) => swissPast(code, now - DAY - HOUR, now),
+});
+
 // ---- GeoSphere Austria ----
 const AUSTRIA = 'https://dataset.api.hub.geosphere.at/v1/station/', TAWES = { TL: 'temperature', TP: 'dew', RF: 'humidity', FF: 'wind', FFX: 'gust', DD: 'direction', P: 'pressure', PRED: 'msl', RR: 'rain', SO: 'sun', GLOW: 'radiation', SCHNEE: 'snow' };
 export function austrianRows({ timestamps, features }) {
@@ -188,6 +225,21 @@ const geosphere = {
   },
   series: async ({ code }, { now }) => (await austrian([code], now - DAY - HOUR, now)).get(code) ?? [],
 };
+
+// The network in use has three months; before, the checked values since 1992, with other names and stations.
+const KLIMA = { tl: 'temperature', rf: 'humidity', ff: 'wind', ffx: 'gust', dd: 'direction', p: 'pressure', pred: 'msl', rr: 'rain', so: 'sun', cglo: 'radiation', sh: 'snow' }, TAWES_REACH = 85 * DAY;
+const klimaRows = data => { for (const { properties } of data.features) properties.parameters = Object.fromEntries(Object.entries(KLIMA).flatMap(([name, q]) => properties.parameters[name] ? [[Object.keys(TAWES).find(k => TAWES[k] === q), properties.parameters[name]]] : [])); return austrianRows(data); };
+const klima = (ids, from, now) => ask(`${AUSTRIA}historical/klima-v2-10min?parameters=${Object.keys(KLIMA)}&start=${iso(from)}&end=${iso(now)}&station_ids=${ids}`, 'json', DAY, 30e3).then(data => klimaRows(structuredClone(data)));
+Object.assign(geosphere, {
+  async listPast(box, { now, centre, most }) {
+    if (now > Date.now() - TAWES_REACH) return geosphere.list(box, { now });
+    const { stations } = await ask(`${AUSTRIA}historical/klima-v2-10min/metadata`, 'json', DAY), here = stations.filter(s => inside(box, s) && Date.parse(s.valid_from) <= now && Date.parse(s.valid_to) >= now).filter((s, i, all) => all.findIndex(o => o.name === s.name && Math.abs(o.lat - s.lat) + Math.abs(o.lon - s.lon) < .01) === i).sort((a, b) => distance(centre, a) - distance(centre, b)).slice(0, 3 * most);
+    if (!here.length) return [];
+    const rows = await klima(here.map(s => s.id), now - 80 * MINUTE, now);
+    return here.filter(s => rows.has(String(s.id))).map(s => station('geosphere', s.id, { name: calm(s.name), lat: s.lat, lon: s.lon, elevation: Math.round(s.altitude), klima: true, rows: rows.get(String(s.id)) }));
+  },
+  seriesPast: async (s, { now }) => s.klima ? (await klima([s.code], now - DAY - HOUR, now)).get(s.code) ?? [] : geosphere.series(s, { now }),
+});
 
 // ---- South Tyrol ----
 const BOLZANO = 'https://geoservices.buergernetz.bz.it/services/meteo/v1/', SENSORS = { LT: 'temperature', LF: 'humidity', WG: 'wind', 'WG.BOE': 'gust', WR: 'direction', 'LD.RED': 'msl', N: 'rain', HS: 'snow', GS: 'radiation', SD: 'sun' };
@@ -213,6 +265,9 @@ const bolzano = {
   },
 };
 
+// Every value since about 2010, one station and one quantity at a time.
+bolzano.listPast = async (box, more) => eachOf(bolzano, (await bolzano.list(box)).map(({ rows, ...s }) => s), more);
+
 // ---- Trentino ----
 // One answer for each station, of today and yesterday: only the nearest are asked.
 const TRENTO = 'https://dati.meteotrentino.it/service.asmx/';
@@ -233,6 +288,19 @@ const trentino = {
   },
   series: async ({ code }) => trentinoRows(await ask(`${TRENTO}getLastDataOfMeteoStation?codice=${code}`, 'text')),
 };
+
+// A week, in another form.
+const TRENTINE = { 'prec(mm)': 'rain', 'ta(°C)': 'temperature', 'vvmed(m/s)': 'wind', 'vvmax(m/s)': 'gust', 'dvmed(gN)': 'direction', 'umid(%)': 'humidity', 'press(hPa)': 'pressure', 'radsg(W/mq)': 'radiation', 'hs(cm)': 'snow' };
+export function trentinoWeek({ features }) {
+  const { put, rows } = gather();
+  for (const { properties: p } of features) put(Date.parse(p.datetime.replace(/([+-]\d\d)$/, '$1:00')), { span: 5 * MINUTE, ...Object.fromEntries(Object.entries(TRENTINE).flatMap(([name, q]) => number(p[name]) === null ? [] : [[q, p[name] * (q === 'wind' || q === 'gust' ? KMH : 1)]])) });
+  return rows();
+}
+Object.assign(trentino, {
+  reach: 5.9 * DAY,
+  async listPast(box, more) { const { sites } = await ask(`${TRENTO}listaStazioniJson`, 'json', DAY); return eachOf(trentino, sites.filter(s => !s.fine && inside(box, { lat: s.latitudine, lon: s.longitudine })).map(s => station('trentino', s.codice, { name: s.nome, lat: s.latitudine, lon: s.longitudine, elevation: s.quota })), more); },
+  seriesPast: async ({ code }, { now }) => trentinoWeek(await ask(`${TRENTO}datiRealtimeUnaStazione?stazione=${code}&h=${Math.min(168, Math.ceil((Date.now() - now) / HOUR) + 26)}`, 'json', FRESH, 30e3)),
+});
 
 // ---- Veneto ----
 // Hours are of winter time all year.
@@ -261,8 +329,12 @@ const veneto = {
   },
 };
 
+// The table of a station begins two days ago, at midnight.
+Object.assign(veneto, { reach: 1.9 * DAY, listPast: async (box, more) => eachOf(veneto, (await veneto.list(box)).map(({ rows, ...s }) => s), more) });
+
 // ---- All of Italy ----
 // ItaliaMeteo collects the networks of the regions, and MeteoNetwork's volunteers.
+// What is older than some ten days it gives only to who has logged in (`reach`).
 // Values in the codes of WMO's BUFR: [quantity, periods in order, factor, offset].
 const HUB = 'https://meteohub.agenziaitaliameteo.it/api/observations', BUFR = { B12101: ['temperature', ['254,0,0', '0,0,900', '0,0,3600'], 1, -273.15], B13003: ['humidity', ['254,0,0', '0,0,900', '0,0,3600']], B11002: ['wind', ['254,0,0', '0,0,900', '200,0,900', '0,0,3600'], KMH], B11001: ['direction', ['254,0,0', '200,0,900', '200,0,3600']], B11041: ['gust', ['2,0,3600', '2,0,900', '254,0,0'], KMH],
   B13011: ['rain', [900, 600, 300, 1800, 3600, 60].map(s => `1,0,${s}`)], B10004: ['pressure', ['254,0,0'], .01], B13013: ['snow', ['254,0,0'], 100], B14198: ['radiation', ['254,0,0', '0,0,900', '0,0,3600']] };
@@ -278,7 +350,7 @@ export function hubRows(products) {
 const hub = ([w, s, e, n], from, now, more = '') => ask(`${HUB}?q=reftime: >=${iso(from).replace('T', ' ')},<=${iso(now).replace('T', ' ')};license:CCBY_COMPLIANT;product:${Object.keys(BUFR).join(' or ')}&lonmin=${w.toFixed(4)}&latmin=${s.toFixed(4)}&lonmax=${e.toFixed(4)}&latmax=${n.toFixed(4)}${more}`, 'json', FRESH, 30e3).then(d => d.data ?? []);
 export const hubKey = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
 const italia = {
-  name: 'ItaliaMeteo MeteoHub', url: 'https://meteohub.agenziaitaliameteo.it/', licence: 'CC BY 4.0', area: [6.5, 35.4, 18.6, 47.2],
+  name: 'ItaliaMeteo MeteoHub', url: 'https://meteohub.agenziaitaliameteo.it/', licence: 'CC BY 4.0', reach: 7.5 * DAY, area: [6.5, 35.4, 18.6, 47.2],
   async list(box, { now }) {
     const [data, { italy }] = await Promise.all([hub(box, now - 3 * HOUR, now), ask(new URL('station-heights.json', import.meta.url).href, 'json', DAY)]);
     return data.map(({ stat: { lat, lon, net, details }, prod }) => {
@@ -313,6 +385,26 @@ const lombardia = {
   },
   series: async ({ sensors }, { now }) => lombardRows(sensors, await ask(`${LOMBARDY}647i-nhxk.json?$select=idsensore,data,valore&$where=idsensore in(${Object.keys(sensors).map(id => `'${id}'`)}) and data > '${local(now - DAY - 5 * HOUR)}'&$limit=20000`)),
 };
+// This table has the current months; those of each quantity, all since 2011.
+const LOMBARD_PAST = { Temperatura: ['w9wd-u6jh', 'd4kj-kbpj'], 'Umidità Relativa': ['823w-fh4c', 'xpun-8722'], 'Velocità Vento': ['hu5q-68e3', 'x9gp-z9xx'], 'Direzione Vento': ['purm-rsjf', 'ypty-e75m'], Precipitazione: ['pstb-pga6', '2kar-pnuk'] };
+const LOMBARD_TABLES = Object.fromEntries(Object.entries(LOMBARD_PAST).map(([name, ids]) => [LOMBARD[name], ids]));
+async function lombardLines(sensors, from, to) {
+  const lines = async (id, own) => own.length ? ask(`${LOMBARDY}${id}.json?$select=idsensore,data,valore&$where=idsensore in(${own.map(s => `'${s}'`)}) and data between '${local(from)}' and '${local(to)}'&$limit=50000`, 'json', DAY, 30e3) : [];
+  const all = Object.keys(sensors), early = from < Date.UTC(2021, 0, 1) - HOUR ? 1 : 0;
+  const parts = await Promise.all([early ? [] : lines('647i-nhxk', all), ...(Date.now() - to < 60 * DAY ? [] : Object.entries(LOMBARD_TABLES).map(([q, ids]) => lines(ids[early], all.filter(s => sensors[s] === q))))]);
+  return parts.flat();
+}
+Object.assign(lombardia, {
+  async listPast(box, { now, centre, most }) {
+    if (now < Date.UTC(2011, 0, 2)) return [];
+    const all = await ask(`${LOMBARDY}nf78-nj6b.json?$select=idsensore,tipologia,idstazione,nomestazione,quota,lat,lng,datastart,datastop&$limit=5000`, 'json', DAY), at = new Map();
+    for (const s of all) if (LOMBARD[s.tipologia] && inside(box, { lat: +s.lat, lon: +s.lng }) && !(winter(s.datastart ?? '') > now) && !(winter(s.datastop ?? '') < now)) { if (!at.has(s.idstazione)) at.set(s.idstazione, { about: s, sensors: {} }); at.get(s.idstazione).sensors[s.idsensore] = LOMBARD[s.tipologia]; }
+    const near = [...at].sort(([, a], [, b]) => distance(centre, { lat: +a.about.lat, lon: +a.about.lng }) - distance(centre, { lat: +b.about.lat, lon: +b.about.lng })).slice(0, 2 * most); if (!near.length) return [];
+    const lines = await lombardLines(Object.assign({}, ...near.map(([, { sensors }]) => sensors)), now - 70 * MINUTE, now);
+    return near.map(([code, { about: s, sensors }]) => station('lombardia', code, { name: s.nomestazione, lat: +s.lat, lon: +s.lng, elevation: Math.round(+s.quota), sensors, rows: lombardRows(sensors, lines) }));
+  },
+  seriesPast: async ({ sensors }, { now }) => lombardRows(sensors, await lombardLines(sensors, now - DAY - HOUR, now)),
+});
 const CATALONIA = 'https://analisi.transparenciacatalunya.cat/resource/', CATALAN = { 30: 'wind', 31: 'direction', 32: 'temperature', 33: 'humidity', 34: 'pressure', 35: 'rain', 36: 'radiation', 38: 'snow', 50: 'gust' };
 const catalanRows = lines => { const { put, rows } = gather(); for (const { codi_variable, data_lectura, valor_lectura } of lines) { const q = CATALAN[codi_variable]; if (q) put(Date.parse(`${data_lectura.slice(0, 19)}Z`), { [q]: q === 'wind' || q === 'gust' ? valor_lectura * KMH : +valor_lectura, ...(q === 'rain' ? { span: 30 * MINUTE } : {}) }); } return rows(); };
 const catalanLines = (where, limit) => ask(`${CATALONIA}nzvn-apee.json?$select=codi_estacio,codi_variable,data_lectura,valor_lectura&$where=codi_variable in(${Object.keys(CATALAN).map(v => `'${v}'`)}) and ${where}&$limit=${limit}`);
@@ -327,13 +419,23 @@ const catalunya = {
   series: async ({ code }, { now }) => catalanRows(await catalanLines(`codi_estacio='${code}' and data_lectura > '${iso(now - DAY - 3 * HOUR)}:00'`, 5000)),
 };
 
+const between = (from, to) => `data_lectura between '${iso(from)}:00' and '${iso(to)}:00'`;
+Object.assign(catalunya, {
+  async listPast(box, { now }) {
+    const [all, lines] = await Promise.all([ask(`${CATALONIA}yqwd-vj5e.json?$limit=2000`, 'json', DAY), catalanLines(between(now - 80 * MINUTE, now), 50000)]), by = new Map();
+    for (const l of lines) by.set(l.codi_estacio, [...by.get(l.codi_estacio) ?? [], l]);
+    return all.filter(s => by.has(s.codi_estacio) && inside(box, { lat: +s.latitud, lon: +s.longitud })).map(s => station('catalunya', s.codi_estacio, { name: s.nom_estacio, lat: +s.latitud, lon: +s.longitud, elevation: Math.round(+s.altitud / 10), rows: catalanRows(by.get(s.codi_estacio)) }));
+  },
+  seriesPast: async ({ code }, { now }) => catalanRows(await catalanLines(`codi_estacio='${code}' and ${between(now - DAY - HOUR, now)}`, 5000)),
+});
+
 // ---- Japan ----
 const JAPAN = 'https://www.jma.go.jp/bosai/amedas/', tokyo = t => new Date(t + 9 * HOUR).toISOString().replace(/\D/g, '');
 const japaneseRow = (r, t) => { const v = name => r[name]?.[1] === 0 ? r[name][0] : null, wind = v('wind'); return { t, temperature: v('temp'), humidity: v('humidity'), wind: wind === null ? null : wind * KMH, direction: v('windDirection') ? v('windDirection') * 22.5 % 360 : null, pressure: v('pressure'), msl: v('normalPressure'), rain: v('precipitation10m'), span: 10 * MINUTE, sun: v('sun10m'), sunSpan: 10 * MINUTE, snow: v('snow'), visibility: v('visibility') === null ? null : v('visibility') / 1000 }; };
 const japan = {
-  name: 'Japan Meteorological Agency', url: 'https://www.jma.go.jp/', licence: 'PDL 1.0', area: [122, 20, 154, 46],
-  async list(box) {
-    const [all, last] = await Promise.all([ask(`${JAPAN}const/amedastable.json`, 'json', DAY), ask(`${JAPAN}data/latest_time.txt`, 'text')]), t = Date.parse(last.trim()), now = await ask(`${JAPAN}data/map/${tokyo(t).slice(0, 14)}.json`);
+  name: 'Japan Meteorological Agency', url: 'https://www.jma.go.jp/', licence: 'PDL 1.0', area: [122, 20, 154, 46], reach: 9 * DAY,
+  async list(box, { now: at, past } = {}) {
+    const [all, last] = await Promise.all([ask(`${JAPAN}const/amedastable.json`, 'json', DAY), past ? null : ask(`${JAPAN}data/latest_time.txt`, 'text')]), t = past ? Math.floor(at / 6e5) * 6e5 : Date.parse(last.trim()), now = await ask(`${JAPAN}data/map/${tokyo(t).slice(0, 14)}.json`);
     return Object.entries(all).map(([code, s]) => ({ code, name: s.enName, lat: s.lat[0] + s.lat[1] / 60, lon: s.lon[0] + s.lon[1] / 60, elevation: s.alt, now: now[code] })).filter(s => s.now && inside(box, s))
       .map(({ code, now: r, ...s }) => station('japan', code, { ...s, rows: cleaned([japaneseRow(r, t)]), hour: number(r.precipitation1h?.[0]) }));
   },
@@ -374,9 +476,66 @@ const metar = {
     return cleaned(parts.flatMap(p => p.value?.data ?? []).map(r => metarRow(r, !network.includes('__')))).filter(r => r.t <= now + 10 * MINUTE);
   },
 };
+// Of the past, all stations of the networks around in one answer: that of each airport would be many.
+metar.listPast = async function (box, { now, centre, most }) {
+  const { data } = await ask(`${IOWA}api/1/networks.json`, 'json', DAY), c = middle(box);
+  const near = data.filter(n => n.id.endsWith('_ASOS') && n.extent).map(n => ({ id: n.id, extent: extentOf(n.extent) })).filter(n => n.extent && meets(n.extent, box)).sort((a, b) => distance(c, middle(a.extent)) - distance(c, middle(b.extent))).slice(0, 6);
+  const lists = await Promise.allSettled(near.map(({ id }) => ask(`${IOWA}geojson/network/${id}.geojson`, 'json', DAY))), day = iso(now).slice(0, 10);
+  if (near.length && lists.every(l => l.status === 'rejected')) throw lists[0].reason;
+  const all = lists.flatMap(l => l.value?.features ?? []).map(({ id, properties: p, geometry }) => ({ id, name: p.sname, network: p.network, elevation: number(p.elevation) === null ? null : Math.round(p.elevation), lat: geometry.coordinates[1], lon: geometry.coordinates[0], from: p.archive_begin, to: p.archive_end })).filter(s => inside(box, s) && s.from && s.from <= day && !(s.to && s.to < day)).sort((a, b) => distance(centre, a) - distance(centre, b)).slice(0, 2 * most);
+  if (!all.length) return [];
+  // It wants a pause between two requests.
+  const patient = (...of) => ask(...of).catch(error => { if (!/HTTP (429|503)/.test(error.message)) throw error; return new Promise(done => setTimeout(done, 2000)).then(() => ask(...of)); });
+  const minute = t => `${iso(t)}Z`, text = await patient(`${IOWA}cgi-bin/request/asos.py?${all.map(s => `station=${s.id}`).join('&')}&${['tmpf', 'dwpf', 'relh', 'drct', 'sknt', 'gust', 'alti', 'mslp', 'vsby', 'p01i'].map(d => `data=${d}`).join('&')}&sts=${minute(now - 80 * MINUTE)}&ets=${minute(now + MINUTE)}&tz=UTC&format=onlycomma&latlon=no&missing=empty&trace=0.0001&report_type=3&report_type=4`, 'text', DAY, 30e3), by = new Map();
+  for (const { station: id, valid, ...values } of table(text, ',')) by.set(id, [...by.get(id) ?? [], { ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, number(v)])), utc_valid: `${valid.replace(' ', 'T')}Z` }]);
+  return all.filter(s => by.has(s.id)).map(({ id, from, to, ...s }) => station('metar', id, { ...s, rows: cleaned(by.get(id).map(r => metarRow(r, !s.network.includes('__')))) }));
+};
+
+// ---- National stations of the whole world, hour by hour, through Meteostat ----
+// Only for the past: what MeteoGate, Japan and others keep no longer. station-history.json (made by
+// ../tools/weather-stations.mjs) has the stations. Gaps are filled there with forecasts, which are left out.
+const METEOSTAT = 'https://data.meteostat.net/hourly/', STAT = { temp: ['temperature'], rhum: ['humidity'], prcp: ['rain'], wdir: ['direction'], wspd: ['wind'], wpgt: ['gust'], pres: ['msl'], snwd: ['snow'], tsun: ['sun'], cldc: ['cloud', 12.5] };
+export function meteostatRows(text, from = -Infinity, to = Infinity) {
+  const [head, ...lines] = text.split(/\r?\n/), names = head.split(','), out = [];
+  for (const line of lines) {
+    const c = line.split(','), t = Date.UTC(+c[0], c[1] - 1, +c[2], +c[3]); if (!(t >= from && t <= to)) continue;
+    const row = { t, span: HOUR, sunSpan: HOUR };
+    names.forEach((name, i) => { const of = STAT[name]; if (of && c[i] !== '' && !/mosmix|model|metno|forecast/i.test(c[names.indexOf(`${name}_source`)] ?? '')) row[of[0]] = c[i] * (of[1] ?? 1); });
+    out.push(row);
+  }
+  return cleaned(out);
+}
+const unzipped = async bytes => { const u = new Uint8Array(bytes); return u[0] === 31 && u[1] === 139 ? new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text() : new TextDecoder().decode(u); };
+const meteostat = {
+  name: 'Meteostat', url: 'https://meteostat.net/', licence: 'CC BY 4.0', area: [-180, -90, 180, 90], since: 18 * HOUR,
+  async listPast(box, more) {
+    const all = await ask(new URL('station-history.json', import.meta.url).href, 'json', DAY), year = new Date(more.now).getUTCFullYear();
+    return eachOf(meteostat, all.map(([code, lat, lon, elevation, from, name]) => ({ code, lat, lon, elevation, from, name })).filter(s => s.from <= year && inside(box, s)).map(({ code, from, ...s }) => station('meteostat', code, s)), more);
+  },
+  async seriesPast({ code }, { now }) {
+    const from = now - DAY - HOUR, years = [...new Set([from, now].map(t => new Date(t).getUTCFullYear()))];
+    const parts = await Promise.allSettled(years.map(async y => meteostatRows(await unzipped(await ask(`${METEOSTAT}${y}/${code}.csv.gz`, 'arrayBuffer', DAY, 30e3)), from, now)));
+    if (parts.every(p => p.status === 'rejected')) { if (/HTTP 404/.test(parts[0].reason.message)) return []; throw parts[0].reason; }
+    return parts.flatMap(p => p.value ?? []);
+  },
+};
 
 // In order: where two networks have the same station, the first gives the values.
-export const NETWORKS = { bolzano, trentino, veneto, lombardia, swiss, geosphere, catalunya, japan, italia, gate, metar };
+export const NETWORKS = { bolzano, trentino, veneto, lombardia, swiss, geosphere, catalunya, japan, italia, gate, metar, meteostat };
+
+// ---- The past ----
+// A network's own `list` and `series` are for the present; where they cannot tell of another time
+// (`now`), `listPast` and `seriesPast` do. `reach`: how far back it has anything, where
+// not for years; `since`: how old the moment must be for it to be asked at all.
+const readerOf = (network, what, past) => (past && network[`${what}Past`] || network[what]).bind(network);
+const tells = (network, age, past) => past ? age <= (network.reach ?? Infinity) && age >= (network.since ?? 0) : !!network.list;
+// The list of a network with one answer a station: the nearest, each with the rows of its day.
+async function eachOf(network, stations, { centre, most, now }) {
+  const near = stations.sort((a, b) => distance(centre, a) - distance(centre, b)).slice(0, Math.min(most, 10)), series = readerOf(network, 'series', true);
+  const parts = await Promise.allSettled(near.map(s => series(s, { now })));
+  if (near.length && parts.every(p => p.status === 'rejected')) throw parts[0].reason;
+  return near.map((s, i) => ({ ...s, rows: parts[i].value ?? [] }));
+}
 
 // ---- All together ----
 const OLDEST = 6 * HOUR;
@@ -390,7 +549,7 @@ function sameSite(a, b) {
   if (a.wigos && a.wigos === b.code) return true;
   if (Math.abs(a.lat - b.lat) > .015) return false;
   const km = distance(a, b);
-  return km < (b.source === 'metar' ? 1.5 : .6) ? a.terrain || b.terrain || level(a, b, 80) : km < 1.2 && level(a, b, 200) && named(a, b);
+  return km < (b.source === 'metar' || b.source === 'meteostat' ? 1.5 : .6) ? a.terrain || b.terrain || level(a, b, 80) : km < 1.2 && level(a, b, 200) && named(a, b);
 }
 // The same site seen by more than one network becomes one station: what its own network lacks
 // comes from the others, and everything where they are much fresher.
@@ -408,13 +567,13 @@ export function merge(lists) {
   return out;
 }
 // The stations in a box [west, south, east, north]. `centre`, `most`: where networks with
-// one answer a station begin and stop. onUpdate(stations, done) is called as each network answers.
+// one answer a station begin and stop; `past`: `now` is a moment gone by. onUpdate(stations, done) is called as each network answers.
 // Resolves with { stations, failed: [network names] }.
-export async function stationsIn(box, { centre = middle(box), most = 12, now = Date.now(), onUpdate = () => {}, networks = NETWORKS } = {}) {
+export async function stationsIn(box, { centre = middle(box), most = 12, now = Date.now(), past = false, onUpdate = () => {}, networks = NETWORKS } = {}) {
   const lists = {}, failed = [];
-  await Promise.all(Object.entries(networks).filter(([, n]) => meets(n.area, box)).map(async ([id, network]) => {
+  await Promise.all(Object.entries(networks).filter(([, n]) => meets(n.area, box) && tells(n, Date.now() - now, past)).map(async ([id, network]) => {
     try {
-      lists[id] = (await network.list(box, { centre, most, now })).map(s => { const at = latest(s.rows); if (at && at.rain === undefined && s.hour != null) at.rain = s.hour; return { ...s, now: at }; }).filter(s => s.now && s.now.t > now - OLDEST && s.now.t < now + HOUR);
+      lists[id] = (await readerOf(network, 'list', past)(box, { centre, most, now, past })).map(s => { const at = latest(past ? s.rows.filter(r => r.t <= now + MINUTE) : s.rows); if (at && at.rain === undefined && s.hour != null) at.rain = s.hour; return { ...s, now: at }; }).filter(s => s.now && s.now.t > now - OLDEST && s.now.t < now + HOUR);
       onUpdate(merge(lists));
     } catch (error) { console.info('Stations:', id, error.message); failed.push(network.name); }
   }));
@@ -450,9 +609,9 @@ export async function heightOf(s, { now = Date.now(), networks = NETWORKS } = {}
   const one = s.terrain && [s, ...s.also].find(o => networks[o.source].height);
   return one ? networks[one.source].height(one, { now }) : null;
 }
-export async function seriesOf(s, { now = Date.now(), networks = NETWORKS } = {}) {
-  const parts = await Promise.allSettled([s, ...s.also].map(one => networks[one.source].series(one, { now })));
+export async function seriesOf(s, { now = Date.now(), past = false, networks = NETWORKS } = {}) {
+  const parts = await Promise.allSettled([s, ...s.also].map(one => readerOf(networks[one.source], 'series', past)(one, { now })));
   if (parts.every(p => p.status === 'rejected')) throw parts[0].reason;
   const [own, ...others] = parts.map(p => p.value ?? []);
-  return joinRows(own, others).filter(r => r.t > now - DAY - HOUR);
+  return joinRows(own, others).filter(r => r.t > now - DAY - HOUR && (!past || r.t <= now));
 }

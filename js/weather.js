@@ -23,7 +23,7 @@ export const WEATHER_ATTRIBUTION = 'Weather: Open-Meteo (CC BY 4.0), from MeteoS
 export const WEATHER_SOURCE_URL = 'https://open-meteo.com/';
 
 // Forecast series: our name → Open-Meteo's hourly variable.
-const HOURLY = {
+export const HOURLY = {
   temperature: 'temperature_2m', humidity: 'relative_humidity_2m', pressure: 'surface_pressure',
   rain: 'rain', showers: 'showers', precipitation: 'precipitation', precipitationProbability: 'precipitation_probability', code: 'weather_code',
   cloud: 'cloud_cover', cloudLow: 'cloud_cover_low', cloudMid: 'cloud_cover_mid', cloudHigh: 'cloud_cover_high',
@@ -47,7 +47,7 @@ const CONTINUOUS = ['temperature', 'humidity', 'pressure', 'cloud', 'cloudLow', 
 // Places are rounded to 0.01° (about 1 km, finer than the best model) and
 // elevations to 10 m, so nearby requests share one forecast.
 const round = (x, step) => Math.round(x / step) * step;
-const key = (lat, lon, elevation) => `${round(lat, .01).toFixed(2)},${round(lon, .01).toFixed(2)}${Number.isFinite(elevation) ? `,${Math.round(elevation / 10) * 10}` : ''}`;
+export const placeKey = (lat, lon, elevation) => `${round(lat, .01).toFixed(2)},${round(lon, .01).toFixed(2)}${Number.isFinite(elevation) ? `,${Math.round(elevation / 10) * 10}` : ''}`;
 const cacheURL = k => `https://weather.imks.invalid/v${FORMAT}/${k}`;
 
 // One request for many places (Open-Meteo takes lists of coordinates and
@@ -62,7 +62,7 @@ function forecastURL(points, elevations, hourly, days = [1, 7], models = 'best_m
 }
 const airURL = points => `https://air-quality-api.open-meteo.com/v1/air-quality?${new URLSearchParams({ latitude: points.map(p => p[0].toFixed(4)).join(','), longitude: points.map(p => p[1].toFixed(4)).join(','), hourly: Object.values(AIR).join(','), timezone: 'GMT', timeformat: 'unixtime', past_days: '1', forecast_days: '5' })}`;
 
-async function getJSON(url, signal, timeout = TIMEOUT) {
+export async function getJSON(url, signal, timeout = TIMEOUT) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
   const abort = () => ctl.abort(); signal?.addEventListener('abort', abort);
   try {
@@ -77,7 +77,7 @@ async function getJSON(url, signal, timeout = TIMEOUT) {
     throw Object.assign(new Error(`Could not reach Open-Meteo (${error.name === 'AbortError' ? 'timed out' : error.message})`), { status: error.name === 'AbortError' ? 'timeout' : error.status });
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }
-const series = (hourly, names) => Object.fromEntries(Object.entries(names).map(([ours, theirs]) => [ours, hourly?.[theirs] || []]));
+export const series = (hourly, names) => Object.fromEntries(Object.entries(names).map(([ours, theirs]) => [ours, hourly?.[theirs] || []]));
 const list = body => Array.isArray(body) ? body : [body];
 
 // Forecasts for places ([[lat, lon], …]), in batches; air quality only
@@ -139,7 +139,7 @@ const pending = new Map();
 // or another place), brought to this elevation, with `nearby`; without any,
 // it throws. { maxAge, offline, signal }.
 export async function loadForecast([lat, lon], { elevation = null, maxAge = WEATHER_MAX_AGE, offline = false, signal } = {}) {
-  const k = key(lat, lon, elevation);
+  const k = placeKey(lat, lon, elevation);
   const cached = await readCached(k);
   const age = cached ? Date.now() - cached.fetched : Infinity;
   if (cached && (age < maxAge || offline)) return { ...cached, stale: age >= maxAge };
@@ -192,7 +192,7 @@ export const PLACE_MODELS = [
 // `elevation` (metres; omitted: the provider's terrain model), as loadForecast.
 const MODELS_CACHE = 'imks-data-weather-models';
 async function loadOfModels([lat, lon], what, models, hourly, read, { elevation = null, maxAge = WEATHER_MAX_AGE, offline = false, timeout, ensemble = false } = {}) {
-  const k = `${key(lat, lon, elevation)},${what}`, cached = await readCached(k, MODELS_CACHE), stale = cached && { ...cached, stale: true };
+  const k = `${placeKey(lat, lon, elevation)},${what}`, cached = await readCached(k, MODELS_CACHE), stale = cached && { ...cached, stale: true };
   if (cached && Date.now() - cached.fetched < maxAge) return { ...cached, stale: false };
   if (isOffline(offline)) { if (stale) return stale; throw new Error('No forecast saved for this place (offline)'); }
   try {
@@ -206,7 +206,7 @@ async function loadOfModels([lat, lon], what, models, hourly, read, { elevation 
 }
 // What the models are compared in, for all that cover a place, in one request:
 // { time, models: { model id: { series, those with any value } } }.
-const COMPARED = Object.fromEntries(['temperature', 'precipitation', 'rain', 'showers', 'snowfall', 'code', 'cloud', 'cloudLow', 'cloudMid', 'cloudHigh', 'wind', 'gusts', 'windDirection', 'freezingLevel'].map(name => [name, HOURLY[name]]));
+export const COMPARED = Object.fromEntries(['temperature', 'precipitation', 'rain', 'showers', 'snowfall', 'code', 'cloud', 'cloudLow', 'cloudMid', 'cloudHigh', 'wind', 'gusts', 'windDirection', 'freezingLevel'].map(name => [name, HOURLY[name]]));
 export const loadModels = (place, options) => loadOfModels(place, 'compared', PLACE_MODELS.map(m => m.id).join(','), COMPARED, got => ({
   models: Object.fromEntries(PLACE_MODELS.map(({ id }) => [id, Object.fromEntries(Object.entries(COMPARED).map(([ours, theirs]) => [ours, got[`${theirs}_${id}`]]).filter(([, list]) => list?.some(Number.isFinite)))]).filter(([, own]) => own.temperature)) }), options);
 // One model's forecast: { time, and the series of loadForecast }, with null
@@ -324,7 +324,7 @@ export function withModel(forecast, model) {
   return out;
 }
 // A forecast already in the cache (any age), without the network.
-export const cachedForecast = ([lat, lon], { elevation = null } = {}) => readCached(key(lat, lon, elevation));
+export const cachedForecast = ([lat, lon], { elevation = null } = {}) => readCached(placeKey(lat, lon, elevation));
 
 // --- Grids: forecasts for many places, fetched and kept together.
 // Saved areas keep a full forecast grid ('area-<id>', never pruned here:
@@ -459,7 +459,7 @@ export function atElevation(f, elevation) {
 // season within 40 km (a saved Terra area's, saveAreaSeasonTemperatures):
 // lakeice.js moves temperatures to each lake's altitude anyway.
 export async function loadSeasonTemperatures([lat, lon], { elevation = null, date = Date.now(), offline = false, signal, cacheKey = null } = {}) {
-  const start = seasonStart(date), k = cacheKey || `season-${key(lat, lon, elevation)}-${new Date(start).toISOString().slice(0, 10)}`;
+  const start = seasonStart(date), k = cacheKey || `season-${placeKey(lat, lon, elevation)}-${new Date(start).toISOString().slice(0, 10)}`;
   const cached = await readCached(k);
   if (cached && (Date.now() - cached.fetched < 6 * HOUR || isOffline(offline))) return cached;
   const nearest = async () => {

@@ -60,7 +60,7 @@ export const wholeLandscape = surface => !!validMountainView({ surface, labels: 
 // the renderer has them.
 export function createPanorama({ onState = () => {}, kept = async () => null, towns = () => ({}) } = {}) {
   const canvas = document.createElement('canvas');
-  let clock = null, renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, height = 4, latitudeLongitude = null, failed = false, whole = false, early = null;
+  let clock = null, renderer = null, sky = null, surface = null, forecast = null, profile = null, snow = null, abort = null, ground = 0, height = 4, latitudeLongitude = null, failed = false, whole = false, early = null, past = false;
   let main = null, queue = [], frame = 0, job = null, tries = 0, held = 0, rest = 0;
   // While it turns ('pan') or time runs ('time') the picture keeps its full
   // quality, unless the device proves too slow for that.
@@ -146,8 +146,9 @@ export function createPanorama({ onState = () => {}, kept = async () => null, to
     }
     wake();
   }
-  // The clouds' heights and the snow line come when they come.
+  // The clouds' heights and the snow line come when they come; they are of the present only.
   function above(place, key) {
+    if (past) return;
     loadCloudProfile(place).then(p => { if (latitudeLongitude === key) { profile = p; onState({ kind: 'weather' }); } }).catch(() => {});
     snowForecasts(place).then(s => { if (latitudeLongitude === key) { snow = s; onState({ kind: 'weather' }); } }).catch(() => {});
   }
@@ -167,11 +168,11 @@ export function createPanorama({ onState = () => {}, kept = async () => null, to
     // The landscape, once nothing of it is missing.
     get whole() { return whole ? surface : null; },
     // Builds the skyline from a place; `weatherForecast` is its forecast.
-    async open(place, weatherForecast) {
+    async open(place, weatherForecast, ofPast = false) {
       const ahead = early;
       this.close(); early = ahead;
       const mine = abort = new AbortController(), key = place.join();
-      latitudeLongitude = key; forecast = weatherForecast;
+      latitudeLongitude = key; forecast = weatherForecast; past = ofPast;
       onState({ kind: 'building' });
       above(place, key);
       try {
@@ -205,9 +206,9 @@ export function createPanorama({ onState = () => {}, kept = async () => null, to
     },
     // A newer forecast for the same place: the terrain stays (or, if it
     // failed, is tried again).
-    refresh(place, next) {
-      if (failed) return this.open(place, next);
-      forecast = next; onState({ kind: 'weather' }); above(place, place.join());
+    refresh(place, next, ofPast = false) {
+      if (failed) return this.open(place, next, ofPast);
+      forecast = next; past = ofPast; onState({ kind: 'weather' }); above(place, place.join());
     },
     // The large view: { date, W, H, az, scale, moving, show(canvas, info) };
     // moving: 'pan', 'time' or false.

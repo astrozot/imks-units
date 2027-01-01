@@ -369,7 +369,7 @@ try {
   assert.match(await text('days'), /Oggi/); assert.match(await text('days'), /Più avanti/);
 
   // Nothing is wider than the screen, on a phone or a computer, and the place is remembered.
-  for (const [width, height] of [[360, 640], [1280, 800]]) { await page.setViewportSize({ width, height }); for (const name of ['map', 'stations', 'almanac', 'options', 'credits', 'forecast']) { if (name === 'credits') await page.click('#open-credits'); else await view(name); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth && document.documentElement.scrollWidth <= innerWidth), `${width} px, ${name}`); } }
+  for (const [width, height] of [[360, 640], [1280, 800]]) { await page.setViewportSize({ width, height }); for (const name of ['map', 'stations', 'almanac', 'climate', 'options', 'credits', 'forecast']) { if (name === 'credits') await page.click('#open-credits'); else await view(name); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth && document.documentElement.scrollWidth <= innerWidth), `${width} px, ${name}`); } }
   const chosen = (await state()).place; await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); await settle(() => A.state().hours.length); assert.deepEqual((await state()).place, chosen);
   // Without the pack the map says so; the place's own forecast still shows.
   await context.route('**/latest.json*', route => route.abort()); await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); });

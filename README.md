@@ -28,7 +28,8 @@ and land. Browse online or save areas for offline use. See
 **[Aer](aer/)** is the fifth standalone app (a first version): each
 place's own skyline under the forecast sky, and on request a quiet map of
 Europe with the amount of rain and how likely it is, wind and more; the chance
-of rain goes up to 15 days ahead. See [Aer's guide](aer/README.md).
+of rain goes up to 15 days ahead. It also goes back to past forecasts and
+measurements, and compares a place's climate over decades. See [Aer's guide](aer/README.md).
 
 # iMKS Units
 

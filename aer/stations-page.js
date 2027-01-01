@@ -4,7 +4,7 @@
 import { t, getLocale } from '../js/i18n.js';
 import { NETWORKS, stationsNear, seriesOf, heightOf, summary, hourly, distance, bearing } from './stations.js';
 import { recordsOf } from './station-records.js';
-import { dayChart } from './daychart.js';
+import { dayChart, columns } from './daychart.js';
 
 const MINUTE = 60e3, AGAIN = 5 * MINUTE, MOST = 25, LATE = 90;
 const node = (tag, text = '', name = '') => { const e = document.createElement(tag); e.textContent = text; if (name) e.className = name; return e; };
@@ -13,8 +13,8 @@ const degrees = v => `${minus(v.toFixed(1))}°`, whole = v => minus(Math.round(v
 const link = (text, href) => { const a = node('a', text); a.href = href; a.target = '_blank'; a.rel = 'noopener'; return a; };
 
 // `say`, `compass`: as app.js; clock(): the place's; place(): with its `name` and `ground`
-// (m, or null while unknown); onMap(), onPlace(station).
-export function createStationsPage({ section, sheet, say, compass, clock, place, onMap, onPlace }) {
+// (m, or null while unknown); when(): the moment of the past to show (ms), or null for the latest; onMap(), onPlace(station).
+export function createStationsPage({ section, sheet, say, compass, clock, place, when = () => null, onMap, onPlace }) {
   const list = section.querySelector('.station-list'), note = section.querySelector('.station-note');
   let stations = [], failed = [], key = '', asked = 0, state = '', seen = false, round = 0, open = null;
   const away = km => `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
@@ -23,6 +23,8 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
   const apart = s => { const { ground } = place(); return s.elevation === null || ground === null ? null : Math.round(s.elevation - ground); };
   const signed = m => `${m > 0 ? '+' : m < 0 ? '−' : '±'}${Math.abs(m)} m`;
   const age = at => { const m = Math.max(0, Math.round((Date.now() - at) / MINUTE)); return m < LATE ? say('{1} min ago', m) : say('{1} h ago', Math.round(m / 60)); };
+  // The moment of what is shown; the last measurement as said for it.
+  const nowOf = () => when() ?? Date.now(), ageOf = at => when() === null ? age(at) : clock().clock(at);
   const windText = now => `${whole(now.wind)} km/h${now.direction !== undefined && now.wind >= 2 ? ` ${compass(now.direction)}` : ''}`;
 
   // ---- The list ----
@@ -31,21 +33,22 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
     list.replaceChildren(...shown.map(s => {
       const b = node('button', '', 'station'), about = node('span'), up = apart(s), values = node('span', '', 't'), { now } = s;
       b.type = 'button'; b.dataset.station = s.id;
-      about.append(node('b', s.name), node('small', [where(s), height(s) && `${height(s)}${up === null ? '' : ` (${signed(up)})`}`, Date.now() - now.t > LATE * MINUTE && age(now.t)].filter(Boolean).join(' · ')));
+      about.append(node('b', s.name), node('small', [where(s), height(s) && `${height(s)}${up === null ? '' : ` (${signed(up)})`}`, nowOf() - now.t > LATE * MINUTE && ageOf(now.t)].filter(Boolean).join(' · ')));
       values.append(node('b', now.temperature === undefined ? '–' : degrees(now.temperature)), node('small', [now.wind !== undefined && windText(now), now.rain >= .05 && amount(now.rain)].filter(Boolean).join(' · ')));
       b.append(about, values); b.onclick = () => show(s);
       return b;
     }));
-    note.textContent = state === 'loading' && !shown.length ? t('Looking for weather stations…') : state === 'shown' && !shown.length ? t(failed.length ? 'The weather stations are not available right now.' : 'No weather stations nearby.') : failed.length ? say('Not available right now: {1}', failed.join(', ')) : '';
+    section.querySelector('h2 small').textContent = t(when() === null ? 'What they measure now, and how much higher or lower they are' : 'What they measured then, and how much higher or lower they are');
+    note.textContent = state === 'loading' && !shown.length ? t('Looking for weather stations…') : state === 'shown' && !shown.length ? t(failed.length ? 'The weather stations are not available right now.' : when() === null ? 'No weather stations nearby.' : 'No measurements of that time nearby.') : failed.length ? say('Not available right now: {1}', failed.join(', ')) : '';
   }
   section.querySelector('.stations-on-map').onclick = () => onMap();
   // Asked only when the list is about to be seen.
   async function update() {
-    const p = place(), next = `${p.lat},${p.lon}`;
+    const p = place(), then = when(), next = `${p.lat},${p.lon},${then}`;
     if (next !== key) { key = next; asked = 0; stations = []; failed = []; state = ''; round++; render(); }
-    if (!seen || document.hidden || Date.now() - asked < AGAIN) return;
+    if (!seen || document.hidden || Date.now() - asked < AGAIN || then !== null && state === 'shown' && !failed.length) return;
     const mine = ++round; asked = Date.now(); state = 'loading'; render();
-    const got = await stationsNear(p, { most: 12, onUpdate: some => { if (mine === round && some.length >= stations.length) { stations = some; render(); } } }).catch(error => { console.warn('Stations:', error); return { stations: [], failed: [] }; });
+    const got = await stationsNear(p, { most: 12, ...(then === null ? {} : { now: then, past: true }), onUpdate: some => { if (mine === round && some.length >= stations.length) { stations = some; render(); } } }).catch(error => { console.warn('Stations:', error); return { stations: [], failed: [] }; });
     if (mine !== round) return;
     ({ stations, failed } = got); state = 'shown';
     if (failed.length) asked = Date.now() - AGAIN + MINUTE;
@@ -95,17 +98,19 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
   sheet.addEventListener('close', () => { open = null; });
   function draw() {
     if (!open) return;
-    const { s, rows, history } = open, p = place(), up = apart(s), here = { ...s, distance: distance(p, s), bearing: bearing(p, s) }, day = Array.isArray(rows) ? summary(rows) : null, parts = [], scroll = sheet.scrollTop;
+    const { s, rows, history, at, end } = open, p = place(), up = apart(s), here = { ...s, distance: distance(p, s), bearing: bearing(p, s) }, day = Array.isArray(rows) ? summary(rows, end) : null, parts = [], scroll = sheet.scrollTop;
     title.textContent = s.name;
     parts.push(facts([[t('Distance'), away(here.distance), say('{1} of {2}', compass(here.bearing), p.name)],
       [t('Elevation'), height(s) || '–', [s.terrain && s.elevation !== null && t('from a terrain model'), up !== null && (up === 0 ? t('as high as the place') : say(up > 0 ? '{1} m higher than the place' : '{1} m lower than the place', Math.abs(up)))].filter(Boolean).join(', ')],
-      [t('Measured'), clock().clock(s.now.t), age(s.now.t)]]), tiles(s.now, day));
-    if (rows === null) parts.push(node('p', t('Loading the last 24 hours…')));
-    else if (rows === 'failed' || !day?.hours && !rows.length) parts.push(node('p', t('The last 24 hours are not available.')));
+      [t('Measured'), clock().clock(s.now.t), at === null ? age(s.now.t) : clock().fullDay(s.now.t)]]), tiles(s.now, day));
+    if (rows === null) parts.push(node('p', t(at === null ? 'Loading the last 24 hours…' : 'Loading the hours around it…')));
+    else if (rows === 'failed' || !day?.hours && !rows.length) parts.push(node('p', t(at === null ? 'The last 24 hours are not available.' : 'The hours around it are not available.')));
     else {
-      const h = hourly(rows), chart = node('div', '', 'chart');
-      chart.innerHTML = dayChart({ ...h, width: Math.max(280, Math.min(720, (sheet.clientWidth || 360) - 32)), text: { title: `${t('The last 24 hours')}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: t('Temperature, °C'), rain: t('Rain, mm'), wind: t('Wind, km/h'), gusts: t('gusts'), hour: clock().hour } });
-      parts.push(node('h3', t('The last 24 hours')), chart);
+      const h = hourly(rows, end), chart = node('div', '', 'chart'), wide = Math.max(280, Math.min(720, (sheet.clientWidth || 360) - 32)), title = t(at === null ? 'The last 24 hours' : 'The 24 hours around it');
+      chart.innerHTML = dayChart({ ...h, width: wide, text: { title: `${title}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: t('Temperature, °C'), rain: t('Rain, mm'), wind: t('Wind, km/h'), gusts: t('gusts'), hour: clock().hour } });
+      // The moment gone back to.
+      if (at !== null) { const line = chart.querySelector('.cursor'); line.setAttribute('visibility', 'visible'); line.setAttribute('transform', `translate(${columns(h.start, h.end, wide).x(at).toFixed(1)} 0)`); }
+      parts.push(node('h3', title), chart);
     }
     if (history === null) parts.push(node('h3', t('Historical records')), node('p', t('Looking for historical records…')));
     else if (history === 'failed') parts.push(node('h3', t('Historical records')), node('p', t('The historical records are not available right now.')));
@@ -119,11 +124,12 @@ export function createStationsPage({ section, sheet, say, compass, clock, place,
     body.replaceChildren(...parts); sheet.scrollTop = scroll;
   }
   function show(s) {
-    const mine = open = { s, rows: null, history: null };
+    // Of the past, twelve hours before and after.
+    const at = when(), end = at === null ? Date.now() : Math.min(at + 12 * 60 * MINUTE, Date.now()), mine = open = { s, at, end, rows: null, history: null };
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0; draw();
-    seriesOf(s).then(rows => { mine.rows = rows; }, error => { console.info('Station:', error.message); mine.rows = 'failed'; }).then(() => { if (open === mine) draw(); });
-    heightOf(s).then(m => { if (m === null) return; s.elevation = m; s.terrain = false; if (open === mine) draw(); render(); }).catch(() => { /* that of the terrain stays */ });
+    seriesOf(s, at === null ? {} : { now: end, past: true }).then(rows => { mine.rows = rows; }, error => { console.info('Station:', error.message); mine.rows = 'failed'; }).then(() => { if (open === mine) draw(); });
+    (at === null ? heightOf(s) : Promise.resolve(null)).then(m => { if (m === null) return; s.elevation = m; s.terrain = false; if (open === mine) draw(); render(); }).catch(() => { /* that of the terrain stays */ });
     recordsOf(s).then(r => { mine.history = r ?? undefined; }, error => { console.info('Records:', error.message); mine.history = 'failed'; }).then(() => { if (open === mine) draw(); });
   }
   return { update, show, render() { render(); draw(); }, get stations() { return stations; } };

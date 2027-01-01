@@ -1,0 +1,123 @@
+// The weather of the past at a place, from Open-Meteo's archives: what was forecast
+// at a moment gone by, and the days since 1950 as ECMWF's reanalysis ERA5 has
+// them. As weather.js, the only other place that knows the provider. For Aer.
+import { PLACE_MODELS, HOURLY, COMPARED, WEATHER_ATTRIBUTION, getJSON, series, placeKey, readCached, store, weatherOffline } from './weather.js';
+
+const HOUR = 36e5, DAY = 24 * HOUR, FORMAT = 1, CACHE = 'imks-data-weather-past', KEEP = 30;
+const round = x => Math.round(x * 100) / 100, iso = t => new Date(t).toISOString().slice(0, 16);
+export { WEATHER_ATTRIBUTION };
+
+// --- What the archives have ---
+// RUNS: every run of every model on its own, so that what was known then can be told
+// exactly. ECMWF: the same, of ECMWF's IFS alone. STITCHED: no runs, only the
+// first hours of each one after the other: every hour as it was forecast shortly before.
+export const PAST_SINCE = { runs: Date.UTC(2026, 3, 3, 12), ecmwf: Date.UTC(2024, 2, 15, 12), stitched: Date.UTC(2017, 0, 1) };
+export const pastKind = at => Object.keys(PAST_SINCE).find(kind => at >= PAST_SINCE[kind]) ?? null;
+// Hours between the starts of a model's runs that are archived, and from the start until
+// Open-Meteo has the forecast (its own report of 1 January 2027, rounded up). `long`:
+// between the runs that go further ahead, which continue the others, as they do in the present.
+const MODELS = {
+  meteoswiss_icon_ch1: { every: 3, delay: 2 }, meteofrance_arome_france_hd: { every: 3, delay: 4.25 }, meteoswiss_icon_ch2: { every: 6, delay: 3 }, italia_meteo_arpae_icon_2i: { every: 12, delay: 2.5 },
+  icon_d2: { every: 3, delay: 2.75 }, icon_eu: { every: 3, delay: 3, long: 6 }, ecmwf_ifs: { every: 6, delay: 6.25, long: 12 }, gfs_seamless: { every: 6, delay: 5.5 },
+};
+const BEST = { every: 6, delay: 6.25 };
+const newest = (at, every, delay) => Math.floor((at - delay * HOUR) / (every * HOUR)) * every * HOUR;
+// The runs to ask for a moment, `ids` of the models: [[start, [id]]], the newest first.
+export function runsAt(at, ids = Object.keys(MODELS)) {
+  const runs = new Map();
+  for (const id of ids) { const { every, delay, long } = MODELS[id]; for (const run of new Set([every, long ?? every].map(h => newest(at, h, delay)))) runs.set(run, [...runs.get(run) ?? [], id]); }
+  return [...runs].sort((a, b) => b[0] - a[0]);
+}
+
+// Hours from the moment on.
+const AHEAD = 7 * 24;
+const askURL = (host, place, hourly, models, more) => `https://${host}.open-meteo.com/v1/forecast?${new URLSearchParams({ latitude: place[0].toFixed(4), longitude: place[1].toFixed(4), hourly: Object.values(hourly).join(','), models: models.join(','), timezone: 'GMT', timeformat: 'unixtime', ...more })}`;
+// At most a few at once: more are refused.
+async function inTurn(jobs, most = 3) {
+  const out = []; let next = 0;
+  await Promise.all(Array.from({ length: most }, async () => { while (next < jobs.length) { const i = next++; out[i] = await jobs[i](); } }));
+  return out;
+}
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+async function patient(url) {
+  for (let tries = 0; ; tries++) try { return await getJSON(url); } catch (error) { if (tries === 2 || !/concurrent/i.test(error.message)) throw error; await sleep(1500 * (tries + 1)); }
+}
+// The archive has not that run, or the model not this place.
+const missing = error => error.status === 400 && /not available|no data/i.test(error.message);
+// The values of some models in an answer: { id: { series } }. Without the name of the model where only one was asked.
+function valuesOf(hourly, ids, names) {
+  return Object.fromEntries(ids.map(id => [id, Object.fromEntries(Object.entries(names).map(([ours, theirs]) => [ours, hourly[`${theirs}_${id}`] ?? (ids.length === 1 ? hourly[theirs] : undefined)]).filter(([, list]) => list?.some(Number.isFinite)))]).filter(([, own]) => own.temperature));
+}
+// Onto the hours `time`: what is not there yet.
+function fill(own, time, got, values) {
+  const at = new Map(got.map((s, i) => [s, i]));
+  for (const [name, list] of Object.entries(values)) { const mine = own[name] ??= Array(time.length).fill(null); time.forEach((s, i) => { mine[i] ??= list[at.get(s)] ?? null; }); }
+}
+const withTemperature = models => Object.fromEntries(Object.entries(models).filter(([, own]) => own.temperature?.some(Number.isFinite)));
+
+// One run of some models; where a run is missing (a model's list is refused whole), one model at a time, or the run before.
+async function runOf(place, run, ids, hourly) {
+  const ask = (ids, run) => patient(askURL('single-runs-api', place, hourly, ids, { run: iso(run), forecast_days: 8 })).then(body => ({ run, elevation: body.elevation, time: body.hourly.time, models: valuesOf(body.hourly, ids, hourly) }));
+  // Where only one of them covers the place, the answer does not say which.
+  try { const got = await ask(ids, run); if (Object.keys(got.models).length) return [got]; } catch (error) { if (!missing(error)) throw error; }
+  const out = [];
+  for (const id of ids) for (let back = ids.length > 1 ? 0 : 1; back <= 2; back++) try { out.push(await ask([id], run - back * (MODELS[id] ?? BEST).every * HOUR)); break; } catch (error) { if (!missing(error)) throw error; if (/no data/i.test(error.message)) break; }
+  return out;
+}
+
+// What was forecast at [lat, lon] at the moment `at` (ms), from that hour on:
+// { kind, runs: [first, last start] | null, base, all }, where `base` is as loadForecast's
+// answer and `all` as loadModels's, both for withMedian. Kept on the device: it never changes.
+export async function loadPastForecast([lat, lon], at) {
+  const hour = Math.floor(at / HOUR) * HOUR, kind = pastKind(hour), k = `${placeKey(lat, lon)},${hour / HOUR}`;
+  if (!kind) throw new Error('No forecasts archived so far back');
+  const kept = await readCached(k, CACHE); if (kept) return kept;
+  if (weatherOffline()) throw new Error('No forecast saved for this moment (offline)');
+  const place = [round(lat), round(lon)], time = Array.from({ length: AHEAD }, (_, i) => hour / 1000 + i * 3600), models = {}, best = {}, used = [];
+  let elevation;
+  const take = parts => { for (const { run, elevation: e, time: when, models: own } of parts) { elevation ??= e; for (const [id, values] of Object.entries(own)) { const first = !models[id]; fill(models[id] ??= {}, time, when, values); if (first) used.push(run); } } };
+  if (kind === 'stitched') {
+    const days = { start_date: iso(hour).slice(0, 10), end_date: iso(hour + AHEAD * HOUR).slice(0, 10) }, modern = hour >= Date.UTC(2022, 10, 25), ids = modern ? PLACE_MODELS.map(m => m.id) : ['ecmwf_ifs'];
+    const [own, all] = await inTurn([() => patient(askURL('historical-forecast-api', place, HOURLY, [modern ? 'best_match' : 'ecmwf_ifs'], days)), () => modern ? patient(askURL('historical-forecast-api', place, COMPARED, ids, days)) : null]);
+    elevation = own.elevation; fill(best, time, own.hourly.time, series(own.hourly, HOURLY));
+    if (!all) models.ecmwf_ifs = { ...best };
+    if (all) for (const [id, values] of Object.entries(valuesOf(all.hourly, ids, COMPARED))) fill(models[id] = {}, time, all.hourly.time, values);
+  } else {
+    const whole = kind === 'ecmwf', groups = runsAt(hour, whole ? ['ecmwf_ifs'] : undefined);
+    const jobs = groups.map(([run, ids]) => () => runOf(place, run, ids, whole ? HOURLY : COMPARED));
+    // The rest (humidity, visibility…) is of the best model, or else of ECMWF's.
+    if (!whole) jobs.push(() => runOf(place, newest(hour, BEST.every, BEST.delay), ['best_match'], HOURLY).then(parts => parts.length ? parts : runOf(place, newest(hour, 12, 6.25), ['ecmwf_ifs'], HOURLY)));
+    const answers = await inTurn(jobs), rest = whole ? [] : answers.pop();
+    for (const { time: when, elevation: e, models: own } of rest) for (const values of Object.values(own)) { elevation ??= e; fill(best, time, when, values); }
+    answers.forEach(take);
+    if (whole) Object.assign(best, models.ecmwf_ifs);
+  }
+  if (!best.temperature?.some(Number.isFinite)) throw new Error('No forecast archived for this moment');
+  for (const name of Object.keys(HOURLY)) best[name] ??= Array(time.length).fill(null);
+  const value = { format: FORMAT, kind, runs: used.length ? [Math.min(...used), Math.max(...used)] : null,
+    base: { format: FORMAT, place, elevation, fetched: hour, provider: 'Open-Meteo', model: 'best match', time, ...best, air: null }, all: { fetched: hour, time, models: withTemperature(models) } };
+  store(k, value, { cacheName: CACHE, keep: KEEP });
+  return value;
+}
+
+// --- The climate: every day since 1950 ---
+// ERA5 (temperature and humidity of ERA5-Land, 9 km, brought to the place's height; rain 25 km).
+// { since (day), elevation, high, low (°C), rain (mm), humidity (%) }, one value a day of the place's own
+// time; days are counted from 1970. One request for all years counts as some 800 of
+// Open-Meteo's 10,000 a day: kept for good, and only the last months are asked again.
+const CLIMATE_CACHE = 'imks-data-climate', CLIMATE_KEEP = 12, SINCE = Date.UTC(1950, 0, 1) / DAY, LATE = 6, AGAIN = 30 * DAY;
+const DAILY = { high: 'temperature_2m_max', low: 'temperature_2m_min', rain: 'precipitation_sum', humidity: 'relative_humidity_2m_mean' };
+export async function loadReanalysis([lat, lon]) {
+  const k = `climate-${placeKey(lat, lon)}`, kept = await readCached(k, CLIMATE_CACHE), now = Date.now();
+  if (kept && (now - kept.fetched < AGAIN || weatherOffline())) return kept;
+  if (weatherOffline()) throw new Error('No climate saved for this place (offline)');
+  // The last three months are of a first version, replaced later.
+  const from = kept ? SINCE + kept.high.length - 100 : SINCE, date = day => new Date(day * DAY).toISOString().slice(0, 10), until = Math.floor(now / DAY) - LATE;
+  try {
+    const body = await getJSON(`https://archive-api.open-meteo.com/v1/archive?${new URLSearchParams({ latitude: round(lat).toFixed(4), longitude: round(lon).toFixed(4), start_date: date(from), end_date: date(until), daily: Object.values(DAILY).join(','), models: 'era5_seamless', timezone: 'auto' })}`, undefined, 60e3);
+    if (Date.parse(body.daily?.time?.[0]) / DAY !== from) throw new Error('Open-Meteo returned no climate');
+    const value = { format: FORMAT, fetched: now, since: SINCE, elevation: body.elevation, ...Object.fromEntries(Object.entries(DAILY).map(([ours, theirs]) => [ours, [...kept?.[ours].slice(0, from - SINCE) ?? [], ...body.daily[theirs]]])) };
+    store(k, value, { cacheName: CLIMATE_CACHE, keep: CLIMATE_KEEP });
+    return value;
+  } catch (error) { if (kept) return kept; throw error; }
+}

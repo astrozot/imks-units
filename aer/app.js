@@ -5,6 +5,7 @@ import { addMessages, initLanguage, getLanguage, onLanguageChange, languageOptio
 import { messages as terraMessages, translatedParts } from '../terra/translations.js';
 import { messages } from './translations.js';
 import { loadForecast, loadModels, loadModelForecast, loadEnsemble, withMedian, withModel, totalOf, ensembleTotal, DAY_WET, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
+import { loadPastForecast, PAST_SINCE } from '../js/weatherpast.js';
 import { terrainAdjuster } from '../js/terraintemperature.js';
 import { createPrecipitation } from '../js/precipitation.js';
 import { dayChart, columns } from './daychart.js';
@@ -25,6 +26,7 @@ import { satelliteFrames, PAST as SATELLITE_NOW } from './satellite.js';
 import { createLightning, crossSign } from './lightning.js';
 import { createStationsLayer, SHOWN as STATION_SHOWS } from './stations-map.js';
 import { createStationsPage } from './stations-page.js';
+import { createClimatePage } from './climate-page.js';
 import { radarFrames } from '../js/radar.js';
 import { legendGradient, LEGEND_RATES, legendPosition, PAST as RADAR_NOW } from '../js/radar-core.js';
 import { createPanorama, openView } from './panorama.js';
@@ -97,7 +99,10 @@ const modelOf = id => PLACE_MODELS.find(m => m.id === id);
 let model = modelOf(remembered('model', '')) ? remembered('model', '') : '';
 // `moment` is the time of the sky, to the minute; `time` the forecast hour
 // nearest to it, of the numbers and the map. `live`: the moment is the present.
-let hours = [], time = Date.now(), moment = time, live = true, loaded = 0, visit = 0, shown = null;
+// `past`: the moment of the past gone back to (ms), whose newest forecast is shown, from that hour on; or null.
+let hours = [], time = Date.now(), moment = time, live = true, loaded = 0, visit = 0, shown = null, past = null;
+// The time of the stations' measurements, to ten minutes, or null for the latest.
+const measuredAt = () => past === null || moment > Date.now() - 20 * 60e3 ? null : Math.floor(moment / 6e5) * 6e5;
 const { pack, ahead } = packAhead(WEATHER_PACK);
 const samePlace = (a, b) => Math.abs(a.lat - b.lat) < .001 && Math.abs(a.lon - b.lon) < .001;
 const keyOf = p => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
@@ -134,6 +139,7 @@ function showView(name) {
   if (hours.length) placeStrip();
   showWhen();
   if (almanacShown()) { almanacDay = live ? null : clock.dayOf(moment); showAlmanac(); }
+  showPast(); stationsPage.update(); climatePage.update();
 }
 $('views').onclick = event => { const b = event.target.closest('[data-view]'); if (b) showView(b.dataset.view); };
 $('open-credits').onclick = () => { showView('credits'); $('close-credits').focus(); };
@@ -189,7 +195,7 @@ function showObserved() {
   document.body.toggleAttribute('data-observed', on);
   document.body.toggleAttribute('data-stations', stationed());
   if ((on || stationed()) && playing) stop();
-  if (stationed()) { stationsLayer ||= createStationsLayer({ map, before: 'villages', theme, onChange: () => { if (stationed() && shown?.layer === 'stations') legend(); } }); stationsLayer.show(measured); }
+  if (stationed()) { stationsLayer ||= createStationsLayer({ map, when: measuredAt, before: 'villages', theme, onChange: () => { if (stationed() && shown?.layer === 'stations') legend(); } }); stationsLayer.show(measured); }
   stationsLayer?.setEnabled(stationed());
   for (const [other, it] of Object.entries(observed)) if (!on || other !== name) it.setEnabled(false);
   lightning?.off();
@@ -271,7 +277,7 @@ function legend() {
   const box = $('legend');
   box.replaceChildren();
   if (!shown) return;
-  if (shown === 'failed') { box.append(node('small', t(navigator.onLine === false ? 'The map needs a connection' : 'The forecast did not load'))); return; }
+  if (shown === 'failed') { box.append(node('small', t(past !== null ? 'The maps do not go back in time' : navigator.onLine === false ? 'The map needs a connection' : 'The forecast did not load'))); return; }
   if (shown.layer === 'radar') { radarLegend(box); return; }
   if (shown.layer === 'satellite') { satelliteLegend(box); return; }
   if (shown.layer === 'stations') { if (stationsLayer) stationsLegend(box); return; }
@@ -313,6 +319,7 @@ function legend() {
   // The 24 hours of a total.
   const stamp = when => `${clock.weekday(when)} ${clock.clock(when)}`;
   if (shown.field && (/24$/.test(shown.layer) || shown.layer === 'pollen')) box.append(node('small', `${stamp(mapTime)} – ${stamp(mapTime + DAY)}`, 'span'));
+  if (past !== null) { box.append(node('small', t('The maps do not go back in time'))); return; }
   box.append(node('small', field ? say('{1}, run of {2}', field.name, `${clock.weekday(field.run)} ${clock.clock(field.run)}`) : t(tooFar() ? 'Only the chance of rain reaches this far' : 'No forecast here at this time')));
 }
 const mapView = () => ({ ...viewOf(map), prefer: IN_PACK[model] });
@@ -358,7 +365,7 @@ let azimuth = null, noonPictures = new Map(), settle = 0, note = '';
 const PICTURES = 'aer-pictures', KEEP_PICTURES = 80;
 // Finished pictures are kept on the device, so that a place seen before
 // shows at once, before its terrain is ready again.
-const pictureKey = (kind, t) => `https://aer.invalid/${keyOf(place)}${model && `/${model}`}/${kind}/${Math.round(t / HOUR)}`;
+const pictureKey = (kind, t) => `https://aer.invalid/${keyOf(place)}${model && `/${model}`}${past === null ? '' : `/past-${past / HOUR}`}/${kind}/${Math.round(t / HOUR)}`;
 async function keepPicture(key, source, gain) {
   if (!globalThis.caches) return;
   const blob = await new Promise(done => source.toBlob(done, 'image/jpeg', .82));
@@ -556,7 +563,7 @@ function setTime(when, { scroll = true, now = false, running = false, still = fa
 const toNow = options => setTime(Date.now(), { ...options, now: true });
 // The same time again, after the hours have changed.
 const sameTime = () => live ? toNow() : setTime(moment);
-function showWhen() { if (stationed()) { $('when').textContent = t('Latest measurements'); return; } const at = observing() ? watched()?.frame?.time : mapShown() ? mapTime : moment; $('when').textContent = at && (observing() || nearest(time)) ? `${clock.day(at)}, ${clock.clock(at)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
+function showWhen() { if (stationed()) { $('when').textContent = measuredAt() === null ? t('Latest measurements') : momentText(measuredAt()); return; } const at = observing() ? watched()?.frame?.time : mapShown() ? mapTime : moment; $('when').textContent = at && (observing() || nearest(time)) ? `${clock.day(at)}, ${clock.clock(at)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
 function numbers() {
   const h = nearest(time);
   showWhen();
@@ -587,7 +594,7 @@ function showModels(h) {
   const select = $('model'), has = h.models ?? {}, count = Object.keys(has).length, degrees = v => ` · ${Math.round(v)}°`;
   $('model-row').hidden = !hours.some(x => x.models && Object.keys(x.models).length);
   const list = h.maybe ? [[model, t('Only the chance of rain, from 51 forecasts')]] : [
-    ['', count > 1 ? say(h.adjusted ? 'Median of {1} models, adjusted' : 'Median of {1} models', count) + degrees(h.median) : t('Best model for the place')],
+    ['', count === 1 && past !== null ? say('Only {1}', modelOf(Object.keys(has)[0]).name) + degrees(h.median) : count > 1 ? say(h.adjusted ? 'Median of {1} models, adjusted' : 'Median of {1} models', count) + degrees(h.median) : t('Best model for the place')],
     ...PLACE_MODELS.filter(m => m.id in has || m.id === model).map(m => [m.id, m.id in has ? `${m.name} (${m.by})${degrees(has[m.id])}` : say('{1}: not at this time', m.name)])];
   const key = JSON.stringify(list);
   if (select.dataset.list !== key) { select.dataset.list = key; select.replaceChildren(...list.map(([value, text]) => Object.assign(node('option', text), { value }))); }
@@ -606,7 +613,7 @@ $('model').onchange = async event => {
     if (!next.length) throw new Error('no hours');
     try { await addChance(next, mine); } catch (error) { console.warn('Chance of rain:', error); }
     if (mine !== visit) return;
-    swap(next); panorama.refresh(at, forecast); settled();
+    swap(next); panorama.refresh(at, forecast, past !== null); settled();
   } catch (error) {
     if (mine !== visit) return;
     console.warn('Model:', error);
@@ -664,7 +671,7 @@ function chartTime(chart, clientX) {
   if (playing) stop();
   if (h.t !== moment) setTime(h.t);
 }
-$('to-now').onclick = () => { if (observing()) return watched().latest(); if (stationed()) return stationsLayer.refresh(); stop(); toNow(); };
+$('to-now').onclick = () => { if (observing()) return watched().latest(); if (past !== null) return goBack(null); if (stationed()) return stationsLayer.refresh(); stop(); toNow(); };
 // Played, a cell of the strip lasts this long.
 const CELL_MS = 700;
 function playButton(on) { $('play').classList.toggle('on', on); $('play').title = on ? 'Pause' : 'Play'; $('play').setAttribute('aria-label', $('play').title); }
@@ -783,6 +790,7 @@ function render() {
 // The chance of rain at the place, for the hours each step covers, and as
 // steps of its own past the last hour.
 async function addChance(list, mine) {
+  if (past !== null) return;
   const here = { centre: [place.lat, place.lon], bounds: null }, last = list.at(-1).t, from = list[0].t, later = [];
   await pack.open();
   let before = 0;
@@ -796,17 +804,18 @@ async function addChance(list, mine) {
   }
   list.push(...later);
 }
-// The hours of a forecast from the current one on.
+// The hours of a forecast from the current one on, or from that of the past.
 const thisHour = () => Math.floor(Date.now() / HOUR) * HOUR;
 function hoursOf(forecast) {
   const at = new Map(forecast.time.map((s, i) => [s, i]));
-  return forecastHours(forecast, thisHour(), { hours: Infinity }).filter(h => h.temperature != null && h.code != null)
+  return forecastHours(forecast, past ?? thisHour(), { hours: Infinity }).filter(h => h.temperature != null && h.code != null)
     .map(h => ({ ...h, t: h.time * 1000, day: !!h.day, precipitation: h.precipitation ?? 0, models: forecast.models?.[at.get(h.time)], median: forecast.median?.[at.get(h.time)], adjusted: forecast.adjusted?.[at.get(h.time)] ?? 0, amounts: forecast.amounts?.[at.get(h.time)], intervals: forecast.intervals?.[at.get(h.time)], modelled: forecast.modelled, members: forecast.members?.[at.get(h.time)] }));
 }
 // The forecast of a place: the medians of the models, or the values of the one
 // chosen where it has them; what neither has is of Open-Meteo's best model. `strict`: fail without the chosen one, instead of doing without.
 const OLDER = 6 * HOUR;
 async function forecastFor(at, { strict = false } = {}) {
+  if (past !== null) return forecastThen(at, past);
   const id = model, quietly = what => error => { console.warn(what, error); return null; };
   const [best, all, many, adjust] = await Promise.all([loadForecast(at).catch(() => loadForecast(at)), loadModels(at, { timeout: 8000 }).catch(quietly('Models:')), loadEnsemble(at, { timeout: 8000 }).catch(quietly('Ensemble:')), terrainAdjuster(at).catch(quietly('Terrain:'))]);
   // Old models only beside a forecast as old.
@@ -822,30 +831,80 @@ async function forecastFor(at, { strict = false } = {}) {
   if (many && many.fetched > best.fetched - OLDER) { const when = new Map(many.time.map((s, i) => [s, i])); forecast.members = forecast.time.map(s => many.members.map(list => list[when.get(s)])); }
   return forecast;
 }
+// The same as it was at a moment of the past: the medians of the runs there were then. With
+// runs of all models the terrain and the intervals are as for the present; where each
+// hour is of another run, or of one model alone, there are none to be told.
+async function forecastThen(at, then) {
+  const [{ kind, runs, base, all }, adjust] = await Promise.all([loadPastForecast(at, then), then >= PAST_SINCE.runs ? terrainAdjuster(at).catch(error => { console.warn('Terrain:', error); return null; }) : null]);
+  let forecast = withMedian(base, all, adjust?.(base.elevation, then));
+  if (kind === 'runs') forecast = { ...forecast, intervals: intervals(forecast, at, then), modelled: then };
+  forecast = { ...forecast, median: forecast.temperature, then: { kind, runs } };
+  return all.models[model] ? withModel(forecast, { time: all.time, ...all.models[model] }) : forecast;
+}
+
+// ---- Back in time ----
+// A day and hour of the past: its forecast, and what the stations measured. The
+// time shown then moves on from there; the bar over it says from when it is.
+const momentText = when => `${clock.fullDay(when)}, ${clock.clock(when)}`;
+let then = null;
+const EARLIEST = Date.UTC(1950, 0, 1);
+// In the field of a day and hour, which knows no time zones: the place's wall clock.
+const wallText = when => new Date(clock.dayOf(when) * DAY + Math.round(clock.hourOf(when) * 60) * 60e3).toISOString().slice(0, 16);
+const fromWall = text => { const w = Date.parse(`${text}:00Z`), day = Math.floor(w / DAY); return clock.at(day, (w - day * DAY) / HOUR); };
+function showPast() {
+  const at = measuredAt(), stations = document.body.dataset.view === 'stations', shownTime = past === null ? null : stations ? at : past, late = wallText(Date.now());
+  document.body.toggleAttribute('data-past', past !== null);
+  $('past-date').textContent = shownTime === null ? t('Latest measurements') : momentText(shownTime);
+  for (const field of [$('past-time'), $('back-time')]) { field.max = late; const value = wallText(shownTime ?? Date.now() - DAY).slice(0, 13) + ':00'; if (document.activeElement !== field && field.value !== value) field.value = value; }
+  $('past-after').disabled = shownTime === null;
+  const alone = then?.kind === 'ecmwf', run = when => `${clock.date(when)} ${clock.clock(when)}`;
+  $('past-note').textContent = stations || past === null ? '' : past < PAST_SINCE.stitched ? t('Forecasts go back to 2017; the stations further.') : !then ? ''
+    : then.kind === 'stitched' ? t('Each hour as it was forecast shortly before: whole forecasts are archived only since March 2024.')
+    : say(alone ? 'The forecast as it was then, of ECMWF alone: run of {1}' : 'The forecast as it was then: runs of {1}', then.runs[0] === then.runs[1] ? run(then.runs[0]) : `${run(then.runs[0])} – ${run(then.runs[1])}`);
+}
+// To a moment, or back to the present (null).
+function goBack(when) {
+  if (playing) stop();
+  const now = when === null || when > Date.now() - HOUR;
+  past = now ? null : Math.floor(Math.max(EARLIEST, when) / HOUR) * HOUR; then = null; live = now;
+  if (!now) time = moment = past;
+  load({ keepTime: !now }); stationsPage.update(); if (stationed()) stationsLayer.refresh(); settled();
+}
+const stepPast = by => { const from = past === null ? Date.now() : document.body.dataset.view === 'stations' ? measuredAt() ?? Date.now() : past, day = clock.dayOf(from); goBack(clock.at(day + by, Math.floor(clock.hourOf(from)))); };
+$('past-before').onclick = () => stepPast(-1);
+$('past-after').onclick = () => stepPast(1);
+$('past-now').onclick = () => goBack(null);
+// A wheel of hours and days sends each value it passes.
+let choosing = 0;
+for (const field of [$('past-time'), $('back-time')]) {
+  field.onclick = () => { try { field.showPicker(); } catch { /* the field itself is enough */ } };
+  field.onchange = () => { clearTimeout(choosing); choosing = setTimeout(() => { if (field.value && field.validity.valid) goBack(fromWall(field.value)); }, 500); };
+}
 async function load({ keepTime = false } = {}) {
   const mine = ++visit, at = [place.lat, place.lon];
   hours = []; azimuth = null; note = ''; if (!keepTime) openDay = null;
   for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
   noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
-  elevation = null; clock = placeTime(...at); stationsPage.update(); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); showFavourites(); numbers(); viewNote(); borrowed = false; panorama.prepare(at, painted(showLast(mine)));
+  elevation = null; then = null; clock = placeTime(...at); stationsPage.update(); climatePage.update(); showPast(); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); showFavourites(); numbers(); viewNote(); borrowed = false; panorama.prepare(at, painted(showLast(mine)));
   $('now-number').textContent = ''; $('now-sky').textContent = t('Loading the forecast…'); $('now-more').textContent = '';
   let forecast;
   try { forecast = await forecastFor(at); } catch (error) {
     if (mine !== visit) return;
     console.warn('Forecast:', error);
-    $('now-sky').textContent = t('The forecast did not load'); $('now-more').textContent = t(navigator.onLine === false ? 'No connection' : 'Tap Now to try again');
+    $('model-row').hidden = true;
+    $('now-sky').textContent = t('The forecast did not load'); $('now-more').textContent = t(navigator.onLine === false ? 'No connection' : past !== null ? past < PAST_SINCE.stitched ? 'Forecasts go back to 2017; the stations further.' : 'It may not be archived' : 'Tap Now to try again');
     if (mapShown()) brieflyNote('The forecast did not load');
     // The almanac needs the terrain alone.
-    loaded = 0; panorama.open(at, null); return;
+    loaded = 0; panorama.open(at, null, past !== null); return;
   }
   if (mine !== visit) return;
-  hours = hoursOf(forecast); elevation = forecast.elevation ?? null; stationsPage.render();
+  hours = hoursOf(forecast); then = forecast.then ?? null; showPast(); elevation = forecast.elevation ?? null; stationsPage.render();
   loaded = thisHour();
-  if (!hours.length) { $('now-sky').textContent = t('No forecast here'); panorama.open(at, null); return; }
+  if (!hours.length) { $('now-sky').textContent = t('No forecast here'); panorama.open(at, null, past !== null); return; }
   if (!keepTime) live = true;
   render(); sameTime();
   showKept(mine);
-  panorama.open(at, forecast);
+  panorama.open(at, forecast, past !== null);
   try { await addChance(hours, mine); } catch (error) { console.warn('Chance of rain:', error); }
   if (mine === visit) { render(); sameTime(); }
 }
@@ -863,7 +922,7 @@ function swap(next) {
 }
 async function refresh() {
   const start = thisHour();
-  if (document.hidden || !loaded || start <= loaded || moving() || grip !== null || Date.now() - tried < TRY_AGAIN) return;
+  if (past !== null || document.hidden || !loaded || start <= loaded || moving() || grip !== null || Date.now() - tried < TRY_AGAIN) return;
   tried = Date.now();
   const left = hours.filter(h => h.t >= start);
   if (!left.some(h => !h.maybe)) { load({ keepTime: !live }); settled(); return; }
@@ -891,7 +950,8 @@ addEventListener('online', () => { tried = 0; if (!loaded) load(); else refresh(
 // ---- The weather stations ----
 // `elevation`: of the forecast, where the panorama has not the ground yet.
 let elevation = null;
-const stationsPage = createStationsPage({ section: $('stations'), sheet: $('station'), say, compass, clock: () => clock, place: () => ({ ...place, name: nameOf(place), ground: skylineNow()?.ground ?? elevation }),
+const climatePage = createClimatePage({ section: $('climate'), say, place: () => ({ ...place, name: nameOf(place), ground: skylineNow()?.ground ?? elevation }), remembered, remember });
+const stationsPage = createStationsPage({ when: measuredAt, section: $('stations'), sheet: $('station'), say, compass, clock: () => clock, place: () => ({ ...place, name: nameOf(place), ground: skylineNow()?.ground ?? elevation }),
   onMap: () => { if (layer !== 'stations') remember('before', layer); layer = 'stations'; remember('layer', layer); remember('camera', { center: [place.lon, place.lat], zoom: Math.max(9, remembered('camera', null)?.zoom ?? 9) }); map?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(9, map.getZoom()) }); showLayer(); showView('map'); },
   onPlace: s => { choose({ name: s.name, lat: +s.lat.toFixed(5), lon: +s.lon.toFixed(5) }); showView('forecast'); } });
 
@@ -1026,11 +1086,11 @@ $('here').onclick = $('locate').onclick = () => {
     () => { busy(false); brieflyNote('Your position is not available'); }, { timeout: 15000, maximumAge: 300000 });
 };
 
-onLanguageChange(() => { showVariants(); if (layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); stationsPage.render(); });
+onLanguageChange(() => { showVariants(); if (layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); stationsPage.render(); showPast(); climatePage.render(); });
 load();
 
 // ---- New versions ----
 if ('serviceWorker' in navigator) offerUpdates(navigator.serviceWorker.register('./sw.js'), { version: APP_SHELL_VERSION, box: $('update') });
 // For tests.
-export { map, picker, panorama, observed, stationsPage, stationsLayer, setTime, drawMap };
-export const state = () => ({ place, time, moment, mapTime, stops, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded });
+export { map, picker, panorama, observed, stationsPage, stationsLayer, climatePage, setTime, drawMap, goBack };
+export const state = () => ({ place, time, moment, mapTime, stops, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded, past, then });

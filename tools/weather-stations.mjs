@@ -1,4 +1,4 @@
-// Two small tables for Aer's weather stations (aer/stations.js, station-records.js):
+// Three small tables for Aer's weather stations (aer/stations.js, station-records.js):
 //
 //   node tools/weather-stations.mjs
 //
@@ -10,6 +10,8 @@
 // aer/station-records.json  the stations of NOAA's GHCN-Daily with highest and
 //   lowest temperatures for at least YEARS years and still going:
 //   [id, latitude, longitude, metres, first year, last year, name].
+// aer/station-history.json  the national stations whose hours Meteostat has, for the past,
+//   without the airports (which have their own network): [id, latitude, longitude, metres, first year, name].
 //
 // To be run again now and then, as stations come and go. No key is needed.
 import { writeFile } from 'node:fs/promises';
@@ -25,13 +27,22 @@ const get = async (url, as = 'json') => {
   } catch (error) { if (tries === 2) throw new Error(`${url}: ${error.message}`); }
 };
 
+const meteostat = get('https://bulk.meteostat.net/v2/stations/lite.json.gz', 'arrayBuffer').then(b => { const u = new Uint8Array(b); return JSON.parse(u[0] === 31 ? gunzipSync(u) : Buffer.from(u)); });
+async function history() {
+  const since = String(new Date().getUTCFullYear() - 2);
+  const rows = (await meteostat).filter(s => !s.identifiers.icao && s.inventory?.hourly?.start && s.inventory.hourly.end >= since)
+    .map(s => [s.id, +s.location.latitude.toFixed(3), +s.location.longitude.toFixed(3), s.location.elevation ?? null, +s.inventory.hourly.start.slice(0, 4), s.name.en]);
+  await writeFile(new URL('station-history.json', OUT), JSON.stringify(rows).replaceAll('],[', '],\n['));
+  console.log(`${rows.length} stations with hours of the past`);
+}
+
 async function heights() {
   const found = {}, terrain = {};
   const time = h => new Date(Date.now() - h * 36e5).toISOString().slice(0, 16).replace('T', ' ');
   const italian = get(`https://meteohub.agenziaitaliameteo.it/api/observations?q=reftime: >=${time(3)},<=${time(0)};license:CCBY_COMPLIANT&lonmin=6&latmin=35&lonmax=19&latmax=47.5&onlySummaryStats=true`).then(d => d.data);
   const [gate, list, ...oscar] = await Promise.all([
     get('https://api.meteogate.eu/eu-eumetnet-surface-observations/collections/observations/locations?bbox=-32,27,46,82'),
-    get('https://bulk.meteostat.net/v2/stations/lite.json.gz', 'arrayBuffer').then(b => { const u = new Uint8Array(b); return JSON.parse(u[0] === 31 ? gunzipSync(u) : Buffer.from(u)); }),
+    meteostat,
     ...TERRITORIES.map(name => get(`https://oscar.wmo.int/surface/rest/api/search/station?territoryName=${name}`).catch(error => { console.warn(error.message); return {}; })),
   ]);
   const wmo = new Map(list.filter(s => s.identifiers.wmo && s.location.elevation != null).map(s => [s.identifiers.wmo, s.location]));
@@ -70,4 +81,6 @@ async function records() {
   await writeFile(new URL('station-records.json', OUT), JSON.stringify(rows).replaceAll('],[', '],\n['));
   console.log(`${rows.length} long series`);
 }
-await Promise.all([heights(), records()]);
+// One of them alone: node tools/weather-stations.mjs history
+const MAKE = { heights, records, history }, only = process.argv.slice(2).filter(name => name in MAKE);
+await Promise.all((only.length ? only : Object.keys(MAKE)).map(name => MAKE[name]()));
