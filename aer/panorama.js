@@ -9,6 +9,7 @@ import { refractionCoefficient } from '../js/refraction.js';
 import { loadCloudProfile, profileWithForecast, cloudLayersSmooth, cloudDrift, snowForecasts, snowLineFrom, atmosphereFromForecast, forecastAt } from '../js/weather.js';
 import { computeWalkingView, validMountainView, cameraRotation } from '../terra/mountains.js';
 import { createSky } from '../terra/sky.js';
+import { projectView } from '../terra/pano-phone.js';
 import { nightLights, nightBuildings, streetGrids, windowShare } from '../js/nightlights.js';
 import { placeTime } from './place-time.js';
 import { createQuality } from '../js/drawquality.js';
@@ -24,6 +25,20 @@ export function openView(profile) {
   return best;
 }
 export const lookUp = (profile, az) => { const n = profile.length; let top = 0; for (let d = -25; d <= 25; d++) top = Math.max(top, profile[((Math.round((az + d) * n / 360) % n) + n) % n]); return Math.max(4, Math.min(22, top - 8)); };
+// Where the eight compass points stand in a picture (as paint() says it was
+// drawn), at `row` px from its top: [[index from north, x]], those in it only.
+export function compassMarks({ W, H, radius, rotation }, row) {
+  const marks = [];
+  for (let k = 0; k < 8; k++) {
+    const a = k * Math.PI / 4, at = alt => projectView([Math.sin(a) * Math.cos(alt), Math.cos(a) * Math.cos(alt), Math.sin(alt)], rotation, W, H, radius);
+    // How high it is seen at that row: a vertical line leans away from the middle.
+    let low = -60 * RAD, high = 80 * RAD;
+    for (let i = 0; i < 20; i++) { const middle = (low + high) / 2, p = at(middle); if (!p) break; if (p.y > row) low = middle; else high = middle; }
+    const p = at((low + high) / 2);
+    if (p && Math.abs(p.y - row) < 1 && p.x >= 0 && p.x <= W) marks.push([k, p.x]);
+  }
+  return marks;
+}
 // The night drawn as an eye used to the dark would have it: brighter, by a
 // factor on the finished picture that comes in through dusk.
 export const nightGain = sunAltitude => 1 + 1.6 * Math.max(0, Math.min(1, (-3 - sunAltitude) / 7));

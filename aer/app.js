@@ -29,7 +29,7 @@ import { createStationsPage } from './stations-page.js';
 import { createClimatePage } from './climate-page.js';
 import { radarFrames } from '../js/radar.js';
 import { legendGradient, LEGEND_RATES, legendPosition, PAST as RADAR_NOW } from '../js/radar-core.js';
-import { createPanorama, openView } from './panorama.js';
+import { compassMarks, createPanorama, openView } from './panorama.js';
 import { almanacCards } from './almanac.js';
 import { landscapeKey, restoreLandscape, saveLandscape, trimLandscapes, forgetLandscape } from './landscapes.js';
 import { offerUpdates } from '../js/updateoffer.js';
@@ -46,7 +46,8 @@ initLanguage('aer');
 $('language').onchange = event => setLanguage(event.target.value);
 // A message with its values filled in, in the interface's language.
 const say = (key, ...values) => t(key).replace(/\{(\d+)\}/g, (_, n) => values[n - 1]);
-const compass = degrees => t('N NE E SE S SW W NW').split(' ')[Math.round(((degrees % 360) + 360) % 360 / 45) % 8];
+const compassPoints = () => t('N NE E SE S SW W NW').split(' ');
+const compass = degrees => compassPoints()[Math.round(((degrees % 360) + 360) % 360 / 45) % 8];
 // "Clear" is elsewhere a command (to erase), with another translation.
 const skyWords = code => { const { label } = weatherKind(code); return t(label === 'Clear' ? 'Clear sky' : label); };
 
@@ -427,7 +428,7 @@ function drawView(moving = false) {
     if (pano.width !== source.width || pano.height !== source.height) { pano.width = source.width; pano.height = source.height; }
     pano.getContext('2d').drawImage(source, 0, 0);
     pano.style.setProperty('--gain', gain.toFixed(2));
-    pano.classList.add('drawn'); borrowed = false;
+    pano.classList.add('drawn'); borrowed = false; placePoints(view);
     falling.update(nearest(time)?.maybe ? null : { forecast: view.local, W: view.W, H: view.H, radius: view.radius, rotation: view.rotation, light: view.light });
     if (note) { note = ''; viewNote(); }
     if (done) keepPicture(pictureKey('view', at), pano, gain);
@@ -478,12 +479,25 @@ async function showKept(mine) {
   showLast(mine);
   for (const d of forecastDays()) { const kept = await keptPicture(pictureKey('day', pictureTime(d))); if (mine !== visit) return; if (kept && !noonPictures.has(d)) setPicture(d, kept.blob, kept.gain); }
 }
+// The compass points over the picture, only while it is turned.
+const points = $('points'); let pointsGo = 0;
+points.append(...Array.from({ length: 8 }, () => document.createElement('span')));
+function showPoints(done) {
+  clearTimeout(pointsGo);
+  if (!points.classList.contains('on')) { compassPoints().forEach((name, k) => { points.children[k].textContent = name; points.children[k].hidden = true; }); points.classList.add('on'); }
+  if (done) pointsGo = setTimeout(() => points.classList.remove('on'), 600);
+}
+function placePoints(view) {
+  if (!points.classList.contains('on')) return;
+  const seen = new Map(compassMarks(view, points.offsetTop + points.offsetHeight));
+  [...points.children].forEach((mark, k) => { mark.hidden = !seen.has(k); if (seen.has(k)) mark.style.transform = `translateX(${seen.get(k).toFixed(1)}px) translateX(-50%)`; });
+}
 // Turning the view sideways; the direction is kept for the place. The days'
 // small pictures follow once it has been still for some seconds.
 function turn(degrees, done) {
   if (azimuth === null) return;
   azimuth = (azimuth + degrees + 360) % 360;
-  drawView(done ? false : 'pan');
+  showPoints(done); drawView(done ? false : 'pan');
   if (!done) return;
   panorama.hold();
   const all = { ...remembered('azimuths', {}) }; delete all[keyOf(place)];

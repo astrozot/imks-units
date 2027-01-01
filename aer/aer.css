@@ -35,9 +35,10 @@ header>*{pointer-events:auto}
 #variant{grid-area:2/1;justify-self:start;height:38px;padding:0 32px 0 14px;-webkit-appearance:none;appearance:none;border:0;border-radius:19px;background:linear-gradient(45deg,#0000 50%,currentColor 51%) right 17px center/5px 5px no-repeat,linear-gradient(-45deg,#0000 50%,currentColor 51%) right 12px center/5px 5px no-repeat,var(--glass);color:inherit;box-shadow:0 1px 4px #0003;font:600 16px system-ui,sans-serif}#variant[hidden]{display:none}
 #open-maps svg{display:block;flex:none;width:20px;height:20px}#map-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #maps{margin-left:10px;width:min(440px,calc(100vw - 20px));padding:6px}
-#layers{display:grid;grid-template-columns:1fr 1fr;gap:0 2px}#layers h3{grid-column:1/-1;margin:8px 0 2px 10px;font-size:12px;font-weight:600;color:var(--soft)}#layers h3:first-child{margin-top:4px}
-#layers button{display:flex;align-items:center;gap:9px;min-width:0;min-height:42px;padding:3px 6px 3px 9px;border-radius:11px;text-align:left;font-size:15px;line-height:1.15}#layers span{min-width:0;overflow-wrap:anywhere}#layers svg{flex:none;width:22px;height:22px;stroke-width:1.8;color:var(--soft)}
-#layers [aria-checked=true]{background:var(--pick);font-weight:600}#layers [aria-checked=true] svg{color:var(--accent)}
+#layers{display:grid;grid-template-columns:1fr 1fr;gap:0 2px}#layers h3{grid-column:1/-1;margin:8px 0 0 9px;font-size:15px;font-weight:700}#layers h3:first-child{margin-top:4px}
+#layers button{display:flex;align-items:center;gap:9px;min-width:0;min-height:40px;padding:3px 6px 3px 9px;border-radius:11px;text-align:left;font-size:15px;line-height:1.15}#layers span{min-width:0;overflow-wrap:anywhere}#layers svg{flex:none;width:22px;height:22px;stroke-width:1.8;color:var(--soft)}
+/* The map shown: a pill around its sign and name only, not the whole cell. */
+#layers [aria-checked=true]{justify-self:start;max-width:100%;min-height:34px;margin:3px 0;padding-right:14px;border-radius:17px;background:var(--pick);color:var(--accent);font-weight:600}#layers [aria-checked=true] svg{color:inherit;stroke-width:2.2}
 #legend-box{position:absolute;right:10px;bottom:calc(100% + 10px);max-width:calc(100vw - 20px);display:flex;align-items:start;border-radius:9px;background:var(--glass);pointer-events:none}
 #legend{padding:6px 0 6px 10px;min-width:0;font-size:12px;display:grid;grid-template-columns:auto 150px;gap:2px 8px;align-items:center}
 #legend-box:has(#legend:empty),.folded #legend{display:none}
@@ -66,6 +67,9 @@ body:is([data-view=almanac],[data-view=climate],[data-view=stations],[data-view=
 #view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #pano{opacity:0;filter:brightness(var(--gain,1));transition:opacity .4s,filter .4s;touch-action:none;cursor:grab}#pano.drawn{opacity:1}
 #falling{pointer-events:none}
+/* The compass points, each over its tick, under the buttons. */
+#points{position:absolute;top:calc(env(safe-area-inset-top) + 56px);left:0;right:0;height:26px;opacity:0;transition:opacity .4s;pointer-events:none}#points.on{opacity:1;transition-duration:.15s}
+#points span{position:absolute;left:0;top:0;font-size:14px;line-height:18px;font-weight:700;text-shadow:0 0 3px #000c,0 1px 4px #000a}#points span:after{content:"";position:absolute;left:50%;bottom:-8px;width:2px;height:7px;margin-left:-1px;border-radius:1px;background:#fff;box-shadow:0 0 3px #000a}
 #view.far #pano{filter:blur(14px) grayscale(1) brightness(1.1);transform:scale(1.08)}
 .now{position:absolute;inset:auto 0 0 0;padding:34px 16px 24px;display:flex;gap:12px;align-items:center;background:linear-gradient(#0000,#0009);pointer-events:none}
 .now strong{font-size:46px;line-height:1;font-weight:600;letter-spacing:-.02em}
@@ -183,4 +187,4 @@ body:not([data-view=forecast]) .field,.open .field{color:var(--ink);background:v
 @media(min-width:800px){
   .moment,#favourites,#model-row,#days,#stations,.credit,#update{width:100%;max-width:760px;margin-inline:auto}
 }
-@media(prefers-reduced-motion:reduce){#pano,#search,.field,.open #found{transition:none}}
+@media(prefers-reduced-motion:reduce){#pano,#points,#search,.field,.open #found{transition:none}}

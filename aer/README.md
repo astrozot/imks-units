@@ -227,7 +227,7 @@ hold it; the ensemble has no archive to be tested on. Nothing is shown with fewe
 forecast's clouds, haze, snow line and rain. The kind, height and amount of
 the clouds are forecast, their shapes are not. It first looks to the most open
 side towards the south; drag it sideways to turn, and the direction is kept
-for that place. The height of the view is one for all directions of a place, so
+for that place. While it turns, the compass points (N, NE, E…) stand over it. The height of the view is one for all directions of a place, so
 turning is only sideways. The days' small pictures turn with it, once it has been
 still for four seconds. The night is drawn brighter than it is, and rain and snow
 much clearer than the eye sees them, as clear by night as by day: more and longer

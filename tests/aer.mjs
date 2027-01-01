@@ -6,7 +6,7 @@ import { rainColor, ratePlace, RATES, cover, LEAST, ranks, inkOf, SIDE, paintRai
 import { breezeColor, breezeField, gustColor, soakColor, freshColor, riskColor, gustField, heatColor, depthColor, cloudColor, SCALES, paintField } from '../aer/fields.js';
 import { placeTime, HOUR, DAY } from '../aer/place-time.js';
 import { packAhead, filesFor } from '../aer/pack-ahead.js';
-import { openView, lookUp, nightGain, createQuality, QUALITIES } from '../aer/panorama.js';
+import { compassMarks, openView, lookUp, nightGain, createQuality, QUALITIES } from '../aer/panorama.js';
 import { toMinute, duration, skylineTimes, skylineAt } from '../aer/almanac.js';
 import { dailyAlmanac } from '../js/dayalmanac.js';
 import { horizontal } from '../js/astro.js';
@@ -91,6 +91,16 @@ assert.equal(duration(31499), '8 h 45 min'); assert.equal(duration(3599), '1 h 0
   // The Moon behind a peak at midnight neither sets nor rises there.
   const night = rome.at(Date.UTC(2026, 10, 25) / DAY) / 1000, az = horizontal('moon', night, at).az, before = over('moon', x => Math.abs(x - az) < 6 ? 85 : 0, night - 86400, night), after = over('moon', x => Math.abs(x - az) < 6 ? 85 : 0, night, night + 86400);
   assert.ok(before.set.every(s => s < night - 7200) && after.rise.every(s => s > night + 7200)); assert.equal(before.hidden.at(-1)[1], night); assert.equal(after.hidden[0][0], night);
+}
+
+// The compass points over the panorama: the one looked at in the middle, its
+// neighbours 45° on either side, east to the right of north, the others unseen.
+{
+  const { cameraRotation } = await import('../terra/mountains.js'), W = 1000, H = 400, view = az => ({ W, H, radius: W / (2 * Math.tan(100 * Math.PI / 720)), rotation: cameraRotation(az, 12) });
+  const north = compassMarks(view(0), 80); assert.deepEqual(north.map(m => m[0]), [0, 1, 7]); const x = Object.fromEntries(north);
+  assert.ok(Math.abs(x[0] - 500) < .01 && x[1] > 850 && x[1] <= 1000 && Math.abs(x[1] + x[7] - 1000) < .01, JSON.stringify(north));
+  assert.ok(Object.fromEntries(compassMarks(view(10), 80))[0] < 450, 'turned right, north goes left');
+  assert.deepEqual(compassMarks({ ...view(22.5), radius: 5000 }, 80), []);
 }
 
 // Files fetched ahead: those of the finest model first, each once, the
