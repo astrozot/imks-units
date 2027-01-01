@@ -2,20 +2,20 @@
  "about": "Written by tools/stamp-apps.mjs: content hashes of the files the apps keep offline.",
  "workers": {
   "sw.js": {
-   "version": "v440",
-   "digest": "55a1cd9bb657b91b"
+   "version": "v441",
+   "digest": "f4a377f1e67c8df6"
   },
   "terra/sw.js": {
-   "version": "terra-v326",
-   "digest": "741771b9cbb9e5ff"
+   "version": "terra-v327",
+   "digest": "480a8ae05bb957c7"
   },
   "aqua/sw.js": {
-   "version": "aqua-v142",
-   "digest": "4f33d7ec753b00f3"
+   "version": "aqua-v143",
+   "digest": "774e061ce7915c84"
   },
   "aer/sw.js": {
-   "version": "aer-v131",
-   "digest": "f69e6f0753aa6037"
+   "version": "aer-v132",
+   "digest": "c8c3008d7f985c07"
   }
  },
  "files": {
@@ -28,7 +28,7 @@
   "aer/climate-page.js": "06dcdf05a3e26783",
   "aer/climate.js": "635be17455dedcac",
   "aer/confidence.js": "a3501f17e43bdba6",
-  "aer/config.js": "1af9a16db404a5a6",
+  "aer/config.js": "3496b3b2a7c53a56",
   "aer/daychart.js": "a8af91e666360c94",
   "aer/fields.js": "fc298a1b627f7e90",
   "aer/icon-180.png": "a99dd75f6d72cd2c",
@@ -59,7 +59,7 @@
   "aqua/": "d33efea52aab2d43",
   "aqua/app.js": "027d3a08ba26e396",
   "aqua/aqua.css": "d55cc67170c47eb9",
-  "aqua/config.js": "f5efa81930b39709",
+  "aqua/config.js": "693bcf646b6706bb",
   "aqua/depth.js": "582f3eb958c5aeb5",
   "aqua/icon-180.png": "62a88cb90d0b700f",
   "aqua/icon-192.png": "5488c9661562ba81",
@@ -238,7 +238,7 @@
   "js/scattering.js": "0ed0868e41a5810e",
   "js/sensors.js": "8d5a6c90d91b7fb5",
   "js/sgp4.js": "7511d4b9455c77a6",
-  "js/shellversion.js": "0c26644fa588f9a0",
+  "js/shellversion.js": "f9edf1c39bf0ef2b",
   "js/sky.js": "9e4c9ef2b98ecdc4",
   "js/skycoordinates.js": "1e5202f2d3a240aa",
   "js/skydata.js": "6aaa22a977094dd5",
@@ -271,7 +271,7 @@
   "js/terrainnamesworker.js": "46c83a64e9416f65",
   "js/terrainosmwater.js": "b37b021f2d99d16e",
   "js/terrainraster.js": "ae7a163fbb73fb86",
-  "js/terrainrender.js": "1796d6fe586bde8d",
+  "js/terrainrender.js": "c29922388bae3945",
   "js/terrainringworker.js": "025bdf386da4e1da",
   "js/terraintemperature.js": "9d1cb10401c86b38",
   "js/terraintemperaturedata.js": "32f9a13ffce2b83b",
@@ -298,7 +298,7 @@
   "terra/avalanche-layer.js": "28105238f6be951d",
   "terra/avalanche-regions.js": "134a3e21183dce6d",
   "terra/avalanche.js": "463622e6886dc202",
-  "terra/config.js": "ea5f6aebc4e79464",
+  "terra/config.js": "4cfb6f8f413c8280",
   "terra/contacts.js": "28732d52eab38c20",
   "terra/contour-actor.js": "3c1fb4bff9fe6b3c",
   "terra/coordinates.js": "d7ca01a29a77e301",
@@ -357,7 +357,7 @@
   "terra/mountain-names-worker.js": "06ac33a47117cfe9",
   "terra/mountain-ring-worker.js": "186b65727d2ffd72",
   "terra/mountain-worker.js": "73e91fa26591f78c",
-  "terra/mountains.js": "7aee6c43176069b0",
+  "terra/mountains.js": "95ce00991f1f290c",
   "terra/my-map.js": "3fcda934a0296f07",
   "terra/nature-saved.js": "51411d06f8f023e4",
   "terra/nature.js": "966e11fe635a398c",

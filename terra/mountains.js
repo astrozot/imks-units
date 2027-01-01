@@ -453,8 +453,8 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     if (!sliding) $('time-slider').value = String(date.getHours() * 60 + date.getMinutes());
   };
   // The slider moves the view frame by frame: while it is held the view is
-  // drawn as when dragging (lower resolution; shadows catch up band by
-  // band), and at full resolution on release.
+  // drawn as when dragging (lower resolution; shadows half as
+  // fine, to keep up), and at full resolution on release.
   let sliding = false;
   const endSlide = () => { if (!sliding) return; sliding = false; timeLabel(); requestDraw(); };
 

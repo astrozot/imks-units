@@ -1915,6 +1915,43 @@ function waterSkyTable(physical, light, shade) {
   waterSkyCache.set(physical, { key, table });
   return table;
 }
+// The directions a view shows: { az, half }, radians (azimuth from north, half
+// its width), or null for all round (steep views). From the picture's border;
+// what lies more than 50° up is sky.
+export function viewWedge({ W, H, radius, rotation, gnomonic = false }) {
+  const right = rotation.slice(0, 3), up = rotation.slice(3, 6), forward = rotation.slice(6, 9), az = Math.atan2(forward[0], forward[1]);
+  const seen = (x, y) => {
+    const r = Math.hypot(x, y) || 1e-9, angle = gnomonic ? Math.atan(2 * r / radius) : 2 * Math.atan(r / radius), a = Math.sin(angle) / r, b = Math.cos(angle);
+    return [0, 1, 2].map(k => (x * right[k] + y * up[k]) * a + forward[k] * b);
+  };
+  // The ground under the eye in the picture: all round.
+  const down = -forward[2], off = gnomonic ? (down > 0 ? radius / 2 / down : Infinity) : radius / (1 + down);
+  if (Math.abs(off * right[2]) <= W / 2 && Math.abs(off * up[2]) <= H / 2) return null;
+  let half = 0;
+  for (let i = 0; i <= 64; i++) for (const [x, y] of [[i / 64 - .5, -.5], [i / 64 - .5, .5], [-.5, i / 64 - .5], [.5, i / 64 - .5]]) {
+    const v = seen(x * W, y * H); if (v[2] > Math.sin(50 * Math.PI / 180)) continue;
+    const d = Math.atan2(v[0], v[1]) - az; half = Math.max(half, Math.abs(Math.atan2(Math.sin(d), Math.cos(d))));
+  }
+  return half ? { az, half } : null;
+}
+// The part [x0, x1] of the strip y0…y1 (m, x within ±extent) in a wedge that
+// starts at `eye`; null if none of it.
+export function wedgeSpan(wedge, [ex, ey], extent, y0, y1) {
+  if (!wedge || wedge.half > 1.5) return [-extent, extent];
+  let shape = [[-extent, y0], [extent, y0], [extent, y1], [-extent, y1]];
+  for (const side of [-1, 1]) {
+    // Inside: to the right of the left edge, to the left of the right one.
+    const a = wedge.az + side * wedge.half, nx = -side * Math.cos(a), ny = side * Math.sin(a), depth = ([x, y]) => (x - ex) * nx + (y - ey) * ny, cut = [];
+    shape.forEach((p, i) => {
+      const q = shape[(i + 1) % shape.length], a = depth(p), b = depth(q);
+      if (a >= 0) cut.push(p);
+      if (a >= 0 !== b >= 0) { const t = a / (a - b); cut.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+    });
+    if (!cut.length) return null;
+    shape = cut;
+  }
+  return [Math.min(...shape.map(p => p[0])), Math.max(...shape.map(p => p[0]))];
+}
 export const terrainShadowSize = gridSize => Math.min(1024, gridSize);
 // The wind that roughens water (waterVariance in the scene shader), from
 // draw's wind: m/s, or { speed (m/s), direction (° it blows from), gusts
@@ -2101,7 +2138,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     let triangles=0;
     meshes.forEach((m,i)=>{
       const next=m.grid&&meshes[i+1]?.grid?meshes[i+1]:m;
-      [[m.normal,m.grid?m.normal:flatNormal],[next.normal,next.grid?next.normal:flatNormal],[m.shadow,m.grid?m.shadow:litShadow],[next.shadow,next.grid?next.shadow:litShadow]].forEach(([,tex],unit)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);});
+      [[m.normal,m.grid?m.normal:flatNormal],[next.normal,next.grid?next.normal:flatNormal],[m.shadow,m.grid?shadowOf(m):litShadow],[next.shadow,next.grid?shadowOf(next):litShadow]].forEach(([,tex],unit)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);});
       gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D_ARRAY,m.sky??fullSky);gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D_ARRAY,next.sky??fullSky);
       gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,m.cover??noCover);gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,next.cover??noCover);
       gl.uniform1i(u(scene,'hasCover'),useCover&&!!m.cover);gl.uniform1i(u(scene,'nextHasCover'),useCover&&!!next.cover);gl.uniform2i(u(scene,'streetBlock'),useCover?m.streetBlock||0:0,useCover?next.streetBlock||0:0);
@@ -2264,7 +2301,13 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     for (const m of meshes) { gl.deleteVertexArray(m.vao); m.buffers.forEach((b) => gl.deleteBuffer(b)); if (m.level) gl.deleteTexture(m.level); if (m.lakeIds) gl.deleteTexture(m.lakeIds); if (m.cover) gl.deleteTexture(m.cover); for (const name of ['normal', 'shadow', 'shadowBack', 'sky']) if (m[name]) { gl.deleteTexture(m[name]); gl.deleteFramebuffer(m[name + 'Target']); } if (m.surfTarget) { gl.deleteFramebuffer(m.surfTarget); gl.deleteFramebuffer(m.featuresTarget); } }
     if (heights) gl.deleteTexture(heights);
     if (ceilings) { gl.deleteTexture(ceilings.front); gl.deleteTexture(ceilings.back); [...ceilings.frontTargets, ...ceilings.backTargets].forEach(f => gl.deleteFramebuffer(f)); }
-    meshes = []; heights = null; ceilings = null;
+    meshes = []; heights = null; ceilings = null; disposeQuick();
+  }
+  function ceilingArray(S, layers) {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RG16F, S, S, layers);
+    for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, p, v);
+    const targets = Array.from({ length: layers }, (_, k) => { const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t, 0, k); return fbo; });
+    return [t, targets];
   }
   // Light-dependent pass: one horizon march per shadow texel, then mipmaps.
   // Work is split into horizontal bands rendered into back textures; a
@@ -2299,6 +2342,21 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     if (!aside && shownAside && shownKey === key) { shownAside = false; back.aside = true; }
   }
   const pace = { rate: 1, credit: 0, base: 0, probeIn: 3, idle: true, last: 0 };
+  // Adapts the pace; true for a frame that should go without shadow work.
+  function paced(t0) {
+    // This frame's interval reflects the previous frame's work (pauses
+    // over 250 ms are idle, not slow).
+    const gap = pace.last ? t0 - pace.last : 0;
+    if (gap > 0 && gap < 250) {
+      if (pace.idle) pace.base = pace.base ? 0.7 * pace.base + 0.3 * gap : gap;
+      else if (pace.base) {
+        if (gap <= pace.base * 1.15) pace.rate = Math.min(64, pace.rate * 1.15 + 0.1);
+        else if (gap > pace.base * 1.35) pace.rate = Math.max(0.2, pace.rate * 0.6);
+      }
+    }
+    if (--pace.probeIn <= 0 || !pace.base) { pace.probeIn = 30; return true; }
+    return false;
+  }
   const sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
   function shadowJob(light, sourceRadius, key, withCeilings, aside) {
     back = noShadows();
@@ -2341,6 +2399,80 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
     }
     return done;
   }
+  // While the light keeps moving (time that plays, a slider) the shadows above
+  // would come too late and in jumps. Then a quick set is drawn instead: half
+  // as fine, only the ground in view, and whole within QUICK_FRAMES frames,
+  // whatever the pace. Once the light rests, the full set replaces it.
+  const QUICK_FRAMES = 4, QUICK_MARGIN = 8 * Math.PI / 180, RESTING = 400, RESTING_FRAMES = 12;
+  const moved = { key: '', at: -Infinity, still: 0, on: false };
+  let quick = null, quickShown = false;
+  function disposeQuick() {
+    for (const set of quick?.sets ?? []) { set.maps.forEach(t => gl.deleteTexture(t)); set.targets.forEach(f => gl.deleteFramebuffer(f)); if (set.ceiling) gl.deleteTexture(set.ceiling); set.ceilingTargets.forEach(f => gl.deleteFramebuffer(f)); }
+    quick = null; quickShown = false;
+  }
+  function makeQuick() {
+    const rings = meshes.filter(m => m.grid), sizes = rings.map(m => Math.max(64, m.shadowSize >> 1)), ceilingSize = ceilings ? Math.max(32, ceilings.size >> 1) : 0;
+    const make = () => {
+      const maps = sizes.map(S => texture(gl.RG8, gl.RG, gl.UNSIGNED_BYTE, S, S, { mipmaps: true, filter: gl.LINEAR })), targets = maps.map(t => target(t));
+      // What was never in view counts as lit.
+      maps.forEach((t, k) => { gl.bindFramebuffer(gl.FRAMEBUFFER, targets[k]); gl.clearColor(1, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D); });
+      const [ceiling, ceilingTargets] = ceilings ? ceilingArray(ceilingSize, rings.length) : [null, []];
+      ceilingTargets.forEach(f => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.clearColor(-1e4, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); });
+      return { maps, targets, ceiling, ceilingTargets, key: '', wedge: null, radius: SUN_RADIUS, spread: SUN_RADIUS, ceilings: false };
+    };
+    gl.activeTexture(gl.TEXTURE0);
+    quick = { rings, sizes, ceilingSize, sets: [make(), make()], job: null, serial: 0 };
+  }
+  // Whether the light keeps moving, from one frame of the view to the next.
+  function lightMoves(key, now) {
+    if (key !== moved.key) { moved.on = !!moved.key && now - moved.at < RESTING; moved.key = key; moved.at = now; moved.still = 0; }
+    else if (++moved.still >= RESTING_FRAMES || now - moved.at >= RESTING) moved.on = false;
+    return moved.on;
+  }
+  const covers = (wide, wedge, shift) => !wide.wedge || !!wedge && Math.hypot(shift[0] - wide.shift[0], shift[1] - wide.shift[1]) < 20 && Math.abs(Math.atan2(Math.sin(wedge.az - wide.wedge.az), Math.cos(wedge.az - wide.wedge.az))) + wedge.half <= wide.wedge.half + 1e-6;
+  function quickJob(light, sourceRadius, key, withCeilings, view, shift) {
+    if (!quick) makeQuick();
+    const wedge = view && view.half + QUICK_MARGIN < 1.5 ? { az: view.az, half: view.half + QUICK_MARGIN } : null, bands = [];
+    const add = (k, S, count, ceiling) => {
+      const E = quick.rings[k].grid.extent, rows = Math.ceil(S / count), metres = 2 * E / S;
+      for (let y = 0; y < S; y += rows) {
+        // Two texels more all round, for the filtering.
+        const span = wedgeSpan(wedge, shift, E, (y - 2) * metres - E, (y + rows + 2) * metres - E); if (!span) continue;
+        const x = Math.max(0, Math.floor((span[0] + E) / metres) - 2), end = Math.min(S, Math.ceil((span[1] + E) / metres) + 2);
+        if (end > x) bands.push({ ceiling, k, x, y, columns: end - x, rows: Math.min(rows, S - y) });
+      }
+    };
+    quick.rings.forEach((m, k) => add(k, quick.sizes[k], 8, false));
+    if (withCeilings) quick.rings.forEach((m, k) => add(k, quick.ceilingSize, 4, true));
+    return { light, sourceRadius, key, withCeilings, wedge, shift: [...shift], bands, least: Math.ceil(bands.length / QUICK_FRAMES) };
+  }
+  function runQuickJob(count) {
+    const { job, rings } = quick, set = quick.sets[1];
+    gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(empty); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, heights); gl.enable(gl.SCISSOR_TEST);
+    let done = 0;
+    for (const { ceiling, k, x, y, columns, rows } of job.bands.splice(0, count)) {
+      const p = ceiling ? ceilingPass : shadowPass, S = ceiling ? quick.ceilingSize : quick.sizes[k];
+      gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, ceiling ? set.ceilingTargets[k] : set.targets[k]); gl.viewport(0, 0, S, S); gl.scissor(x, y, columns, rows);
+      gl.uniform3fv(u(p, 'light'), job.light); gl.uniform1f(u(p, 'maxHeight'), maxHeight); gl.uniform1f(u(p, 'stepGrowth'), shadowStep * 2); if (!ceiling) gl.uniform1f(u(p, 'sourceRadius'), job.sourceRadius);
+      gl.uniform1i(u(p, 'ring'), k); gl.uniform1i(u(p, 'size'), S);
+      gl.uniform1f(u(p, 'innerSkip'), !k ? 0 : ceiling ? rings[k - 1].grid.extent - 4 * rings[k].grid.extent / S : rings[k - 1].grid.extent * 0.75);
+      gl.drawArrays(gl.TRIANGLES, 0, 3); done += columns * rows;
+    }
+    gl.disable(gl.SCISSOR_TEST);
+    if (!job.bands.length) {
+      for (const t of set.maps) { gl.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D); }
+      Object.assign(set, { key: job.key, wedge: job.wedge, shift: job.shift, radius: job.sourceRadius, spread: shadowSpread(job.light, job.sourceRadius), ceilings: job.withCeilings });
+      quick.sets.reverse(); quick.serial++; quick.job = null; quickShown = true;
+    }
+    return done;
+  }
+  // The shadows this frame is drawn with: { maps (one a ring), ceiling, … }.
+  let lit = { maps: null, ceiling: null, ready: false, key: '', radius: SUN_RADIUS, spread: SUN_RADIUS };
+  function litBy(key, aside) {
+    if (quickShown && !aside && shownKey !== key) { const s = quick.sets[0]; return { maps: s.maps, ceiling: s.ceiling, ready: s.ceilings, key: `quick ${quick.serial}`, radius: s.radius, spread: s.spread }; }
+    return { maps: null, ceiling: ceilings?.front ?? null, ready: !!ceilings?.ready, key: shownKey, radius: shownRadius, spread: shownSpread };
+  }
+  const shadowOf = m => lit.maps?.[m.ringIndex] ?? m.shadow;
   return {
     // Land cover that arrives after the meshes (one grid per mesh, or null):
     // only its textures are uploaded; until then the slope colours show.
@@ -2485,12 +2617,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       dropKept();
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       if (floatTargets) {
-        const S = Math.min(256, Math.max(...rings.map(m => m.shadowSize))), make = () => {
-          const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RG16F, S, S, rings.length);
-          for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, p, v);
-          const targets = rings.map((_, k) => { const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t, 0, k); return fbo; });
-          return [t, targets];
-        };
+        const S = Math.min(256, Math.max(...rings.map(m => m.shadowSize))), make = () => ceilingArray(S, rings.length);
         const [front, frontTargets] = make(), [back, backTargets] = make();
         ceilings = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE ? { size: S, front, back, frontTargets, backTargets, ready: false } : null;
         if (!ceilings) { [front, back].forEach(t => gl.deleteTexture(t)); [...frontTargets, ...backTargets].forEach(f => gl.deleteFramebuffer(f)); }
@@ -2536,7 +2663,19 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       const mapLight = lightVector(Math.round(source.az*20)/20, Math.round(source.alt*20)/20), withCeilings = !!(ceilings && atmosphere && !paper), key = JSON.stringify([mapLight, moonSource, withCeilings]);
       let shadowMs = 0, shadowGpuMs = 0, shadowTexels = 0;
       if (shadows && heights) chooseShadows(key, aside);
-      if (shadows && heights && (job || shownKey !== key)) {
+      const moves = shadows && !!heights && !aside && lightMoves(key, start) && progressive;
+      const wedge = shadows && heights && !aside && (moves || quickShown) && shownKey !== key ? viewWedge({ W, H, radius, rotation, gnomonic }) : null;
+      // Also at rest, if the view turns to what the quick set does not cover.
+      const hasty = progressive && !aside && shownKey !== key && (moves || quickShown) && !!heights && shadows;
+      if (hasty && moves && job) job = null;
+      if (hasty && !quick?.job && (quick?.sets[0].key !== key || !covers(quick.sets[0], wedge, shift))) { const next = quickJob(mapLight, moonSource ? MOON_RADIUS : SUN_RADIUS, key, withCeilings, wedge, shift); quick.job = next; }
+      if (!hasty && quick && !aside) { quick.job = null; if (shownKey === key) quickShown = false; }
+      if (hasty && (moves || quick.job)) {
+        const t0 = performance.now(), probing = paced(t0);
+        if (quick.job) shadowTexels = runQuickJob(probing ? quick.job.least : Math.max(quick.job.least, Math.floor(pace.rate)));
+        if (profile) { sync(); shadowGpuMs = performance.now() - t0; }
+        shadowMs = performance.now() - t0;
+      } else if (shadows && heights && (job || shownKey !== key)) {
         const t0 = performance.now();
         // In sync, an unfinished job for an older light is dropped, not finished.
         if (!progressive && job && job.key !== key) job = null;
@@ -2545,18 +2684,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         // opening a surface cannot submit the entire lighting job at once.
         if (!progressive) shadowTexels = runShadowJob(Infinity);
         else {
-          // This frame's interval reflects the previous frame's work (pauses
-          // over 250 ms are idle, not slow).
-          const gap = pace.last ? t0 - pace.last : 0;
-          if (gap > 0 && gap < 250) {
-            if (pace.idle) pace.base = pace.base ? 0.7 * pace.base + 0.3 * gap : gap;
-            else if (pace.base) {
-              if (gap <= pace.base * 1.15) pace.rate = Math.min(64, pace.rate * 1.15 + 0.1);
-              else if (gap > pace.base * 1.35) pace.rate = Math.max(0.2, pace.rate * 0.6);
-            }
-          }
-          if (--pace.probeIn <= 0 || !pace.base) pace.probeIn = 30;
-          else {
+          if (!paced(t0)) {
             pace.credit = Math.min(pace.credit + pace.rate, 64);
             const n = Math.floor(pace.credit); pace.credit -= n;
             shadowTexels = n ? runShadowJob(n) : 0;
@@ -2565,6 +2693,7 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         if (profile) { sync(); shadowGpuMs = performance.now() - t0; }
         shadowMs = performance.now() - t0;
       }
+      lit = litBy(key, aside);
       // clouds: { layers, origin, drift, light: cloudLight(), scale } from the
       // forecast; their pattern also shades the terrain (shadows).
       const cloudSpec = clouds && !paper && atmosphere && clouds.layers?.length ? clouds : null;
@@ -2584,10 +2713,10 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // shown (SHOWN).
       const lightsOn=lights&&!!lamps&&sun.alt<DUSK&&!!physical&&!paper,windowsLit=lightsOn?Math.round(windows*250)/250:0;
       const houseShare=town?.mapped&&physical&&!paper?shareShown(buildings,sun.alt):0,streetShare=shareShown(streets,sun.alt);
-      const volumeShadows = !!(shadows && atmosphere && !paper && ceilings?.ready);
+      const volumeShadows = !!(shadows && atmosphere && !paper && lit.ready);
       const sceneKey=JSON.stringify([lampRevision,lightsOn?[windowsLit,brightened]:0,houseShare,streetShare,w,h,W,H,radius,gnomonic,rotation,water,sea,lakeRevision,lakeIce?Array.from(lakeIce,v=>Math.round(v*2)).join():null,light,lightingSunAlt,solarFlux,flux,exposure,nearField,farField,
-        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,lift,shift,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,shownKey,airShade,
-        !!ceilings?.ready,shownSpread,shownRadius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
+        shadows,paper,outlines,waterColor,landCover,cull,atmosphere,moonSource,volumeShadows,eyeElevation,lift,shift,refraction,noiseOrigin,snow,cloudFactors,cloudList,cloudSpec?.cover?.box,cloudSpec?.cover?[...cloudSpec.cover.values]:null,lit.key,airShade,
+        lit.ready,lit.spread,lit.radius,physical&&[physical.medium.key,physical.height,physical.sun,physical.moon,
           physical.moonFlux,physical.solarFlux,physical.exposure,physical.pollution,physical.irradiance],sky?.zenith,sky?.horizon]);
       const sceneReused=sceneKey===lastSceneKey;
       let aerialMs=0,drawnTriangles=lastDrawnTriangles;
@@ -2605,8 +2734,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       gl.uniform1f(u(scene, 'sunAlt'), lightingSunAlt); gl.uniform1f(u(scene, 'solarFlux'), solarFlux); gl.uniform1f(u(scene, 'moonFlux'), flux); gl.uniform1f(u(scene, 'exposure'), exposure); gl.uniform1f(u(scene, 'nearField'), nearField);
       gl.uniform1f(u(scene,'farField'),farField);
       for (const [name, value] of Object.entries({ shadows, paper, moonSource, waterColor, volumeShadows })) gl.uniform1i(u(scene, name), value);
-      gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY, ceilings?.front ?? noCeiling); gl.uniform1i(u(scene, 'ceilingMap'), 13);
-      gl.uniform1f(u(scene, 'shadowSpread'), shownSpread); gl.uniform1f(u(scene, 'ceilingTop'), maxHeight - lift); gl.uniform1f(u(scene, 'ceilingRadius'), shownRadius); gl.uniform1f(u(scene, 'ceilingSlope'), Math.min(1, Math.abs(Math.tan(source.alt * Math.PI / 180))));
+      gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY, lit.ceiling ?? noCeiling); gl.uniform1i(u(scene, 'ceilingMap'), 13);
+      gl.uniform1f(u(scene, 'shadowSpread'), lit.spread); gl.uniform1f(u(scene, 'ceilingTop'), maxHeight - lift); gl.uniform1f(u(scene, 'ceilingRadius'), lit.radius); gl.uniform1f(u(scene, 'ceilingSlope'), Math.min(1, Math.abs(Math.tan(source.alt * Math.PI / 180))));
       ['normalMap','nextNormalMap','shadowMap','nextShadowMap','heights','levelMap','skyMap','nextSkyMap','coverMap','nextCoverMap','noiseMap'].forEach((name,i)=>gl.uniform1i(u(scene,name),i));
       gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, noise);
       gl.uniform2fv(u(scene,'noiseOrigin'),noiseOrigin);
@@ -2673,8 +2802,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
         const sunward=physical.sun,through=sunward[2]>-.02?sourceTransmission(physical.medium,Math.max(0,eyeElevation),sunward[2]):[0,0,0];
         gl.uniform3fv(u(p,'sunToward'),sunward);gl.uniform3fv(u(p,'sunLight'),through.map(v=>v*physical.solarFlux*(cloudList?.length?1:cloudFactors?.direct??1)));
         const inner=meshes.filter(m=>m.grid).sort((a,b)=>a.ringIndex-b.ringIndex).slice(0,2);
-        [0,1].forEach(k=>{gl.activeTexture(gl.TEXTURE6+k);gl.bindTexture(gl.TEXTURE_2D,shadows&&inner[k]?.shadow||litShadow);gl.uniform1i(u(p,k?'shadeB':'shadeA'),6+k);});
-        gl.uniform2f(u(p,'shadeExtent'),inner[0]?.grid.extent??0,inner[1]?.grid.extent??0);gl.uniform1f(u(p,'shadowSpread'),shownSpread);gl.uniform1i(u(p,'shadeMoon'),moonSource);
+        [0,1].forEach(k=>{gl.activeTexture(gl.TEXTURE6+k);gl.bindTexture(gl.TEXTURE_2D,shadows&&inner[k]&&shadowOf(inner[k])||litShadow);gl.uniform1i(u(p,k?'shadeB':'shadeA'),6+k);});
+        gl.uniform2f(u(p,'shadeExtent'),inner[0]?.grid.extent??0,inner[1]?.grid.extent??0);gl.uniform1f(u(p,'shadowSpread'),lit.spread);gl.uniform1i(u(p,'shadeMoon'),moonSource);
         aerial.bind(p,3);setCloudUniforms(gl,p,cloudList,{sun:physical.sun,eye:eyeElevation,pixelAngle:1/radius});
         gl.uniform3fv(u(p,'moonToward'),lightVector(moon?.az??0,moon?.alt??-90));gl.uniform3fv(u(p,'moonLight'),Array(3).fill(moon?.alt>0&&physical.moonFlux>0?physical.moonFlux:0));
         // The shadows of the buildings.
@@ -2890,7 +3019,8 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       if (profile) sync();
       // The next interval measures the bare scene if this frame did no shadows.
       if (progressive) { pace.last = start; pace.idle = !shadowTexels; }
-      return { canvas, submitMs: performance.now() - start, shadowMs, shadowGpuMs, shadowTexels, // Also pending when the finished shadows are for an older light (the light
+      return { canvas, submitMs: performance.now() - start, shadowMs, shadowGpuMs, shadowTexels, quickShadows: lit.maps ? quick.serial : 0, // which quick set is shown, 0: the full one
+       // Also pending when the finished shadows are for an older light (the light
       // moved while they were computed): they must catch up once paused.
       // Whether buildings stand in the picture, hiding what is behind them.
       houses: houseShare === 1, shadowsPending, detailPending: detailState === 'waiting', detail: { state: detailState, ms: sharp?.ms ?? 0, strips: sharp?.strips ?? 0 }, shadowBands: Math.round(pace.rate * 10) / 10, aerialBuilds:aerial.builds, aerialMs, volumeShadows, sceneGpuMs: profile ? performance.now() - sceneStart : 0, width: shown.width, height: shown.height, antialias, drawnTriangles, sceneReused, glError: profile ? gl.getError() : 0 };

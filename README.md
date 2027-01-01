@@ -352,6 +352,10 @@ appearance, size or surface changes. Initial shadows, like later updates, build
 progressively by default; the terrain appears first and the complete shadows
 replace the temporary full-light maps when ready. **Shadows in sync** retains
 all-at-once lighting. Resolution and download bytes are unchanged.
+While the light keeps moving (playback in Aer and Coelum, Terra's time slider) a
+quick set of shadows stands in for the full one: half the resolution, only the
+ground in view, and complete within four frames however slow the device. Once the
+light rests, the full set replaces it.
 Run `node tests/terrain-build-performance.mjs` for exact numerical comparisons,
 `node tools/terrain-3d-benchmark.mjs` for the CPU benchmark, and
 `node tools/terrain-3d-render-benchmark.mjs` (with the usual Playwright options)
@@ -1922,6 +1926,8 @@ Terrain shadow and water regression checks:
 node tests/terrain-water.mjs
 node tests/terrain-osm-water.mjs
 PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/terrain-shadows-browser.mjs
+node tests/terrain-shadows-moving.mjs
+PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/terrain-shadows-moving-browser.mjs
 PLAYWRIGHT=/path/to/playwright-core CHROME=/path/to/chromium node tests/terrain-water-reflection-browser.mjs
 ```
 
