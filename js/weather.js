@@ -255,22 +255,21 @@ function meanDirection(rows) {
   return Math.hypot(e, n) < 1e-6 ? null : (Math.atan2(e, n) * 180 / Math.PI + 360) % 360;
 }
 // A forecast with the medians of the models at each hour (loadModels), and:
-// `models`: [{ id: °C }], `amounts`: [{ id: mm }], `ranges`: [{ precipitation,
-// wind, gusts: [lowest, highest] }] an hour. What fewer than two models have
+// `models`: [{ id: °C }], `amounts`: [{ id: mm }], `winds` and `blows` (the gusts):
+// [{ id: km/h }], of each model, an hour. What fewer than two models have
 // stays its own. How warm it feels moves with the temperature. `adjust`, of
 // terraintemperature.js: what it adds to the median temperature is in `adjusted` (°C).
 const MEDIANS = ['temperature', 'cloud', 'cloudLow', 'cloudMid', 'cloudHigh', 'wind', 'gusts', 'freezingLevel'];
-const RANGES = ['precipitation', 'wind', 'gusts'];
 const shifted = (apparent, from, to) => apparent == null || from == null || to == null ? apparent ?? null : apparent + to - from;
 export function withMedian(forecast, { time, models }, adjust = null) {
   const at = new Map(time.map((s, i) => [s, i])), ids = Object.keys(models), names = Object.keys(COMPARED);
-  const out = { ...forecast, models: [], amounts: [], ranges: [], ...(adjust ? { adjusted: [] } : {}) };
+  const out = { ...forecast, models: [], amounts: [], winds: [], blows: [], ...(adjust ? { adjusted: [] } : {}) };
   for (const name of names) out[name] = [...forecast[name] ?? []];
   forecast.time.forEach((s, i) => {
     const j = at.get(s), all = ids.map(id => [id, Object.fromEntries(names.map(name => [name, models[id][name]?.[j]]))]), rows = all.map(([, r]) => r);
     const each = name => Object.fromEntries(all.map(([id, r]) => [id, r[name]]).filter(([, v]) => Number.isFinite(v)));
     out.models.push(each('temperature')); out.amounts.push(each('precipitation'));
-    out.ranges.push(Object.fromEntries(RANGES.map(name => [name, known(rows, name)]).filter(([, v]) => v.length > 1).map(([name, v]) => [name, [Math.min(...v), Math.max(...v)]])));
+    out.winds.push(each('wind')); out.blows.push(each('gusts'));
     for (const name of MEDIANS) { const v = known(rows, name); if (v.length > 1) out[name][i] = median(v); }
     if (adjust) { const change = known(rows, 'temperature').length > 1 ? adjust(s, out.models[i], each('wind'), out.temperature[i]) : 0; out.adjusted.push(change); if (change) out.temperature[i] += change; }
     if (known(rows, 'wind').length > 1) out.windDirection[i] = meanDirection(rows) ?? out.windDirection[i] ?? null;
@@ -290,24 +289,24 @@ export async function loadMedianForecast(place, { timeout = 8000, adjuster = nul
   const count = Object.keys(all?.models ?? {}).length;
   return count < 2 || own.nearby || all.fetched <= own.fetched - MODELS_OLDER ? own : { ...withMedian(own, all, adjust?.(own.elevation, all.fetched)), count };
 }
-// The precipitation of several hours, from their `amounts`: { median, low,
-// high, count } of the models' own totals, or null with fewer than two that have all
+// The precipitation of several hours, from their `amounts`: { median, totals:
+// { id: mm }, count } of the models' own totals, or null with fewer than two that have all
 // the hours. Not the sum of the medians: that loses a shower which each model
 // has at another hour.
 export function totalOf(amounts) {
   const ids = Object.keys(amounts[0] ?? {}).filter(id => amounts.every(a => a && id in a));
   if (ids.length < 2) return null;
-  const totals = ids.map(id => amounts.reduce((sum, a) => sum + a[id], 0));
-  return { median: median(totals), low: Math.min(...totals), high: Math.max(...totals), count: ids.length };
+  const totals = Object.fromEntries(ids.map(id => [id, amounts.reduce((sum, a) => sum + a[id], 0)]));
+  return { median: median(Object.values(totals)), totals, count: ids.length };
 }
-// The same from an ensemble, `rows`: [[mm of each forecast]] an hour. Low and
-// high leave out the most extreme tenth on either side; `chance`: the % of the
+// The same from an ensemble, `rows`: [[mm of each forecast]] an hour. `interval`:
+// what holds 95 and 68 in 100 of them, as in aer/confidence.js; `chance`: the % of the
 // forecasts with DAY_WET mm or more in all. Null unless it has all the hours.
 export const DAY_WET = 1;
 export function ensembleTotal(rows) {
   if (!rows.length || !rows.every(r => r?.length >= 10 && r.length === rows[0].length && r.every(Number.isFinite))) return null;
   const totals = rows[0].map((_, m) => rows.reduce((sum, r) => sum + r[m], 0)).sort((a, b) => a - b), n = totals.length, at = share => totals[Math.round(share * (n - 1))];
-  return { median: median(totals), low: at(.1), high: at(.9), count: n, chance: 100 * totals.filter(v => v >= DAY_WET - 1e-6).length / n };
+  return { median: median(totals), interval: [.025, .16, .84, .975].map(at), count: n, chance: 100 * totals.filter(v => v >= DAY_WET - 1e-6).length / n };
 }
 // A forecast with one model's values wherever it has them. A model without
 // weather codes (AROME HD) gets them from its own amounts and clouds.

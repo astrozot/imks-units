@@ -29,7 +29,8 @@ differs from it in temperature (a chosen model's own is used where it has one).
 
 **Chart of a day** (`daychart.js`): temperature, precipitation and wind hour by
 hour under the day's row, each on its own scale. Lines and bars are the forecast
-shown, the shading and the thin strokes the lowest and the highest of the models;
+shown; what will be measured is within the darker shading and the thicker strokes
+68 times in 100, within the lighter and the thinner 95 (see Confidence intervals);
 gusts are dashed. Tap it, or move a finger along it, to go to that hour. Where
 the day's amount is of the ensemble (see Model), a note says how few models there are.
 
@@ -153,22 +154,21 @@ on the device, and there it works without a connection.
 
 **Model** (place): temperature, precipitation, clouds, wind and freezing level
 are each the median of the models that have the hour, of eight (ICON-CH1, AROME
-HD, ICON-CH2, ICON-2I, ICON-D2, ICON-EU, IFS, GFS), with the lowest and the
-highest temperature under it, and those of precipitation and wind in brackets.
+HD, ICON-CH2, ICON-2I, ICON-D2, ICON-EU, IFS, GFS), with its 95% confidence
+interval under the temperature, and in brackets for precipitation and wind.
 The weather code has no median: it, and whether it rains or snows, are derived
 from the medians so that all agree (`weatherOf` in `../js/weather.js`: at 0 °C
 and below it snows, but for freezing rain; a thunderstorm shows where a third of
 the models have one). A day's amount is the median of the models' own totals, not
 the sum of the hours: that would lose a shower the models put at different hours.
 Where fewer than four models have the whole day (from the fifth on, about), it is
-the median of ECMWF's 51 ensemble forecasts, its range without the most extreme
-tenth on either side. "≥ 1 mm" is the share of those 51 with so much in the whole
+the median of ECMWF's 51 ensemble forecasts. "≥ 1 mm" is the share of those 51 with so much in the whole
 day; the chance under each hour is of that hour (or step) only, and of any rain.
 In and around the Alps the median temperature is then corrected for the terrain, up to
 4 days ahead and less and less over the fifth (`../js/terraintemperature.js`,
 [how good it is](../ACCURACY.md)): without ICON-CH1, which the archive it was fitted
-on does not have. The list of models then says "adjusted", and the lowest and highest
-temperatures move with it. Without ICON-CH2, ICON-EU, IFS and GFS, or without the
+on does not have. The list of models then says "adjusted", and the interval
+moves with it. Without ICON-CH2, ICON-EU, IFS and GFS, or without the
 ground around the place, it stays the median. Wind is not corrected: that made some
 summits worse.
 With fewer than two models, and for the rest (humidity, visibility, UV), it is
@@ -179,6 +179,18 @@ shown. Its values then replace the others, in the panorama too, wherever it
 has them (AROME HD, for one, has no weather codes: they are derived from its
 amounts). The map shows it if the pack has
 it (ICON-CH1, ICON-2I, ECMWF) and it covers the view; its name is in the legend.
+
+**Confidence intervals** (`confidence.js`): of 68 and 95 %, for the temperature,
+the wind, the gusts and the precipitation of an hour or of a day. The lowest and the
+highest of the models, shown before, are no such thing: with two models, after the fifth
+day, they held the measured temperature 3 times in 10. The width comes from how much
+the models differ, how far ahead the hour is and whether it is in the Alps, fitted on
+the forecasts of 2026 and what stations then measured
+([how good they are](../ACCURACY.md)). They are around the median of the models also
+where a single model is chosen, whose value can then be outside. Rain of an hour that
+is forecast dry is mentioned where 0.5 mm are within its interval. A day's amount has
+the interval of the models' totals also where it is the ensemble's median, stretched to
+hold it; the ensemble has no archive to be tested on. Nothing is shown with fewer than two models.
 
 **Panorama**: Terra's renderer, with the real terrain and Sun and the
 forecast's clouds, haze, snow line and rain. The kind, height and amount of
@@ -193,7 +205,7 @@ the device and show at once the next time, while the terrain is prepared.
 
 **Place**: search a name or coordinates (Photon, OpenStreetMap; the lens widens
 into a bar, which lists the recent searches while it is empty), tap the weather
-map, or a plain one opened from the empty search (two taps zoom in),
+map, or OpenStreetMap's own, opened from the empty search (two taps zoom in),
 or use your position (◎ at the top, or in the search). The name of the place is under the time.
 The star beside it adds it to the **favourites**, or removes it; a place without a
 name asks for one. They are a row over the hours of the forecast, where a tap

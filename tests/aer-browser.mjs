@@ -63,6 +63,7 @@ try {
     if (/open-meteo\.com/.test(url)) asked++;
     if (/open-meteo\.com/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: openMeteo(url) });
     if (/openfreemap\.org\/planet$/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/none/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 }) });
+    if (/tile\.openstreetmap\.org/.test(url)) return route.fulfill({ headers, contentType: 'image/png', body: grey });
     if (/openfreemap/.test(url)) return route.fulfill({ status: 204, headers });
     // Italy's radars: 30 dBZ everywhere; Europe's do not answer.
     if (/findLastProductByType/.test(url)) return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ lastProducts: [{ time: radarTime }] }) });
@@ -97,7 +98,7 @@ try {
   assert.equal(await text('map-name'), 'Rain'); await page.click('#open-maps'); assert.equal(await page.locator('#layers [role=radio]').count(), 22); assert.deepEqual(await page.$$eval('#layers h3', all => all.map(h => `${h.textContent}: ${h.nextElementSibling.textContent}`)), ['Rain and storms: Rain', 'Sky: Satellite', 'Temperature: Temperature', 'Wind and pressure: Wind', 'Snow: Fresh snow in 24 hours', 'Air: Air quality', 'Sea: Waves', 'Measured: Weather stations']);
   assert.ok(await page.evaluate(() => { const { bottom, right } = document.querySelector('#maps').getBoundingClientRect(), d = document.querySelector('#maps'); return bottom < innerHeight && right <= innerWidth && d.scrollHeight <= d.clientHeight && document.activeElement.dataset.layer === 'rain'; }));
   await page.keyboard.press('ArrowDown'); assert.equal(await page.evaluate(() => document.activeElement.dataset.layer), 'radar'); await page.mouse.click(380, 700); assert.ok(!await page.isVisible('#maps')); assert.equal((await state()).layer, 'rain');
-  assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−3 – 16°'); assert.equal(await text('now-sky'), 'Light rain'); assert.equal(await text('now-more'), '0.4 mm (0–1.2) · 60% chance of rain · Wind 18 (6–25) km/h W, gusts 33');
+  assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−5 – 23°', 'the interval of 95 %'); assert.equal(await text('now-sky'), 'Light rain'); assert.match(await text('now-more'), /^0\.4 mm \(0–\d\.\d\) · 60% chance of rain · Wind 18 \(5–60\) km\/h W, gusts 33$/);
   assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
 
   await view('forecast'); assert.ok(await page.isVisible('#view') && !await page.isVisible('#map'));
@@ -158,11 +159,11 @@ try {
   // A day: its noon there. Now: back.
   await view('forecast');
   await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-current'), 'true');
-  // The day's amount and its chance are of the ensemble where few models have the whole day.
-  assert.match(await text('days'), /2\.4 mm\s*0–2\.4 mm\s*≥ 1 mm: 59%/);
+  // The day's amount and its chance are of the ensemble where few models have the whole day; its interval is of the models, here far apart.
+  assert.match(await text('days'), /2\.4 mm\s*0–\d\d mm\s*≥ 1 mm: 59%/);
   // Its chart opens under it: a tap goes to an hour, a finger along it too, and another tap on the day closes it.
   assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-expanded'), 'true'); assert.equal(await page.$eval('.chart', e => e.previousElementSibling.dataset.day === document.querySelector('.d:nth-of-type(2)').dataset.day), true);
-  assert.deepEqual(await page.evaluate(() => ['.temperature .main', '.temperature .band', '.rain .bar', '.rain .whisker', '.wind .main', '.wind .gusts', '.cursor[visibility=visible]'].map(s => document.querySelectorAll(`.chart ${s}`).length > 0)), Array(7).fill(true));
+  assert.deepEqual(await page.evaluate(() => ['.temperature .main', '.temperature .band:not(.likely)', '.temperature .band.likely', '.rain .bar', '.rain .whisker.likely', '.wind .band.likely', '.wind .main', '.wind .gusts', '.cursor[visibility=visible]'].map(s => document.querySelectorAll(`.chart ${s}`).length > 0)), Array(9).fill(true));
   assert.match(await text('days'), /Only 2 models have this whole day/);
   const drawnChart = await page.locator('.chart svg').boundingBox(), tapAt = share => [drawnChart.x + drawnChart.width * share, drawnChart.y + 60]; await page.mouse.click(...tapAt(.99)); assert.ok((await text('when')).endsWith('23:00'), await text('when'));
   await page.mouse.move(...tapAt(.8)); await page.mouse.down(); await page.mouse.move(...tapAt(.5), { steps: 4 }); await page.mouse.move(...tapAt(.09), { steps: 4 }); await page.mouse.up(); assert.ok((await text('when')).endsWith('00:00'), await text('when')); assert.equal(await page.locator('.chart').count(), 1);
@@ -286,7 +287,7 @@ try {
   await page.keyboard.press('Escape'); await closed(); await page.click('#place-name'); await page.click('#close-search'); await closed(); await page.click('#open-search'); await page.mouse.click(200, 700); await closed(); assert.ok(!await page.isVisible('#search-input'));
   // Coordinates, and the recent searches when nothing is typed.
   await page.click('#open-search'); assert.equal(await page.textContent('#search-hint'), 'Recent searches'); assert.equal(await page.textContent('#search-results'), 'Athína <b>Town or village · Greece');
-  // A plain map to tap: two taps only zoom, one chooses and closes it; the cross leaves the place.
+  // OpenStreetMap's map to tap: two taps only zoom, one chooses and closes it; the cross leaves the place.
   const ready = () => settle(() => A.picker?.map.isStyleLoaded()), centre = async () => { const b = await page.locator('#picker-map').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   await page.click('#open-picker'); await ready(); await closed(); if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/picker.png` }); }
   await page.mouse.dblclick(...await centre()); await settle(() => A.picker.map.getZoom() > 8.9 && !A.picker.map.isZooming()); await page.waitForTimeout(500); assert.ok(await page.isVisible('#picker')); assert.equal((await state()).place.lat, 37.98);

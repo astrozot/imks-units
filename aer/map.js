@@ -41,10 +41,20 @@ function placeAt(map, { point: { x, y }, lngLat }) {
   const [lon, lat] = named?.geometry.coordinates ?? lngLat.wrap().toArray();
   return { name: named ? named.properties['name:latin'] || named.properties.name : null, lat: +lat.toFixed(5), lon: +lon.toFixed(5) };
 }
-// The same map without the weather, only to choose a place: one tap does, two
-// zoom in, so the first waits for a second.
-export function placePicker({ maplibregl, container, theme, place, onPick }) {
-  const map = new maplibregl.Map({ container, style: mapStyle(theme), center: [place.lon, place.lat], zoom: 8, minZoom: 1, maxZoom: 14, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false });
+// OpenStreetMap's own map, as in Coelum (js/osmmap.js). Its tiles are pictures:
+// the names a tap finds lie over them unseen, all of them, from the zoom at
+// which the pictures have them too.
+function pickerStyle() {
+  const { version, glyphs, sources, layers } = mapStyle('light');
+  return { version, ...(glyphs && { glyphs }), sources: { base: sources.base, osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19 } }, layers: [
+    { id: 'osm', type: 'raster', source: 'osm' },
+    ...layers.filter(l => PLACES.includes(l.id)).map(l => ({ ...l, minzoom: l.id === 'villages' ? 11 : l.minzoom, layout: { ...l.layout, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-opacity': 0 } })),
+  ] };
+}
+// A map only to choose a place: one tap does, two zoom in, so the first waits
+// for a second.
+export function placePicker({ maplibregl, container, place, onPick }) {
+  const map = new maplibregl.Map({ container, style: pickerStyle(), center: [place.lon, place.lat], zoom: 8, minZoom: 1, maxZoom: 18, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false });
   map.touchZoomRotate.disableRotation();
   const dot = document.createElement('div'); dot.className = 'dot';
   const marker = new maplibregl.Marker({ element: dot }).setLngLat([place.lon, place.lat]).addTo(map);

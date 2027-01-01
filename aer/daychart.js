@@ -1,7 +1,8 @@
 // The chart of one day: temperature, precipitation and wind hour by hour, each
 // on a scale of its own, one over the other on the same hours. Lines and bars
-// are the forecast shown; the shading, and the thin strokes on the bars, go from
-// the lowest to the highest of the models. An SVG string, for app.js.
+// are the forecast shown; around them, the darker shading and the thicker strokes
+// on the bars are the intervals of 68 %, the lighter and the thinner those of 95 %
+// (confidence.js). An SVG string, for app.js.
 const LEFT = 30, RIGHT = 8, TITLE = 20, GAP = 10, FOOT = 18;
 const PANELS = { temperature: 92, rain: 58, wind: 66 };
 const n1 = v => Math.round(v * 10) / 10;
@@ -29,14 +30,13 @@ function runs(hours, value) {
   }
   return out;
 }
-const range = values => values.length > 1 ? [Math.min(...values), Math.max(...values)] : null;
 
 // `hours`: those of the day with a forecast ({ t, temperature, precipitation,
-// wind, gusts, models: their °C, ranges }); `start`, `end`: the day; `text`: { title,
+// wind, gusts, intervals }); `start`, `end`: the day; `text`: { title,
 // temperature, rain, wind, gusts, hour(t) }, plain text.
 export function dayChart({ hours, start, end, width, text }) {
   const { x, w, n } = columns(start, end, width), safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
-  const spread = h => range(Object.values(h.models ?? {})), finite = v => Number.isFinite(v) ? v : null;
+  const within = what => h => h.intervals?.[what] ?? null, finite = v => Number.isFinite(v) ? v : null;
   let top = 0, body = '';
   // One panel: its title, its marks, and what `draw(y)` puts on them.
   const panel = (name, title, scale, draw) => {
@@ -45,20 +45,20 @@ export function dayChart({ hours, start, end, width, text }) {
     top = base + GAP;
   };
   const line = (value, y, name) => runs(hours, h => finite(value(h))).map(run => run.length > 1 ? `<path class="line ${name}" d="M${run.map(([h, v]) => `${n1(x(h.t))} ${n1(y(v))}`).join('L')}"/>` : `<circle class="dot-one ${name}" cx="${n1(x(run[0][0].t))}" cy="${n1(y(run[0][1]))}" r="2"/>`).join('');
-  const band = (value, y) => runs(hours, value).filter(run => run.length > 1).map(run => `<path class="band" d="M${run.map(([h, v]) => `${n1(x(h.t))} ${n1(y(v[1]))}`).join('L')}L${run.toReversed().map(([h, v]) => `${n1(x(h.t))} ${n1(y(v[0]))}`).join('L')}Z"/>`).join('');
+  const band = (what, y) => [['band', 0, 3], ['band likely', 1, 2]].map(([name, low, high]) => runs(hours, within(what)).filter(run => run.length > 1).map(run => `<path class="${name}" d="M${run.map(([h, v]) => `${n1(x(h.t))} ${n1(y(v[high]))}`).join('L')}L${run.toReversed().map(([h, v]) => `${n1(x(h.t))} ${n1(y(v[low]))}`).join('L')}Z"/>`).join('')).join('');
   const all = (...of) => hours.flatMap(h => of.flatMap(f => f(h) ?? [])).filter(Number.isFinite);
 
-  const warm = all(h => h.temperature, spread);
-  if (warm.length) panel('temperature', safe(text.temperature), scaleOf(Math.min(...warm), Math.max(...warm)), y => band(spread, y) + line(h => h.temperature, y, 'main'));
+  const warm = all(h => h.temperature, within('temperature'));
+  if (warm.length) panel('temperature', safe(text.temperature), scaleOf(Math.min(...warm), Math.max(...warm)), y => band('temperature', y) + line(h => h.temperature, y, 'main'));
   // Never finer than 1 mm: a trace should look like one.
   // No panel where the rain is not measured.
-  if (hours.some(h => h.precipitation != null)) panel('rain', safe(text.rain), scaleOf(0, Math.max(1, ...all(h => h.precipitation, h => h.ranges?.precipitation)), 2), y => hours.map(h => {
-    const wide = Math.max(2, Math.min(w - 2, 14)), at = x(h.t), mm = h.precipitation, [low, high] = h.ranges?.precipitation ?? [0, 0], r = Math.min(3, wide / 2, y(0) - y(mm));
+  if (hours.some(h => h.precipitation != null)) panel('rain', safe(text.rain), scaleOf(0, Math.max(1, ...all(h => h.precipitation, within('precipitation'))), 2), y => hours.map(h => {
+    const wide = Math.max(2, Math.min(w - 2, 14)), at = x(h.t), mm = h.precipitation, [low, from, to, high] = h.intervals?.precipitation ?? [0, 0, 0, 0], r = Math.min(3, wide / 2, y(0) - y(mm));
     return (mm >= .05 ? `<path class="bar" d="M${n1(at - wide / 2)} ${n1(y(0))}V${n1(y(mm) + r)}q0 ${-n1(r)} ${n1(r)} ${-n1(r)}h${n1(wide - 2 * n1(r))}q${n1(r)} 0 ${n1(r)} ${n1(r)}V${n1(y(0))}Z"/>` : '')
-      + (high >= .05 && high > low ? `<path class="whisker" d="M${n1(at)} ${n1(y(low))}V${n1(y(high))}"/>` : '');
+      + [['whisker', low, high], ['whisker likely', from, to]].map(([name, a, b]) => b >= .05 && b > a ? `<path class="${name}" d="M${n1(at)} ${n1(y(a))}V${n1(y(b))}"/>` : '').join('');
   }).join(''));
-  const windy = all(h => h.wind, h => h.gusts, h => h.ranges?.wind);
-  if (windy.length) panel('wind', `${safe(text.wind)}<tspan class="key" dx="10">- - ${safe(text.gusts)}</tspan>`, scaleOf(0, Math.max(10, ...windy), 2), y => band(h => h.ranges?.wind ?? null, y) + line(h => h.gusts, y, 'gusts') + line(h => h.wind, y, 'main'));
+  const windy = all(h => h.wind, h => h.gusts, within('wind'));
+  if (windy.length) panel('wind', `${safe(text.wind)}<tspan class="key" dx="10">- - ${safe(text.gusts)}</tspan>`, scaleOf(0, Math.max(10, ...windy), 2), y => band('wind', y) + line(h => h.gusts, y, 'gusts') + line(h => h.wind, y, 'main'));
 
   const foot = top - GAP, tall = foot + FOOT;
   const every = Array.from({ length: n }, (_, i) => start + i * 36e5).filter(t => +text.hour(t) % 6 === 0);

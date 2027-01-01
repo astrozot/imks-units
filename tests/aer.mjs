@@ -131,10 +131,24 @@ assert.equal(nightGain(20), 1); assert.equal(nightGain(-3), 1); assert.ok(nightG
   const { scaleOf, columns, dayChart } = await import('../aer/daychart.js'), H = 36e5;
   assert.deepEqual(scaleOf(-3.8, .5).marks, [-4, -2, 0, 2]); assert.deepEqual(scaleOf(0, 1, 2).marks, [0, .5, 1]); assert.equal(scaleOf(5, 5).marks.length, 2);
   const c = columns(0, 23 * H, 330); assert.equal(c.n, 23); for (const i of [0, 7, 22]) assert.equal(c.timeAt(c.x(i * H)), i * H); assert.equal(c.timeAt(-50), 0); assert.equal(c.timeAt(999), 22 * H);
-  const hours = [5, 6, 7, 9, 10].map(i => ({ t: i * H, temperature: i, precipitation: i === 6 ? 2 : 0, wind: 5, gusts: null, models: { a: i - 1, b: i + 2 }, ranges: { precipitation: [0, i === 6 ? 4 : 0], wind: [3, 8] } }));
+  const hours = [5, 6, 7, 9, 10].map(i => ({ t: i * H, temperature: i, precipitation: i === 6 ? 2 : 0, wind: 5, gusts: null, intervals: { temperature: [i - 3, i - 1, i + 1, i + 3], precipitation: i === 6 ? [0, 1, 3, 6] : [0, 0, 0, 0], wind: [1, 3, 8, 12] } }));
   const text = { title: '<b>"', temperature: 'T', rain: 'R', wind: 'W', gusts: 'g', hour: t => String(t / H).padStart(2, '0') }, svg = dayChart({ hours, start: 0, end: 24 * H, width: 358, text });
-  assert.ok(!/NaN|undefined|Infinity|<b>/.test(svg)); assert.equal(svg.match(/class="bar"/g).length, 1); assert.equal(svg.match(/class="whisker"/g).length, 1); assert.equal(svg.match(/class="line main"/g).length, 4, 'a missing hour parts the lines'); assert.ok(!svg.includes('line gusts'));
+  assert.ok(!/NaN|undefined|Infinity|<b>/.test(svg)); assert.equal(svg.match(/class="bar"/g).length, 1); assert.deepEqual(['whisker', 'whisker likely', 'band', 'band likely'].map(name => svg.match(new RegExp(`class="${name}"`, 'g')).length), [1, 1, 4, 4]); assert.equal(svg.match(/class="line main"/g).length, 4, 'a missing hour parts the lines'); assert.ok(!svg.includes('line gusts'));
   assert.ok(!/NaN|undefined|Infinity/.test(dayChart({ hours: [{ t: 0, temperature: 1, precipitation: 0, wind: null, gusts: null }], start: 0, end: 24 * H, width: 358, text })));
+}
+
+// The confidence intervals: in order, around the forecast, wider further ahead and where the models differ.
+{
+  const { intervalOf, rainInterval, intervals, holding, daysAhead } = await import('../aer/confidence.js'), ordered = v => v.every((x, i) => Number.isFinite(x) && (!i || x >= v[i - 1])), wide = v => v[3] - v[0];
+  const near = intervalOf('temperature', 10, { a: 9.5, b: 10, c: 10.5 }, 1), far = intervalOf('temperature', 10, { a: 9.5, b: 10, c: 10.5 }, 6), apart = intervalOf('temperature', 10, { a: 6, b: 10, c: 14 }, 1), alps = intervalOf('temperature', 10, { a: 9.5, b: 10, c: 10.5 }, 1, 1);
+  for (const v of [near, far, apart, alps]) assert.ok(ordered(v) && v[1] < 10 && v[2] > 10, v.join()); assert.ok(wide(far) > 1.5 * wide(near) && wide(apart) > 1.5 * wide(near) && wide(alps) > wide(near)); assert.ok(wide(near) > 3 && wide(near) < 6, near.join());
+  const calm = intervalOf('wind', 1, { a: 0, b: 1, c: 3 }, 2), gale = intervalOf('gusts', 90, { a: 80, b: 90, c: 110 }, 2); assert.ok(ordered(calm) && calm[0] === 0 && calm[1] <= 1 && ordered(gale) && wide(gale) > wide(calm));
+  assert.equal(intervalOf('wind', 5, { a: 5, b: null }, 1), null); assert.equal(intervalOf('wind', null, { a: 5, b: 6 }, 1), null); assert.equal(rainInterval('hour', { a: 1 }, 1, 0), null); assert.equal(rainInterval('hour', undefined, 1, 0), null);
+  const july = Date.UTC(2027, 6, 1), rain = (...mm) => rainInterval('day', { ...mm }, 1, july), dry = rain(0, 0, 0, 0), wet = rain(8, 10, 12, 14); assert.ok(dry[2] === 0 && dry[3] < 1, dry.join()); assert.ok(ordered(wet) && wet[0] < 8 && wet[1] > 0 && wet[1] <= 11 && wet[2] >= 11 && wet[3] > 14, wet.join());
+  assert.ok(rain(0, 0, 0, 5)[3] > dry[3], 'a shower in one of them'); assert.deepEqual(holding([2, 3, 4, 5], 1), [1, 1, 4, 5]); assert.deepEqual(holding([2, 3, 4, 5], 6), [2, 3, 6, 6]); assert.equal(holding(null, 1), null);
+  assert.ok(Math.abs(daysAhead(24 * HOUR, 0) - 29 / 24) < 1e-9); assert.equal(daysAhead(0, 99 * HOUR), 0);
+  const f = intervals({ time: [3600, 7200], temperature: [5, 5], wind: [3, 3], gusts: [9, 9], models: [{ a: 4, b: 6 }, {}], winds: [{ a: 3, b: 3 }, {}], blows: [{}, {}], amounts: [{ a: 0, b: 1 }, {}] }, [46.5, 8], 0);
+  assert.deepEqual(f.map(Object.keys), [['precipitation', 'temperature', 'wind'], []]);
 }
 
 // Messages: all four languages, same values; every one the app uses is there.

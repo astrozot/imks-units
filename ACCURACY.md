@@ -423,6 +423,45 @@ at stations (and, in Switzerland, months) left out of the fit:
 - The same for the wind failed: it helped most exposed places, but made two of
   11 Austrian ones more than 40% worse. Wind is not corrected.
 
+## Confidence intervals of Aer's forecasts
+
+Since 1 January 2027 Aer shows intervals of 68 and 95% around the temperature,
+wind, gusts and precipitation of a place ([confidence.js](aer/confidence.js)),
+instead of the lowest and the highest of the models. Their width grows with the
+spread of the models and the days ahead and is larger in the Alps; wind and
+rain are fitted in square roots, rain as a distribution cut at zero. They were
+fitted on Open-Meteo's archive of 2026 and measurements: day-ahead forecasts at 42
+stations of Europe (gusts and rain at fewer) and, for temperature and wind, about 200 in
+the Swiss and Austrian Alps; 2 and 4 days ahead at 45 Swiss ones; and 22 whole runs up to 8 days.
+
+How often the measurement was inside, at stations and in months left out of the fit:
+
+| | 68% | 95% | Lowest to highest of the models |
+|---|---|---|---|
+| Temperature, lowlands | 69% | 95% | 51% |
+| Temperature, Alps | 69% | 95% | 55% |
+| of these, after 5 days | 62 to 68% | 90 to 94% | 26 to 29% |
+| Wind, lowlands | 75% | 96% | 50% |
+| Wind, Alps | 70% | 96% | 51% |
+| of these, exposed places | 50% | 87% | 29% |
+| Gusts | 71% | 95% | 61% |
+| Rain of a day | 85% | 97% | 77% |
+| Rain of a day, 3 to 8 mm forecast | 71% | 97% | 53% |
+
+- All leads count alike, whatever their number of forecasts. Rain is inside more
+  often than the 68% says because a dry hour or day is mostly inside for certain.
+- Summits that stand free have more wind than the models say: 13% of the
+  measurements were above the interval of 95%. Letting the interval depend on the terrain
+  mended that over all stations and made the Austrian ones worse (95%: 89% to 86%), so it does not.
+- Single places can be much worse: at 20 of 249 stations the 95% interval of the
+  temperature held less than 85% of the measurements (La Brévine, a cold hollow, 63%).
+- Gusts in the lowlands after 5 days: 90 to 91% for 95%, mostly too high a forecast.
+- ICON-CH1 is not in the archive, and mountains outside the Alps had no stations. The
+  later days rest on only 22 runs, from April to December. The highest and the lowest
+  temperature of a day have no interval.
+- A day's rain that is the median of the 51 ensemble forecasts has the interval fitted
+  on the models: no archive of the ensemble was there to test its own.
+
 ## Terra's avalanche check
 
 Tried on 28 December 2026 with Terra's own code (`terra/avalanche.js`) and

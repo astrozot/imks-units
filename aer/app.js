@@ -8,6 +8,7 @@ import { loadForecast, loadModels, loadModelForecast, loadEnsemble, withMedian, 
 import { terrainAdjuster } from '../js/terraintemperature.js';
 import { createPrecipitation } from '../js/precipitation.js';
 import { dayChart, columns } from './daychart.js';
+import { intervals, rainInterval, holding, daysAhead } from './confidence.js';
 import { uvCell, airCell } from '../terra/weather-ui.js';
 import { rainAt } from '../terra/weather-pack.js';
 import { searchWorld, KINDS } from '../terra/search.js';
@@ -560,24 +561,24 @@ function numbers() {
   const h = nearest(time);
   showWhen();
   strip.setAttribute('aria-label', t('Time')); strip.setAttribute('aria-valuemax', String(Math.max(0, hours.length - 1))); strip.setAttribute('aria-valuenow', String(Math.max(0, hours.indexOf(h))));
-  const spread = modelDegrees(h).map(v => Math.round(v)), range = $('now-range');
-  range.textContent = spread.length > 1 ? rangeText(Math.min(...spread), Math.max(...spread)) : '';
-  range.title = t('Lowest and highest of the models'); range.setAttribute('aria-label', `${range.title}: ${range.textContent}`);
+  const sure = h?.intervals ?? {}, range = $('now-range');
+  range.textContent = sure.temperature ? rangeText(...ends(sure.temperature).map(v => Math.round(v))) : '';
+  range.title = t('95% confidence interval'); range.setAttribute('aria-label', `${range.title}: ${range.textContent}`);
   showModels(h);
   if (!h) return;
   const chance = Math.round(h.chance ?? 0);
   $('now-number').textContent = h.maybe ? `${chance}%` : `${Math.round(h.temperature)}°`;
   $('now-sky').textContent = h.maybe ? t('Chance of rain') : skyWords(h.code);
   $('now-more').textContent = h.maybe ? say('{1} of 51 forecasts have rain', Math.round(h.chance * .51))
-    : [(h.precipitation >= .1 || h.ranges.precipitation?.[1] >= .1) && `${tenths(h.precipitation)} mm${among(h.ranges.precipitation, tenths)}`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && say('Wind {1} km/h {2}, gusts {3}', `${Math.round(h.wind)}${among(h.ranges.wind)}`, compass(h.windDirection), `${Math.round(h.gusts)}${among(h.ranges.gusts)}`)].filter(Boolean).join(' · ');
+    : [(h.precipitation >= .1 || sure.precipitation?.[3] >= POSSIBLE) && `${tenths(h.precipitation)} mm${among(sure.precipitation, tenths)}`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && say('Wind {1} km/h {2}, gusts {3}', `${Math.round(h.wind)}${among(sure.wind)}`, compass(h.windDirection), `${Math.round(h.gusts)}${among(sure.gusts)}`)].filter(Boolean).join(' · ');
   for (const d of $('days').querySelectorAll('.d')) d.setAttribute('aria-current', String(+d.dataset.day === clock.dayOf(time)));
 }
-// The temperatures of the models at an hour, moved like their median by the
-// correction for the terrain; as they are beside those of a chosen one.
-const modelDegrees = h => Object.values(h?.models ?? {}).map(v => v + (model in h.models ? 0 : h.adjusted));
-// The lowest and the highest of the models, after a value; nothing where they agree.
+// Rain of a dry hour is mentioned where this much (mm) is within the interval.
+const POSSIBLE = .5;
+// The ends of the interval of 95 % (confidence.js), after a value; nothing where they are alike.
+const ends = interval => [interval[0], interval[3]];
 const tenths = mm => mm < .05 ? '0' : mm < 10 ? mm.toFixed(1) : String(Math.round(mm));
-const among = (range, text = v => String(Math.round(v))) => { const [low, high] = (range ?? [0, 0]).map(text); return low === high ? '' : ` (${low}–${high})`; };
+const among = (interval, text = v => String(Math.round(v))) => { const [low, high] = ends(interval ?? [0, 0, 0, 0]).map(text); return low === high ? '' : ` (${low}–${high})`; };
 const rangeText = (low, high) => low === high ? '' : low < 0 ? `${low} – ${high}°`.replaceAll('-', '−') : `${low}–${high}°`;
 // The models that have the hour shown, each with its temperature. The one
 // chosen stays chosen where it has none; the median is shown there.
@@ -714,11 +715,14 @@ const amountText = mm => mm < .1 ? t('Dry') : `${mm < 10 ? mm.toFixed(1) : Math.
 // A day's amount, `total`: the median of the models' totals; where few models have
 // the whole day that of the ensemble, `many`; null with a model chosen (the sum of
 // its hours). `few`: how many models there are, where the ensemble stands in.
+// `interval`: of the amount, from the models' totals; without two of them, the ensemble's own.
 const ENOUGH = 4;
 function totalsOf(own) {
   const many = ensembleTotal(own.map(h => h.members)), all = totalOf(own.map(h => h.amounts));
-  if (model && own.some(h => model in (h.amounts ?? {}))) return { total: null, many };
-  return all?.count >= ENOUGH || !many ? { total: all, many } : { total: many, many, few: all?.count };
+  const middle = own.length && (own[0].t + own.at(-1).t) / 2, interval = all && own[0].modelled ? rainInterval('day', all.totals, daysAhead(middle, own[0].modelled), middle) : many?.interval ?? null;
+  if (model && own.some(h => model in (h.amounts ?? {}))) return { total: null, many, interval };
+  const few = many && !(all?.count >= ENOUGH), total = few ? many : all;
+  return { total, many, interval: total && holding(interval, total.median), ...(few ? { few: all?.count } : {}) };
 }
 // The day whose chart is open, or null.
 let openDay = null;
@@ -730,9 +734,9 @@ function showChart() {
   if (!row) { openDay = null; return; }
   const [start, end] = dayEnds(openDay), chart = node('div', '', 'chart');
   const own = hours.filter(h => !h.maybe && clock.dayOf(h.t) === openDay), { few } = totalsOf(own);
-  chart.innerHTML = dayChart({ hours: own.map(h => ({ ...h, models: modelDegrees(h) })), start, end, width: Math.max(280, Math.min(720, list.clientWidth - 32)),
+  chart.innerHTML = dayChart({ hours: own, start, end, width: Math.max(280, Math.min(720, list.clientWidth - 32)),
     text: { title: `${clock.day(clock.at(openDay, 12))}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: t('Temperature, °C'), rain: t('Rain, mm'), wind: t('Wind, km/h'), gusts: t('gusts'), hour: clock.hour } });
-  chart.append(node('p', t('Shading and thin strokes: from the lowest to the highest of the models.')));
+  chart.append(node('p', t('Shading and strokes: what will be measured is within the darker or thicker 68 times in 100, within the lighter or thinner 95.')));
   if (few) chart.append(node('p', say('Only {1} models have this whole day, so its hours are uncertain and may not add up to its amount, which is from 51 forecasts.', few), 'few'));
   row.after(chart); markChart();
 }
@@ -769,9 +773,9 @@ function render() {
     // A wet day shows its wettest hour, a dry one the hour of its picture.
     // Its chance is of the whole day, by the ensemble: the highest of the hours says less. Where
     // they agree on rain but not on the hour, no hour may be wet: showers, then.
-    const { total, many } = totalsOf(own), mm = total?.median ?? own.reduce((sum, h) => sum + h.precipitation, 0), at = pictureTime(d), T = own.map(h => h.temperature);
+    const { total, many, interval } = totalsOf(own), mm = total?.median ?? own.reduce((sum, h) => sum + h.precipitation, 0), at = pictureTime(d), T = own.map(h => h.temperature);
     const hour = mm >= .5 ? own.reduce((a, b) => b.precipitation > a.precipitation ? b : a) : own.reduce((a, b) => Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a);
-    const code = mm >= .5 && hour.precipitation < .1 ? (hour.temperature <= 1 ? 85 : 80) : hour.code, range = total?.high >= .1 ? among([total.low, total.high], tenths) : '';
+    const code = mm >= .5 && hour.precipitation < .1 ? (hour.temperature <= 1 ? 85 : 80) : hour.code, range = mm >= .1 || interval?.[3] >= POSSIBLE ? among(interval, tenths) : '';
     return `<button type="button" class="d" data-day="${d}">${name}<span class="thumb"></span>${symbol(code, mm >= .5 || hour.day)}<small>${amountText(mm)}${range && `<i>${range.trim().slice(1, -1)} mm</i>`}${many ? many.chance >= 10 ? `<i>≥ ${DAY_WET} mm: ${Math.round(many.chance)}%</i>` : '' : most >= 10 ? `<i>${say('{1}% chance', most)}</i>` : ''}</small><span class="t"><b>${Math.round(Math.max(...T))}°</b><small>${Math.round(Math.min(...T))}°</small></span></button>`;
   }).join('');
   showPictures(); showChart();
@@ -797,7 +801,7 @@ const thisHour = () => Math.floor(Date.now() / HOUR) * HOUR;
 function hoursOf(forecast) {
   const at = new Map(forecast.time.map((s, i) => [s, i]));
   return forecastHours(forecast, thisHour(), { hours: Infinity }).filter(h => h.temperature != null && h.code != null)
-    .map(h => ({ ...h, t: h.time * 1000, day: !!h.day, precipitation: h.precipitation ?? 0, models: forecast.models?.[at.get(h.time)], median: forecast.median?.[at.get(h.time)], adjusted: forecast.adjusted?.[at.get(h.time)] ?? 0, amounts: forecast.amounts?.[at.get(h.time)], ranges: forecast.ranges?.[at.get(h.time)] ?? {}, members: forecast.members?.[at.get(h.time)] }));
+    .map(h => ({ ...h, t: h.time * 1000, day: !!h.day, precipitation: h.precipitation ?? 0, models: forecast.models?.[at.get(h.time)], median: forecast.median?.[at.get(h.time)], adjusted: forecast.adjusted?.[at.get(h.time)] ?? 0, amounts: forecast.amounts?.[at.get(h.time)], intervals: forecast.intervals?.[at.get(h.time)], modelled: forecast.modelled, members: forecast.members?.[at.get(h.time)] }));
 }
 // The forecast of a place: the medians of the models, or the values of the one
 // chosen where it has them; what neither has is of Open-Meteo's best model. `strict`: fail without the chosen one, instead of doing without.
@@ -806,7 +810,10 @@ async function forecastFor(at, { strict = false } = {}) {
   const id = model, quietly = what => error => { console.warn(what, error); return null; };
   const [best, all, many, adjust] = await Promise.all([loadForecast(at).catch(() => loadForecast(at)), loadModels(at, { timeout: 8000 }).catch(quietly('Models:')), loadEnsemble(at, { timeout: 8000 }).catch(quietly('Ensemble:')), terrainAdjuster(at).catch(quietly('Terrain:'))]);
   // Old models only beside a forecast as old.
-  let forecast = all && all.fetched > best.fetched - OLDER ? withMedian(best, all, adjust?.(best.elevation, all.fetched)) : best;
+  const both = all && all.fetched > best.fetched - OLDER;
+  let forecast = both ? withMedian(best, all, adjust?.(best.elevation, all.fetched)) : best;
+  // Around the median, also where a single model is shown: they say what will be measured.
+  if (both) forecast = { ...forecast, intervals: intervals(forecast, at, all.fetched), modelled: all.fetched };
   forecast = { ...forecast, median: forecast.temperature };
   if (id && (!all || id in all.models)) {
     const own = loadModelForecast(at, id), one = await (strict ? own : own.catch(quietly('Model:')));
@@ -1001,12 +1008,12 @@ search.addEventListener('keydown', event => { if (event.key === 'Escape') { even
 search.addEventListener('focusout', event => { if (event.relatedTarget && !search.contains(event.relatedTarget)) closeSearch(); });
 globalThis.visualViewport?.addEventListener('resize', fitSearch);
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', event => { if (event.target === d) d.close(); });
-// A plain map to choose a place on, made when opened and gone when closed.
+// OpenStreetMap's map to choose a place on, made when opened and gone when closed.
 let picker = null;
 $('open-picker').onclick = () => {
   closeSearch(); $('picker').showModal();
   $('picker-note').textContent = navigator.onLine === false ? t('The map needs a connection') : '';
-  picker = placePicker({ maplibregl: globalThis.maplibregl, container: 'picker-map', theme: theme(), place, onPick: p => { $('picker').close(); choose(p); } });
+  picker = placePicker({ maplibregl: globalThis.maplibregl, container: 'picker-map', place, onPick: p => { $('picker').close(); choose(p); } });
 };
 $('picker').querySelector('.close').onclick = () => $('picker').close();
 $('picker').addEventListener('close', () => { picker?.remove(); picker = null; });

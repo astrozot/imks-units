@@ -95,8 +95,9 @@
       <h3>Sea</h3>
       <p>The height of the waves is the mean of the highest third: single waves can be twice as high. The arrows show where they go. From Météo-France’s forecast on a 9 km grid, too coarse for bays and harbours; there are no lakes.</p>
       <h3>Temperature</h3>
-      <p>Temperature, rain, clouds and wind of a place are the medians of several forecast models; the small numbers under the temperature, and those in brackets, are the lowest and the highest of them. Under the hours you can choose a single model: where it has no values, the usual forecast is shown.</p>
+      <p>Temperature, rain, clouds and wind of a place are the medians of several forecast models; the small numbers under the temperature, and those in brackets, are a 95% confidence interval: what will be measured is within it about 95 times in 100. Under the hours you can choose a single model: where it has no values, the usual forecast is shown.</p>
       <p>In the Alps the temperature is then adjusted for the terrain in the first days, from what the models got wrong at 147 Swiss stations in 2026; that of a single model is not.</p>
+      <p>The intervals are from how wrong the forecasts of 2026 were at weather stations in Europe: wider the more the models differ and the further ahead. On exposed summits the wind is often stronger than they say.</p>
       <h3>Hours</h3>
       <p>Under each hour: the temperature and how warm it feels, the rain and its chance, the wind and its gusts, the UV index and the European air quality index, which reaches about five days. Other rows can be added in the options.</p>
       <h3>Panorama</h3>
@@ -125,7 +126,7 @@
   </nav>
 
   <dialog id="maps" aria-label="Map layer"><div id="layers" role="radiogroup" aria-label="Map layer"></div></dialog>
-  <dialog id="picker" aria-labelledby="picker-title"><div class="sheet-head"><h2 id="picker-title">Choose a place on the map</h2><button type="button" class="icon close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p id="picker-note" role="status"></p><div id="picker-map"></div><p class="map-credit" translate="no">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://mapterhorn.com/attribution/">Mapterhorn</a></p></dialog>
+  <dialog id="picker" aria-labelledby="picker-title"><div class="sheet-head"><h2 id="picker-title">Choose a place on the map</h2><button type="button" class="icon close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p id="picker-note" role="status"></p><div id="picker-map"></div><p class="map-credit" translate="no"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p></dialog>
   <dialog id="station" aria-labelledby="station-name"><div class="sheet-head"><h2 id="station-name" translate="no"></h2><button type="button" class="icon close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="sheet-body" translate="no"></div></dialog>
   <script src="../js/startup.js" data-worker="sw.js"></script>
   <script src="../terra/vendor/maplibre-gl.js"></script>
