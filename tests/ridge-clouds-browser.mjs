@@ -44,6 +44,16 @@ try {
     const dark = { backdrop: { canvas: black, version: 2 } };
     result.clear = night({ ...dark, clouds: null }); result.cloudy = night(dark); result.low = night({ ...dark, clouds: { ...overcast, layers: [{ ...overcast.layers[0], base: 60, top: 400 }] } });
     result.rain = night({ ...dark, precipitation: { ...falling, rain: 3 } }); result.snow = night({ ...dark, snow: { line: -500, width: 60, south: 0 } });
+    // Fog: the mean light of the sky and of the mountain on either side of the ridge, and how much the picture varies there.
+    const white = document.createElement('canvas'); white.width = white.height = 8; const gw = white.getContext('2d'); gw.fillStyle = '#4060ff'; gw.fillRect(0, 0, 8, 8);
+    const fog = (visibility, more = {}, scene = plain, when = noon, alt = 60, across = .1) => { const s = look(scene, when, alt, { resolution: 1.5, clouds: null, backdrop: { canvas: white, version: 3 }, precipitation: { active: false, rain: 0, snow: 0, visibility }, ...more }), rows = []; for (let y = s.h * .45 | 0; y < s.h * .75; y++) { const o = (y * s.w + (s.w * across | 0)) * 4; rows.push([s.p[o], s.p[o + 1], s.p[o + 2]]); } let jump = 0; for (let k = 1; k < rows.length; k++) jump = Math.max(jump, ...rows[k].map((v, c) => Math.abs(v - rows[k - 1][c]))); return { jump, middle: rows[rows.length >> 1] }; };
+    result.fog = { none: fog(null), ten: fog(10e3), mist: fog(4000), thick: fog(300), above: fog(300, { lift: 900 }) };
+    // By night, lamps at 60 to 420 m: the sky lit by them, how bright each shows, and the light on the ground under two of them.
+    const far = make(), row = [60, 120, 240, 420]; far.r.setLights(Object.assign(Float32Array.from(row.flatMap((d, k) => lamp((k - 1.5) * .25 * d, d, 14))), { toward: new Float32Array(row.length * 2), fixtures: new Float32Array(row.length * 3).fill(0) }), null);
+    const lamps = visibility => { const s = look(far, midnight, -60, { ...dark, clouds: null, resolution: 1, lights: true, streets: 'off', precipitation: { active: false, rain: 0, snow: 0, visibility } }), k = s.w / 600, turn = lookAt(0, 10), dot = (v, j) => v[0] * turn[j] + v[1] * turn[j + 1] + v[2] * turn[j + 2];
+      const at = (e, n, z, r) => { const d = Math.hypot(e, n, z), w = d + dot([e, n, z], 6), x = Math.round((300 - 500 * dot([e, n, z], 0) / w) * k), y = Math.round((200 + 500 * dot([e, n, z], 3) / w) * k); let best = 0; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const X = x + i, Y = y + j; for (const X2 of [X, s.w - X]) if (X2 >= 0 && X2 < s.w && Y >= 0 && Y < s.h) best = Math.max(best, s.p[(Y * s.w + X2) * 4]); } return best; };
+      return { sky: s.p[(Math.round(s.h * .9) * s.w + 5) * 4], lamps: row.map((d, j) => at((j - 1.5) * .25 * d, d, 14, 2)), ground: row.slice(0, 3).map((d, j) => at((j - 1.5) * .25 * d, d, -2, 1)) }; };
+    result.lamps = { clear: lamps(null), fog: lamps(300) };
     return result;
   });
   const text = JSON.stringify(out);
@@ -52,5 +62,11 @@ try {
   for (const k of ['cloudy', 'low']) for (const side of ['left', 'right']) assert(out[k][side] > out.clear[side] * .85, `the lamps before the clouds (${k}, ${side}: ${text})`);
   for (const side of ['left', 'right']) assert(out.rain[side] > out.clear[side] * .9, `and in rain, with a wider glow (${side}: ${text})`);
   assert(out.snow.ground > out.cloudy.ground * 1.15, `snow throws back more light (${text})`);
+  const fog = out.fog; assert.deepEqual(fog.ten, fog.none, `no fog from 10 km on (${text})`);
+  assert(fog.none.jump > 40 && fog.mist.jump < fog.none.jump && fog.thick.jump <= 6, `the mountain fades into it (${text})`);
+  assert(fog.above.jump > fog.thick.jump + 10, `but not over it (${text})`);
+  const { clear, fog: foggy } = out.lamps, kept = k => foggy.lamps[k] / clear.lamps[k];
+  assert(foggy.sky > clear.sky, `the lamps light the fog (${text})`);
+  for (const k of [1, 2, 3]) assert(kept(k) < kept(k - 1), `the farther a lamp, the more fog hides it (${k}: ${text})`);
   console.log('ridge and clouds passed', text);
 } finally { await browser.close(); server.close(); }

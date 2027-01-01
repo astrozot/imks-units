@@ -11,6 +11,7 @@ import { localXY } from './terrainosmwater.js';
 import { RAD } from './terrainmodel.js';
 import { WATER_TOLERANCE } from './terrainwater.js';
 import { shrinkOutline } from './roofs.js';
+import { lampFitter } from './lampfixtures.js';
 import { frontOf, givenColour, packKnown, roofingOf, storeysOf, styleOf } from './facades.js';
 
 // The water rings whose tiles have the small streets (z14, z13).
@@ -24,8 +25,10 @@ const BUILT_UP = 5; // terrainlandcover.js class index
 // this street is is not known, and a lamp must not go into the houses.
 const LAMPS = { trunk: [33, 300, 4.5], primary: [33, 300, 4.5], secondary: [35, 240, 4.6], tertiary: [36, 180, 4.3], minor: [33, 120, 3.6], service: [25, 70, 3.2, .16], pedestrian: [22, 80, 2.5] };
 // Of neighbouring lamps, 73 % stand on the same side: most streets have one
-// row, the others lamps on either side in turn.
-const ONE_ROW = .73;
+// row, the others lamps on either side in turn, as wide ones mostly do; each half
+// of a divided road has its own row, on the right.
+const ONE_ROW = .73, ONE_ROW_WIDE = .25, WIDE = 240;
+const ASIDE = Object.fromEntries(Object.values(LAMPS).map(([, candela, aside]) => [candela, aside])), asideOf = candela => ASIDE[candela] ?? 3.6;
 const lampOf = p => p.brunnel === 'tunnel' || p.service === 'driveway' || p.service === 'parking_aisle' ? null : LAMPS[p.class === 'path' ? p.subclass : p.class] || null;
 export const LAMP_LAYER = 'transportation', litRoad = p => !!lampOf(p);
 // The streets as the ground shows them: metres wide, and what they are made
@@ -41,7 +44,7 @@ const surfaceOf = p => {
 };
 export const groundStreet = p => !!surfaceOf(p);
 // Built-up ground per lamp (m²) and a lamp there, where streets are not known.
-const AREA_PER_LAMP = 2200, AREA_LAMP = 130, BLOCK = 31, MOST = 40000, LAMP_HEIGHT = 8;
+const AREA_PER_LAMP = 2200, AREA_LAMP = 130, BLOCK = 31, MOST = 40000, LAMP_HEIGHT = 8, FITTED = 1100;
 export const LAMP_VALUES = 8;
 // A façade has a room that may be lit every so many metres on each floor.
 const ROOM = 18, FLOOR = 3.7, WINDOW = 30, WINDOWS_PER_LAMP = 2.5, TILE_WINDOWS = 4000, MOST_WINDOWS = 40000;
@@ -79,9 +82,9 @@ export function sodium([lat, lon], east, north, random) {
 }
 
 // Lamps along one tile's streets, appended to `out` as ROAD_LAMP numbers [east,
-// north, candela, the azimuth toward the street]: only inside the square between `inner` and
+// north, candela, the azimuth toward the street, a random number of the street]: only inside the square between `inner` and
 // `extent` (m) around the place. `tile`: { extent, features } of lines.
-export const ROAD_LAMP = 4;
+export const ROAD_LAMP = 5;
 export function roadLamps(out, { place, inner = 0, extent }, { z, x, y }, tile) {
   const n = 2 ** z, mpp = 40075017 * Math.cos(place[0] * RAD) / n / tile.extent;
   for (const f of tile.features) {
@@ -90,7 +93,7 @@ export function roadLamps(out, { place, inner = 0, extent }, { z, x, y }, tile) 
       // The same on every device.
       const own = k => hash(x * 4096 + line[0], y * 4096 + line[1], 20 + k);
       if (own(0) >= share) continue;
-      const turns = own(1) >= ONE_ROW; let next = gap / 2, side = own(2) < .5 ? 1 : -1;
+      const wide = candela >= WIDE, divided = wide && +f.props.oneway === 1, turns = !divided && own(1) >= (wide ? ONE_ROW_WIDE : ONE_ROW); let next = gap / 2, side = divided || own(2) < .5 ? 1 : -1;
       for (let i = 2; i < line.length; i += 2) {
         const ax = line[i - 2], ay = line[i - 1], dx = line[i] - ax, dy = line[i + 1] - ay, length = Math.hypot(dx, dy);
         for (; next < length; next += gap, side = turns ? -side : side) {
@@ -99,7 +102,7 @@ export function roadLamps(out, { place, inner = 0, extent }, { z, x, y }, tile) 
           if (px < 0 || py < 0 || px >= tile.extent || py >= tile.extent) continue;
           const [e, north] = localXY(place, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + py / tile.extent) / n))) / RAD, (x + px / tile.extent) / n * 360 - 180);
           const far = Math.max(Math.abs(e), Math.abs(north));
-          if (far >= inner && far < extent) out.push(e, north, candela, Math.atan2(dy * side, dx * side));
+          if (far >= inner && far < extent) out.push(e, north, candela, Math.atan2(dy * side, dx * side), own(3));
         }
         next -= length;
       }
@@ -290,16 +293,21 @@ function shoreOf(rings, x, y, z) {
 // null until the land cover is there. surface.lamps: { extent, points,
 // windows } from the streets and buildings out to `extent` m (a surface kept
 // from before them has none: its lights all come from the land cover).
+// The street lamps come first, with .toward, the azimuth of each one's street, and
+// .fixtures, [what carries it, its height, its reach] (lampfixtures.js).
 export function nightLights(surface) {
   const rings = surface.meshes.filter(m => m.grid);
   if (!rings.length || !rings.every(m => m.cover?.classes)) return null;
   const out = [], put = (m, x, y, up, candela, random, facing) => { const h = groundAt(m.grid, x, y) + up; if (Number.isFinite(h)) out.push(x, y, h, candela, random, facing === LAMP && sodium(surface.place ?? [0, 0], x, y, random) ? SODIUM : facing, ...shoreOf(rings, x, y, h)); };
-  const lamps = surface.lamps, known = lamps?.extent ?? 0, each = lamps?.each ?? 3, toward = [];
+  const lamps = surface.lamps, known = lamps?.extent ?? 0, each = lamps?.each ?? 3, toward = [], fixtures = [], fit = lamps?.buildings && each > 3 ? lampFitter(lamps, FITTED + 30, asideOf) : null;
   if (lamps) for (let k = 0, p = lamps.points; k < p.length; k += each) {
     const x = p[k], y = p[k + 1], far = Math.max(Math.abs(x), Math.abs(y)), m = rings.find(r => far < r.grid.extent);
-    if (m && inTown(m.cover, m.grid.extent, x, y)) put(m, x, y, LAMP_HEIGHT, p[k + 2], hash(Math.round(x), Math.round(y)), LAMP);
-    // Which way the street lies (kept surfaces may not say).
-    if (each > 3) while (toward.length < out.length / LAMP_VALUES) toward.push(p[k + 3]);
+    if (!m || !inTown(m.cover, m.grid.extent, x, y)) continue;
+    // Near the eye, by the houses there (kept surfaces may not say which way the street lies).
+    const fitted = fit && far < FITTED, f = fitted ? fit(x, y, p[k + 2], p[k + 3], each > 4 ? p[k + 4] : hash(Math.floor(x / 120), Math.floor(y / 120), 41)) : { x, y, high: LAMP_HEIGHT, candela: p[k + 2], toward: p[k + 3], kind: 0, reach: 1.5 };
+    if (!f) continue;
+    put(m, f.x, f.y, f.high, f.candela, hash(Math.round(x), Math.round(y)), LAMP);
+    if (each > 3) while (toward.length < out.length / LAMP_VALUES) { toward.push(f.toward); fixtures.push(f.kind, f.high, f.reach); }
   }
   if (lamps?.windows) {
     const p = lamps.windows, share = Math.min(1, MOST_WINDOWS / (p.length / 5));
@@ -334,7 +342,7 @@ export function nightLights(surface) {
       put(m, found[k] + 12 * by, found[k + 1] - 12 * random, FLOOR * (.5 + 2 * by), candela / AREA_LAMP * WINDOWS_PER_LAMP * WINDOW, hash(k, ring, 10), many ? WINDOWS : by * 2 * Math.PI);
     }
   });
-  return Object.assign(Float32Array.from(out), { toward: Float32Array.from(toward) });
+  return Object.assign(Float32Array.from(out), { toward: Float32Array.from(toward), fixtures: Float32Array.from(fixtures) });
 }
 
 // What hides the lights, and stands there at night: the walls of the

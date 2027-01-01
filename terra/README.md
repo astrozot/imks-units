@@ -1809,8 +1809,17 @@ the built-up ground farther out, and are lit by the hour: most go dark between
 22 and midnight (the device's clock, or the Sun's time at places far from its
 time zone). Each keeps its colour however bright it is. Some street lamps are still the old
 orange sodium ones, in whole quarters (`sodium`, a guess too), the others white; windows are
-mostly warm, of uneven brightness. Sodium ones look more golden from afar. Lamps within 450 m have their mast,
-bent over the street, and light the ground under them, where the mast casts its shadow
+mostly warm, of uneven brightness. Sodium ones look more golden from afar. What carries the
+lamps within 1.1 km follows from the street and its houses (`js/lampfixtures.js`). Where houses
+stand less than 16 m apart, most lamps are on brackets on the walls, or hang from a cable
+between two houses; a mast is set only where it stands clear of every roadway, and else
+the lamp goes on a wall or a cable, or is moved along the street. Large roads mostly have lamps on both sides in turn,
+pedestrian streets lower lanterns, globes or columns. How often each is
+used was measured with `tools/lamp-mounts.py` on some 5,400 lamps that OpenStreetMap has in Bologna,
+Bolzano, Grenoble, Madrid and Ljubljana (© OpenStreetMap contributors, ODbL), with fewer
+cables than there, as half of those lamps are Bologna's; the shapes of the lanterns are invented.
+Where the houses are not shown, a wall lamp gets a mast and a cable hangs between two.
+These are drawn within 450 m. Lamps light the ground under them, where a mast casts its shadow
 (not where a house that is not shown hides the lamp: light from nowhere);
 near ones dazzle, with a glow around them, wider in rain, snow and fog, and light the
 flakes and drops near them. Wet asphalt mirrors them, and snow throws more of their light

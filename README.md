@@ -271,7 +271,8 @@ its lines turn grey when local terrain is not displayed.
 **Town lights** (the street lamp in the Layers bar, or Configuration → Town lights and
 streets; off at first) shows, on local terrain at night, the lamps and lit windows of the
 towns, and the ground under the lamps near by. They are those of Terra and Aer, with the
-same glow in rain, snow and fog; streets, shown by default, are wet after rain
+same glow in rain, snow and fog, the same masts, wall brackets and cables, and the same
+layer of fog when the forecast's visibility is low; streets, shown by default, are wet after rain
 ([how](aer/README.md)). Buildings are not drawn, as near ones would hide the sky. The
 lights do not change the brightness of the sky: that is **Light pollution**.
 Markers and names hide when the Sun is below −6° (civil dusk), and return
@@ -435,7 +436,8 @@ Terrain combines finite-path in-scattering with transmitted surface light in
 linear RGB. The model uses three colour bands; scattering beyond the first
 order is treated as isotropic.
 Relative humidity alone cannot predict visibility without aerosol composition,
-and clouds, fog formation and ice-crystal halo rings are not simulated.
+and clouds, fog formation and ice-crystal halo rings are not simulated (fog is
+drawn from the forecast's visibility).
 With **From the weather forecast**, Sky also shows falling rain and snow at
 this place and time. Hourly rain and convective-shower totals (mm) and new
 snowfall (cm) control particle density continuously; drizzle uses finer,

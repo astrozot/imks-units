@@ -25,6 +25,17 @@ export function murkOf(state) {
   const falling = Math.min(state.rain > 0 ? 14000 / (.2 + state.rain) ** .6 : Infinity, state.snow > 0 ? 1800 / (.1 + state.snow) ** .7 : Infinity), seen = Math.min(falling, state.visibility ?? Infinity);
   return Math.round(Math.max(0, Math.min(1, Math.log(20000 / seen) / Math.log(40))) * 50) / 50;
 }
+// Fog and mist: a layer on the ground, thinning upward, from the visibility of the
+// forecast: { density: its extinction at the ground (1/m), depth: m over which
+// it thins e times }, or null from 10 km on, where the air's own haze is all there is.
+// No forecast says how deep it lies: thick fog is taken as shallow, mist as deeper.
+const CLEAR_FROM = 10e3, CONTRAST = 3.912;
+export function fogOf(state) {
+  const v = state?.visibility;
+  if (!Number.isFinite(v) || v >= CLEAR_FROM) return null;
+  const thick = Math.max(0, Math.min(1, Math.log(CLEAR_FROM / v) / Math.log(10)));
+  return { density: CONTRAST / Math.max(v, 30) - CONTRAST / CLEAR_FROM, depth: Math.round(650 - 500 * thick) };
+}
 // How wet the streets are, 0 (dry) to 1, from the hours of a forecast before
 // `date`. Rain, and snow that melts, leaves a film of at most FILM mm; that
 // dries with warmth, dry air, wind and the Sun (rates by rule of thumb: an hour

@@ -56,4 +56,11 @@ assert.ok(Math.abs(b.position[0]-a.position[0]-.1)<1e-9, 'Eastward forecast wind
   assert.equal(murkOf({ rain: 0, snow: 0, visibility: 100 }), 1, 'fog');
   for (let i = 0; i < 200; i++) { const q = besideLamp(precipitationParticle(i, true, still, i * .37), { at: [30, -40, 6] }).position; assert.ok(Math.abs(q[0] - 30) <= 6.26 && Math.abs(q[1] + 40) <= 6.26 && Math.abs(q[2] - 4.5) <= 6.26, q.join()); }
 }
+// Fog from the visibility: none in clear air, thicker and shallower as it falls.
+{
+  const { fogOf } = await import('../js/precipitation.js'), at = visibility => fogOf({ visibility });
+  assert.equal(fogOf(null), null); assert.equal(at(null), null); assert.equal(at(10e3), null); assert.ok(at(9900).density < 1e-5, 'begins from nothing');
+  for (const [a, b] of [[8000, 3000], [3000, 900], [900, 200]]) assert.ok(at(a).density < at(b).density && at(a).depth >= at(b).depth);
+  assert.ok(Math.abs(Math.exp(-(at(400).density + 3.912 / 10e3) * 400) - .02) < .001, 'at the visibility 2 % of the contrast is left');
+}
 console.log('precipitation: wet streets, amounts, mixed phases, continuous density, accumulation intervals, wind units/direction and camera projection passed');
