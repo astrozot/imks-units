@@ -107,8 +107,20 @@ export async function loadPastForecast([lat, lon], at) {
 // Open-Meteo's 10,000 a day: kept for good, and only the last months are asked again.
 const CLIMATE_CACHE = 'imks-data-climate', CLIMATE_KEEP = 12, SINCE = Date.UTC(1950, 0, 1) / DAY, LATE = 6, AGAIN = 30 * DAY;
 const DAILY = { high: 'temperature_2m_max', low: 'temperature_2m_min', rain: 'precipitation_sum', humidity: 'relative_humidity_2m_mean' };
-export async function loadReanalysis([lat, lon]) {
-  const k = `climate-${placeKey(lat, lon)}`, kept = await readCached(k, CLIMATE_CACHE), now = Date.now();
+// `ground`: the height of the place, if known; that kept for a place within CLOSE km, and no more
+// than LEVEL m above or below, is its climate too: the same square of ERA5, and under 0.7° of height.
+export const CLOSE = 2, LEVEL = 100;
+async function keptNear([lat, lon], ground) {
+  const own = placeKey(lat, lon), places = [];
+  try { for (const { url } of await (await caches.open(CLIMATE_CACHE)).keys()) { const at = decodeURIComponent(url).match(/climate-(-?[\d.]+,-?[\d.]+)$/)?.[1]; if (at) places.push(at); } } catch { /* nothing kept */ }
+  if (places.includes(own) || !Number.isFinite(ground)) return own;
+  const near = places.map(at => { const [a, b] = at.split(',').map(Number); return { at, km: 111.2 * Math.hypot(a - lat, (b - lon) * Math.cos(lat * Math.PI / 180)) }; }).filter(p => p.km <= CLOSE).sort((p, q) => p.km - q.km);
+  for (const { at } of near) { const kept = await readCached(`climate-${at}`, CLIMATE_CACHE); if (Math.abs(kept?.elevation - ground) <= LEVEL) return at; }
+  return own;
+}
+export async function loadReanalysis(place, { ground = null } = {}) {
+  // What is added later is of the place it was first asked for.
+  const at = await keptNear(place, ground), [lat, lon] = at.split(',').map(Number), k = `climate-${at}`, kept = await readCached(k, CLIMATE_CACHE), now = Date.now();
   if (kept && (now - kept.fetched < AGAIN || weatherOffline())) return kept;
   if (weatherOffline()) throw new Error('No climate saved for this place (offline)');
   // The last three months are of a first version, replaced later.

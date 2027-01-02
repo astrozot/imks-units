@@ -1,10 +1,10 @@
 // The next two weeks at a place, day by day: the highest and the lowest temperature
-// and the amount of rain, each with its intervals of 68 and 95 %. As far as the hours
+// and the amount of rain, each with its intervals of 68 and 95 %, and the chance of rain. As far as the hours
 // of the forecast go they are its own; further ahead they are the medians of
 // ECMWF's 51 ensemble forecasts, the temperatures moved by what those differ from the
 // forecast in the first days: they are of a grid of 25 km, which has neither the
 // place's height nor its valley. The chart is an SVG string, for app.js.
-import { median } from '../js/weather.js';
+import { median, DAY_WET } from '../js/weather.js';
 import { scaleOf } from './daychart.js';
 
 // The width of an interval, from the standard deviation of the 51, and its four ends in
@@ -20,8 +20,8 @@ const ENOUGH = 10;
 const members = list => { const own = (list ?? []).filter(Number.isFinite); return own.length >= ENOUGH ? own : null; };
 
 // `ensemble`: loadEnsembleDays (weather.js); `own`: Map of day → { highest, lowest, rain: { median,
-// interval } } of the days the forecast has whole; `from`: the first day. → [{ day, ahead (only the
-// ensemble), highest, lowest, rain: { value, interval } }], without the days that have not all of them.
+// interval }, chance } of the days the forecast has whole; `from`: the first day. → [{ day, ahead (only the
+// ensemble), highest, lowest, rain: { value, interval }, chance (%, of DAY_WET mm or more) }], without the days that have not all of them.
 export function outlookOf(ensemble, own, from) {
   const days = ensemble.days.map((day, i) => ({ day, highest: members(ensemble.highest[i]), lowest: members(ensemble.lowest[i]), rain: members(ensemble.rain[i]) })).filter(d => d.day >= from && d.highest && d.lowest && d.rain);
   const moved = Object.fromEntries(['highest', 'lowest'].map(what => { const by = days.filter(d => own.has(d.day)).map(d => own.get(d.day)[what] - median(d[what])); return [what, by.length ? mean(by) : 0]; }));
@@ -32,6 +32,7 @@ export function outlookOf(ensemble, own, from) {
       out[what] = { value, interval: at.map(z => value + z * width) };
     }
     out.rain = mine?.rain ? { value: mine.rain.median, interval: mine.rain.interval } : rainOf(d.rain);
+    out.chance = mine?.chance ?? 100 * d.rain.filter(v => v >= DAY_WET - 1e-6).length / d.rain.length;
     return out;
   });
 }
@@ -40,11 +41,17 @@ function rainOf(amounts) {
   return { value: median(sorted), interval: [.025, .16, .84, .975].map(at) };
 }
 
-const LEFT = 30, RIGHT = 6, TITLE = 20, GAP = 12, FOOT = 32, PANELS = { temperature: 130, rain: 70 };
+const LEFT = 30, RIGHT = 6, TITLE = 20, GAP = 12, FOOT = 32, PANELS = { temperature: 130, rain: 70, chance: 46 };
 const n1 = v => Math.round(v * 10) / 10;
+// From the lowest to the highest and little more, with the round marks that are between: marks
+// at both ends, as scaleOf has, would make room for 10 degrees that no day has.
+export function closeScale(low, high, count = 5) {
+  const room = Math.max(1, (high - low) * .04), { marks } = scaleOf(low, high, count);
+  return { low: low - room, high: high + room, marks: marks.filter(v => v >= low - room && v <= high + room) };
+}
 // Where the days lie, `width` px wide.
 export const dayColumns = (n, width) => { const w = (width - LEFT - RIGHT) / n; return { w, x: i => LEFT + (i + .5) * w, at: x => Math.max(0, Math.min(n - 1, Math.floor((x - LEFT) / w))) }; };
-// `days`: of outlookOf; `text`: { title, temperature, highest, lowest, rain, weekday(day), date(day) };
+// `days`: of outlookOf; `text`: { title, temperature, highest, lowest, rain, chance, weekday(day), date(day) };
 // `warmth`: °C to the unit shown; `holiday(day)`: of a weekend. The hidden `.pick` is for the day chosen.
 export function outlookChart({ days, width, text, warmth = v => v, holiday = () => false }) {
   const { x, w } = dayColumns(days.length, width), safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), thick = Math.max(4, Math.min(9, w * .3)), apart = w * .2;
@@ -56,7 +63,7 @@ export function outlookChart({ days, width, text, warmth = v => v, holiday = () 
   };
   const upright = (name, at, from, to, y) => `<path class="${name}" d="M${n1(at)} ${n1(y(from))}V${n1(y(to))}"/>`;
   const warm = days.flatMap(d => [...d.highest.interval, ...d.lowest.interval]).map(warmth);
-  panel('temperature', `${safe(text.temperature)}<tspan class="key highest" dx="10">● ${safe(text.highest)}</tspan><tspan class="key lowest" dx="8">● ${safe(text.lowest)}</tspan>`, scaleOf(Math.min(...warm), Math.max(...warm), 4), y => days.map((d, i) => [['lowest', -apart], ['highest', apart]].map(([what, by]) => {
+  panel('temperature', `${safe(text.temperature)}<tspan class="key highest" dx="10">● ${safe(text.highest)}</tspan><tspan class="key lowest" dx="8">● ${safe(text.lowest)}</tspan>`, closeScale(Math.min(...warm), Math.max(...warm)), y => days.map((d, i) => [['lowest', -apart], ['highest', apart]].map(([what, by]) => {
     const { value, interval } = d[what], [a, b, c, e] = interval.map(warmth), at = x(i) + by;
     return `<g class="${what}">${upright('whole', at, a, e, y)}<rect class="likely" x="${n1(at - thick / 2)}" y="${n1(y(c))}" width="${n1(thick)}" height="${n1(Math.max(1, y(b) - y(c)))}" rx="${n1(thick / 2)}"/><circle cx="${n1(at)}" cy="${n1(y(warmth(value)))}" r="2.6"/></g>`;
   }).join('')).join(''));
@@ -65,6 +72,7 @@ export function outlookChart({ days, width, text, warmth = v => v, holiday = () 
     const [a, b, c, e] = d.rain.interval, wide = Math.min(16, w * .6);
     return (d.rain.value >= .1 ? `<rect class="bar" x="${n1(x(i) - wide / 2)}" y="${n1(y(d.rain.value))}" width="${n1(wide)}" height="${n1(Math.max(1, y(0) - y(d.rain.value)))}"/>` : '') + (e >= .1 ? upright('whisker', x(i), a, e, y) : '') + (c >= .1 ? upright('whisker likely', x(i), b, c, y) : '');
   }).join(''));
+  panel('chance', safe(text.chance), { low: 0, high: 100, marks: [0, 50, 100] }, y => days.map((d, i) => { const wide = Math.min(16, w * .6); return d.chance >= .5 ? `<rect class="likelihood" x="${n1(x(i) - wide / 2)}" y="${n1(y(d.chance))}" width="${n1(wide)}" height="${n1(y(0) - y(d.chance))}"/>` : ''; }).join(''));
   const foot = top - GAP, split = days.findIndex(d => d.ahead);
   // Under every day its name and number; a line where the ensemble alone goes on.
   const names = days.map((d, i) => `<g class="name${holiday(d.day) ? ' rest' : ''}"><text x="${n1(x(i))}" y="${foot + 13}" text-anchor="middle">${safe(text.weekday(d.day))}</text><text x="${n1(x(i))}" y="${foot + 26}" text-anchor="middle">${safe(text.date(d.day))}</text></g>`).join('');

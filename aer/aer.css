@@ -17,7 +17,7 @@ body{display:grid;grid-template:min(75vw,46%) minmax(0,1fr) auto/minmax(0,1fr)}
 body[data-view=map]{grid-template-rows:minmax(0,1fr) auto auto}
 body:is([data-view=options],[data-view=credits]){grid-template-rows:env(safe-area-inset-top,0px) minmax(0,1fr) auto}
 body:is([data-view=almanac],[data-view=climate],[data-view=stations]){grid-template-rows:calc(env(safe-area-inset-top) + 60px) minmax(0,1fr) auto}
-[data-view=forecast]>#map,[data-view=forecast] :is(#open-maps,#extras,#map-note,#legend-box,#map-credit),[data-view=map]>#view,[data-view=map] :is(#favourites,#days,#outlook,#model-row,.credit),body:is([data-view=almanac],[data-view=climate],[data-view=stations])>:is(#map,#view),body:is([data-view=almanac],[data-view=climate],[data-view=stations]) :is(#open-maps,#extras,#map-note,#legend-box,#map-credit,.time,#days,#outlook,.credit),body:not([data-view=almanac]) #almanac,body:not([data-view=stations]) #stations,body:not([data-view=climate]) #climate,body:not([data-view=stations],[data-view=forecast]) #past,[data-view=forecast]:not([data-past]) #past,body:not([data-view=almanac],[data-view=climate],[data-view=stations]) #almanac-name,body:not([data-view=options]) #options,body:not([data-view=credits]) #credits,body:is([data-view=options],[data-view=credits]) :is(#map,#view,header,#legend-box,#map-credit,.time,#days,#outlook,.credit){display:none}
+[data-view=forecast]>#map,[data-view=forecast] :is(#open-maps,#extras,#map-note,#legend-box,#map-credit),[data-view=map]>#view,[data-view=map] :is(#favourites,#days,#outlook,#model-row),body:is([data-view=almanac],[data-view=climate],[data-view=stations])>:is(#map,#view),body:is([data-view=almanac],[data-view=climate],[data-view=stations]) :is(#open-maps,#extras,#map-note,#legend-box,#map-credit,.time,#days,#outlook),body:not([data-view=almanac]) #almanac,body:not([data-view=stations]) #stations,body:not([data-view=climate]) #climate,body:not([data-view=stations],[data-view=forecast]) #past,[data-view=forecast]:not([data-past]) #past,body:not([data-view=almanac],[data-view=climate],[data-view=stations]) #almanac-name,body:not([data-view=options]) #options,body:not([data-view=credits]) #credits,body:is([data-view=options],[data-view=credits]) :is(#map,#view,header,#legend-box,#map-credit,.time,#days,#outlook){display:none}
 #map,#view{grid-area:1/1;min-height:0}
 #views{grid-area:3/1;z-index:1;display:flex;justify-content:center;background:var(--sheet);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 #views button{flex:1;max-width:160px;height:52px;display:grid;place-content:center;justify-items:center;gap:1px;font-size:12px;color:var(--soft)}
@@ -130,8 +130,6 @@ body:is([data-view=almanac],[data-view=climate],[data-view=stations],[data-view=
 .d[aria-current=true]{background:var(--pick)}
 .d .thumb{width:96px;height:46px;border-radius:7px;background:var(--line) center/cover;display:block}
 .d b{display:block}.d small{color:var(--soft);font-size:13px}.d i{display:block;font-style:normal;color:var(--maybe);font-weight:500}.d .t{text-align:right;font-variant-numeric:tabular-nums}
-.d.maybe{grid-template-columns:67px 1fr 110px}
-.meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.meter::before{content:"";display:block;height:100%;width:var(--p);background:var(--maybe)}
 /* A day's chart (daychart.js): one colour a panel; what is uncertain is paler. */
 .chart{padding:10px 16px 8px;border-bottom:1px solid var(--line);touch-action:pan-y;cursor:pointer;-webkit-user-select:none;user-select:none}
 .chart svg{display:block;width:100%;max-width:720px}.chart text{fill:var(--soft);stroke:none;font-size:11px;font-variant-numeric:tabular-nums}.chart .title{fill:var(--ink);stroke:var(--sheet);stroke-width:5;paint-order:stroke;font-size:12px;font-weight:600}.chart .key{fill:var(--soft);font-weight:400}
@@ -139,11 +137,11 @@ body:is([data-view=almanac],[data-view=climate],[data-view=stations],[data-view=
 .chart .temperature{--c:var(--warm)}.chart .wind{--c:var(--air)}.chart .line{stroke:var(--c);stroke-linejoin:round}.chart .line.gusts{stroke-width:1.3;stroke-dasharray:3 4}.chart .dot-one{fill:var(--c);stroke:none}.chart .band{fill:var(--c);fill-opacity:.13;stroke:none}.chart .band.likely{fill-opacity:.2}
 .chart .bar{fill:var(--rain);stroke:none}.chart .whisker{stroke:var(--maybe);stroke-width:1.2}.chart .whisker.likely{stroke-width:3.5}
 .chart p{margin:4px 0 0;font-size:12px;color:var(--soft)}.chart .few{color:var(--ink)}
-#days h2{font-size:15px;margin:16px 16px 4px}#days h2 small{display:block;font-weight:400;color:var(--soft);font-size:13px}
 /* The next two weeks (outlook.js). */
 #outlook h2{font-size:15px;margin:18px 16px 0}#outlook .chart{border:0;padding-top:6px}#outlook .temperature .highest{--c:var(--warm)}#outlook .temperature .lowest{--c:var(--accent)}
 #outlook .key{fill:var(--c)}#outlook .whole{stroke:var(--c);stroke-width:1.3;stroke-opacity:.7}#outlook .likely:not(.whisker){fill:var(--c);fill-opacity:.38;stroke:none}#outlook circle{fill:var(--c);stroke:none}
-#outlook .split{stroke:var(--soft);stroke-dasharray:3 4;stroke-width:1.2}#outlook .pick{fill:var(--pick);stroke:none}#outlook .rest text{fill:var(--ink);font-weight:600}#outlook .told{min-height:2.7em;color:var(--ink);font-size:13px}
+#outlook .split{stroke:var(--soft);stroke-dasharray:3 4;stroke-width:1.2}#outlook .pick{fill:var(--pick);stroke:none}#outlook .rest text{fill:var(--ink);font-weight:600}#outlook .told{color:var(--ink);font-size:13px}#outlook .told:empty{display:none}
+#outlook .likelihood{fill:var(--maybe);fill-opacity:.75;stroke:none}#outlook .sure i{display:inline-block;width:7px;height:14px;margin:0 5px 0 8px;border-radius:4px;background:var(--soft);opacity:.55;vertical-align:-2px}#outlook .sure .whole{width:1.5px;opacity:1}
 /* The weather stations: the nearest ones in a list, and the sheet of one. */
 .stations-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px 8px}#stations h2{font-size:15px;margin:0}#stations h2 small{display:block;font-weight:400;color:var(--soft);font-size:13px}
 .station{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;min-height:56px;padding:7px 16px;border-bottom:1px solid var(--line);text-align:left}.station b,.station small{display:block}.station small{color:var(--soft);font-size:13px}.station .t{text-align:right;font-variant-numeric:tabular-nums}.station>span:first-child b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -154,7 +152,6 @@ body:is([data-view=almanac],[data-view=climate],[data-view=stations],[data-view=
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:8px 0}.tiles div{padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--glass)}.tiles :is(small,b,span){display:block}.tiles small,.tiles span{color:var(--soft);font-size:12.500px}.tiles b{font-size:20px;line-height:1.3;font-weight:600;font-variant-numeric:tabular-nums}
 #station h3{font-size:15px;margin:18px 0 6px}#station p{margin:8px 0;font-size:14px}#station .chart{padding:0;border:0;cursor:default}#station .other{padding:8px 12px;border-radius:10px;background:var(--pick)}#station .raw{font:12px/1.4 ui-monospace,monospace;color:var(--soft);overflow-wrap:anywhere}#station .sources{font-size:12px}
 #station table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}#station :is(td,th){padding:5px 2px;border-top:1px solid var(--line);text-align:right;font-weight:400}#station th{color:var(--soft);font-size:13px}#station th:first-child{text-align:left}#station td{white-space:nowrap}#station td small{color:var(--soft);font-size:11px}#station .table-note{font-size:13px;color:var(--soft)}
-.credit{font-size:11px;color:var(--soft);padding:6px 16px 14px;margin:0}
 .dot{width:16px;height:16px;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 1px 5px #0007;pointer-events:none}
 dialog{width:min(520px,calc(100vw - 20px));max-height:calc(100dvh - env(safe-area-inset-top) - 20px);margin:calc(env(safe-area-inset-top) + 10px) auto auto;padding:12px 16px 16px;border:0;border-radius:16px;background:var(--sheet);color:var(--ink);box-shadow:0 8px 40px #0006;overflow-y:auto}
 dialog::backdrop{background:#0006}
@@ -202,12 +199,12 @@ body:not([data-view=forecast]) .field,.open .field{color:var(--ink);background:v
 .climate-chart .mark{fill:var(--soft);fill-opacity:.55;stroke:none}.climate-chart .early{--c:var(--early)}.climate-chart .late{--c:var(--late)}.climate-chart .mark:is(.early,.late){fill:var(--c);fill-opacity:.75}.climate-chart .ringed{fill-opacity:1!important;stroke:var(--sheet);stroke-width:2;paint-order:stroke}.climate-chart .months{stroke:var(--c);stroke-linejoin:round}.climate-chart .mean{stroke:var(--c);stroke-width:2.500;stroke-linecap:butt}.climate-chart .halo{stroke:var(--sheet);stroke-width:5;stroke-linejoin:round}.climate-chart .running{stroke:var(--ink);stroke-linejoin:round}
 #climate summary{margin:16px 0 4px;min-height:32px;cursor:pointer;color:var(--accent)}#climate details table{width:auto;min-width:220px;font-size:14px}#climate details :is(td,th){padding:4px 0 4px 20px}#climate details th:first-child{padding-left:0}
 /* On a phone the legend is above the map's credit, not beside it. */
-@media(max-width:599px){#legend-box:not(.folded){bottom:calc(100% + 32px)}}
+@media(max-width:599px){body:has(#map-credit:not([hidden])) #legend-box:not(.folded){bottom:calc(100% + 32px)}}
 @media(max-width:599px){.climate-choices{grid-template-columns:1fr 1fr}.climate-choices label:last-child{grid-column:1/-1}}
 /* There each name of the climate's table is over its numbers. */
 @media(max-width:479px){#climate .compared tr{display:grid;grid-template-columns:1fr 1fr 1fr}#climate .compared th:first-child{grid-column:1/-1}#climate .compared tr:first-child th:first-child{display:none}#climate .compared tr:not(:first-child)>:not(:first-child){border:0;padding-bottom:6px}#climate .compared th button{min-height:32px}}
 @media(max-width:359px){#station td small{display:block;line-height:1.1}#views button{font-size:10px;padding:0;letter-spacing:-.05em}#views [aria-current=true]{font-weight:400}#layers button{gap:6px;padding:3px 3px 3px 6px;font-size:14px}#layers svg{width:18px;height:18px}#legend{grid-template-columns:auto 110px}.swatches canvas{width:24px}#open-maps{grid-area:1/1/auto/-1}[data-view=map] .bar{grid-area:2/2;padding:0 0 48px}[data-view=map] #search:not(.open){top:96px}}
 @media(min-width:800px){
-  .moment,#favourites,#model-row,#days,#outlook,#stations,.credit,#update{width:100%;max-width:760px;margin-inline:auto}
+  .moment,#favourites,#model-row,#days,#outlook,#stations,#update{width:100%;max-width:760px;margin-inline:auto}
 }
 @media(prefers-reduced-motion:reduce){#pano,#points,#search,.field,.open #found{transition:none}}

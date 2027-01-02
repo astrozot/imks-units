@@ -196,6 +196,8 @@ nights that stay at 20° or more, frost, the wettest day, the longest dry spell,
 exceptional *here*, beyond what one day in a hundred was in 1961–1990 (or the first thirty years there are). A
 change is bold where it is larger than years differ by chance (twice its standard error). A tap on a row shows each year with the
 mean of ten, the trend (Theil–Sen, told only where the test of Mann and Kendall finds one at 95 %) and the months of both periods.
+The days read for a place serve also for one within 2 km and 100 m of height: it is the same
+square of ERA5.
 The days are those of ERA5 since 1950, which has no gaps but smooths mountains and heavy rain, or of a
 station nearby with a long series (MeteoSwiss's homogenised where there is one; the others
 may have been moved). Years with more than 7 % of days missing are left out, and periods with fewer than 70 % of
@@ -245,7 +247,8 @@ the interval of the models' totals also where it is the ensemble's median, stret
 hold it; the ensemble has no archive to be tested on. Nothing is shown with fewer than two models.
 
 **The next two weeks** (`outlook.js`), under the days: the highest and the lowest temperature and
-the rain of each day from tomorrow, with both intervals. The days that the hours
+the rain of each day from tomorrow, with both intervals, and the chance of at least 1 mm (the share of the
+51 that have it). The days that the hours
 cover whole are those of the list. Further ahead they are the medians of ECMWF's 51 ensemble forecasts
 (`loadEnsembleDays` in `../js/weather.js`, kept for 3 hours), with the temperatures moved by the mean
 difference between forecast and ensemble in the first days: the ensemble's 25 km grid

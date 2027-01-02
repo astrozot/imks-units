@@ -91,6 +91,8 @@ try {
   // The map on request, on the whole screen but the time and the bar.
   await view('map'); await page.waitForFunction(() => A.state().shown?.amount);
   const full = await box('#map'); assert.ok(full.top === 0 && full.width === 390 && full.bottom > 844 * .75, JSON.stringify(full)); assert.ok(!await page.isVisible('#view') && !await page.isVisible('#days') && await page.isVisible('#hours') && await page.isVisible('#map-credit'));
+  // OpenStreetMap's credit goes after five seconds; it stays on the credits' page.
+  await page.waitForSelector('#map-credit', { state: 'hidden', timeout: 7000 }); assert.match(await page.textContent('#credits .sources'), /© OpenStreetMap contributors.*Mapterhorn/);
   const state = () => page.evaluate(() => { const s = A.state(); return { time: s.time, layer: s.layer, place: s.place, hours: s.hours.length, first: s.hours[0].t, last: s.hours.at(-1).t, maybe: s.hours.findIndex(h => h.maybe) }; });
   const text = id => page.textContent(`#${id}`), settle = f => page.waitForFunction(f);
 
@@ -176,9 +178,9 @@ try {
   await page.mouse.move(...tapAt(.8)); await page.mouse.down(); await page.mouse.move(...tapAt(.5), { steps: 4 }); await page.mouse.move(...tapAt(.09), { steps: 4 }); await page.mouse.up(); assert.ok((await text('when')).endsWith('00:00'), await text('when')); assert.equal(await page.locator('#days .chart').count(), 1);
   await page.click('.d:nth-of-type(2)'); assert.equal(await page.locator('#days .chart').count(), 0); assert.ok((await text('when')).endsWith('00:00'), 'closing it leaves the time'); await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); await page.click('.d:nth-of-type(2)');
   // The next two weeks, under the days: a tap tells a day's numbers, in the time shown nothing changes.
-  await settle(() => document.querySelectorAll('#outlook circle').length >= 26); const daysAhead = await page.locator('#outlook circle').count() / 2; assert.ok(daysAhead === 14 || daysAhead === 15, String(daysAhead)); assert.equal(await page.locator('#outlook .split').count(), 1);
+  await settle(() => document.querySelectorAll('#outlook circle').length >= 26); const daysAhead = await page.locator('#outlook circle').count() / 2; assert.ok(daysAhead === 14 || daysAhead === 15, String(daysAhead)); assert.equal(await page.locator('#outlook .split').count(), 1); assert.equal(await page.locator('#outlook .likelihood').count(), daysAhead); assert.equal(await page.locator('#days .maybe').count(), 0); assert.match(await page.textContent('#outlook .sure'), /^Confidence intervals: 68% 95%$/);
   const shownThen = await text('when'), fortnight = await page.locator('#outlook svg').boundingBox(); await page.locator('#outlook svg').click({ position: { x: fortnight.width - 12, y: 60 } });
-  assert.match(await page.textContent('#outlook .told'), /highest \d+° \(\d+–\d+°\), lowest .*° \(.*\) · Rain 2\.4 mm \(0–2\.4\)/); assert.equal(await text('when'), shownThen); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth));
+  assert.match(await page.textContent('#outlook .told'), /highest \d+° \(\d+–\d+°\), lowest .*° \(.*\) · Rain 2\.4 mm \(0–2\.4\) · ≥ 1 mm: 59%$/); assert.equal(await text('when'), shownThen); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth));
   await page.click('#to-now'); assert.equal((await state()).time, now.first);
   // Now is the present, to the minute, and goes on with it.
   assert.ok(await page.evaluate(() => A.state().live && Math.abs(A.state().moment - Date.now()) < 5e3));
@@ -384,7 +386,7 @@ try {
   // Languages: words change at once, the clear sky is not "erase".
   await view('options'); await page.selectOption('#language', 'it'); await view('forecast');
   await settle(() => A.state().hours.length); assert.equal(await page.textContent('[data-layer="rain"]'), 'Pioggia'); assert.match(await text('now-more'), /probabilità di pioggia 60%.*raffiche 33/);
-  assert.match(await text('days'), /Oggi/); assert.match(await text('days'), /Più avanti/);
+  assert.match(await text('days'), /Oggi/); assert.match(await text('outlook'), /Le prossime due settimane.*Intervalli di confidenza/);
 
   // Nothing is wider than the screen, on a phone or a computer, and the place is remembered.
   for (const [width, height] of [[360, 640], [1280, 800]]) { await page.setViewportSize({ width, height }); for (const name of ['map', 'stations', 'almanac', 'climate', 'options', 'credits', 'forecast']) { if (name === 'credits') await page.click('#open-credits'); else await view(name); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth && document.documentElement.scrollWidth <= innerWidth), `${width} px, ${name}`); } }

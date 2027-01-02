@@ -1,8 +1,9 @@
 // The climate's view: two periods of many years side by side for the place, its
 // extremes, and a chart by years and by months of the quantity chosen.
 import { t, getLocale } from '../js/i18n.js';
-import { loadReanalysis } from '../js/weatherpast.js';
+import { loadReanalysis, CLOSE, LEVEL } from '../js/weatherpast.js';
 import { seriesNear } from './station-records.js';
+import { distance } from './stations.js';
 import { QUANTITIES, SEASONS, prepare, yearly, baseOf, limitsOf, periodOf, change, trendOf, smooth, periodsOf, usualPeriods } from './climate.js';
 import { warmth, warmthBy, heightText } from './units.js';
 import { yearsChart, monthsChart, yearsAt, monthAt, monthX } from './climate-charts.js';
@@ -21,7 +22,8 @@ const AGAIN = 65e3;
 // `say`: as app.js; place(): with its `name` and `ground`; remembered, remember: of app.js.
 export function createClimatePage({ section, say, place, remembered, remember }) {
   const $ = name => section.querySelector(`[data-climate="${name}"]`), sources = $('source'), season = $('season'), [early, late] = [$('early'), $('late')], body = $('body');
-  let key = '', round = 0, stations = null, source = '', days = null, about = null, state = '', shown = QUANTITIES[remembered('climate', '')] ? remembered('climate', '') : 'temperature', periods = remembered('periods', null), retry = 0, drawn = null;
+  // `from`: the place the days were read for, with its height.
+  let key = '', from = null, round = 0, stations = null, source = '', days = null, about = null, state = '', shown = QUANTITIES[remembered('climate', '')] ? remembered('climate', '') : 'temperature', periods = remembered('periods', null), retry = 0, drawn = null;
   const visible = () => document.body.dataset.view === 'climate';
   const span = ([a, b]) => `${a}–${b}`;
   const away = km => `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
@@ -35,9 +37,10 @@ export function createClimatePage({ section, say, place, remembered, remember })
     const mine = ++round, p = place(), station = source === '' ? null : stations[+source];
     clearTimeout(retry); days = null; state = 'loading'; render();
     try {
-      const got = station ? await station.days() : await loadReanalysis([p.lat, p.lon]);
+      const got = station ? await station.days() : await loadReanalysis([p.lat, p.lon], { ground: p.ground });
       if (mine !== round) return;
-      days = prepare(got); about = { station, even: got.even, base: baseOf(days), name: p.name };
+      if (from && !station) from.ground ??= got.elevation;
+      days = prepare(got); about = { station, even: got.even, base: baseOf(days), name: place().name };
       const years = yearly(days, 'temperature').map(y => y.year); about.first = years[0]; about.last = years.at(-1);
       state = years.length >= 20 ? 'shown' : 'short';
     } catch (error) {
@@ -53,8 +56,18 @@ export function createClimatePage({ section, say, place, remembered, remember })
     if (!visible()) return;
     const p = place(), next = `${p.lat},${p.lon}`;
     if (next === key) { if (state === 'failed') read(); else if (!drawn) render(); return; }
-    key = next; source = ''; stations = null; listSources(); read();
-    seriesNear({ lat: p.lat, lon: p.lon, elevation: p.ground }).then(all => { if (key === next) { stations = all; listSources(); } }, error => console.info('Climate stations:', error.message));
+    // A short way off the climate is the same, and the source chosen stays: unless it is much higher
+    // or lower, which is known only when the forecast or the terrain is there (update is then called again).
+    if (from && distance(from, p) <= CLOSE && ['shown', 'loading', 'short'].includes(state)) {
+      if (!Number.isFinite(p.ground)) return;
+      if (!Number.isFinite(from.ground) || Math.abs(p.ground - from.ground) <= LEVEL) {
+        key = next; for (const s of stations ?? []) s.distance = distance(p, s);
+        listSources(); if (about && state !== 'loading') { about.name = p.name; render(); } return;
+      }
+    }
+    key = next; from = { lat: p.lat, lon: p.lon, ground: p.ground }; source = ''; stations = null; listSources(); read();
+    const asked = from;
+    seriesNear({ lat: p.lat, lon: p.lon, elevation: p.ground }).then(all => { if (from === asked) { stations = all; listSources(); } }, error => console.info('Climate stations:', error.message));
   }
   sources.onchange = () => { source = sources.value; read(); };
   season.onchange = render;

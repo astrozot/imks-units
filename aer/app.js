@@ -145,6 +145,14 @@ function openMap() {
   map.on('error', event => console.info('Map:', event.error?.message));
   new ResizeObserver(() => { if (mapShown()) map.resize(); }).observe($('map'));
 }
+// OpenStreetMap's credit, which its rules want on the map: for five seconds, or until the map is
+// touched. Then it is on the credits' page alone, as the others are.
+function creditFor(credit, over) {
+  if (credit.hidden || credit.dataset.shown) return;
+  credit.dataset.shown = 'yes';
+  const gone = () => { clearTimeout(timer); credit.hidden = true; for (const name of ['pointerdown', 'wheel']) over.removeEventListener(name, gone); }, timer = setTimeout(gone, 5000);
+  for (const name of ['pointerdown', 'wheel']) over.addEventListener(name, gone, { passive: true });
+}
 // The bar at the bottom: one button for each view.
 function showView(name) {
   // What still runs comes to rest first.
@@ -153,7 +161,7 @@ function showView(name) {
   document.body.dataset.view = name;
   // The credits are a page of the options.
   for (const b of $('views').children) b.setAttribute('aria-current', String(b.dataset.view === (name === 'credits' ? 'options' : name)));
-  if (mapShown()) openMap(); else weather?.rest();
+  if (mapShown()) { openMap(); creditFor($('map-credit'), $('map')); } else weather?.rest();
   showObserved();
   if (hours.length) placeStrip();
   showWhen();
@@ -795,7 +803,7 @@ $('days').onclick = event => {
   if (!row) return;
   const d = +row.dataset.day;
   if (openDay === d) { openDay = null; showChart(); return; }
-  openDay = row.classList.contains('maybe') ? null : d;
+  openDay = d;
   if (playing) stop();
   setTime(pictureTime(d)); showChart();
   row.scrollIntoView({ block: 'nearest' }); $('days').querySelector('.chart')?.scrollIntoView({ block: 'nearest' });
@@ -882,8 +890,8 @@ let openDay = null;
 const dayEnds = d => [clock.at(d, 0), clock.at(d + 1, 0)];
 function showChart() {
   const list = $('days'); list.querySelector('.chart')?.remove();
-  for (const row of list.querySelectorAll('.d:not(.maybe)')) row.setAttribute('aria-expanded', String(+row.dataset.day === openDay));
-  const row = openDay !== null && list.querySelector(`.d[data-day="${openDay}"]:not(.maybe)`);
+  for (const row of list.querySelectorAll('.d')) row.setAttribute('aria-expanded', String(+row.dataset.day === openDay));
+  const row = openDay !== null && list.querySelector(`.d[data-day="${openDay}"]`);
   if (!row) { openDay = null; return; }
   const [start, end] = dayEnds(openDay), chart = node('div', '', 'chart');
   const own = hours.filter(h => !h.maybe && clock.dayOf(h.t) === openDay), { few } = totalsOf(own);
@@ -913,16 +921,11 @@ function render() {
   $('rows').innerHTML = `<small class="hour"></small><svg></svg><span>${inUnits('°C')}</span><small>${t('feels')}</small><u>mm</u><b>${t('chance')}</b><span class="wind">${windUnit()}</span><span class="badges">UV · ${t('air')}</span>${extra(([label]) => label())}`;
   const days = new Map(), today = clock.dayOf(Date.now());
   for (const h of hours) { const d = clock.dayOf(h.t); if (!days.has(d)) days.set(d, []); days.get(d).push(h); }
-  let split = false;
-  $('days').innerHTML = [...days].map(([d, list]) => {
+  // A day with only a few hours of full forecast left is for the outlook, as those after it.
+  const near = [...days].filter(([, list]) => { const own = list.filter(h => !h.maybe).length; return own >= 6 || own === list.length; });
+  $('days').innerHTML = near.map(([d, list]) => {
     const noon = clock.at(d, 12), own = list.filter(h => !h.maybe), most = Math.round(Math.max(0, ...list.map(h => h.chance ?? 0)));
     const name = `<span><b${past === null && d === today - 1 ? ' class="yesterday"' : ''}>${d === today ? t('Today') : past === null && d === today - 1 ? t('Yesterday') : clock.weekday(noon)}</b><small>${clock.date(noon)}</small></span>`;
-    // A day with only a few hours of full forecast left counts as far ahead.
-    if (!own.length || own.length < 6 && own.length < list.length) {
-      const head = split ? '' : `<h2>${t('Further ahead')}<small>${t('Only the chance of rain, from 51 forecasts')}</small></h2>`;
-      split = true;
-      return `${head}<button type="button" class="d maybe" data-day="${d}">${name}<span class="meter" style="--p:${most}%"></span><span class="t">${say('up to {1}%', most)}</span></button>`;
-    }
     // A wet day shows its wettest hour, a dry one the hour of its picture.
     // Its chance is of the whole day, by the ensemble: the highest of the hours says less. Where
     // they agree on rain but not on the hour, no hour may be wet: showers, then.
@@ -948,7 +951,7 @@ function showOutlook() {
   for (const [d, own] of by) {
     const [start, end] = dayEnds(d); if (own.length < (end - start) / HOUR) continue;
     const { total, many, interval } = totalsOf(own), T = own.map(h => h.median ?? h.temperature), rain = total ?? totalOf(own.map(h => h.amounts)) ?? many;
-    whole.set(d, { highest: Math.max(...T), lowest: Math.min(...T), rain: rain && interval && { median: rain.median, interval: holding(interval, rain.median) } });
+    whole.set(d, { highest: Math.max(...T), lowest: Math.min(...T), rain: rain && interval && { median: rain.median, interval: holding(interval, rain.median) }, chance: many?.chance });
   }
   outlook = ensembleDays && past === null && hours.length ? outlookOf(ensembleDays, whole, today + 1) : [];
   box.hidden = outlook.length < 7;
@@ -956,14 +959,14 @@ function showOutlook() {
   if (!outlook.some(d => d.day === outlookDay)) outlookDay = null;
   const noon = d => clock.at(d, 12), weekend = d => [0, 6].includes(new Date(d * DAY).getUTCDay());
   box.innerHTML = `<h2>${t('The next two weeks')}</h2><div class="chart">${outlookChart({ days: outlook, width: Math.max(300, Math.min(720, ($('days').clientWidth || 390) - 32)), warmth, holiday: weekend,
-    text: { title: `${t('The next two weeks')}: ${t('Temperature')}, ${t('Rain')}`, temperature: inUnits('°C'), highest: t('highest'), lowest: t('lowest'), rain: t('Rain, mm'), weekday: d => clock.weekday(noon(d)).replace('.', '').slice(0, 3), date: d => String(new Date(d * DAY).getUTCDate()) } })}<p class="told" aria-live="polite"></p><p>${t('Dots and bars: the middle of the forecasts. What will be measured is within the thick strokes 68 times in 100, within the thin ones 95. After the dashed line only ECMWF’s 51 forecasts go on; from about the tenth day they say little more than what is usual for the season.')}</p></div>`;
+    text: { title: `${t('The next two weeks')}: ${t('Temperature')}, ${t('Rain')}`, temperature: inUnits('°C'), highest: t('highest'), lowest: t('lowest'), rain: t('Rain, mm'), chance: `${t('Chance of rain')}, % (≥ ${DAY_WET} mm)`, weekday: d => clock.weekday(noon(d)).replace('.', '').slice(0, 3), date: d => String(new Date(d * DAY).getUTCDate()) } })}<p class="told" aria-live="polite"></p><p class="sure">${t('Confidence intervals')}: <i></i>68% <i class="whole"></i>95%</p></div>`;
   tellOutlook();
 }
 function tellOutlook() {
   const i = outlook.findIndex(d => d.day === outlookDay), d = outlook[i], svg = $('outlook').querySelector('svg'), pick = svg.querySelector('.pick');
   pick.setAttribute('visibility', d ? 'visible' : 'hidden'); if (d) pick.setAttribute('transform', `translate(${(i * dayColumns(outlook.length, svg.viewBox.baseVal.width).w).toFixed(1)} 0)`);
   const degrees = ({ value, interval }) => { const [low, high] = ends(interval).map(v => Math.round(warmth(v))); return `${Math.round(warmth(value))}° (${rangeText(low, high) || `${low}°`})`.replaceAll('-', '−'); };
-  $('outlook').querySelector('.told').textContent = !d ? t('Tap a day for its numbers.') : `${clock.day(clock.at(d.day, 12))}: ${t('highest')} ${degrees(d.highest)}, ${t('lowest')} ${degrees(d.lowest)} · ${t('Rain')} ${tenths(d.rain.value)} mm${among(d.rain.interval, tenths) || perhaps(d.rain.interval, text => ` (${text})`)}`;
+  $('outlook').querySelector('.told').textContent = !d ? '' : `${clock.day(clock.at(d.day, 12))}: ${t('highest')} ${degrees(d.highest)}, ${t('lowest')} ${degrees(d.lowest)} · ${t('Rain')} ${tenths(d.rain.value)} mm${among(d.rain.interval, tenths) || perhaps(d.rain.interval, text => ` (${text})`)} · ≥ ${DAY_WET} mm: ${Math.round(d.chance)}%`;
 }
 function outlookAt(clientX) {
   const svg = $('outlook').querySelector('svg'), box = svg?.getBoundingClientRect(); if (!box?.width) return;
@@ -1072,7 +1075,7 @@ async function load({ keepTime = false } = {}) {
   hours = []; ensembleDays = null; outlookDay = null; azimuth = null; note = ''; if (!keepTime) openDay = null;
   for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
   noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
-  elevation = null; then = null; clock = placeTime(...at); stationsPage.update(); climatePage.update(); showPast(); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); showFavourites(); numbers(); viewNote(); borrowed = false; panorama.prepare(at, painted(showLast(mine)));
+  elevation = null; then = null; clock = placeTime(...at); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; stationsPage.update(); climatePage.update(); showPast(); watched()?.render(); showAlmanac(); render(); showFavourites(); numbers(); viewNote(); borrowed = false; panorama.prepare(at, painted(showLast(mine)));
   $('now-number').textContent = ''; $('now-sky').textContent = t('Loading the forecast…'); $('now-more').textContent = '';
   let forecast;
   try { forecast = await forecastFor(at); } catch (error) {
@@ -1085,7 +1088,7 @@ async function load({ keepTime = false } = {}) {
     loaded = 0; panorama.open(at, null, past !== null); return;
   }
   if (mine !== visit) return;
-  hours = hoursOf(forecast); then = forecast.then ?? null; showPast(); elevation = forecast.elevation ?? null; stationsPage.render();
+  hours = hoursOf(forecast); then = forecast.then ?? null; showPast(); elevation = forecast.elevation ?? null; stationsPage.render(); climatePage.update();
   loaded = thisHour();
   if (!hours.length) { $('now-sky').textContent = t('No forecast here'); panorama.open(at, null, past !== null); return; }
   if (!keepTime) live = true;
@@ -1258,7 +1261,7 @@ for (const d of document.querySelectorAll('dialog')) d.addEventListener('click',
 // OpenStreetMap's map to choose a place on, made when opened and gone when closed.
 let picker = null;
 $('open-picker').onclick = () => {
-  closeSearch(); $('picker').showModal();
+  closeSearch(); $('picker').showModal(); const credit = $('picker').querySelector('.map-credit'); credit.hidden = false; delete credit.dataset.shown; creditFor(credit, $('picker-map'));
   $('picker-note').textContent = navigator.onLine === false ? t('The map needs a connection') : '';
   picker = placePicker({ maplibregl: globalThis.maplibregl, container: 'picker-map', place, onPick: p => { $('picker').close(); choose(p); } });
 };
@@ -1322,5 +1325,5 @@ if (startAt === 'here') startHere();
 // ---- New versions ----
 if ('serviceWorker' in navigator) offerUpdates(navigator.serviceWorker.register('./sw.js'), { version: APP_SHELL_VERSION, box: $('update') });
 // For tests.
-export { map, picker, panorama, observed, stationsPage, stationsLayer, climatePage, setTime, drawMap, goBack };
+export { map, picker, panorama, observed, stationsPage, stationsLayer, climatePage, setTime, drawMap, goBack, choose };
 export const state = () => ({ place, time, moment, mapTime, stops, live, layer, hours, azimuth, shown, model, pictures: noonPictures.size, loaded, past, then, second, also });

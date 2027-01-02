@@ -72,6 +72,10 @@ try {
   await page.selectOption('[data-climate="season"]', 'winter'); assert.equal(await page.locator('.climate-chart svg').count(), 1); assert.ok(!await page.locator('[data-quantity="hot"]').count(), 'no hot days in winter'); await page.selectOption('[data-climate="season"]', 'year');
   await page.selectOption('[data-climate="early"]', '1991-2020'); assert.match((await row('temperature'))[2], /^[±+−]0?\.?[01]?°$|^±0°$/);
   await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); await view('climate'); await page.waitForSelector('.climate-chart svg'); assert.equal(await page.inputValue('[data-climate="early"]'), '1991-2020'); assert.equal(climates(), 1, 'kept on the device');
+  // A few hundred metres off, over a border between two rounded places: the same days, under the new name.
+  const moveTo = (name, lat, lon) => page.evaluate(([name, lat, lon]) => A.choose({ name, lat, lon }), [name, lat, lon]), here = await page.evaluate(() => A.state().place);
+  await moveTo('Next door', here.lat + .006, here.lon); await page.waitForFunction(() => /Next door/.test(document.querySelector('[data-climate="source"]').textContent)); assert.equal(climates(), 1); assert.ok(await page.isVisible('.climate-chart svg'));
+  await moveTo('Far', here.lat + .2, here.lon); await page.waitForFunction(() => /Far/.test(document.querySelector('[data-climate="source"]').textContent)); await page.waitForSelector('.climate-chart svg'); assert.equal(climates(), 2);
   // In every language, on a small phone and a computer.
   for (const [width, height] of [[320, 640], [390, 844], [1280, 800]]) { await page.setViewportSize({ width, height }); for (const code of ['it', 'fr', 'de', 'es', 'en']) { await page.evaluate(async c => (await import('/js/i18n.js')).setLanguage(c), code); assert.ok(await fits(), `${width} px, ${code}`); assert.ok(await page.evaluate(() => [...document.querySelectorAll('.compared button')].every(b => b.getBoundingClientRect().width > 90)), `${width} px, ${code}: the names have room`); } }
   assert.deepEqual(errors, []);

@@ -40,6 +40,16 @@ asked.length = 0; await assert.rejects(loadPastForecast([45.88, 10.84], Date.UTC
 globalThis.fetch = async url => { const q = new URL(url).searchParams; assert.equal(q.get('start_date'), '1950-01-01'); return answer({ elevation: 70, daily: { time: ['1950-01-01', '1950-01-02'], temperature_2m_max: [5, 6], temperature_2m_min: [1, 2], precipitation_sum: [0, 3], relative_humidity_2m_mean: [70, 80] } }); };
 const old = await loadReanalysis([45.88, 10.84]); assert.deepEqual([old.since, old.high, old.rain], [Date.UTC(1950, 0, 1) / DAY, [5, 6], [0, 3]]);
 globalThis.fetch = async () => answer({ daily: { time: ['1980-01-01'] } }); await assert.rejects(loadReanalysis([46, 10]), /no climate/);
+// What is kept for a place serves another a short way off, at about its height; not one above it, farther, or of unknown height.
+{
+  const kept = new Map(), before = globalThis.caches; let asks = [];
+  globalThis.caches = { open: async () => ({ match: async url => kept.get(String(url.url ?? url))?.clone(), put: async (url, r) => { kept.set(String(url), r); }, keys: async () => [...kept.keys()].map(url => ({ url })), delete: async r => kept.delete(r.url) }) };
+  globalThis.fetch = async url => { const q = new URL(url).searchParams; asks.push(+q.get('latitude')); return answer({ elevation: 70, daily: { time: ['1950-01-01', '1950-01-02'], temperature_2m_max: [5, 6], temperature_2m_min: [1, 2], precipitation_sum: [0, 3], relative_humidity_2m_mean: [70, 80] } }); };
+  await loadReanalysis([45.88, 10.84], { ground: 75 }); await new Promise(r => setTimeout(r, 20)); assert.equal(asks.length, 1);
+  await loadReanalysis([45.888, 10.842], { ground: 120 }); assert.equal(asks.length, 1, 'near');
+  await loadReanalysis([45.888, 10.842], { ground: 400 }); await loadReanalysis([45.92, 10.84], { ground: 75 }); await loadReanalysis([45.87, 10.84]); assert.deepEqual(asks, [45.88, 45.89, 45.92, 45.87]);
+  globalThis.caches = before;
+}
 
 // ---- Part of a large file ----
 // A year and a half of ten minutes, with lines of different lengths and a gap of three weeks.

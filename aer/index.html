@@ -49,7 +49,7 @@
 
   <main>
     <div id="legend-box"><div id="legend" translate="no"></div><button id="fold-legend" type="button" aria-controls="legend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linejoin="round"/></svg></button></div>
-    <p id="map-credit" translate="no">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://mapterhorn.com/attribution/">Mapterhorn</a></p>
+    <p id="map-credit" translate="no">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
     <div id="update" role="status" hidden><span>A new version of Aer is ready</span><button id="update-now" type="button">Update now</button></div>
     <section id="almanac" aria-label="Almanac">
       <div class="dates"><button id="day-before" type="button" aria-label="Previous day" title="Previous day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" stroke-linejoin="round"/></svg></button><div class="date"><b id="almanac-date" translate="no"></b><input id="almanac-day" type="date" min="1900-01-01" max="2100-12-31" aria-label="Almanac date"></div><button id="day-after" type="button" aria-label="Next day" title="Next day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke-linejoin="round"/></svg></button><button id="to-today" type="button">Today</button></div>
@@ -130,6 +130,8 @@
       <p>Temperature, rain, clouds and wind of a place are the medians of several forecast models; the small numbers under the temperature, and those in brackets, are a 68% confidence interval: what will be measured is within it about 2 times in 3, and outside it 1 time in 3. Where rain is unlikely but possible, “perhaps up to” is the most in 95 cases out of 100. The chart of a day, opened by a tap, has both intervals. Under the hours you can choose a single model: where it has no values, the usual forecast is shown.</p>
       <p>In the Alps the temperature is then adjusted for the terrain, for a week, from what the models got wrong at 147 Swiss stations in 2026; that of a single model is not.</p>
       <p>The intervals are from how wrong the forecasts of 2026 were at weather stations in Europe: wider the more the models differ and the further ahead. On exposed summits the wind is often stronger than they say.</p>
+      <h3>The next two weeks</h3>
+      <p>Each day’s highest and lowest temperature, its rain and the chance of at least 1 mm; a tap tells its numbers. Dots and bars are the middle of the forecasts: what will be measured is within the thick strokes 68 times in 100, within the thin ones 95. After the dashed line only ECMWF’s 51 forecasts go on; from about the tenth day they say little more than what is usual for the season.</p>
       <h3>Hours</h3>
       <p>Under each hour: the temperature and how warm it feels, the rain and its chance, the wind and its gusts, the UV index and the European air quality index, which reaches about five days. Other rows can be added in the options.</p>
       <p>Yesterday and the hours gone by, if chosen in the options, are as they were forecast shortly before, not as they were measured.</p>
@@ -150,7 +152,6 @@
       <div class="station-list" translate="no"></div>
       <p class="station-note" role="status" translate="no"></p>
     </section>
-    <p class="credit">Forecast: MeteoSwiss, ItaliaMeteo–ARPAE, DWD, Météo-France, ECMWF, NOAA, Open-Meteo · Map: © OpenStreetMap contributors</p>
   </main>
   <nav id="views" aria-label="View">
     <button type="button" data-view="forecast" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16.5" cy="7" r="3"/><path d="m2 19 6-9 4 6 3-4 7 7Z" stroke-linejoin="round"/></svg><span>Forecast</span></button>
