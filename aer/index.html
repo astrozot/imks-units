@@ -81,6 +81,8 @@
       <label>Freezing level <input type="checkbox" data-row="freezing"></label>
       <label>Humidity, % <input type="checkbox" data-row="humidity"></label>
       <label>Visibility, km <input type="checkbox" data-row="visibility"></label>
+      <h3>The next two weeks</h3>
+      <label><span>Typical temperatures<small>Of these days in the last 20 years</small></span><input type="checkbox" id="typical"></label>
       <h3>Panorama</h3>
       <label>Town lights <input type="checkbox" id="town-lights"></label>
       <label>Streets <select id="town-streets"><option value="off">Off</option><option value="night">Night</option><option value="always">Always</option></select></label>
@@ -136,6 +138,7 @@
       <p>The intervals are from how wrong the forecasts of 2026 were at weather stations in Europe: wider the more the models differ and the further ahead. On exposed summits the wind is often stronger than they say.</p>
       <h3>The next two weeks</h3>
       <p>Each day’s highest and lowest temperature, its rain and the chance of at least 1 mm; a tap tells its numbers. Dots and bars are the middle of the forecasts: what will be measured is within the thick strokes 68 times in 100, within the thin ones 95. After the dashed line only ECMWF’s 51 forecasts go on; from about the tenth day they say little more than what is usual for the season.</p>
+      <p>The typical temperatures, if chosen in the options, are two lines: the mean highest and lowest of these days in the last 20 years, from ERA5, corrected by how much recent forecasts differ from it. They are mostly within 2° of what stations measure; in closed basins the lowest can be further off.</p>
       <h3>Hours</h3>
       <p>Under each hour: the temperature and how warm it feels, the rain and its chance, the wind and its gusts, the UV index and the European air quality index, which reaches about five days. Other rows can be added in the options.</p>
       <p>Yesterday and the hours gone by, if chosen in the options, are as they were forecast shortly before, not as they were measured.</p>

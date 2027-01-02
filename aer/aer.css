@@ -153,7 +153,7 @@ body:is([data-view=almanac],[data-view=climate],[data-view=stations],[data-view=
 .chart p{margin:4px 0 0;font-size:max(12px, var(--least, 0px));color:var(--soft)}.chart .few{color:var(--ink)}
 /* The next two weeks (outlook.js). */
 #outlook h2{font-size:15px;margin:18px 16px 0}#outlook .chart{border:0;padding-top:6px}#outlook .temperature .highest{--c:var(--warm)}#outlook .temperature .lowest{--c:var(--accent)}
-#outlook .key{fill:var(--c)}#outlook .whole{stroke:var(--c);stroke-width:1.3;stroke-opacity:.7}#outlook .likely:not(.whisker){fill:var(--c);fill-opacity:.38;stroke:none}#outlook circle{fill:var(--c);stroke:none}
+#outlook .key{fill:var(--c)}#outlook .typical{stroke:var(--c);stroke-width:1.5;stroke-opacity:.75;stroke-linejoin:round}#outlook .sure .line{width:16px;height:0;border-top:1.5px solid;border-radius:0;background:none;vertical-align:4px}#outlook .whole{stroke:var(--c);stroke-width:1.3;stroke-opacity:.7}#outlook .likely:not(.whisker){fill:var(--c);fill-opacity:.38;stroke:none}#outlook circle{fill:var(--c);stroke:none}
 #outlook .split{stroke:var(--soft);stroke-dasharray:3 4;stroke-width:1.2}#outlook .pick{fill:var(--pick);stroke:none}#outlook .rest text{fill:var(--ink);font-weight:600}#outlook .told{color:var(--ink);font-size:13px}#outlook .told:empty{display:none}
 #outlook .likelihood{fill:var(--maybe);fill-opacity:.75;stroke:none}#outlook .sure i{display:inline-block;width:7px;height:14px;margin:0 5px 0 8px;border-radius:4px;background:var(--soft);opacity:.55;vertical-align:-2px}#outlook .sure .whole{width:1.5px;opacity:1}
 [data-text=normal] #outlook .name text{font-size:14.5px}[data-text=normal] #outlook .title{font-size:14px}

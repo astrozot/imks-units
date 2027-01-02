@@ -30,6 +30,8 @@ const openMeteo = url => {
   const q = new URL(url).searchParams, names = (q.get('hourly') || '').split(',').filter(Boolean), time = Array.from({ length: 24 * 8 }, (_, i) => start - 24 * 3600 + i * 3600);
   const models = q.get('models') || '';
   if (models.includes(',')) return JSON.stringify({ hourly: { time, ...Object.fromEntries(Object.entries(MODEL_T).flatMap(([id, v]) => [[`temperature_2m_${id}`, v], [`precipitation_${id}`, MODEL_MM[id]], [`weather_code_${id}`, 61], [`wind_speed_10m_${id}`, v + 9], [`wind_direction_10m_${id}`, 270]].map(([name, value]) => [name, time.map((_, i) => id !== 'icon_d2' || SHORT(i) ? value : null)]))) } });
+  // The days of other years, for the typical temperatures: 8 and -1, and 2 more in the forecasts archived.
+  if (/\/\/(archive|historical-forecast)-api/.test(url) && q.get('daily')) { const from = Date.parse(q.get('start_date')) / 864e5, n = Date.parse(q.get('end_date')) / 864e5 - from + 1, by = /archive-api/.test(url) ? 0 : 2; return JSON.stringify({ daily: { time: Array(n).fill(''), temperature_2m_max: Array(n).fill(8 + by), temperature_2m_min: Array(n).fill(-1 + by) } }); }
   // The days of the ensemble, two weeks of them: 6° warmer by day than the forecast is, 3° apart from the first to the last of the 51.
   if (/ensemble-api/.test(url) && q.get('daily')) { const days = Array.from({ length: 16 }, (_, i) => new Date(Date.parse(new Date(start * 1000).toLocaleDateString('sv', { timeZone: q.get('timezone') })) + i * 864e5).toISOString().slice(0, 10));
     return JSON.stringify({ daily: { time: days, ...Object.fromEntries(Array.from({ length: 51 }, (_, m) => m ? `_member${String(m).padStart(2, '0')}` : '').flatMap((of, m) => [[`temperature_2m_max${of}`, days.map(() => 13.5 + m * .06)], [`temperature_2m_min${of}`, days.map(() => m * .06)], [`precipitation_sum${of}`, days.map(() => m < 30 ? 2.4 : 0)]])) } }); }
@@ -186,6 +188,12 @@ try {
     await page.waitForSelector('#outlook svg', { state: 'attached' }); assert.deepEqual(await sizes(), [13, 14.5, 13, 1]);
     const choose = size => page.evaluate(v => { const b = document.querySelector('#text-size'); b.value = v; b.dispatchEvent(new Event('change')); }, size);
     await choose('small'); assert.deepEqual(await sizes(), [12, 11, 11, 3]); assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('aer:text'))), 'small'); await choose('normal'); assert.deepEqual(await sizes(), [13, 14.5, 13, 1]); }
+  // The typical temperatures, only where they are wanted: two lines, and their numbers with those of a day.
+  { const lines = () => page.locator('#outlook path.typical').count(), tick = on => page.evaluate(v => { const b = document.querySelector('#typical'); b.checked = v; b.dispatchEvent(new Event('change')); }, on); assert.equal(await lines(), 0);
+    const before = asked; await tick(true); await settle(() => document.querySelectorAll('#outlook path.typical').length === 2); assert.ok(asked - before >= 22 && asked - before <= 26, String(asked - before)); assert.match(await text('outlook'), /typical for these days, 20\d\d–20\d\d/);
+    await page.locator('#outlook svg').click({ position: { x: 200, y: 60 } }); assert.match(await page.textContent('#outlook .told'), /\(typical 10° and 1°\) · Rain/);
+    if (process.env.SHOTS) { await page.evaluate(() => document.querySelector('#outlook').scrollIntoView()); await page.screenshot({ path: `${process.env.SHOTS}/typical.png` }); }
+    await tick(false); assert.equal(await lines(), 0); const then = asked; await tick(true); await settle(() => document.querySelectorAll('#outlook path.typical').length === 2); assert.equal(asked, then, 'kept'); await tick(false); }
   const shownThen = await text('when'), fortnight = await page.locator('#outlook svg').boundingBox(); await page.locator('#outlook svg').click({ position: { x: fortnight.width - 12, y: 60 } });
   assert.match(await page.textContent('#outlook .told'), /highest \d+° \(\d+–\d+°\), lowest .*° \(.*\) · Rain 2\.4 mm \(0–2\.4\) · ≥ 1 mm: 59%$/); assert.equal(await text('when'), shownThen); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth));
   await page.click('#to-now'); assert.equal((await state()).time, now.first);

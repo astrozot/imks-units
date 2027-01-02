@@ -2,6 +2,7 @@
 // at a moment gone by, and the days since 1961 as ECMWF's reanalysis ERA5 has
 // them. As weather.js, the only other place that knows the provider. For Aer.
 import { PLACE_MODELS, HOURLY, COMPARED, WEATHER_ATTRIBUTION, getJSON, series, placeKey, readCached, store, weatherOffline } from './weather.js';
+import { terrainAdjuster } from './terraintemperature.js';
 
 const HOUR = 36e5, DAY = 24 * HOUR, FORMAT = 1, CACHE = 'imks-data-weather-past', KEEP = 30;
 const round = x => Math.round(x * 100) / 100, iso = t => new Date(t).toISOString().slice(0, 16);
@@ -192,4 +193,73 @@ export async function withHumidity(climate, options) {
   const kept = await readCached(`climate-${climate.at}`, CLIMATE_CACHE);
   if (kept?.since === climate.since && kept.high.length === humidity.length) await keepClimate({ ...kept, at: climate.at, humidity });
   return { ...climate, humidity };
+}
+
+// --- The typical temperatures of these weeks ---
+// The mean highest and lowest of a day as a parabola over SPAN days from BEFORE ago, fitted to those same
+// days of the last YEARS years in ERA5: a request a year, each counting as one. ERA5 has neither the valleys
+// nor the summits, so it is moved by what the forecasts archived for the last MENDED years differ from it on the same days:
+// the highest of the best match; the lowest, in the Alps, of IFS and GFS with terraintemperature.js,
+// elsewhere also of the best match. Compared with stations in ACCURACY.md.
+const TYPICAL_CACHE = 'imks-data-typical', TYPICAL_KEEP = 40, YEARS = 20, FEWEST = 15, MENDED = 2, BEFORE = 7, SPAN = 70, AHEAD_DAYS = 16;
+const TYPICAL = { high: DAILY.high, low: DAILY.low }, HALF = SPAN / 2;
+// The same date `back` years ago, as days from 1970.
+const yearsBack = (day, back) => { const d = new Date(day * DAY); return Date.UTC(d.getUTCFullYear() - back, d.getUTCMonth(), d.getUTCDate()) / DAY; };
+// The parabola c0 + c1 x + c2 x² nearest to [[x, value]].
+export function parabola(rows) {
+  const a = Array.from({ length: 3 }, () => [0, 0, 0, 0]);
+  for (const [x, v] of rows) { const p = [1, x, x * x]; for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) a[i][j] += p[i] * p[j]; a[i][3] += p[i] * v; } }
+  for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) if (k !== i) { const f = a[k][i] / a[i][i]; for (let j = i; j < 4; j++) a[k][j] -= f * a[i][j]; }
+  return a.map((row, i) => row[3] / row[i]);
+}
+const mean = list => list.reduce((sum, v) => sum + v, 0) / list.length;
+// What loadTypical gives, on a day: { highest, lowest } in °C, or null outside its days.
+export function typicalOn(typical, day) {
+  const k = day - typical.first; if (k < 0 || k >= SPAN) return null;
+  const x = (k - HALF) / HALF, of = ([a, b, c]) => a + b * x + c * x * x;
+  return { highest: of(typical.high), lowest: of(typical.low) };
+}
+// The highest and the lowest of each whole day from hours of IFS and GFS, corrected: Map of day → { high, low }.
+function terrainDays({ hourly, utc_offset_seconds: offset = 0 }, adjust) {
+  const ids = ['ecmwf_ifs', 'gfs_seamless'], days = new Map(), of = (name, i) => Object.fromEntries(ids.map(id => [id, hourly[`${name}_${id}`]?.[i] ?? null]));
+  hourly.time.forEach((t, i) => {
+    const warm = of('temperature_2m', i), wind = of('wind_speed_10m', i); if ([...Object.values(warm), ...Object.values(wind)].some(v => v === null)) return;
+    const plain = mean(Object.values(warm)), v = plain + adjust(t, warm, wind, plain), day = Math.floor((t + offset) * 1000 / DAY), own = days.get(day) ?? { high: -Infinity, low: Infinity, n: 0 };
+    own.high = Math.max(own.high, v); own.low = Math.min(own.low, v); own.n++; days.set(day, own);
+  });
+  return new Map([...days].filter(([, d]) => d.n >= 23));
+}
+const typicalHere = new Map();
+// For [lat, lon] at `elevation` (of its forecast): { first (day), years: [first, last], high, low (parabolas) }; typicalOn
+// reads it. `today`: as days from 1970. Kept for the seven weeks it serves; `adjuster`: terrainAdjuster, or that of a test.
+export async function loadTypical([lat, lon], { elevation, today, signal, adjuster = terrainAdjuster } = {}) {
+  const k = `typical-${placeKey(lat, lon, elevation)}`, kept = typicalHere.get(k) ?? await readCached(k, TYPICAL_CACHE);
+  if (kept && kept.first <= today && kept.first + SPAN > today + AHEAD_DAYS) return kept;
+  if (weatherOffline()) throw new Error('No typical temperatures saved for this place (offline)');
+  // Who goes through several places asks nothing for those in between.
+  await sleep(PAUSE); signal?.throwIfAborted();
+  const first = today - BEFORE, place = { latitude: round(lat).toFixed(4), longitude: round(lon).toFixed(4), elevation: String(Math.round(elevation)) }, last = new Date(first * DAY).getUTCFullYear() - 1, years = Array.from({ length: YEARS }, (_, i) => i + 1);
+  const ask = (host, path, back, more) => patient(`https://${host}.open-meteo.com/v1/${path}?${new URLSearchParams({ ...place, start_date: dayText(yearsBack(first, back)), end_date: dayText(yearsBack(first, back) + SPAN - 1), timezone: 'auto', ...more })}`);
+  const daily = (host, path, back, models) => ask(host, path, back, { daily: Object.values(TYPICAL).join(','), models }).then(body => Object.fromEntries(Object.entries(TYPICAL).map(([ours, theirs]) => [ours, body.daily[theirs]])));
+  // All years may be there already, for the climate's view.
+  const near = await readCached(`climate-${await keptNear([lat, lon])}`, CLIMATE_CACHE), climate = near && atHeight(near, elevation), got = new Map(); let refused = null;
+  const ofClimate = back => { const from = yearsBack(first, back) - climate.since, part = Object.fromEntries(['high', 'low'].map(w => [w, climate[w].slice(from, from + SPAN)])); return from >= 0 && part.high.length === SPAN ? part : null; };
+  await inTurn(years.map(back => async () => {
+    if (refused || signal?.aborted) return;
+    try { got.set(back, climate && ofClimate(back) || await daily('archive-api', 'archive', back, 'era5_seamless')); } catch (error) { if (error.status === 429) refused = error; else console.info('Typical temperatures:', error.message); }
+  }));
+  signal?.throwIfAborted(); if (refused) throw refused;
+  if (got.size < FEWEST) throw new Error('Too few years of typical temperatures');
+  const adjust = (await adjuster([lat, lon]))?.(elevation, 0) ?? null, gaps = { high: [], low: [] };
+  for (let back = 1; back <= MENDED; back++) {
+    const era = got.get(back); if (!era) continue;
+    const from = yearsBack(first, back), [best, hours] = await Promise.all([daily('historical-forecast-api', 'forecast', back, 'best_match'), adjust && ask('historical-forecast-api', 'forecast', back, { hourly: 'temperature_2m,wind_speed_10m', models: 'ecmwf_ifs,gfs_seamless', timeformat: 'unixtime' })]), fine = hours && terrainDays(hours, adjust);
+    for (let i = 0; i < SPAN; i++) for (const w of ['high', 'low']) { const v = w === 'low' && fine ? fine.get(from + i)?.low : best[w][i]; if (Number.isFinite(v) && Number.isFinite(era[w][i])) gaps[w].push(v - era[w][i]); }
+  }
+  signal?.throwIfAborted();
+  if (Math.min(gaps.high.length, gaps.low.length) < HALF) throw new Error('No forecasts to correct the typical temperatures by');
+  const curve = w => { const c = parabola([...got.values()].flatMap(year => year[w].map((v, i) => [(i - HALF) / HALF, v])).filter(([, v]) => Number.isFinite(v))); c[0] += mean(gaps[w]); return c; };
+  const value = { format: FORMAT, first, years: [last - YEARS + 1, last], high: curve('high'), low: curve('low') };
+  typicalHere.set(k, value); await store(k, value, { cacheName: TYPICAL_CACHE, keep: TYPICAL_KEEP });
+  return value;
 }

@@ -54,7 +54,8 @@ export function closeScale(low, high, count = 5) {
 export const dayColumns = (n, width) => { const w = (width - left() - RIGHT) / n; return { w, x: i => left() + (i + .5) * w, at: x => Math.max(0, Math.min(n - 1, Math.floor((x - left()) / w))) }; };
 // `days`: of outlookOf; `text`: { title, temperature, highest, lowest, rain, chance, weekday(day), date(day) };
 // `warmth`: °C to the unit shown; `holiday(day)`: of a weekend. The hidden `.pick` is for the day chosen.
-export function outlookChart({ days, width, text, warmth = v => v, holiday = () => false }) {
+// `typical`: { highest, lowest } (°C) of each of the days, drawn as two lines, or null.
+export function outlookChart({ days, width, text, warmth = v => v, holiday = () => false, typical = null }) {
   const { x, w } = dayColumns(days.length, width), safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), thick = Math.max(4, Math.min(9, w * .3)), apart = w * .2;
   let top = 0, body = '';
   const panel = (name, title, scale, draw) => {
@@ -63,8 +64,9 @@ export function outlookChart({ days, width, text, warmth = v => v, holiday = () 
     top = base + GAP;
   };
   const upright = (name, at, from, to, y) => `<path class="${name}" d="M${n1(at)} ${n1(y(from))}V${n1(y(to))}"/>`;
-  const warm = days.flatMap(d => [...d.highest.interval, ...d.lowest.interval]).map(warmth);
-  panel('temperature', `${safe(text.temperature)}<tspan class="key highest" dx="10">● ${safe(text.highest)}</tspan><tspan class="key lowest" dx="8">● ${safe(text.lowest)}</tspan>`, closeScale(Math.min(...warm), Math.max(...warm)), y => days.map((d, i) => [['lowest', -apart], ['highest', apart]].map(([what, by]) => {
+  const warm = [...days.flatMap(d => [...d.highest.interval, ...d.lowest.interval]), ...(typical ?? []).flatMap(d => [d.highest, d.lowest])].map(warmth);
+  const usual = y => typical ? ['lowest', 'highest'].map(what => `<path class="${what} typical" d="M${typical.map((d, i) => `${n1(x(i))} ${n1(y(warmth(d[what])))}`).join('L')}"/>`).join('') : '';
+  panel('temperature', `${safe(text.temperature)}<tspan class="key highest" dx="10">● ${safe(text.highest)}</tspan><tspan class="key lowest" dx="8">● ${safe(text.lowest)}</tspan>`, closeScale(Math.min(...warm), Math.max(...warm)), y => usual(y) + days.map((d, i) => [['lowest', -apart], ['highest', apart]].map(([what, by]) => {
     const { value, interval } = d[what], [a, b, c, e] = interval.map(warmth), at = x(i) + by;
     return `<g class="${what}">${upright('whole', at, a, e, y)}<rect class="likely" x="${n1(at - thick / 2)}" y="${n1(y(c))}" width="${n1(thick)}" height="${n1(Math.max(1, y(b) - y(c)))}" rx="${n1(thick / 2)}"/><circle cx="${n1(at)}" cy="${n1(y(warmth(value)))}" r="2.6"/></g>`;
   }).join('')).join(''));

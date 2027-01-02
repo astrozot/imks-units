@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { partOf, trentinoWeek, meteostatRows, forgetAnswers } from '../aer/stations.js';
 import { byDay, daysOf } from '../aer/station-records.js';
 import { SEASONS, prepare, yearly, baseOf, limitsOf, periodOf, change, trendOf, smooth, periodsOf, usualPeriods } from '../aer/climate.js';
-import { pastKind, runsAt, loadPastForecast, loadReanalysis, withHumidity, partsOf } from '../js/weatherpast.js';
+import { pastKind, runsAt, loadPastForecast, loadReanalysis, withHumidity, partsOf, loadTypical, typicalOn, parabola } from '../js/weatherpast.js';
 
 const MINUTE = 6e4, HOUR = 36e5, DAY = 24 * HOUR, close = (a, b, e = .01) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
 const answer = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
@@ -72,6 +72,25 @@ globalThis.fetch = async () => answer({ daily: { time: ['1980-01-01'] } }); awai
   await withHumidity(whole); const key = [...kept.keys()].find(k => /climate-10/.test(decodeURIComponent(k))), was = await kept.get(key).clone().json(); assert.ok(was.humidity && !was.at);
   was.fetched -= 40 * DAY; for (const name of ['high', 'low', 'rain', 'humidity']) was[name].length -= 40; kept.set(key, answer(was)); part = 0;
   const later = await loadReanalysis([10, 10]); assert.ok(part <= 2); for (const name of ['high', 'humidity']) assert.ok(later[name].length === whole.high.length && later[name].every((v, i) => v === whole.since + i), name);
+  // The typical temperatures: a course that is known, 2° higher in the forecasts of the last two years; the lowest, with a terrain, by its hours.
+  { const today = Math.floor(Date.UTC(2027, 0, 2) / DAY), course = d => 5 + 10 * Math.cos(2 * Math.PI * (new Date(d * DAY).getUTCMonth() * 30.4 + new Date(d * DAY).getUTCDate() - 200) / 365); let hosts = [], refuse = 0;
+    globalThis.fetch = async url => { const u = new URL(url), q = u.searchParams, from = Date.parse(q.get('start_date')) / DAY, n = Date.parse(q.get('end_date')) / DAY - from + 1, archive = u.hostname.startsWith('archive'); hosts.push(archive ? 'era' : q.get('hourly') ? 'hours' : 'best'); assert.equal(n, 70); assert.equal(q.get('elevation'), '500');
+      if (refuse) return answer({ error: true, reason: 'Hourly API request limit exceeded.' }, 429);
+      if (q.get('hourly')) { const time = Array.from({ length: n * 24 }, (_, i) => from * 86400 + i * 3600), warm = time.map(t => course(Math.floor(t / 86400)) - 8 + (t % 86400 ? 3 : 0)), wind = time.map(() => 5); return answer({ utc_offset_seconds: 0, hourly: { time, temperature_2m_ecmwf_ifs: warm, temperature_2m_gfs_seamless: warm, wind_speed_10m_ecmwf_ifs: wind, wind_speed_10m_gfs_seamless: wind } }); }
+      const by = archive ? 0 : 2, high = Array.from({ length: n }, (_, i) => course(from + i) + by); return answer({ daily: { time: high, temperature_2m_max: high, temperature_2m_min: high.map(v => v - 8) } }); };
+    const count = () => { const c = { era: 0, best: 0, hours: 0 }; for (const h of hosts) c[h]++; hosts = []; return c; }, plain = { elevation: 500, today, adjuster: async () => null };
+    const a = await loadTypical([47, 12], plain); assert.deepEqual(count(), { era: 20, best: 2, hours: 0 }); assert.deepEqual(a.years, [2006, 2025]);
+    for (const k of [0, 7, 14, 40]) { const v = typicalOn(a, today + k); close(v.highest, course(today + k) + 2, .4); close(v.lowest, course(today + k) - 6, .4); } assert.equal(typicalOn(a, today - 8), null); assert.equal(typicalOn(a, today + 63), null);
+    await loadTypical([47, 12], { ...plain, today: today + 46 }); assert.deepEqual(count(), { era: 0, best: 0, hours: 0 }, 'kept for seven weeks'); await loadTypical([47, 12], { ...plain, today: today + 48 }); assert.equal(count().era, 20);
+    const b = await loadTypical([47, 13], { ...plain, adjuster: async () => () => () => -1.5 }); assert.deepEqual(count(), { era: 20, best: 2, hours: 2 }); close(typicalOn(b, today).highest, course(today) + 2, .4); close(typicalOn(b, today).lowest, course(today) - 9.5, .4);
+    // The years the climate has are not asked again: only the correction.
+    const since = Date.UTC(1960, 11, 1) / DAY, all = Array.from({ length: today - 6 - since }, (_, i) => course(since + i)), model = [...kept.keys()].find(k => /climate-10/.test(decodeURIComponent(k))), form = await kept.get(model).clone().json();
+    kept.set(model.replace(/climate-.*/, 'climate-48.00,12.00'), answer({ ...form, fetched: Date.now(), since, elevation: 700, high: all, low: all.map(v => v - 8), rain: all, humidity: undefined }));
+    const c = await loadTypical([48.01, 12], plain); assert.deepEqual(count(), { era: 0, best: 2, hours: 0 }, 'the years of the climate'); close(typicalOn(c, today).highest, course(today) + 2, .4);
+    // Refused: nothing more is asked, nothing kept. Passed by: nothing asked.
+    refuse = 1; await assert.rejects(loadTypical([49, 12], plain), e => e.status === 429); assert.ok(count().era <= 3); refuse = 0;
+    const gone = new AbortController(), asking = loadTypical([50, 12], { ...plain, signal: gone.signal }); setTimeout(() => gone.abort(), 50); await assert.rejects(asking); assert.equal(hosts.length, 0);
+    const p = parabola([-1, -.5, 0, .5, 1].map(x => [x, 3 - 2 * x + 4 * x * x])); [3, -2, 4].forEach((v, i) => close(p[i], v, 1e-9)); }
   globalThis.caches = before;
 }
 

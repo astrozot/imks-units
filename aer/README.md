@@ -270,6 +270,10 @@ difference between forecast and ensemble in the first days: the ensemble's 25 km
 knows neither the height of the place nor its valley. The width comes from how far the 51 are apart,
 fitted on archived ensembles ([how good it is](../ACCURACY.md)). A tap tells a day's numbers.
 Not for the past. From about the tenth day it is no better than what is usual for the season.
+**Typical temperatures** (an option, off at first) adds two lines: the mean highest and lowest of these days in
+the last 20 years (`loadTypical` in `../js/weatherpast.js`): a parabola over 70 days of each year of ERA5, corrected by what
+the forecasts of the last two years differ from it ([how good it is](../ACCURACY.md)). It counts as up to 26 requests a place and
+serves seven weeks; where the climate's view has the years already, only the correction is asked (2 to 6).
 
 **Panorama**: Terra's renderer, with the real terrain and Sun and the
 forecast's clouds, haze, snow line and rain. The kind, height and amount of

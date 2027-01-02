@@ -491,6 +491,25 @@ what the ensemble differs from the forecast in the first days, here days 1 and 3
 - Only 24 runs: the numbers of one lead are uncertain by some tenths of a degree. In the apps the
   temperatures are moved by up to six days, not two, and the days are those of the place, not of UTC.
 
+## Aer's typical temperatures
+
+ERA5's mean highest and lowest of a day (2021–2025, windows of 70 days through the year) were compared with 12 stations:
+7 in Alpine valleys, 2 summits, Lugano, Vienna and Paris. Then again, moved by the mean difference between archived
+forecasts and ERA5 on the same days of 2024 and 2025, which uses no measurement:
+
+| | Root mean square, °C | Within 1° | Within 2° |
+|---|---|---|---|
+| Highest, ERA5 as it is | 1.9 | 35% | 67% |
+| Highest, moved (best match): used | 0.8 | 85% | 100% |
+| Lowest, ERA5 as it is | 2.4 | 39% | 61% |
+| Lowest, moved (best match) | 1.6 | 59% | 74% |
+| Lowest, moved (in the Alps IFS and GFS, corrected for the terrain): used | 1.5 | 67% | 88% |
+
+- The worst is the lowest at Samedan, a basin of cold air: 2 to 6° too warm. Without it the lowest are
+  0.95° off. Some of the Swiss stations were also among those the terrain correction was fitted to.
+- A parabola through 70 days of 20 years is 0.3° (at its other end 0.45°) from a smooth year of the same 20 years; 14 days alone, with
+  a line, 0.55°. Means of 20 years are of a climate slightly colder than now.
+
 ## Terra's avalanche check
 
 Tried on 28 December 2026 with Terra's own code (`terra/avalanche.js`) and

@@ -5,7 +5,7 @@ import { addMessages, initLanguage, getLanguage, getLocale, onLanguageChange, la
 import { messages as terraMessages, translatedParts } from '../terra/translations.js';
 import { messages } from './translations.js';
 import { loadForecast, loadModels, loadModelForecast, loadEnsemble, loadEnsembleDays, withMedian, withModel, totalOf, ensembleTotal, DAY_WET, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
-import { loadPastForecast, PAST_SINCE } from '../js/weatherpast.js';
+import { loadPastForecast, loadTypical, typicalOn, PAST_SINCE } from '../js/weatherpast.js';
 import { terrainAdjuster } from '../js/terraintemperature.js';
 import { createPrecipitation } from '../js/precipitation.js';
 import { dayChart, columns } from './daychart.js';
@@ -970,11 +970,18 @@ function render() {
 // The next two weeks, under the days, from tomorrow: outlook.js. Always of the
 // median, also where a single model is shown. A tap, or a finger along it, tells a day's numbers.
 let ensembleDays = null, outlook = [], outlookDay = null;
+// The typical temperatures of these days, as two lines, where they are wanted: they cost up to 26 requests a place, once in seven weeks.
+let wantTypical = remembered('typical', false), typical = null, typicalOff = null;
+async function addTypical(at) {
+  if (!wantTypical || past !== null || !Number.isFinite(elevation)) return;
+  typicalOff?.abort(); const { signal } = typicalOff = new AbortController();
+  try { const got = await loadTypical(at, { elevation, today: clock.dayOf(Date.now()), signal }); if (wantTypical && !signal.aborted) { typical = got; showOutlook(); } } catch (error) { if (!signal.aborted) console.info('Typical temperatures:', error.message); }
+}
 async function loadOutlook(mine, at) {
   let got = null;
   try { got = await loadEnsembleDays(at, { zone: clock.zone, timeout: 12000 }); } catch (error) { console.warn('Outlook:', error); }
   if (mine !== visit || !got || got.fetched < Date.now() - DAY) return;
-  ensembleDays = got; showOutlook();
+  ensembleDays = got; showOutlook(); addTypical(at);
 }
 function showOutlook() {
   const box = $('outlook'), today = clock.dayOf(Date.now()), whole = new Map(), by = new Map();
@@ -988,16 +995,18 @@ function showOutlook() {
   box.hidden = outlook.length < 7;
   if (box.hidden) { box.replaceChildren(); return; }
   if (!outlook.some(d => d.day === outlookDay)) outlookDay = null;
-  const wide = Math.max(300, Math.min(720, ($('days').clientWidth || 390) - 32)), noon = d => clock.at(d, 12), weekend = d => [0, 6].includes(new Date(d * DAY).getUTCDay());
-  box.innerHTML = `<h2>${t('The next two weeks')}</h2><div class="chart">${outlookChart({ days: outlook, width: wide, warmth, holiday: weekend,
-    text: { title: `${t('The next two weeks')}: ${t('Temperature')}, ${t('Rain')}`, temperature: inUnits('°C'), highest: t('highest'), lowest: t('lowest'), rain: t('Rain, mm'), chance: `${t('Chance of rain')}, % (≥ ${DAY_WET} mm)`, weekday: d => { const name = clock.weekday(noon(d)).replace('.', ''); return larger() && dayColumns(outlook.length, wide).w < 34 ? [...name][0].toUpperCase() : name.slice(0, 3); }, date: d => String(new Date(d * DAY).getUTCDate()) } })}<p class="told" aria-live="polite"></p><p class="sure">${t('Confidence intervals')}: <i></i>68% <i class="whole"></i>95%</p></div>`;
+  const usual = typicalDays(), since = usual && `${typical.years[0]}–${typical.years[1]}`, wide = Math.max(300, Math.min(720, ($('days').clientWidth || 390) - 32)), noon = d => clock.at(d, 12), weekend = d => [0, 6].includes(new Date(d * DAY).getUTCDay());
+  box.innerHTML = `<h2>${t('The next two weeks')}</h2><div class="chart">${outlookChart({ days: outlook, width: wide, warmth, holiday: weekend, typical: usual,
+    text: { title: `${t('The next two weeks')}: ${t('Temperature')}, ${t('Rain')}`, temperature: inUnits('°C'), highest: t('highest'), lowest: t('lowest'), rain: t('Rain, mm'), chance: `${t('Chance of rain')}, % (≥ ${DAY_WET} mm)`, weekday: d => { const name = clock.weekday(noon(d)).replace('.', ''); return larger() && dayColumns(outlook.length, wide).w < 34 ? [...name][0].toUpperCase() : name.slice(0, 3); }, date: d => String(new Date(d * DAY).getUTCDate()) } })}<p class="told" aria-live="polite"></p><p class="sure">${t('Confidence intervals')}: <i></i>68% <i class="whole"></i>95%</p>${usual ? `<p class="sure"><i class="line"></i>${say('typical for these days, {1}', since)}</p>` : ''}</div>`;
   tellOutlook();
 }
+// Of each of the days shown, or null.
+const typicalDays = () => { const all = wantTypical && typical ? outlook.map(d => typicalOn(typical, d.day)) : [null]; return all.every(Boolean) ? all : null; };
 function tellOutlook() {
-  const i = outlook.findIndex(d => d.day === outlookDay), d = outlook[i], svg = $('outlook').querySelector('svg'), pick = svg.querySelector('.pick');
+  const i = outlook.findIndex(d => d.day === outlookDay), d = outlook[i], usual = typicalDays()?.[i], svg = $('outlook').querySelector('svg'), pick = svg.querySelector('.pick');
   pick.setAttribute('visibility', d ? 'visible' : 'hidden'); if (d) pick.setAttribute('transform', `translate(${(i * dayColumns(outlook.length, svg.viewBox.baseVal.width).w).toFixed(1)} 0)`);
   const degrees = ({ value, interval }) => { const [low, high] = ends(interval).map(v => Math.round(warmth(v))); return `${Math.round(warmth(value))}° (${rangeText(low, high) || `${low}°`})`.replaceAll('-', '−'); };
-  $('outlook').querySelector('.told').textContent = !d ? '' : `${clock.day(clock.at(d.day, 12))}: ${t('highest')} ${degrees(d.highest)}, ${t('lowest')} ${degrees(d.lowest)} · ${t('Rain')} ${tenths(d.rain.value)} mm${among(d.rain.interval, tenths) || perhaps(d.rain.interval, text => ` (${text})`)} · ≥ ${DAY_WET} mm: ${Math.round(d.chance)}%`;
+  $('outlook').querySelector('.told').textContent = !d ? '' : `${clock.day(clock.at(d.day, 12))}: ${t('highest')} ${degrees(d.highest)}, ${t('lowest')} ${degrees(d.lowest)}${usual ? ` (${say('typical {1} and {2}', `${Math.round(warmth(usual.highest))}°`, `${Math.round(warmth(usual.lowest))}°`)})`.replaceAll('-', '−') : ''} · ${t('Rain')} ${tenths(d.rain.value)} mm${among(d.rain.interval, tenths) || perhaps(d.rain.interval, text => ` (${text})`)} · ≥ ${DAY_WET} mm: ${Math.round(d.chance)}%`;
 }
 function outlookAt(clientX) {
   const svg = $('outlook').querySelector('svg'), box = svg?.getBoundingClientRect(); if (!box?.width) return;
@@ -1106,7 +1115,7 @@ for (const field of [$('past-time'), $('back-time')]) {
 }
 async function load({ keepTime = false } = {}) {
   const mine = ++visit, at = [place.lat, place.lon];
-  hours = []; ensembleDays = null; outlookDay = null; azimuth = null; note = ''; if (!keepTime) openDay = null;
+  hours = []; ensembleDays = null; typical = null; typicalOff?.abort(); outlookDay = null; azimuth = null; note = ''; if (!keepTime) openDay = null;
   for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
   noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
   elevation = null; then = null; clock = placeTime(...at); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; stationsPage.update(); climatePage.update(); showPast(); watched()?.render(); showAlmanac(); render(); showFavourites(); numbers(); viewNote(); borrowed = false; panorama.prepare(at, painted(showLast(mine)));
@@ -1335,6 +1344,8 @@ $('text-size').value = document.documentElement.dataset.text;
 $('text-size').onchange = ({ target }) => { remember('text', target.value); document.documentElement.dataset.text = target.value; showAll(); };
 $('scheme').value = scheme;
 $('scheme').onchange = ({ target }) => { scheme = target.value; remember('scheme', scheme); showScheme(); legend(); };
+$('typical').checked = wantTypical;
+$('typical').onchange = ({ target }) => { wantTypical = target.checked; remember('typical', wantTypical); if (!wantTypical) typicalOff?.abort(); showOutlook(); if (!typical && ensembleDays) addTypical([place.lat, place.lon]); };
 $('yesterday').checked = yesterday;
 $('yesterday').onchange = ({ target }) => { yesterday = target.checked; remember('yesterday', yesterday); if (past === null) load({ keepTime: true }); };
 // The screen kept upright: browsers on Android can, installed or full screen; Safari cannot.
