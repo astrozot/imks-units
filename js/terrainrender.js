@@ -3231,7 +3231,9 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       // shown (SHOWN).
       const lightsOn=lights&&!!lamps&&sun.alt<DUSK&&!!physical&&!paper,windowsLit=lightsOn?Math.round(windows*250)/250:0;
       const snowLine=[snow?.line??0,snow?.width??0,snow?.south??0,snow&&Number.isFinite(snow.line)?1:0],murk=murkOf(precipitation);
-      const fog=atmosphere&&physical?fogOf(precipitation):null,rains=!!(atmosphere&&precipitation?.active&&precipitation.visibility);
+      // Rain and snow hide by themselves, without a layer of fog too: that would lie
+      // before the sky and not before the clouds that hide the mountains.
+      const rains=!!(atmosphere&&precipitation?.active&&precipitation.visibility),fog=atmosphere&&physical&&!rains?fogOf(precipitation):null;
       const veil=[fog?.density??0,fog?.depth??1,lift,rains?3.912/precipitation.visibility:0],veiled=lightsOn&&(rains||!!fog);
       // Only while something falls: this looks at every wall.
       const falls=lightsOn&&pools&&precipitation?.active,nextLit=falls?JSON.stringify([lampRevision,shift,lift,refraction,sun.alt>-5?Math.round(sun.alt*10):-5]):'';

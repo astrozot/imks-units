@@ -59,6 +59,16 @@ assert.ok(Math.abs(b.position[0]-a.position[0]-.1)<1e-9, 'Eastward forecast wind
 // Fog from the visibility: none in clear air, thicker and shallower as it falls.
 {
   const { fogOf } = await import('../js/precipitation.js'), at = visibility => fogOf({ visibility });
+  // Dry air has no fog, whatever the visibility says (Pinzolo, 2027-01-04: 820 m at 45 %).
+  const seen = (humidity, more = {}) => precipitationState({ visibility: 820, humidity, ...more }).visibility;
+  assert.equal(fogOf(precipitationState({ visibility: 820, humidity: 45 })), null, 'no fog in dry air');
+  assert.equal(seen(95), 820); assert.equal(seen(null), 820, 'unknown humidity'); assert.ok(seen(75) > seen(80) && seen(80) > 820, 'fog comes in smoothly');
+  assert.equal(seen(45, { snowfall: 1, precipitation: 1.4 }), 820, 'falling snow hides in dry air too'); assert.equal(precipitationState({ visibility: 3e4, humidity: 45 }).visibility, 3e4);
+  // Without a code of fog the mountains stay in sight; between two hours that comes smoothly.
+  assert.equal(seen(95, { code: 1 }), 6000, 'mist at most'); assert.equal(seen(95, { code: 45 }), 820); assert.equal(seen(95, { code: 48 }), 820);
+  assert.equal(seen(95, { code: 61, rain: 1, showers: 0 }), 820, 'rain hides as before'); assert.equal(precipitationState({ visibility: 8000, humidity: 95, code: 1 }).visibility, 8000);
+  const hours = { time: [0, 3600], code: [1, 45], visibility: [820, 820], humidity: [95, 95] }, then = s => precipitationState(forecastAt(hours, s * 1000)).visibility;
+  assert.ok(Math.abs(then(0) - 6000) < 1 && Math.abs(then(3600) - 820) < 1 && then(1) > 5900 && then(900) > then(1800) && then(1800) > then(3500), 'no jump between hours');
   assert.equal(fogOf(null), null); assert.equal(at(null), null); assert.equal(at(10e3), null); assert.ok(at(9900).density < 1e-5, 'begins from nothing');
   for (const [a, b] of [[8000, 3000], [3000, 900], [900, 200]]) assert.ok(at(a).density < at(b).density && at(a).depth >= at(b).depth);
   assert.ok(Math.abs(Math.exp(-(at(400).density + 3.912 / 10e3) * 400) - .02) < .001, 'at the visibility 2 % of the contrast is left');

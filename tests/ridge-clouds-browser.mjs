@@ -48,6 +48,9 @@ try {
     const white = document.createElement('canvas'); white.width = white.height = 8; const gw = white.getContext('2d'); gw.fillStyle = '#4060ff'; gw.fillRect(0, 0, 8, 8);
     const fog = (visibility, more = {}, scene = plain, when = noon, alt = 60, across = .1) => { const s = look(scene, when, alt, { resolution: 1.5, clouds: null, backdrop: { canvas: white, version: 3 }, precipitation: { active: false, rain: 0, snow: 0, visibility }, ...more }), rows = []; for (let y = s.h * .45 | 0; y < s.h * .75; y++) { const o = (y * s.w + (s.w * across | 0)) * 4; rows.push([s.p[o], s.p[o + 1], s.p[o + 2]]); } let jump = 0; for (let k = 1; k < rows.length; k++) jump = Math.max(jump, ...rows[k].map((v, c) => Math.abs(v - rows[k - 1][c]))); return { jump, middle: rows[rows.length >> 1] }; };
     result.fog = { none: fog(null), ten: fog(10e3), mist: fog(4000), thick: fog(300), above: fog(300, { lift: 900 }) };
+    // Low cloud before the mountain and over the sky, dry and in rain and snow.
+    const hidden = { clouds: { ...overcast, layers: [{ ...overcast.layers[0], base: 60, top: 1500 }] } };
+    result.hidden = { dry: fog(null, hidden).jump, rain: fog(null, { ...hidden, precipitation: { ...falling, rain: 3 } }).jump, snow: fog(null, { ...hidden, precipitation: { ...falling, snow: 2 } }).jump };
     // By night, lamps at 60 to 420 m: the sky lit by them, how bright each shows, and the light on the ground under two of them.
     const far = make(), row = [60, 120, 240, 420]; far.r.setLights(Object.assign(Float32Array.from(row.flatMap((d, k) => lamp((k - 1.5) * .25 * d, d, 14))), { toward: new Float32Array(row.length * 2), fixtures: new Float32Array(row.length * 3).fill(0) }), null);
     const lamps = visibility => { const s = look(far, midnight, -60, { ...dark, clouds: null, resolution: 1, lights: true, streets: 'off', precipitation: { active: false, rain: 0, snow: 0, visibility } }), k = s.w / 600, turn = lookAt(0, 10), dot = (v, j) => v[0] * turn[j] + v[1] * turn[j + 1] + v[2] * turn[j + 2];
@@ -65,6 +68,7 @@ try {
   const fog = out.fog; assert.deepEqual(fog.ten, fog.none, `no fog from 10 km on (${text})`);
   assert(fog.none.jump > 40 && fog.mist.jump < fog.none.jump && fog.thick.jump <= 6, `the mountain fades into it (${text})`);
   assert(fog.above.jump > fog.thick.jump + 10, `but not over it (${text})`);
+  for (const k of ['rain', 'snow']) assert(out.hidden[k] <= out.hidden.dry + 3, `cloud that hides a mountain looks as that of the sky in ${k} too (${text})`);
   const { clear, fog: foggy } = out.lamps, kept = k => foggy.lamps[k] / clear.lamps[k];
   assert(foggy.sky > clear.sky, `the lamps light the fog (${text})`);
   for (const k of [1, 2, 3]) assert(kept(k) < kept(k - 1), `the farther a lamp, the more fog hides it (${k}: ${text})`);

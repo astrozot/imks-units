@@ -997,6 +997,8 @@ function bracket(times, t) {
 }
 const lerp = (a, b, f) => a == null ? b : b == null ? a : a + (b - a) * f;
 
+// Whether a weather code is of fog: 1 or 0, or null without a code.
+export const fogCode = code => Number.isFinite(code) ? +(code === 45 || code === 48) : null;
 // The weather at a moment (Date or ms): continuous values interpolated
 // between hours; precipitation, its probability, the weather code and
 // day/night from the hour that contains it (Open-Meteo's precipitation is
@@ -1008,6 +1010,9 @@ export function forecastAt(forecast, date) {
   for (const name of CONTINUOUS) out[name] = lerp(forecast[name]?.[b.i] ?? null, forecast[name]?.[b.j] ?? null, b.f);
   const hour = t > forecast.time[b.i] ? b.j : b.i;
   for (const name of ['rain', 'showers', 'precipitation', 'precipitationProbability', 'code', 'day', 'snowfall']) out[name] = forecast[name]?.[hour] ?? null;
+  // Whether the code is of fog comes and goes with the visibility, not at once.
+  const before = fogCode(forecast.code?.[b.i]), after = fogCode(forecast.code?.[b.j]);
+  out.foggy = lerp(before ?? after, after ?? before, b.f);
   const from = forecast.windDirection?.[b.i], to = forecast.windDirection?.[b.j];
   out.windDirection = from == null ? to ?? null : to == null ? from : (from + (((to - from + 540) % 360) - 180) * b.f + 360) % 360;
   const a = forecast.air && bracket(forecast.air.time, t);

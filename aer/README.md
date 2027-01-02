@@ -299,7 +299,10 @@ and Coelum.
 **Fog**: where the forecast gives a visibility under 10 km and no rain or snow falls, a layer
 of fog lies on the ground (`fogOf` in `../js/precipitation.js`), by day and by night. What
 it hides adds up with distance: mountains and stars go first, then the far lamps and the
-light under them. The visibility sets how dense it is; no forecast used here says how deep,
+light under them. In dry air there is none (full from 85 % of humidity, none under 70 %): the
+visibility can be of another model than the humidity, and wrong. Where the weather code is not
+of fog, the visibility counts as 6 km at least, so that the mountains stay in sight.
+It sets how dense the fog is; no forecast used here says how deep,
 so that is an assumption: 650 m when thin, 150 m from 1 km of visibility down. From above
 (Terra's **Height**) it is seen as a layer. With the town lights on, the fog around the eye
 takes their colour (how much is a guess), and the spots under the lamps get paler with

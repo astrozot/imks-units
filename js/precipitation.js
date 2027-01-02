@@ -1,7 +1,20 @@
 // Local precipitation in horizontal world coordinates [east, north, up].
 // Amounts are preceding-hour totals, rendered as that hour's mean rates;
 // they cannot describe the timing of individual showers within the hour.
+import { fogCode } from './weather.js';
 const RAD = Math.PI / 180;
+// The visibility and the humidity of a forecast can be of different models, and
+// disagree: 800 m at 45 %. No fog lasts in air so dry: where nothing falls, a
+// visibility under CLEAR_FROM counts in full from DAMP % on, and not at all below DRY.
+// Nor is it taken under MIST where the weather code is not of fog (`foggy`: 1 of fog, 0 not,
+// between them from one hour to the next; null unknown): the mountains stay in sight.
+const CLEAR_FROM = 10e3, DRY = 70, DAMP = 85, MIST = 6e3;
+function seenThrough(visibility, humidity, foggy, falling) {
+  if (!Number.isFinite(visibility) || visibility <= 0) return null;
+  if (falling || visibility >= CLEAR_FROM) return visibility;
+  const damp = Number.isFinite(humidity) ? Math.max(0, Math.min(1, (humidity - DRY) / (DAMP - DRY))) : 1, seen = CLEAR_FROM * (visibility / CLEAR_FROM) ** damp;
+  return foggy == null || seen >= MIST ? seen : MIST * (seen / MIST) ** foggy;
+}
 const amount = x => Number.isFinite(x) ? Math.max(0, x) : null;
 export function precipitationState(forecast) {
   const f = forecast || {}, total = amount(f.precipitation), snow = amount(f.snowfall);
@@ -15,7 +28,7 @@ export function precipitationState(forecast) {
   const wind = speed != null && direction != null ? [-speed / 3.6 * Math.sin(direction), -speed / 3.6 * Math.cos(direction)] : [0, 0];
   return { rain: rainMM, snow: snowCM, drizzle: [51, 53, 55, 56, 57].includes(f.code), wind,
     gust: direction != null && speed != null ? Math.max(0, (amount(f.gusts) ?? speed) - speed) / 3.6 : 0,
-    visibility: Number.isFinite(f.visibility) && f.visibility > 0 ? f.visibility : null,
+    visibility: seenThrough(f.visibility, f.humidity, f.foggy ?? fogCode(f.code), rainMM > 0 || snowCM > 0),
     active: rainMM > 0 || snowCM > 0 };
 }
 // How murky the air is around a lamp, 0 (clear) to 1 (fog, heavy snow), from the
@@ -29,7 +42,7 @@ export function murkOf(state) {
 // forecast: { density: its extinction at the ground (1/m), depth: m over which
 // it thins e times }, or null from 10 km on, where the air's own haze is all there is.
 // No forecast says how deep it lies: thick fog is taken as shallow, mist as deeper.
-const CLEAR_FROM = 10e3, CONTRAST = 3.912;
+const CONTRAST = 3.912;
 export function fogOf(state) {
   const v = state?.visibility;
   if (!Number.isFinite(v) || v >= CLEAR_FROM) return null;
