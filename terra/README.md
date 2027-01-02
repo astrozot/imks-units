@@ -1042,7 +1042,7 @@ dock (remembered):
   always the latest hour, whatever time the radar's slider shows.
 
 **Wind** (weather button or Options → **Weather layer**; `weather-layers.js`)
-draws arrows where the wind blows, coloured by speed and labelled in km/h,
+draws arrows where the wind blows, coloured by speed, with the speed in km/h under some of them,
 hour by hour for the next four days, at a height chosen in its bar
 (remembered): the ground (Open-Meteo's wind 10 m up, with gusts in the bar's
 text) or 1,500–4,000 m in 500 m steps for ridges and summits. Where a
@@ -1060,8 +1060,10 @@ ground are left out (models fill them with made-up air), and a place more
 than 300 m higher than the chosen height gets no arrow. Colours: under 20,
 from 20, 40 (tiring on a ridge), 60 (hard to stand on an exposed crest), 80
 (dangerous), 100 km/h. Crests and passes speed the wind up, and gusts are not
-forecast above the ground. Arrows stand a constant distance apart on
-screen (`windFeatures`), always drawn over names without hiding them; the
+forecast above the ground. The arrows are Aer's (`wind-arrows.js`): slender,
+longer the stronger the wind up to about 150 km/h. They stand 42 px apart (Aer's 31, over a plainer map) on
+screen at any zoom (`windFeatures`; further in a tilted view that reaches
+far), one in nine with its speed, always drawn over names without hiding them; the
 grid's are shown from zoom 7. Offline, a saved area's forecast
 grid gives the ground wind.
 
@@ -1115,7 +1117,7 @@ the grid's places (`windField`, `fieldAt`) and turned into screen motion on
 a 12 px grid each time the map stops: its direction by projecting a short
 step along it (so bearing and pitch are right), its speed exaggerated to
 4 px/s × (km/h)^0.7 at any zoom (less than in proportion, or light winds would be dots); colours as
-the arrows'. A trail for every 85 px² of screen, at most 24,000, each 1.3 seconds long and
+the arrows'. A trail for every 120 px² of screen, at most 17,000, each 1.3 seconds long and
 thinner and fainter towards its end. They are whole from the first picture, found going back against
 the wind. They move in steps of 1/20 s and the pictures, up to 60 a second, slide between the steps, so that a busy
 moment does not change their length; the graphics processor (WebGL) gets only each step's new places. Without

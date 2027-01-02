@@ -27,11 +27,26 @@ the visibility can be added in the options. How warm it feels comes from
 Open-Meteo's best model, moved by as much as the median or the chosen model
 differs from it in temperature (a chosen model's own is used where it has one).
 
+**Air of an hour**: a tap (not a swipe) on the coloured number of the air goes to
+that hour and opens its air quality under the strip: the European index and the pollutant that sets it, then PM2.5, PM10,
+NO₂, O₃, SO₂ and dust in µg/m³, each over the colour of its own class (dust has
+none). It follows the time, and is away at hours without it; another tap on the
+same number, or Enter, closes it, and whether it is open is remembered. All of it comes with the forecast already
+loaded.
+
+**1h / 3h**, over °C: with 3h a column stands for three hours, those nearest to
+hours 0, 3, 6… of the place's clock (`everyThird` in `app.js`). Rain is their sum,
+its chance and the gusts are the highest, the sky is that of a thunderstorm or of
+the wettest hour; the rest is of the hour written. The time still runs through
+every moment, with the same time for a column when played, so three times as fast.
+Under the map there is always a column an hour.
+
 **Chart of a day** (`daychart.js`): temperature, precipitation and wind hour by
 hour under the day's row, each on its own scale. Lines and bars are the forecast
 shown; what will be measured is within the darker shading and the thicker strokes
 68 times in 100, within the lighter and the thinner 95 (see Confidence intervals);
-gusts are dashed. Tap it, or move a finger along it, to go to that hour. Where
+gusts are dashed. For the days that have it, the air quality index is under them in
+the colours of its classes, with the pollutants of the hour shown. Tap it, or move a finger along it, to go to that hour. Where
 the day's amount is of the ensemble (see Model), a note says how few models there are.
 
 **Rain** (map): the colours are the amounts expected by the finest forecast
@@ -134,7 +149,7 @@ the waves go; **Sea temperature**: of the surface. Both from Météo-France
 
 **Wind** (map): arrows at 10 m above the ground, or at 1,500 to 4,000 m above
 the sea (every 3 hours; empty where the ground is higher), longer for
-stronger wind up to about 150 km/h, on one scale for all heights (`arrows.js`, also for the waves and for the maps of any model;
+stronger wind up to about 150 km/h, on one scale for all heights (`arrows.js`, their shape in `../terra/wind-arrows.js` with Terra; also for the waves and for the maps of any model;
 the legend has the same arrows). **Wind in motion**: the same as particles drifting over its
 speed in colours (Terra's `windParticles`); it rests after three minutes
 without a touch, to spare the battery.

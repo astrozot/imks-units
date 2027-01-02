@@ -4,7 +4,7 @@
 import { addMessages, initLanguage, getLanguage, getLocale, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
 import { messages as terraMessages, translatedParts } from '../terra/translations.js';
 import { messages } from './translations.js';
-import { loadForecast, loadModels, loadModelForecast, loadEnsemble, loadEnsembleDays, withMedian, withModel, totalOf, ensembleTotal, DAY_WET, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
+import { loadForecast, loadModels, loadModelForecast, loadEnsemble, loadEnsembleDays, withMedian, withModel, totalOf, ensembleTotal, DAY_WET, forecastHours, PLACE_MODELS, weatherKind, airLevel, pollutants, POLLUTANTS } from '../js/weather.js';
 import { loadPastForecast, loadTypical, typicalOn, PAST_SINCE } from '../js/weatherpast.js';
 import { terrainAdjuster } from '../js/terraintemperature.js';
 import { createPrecipitation } from '../js/precipitation.js';
@@ -171,7 +171,7 @@ function showView(name) {
   for (const b of $('views').children) b.setAttribute('aria-current', String(b.dataset.view === (name === 'credits' ? 'options' : name)));
   if (mapShown()) { openMap(); creditFor($('map-credit'), $('map')); } else { weather?.rest(); more.rest(); }
   showObserved();
-  if (hours.length) placeStrip();
+  if (hours.length) { if (stepShown() !== stepDrawn) fillStrip(); placeStrip(); }
   showWhen();
   if (almanacShown()) { almanacDay = live ? null : clock.dayOf(moment); showAlmanac(); }
   showPast(); stationsPage.update(); climatePage.update(); if (name === 'options') showStart();
@@ -674,10 +674,26 @@ new ResizeObserver(() => drawView()).observe($('view'));
 const WIDTH = 44, strip = $('hours');
 const nearest = when => hours.length ? hours.reduce((a, b) => Math.abs(b.t - when) < Math.abs(a.t - when) ? b : a) : null;
 let quiet = 0, drawing = 0;
+// The cells of the strip: the hours, or every third one of the place's clock, with the
+// first and the last, so that the strip still reaches all times. The map's always has every hour, as its maps have times of their own.
+let cells = [], step = remembered('step', 1) === 3 ? 3 : 1, stepDrawn = 1;
+const stepShown = () => mapShown() ? 1 : step;
+// One in three tells of the hours nearest to it: their rain together, the highest chance
+// and gusts, and the sky of a thunderstorm or of the wettest; the rest is its own.
+function everyThird(list) {
+  const kept = list.filter((h, i) => h.maybe || !i || i === list.length - 1 || Math.floor(clock.hourOf(h.t)) % 3 === 0), sure = kept.filter(h => !h.maybe), around = new Map(sure.map(h => [h, []]));
+  let k = 0;
+  for (const h of list) if (!h.maybe) { while (k + 1 < sure.length && Math.abs(sure[k + 1].t - h.t) < Math.abs(sure[k].t - h.t)) k++; around.get(sure[k]).push(h); }
+  return kept.map(h => {
+    if (h.maybe) return h;
+    const own = around.get(h), rain = own.reduce((sum, o) => sum + o.precipitation, 0), wettest = own.reduce((a, b) => b.precipitation > a.precipitation ? b : a), gusts = own.map(o => o.gusts).filter(v => v != null);
+    return { ...h, precipitation: rain, chance: Math.max(...own.map(o => o.chance ?? 0)), gusts: gusts.length ? Math.max(...gusts) : null, code: (own.find(o => o.code >= 95) ?? (wettest.precipitation >= .1 ? wettest : h)).code };
+  });
+}
 // The middle of a cell of the strip is its hour; between two, the time runs
 // evenly. Cells are counted from 0, with fractions.
-const cellOf = when => { const i = Math.max(0, hours.findLastIndex(h => h.t <= when)), next = hours[i + 1]; return next ? i + Math.max(0, when - hours[i].t) / (next.t - hours[i].t) : i; };
-const timeOf = cell => { const c = Math.max(0, Math.min(hours.length - 1, cell)), i = Math.floor(c), next = hours[i + 1]; return next ? hours[i].t + (c - i) * (next.t - hours[i].t) : hours[i].t; };
+const cellOf = when => { const i = Math.max(0, cells.findLastIndex(h => h.t <= when)), next = cells[i + 1]; return next ? i + Math.max(0, when - cells[i].t) / (next.t - cells[i].t) : i; };
+const timeOf = cell => { const c = Math.max(0, Math.min(cells.length - 1, cell)), i = Math.floor(c), next = cells[i + 1]; return next ? cells[i].t + (c - i) * (next.t - cells[i].t) : cells[i].t; };
 // With the map the strip comes to rest only at the times the map shown has:
 // every hour, or 3 or 6 further ahead, or for totals; it depends on the view
 // too. Maps that change smoothly (BLENDED: over gaps of so many hours) have
@@ -749,7 +765,7 @@ function numbers() {
   const sure = h?.intervals ?? {}, range = $('now-range');
   range.textContent = sure.temperature ? rangeText(...ends(sure.temperature).map(v => Math.round(warmth(v)))) : '';
   range.title = t('68% confidence interval'); range.setAttribute('aria-label', `${range.title}: ${range.textContent}`);
-  showModels(h);
+  showModels(h); showAir(h);
   if (!h) return;
   const chance = Math.round(h.chance ?? 0);
   $('now-number').textContent = h.maybe ? `${chance}%` : `${Math.round(warmth(h.temperature))}°`;
@@ -804,6 +820,7 @@ $('model').onchange = async event => {
 };
 strip.onscroll = () => {
   if (performance.now() < quiet || !hours.length) return;
+  swiped = performance.now();
   const cell = strip.scrollLeft / WIDTH - .5;
   // Over the map it moves freely, and comes to rest on one of the map's times.
   if (mapShown()) {
@@ -820,8 +837,34 @@ strip.addEventListener('touchstart', () => { held = true; }, { passive: true });
 for (const end of ['touchend', 'touchcancel']) strip.addEventListener(end, () => { held = false; landSoon(); });
 strip.addEventListener('scrollend', () => { if (dragging) landSoon(); });
 strip.onpointerdown = () => { if (!playing) return; const at = moment; stop(); if (mapShown()) { moment = at; dragging = true; landSoon(); } };
-strip.onclick = event => { const cell = event.target.closest('.h'); if (cell) setTime(hours[[...strip.children].indexOf(cell)].t); };
-strip.onkeydown = event => { const s = { ArrowLeft: -1, ArrowRight: 1 }[event.key], next = s && (mapShown() && stops.length ? stops[stops.indexOf(mapTime) + s] : hours[hours.indexOf(nearest(time)) + s]?.t); if (next) { event.preventDefault(); setTime(next); } };
+// A tap on an hour goes to it; on its coloured number of the air it also opens the air quality, and
+// another on that of the same hour closes it. Not a swipe, nor a touch that stops the strip while it runs on.
+let touched = null, swiped = -Infinity;
+strip.addEventListener('pointerdown', event => { touched = { x: event.clientX, y: event.clientY, left: strip.scrollLeft, ran: performance.now() - swiped < 120 }; });
+const tapped = event => !!touched && !touched.ran && Math.hypot(event.clientX - touched.x, event.clientY - touched.y) < 8 && Math.abs(strip.scrollLeft - touched.left) < 2;
+strip.onclick = event => {
+  const cell = event.target.closest('.h'); if (!cell) return;
+  const { t: when } = cells[[...strip.children].indexOf(cell)];
+  if (mapShown() || !event.target.closest('.wx-aq') || !tapped(event)) return setTime(when);
+  const same = Math.round(cellOf(moment)) === Math.round(cellOf(when));
+  openAir(!(airOpen && same)); if (!same || airOpen && !live) setTime(when);
+};
+strip.onkeydown = event => { const s = { ArrowLeft: -1, ArrowRight: 1 }[event.key], next = s && (mapShown() && stops.length ? stops[stops.indexOf(mapTime) + s] : (s > 0 ? cells.find(c => c.t > time) : cells.findLast(c => c.t < time))?.t); if (!s && !mapShown() && ['Enter', ' '].includes(event.key)) { event.preventDefault(); openAir(!airOpen); } if (next) { event.preventDefault(); setTime(next); } };
+// The air of an hour: its index, what sets it, and the amount of each pollutant in µg/m³
+// over the colour of its own class. Dust is part of the particles and has no class.
+let airOpen = remembered('air', false);
+function airOf(h) {
+  const band = airLevel(h?.aqi);
+  if (!band) return `<p>${t('No air quality forecast for this hour')}</p>`;
+  const { main } = pollutants(h), amount = v => v < 10 ? v.toFixed(1) : Math.round(v), index = Math.round(h.aqi);
+  return `<p><b>${t(`Air ${band.label.toLowerCase()}`)}</b> <span>${main ? say('European index {1}, set by {2}.', index, t(main)) : say('European index {1}.', index)}</span><small>µg/m³</small></p><div>${[...POLLUTANTS, ['dust', null, 'Dust']].filter(([value]) => h[value] != null)
+    .map(([value, sub, label]) => { const own = airLevel(h[sub]); return `<span${own ? ` style="--c:${own.colour}" title="${t(own.label)}"` : ''}><small>${t(label)}</small><b>${amount(h[value])}</b></span>`; }).join('')}</div>`;
+}
+const put = (box, html) => { if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; } };
+function showAir(h = nearest(time)) { const box = $('air'); box.hidden = !airOpen || h?.aqi == null; box.setAttribute('aria-label', t('Air quality')); if (!box.hidden) put(box, airOf(h)); }
+function openAir(on) { airOpen = on; remember('air', on); showAir(); }
+// One column for each hour or for three; what plays goes on.
+$('step').onclick = () => { step = step === 3 ? 1 : 3; remember('step', step); fillStrip(); placeStrip(); };
 // A tap on a day goes to its noon and opens its chart under it; another closes
 // the chart. A tap on the chart, or a finger moved along it, goes to that hour;
 // the numbers over the panorama say its values.
@@ -882,7 +925,7 @@ $('play').onclick = () => {
     if (halt !== null) return stop();
     strip.classList.remove('gliding');
     const cell = cellOf(moment) + passed;
-    if (cell >= hours.length - 1 || document.hidden) { if (hours.length) setTime(timeOf(cell)); return stop(); }
+    if (cell >= cells.length - 1 || document.hidden) { if (hours.length) setTime(timeOf(cell)); return stop(); }
     setTime(timeOf(cell), { running: true }); playing = requestAnimationFrame(step);
   };
   playing = requestAnimationFrame(step);
@@ -926,7 +969,8 @@ function showChart() {
   const [start, end] = dayEnds(openDay), chart = node('div', '', 'chart');
   const own = hours.filter(h => !h.maybe && clock.dayOf(h.t) === openDay), { few } = totalsOf(own);
   chart.innerHTML = dayChart({ hours: chartHours(own), least: leastWind(), start, end, width: Math.max(280, Math.min(720, list.clientWidth - 32)),
-    text: { title: `${clock.day(clock.at(openDay, 12))}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: inUnits(t('Temperature, °C')), rain: t('Rain, mm'), wind: inUnits(t('Wind, km/h')), gusts: t('gusts'), hour: clock.hour } });
+    text: { title: `${clock.day(clock.at(openDay, 12))}: ${t('Temperature')}, ${t('Rain')}, ${t('Wind')}`, temperature: inUnits(t('Temperature, °C')), rain: t('Rain, mm'), wind: inUnits(t('Wind, km/h')), gusts: t('gusts'), air: t('Air quality index'), hour: clock.hour } });
+  if (own.some(h => h.aqi != null)) chart.append(node('div', '', 'air'));
   chart.append(node('p', t('Shading and strokes: what will be measured is within the darker or thicker 68 times in 100, within the lighter or thinner 95.')));
   if (few) chart.append(node('p', say('Only {1} models have this whole day, so its hours are uncertain and may not add up to its amount, which is from 51 forecasts.', few), 'few'));
   row.after(chart); markChart();
@@ -936,19 +980,26 @@ function markChart() {
   const svg = $('days').querySelector('.chart svg'); if (!svg) return;
   const [start, end] = dayEnds(openDay), line = svg.querySelector('.cursor'), on = moment >= start && moment < end;
   line.setAttribute('visibility', on ? 'visible' : 'hidden');
+  // The pollutants of the hour it stands on.
+  const air = $('days').querySelector('.chart .air'); if (air) { air.hidden = !on; if (on) put(air, airOf(nearest(time))); }
   if (on) line.setAttribute('transform', `translate(${columns(start, end, svg.viewBox.baseVal.width).x(moment).toFixed(1)} 0)`);
 }
-function render() {
-  $('place-name').textContent = $('almanac-place').textContent = nameOf(place);
-  strip.innerHTML = hours.map((h, i) => {
-    const first = !i || clock.dayOf(h.t) !== clock.dayOf(hours[i - 1].t), chance = Math.round(h.chance ?? 0), top = `${first ? `<em>${clock.day(h.t)}</em>` : ''}<small class="hour">${clock.hour(h.t)}</small>`;
+function fillStrip() {
+  stepDrawn = stepShown(); cells = stepDrawn === 3 ? everyThird(hours) : hours;
+  const button = $('step'); button.setAttribute('aria-pressed', String(step === 3)); button.title = t('One column for three hours'); button.setAttribute('aria-label', button.title);
+  strip.innerHTML = cells.map((h, i) => {
+    const first = !i || clock.dayOf(h.t) !== clock.dayOf(cells[i - 1].t), chance = Math.round(h.chance ?? 0), top = `${first ? `<em>${clock.day(h.t)}</em>` : ''}<small class="hour">${clock.hour(h.t)}</small>`;
     return h.maybe ? `<div class="h maybe">${top}<u style="--mm:${chance * .6}px"></u><b>${chance}%</b></div>`
       : `<div class="h${past === null && h.t < thisHour() ? ' gone' : ''}">${top}${symbol(h.code, h.day)}<span>${Math.round(warmth(h.temperature))}°</span><small>${h.apparent == null ? '' : `${Math.round(warmth(h.apparent))}°`}</small><u style="--mm:${h.precipitation < .1 ? 0 : Math.min(14, 3 + h.precipitation * 3)}px"></u><b>${chance >= 10 ? `${chance}%` : ''}</b><span class="wind">${h.wind == null ? '' : windText(h.wind)}<i>${h.gusts == null ? '' : `/${windText(h.gusts)}`}</i></span><span class="badges">${uvCell(h.uv)}${airCell(h)}</span>${extra(([, of]) => of(h))}</div>`;
   }).join('');
   // Other hours: the map's times among them.
   stops = own = []; stopsKey = ''; findStops();
   // What each row is, in front of the hours.
-  $('rows').innerHTML = `<small class="hour"></small><svg></svg><span>${inUnits('°C')}</span><small>${t('feels')}</small><u>mm</u><b>${t('chance')}</b><span class="wind">${windUnit()}</span><span class="badges">UV · ${t('air')}</span>${extra(([label]) => label())}`;
+  $('rows').innerHTML = `<small class="hour"></small><svg></svg><span>${inUnits('°C')}</span><small>${t('feels')}</small><u>${stepDrawn === 3 ? 'mm/3h' : 'mm'}</u><b>${t('chance')}</b><span class="wind">${windUnit()}</span><span class="badges">UV · ${t('air')}</span>${extra(([label]) => label())}`;
+}
+function render() {
+  $('place-name').textContent = $('almanac-place').textContent = nameOf(place);
+  fillStrip();
   const days = new Map(), today = clock.dayOf(Date.now());
   for (const h of hours) { const d = clock.dayOf(h.t); if (!days.has(d)) days.set(d, []); days.get(d).push(h); }
   // A day with only a few hours of full forecast left is for the outlook, as those after it.

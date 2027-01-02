@@ -2,10 +2,11 @@
 // on a scale of its own, one over the other on the same hours. Lines and bars
 // are the forecast shown; around them, the darker shading and the thicker strokes
 // on the bars are the intervals of 68 %, the lighter and the thinner those of 95 %
-// (confidence.js). An SVG string, for app.js.
+// (confidence.js). The air quality index, where it is known, in the colours of its classes. An SVG string, for app.js.
 import { sized } from '../js/textsize.js';
+import { airLevel } from '../js/weather.js';
 const left = () => sized(30, 34), head = () => sized(20, 23), RIGHT = 8, GAP = 10, FOOT = 18;
-const PANELS = { temperature: 92, rain: 58, wind: 66 };
+const PANELS = { temperature: 92, rain: 58, wind: 66, quality: 44 };
 const n1 = v => Math.round(v * 10) / 10;
 
 // Round marks that cover lowest to highest: about `count` steps.
@@ -34,7 +35,7 @@ function runs(hours, value) {
 
 // `hours`: those of the day with a forecast ({ t, temperature, precipitation,
 // wind, gusts, intervals }); `start`, `end`: the day; `text`: { title,
-// temperature, rain, wind, gusts, hour(t) }, plain text; `least`: the wind its scale reaches at least.
+// temperature, rain, wind, gusts, air, hour(t) }, plain text (no `air`: no panel of it); `least`: the wind its scale reaches at least.
 export function dayChart({ hours, start, end, width, text, least = 10 }) {
   const { x, w, n } = columns(start, end, width), safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
   const within = what => h => h.intervals?.[what] ?? null, finite = v => Number.isFinite(v) ? v : null;
@@ -60,6 +61,13 @@ export function dayChart({ hours, start, end, width, text, least = 10 }) {
   }).join(''));
   const windy = all(h => h.wind, h => h.gusts, within('wind'));
   if (windy.length) panel('wind', `${safe(text.wind)}<tspan class="key" dx="10">- - ${safe(text.gusts)}</tspan>`, scaleOf(0, Math.max(least, ...windy), 2), y => band('wind', y) + line(h => h.gusts, y, 'gusts') + line(h => h.wind, y, 'main'));
+
+  const airs = text.air ? hours.filter(h => Number.isFinite(h.aqi)) : [];
+  // Marks at the limits of its classes, every 20.
+  if (airs.length) {
+    const most = Math.max(40, ...airs.map(h => h.aqi)), step = 20 * Math.ceil(most / 80), high = Math.ceil(most / step) * step;
+    panel('quality', safe(text.air), { low: 0, high, marks: Array.from({ length: high / step + 1 }, (_, i) => i * step) }, y => airs.map(h => `<path class="index" style="fill:${airLevel(h.aqi).colour}" d="M${n1(x(h.t) - w / 2 + .5)} ${n1(y(0))}V${n1(y(h.aqi))}h${n1(w - 1)}V${n1(y(0))}Z"/>`).join(''));
+  }
 
   const foot = top - GAP, tall = foot + FOOT;
   const every = Array.from({ length: n }, (_, i) => start + i * 36e5).filter(t => +text.hour(t) % 6 === 0);

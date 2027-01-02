@@ -93,6 +93,30 @@ try {
   const state = () => page.evaluate(() => { const s = A.state(); return { time: s.time, layer: s.layer, place: s.place, hours: s.hours.length, first: s.hours[0].t, last: s.hours.at(-1).t, maybe: s.hours.findIndex(h => h.maybe) }; });
   const text = id => page.textContent(`#${id}`), settle = f => page.waitForFunction(f);
 
+  // The air of an hour: a tap on its number opens it, one elsewhere only moves it, another on the same number closes it.
+  await view('forecast'); assert.ok(!await page.isVisible('#air')); const tapHour = n => page.click(`#hours .h:nth-child(${n}) .wx-aq`), since = async () => { const s = await state(); return (s.time - s.first) / 36e5; };
+  await page.click('#hours .h:nth-child(3) .hour'); assert.equal(await since(), 2); assert.ok(!await page.isVisible('#air'), 'not from elsewhere in the hour');
+  // A swipe that starts on the number moves the strip alone, by finger or as a click after a movement.
+  const spot = await page.locator('#hours .h:nth-child(4) .wx-aq').boundingBox(), cdp = await context.newCDPSession(page), [sx, sy] = [spot.x + spot.width / 2, spot.y + spot.height / 2];
+  await cdp.send('Input.synthesizeScrollGesture', { x: sx, y: sy, xDistance: -90, gestureSourceType: 'touch', speed: 600 }); assert.ok(await since() > 2, 'swiped'); assert.ok(!await page.isVisible('#air'));
+  await page.evaluate(() => A.setTime(A.state().hours[2].t)); await page.waitForTimeout(300); await page.mouse.move(sx, sy); await page.mouse.down(); await page.evaluate(() => { document.querySelector('#hours').scrollLeft += 12; }); await page.mouse.up(); assert.ok(!await page.isVisible('#air')); await page.waitForTimeout(300);
+  // A finger's tap.
+  await cdp.send('Input.synthesizeTapGesture', { ...await page.locator('#hours .h:nth-child(3) .wx-aq').boundingBox().then(b => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })), gestureSourceType: 'touch' }); assert.ok(await page.isVisible('#air')); await page.waitForTimeout(300); await tapHour(3); assert.ok(!await page.isVisible('#air'));
+  await tapHour(3); assert.equal(await since(), 2); assert.match(await text('air'), /^Air moderate European index 45, set by PM10\.µg\/m³PM2\.5.*PM1030.*NO₂.*O₃.*SO₂.*Dust/);
+  await page.click('#hours .h:nth-child(4) .hour'); assert.equal(await since(), 3); assert.ok(await page.isVisible('#air'), 'it follows'); await tapHour(4); assert.ok(!await page.isVisible('#air')); assert.equal(await since(), 3, 'closing it leaves the time');
+  await page.focus('#hours'); await page.keyboard.press('Enter'); assert.ok(await page.isVisible('#air')); await page.evaluate(() => A.setTime(A.state().hours.at(-1).t)); assert.ok(!await page.isVisible('#air'), 'none that far'); await page.keyboard.press('Enter');
+  // A day's chart has the index of its hours and the pollutants of the one shown.
+  await page.click('#days .d:nth-of-type(2)'); assert.equal(await page.locator('#days .chart .index').count(), 24); assert.match(await page.textContent('#days .chart .air'), /PM1030/); await page.click('#days .d:nth-of-type(2)'); await page.click('#to-now');
+  // A column for three hours: hours 0, 3, 6… and the first; the rain is added up; the time runs through all hours.
+  const columns = () => page.$$eval('#hours .h:not(.maybe)', all => all.map(e => +e.querySelector('.hour').textContent)), each = (await columns()).length; await page.click('#step'); const third = await columns();
+  assert.ok(third.slice(1, -1).every(h => h % 3 === 0) && third.length < each / 3 + 3 && await page.getAttribute('#step', 'aria-pressed') === 'true', third.join()); assert.match(await text('rows'), /mm\/3h/);
+  const tall = n => page.$eval(`#hours .h:nth-child(${n}) u`, e => parseFloat(e.style.getPropertyValue('--mm'))), threefold = await tall(4);
+  const ran = await page.evaluate(async () => { const out = []; document.querySelector('#play').click(); for (const from = performance.now(); performance.now() - from < 1800;) { await new Promise(requestAnimationFrame); out.push((A.state().moment - A.state().hours[0].t) / 36e5); } document.querySelector('#play').click(); return out; });
+  assert.ok(ran.at(-1) > 3 && ran.every((v, i) => !i || v >= ran[i - 1] && v - ran[i - 1] < .7), ran.join());
+  await page.waitForTimeout(200); await page.evaluate(() => { document.querySelector('#hours').scrollLeft = 44 * 3.5 + 22; }); await settle(() => { const s = A.state(), cells = [...document.querySelectorAll('#hours .h')]; return Math.abs((s.moment - s.hours[0].t) / 36e5 % 1 - .5) < .1 && cells.length; });
+  // While it runs the switch does not stop it nor move the time; the map has every hour.
+  await page.click('#play'); const from = (await page.evaluate(() => A.state().moment)); await page.click('#step'); const on = await page.evaluate(() => [A.state().moment, document.querySelector('#play').classList.contains('on')]); assert.ok(on[1] && on[0] >= from && on[0] - from < 36e5 * 4, JSON.stringify(on)); await page.click('#play'); assert.ok(await tall(8) < threefold);
+  await page.click('#step'); await view('map'); assert.ok(!await page.isVisible('#step') && (await columns()).length === each); await view('forecast'); assert.equal((await columns()).length, third.length); await page.click('#step'); await page.click('#to-now');
   // The options: units, yesterday, the colours, the starting place.
   const shot = async n => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); };
   const reload = async () => { await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); await page.waitForFunction(() => A.state().hours.some(h => h.maybe)); };

@@ -515,8 +515,8 @@ try {
   assert.equal(windRequests.length, 2, '81 places in batches of 50');
   assert.ok(windRequests[0].get('hourly').includes('geopotential_height_700hPa'));
   assert.ok(await page.isHidden('.wind-bar .layer-mode'), 'one view: no view buttons');
-  const arrows = await page.evaluate(async () => { const map = window.terraTestMap, f = (await map.getSource('wind-arrows').getData()).features; return { n: f.length, first: f[0].properties, top: map.getStyle().layers.at(-1).id }; });
-  assert.ok(arrows.n >= 40, `arrows across the view: ${arrows.n}`);
+  const arrows = await page.evaluate(async () => { const map = window.terraTestMap, f = (await map.getSource('wind-arrows').getData()).features; return { n: f.length, labels: f.filter(a => a.properties.label).length, first: (({ speed, direction }) => ({ speed, direction }))(f[0].properties), top: map.getStyle().layers.at(-1).id }; });
+  assert.ok(arrows.n >= 130 && arrows.labels > arrows.n / 14 && arrows.labels < arrows.n / 6, `arrows across the view: ${arrows.n}, ${arrows.labels} with their speed`);
   assert.deepEqual([arrows.first, arrows.top], [{ speed: 58, direction: 270 }, 'wind-arrows']);
   await page.selectOption('.wind-height', '0');
   assert.equal(await page.textContent('.wind-bar .layer-text'), 'Ground: 10 km/h from the south, gusts 35');

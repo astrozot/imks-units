@@ -68,6 +68,7 @@ import { t as tr, getLocale, onLanguageChange } from '../js/i18n.js';
 import { snowForecasts, snowLineFrom, snowLineOf, stormGrid, windGrid, fogGrid, latticeGrid, RIDGE_WIND_LEVELS, loadCloudProfile, cloudLayersAt } from '../js/weather.js';
 import { stormLevel } from './live-fields.js';
 import { windFlow, fieldAt, flowAt } from './wind-flow.js';
+import { SPEEDS, RATIO, arrowImage, classOf } from './wind-arrows.js';
 export { stormLevel, fieldAt, flowAt };
 import { dbzColor, rateDbz, legendGradient, LEGEND_RATES, legendPosition } from '../js/radar-core.js';
 import { mercatorRows, rainAt, rainOf, chanceOf, snowOf, groundOf, temperatureOf, visibilityCode, NONE } from './weather-pack.js';
@@ -971,8 +972,9 @@ export function windWords(w, height, underground = false) {
 // points): one in each cell of a lattice about `cell` screen pixels wide,
 // fixed to the map at each half zoom level, so panning keeps them in place;
 // wider for a tilted view that reaches far, at most `max` cells. `stagger`:
-// every other row half a cell aside.
-export function windFeatures(field, [west, south, east, north], zoom, { cell = 76, max = 900, stagger = false } = {}) {
+// every other row half a cell aside. `labels`: one in three along each
+// third row, again half the way aside, has `label`: its speed is written.
+export function windFeatures(field, [west, south, east, north], zoom, { cell = 76, max = 900, stagger = false, labels = false } = {}) {
   const { shape } = field, features = [], w = Math.max(west, shape.west), e = Math.min(east, shape.east), s = Math.max(south, shape.south), n = Math.min(north, shape.north);
   if (w >= e || s >= n) return { type: 'FeatureCollection', features };
   const my = lat => .5 - Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2)) / (2 * Math.PI), lat = y => (Math.atan(Math.exp((.5 - y) * 2 * Math.PI)) - Math.PI / 4) * 2 / RAD;
@@ -982,25 +984,15 @@ export function windFeatures(field, [west, south, east, north], zoom, { cell = 7
     const at = [((i + side) * size - .5) * 360, lat((j + .5) * size)], wind = fieldAt(field, ...at);
     if (!wind) continue;
     const { speed, direction } = fromVector(wind);
-    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at.map(v => +v.toFixed(5)) }, properties: { speed: Math.round(speed), direction: Math.round(direction) } });
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at.map(v => +v.toFixed(5)) }, properties: { speed: Math.round(speed), direction: Math.round(direction), ...(labels && j % 3 === 0 && (i - (j & 1)) % 3 === 0 && { label: true }) } });
   }
   return { type: 'FeatureCollection', features };
 }
-// An arrow pointing up in a class's colour, with a white rim and a dark
-// edge so it shows on any map.
-function arrowImage(color) {
-  const size = 56, canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  ctx.beginPath();
-  ctx.moveTo(28, 6); ctx.lineTo(44, 26); ctx.lineTo(33, 26); ctx.lineTo(33, 50); ctx.lineTo(23, 50); ctx.lineTo(23, 26); ctx.lineTo(12, 26);
-  ctx.closePath(); ctx.lineJoin = 'round';
-  for (const [style, width] of [['rgba(20, 25, 35, .55)', 10], ['#fff', 7]]) { ctx.strokeStyle = style; ctx.lineWidth = width; ctx.stroke(); }
-  ctx.fillStyle = color; ctx.fill();
-  return ctx.getImageData(0, 0, size, size);
-}
+// The arrows' images: one for each length and colour, named after the speed it starts from.
 const speedColor = ['step', ['get', 'speed'], WIND_CLASSES[0][1], ...WIND_CLASSES.slice(1).flat()];
-const speedIcon = ['step', ['get', 'speed'], `${WIND_ICON}0`, ...WIND_CLASSES.slice(1).flatMap(([v]) => [v, `${WIND_ICON}${v}`])];
+const WIND_STEPS = [...new Set([...SPEEDS, ...WIND_CLASSES.map(([v]) => v)])].sort((a, b) => a - b);
+const speedIcon = ['step', ['get', 'speed'], `${WIND_ICON}0`, ...WIND_STEPS.slice(1).flatMap(v => [v, `${WIND_ICON}${v}`])];
+const stepInks = v => ({ text: WIND_CLASSES.findLast(([from]) => v >= from)[1], halo: '#fff', edge: 'rgba(20, 25, 35, .45)' });
 
 // The wind of a grid at an hour and height as a field: east and north
 // components (km/h, where the wind blows to) per place, NaN where none.
@@ -1041,19 +1033,18 @@ export function windOverlay(map, { height = 2500, animate = false, pack = null, 
   const arrows = () => {
     if (!field || animate || zoomedOut()) return { type: 'FeatureCollection', features: [] };
     const b = map.getBounds();
-    return windFeatures(field, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], map.getZoom());
+    return windFeatures(field, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], map.getZoom(), { cell: 42, max: 4000, stagger: true, labels: true });
   };
   function ensureLayers() {
     if (!enabled || !field || map.getLayer(WIND_ID)) return;
     try {
-      for (const [v, color] of WIND_CLASSES) if (!map.hasImage(WIND_ICON + v)) map.addImage(WIND_ICON + v, arrowImage(color), { pixelRatio: 2 });
+      for (const v of WIND_STEPS) if (!map.hasImage(WIND_ICON + v)) map.addImage(WIND_ICON + v, arrowImage(classOf(v), stepInks(v)), { pixelRatio: RATIO });
       if (!map.getSource(WIND_ID)) map.addSource(WIND_ID, { type: 'geojson', data: arrows() });
       // On top: names never hide an arrow, nor arrows a name.
       map.addLayer({ id: WIND_ID, type: 'symbol', source: WIND_ID, layout: {
         'icon-image': speedIcon, 'icon-rotate': ['+', ['get', 'direction'], 180], 'icon-rotation-alignment': 'map',
-        'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, .6, 60, .9, 100, 1.05],
-        'icon-allow-overlap': true, 'icon-ignore-placement': true, 'text-ignore-placement': true, 'text-optional': true,
-        'text-field': ['to-string', ['get', 'speed']], 'text-font': ['Bold'], 'text-size': 11, 'text-offset': [0, 1.7],
+        'icon-size': 1.2, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'text-ignore-placement': true, 'text-optional': true,
+        'text-field': ['case', ['has', 'label'], ['to-string', ['get', 'speed']], ''], 'text-font': ['Bold'], 'text-size': 11, 'text-offset': [0, 1.8],
       }, paint: { 'text-color': speedColor, 'text-halo-color': 'rgba(255, 255, 255, .95)', 'text-halo-width': 1.8 } });
     } catch {
       map.once('idle', ensureLayers);

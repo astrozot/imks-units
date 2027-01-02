@@ -127,6 +127,12 @@ assert.ok(Math.abs([...new Set(places.map(p => p[0]))].sort((a, b) => a - b).red
 const panned = new Set(windFeatures(field, [9.03, 45.9, 9.3, 46.2], 12).features.map(f => f.geometry.coordinates.join()));
 assert.ok(places.filter(p => p[0] > 9.03 + step12).every(p => panned.has(p.join())));
 assert.ok(windFeatures(field, [8.9, 45.9, 9.2, 46.2], 18).features.length <= 900);
+// Terra's own: every other row half a cell aside, one in nine with its speed, the same ones after panning.
+{
+  const own = { cell: 42, max: 4000, stagger: true, labels: true }, of = west => windFeatures(field, [west, 45.9, west + .3, 46.2], 12, own).features.filter(f => f.properties.label).map(f => f.geometry.coordinates), all = windFeatures(field, [8.9, 45.9, 9.2, 46.2], 12, own).features, first = of(8.9), moved = new Set(of(8.97).map(String));
+  assert.ok(Math.abs(first.length / all.length - 1 / 9) < .04, `${first.length} of ${all.length}`);
+  assert.ok(first.filter(p => p[0] > 8.98).every(p => moved.has(String(p))));
+}
 assert.deepEqual(windFeatures(field, [20, 45.9, 21, 46.2], 12).features, [], 'a view beside the grid');
 // The moving wind: around a vortex the way turns a little at a time, and a turn closes; with the nearest point only it had corners.
 {

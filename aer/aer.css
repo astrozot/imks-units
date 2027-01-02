@@ -70,7 +70,7 @@ header>*{pointer-events:auto}
 #legend .line{display:flex;align-items:center;gap:6px;grid-column:1/-1;font-weight:600}#legend .line::before{content:"";width:18px;height:0;border-top:2px solid var(--ink)}#legend .bare::before{border-top-style:dashed}#legend .line small{font-weight:400}#legend hr{grid-column:1/-1;width:100%;margin:3px 0;border:0;border-top:1px solid var(--line)}
 #legend .whole{grid-column:1/-1;display:grid;gap:2px}#legend .whole .rates{grid-column:1}
 #legend .swatches{display:flex;justify-content:space-between}.swatches span{display:grid;justify-items:center;gap:1px}
-.swatches canvas{width:30px;height:16px;border-radius:3px;box-shadow:0 0 0 1px var(--line)}.swatches svg{width:22px;height:22px}.swatches .arrow{width:36px;height:36px;margin:-9px 0;box-shadow:none;transform:rotate(90deg)}
+.swatches canvas{width:30px;height:16px;border-radius:3px;box-shadow:0 0 0 1px var(--line)}.swatches svg{width:22px;height:22px}.swatches .arrow{width:38px;height:38px;margin:-10px 0;box-shadow:none;transform:rotate(90deg)}
 main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background:var(--sheet);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px #0003;scrollbar-width:thin;overscroll-behavior:contain}
 [data-view=map]>main{overflow:visible}
 /* The almanac: a page of its own, under the place and the buttons. */
@@ -135,6 +135,15 @@ body:is([data-view=almanac],[data-view=climate],[data-view=stations],[data-view=
 .wx-uv,.wx-aq{min-width:18px;height:15px;padding:0 2px;border-radius:4px;font-size:max(11px, var(--least-tight, 0px));line-height:15px;font-weight:600;color:#fff;background:var(--c,none);text-shadow:0 0 2px #0009}.wx-uv:empty,.wx-aq:empty{display:none}
 #rows{position:absolute;left:0;top:2px;width:auto;min-width:50px;padding:16px 6px 0 10px;text-align:left;color:var(--soft);background:var(--sheet);cursor:default;pointer-events:none}
 #rows>*{font-size:max(11px, var(--least, 0px));font-weight:400;color:inherit;text-shadow:none;margin-left:0;width:auto}#rows svg{width:0}#rows u{justify-content:start;align-items:center}#rows u::before{content:none}#rows>span{line-height:17px}#rows>.badges{line-height:18px;display:block}#rows:empty{display:none}
+/* One column for an hour or for three, over the names of the rows. */
+#step{position:absolute;left:4px;top:13px;display:flex;padding:8px 4px}#step span{width:23px;padding:3px 0;font-size:max(11px, var(--least-tight, 0px));line-height:16px;text-align:center;color:var(--soft);background:var(--line)}#step span:first-child{border-radius:6px 0 0 6px}#step span:last-child{border-radius:0 6px 6px 0}#step[aria-pressed=false] span:first-child,#step[aria-pressed=true] span:last-child{background:var(--accent);color:var(--sheet);font-weight:600}
+#rows:empty+#step,[data-view=map] #step,body:not([data-view=forecast]) #air{display:none}
+/* The number of the air is a button: a finger has some room around it. */
+#hours .wx-aq{position:relative}#hours .wx-aq::after{content:"";position:absolute;inset:-7px -4px -6px -1px}
+/* The air of an hour: each pollutant over the colour of its class. */
+.air p{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;margin:0 0 6px;font-size:13px;color:var(--soft)}.air p b{color:var(--ink)}.air p small{margin-left:auto}#air{padding:8px 16px 10px;border-bottom:1px solid var(--line)}.chart .air{margin:8px 0}
+.air div{display:grid;grid-template-columns:repeat(5,1fr) auto;gap:5px}.air div>span{min-width:44px;text-align:center;border-bottom:4px solid var(--c,var(--line));border-radius:3px;padding-bottom:3px;font-variant-numeric:tabular-nums}.air div small{display:block;color:var(--soft);white-space:nowrap}.air div b{font-size:15px;font-weight:600}
+.chart .index{stroke:none}
 /* The time shown: a triangle over the hours and a faint line behind them.
    On a whole px, with both widths odd, so that rounding to the screen's
    pixels cannot part their centres. */
@@ -221,7 +230,7 @@ body:not([data-view=forecast]) .field,.open .field{color:var(--ink);background:v
 @media(max-width:599px){.climate-choices{grid-template-columns:1fr 1fr}.climate-choices label:last-child{grid-column:1/-1}}
 /* There each name of the climate's table is over its numbers. */
 @media(max-width:479px){#climate .compared tr{display:grid;grid-template-columns:1fr 1fr 1fr}#climate .compared th:first-child{grid-column:1/-1}#climate .compared tr:first-child th:first-child{display:none}#climate .compared tr:not(:first-child)>:not(:first-child){border:0;padding-bottom:6px}#climate .compared th button{min-height:32px}}
-@media(max-width:359px){#station td small{display:block;line-height:1.1}#views button{font-size:10px;padding:0;letter-spacing:-.05em}#views [aria-current=true]{font-weight:400}.kinds button{gap:6px;padding:3px 3px 3px 6px;font-size:14px}.kinds svg{width:18px;height:18px}#legend{grid-template-columns:auto 110px}.swatches canvas{width:24px}#open-maps{grid-area:1/1/auto/-1}[data-view=map] .bar{grid-area:2/2;padding:0 0 48px}[data-view=map] #search:not(.open){top:96px}}
+@media(max-width:359px){.air div{grid-template-columns:repeat(3,1fr)}#station td small{display:block;line-height:1.1}#views button{font-size:10px;padding:0;letter-spacing:-.05em}#views [aria-current=true]{font-weight:400}.kinds button{gap:6px;padding:3px 3px 3px 6px;font-size:14px}.kinds svg{width:18px;height:18px}#legend{grid-template-columns:auto 110px}.swatches canvas{width:24px}#open-maps{grid-area:1/1/auto/-1}[data-view=map] .bar{grid-area:2/2;padding:0 0 48px}[data-view=map] #search:not(.open){top:96px}}
 @media(min-width:800px){
   .moment,#favourites,#model-row,#days,#outlook,#stations,#update{width:100%;max-width:760px;margin-inline:auto}
 }
