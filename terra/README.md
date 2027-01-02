@@ -1794,7 +1794,9 @@ place: old towns, houses, blocks of flats, works, churches, sheds, greenhouses
 and public buildings differ in colours, windows, shutters, shops and balconies,
 and the few colours in OpenStreetMap are kept. Storeys are OpenStreetMap's
 where it has them (some 10,000 in Trentino, in the files of the heights), else
-as high as they usually are there. The windows are lit by the hour like the
+as high as they usually are there. A door takes the place of a window and is as
+high as those beside it. Most shutters close at dusk, more as people go to bed;
+some stay ajar or tilted. The windows are lit by the hour like the
 others, and walls and streets catch the light of the lamps near them. Most have
 no height in OpenStreetMap. In Trentino they get it from EUBUCCO
 (`js/buildingheights.js`, `data/building-heights/`): first the Province's own

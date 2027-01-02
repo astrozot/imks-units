@@ -1536,6 +1536,7 @@ bool standsBefore(float wall,float ground){return wall<ground*0.998-0.2;}`;
 // behind the window. → 0 nothing known, 1 a roof (n: how far it leans which
 // way; or a far wall seen from its inside, over the near one), 2 a front.
 // Windows are drawn, or are points of light, by how many metres a pixel is.
+// Needs sunAlt and windows (the share of rooms lit), for the shutters.
 const WINDOWS_NEAR = .4, WINDOWS_FAR = .8;
 const FRONT_GLSL = `
 uniform highp usampler2DArray wallNumbers;
@@ -1592,16 +1593,23 @@ int houseFront(vec3 v,float bendBy,float liftBy,vec2 shiftBy,float perPixel,out 
   // A band between the ground floor and the others.
   if((OLD||PUBLIC)&&rows>1)f.paint*=1.0+0.14*near*over(below-attic-float(rows-1)*s,0.11,wide.y);
  }
- // The nearest door, standing on the ground there.
+ // The columns of windows; half a window.
+ float columns=max(floor(L/(OLD?2.9:HOUSE?3.5:FLATS?3.4:CHURCH?5.0:PUBLIC?2.7:2.8)),1.0),gap=L/columns;
+ vec2 half2=style==0?vec2(0.55,0.75):OLD?vec2(0.5,clamp(0.24*s,0.65,1.0)):HOUSE?vec2(0.55,0.68):FLATS?vec2(0.8,0.7):CHURCH?vec2(0.5,min(0.2*s,1.9)):vec2(0.62,clamp(0.26*s,0.7,1.1));
+ // The nearest door, standing on the ground there, in the place of a window
+ // and as high as the others of the ground floor, if that suits a door.
  float doorAt=-1e3,sill=-1e6;vec2 leaf=WORKS?vec2(1.8,3.4):CHURCH?vec2(1.0,2.9):SHED?vec2(1.1,2.1):vec2(0.65,2.25);
  leaf.y=min(leaf.y,max(rise.y-max(rise.z,rise.w)-0.4,1.5));
  if(more.x>0.5&&!GLASS){
-  float apart=L/more.x;doorAt=(min(floor(along/apart),more.x-1.0)+0.5)*apart;sill=mix(rise.z,rise.w,doorAt/L);
+  float apart=L/more.x;doorAt=(min(floor(along/apart),more.x-1.0)+0.5)*apart;
+  if(!WORKS&&!CHURCH&&!SHED)doorAt=(min(floor(doorAt/gap),columns-1.0)+0.5)*gap;
+  sill=mix(rise.z,rise.w,doorAt/L);
+  if(OLD||HOUSE||FLATS||PUBLIC)leaf.y=min(clamp(rise.y-attic-float(rows)*s+0.95+2.0*half2.y-sill,2.1,OLD||PUBLIC?3.2:2.7),max(rise.y-max(rise.z,rise.w)-0.4,1.5));
   float x=abs(along-doorAt),y=z-sill;
   // Two leaves, in a frame of stone.
   vec2 in2=clamp((leaf-vec2(x,y))/wide+0.5,0.0,1.0);
-  float gap=clamp((0.02-x)/wide.x+0.5,0.0,1.0)*min(1.0,0.04/wide.x);
-  f.door=in2.x*in2.y*(1.0-0.6*gap)*near;
+  float slit=clamp((0.02-x)/wide.x+0.5,0.0,1.0)*min(1.0,0.04/wide.x);
+  f.door=in2.x*in2.y*(1.0-0.6*slit)*near;
   vec2 frame=clamp((leaf+0.18-vec2(x,y))/wide+0.5,0.0,1.0);
   f.paint*=1.0+0.3*max(frame.x*frame.y-in2.x*in2.y,0.0)*near;
  }
@@ -1616,8 +1624,8 @@ int houseFront(vec3 v,float bendBy,float liftBy,vec2 shiftBy,float perPixel,out 
   ivec4 k=ivec4(here,int(along/6.0),0);f.room=vec3(roomHash(k),roomHash(k.yxzw+7),roomHash(k.zwxy+13));
   return 2;
  }
- float columns=floor(L/(OLD?2.9:HOUSE?3.5:FLATS?3.4:CHURCH?5.0:PUBLIC?2.7:2.8));if(columns<1.0){if(style==0||L<1.9)return 2;columns=1.0;}
- float gap=L/columns,column=min(floor(along/gap),columns-1.0),middle=(column+0.5)*gap,top=below-attic,x=abs(along-middle);
+ if(L<(style==0?2.8:1.9))return 2;
+ float column=min(floor(along/gap),columns-1.0),middle=(column+0.5)*gap,top=below-attic,x=abs(along-middle);
  if(style>0&&top<0.0){
   // Small windows of the attic.
   if((OLD||HOUSE)&&attic>1.1&&fract(more.y*23.3)<0.65){f.pane=over(x,0.3,wide.x)*over(below-attic*0.62,0.24,wide.y)*near;f.room=vec3(1,0.5,0.3);}
@@ -1626,8 +1634,7 @@ int houseFront(vec3 v,float bendBy,float liftBy,vec2 shiftBy,float perPixel,out 
  float row=max(floor(top/s),0.0);
  if(int(row)>=rows)return 2;
  bool ground=int(row)==rows-1;
- // Half a window, and how far its middle is below the storey's top.
- vec2 half2=style==0?vec2(0.55,0.75):OLD?vec2(0.5,clamp(0.24*s,0.65,1.0)):HOUSE?vec2(0.55,0.68):FLATS?vec2(0.8,0.7):CHURCH?vec2(0.5,min(0.2*s,1.9)):vec2(0.62,clamp(0.26*s,0.7,1.1));
+ // How far the middle of a window is below the storey's top.
  float centre=style==0?1.45:CHURCH?0.32*s:s-0.95-half2.y,one=roomHash(ivec4(here,int(column),style)),y=top-row*s;
  // Balconies: some columns of a block of flats; along the top floor of a house.
  bool long2=FLATS&&!ground&&L>7.0&&one<0.45,wood=HOUSE&&row==0.0&&rows>1&&L>6.0&&fract(more.y*17.9)<0.5;
@@ -1654,12 +1661,34 @@ int houseFront(vec3 v,float bendBy,float liftBy,vec2 shiftBy,float perPixel,out 
  f.room=vec3(roomHash(k),roomHash(k.yxzw+7),roomHash(k.zwxy+13));
  f.pane=in1*in3*(1.0-0.8*bar)*near;
  if(OLD||PUBLIC||CHURCH)f.paint=mix(f.paint,vec3(1.18,1.13,1.03),0.6*near*max(over(x,half2.x+0.13,wide.x)*over(up,tall+0.13,wide.y)-in1*in3,0.0));
- // Shutters, open beside the window or closed over it.
+ // Shutters: open beside the window, or closed over it, some not quite: the two
+ // leaves ajar, or their lower half tilted outward. At night most are closed,
+ // each at its own moment of the dusk, and more as people go to bed.
  if((OLD&&fract(more.y*13.7)<0.85)||(HOUSE&&!wood&&fract(more.y*13.7)<0.65)){
-  float w=0.5*half2.x,shut=over(x-half2.x-w-0.03,w,wide.x)*over(up,half2.y,wide.y);
-  if(roomHash(ivec4(here,int(column),int(row)+50))<0.14){shut+=in1*in3;f.pane=0.0;}
-  float slats=1.0-0.25*over(fract(y/0.12)*0.12-0.06,0.025,wide.y);
-  f.paint=mix(f.paint,second*slats,min(shut,1.0)*near);
+  ivec4 own=ivec4(here,int(column),int(row)+50);
+  float when=roomHash(own),how=roomHash(own.yxzw+3),w=0.5*half2.x,glass=in1*in3,slat=mix(over(fract(y/0.12)*0.12-0.06,0.025,wide.y),0.42,smoothstep(0.05,0.11,wide.y));
+  bool night=sunAlt<-1.0-5.0*roomHash(own.zwxy+5);
+  vec3 leaves=second*(1.0-0.25*slat);
+  if(when<(night?mix(0.93,0.5,min(windows/0.55,1.0)):0.16)){
+   // open: the share of the pixel that is left open.
+   float open=0.0;
+   if(how<0.2){float slit=half2.x*mix(0.08,0.3,how*5.0);open=over(x,slit,wide.x);leaves*=along<middle?1.12:0.82;}
+   else if(how<0.4){float hem=half2.y*mix(0.14,0.34,how*5.0-1.0);open=over(up+half2.y-0.5*hem,0.5*hem,wide.y);leaves*=up<0.0?1.15:0.95;leaves*=1.0-0.5*over(up,0.03,wide.y);}
+   leaves*=1.0-0.45*over(x,0.012,wide.x);
+   f.paint=mix(f.paint,leaves,glass*(1.0-open)*near);
+   // Between the slats some light comes out.
+   f.pane*=max(open,0.25*slat);
+  }else if(gap>4.0*half2.x+0.1)f.paint=mix(f.paint,leaves,over(x-half2.x-w-0.03,w,wide.x)*over(up,half2.y,wide.y)*near);
+ }
+ // Roller shutters of flats, let down at night, some not to the bottom.
+ if(FLATS&&fract(more.y*13.7)<0.7){
+  ivec4 own=ivec4(here,int(column),int(row)+50);
+  float how=roomHash(own.yxzw+3);
+  if(sunAlt<-1.0-5.0*roomHash(own.zwxy+5)&&roomHash(own)<mix(0.93,0.5,min(windows/0.55,1.0))){
+   float hem=how<0.35?half2.y*mix(0.2,1.0,how/0.35):0.0,open=hem>0.0?over(up+half2.y-0.5*hem,0.5*hem,wide.y):0.0,rib=mix(over(fract(y/0.06)*0.06-0.03,0.006,wide.y),0.2,smoothstep(0.015,0.04,wide.y));
+   f.paint=mix(f.paint,vec3(0.95,0.92,0.84)*(1.0-0.35*rib),in1*in3*(1.0-open)*near);
+   f.pane*=max(open,0.1*rib);
+  }
  }
  if(long2||wood){
   float across=long2?over(x,0.5*gap-0.12,wide.x):1.0,rail=over(y-s+0.5,0.5,wide.y)*across*near;
@@ -1952,7 +1981,7 @@ uniform highp sampler2D depth,waterMask;
 uniform highp usampler2D coverA,coverB;   // of the two inner rings
 uniform vec2 coverExtent;
 uniform ivec2 coverBlock;                 // 0: without streets; -1: no cover
-uniform float streetShare,streetWet;
+uniform float streetShare,streetWet,sunAlt,windows;
 ${TOWN_GLSL}
 ${FRONT_GLSL}
 ${STREET_GLSL}
