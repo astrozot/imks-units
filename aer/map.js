@@ -7,8 +7,8 @@ import { paintField, gustField, breezeField, fogField, waveFields, arrange, line
 import { pressureFeatures, smoothField, contourFeatures } from './pressure.js';
 
 const COLORS = {
-  light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff', drift: 'rgba(30,44,62,.75)', high: '#a4570f', low: '#35529f', shadow: 'rgba(38,48,66,.36)', light: 'rgba(255,255,255,.35)' },
-  dark: { land: '#20282f', water: '#12181e', shore: '#53626d', border: '#7d8b95', river: '#2b3944', text: '#dfe6ea', halo: '#171d23', drift: 'rgba(240,247,252,.8)', high: '#f2b266', low: '#9db8ff', shadow: 'rgba(0,4,10,.75)', light: 'rgba(214,228,240,.2)' },
+  light: { land: '#f4f2ec', water: '#dbe2e6', shore: '#9fb0bc', border: '#8c8f93', river: '#c8d4dc', text: '#2b3740', halo: '#ffffff', drift: 'rgba(30,44,62,.62)', high: '#a4570f', low: '#35529f', shadow: 'rgba(38,48,66,.36)', light: 'rgba(255,255,255,.35)' },
+  dark: { land: '#20282f', water: '#12181e', shore: '#53626d', border: '#7d8b95', river: '#2b3944', text: '#dfe6ea', halo: '#171d23', drift: 'rgba(240,247,252,.68)', high: '#f2b266', low: '#9db8ff', shadow: 'rgba(0,4,10,.75)', light: 'rgba(214,228,240,.2)' },
 };
 const NAME = ['coalesce', ['get', 'name:latin'], ['get', 'name'], ['get', 'name_en'], ''];
 export function mapStyle(theme) {

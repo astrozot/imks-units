@@ -69,16 +69,19 @@ function boxOf(locates, [[lat0, lon0], [lat1, lon1]]) {
 }
 
 // ---- Gaussian grids ----
+// From the north; the south's are the same. Newton's steps double the right digits, so that after a small one there is nothing left to do.
 export function gaussianLatitudes(n) {
-  return Float64Array.from({ length: 2 * n }, (_, k) => {
-    let x = Math.cos(Math.PI * (k + .75) / (2 * n + .5));
-    for (let turns = 0; turns < 6; turns++) {
+  const out = new Float64Array(2 * n);
+  for (let k = 0; k < n; k++) {
+    let x = Math.cos(Math.PI * (k + .75) / (2 * n + .5)) * (1 - (2 * n - 1) / (64 * n ** 3));
+    for (let turns = 0, step = 1; turns < 6 && Math.abs(step) > 1e-11; turns++) {
       let a = 1, b = x;
       for (let m = 2; m <= 2 * n; m++) { const c = ((2 * m - 1) * x * b - (m - 1) * a) / m; a = b; b = c; }
-      x -= b * (x * x - 1) / (2 * n * (x * b - a));
+      step = b * (x * x - 1) / (2 * n * (x * b - a)); x -= step;
     }
-    return Math.asin(x) / RAD;
-  });
+    out[k] = Math.asin(x) / RAD; out[2 * n - 1 - k] = -out[k];
+  }
+  return out;
 }
 // The places in the rows of ECMWF's older grid N320, from the pole to the equator ("18x2": two rows of 18).
 const N320 = '18 25 36 40 45 50 60 64 72x2 75 81 90 96 100 108 120x2 125 135 144x2 150 160 180x3 192x2 200 216x3 225 240x3 250 256 270x2 288x3 300x2 320x3 324 360x6 375x2 384x2 400x2 405 432x4 450x3 480x5 486 500x3 512x2 540x5 576x6 600x4 640x7 648x2 675x4 720x9 729 750x4 768x4 800x6 810x2 864x11 900x8 960x14 972x2 1000x8 1024x6 1080x14 1125x14 1152x9 1200x18 1215x7 1280x74';

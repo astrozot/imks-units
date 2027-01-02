@@ -114,6 +114,7 @@ assert.equal(windText([windPlace], t0, [46, 9], 500), '500 m: below the ground h
 // The animation's field: east and north components where the wind blows to, bilinear between places.
 const westerly = (lat, lon, speed) => ({ ...windPlace, place: [lat, lon], wind: one(speed), windDirection: one(270) });
 const field = windField([westerly(46, 9, 10), westerly(46, 9.1, 30), westerly(46.1, 9, 10), westerly(46.1, 9.1, 30)], t0, 0);
+import { trails, pace } from '../terra/wind-flow.js';
 const mid = fieldAt(field, 9.05, 46.05);
 assert.ok(Math.abs(mid[0] - 20) < 1e-4 && Math.abs(mid[1]) < 1e-4, `blows east at 20 km/h: ${mid}`);
 assert.ok(Math.abs(fieldAt(field, 9, 46)[0] - 10) < 1e-4);
@@ -137,6 +138,19 @@ assert.deepEqual(windFeatures(field, [20, 45.9, 21, 46.2], 12).features, [], 'a 
 }
 const holed = windField([westerly(46, 9, 10), { ...westerly(46, 9.1, 30), wind: [null, null] }, westerly(46.1, 9, 10), westerly(46.1, 9.1, 30)], t0, 0);
 assert.equal(fieldAt(holed, 9.05, 46.05), null, 'next to a place without wind');
+// The trails of the wind in motion: whole from the start, each link a step long, and as dense everywhere after a move.
+{
+  let seed = 1; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647, W = 800, H = 600, N = 6000;
+  const all = trails((out, x, y) => { if (!(x >= 0 && y >= 0 && x <= W && y <= H)) return false; out[0] = 60; out[1] = 0; out[2] = 40; return true; }, random), at = (k, p) => (all.row(k) * all.count + p) * 4;
+  const spread = () => { const n = new Float64Array(4); for (let p = 0; p < N; p++) { const o = at(0, p), x = all.nodes[o], y = all.nodes[o + 1]; if (x < W && y < H) n[(x >= W / 2) + 2 * (y >= H / 2)]++; } return n; };
+  const long = () => { let n = 0; for (let p = 0; p < N; p++) n += all.nodes[at(0, p)] - all.nodes[at(20, p)] > 40; return n; };
+  all.fit(N, W, H); assert.ok(long() > N * .7, 'whole trails at once'); assert.ok(spread().every(n => n > N * .2));
+  for (let s = 0; s < 200; s++) { all.step(); for (let p = 0; p < N; p += 97) { const a = at(0, p), b = at(1, p), d = all.nodes[a] - all.nodes[b]; if (all.nodes[a + 3]) assert.ok(d > -1e-3 && d < 3.001); } }
+  assert.ok(spread().every(n => n > N * .15), 'they do not run out');
+  // Zoomed out to a quarter in the middle; moved half a screen; zoomed in.
+  for (const m of [[.5, 0, 0, .5, W / 4, H / 4], [1, 0, 0, 1, W / 2, 0], [2, 0, 0, 2, -W / 2, -H / 2]]) { const held = all.nodes[at(0, 0)]; all.fit(N, W, H, m); assert.ok(Number.isFinite(held) && all.count === N && all.nodes.every(Number.isFinite)); assert.ok(spread().every(n => n > N * .2), `even after ${m}: ${spread()}`); assert.ok(long() > N * .4); }
+  assert.ok(pace(5) > 10 && pace(60) > 2 * pace(20) && pace(60) < 80);
+}
 
 // Low cloud: layers below 5,000 m with 30 % cover, merged across small gaps.
 const deck = cloudBands([{ base: 1100, top: 2350, cover: .95 }, { base: 2500, top: 4800, cover: .6 }, { base: 6200, top: 9000, cover: 1 }, { base: 300, top: 600, cover: .2 }]);

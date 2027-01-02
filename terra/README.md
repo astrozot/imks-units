@@ -1114,9 +1114,13 @@ not redrawn (`wind-flow.js`). The wind is interpolated bilinearly between
 the grid's places (`windField`, `fieldAt`) and turned into screen motion on
 a 12 px grid each time the map stops: its direction by projecting a short
 step along it (so bearing and pitch are right), its speed exaggerated to
-1.1 px/s per km/h at any zoom; colours as the arrows'. Up to 5,000 trails of a second each,
-thinner and fainter towards their end, 30 frames a second, drawn with WebGL or, without a graphics
-processor, plainly. They go with the map while it moves. For the battery nothing is
+4 px/s × (km/h)^0.7 at any zoom (less than in proportion, or light winds would be dots); colours as
+the arrows'. A trail for every 85 px² of screen, at most 24,000, each 1.3 seconds long and
+thinner and fainter towards its end. They are whole from the first picture, found going back against
+the wind. They move in steps of 1/20 s and the pictures, up to 60 a second, slide between the steps, so that a busy
+moment does not change their length; the graphics processor (WebGL) gets only each step's new places. Without
+one they are fewer (every 180 px², at most 4,000) and drawn plainly, 30 times a second. They go with the map
+while it moves, and then those gone off it or too many start again where there are none. For the battery nothing is
 drawn while the page is hidden, and they stop after a minute
 without a touch, a move or a new hour (the bar says so; touching the map
 resumes them). It shows the broad flow, not winds bending through valleys and passes.
