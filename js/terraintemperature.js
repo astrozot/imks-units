@@ -9,14 +9,14 @@
 //
 // Tested on stations not used for it: see ACCURACY.md.
 import { readCached, store, weatherOffline } from './weather.js';
-import { CORE, TABLES } from './terraintemperaturedata.js';
+import { CORE, TABLES, LATE } from './terraintemperaturedata.js';
 
 const RAD = Math.PI / 180, DAY = 24 * 3600, NEAR = 1500, FAR = 5000, LARGEST = 6;
 // Of the stations: no further than they go.
 const RANGE = { elevation: [203, 3571], near: [-378, 532], far: [-887, 1059] };
 const clamp = (v, [low, high]) => Math.max(low, Math.min(high, v));
-// [0, 1]: from all of the correction to none, over the fifth day.
-const ofLead = seconds => clamp(5 - seconds / DAY, [0, 1]);
+// [0, 1]: from all of the correction to none, over the eighth day; it was not tested further.
+const ofLead = seconds => clamp(8 - seconds / DAY, [0, 1]);
 const SETS = new Map(Object.entries(TABLES).map(([more, table]) => [more, { ids: [...CORE, ...more.split(',').filter(Boolean)], table }]));
 const EXTRAS = [...new Set([...SETS.keys()].flatMap(k => k.split(',').filter(Boolean)))];
 
@@ -71,12 +71,15 @@ export async function groundAround([lat, lon], tile = download, signal) {
 const median = values => { const v = values.filter(Number.isFinite).sort((a, b) => a - b), i = v.length >> 1; return v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2; };
 // The correction at a place of this elevation with this ground around it:
 // (time in s, { model: °C }, { model: km/h }) → °C, what the temperature is
-// from the corrected models; null where they are not enough.
+// from the corrected models; null where they are not enough. From the fifth day on, when
+// ICON-CH2 and ICON-EU end, from IFS and GFS alone: not while there are finer models too,
+// whose median is as good.
 export function terrainTemperature({ elevation, ground }) {
   const place = [1, clamp(elevation, RANGE.elevation) / 1500, Math.asinh(clamp(elevation - ground.near, RANGE.near) / 50) / 2, Math.asinh(clamp(elevation - ground.far, RANGE.far) / 150) / 2];
   return (time, temperatures, winds) => {
-    if (!CORE.every(id => Number.isFinite(temperatures[id]))) return null;
-    const { ids, table } = SETS.get(EXTRAS.filter(id => Number.isFinite(temperatures[id])).join());
+    const has = id => Number.isFinite(temperatures[id]), late = !CORE.every(has);
+    if (late && !(LATE.ids.every(has) && Object.keys(temperatures).every(id => !has(id) || CORE.includes(id)))) return null;
+    const { ids, table } = late ? LATE : SETS.get(EXTRAS.filter(has).join());
     // The archive has no wind of AROME HD.
     const middle = median(ids.map(id => temperatures[id])), wind = median(ids.filter(id => id !== 'meteofrance_arome_france_hd').map(id => winds[id]));
     if (!Number.isFinite(wind)) return null;

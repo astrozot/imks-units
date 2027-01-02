@@ -165,7 +165,10 @@ much of it is lit and its age at noon, and the dates of the next phases. Rise
 and set are over the panorama's skyline, without trees and buildings: the
 first and the last sight of the upper edge. When a ridge hides the Sun or the
 Moon in between, for two minutes or more, that is a line of its own. It opens
-on the day shown in the forecast. The skylines of the last 12 places are kept
+on the day shown in the forecast. Under the two cards a chart has the Sun through the
+whole year of that day: the hours it is in view over the skyline, and paler those
+when the mountains hide it; a tap (or a drag, or the arrow keys) marks a day with a
+bar and tells its sunrise, its sunset and how long the Sun is in view. The skylines of the last 12 places are kept
 on the device, and there it works without a connection.
 
 **The past**: the button with the clock beside the time goes back to any day and hour,
@@ -201,7 +204,7 @@ so it is made only when the view is opened, and kept on the device; each month o
 
 **Model** (place): temperature, precipitation, clouds, wind and freezing level
 are each the median of the models that have the hour, of eight (ICON-CH1, AROME
-HD, ICON-CH2, ICON-2I, ICON-D2, ICON-EU, IFS, GFS), with its 95% confidence
+HD, ICON-CH2, ICON-2I, ICON-D2, ICON-EU, IFS, GFS), with its 68% confidence
 interval under the temperature, and in brackets for precipitation and wind.
 The weather code has no median: it, and whether it rains or snows, are derived
 from the medians so that all agree (`weatherOf` in `../js/weather.js`: at 0 °C
@@ -211,11 +214,11 @@ the sum of the hours: that would lose a shower the models put at different hours
 Where fewer than four models have the whole day (from the fifth on, about), it is
 the median of ECMWF's 51 ensemble forecasts. "≥ 1 mm" is the share of those 51 with so much in the whole
 day; the chance under each hour is of that hour (or step) only, and of any rain.
-In and around the Alps the median temperature is then corrected for the terrain, up to
-4 days ahead and less and less over the fifth (`../js/terraintemperature.js`,
+In and around the Alps the median temperature is then corrected for the terrain, for
+the whole week, from the fifth day on with IFS and GFS alone (`../js/terraintemperature.js`,
 [how good it is](../ACCURACY.md)): without ICON-CH1, which the archive it was fitted
 on does not have. The list of models then says "adjusted", and the interval
-moves with it. Without ICON-CH2, ICON-EU, IFS and GFS, or without the
+moves with it. Without IFS and GFS, or while finer models are there without ICON-CH2 or ICON-EU, or without the
 ground around the place, it stays the median. Wind is not corrected: that made some
 summits worse.
 With fewer than two models, and for the rest (humidity, visibility, UV), it is
@@ -235,9 +238,20 @@ the models differ, how far ahead the hour is and whether it is in the Alps, fitt
 the forecasts of 2026 and what stations then measured
 ([how good they are](../ACCURACY.md)). They are around the median of the models also
 where a single model is chosen, whose value can then be outside. Rain of an hour that
-is forecast dry is mentioned where 0.5 mm are within its interval. A day's amount has
+is forecast dry is mentioned where 0.5 mm are within its interval of 95 %. The numbers
+are those of 68 % since January 2027: after some days those of 95 % were too wide to be of use; the
+charts have both. A day's amount has
 the interval of the models' totals also where it is the ensemble's median, stretched to
 hold it; the ensemble has no archive to be tested on. Nothing is shown with fewer than two models.
+
+**The next two weeks** (`outlook.js`), under the days: the highest and the lowest temperature and
+the rain of each day from tomorrow, with both intervals. The days that the hours
+cover whole are those of the list. Further ahead they are the medians of ECMWF's 51 ensemble forecasts
+(`loadEnsembleDays` in `../js/weather.js`, kept for 3 hours), with the temperatures moved by the mean
+difference between forecast and ensemble in the first days: the ensemble's 25 km grid
+knows neither the height of the place nor its valley. The width comes from how far the 51 are apart,
+fitted on archived ensembles ([how good it is](../ACCURACY.md)). A tap tells a day's numbers.
+Not for the past. From about the tenth day it is no better than what is usual for the season.
 
 **Panorama**: Terra's renderer, with the real terrain and Sun and the
 forecast's clouds, haze, snow line and rain. The kind, height and amount of
@@ -322,7 +336,7 @@ can be seen are placed first. In rain that hides the mountains theirs do the sam
   rain whole, then two days of rain, of the layer shown and of the last one
   looked at;
   `panorama.js` the skyline; `daychart.js` the chart of a day; `almanac.js` the almanac, with the times of Coelum's
-  (`../js/dayalmanac.js`); `place-time.js` the place's clock; `units.js` the units; `symbols.js`.
+  (`../js/dayalmanac.js`); `sun-year.js` the Sun through the year; `place-time.js` the place's clock; `units.js` the units; `symbols.js`.
 - `stations.js` the networks of stations: one reader each, all giving the same rows, and
   `merge`, which makes one station of a site that several networks have. They are read
   by the page itself, so only those that need no key and allow other sites (CORS):

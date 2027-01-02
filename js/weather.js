@@ -218,6 +218,24 @@ export const loadModelForecast = (place, id, options) => loadOfModels(place, id,
 export const loadEnsemble = (place, options) => loadOfModels(place, 'ensemble', 'ecmwf_ifs025', { precipitation: 'precipitation' }, got => ({
   members: Object.entries(got).filter(([name, list]) => name.startsWith('precipitation') && list?.some(Number.isFinite)).map(([, list]) => list) }), { ...options, ensemble: true });
 
+// The days of the same 51 at a place, of its own time `zone`, as far as they go (about two weeks):
+// { days: [days since 1970], highest, lowest: [[°C]], rain: [[mm]] }, one list a day.
+export async function loadEnsembleDays([lat, lon], { zone = 'GMT', maxAge = 3 * HOUR, offline = false, timeout } = {}) {
+  const k = `${placeKey(lat, lon)},days`, cached = await readCached(k, MODELS_CACHE), stale = cached && { ...cached, stale: true };
+  if (cached && Date.now() - cached.fetched < maxAge) return { ...cached, stale: false };
+  if (isOffline(offline)) { if (stale) return stale; throw new Error('No forecast saved for this place (offline)'); }
+  try {
+    const DAILY = { highest: 'temperature_2m_max', lowest: 'temperature_2m_min', rain: 'precipitation_sum' };
+    const q = new URLSearchParams({ latitude: round(lat, .01).toFixed(4), longitude: round(lon, .01).toFixed(4), daily: Object.values(DAILY).join(','), models: 'ecmwf_ifs025', timezone: zone, forecast_days: '16' });
+    const { daily } = await getJSON(`https://ensemble-api.open-meteo.com/v1/ensemble?${q}`, undefined, timeout);
+    if (!daily?.time?.length) throw new Error('Open-Meteo returned no forecast');
+    const of = name => { const lists = Object.entries(daily).filter(([key]) => key === name || key.startsWith(`${name}_member`)).map(([, list]) => list); return daily.time.map((_, i) => lists.map(list => list[i] ?? null)); };
+    const value = { format: FORMAT, fetched: Date.now(), days: daily.time.map(date => Date.parse(date) / (24 * HOUR)), ...Object.fromEntries(Object.entries(DAILY).map(([ours, theirs]) => [ours, of(theirs)])) };
+    store(k, value, { cacheName: MODELS_CACHE });
+    return { ...value, stale: false };
+  } catch (error) { if (stale) return stale; throw error; }
+}
+
 export function median(values) {
   const v = [...values].sort((a, b) => a - b), i = v.length >> 1;
   return v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2;

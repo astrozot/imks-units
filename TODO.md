@@ -2,7 +2,6 @@
 
 ## Planned
 
-- Aer and Terra: test whether the terrain temperature correction still helps 7 or more days ahead (now whole for 4 days, fading over the 5th). First check which models the forecast archive has for day 7; spread the downloads to spare the Open-Meteo quota.
 - Coelum: weekly and monthly almanac (the daily one is done).
 
 ## Small

@@ -412,9 +412,15 @@ at stations (and, in Switzerland, months) left out of the fit:
 | Switzerland, the other sets of models | 147 | | −12% to −18% | 5 to 16 |
 | Switzerland, 2 days ahead | 45 | 2.10 → 1.78 | −15% | 6 |
 | Switzerland, 4 days ahead | 45 | 2.43 → 2.04 | −16% | 4 |
+| Switzerland, 5 days ahead, IFS and GFS alone | 45 | 3.24 → 2.61 | −20% | 2 |
+| Switzerland, 7 days ahead, IFS and GFS alone | 45 | 3.78 → 3.26 | −14% | 1 |
 | Austria above 700 m, a day ahead, the app's own code | 58 | 2.18 → 1.85 | −15% | 8 |
 
-- It is whole for 4 days and fades out over the fifth; later days are untested.
+- ICON-CH2 and ICON-EU end after 5 days. From then on a fit of its own for IFS and GFS, also on
+  their day-ahead forecasts, corrects the mean of the two (since 2 January 2027; before, the
+  correction faded out over the fifth day). In 22 whole runs, at 13 Alpine stations left out, the error fell by
+  11% at 5 to 6 days and 14% at 6 to 8, as much outside Switzerland as in it. Day 6 was not
+  tested on its own. Valley floors gain little at 7 days (−3%), exposed places most (−24%).
 - In the lowlands around the Alps it was of no use, or made them up to 10%
   worse, so it fades out over 30 km from an outline of the Alps and the Swiss
   Plateau. The French and Italian Alps were hardly tested (Chamonix only).
@@ -432,7 +438,7 @@ spread of the models and the days ahead and is larger in the Alps; wind and
 rain are fitted in square roots, rain as a distribution cut at zero. They were
 fitted on Open-Meteo's archive of 2026 and measurements: day-ahead forecasts at 42
 stations of Europe (gusts and rain at fewer) and, for temperature and wind, about 200 in
-the Swiss and Austrian Alps; 2 and 4 days ahead at 45 Swiss ones; and 22 whole runs up to 8 days.
+the Swiss and Austrian Alps; 2 and 4 days ahead at 45 Swiss ones (for temperature also 5 and 7); and 22 whole runs up to 8 days.
 
 How often the measurement was inside, at stations and in months left out of the fit:
 
@@ -440,7 +446,7 @@ How often the measurement was inside, at stations and in months left out of the 
 |---|---|---|---|
 | Temperature, lowlands | 69% | 95% | 51% |
 | Temperature, Alps | 69% | 95% | 55% |
-| of these, after 5 days | 62 to 68% | 90 to 94% | 26 to 29% |
+| of these, after 5 days | 67 to 70% | 94 to 95% | 32 to 33% |
 | Wind, lowlands | 75% | 96% | 50% |
 | Wind, Alps | 70% | 96% | 51% |
 | of these, exposed places | 50% | 87% | 29% |
@@ -453,14 +459,37 @@ How often the measurement was inside, at stations and in months left out of the 
 - Summits that stand free have more wind than the models say: 13% of the
   measurements were above the interval of 95%. Letting the interval depend on the terrain
   mended that over all stations and made the Austrian ones worse (95%: 89% to 86%), so it does not.
-- Single places can be much worse: at 20 of 249 stations the 95% interval of the
+- Single places can be much worse: at 22 of 249 stations the 95% interval of the
   temperature held less than 85% of the measurements (La Brévine, a cold hollow, 63%).
 - Gusts in the lowlands after 5 days: 90 to 91% for 95%, mostly too high a forecast.
 - ICON-CH1 is not in the archive, and mountains outside the Alps had no stations. The
   later days rest on only 22 runs, from April to December. The highest and the lowest
-  temperature of a day have no interval.
+  temperature of a day have theirs in the outlook, below.
 - A day's rain that is the median of the 51 ensemble forecasts has the interval fitted
-  on the models: no archive of the ensemble was there to test its own.
+  on the models, not its own.
+
+## Aer's outlook of two weeks
+
+ECMWF's ensemble was taken from its open archive for 24 runs of 2026 (every two weeks, at
+0 UTC; 16 of the 51 members; 1, 3, 7, 10 and 14 days ahead) and compared with the highest and the lowest
+temperature of the day at up to 285 stations, and with its rain at about 30. The temperatures are moved by
+what the ensemble differs from the forecast in the first days, here days 1 and 3. Root mean square errors, °C:
+
+| | Ensemble as it is | Moved | Usual for the season |
+|---|---|---|---|
+| Highest, lowlands, 7 / 10 / 14 days | 3.5 / 4.4 / 4.5 | 3.1 / 3.9 / 4.0 | 3.6 / 4.1 / 3.6 |
+| Highest, Alps | 5.7 / 6.1 / 6.7 | 2.7 / 3.8 / 4.6 | 3.3 / 4.3 / 4.1 |
+| Lowest, lowlands | 2.7 / 3.6 / 3.6 | 2.6 / 3.4 / 3.5 | 3.1 / 3.4 / 3.1 |
+| Lowest, Alps | 4.7 / 5.6 / 5.3 | 2.8 / 3.9 / 3.8 | 2.6 / 3.3 / 3.0 |
+
+- "Usual for the season" is a smooth yearly course fitted to the same year, which flatters it. Even so:
+  from about the tenth day the forecast's middle is no better than it.
+- The intervals, at stations and in runs left out of the fit, held 68% and 94% of the measurements, for
+  68 and 95%; on single leads and regions 60 to 83% and 89 to 99%.
+- Rain is that of the ensemble as it is: 7 to 14 days ahead its intervals held 76 to 81% and 89 to 95%
+  (with 16 members; 51 reach somewhat further). It has a wet day too often, 34 to 40% against 25 to 30%.
+- Only 24 runs: the numbers of one lead are uncertain by some tenths of a degree. In the apps the
+  temperatures are moved by up to six days, not two, and the days are those of the place, not of UTC.
 
 ## Terra's avalanche check
 

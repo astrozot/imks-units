@@ -30,6 +30,9 @@ const openMeteo = url => {
   const q = new URL(url).searchParams, names = (q.get('hourly') || '').split(',').filter(Boolean), time = Array.from({ length: 24 * 8 }, (_, i) => start - 24 * 3600 + i * 3600);
   const models = q.get('models') || '';
   if (models.includes(',')) return JSON.stringify({ hourly: { time, ...Object.fromEntries(Object.entries(MODEL_T).flatMap(([id, v]) => [[`temperature_2m_${id}`, v], [`precipitation_${id}`, MODEL_MM[id]], [`weather_code_${id}`, 61], [`wind_speed_10m_${id}`, v + 9], [`wind_direction_10m_${id}`, 270]].map(([name, value]) => [name, time.map((_, i) => id !== 'icon_d2' || SHORT(i) ? value : null)]))) } });
+  // The days of the ensemble, two weeks of them: 6° warmer by day than the forecast is, 3° apart from the first to the last of the 51.
+  if (/ensemble-api/.test(url) && q.get('daily')) { const days = Array.from({ length: 16 }, (_, i) => new Date(Date.parse(new Date(start * 1000).toLocaleDateString('sv', { timeZone: q.get('timezone') })) + i * 864e5).toISOString().slice(0, 10));
+    return JSON.stringify({ daily: { time: days, ...Object.fromEntries(Array.from({ length: 51 }, (_, m) => m ? `_member${String(m).padStart(2, '0')}` : '').flatMap((of, m) => [[`temperature_2m_max${of}`, days.map(() => 13.5 + m * .06)], [`temperature_2m_min${of}`, days.map(() => m * .06)], [`precipitation_sum${of}`, days.map(() => m < 30 ? 2.4 : 0)]])) } }); }
   // The ensemble: 0.1 mm an hour in 30 of its 51 forecasts.
   if (/ensemble-api/.test(url)) return JSON.stringify({ hourly: { time, ...Object.fromEntries(Array.from({ length: 51 }, (_, m) => [`precipitation${m ? `_member${String(m).padStart(2, '0')}` : ''}`, time.map(() => m < 30 ? .1 : 0)])) } });
   if (models in MODEL_T) return JSON.stringify({ hourly: { time, ...Object.fromEntries(names.map(n => [n, time.map((_, i) => n === 'weather_code' || !SHORT(i) ? null : n === 'temperature_2m' ? MODEL_T[models] : n === 'wind_speed_10m' ? 44 : 0)])) } });
@@ -102,7 +105,7 @@ try {
   await page.keyboard.press('Escape'); await page.focus('#open-maps'); await page.keyboard.press('Enter'); assert.deepEqual(await ring(), [false, 'solid', 'rain']);
   assert.ok(await page.evaluate(() => { const { bottom, right } = document.querySelector('#maps').getBoundingClientRect(), d = document.querySelector('#maps'); return bottom < innerHeight && right <= innerWidth && d.scrollHeight <= d.clientHeight && document.activeElement.dataset.layer === 'rain'; }));
   await page.keyboard.press('ArrowDown'); assert.equal(await page.evaluate(() => document.activeElement.dataset.layer), 'radar'); await page.mouse.click(380, 700); assert.ok(!await page.isVisible('#maps')); assert.equal((await state()).layer, 'rain');
-  assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '−5 – 23°', 'the interval of 95 %'); assert.equal(await text('now-sky'), 'Light rain'); assert.match(await text('now-more'), /^0\.4 mm \(0–\d\.\d\) · 60% chance of rain · Wind 18 \(5–60\) km\/h W, gusts 33$/);
+  assert.equal(await text('now-number'), '9°'); assert.equal(await text('now-range'), '3–16°', 'the interval of 68 %'); assert.equal(await text('now-sky'), 'Light rain'); assert.match(await text('now-more'), /^0\.4 mm \(0–\d\.\d\) · 60% chance of rain · Wind 18 \(1[0-7]–[2-5]\d\) km\/h W, gusts 33$/);
   assert.match(await text('legend'), /Rain, mm\/h.*Chance.*WIDE, run of/);
 
   await view('forecast'); assert.ok(await page.isVisible('#view') && !await page.isVisible('#map'));
@@ -164,14 +167,18 @@ try {
   await view('forecast');
   await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-current'), 'true');
   // The day's amount and its chance are of the ensemble where few models have the whole day; its interval is of the models, here far apart.
-  assert.match(await text('days'), /2\.4 mm\s*0–\d\d mm\s*≥ 1 mm: 59%/);
+  assert.match(await text('days'), /2\.4 mm\s*0(\.\d)?–\d+(\.\d)? mm\s*≥ 1 mm: 59%/);
   // Its chart opens under it: a tap goes to an hour, a finger along it too, and another tap on the day closes it.
-  assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-expanded'), 'true'); assert.equal(await page.$eval('.chart', e => e.previousElementSibling.dataset.day === document.querySelector('.d:nth-of-type(2)').dataset.day), true);
-  assert.deepEqual(await page.evaluate(() => ['.temperature .main', '.temperature .band:not(.likely)', '.temperature .band.likely', '.rain .bar', '.rain .whisker.likely', '.wind .band.likely', '.wind .main', '.wind .gusts', '.cursor[visibility=visible]'].map(s => document.querySelectorAll(`.chart ${s}`).length > 0)), Array(9).fill(true));
+  assert.equal(await page.getAttribute('.d:nth-of-type(2)', 'aria-expanded'), 'true'); assert.equal(await page.$eval('#days .chart', e => e.previousElementSibling.dataset.day === document.querySelector('.d:nth-of-type(2)').dataset.day), true);
+  assert.deepEqual(await page.evaluate(() => ['.temperature .main', '.temperature .band:not(.likely)', '.temperature .band.likely', '.rain .bar', '.rain .whisker.likely', '.wind .band.likely', '.wind .main', '.wind .gusts', '.cursor[visibility=visible]'].map(s => document.querySelectorAll(`#days .chart ${s}`).length > 0)), Array(9).fill(true));
   assert.match(await text('days'), /Only 2 models have this whole day/);
-  const drawnChart = await page.locator('.chart svg').boundingBox(), tapAt = share => [drawnChart.x + drawnChart.width * share, drawnChart.y + 60]; await page.mouse.click(...tapAt(.99)); assert.ok((await text('when')).endsWith('23:00'), await text('when'));
-  await page.mouse.move(...tapAt(.8)); await page.mouse.down(); await page.mouse.move(...tapAt(.5), { steps: 4 }); await page.mouse.move(...tapAt(.09), { steps: 4 }); await page.mouse.up(); assert.ok((await text('when')).endsWith('00:00'), await text('when')); assert.equal(await page.locator('.chart').count(), 1);
-  await page.click('.d:nth-of-type(2)'); assert.equal(await page.locator('.chart').count(), 0); assert.ok((await text('when')).endsWith('00:00'), 'closing it leaves the time'); await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); await page.click('.d:nth-of-type(2)');
+  const drawnChart = await page.locator('#days .chart svg').boundingBox(), tapAt = share => [drawnChart.x + drawnChart.width * share, drawnChart.y + 60]; await page.mouse.click(...tapAt(.99)); assert.ok((await text('when')).endsWith('23:00'), await text('when'));
+  await page.mouse.move(...tapAt(.8)); await page.mouse.down(); await page.mouse.move(...tapAt(.5), { steps: 4 }); await page.mouse.move(...tapAt(.09), { steps: 4 }); await page.mouse.up(); assert.ok((await text('when')).endsWith('00:00'), await text('when')); assert.equal(await page.locator('#days .chart').count(), 1);
+  await page.click('.d:nth-of-type(2)'); assert.equal(await page.locator('#days .chart').count(), 0); assert.ok((await text('when')).endsWith('00:00'), 'closing it leaves the time'); await page.click('.d:nth-of-type(2)'); assert.ok((await text('when')).endsWith('12:00')); await page.click('.d:nth-of-type(2)');
+  // The next two weeks, under the days: a tap tells a day's numbers, in the time shown nothing changes.
+  await settle(() => document.querySelectorAll('#outlook circle').length >= 26); const daysAhead = await page.locator('#outlook circle').count() / 2; assert.ok(daysAhead === 14 || daysAhead === 15, String(daysAhead)); assert.equal(await page.locator('#outlook .split').count(), 1);
+  const shownThen = await text('when'), fortnight = await page.locator('#outlook svg').boundingBox(); await page.locator('#outlook svg').click({ position: { x: fortnight.width - 12, y: 60 } });
+  assert.match(await page.textContent('#outlook .told'), /highest \d+° \(\d+–\d+°\), lowest .*° \(.*\) · Rain 2\.4 mm \(0–2\.4\)/); assert.equal(await text('when'), shownThen); assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth));
   await page.click('#to-now'); assert.equal((await state()).time, now.first);
   // Now is the present, to the minute, and goes on with it.
   assert.ok(await page.evaluate(() => A.state().live && Math.abs(A.state().moment - Date.now()) < 5e3));
@@ -354,11 +361,18 @@ try {
   const day = () => page.inputValue('#almanac-day'), today = await page.evaluate(() => new Date(Date.now()).toLocaleDateString('sv', { timeZone: 'Europe/Rome' })); assert.equal(await day(), today);
   await page.click('#day-after'); assert.equal(await day(), new Date(Date.parse(today) + 864e5).toISOString().slice(0, 10)); await page.click('#to-today'); assert.equal(await day(), today);
   await page.fill('#almanac-day', '2026-11-12'); assert.match(await text('almanac-date'), /12 Nov 2026/);
-  const table = () => page.$$eval('#almanac dl div', all => Object.fromEntries(all.map(e => [...e.children].map(c => c.textContent)))), expected = await page.evaluate(async () => {
+  const table = () => page.$$eval('#almanac-cards dl div', all => Object.fromEntries(all.map(e => [...e.children].map(c => c.textContent)))), expected = await page.evaluate(async () => {
     const { dailyAlmanac } = await import('/js/dayalmanac.js'), { skylineTimes } = await import('/aer/almanac.js'), here = [45.8835, 10.8415, 70], d = dailyAlmanac(Date.UTC(2026, 10, 12, 11) / 1000, here, 'Europe/Rome'), [sun, moon] = ['sun', 'moon'].map(body => skylineTimes(body, d.start, d.end, here, az => Math.abs(az - 180) < 8 ? 50 : 10)), at = s => new Date(Math.round(s / 60) * 6e4).toLocaleTimeString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
     return { 'Civil dawn': at(d.civil.rise[0]), Sunrise: at(sun.rise[0]), 'Solar noon': at(d.noon), Sunset: at(sun.set[0]), 'Civil dusk': at(d.civil.set[0]), Moonrise: at(moon.rise[0]), Moonset: at(moon.set[0]) };
   });
   const { 'Sun in view': inView, 'Behind the mountains': behind, ...rest } = await table(); assert.deepEqual(rest, { ...expected, 'First quarter': 'Tue 17 Nov', 'Full Moon': 'Tue 24 Nov', 'Last quarter': 'Tue 1 Dec', 'New Moon': 'Wed 9 Dec' }); assert.match(inView, /^\d h \d\d min$/); assert.match(behind, /^1\d:\d\d–1\d:\d\d$/); assert.match(await text('almanac-note'), /own skyline/); assert.match(await text('almanac-cards'), /Waxing crescent\d+% illuminated3\.\d days old/);
+  // The Sun through the year: no bar until a tap, then the times of that day, the same as on its card.
+  await settle(() => document.querySelector('.year-chart svg')); assert.equal(await page.getAttribute('.year-chart .chosen', 'visibility'), 'hidden'); assert.match(await text('sun-year'), /The Sun through 2026.*Tap a day/);
+  await page.locator('.year-chart').scrollIntoViewIfNeeded(); const plot = await page.locator('.year-chart svg').boundingBox(); await page.mouse.click(plot.x + plot.width * .5, plot.y + 100);
+  assert.equal(await page.getAttribute('.year-chart .chosen', 'visibility'), 'visible'); const told = () => page.$$eval('#sun-year dd', all => all.map(e => e.textContent)), tapped = await text('sun-year');
+  await page.keyboard.press('Home'); for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight'); assert.match(await text('sun-year'), /Sat,? 3 Jan 2026/); assert.notEqual(await text('sun-year'), tapped);
+  const marked = await told(); await page.fill('#almanac-day', '2026-01-03'); const card = await table(); assert.deepEqual(marked, [card.Sunrise, card.Sunset, card['Sun in view']]);
+  await page.fill('#almanac-day', '2026-11-12'); await page.evaluate(() => { document.querySelector('main').scrollTop = 0; });
   // The Moon three days old: lit on the right, dark on the left.
   await settle(() => { const c = document.querySelector('.phase canvas'), g = c.getContext('2d'), at = x => g.getImageData(x, 126, 1, 1).data[0]; return at(246) > at(60) + 40; });
   if (process.env.SHOTS) for (const [scheme, width, height] of [['light', 390, 844], ['dark', 390, 844], ['light', 1280, 800]]) { await page.emulateMedia({ colorScheme: scheme }); await page.setViewportSize({ width, height }); await page.waitForTimeout(200); await page.screenshot({ path: `${process.env.SHOTS}/almanac-${scheme}-${width}.png` }); }

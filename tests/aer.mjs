@@ -8,6 +8,7 @@ import { placeTime, HOUR, DAY } from '../aer/place-time.js';
 import { packAhead, filesFor } from '../aer/pack-ahead.js';
 import { compassMarks, openView, lookUp, nightGain, createQuality, QUALITIES } from '../aer/panorama.js';
 import { toMinute, duration, skylineTimes, skylineAt } from '../aer/almanac.js';
+import { sunYear, sunPath, yearColumns, hoursOf } from '../aer/sun-year.js';
 import { dailyAlmanac } from '../js/dayalmanac.js';
 import { horizontal } from '../js/astro.js';
 import { messages } from '../aer/translations.js';
@@ -93,6 +94,20 @@ assert.equal(duration(31499), '8 h 45 min'); assert.equal(duration(3599), '1 h 0
   assert.ok(before.set.every(s => s < night - 7200) && after.rise.every(s => s > night + 7200)); assert.equal(before.hidden.at(-1)[1], night); assert.equal(after.hidden[0][0], night);
 }
 
+// The Sun through a year: every day as on its own card, also where it does not rise or set and when the clock changes.
+for (const [lat, lon, metres] of [[45.8835, 10.8415, 70], [69.65, 18.96, 10]]) {
+  const clock = placeTime(lat, lon), here = [lat, lon, metres], profile = Float32Array.from({ length: 3600 }, (_, i) => Math.max(0, 10 + 9 * Math.sin(i / 190) + 5 * Math.sin(i / 37))), days = sunYear({ year: 2028, clock, place: here, profile });
+  assert.equal(days.length, 366); assert.ok(days.every((d, i) => d.start * 1000 === clock.at(d.day) && (!i || d.start === days[i - 1].end)));
+  const where = sunPath(days[0].start, days.at(-1).end, here);
+  for (let i = 0; i < 366; i += 15) {
+    const d = days[i], own = skylineTimes('sun', d.start, d.end, here, skylineAt(profile)), noon = d.start + 43200, a = where(noon), b = horizontal('sun', noon, here);
+    assert.ok(Math.abs(a.alt - b.alt) < 2e-4 && Math.abs(a.az - b.az) < 2e-4); assert.ok(Math.abs(d.seen - own.seen) < .5);
+    for (const what of ['rise', 'set', 'hidden']) { const x = d[what].flat(), y = own[what].flat(); assert.equal(x.length, y.length, `${lat} ${i} ${what}`); assert.ok(x.every((v, k) => Math.abs(v - y[k]) < .5)); }
+  }
+  if (lat > 66) { assert.deepEqual([days[0].level.length, days[0].seen], [0, 0]); assert.deepEqual(days[172].level, [[days[172].start, days[172].end]]); assert.deepEqual(hoursOf(days, clock), [0, 24]); }
+  const { x, at } = yearColumns(366, 358); assert.ok([0, 100, 365].every(i => at(x(i)) === i)); assert.deepEqual([at(-50), at(900)], [0, 365]);
+}
+
 // The compass points over the panorama: the one looked at in the middle, its
 // neighbours 45° on either side, east to the right of north, the others unseen.
 {
@@ -161,6 +176,23 @@ assert.equal(nightGain(20), 1); assert.equal(nightGain(-3), 1); assert.ok(nightG
   assert.deepEqual(f.map(Object.keys), [['precipitation', 'temperature', 'wind'], []]);
 }
 
+// The next two weeks: the forecast's own days, then the ensemble moved to them; the chart has them all.
+{
+  const { outlookOf, outlookChart, dayColumns } = await import('../aer/outlook.js'), ordered = v => v.every((x, i) => Number.isFinite(x) && (!i || x >= v[i - 1]));
+  const n = 14, days = Array.from({ length: n + 2 }, (_, i) => 100 + i), fan = (middle, by) => Array.from({ length: 51 }, (_, m) => middle + (m - 25) / 25 * by);
+  const ensemble = { days, highest: days.map((_, i) => i > n ? Array(51).fill(null) : fan(10, .5 + i / 3)), lowest: days.map((_, i) => fan(2, .5 + i / 3)), rain: days.map(() => Array.from({ length: 51 }, (_, m) => m < 30 ? 0 : m - 29)) };
+  const own = new Map([101, 102, 103].map(d => [d, { highest: 13, lowest: 1, rain: { median: 4, interval: [0, 1, 7, 15] } }])), out = outlookOf(ensemble, own, 101);
+  assert.deepEqual([out.length, out[0].day, out.at(-1).day], [n, 101, 114], 'from the day asked, while there are all the numbers'); assert.deepEqual(out.map(d => d.ahead).indexOf(true), 3);
+  assert.equal(out[0].highest.value, 13); assert.ok(Math.abs(out[9].highest.value - 13) < 1e-9 && Math.abs(out[9].lowest.value - 1) < 1e-9, 'moved by what the first days differ');
+  for (const d of out) for (const what of ['highest', 'lowest']) assert.ok(ordered(d[what].interval) && d[what].interval[1] < d[what].value && d[what].interval[2] > d[what].value);
+  assert.ok(out[13].highest.interval[3] - out[13].highest.interval[0] > out[0].highest.interval[3] - out[0].highest.interval[0]);
+  assert.deepEqual(out[0].rain, { value: 4, interval: [0, 1, 7, 15] }); assert.equal(out[9].rain.value, 0); assert.ok(ordered(out[9].rain.interval) && out[9].rain.interval[2] > 10 && out[9].rain.interval[3] < 21);
+  assert.equal(outlookOf(ensemble, new Map(), 101)[0].highest.value, 10, 'nothing to move them to');
+  const svg = outlookChart({ days: out, width: 358, warmth: v => v * 1.8 + 32, holiday: d => d % 7 < 2, text: { title: '<b>"', temperature: 'T', highest: 'h', lowest: 'l', rain: 'R', weekday: () => 'Mon', date: String } });
+  assert.ok(!/NaN|undefined|Infinity|<b>/.test(svg)); assert.deepEqual(['whole', 'likely', 'bar', 'split', 'pick'].map(name => svg.match(new RegExp(`class="${name}"`, 'g')).length), [28, 28, 3, 1, 1]); assert.equal(svg.match(/<circle/g).length, 28);
+  const { x, at } = dayColumns(n, 358); assert.deepEqual([0, 5, 13].map(i => at(x(i))), [0, 5, 13]); assert.deepEqual([at(-9), at(999)], [0, 13]);
+}
+
 // Units: only what is written changes; whole Beaufort numbers begin where the table has them.
 {
   const { setUnits, warmth, warmthBy, windy, inUnits, chartHours, marksOf, WINDS } = await import('../aer/units.js'), { SCALES } = await import('../aer/fields.js');
@@ -202,7 +234,7 @@ for (const [key, list] of Object.entries(messages)) {
   assert.equal(list.length, 4, key); assert.ok(!(key in shared) && !(key in terra), `already there: ${key}`);
   for (const text of list) { assert.ok(text.trim(), key); assert.deepEqual(holes(text), holes(key), key); }
 }
-const source = (await Promise.all(['app.js', 'almanac.js'].map(name => readFile(new URL(`../aer/${name}`, import.meta.url), 'utf8')))).join('\n'), known = key => key in messages || key in shared || key in terra;
+const source = (await Promise.all(['app.js', 'almanac.js', 'sun-year.js'].map(name => readFile(new URL(`../aer/${name}`, import.meta.url), 'utf8')))).join('\n'), known = key => key in messages || key in shared || key in terra;
 for (const [, body] of source.matchAll(/(?:\bt|say)\(((?:[^()]|\([^()]*\))*)\)/g)) for (const [, key] of body.matchAll(/'([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);
 // The stations' page puts units and marks in its calls too: only words are looked for.
 for (const [, key] of (await readFile(new URL('../aer/stations-page.js', import.meta.url), 'utf8')).matchAll(/\b(?:t|say|add)\('([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);

@@ -343,7 +343,7 @@ assert.deepEqual([mid.code, mid.wind], [base.code, base.wind], 'what the models 
 }
 // The temperature corrected for the terrain.
 {
-  const { terrainTemperature, terrainAdjuster, groundAround, inAlps } = await import('../js/terraintemperature.js'), { CORE, TABLES } = await import('../js/terraintemperaturedata.js');
+  const { terrainTemperature, terrainAdjuster, groundAround, inAlps } = await import('../js/terraintemperature.js'), { CORE, TABLES, LATE } = await import('../js/terraintemperaturedata.js');
   for (const [more, table] of Object.entries(TABLES)) assert.ok(table.length === 8 && table.every(row => row.length === 4 * (4 + CORE.length + more.split(',').filter(Boolean).length) && row.every(Number.isFinite)), more);
   assert.equal(Object.keys(TABLES).length, 8); assert.ok([...CORE, ...Object.keys(TABLES).join().split(',').filter(Boolean)].every(id => W.PLACE_MODELS.some(m => m.id === id)));
   assert.deepEqual([[46.95, 7.45], [47.27, 11.39], [47.5, 13.6], [45.9, 6.87], [45.45, 9.2], [48.85, 2.35], [40, -105]].map(p => inAlps(...p)), [1, 1, 1, 1, 0, 0, 0]);
@@ -359,9 +359,13 @@ assert.deepEqual([mid.code, mid.wind], [base.code, base.wind], 'what the models 
   assert.equal(top(night, { ...all, meteoswiss_icon_ch1: 30 }, { ...wind, meteofrance_arome_france_hd: 90 }), top(night, all, wind), 'what it was not fitted on counts for nothing');
   const without = { ...all }; delete without.meteofrance_arome_france_hd; delete without.icon_d2; assert.ok(Number.isFinite(top(night, without, wind)));
   delete without.ecmwf_ifs; assert.equal(top(night, without, wind), null); assert.equal(top(night, all, {}), null);
+  // The later days: IFS and GFS alone, also beside one of the two that end; not without one of them, nor in place of finer models.
+  const two = { ecmwf_ifs: 2, gfs_seamless: 2 }; assert.ok(LATE.table.length === 8 && LATE.table.every(row => row.length === 4 * (4 + LATE.ids.length) && row.every(Number.isFinite)));
+  assert.ok(top(night, two, wind) > 2 && floor(night, two, wind) < 2.5); assert.equal(top(night, { ...two, icon_eu: 9 }, wind), top(night, two, wind));
+  assert.equal(top(night, { ecmwf_ifs: 2 }, wind), null); assert.equal(top(night, { ...two, icon_d2: 2 }, wind), null);
   assert.ok(Math.abs(top(night, { ...all, icon_eu: 60 }, wind) - 2) <= 6, 'never more than 6 °C');
-  // In the forecast: all of it for 4 days, none after the fifth; the kind of precipitation goes with it.
-  const day = 86400, start = night, time = [0, 1, 3.9, 4.5, 5, 6].map(d => start + d * day), flat = v => time.map(() => v), rows = v => ({ temperature: flat(v), precipitation: flat(1), code: flat(61), snowfall: flat(0), cloud: flat(100), wind: flat(10), windDirection: flat(0) });
+  // In the forecast: all of it for 7 days, none after the eighth; the kind of precipitation goes with it.
+  const day = 86400, start = night, time = [0, 1, 6.9, 7.5, 8, 9].map(d => start + d * day), flat = v => time.map(() => v), rows = v => ({ temperature: flat(v), precipitation: flat(1), code: flat(61), snowfall: flat(0), cloud: flat(100), wind: flat(10), windDirection: flat(0) });
   const adjust = (await terrainAdjuster([46.5, 8], { elevation: 3000, tile: async () => ({ size: 512, data: new Uint8ClampedArray(512 * 512 * 4).fill(0).map((_, i) => i % 4 === 0 ? 136 : i % 4 === 1 ? 152 : 0) }) }))(3000, start * 1000);
   const own = { time, ...rows(0), showers: flat(0), rain: flat(1), apparent: flat(-4), freezingLevel: flat(1000) }, f = W.withMedian(own, { time, models: Object.fromEntries(W.PLACE_MODELS.map(m => [m.id, rows(0)])) }, adjust);
   const [a, b, c, half, none, later] = f.adjusted; assert.ok(a > 0 && b > 0 && c > 0 && half > 0 && Math.abs(half) < Math.abs(c) && none === 0 && later === 0, f.adjusted.join());

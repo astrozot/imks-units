@@ -96,7 +96,7 @@ try {
   const reload = async () => { await page.reload(); await page.evaluate(async () => { window.A = await import('/aer/app.js'); }); await page.waitForFunction(() => A.state().hours.some(h => h.maybe)); };
   await view('options'); assert.ok(!await page.isVisible('#upright-row'), 'no lock with a mouse');
   await page.selectOption('#unit-temperature', 'F'); await page.selectOption('#unit-wind', 'kn'); await shot('options');
-  await view('forecast'); assert.equal(await text('now-number'), '48°'); assert.equal(await text('now-range'), '22–73°'); assert.match(await text('now-more'), /Wind 10 \(\d+–\d+\) kn W, gusts 18$/);
+  await view('forecast'); assert.equal(await text('now-number'), '48°'); assert.equal(await text('now-range'), '37–60°'); assert.match(await text('now-more'), /Wind 10 \(\d+–\d+\) kn W, gusts 18$/);
   assert.match(await text('rows'), /°F.*kn/);
   await view('map'); await settle(() => A.state().shown?.amount); await page.click('#open-maps'); await page.click('[data-layer=gusts]'); await settle(() => A.state().shown?.layer === 'gusts'); assert.match(await text('legend'), /Gusts, kn.*1020304060/); await shot('gusts');
   await page.click('#open-maps'); await page.click('[data-layer=temperature]'); await settle(() => A.state().shown?.layer === 'temperature'); assert.match(await text('legend'), /Temperature, °F.*032507090/);

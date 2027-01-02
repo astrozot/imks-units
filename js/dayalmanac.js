@@ -40,10 +40,11 @@ export function dailyAlmanac(time, place, zone) {
 
 // Sample the entire interval, then refine every detected crossing to <0.1 s.
 // Unlike a single rise/set pair this preserves occultations by separate ridges.
-export function visibilityIntervals(body, start, end, place, terrain = null) {
+// `where(t)`: the body's { alt, az }, and dist of the Moon, as `horizontal` has them.
+export function visibilityIntervals(body, start, end, place, terrain = null, where = (t) => horizontal(body, t, place)) {
   const r = horizonRefraction(place[2]);
   const clearance = (t) => {
-    const h = horizontal(body, t, place);
+    const h = where(t);
     const limb = body === 'sun' ? 0.2666 : body === 'moon' ? Math.asin(1737.4 / h.dist) * 180 / Math.PI : 0;
     return h.alt + (terrain ? refraction(h.alt, place[2]) : r) + limb - (terrain ? terrain(h.az) : 0);
   };

@@ -1,0 +1,373 @@
+diff --git a/aer/README.md b/aer/README.md
+index 687ed1f..fbb480a 100644
+--- a/aer/README.md
++++ b/aer/README.md
+@@ -165,7 +165,10 @@ much of it is lit and its age at noon, and the dates of the next phases. Rise
+ and set are over the panorama's skyline, without trees and buildings: the
+ first and the last sight of the upper edge. When a ridge hides the Sun or the
+ Moon in between, for two minutes or more, that is a line of its own. It opens
+-on the day shown in the forecast. The skylines of the last 12 places are kept
++on the day shown in the forecast. Under the two cards a chart has the Sun through the
++whole year of that day: the hours it is in view over the skyline, and paler those
++when the mountains hide it; a tap (or a drag, or the arrow keys) marks a day with a
++bar and tells its sunrise, its sunset and how long the Sun is in view. The skylines of the last 12 places are kept
+ on the device, and there it works without a connection.
+ 
+ **The past**: the button with the clock beside the time goes back to any day and hour,
+@@ -322,7 +325,7 @@ can be seen are placed first. In rain that hides the mountains theirs do the sam
+   rain whole, then two days of rain, of the layer shown and of the last one
+   looked at;
+   `panorama.js` the skyline; `daychart.js` the chart of a day; `almanac.js` the almanac, with the times of Coelum's
+-  (`../js/dayalmanac.js`); `place-time.js` the place's clock; `units.js` the units; `symbols.js`.
++  (`../js/dayalmanac.js`); `sun-year.js` the Sun through the year; `place-time.js` the place's clock; `units.js` the units; `symbols.js`.
+ - `stations.js` the networks of stations: one reader each, all giving the same rows, and
+   `merge`, which makes one station of a site that several networks have. They are read
+   by the page itself, so only those that need no key and allow other sites (CORS):
+diff --git a/aer/aer.css b/aer/aer.css
+index cbd2ab5..75d0e06 100644
+--- a/aer/aer.css
++++ b/aer/aer.css
+@@ -73,6 +73,11 @@ body:is([data-view=almanac],[data-view=climate],[data-view=stations],[data-view=
+ .card dl{margin:0}.card dl div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}.card dt{color:var(--soft)}.card dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+ .phase{display:flex;align-items:center;gap:14px;padding:4px 0 12px}.phase canvas{flex:none;width:84px;height:84px}.phase b,.phase span{display:block}.phase span{color:var(--soft);font-size:14px}
+ .card h3{font-size:14px;margin:14px 0 6px}.card p,#almanac-note{margin:4px 0 10px;font-size:13px;color:var(--soft)}#almanac-note{margin:12px 2px 0}
++/* The Sun through the year (sun-year.js); room for a day's times before one is chosen. */
++#sun-year{--sun:#d99a00;margin-top:12px}#sun-year .keys{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 8px}#sun-year .keys span{display:flex;align-items:center;gap:6px}#sun-year .keys i{width:12px;height:12px;border-radius:3px;background:var(--sun)}#sun-year .keys .level{opacity:.28}
++#sun-year .told{min-height:88px;font-variant-numeric:tabular-nums}#sun-year .told p{margin:4px 0 0}#sun-year .told dl{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:4px}#sun-year .told dl div{display:block;padding:0;border:0}#sun-year .told dt{font-size:13px}#sun-year .told dd{text-align:left;white-space:nowrap}
++.year-chart{touch-action:pan-y;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}.year-chart:empty{height:260px}.year-chart svg{display:block;width:100%}.year-chart text{fill:var(--soft);stroke:none;font-size:11px;font-variant-numeric:tabular-nums}
++.year-chart .view,.year-chart .level{fill:var(--sun);stroke:none}.year-chart .level{fill-opacity:.28}.year-chart .grid{stroke:var(--soft);stroke-opacity:.25;stroke-width:1}.year-chart .cursor{stroke:var(--accent);stroke-width:2}.year-chart circle{fill:var(--accent);stroke:var(--glass);stroke-width:2}
+ #update{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 16px;font-size:14px}#update[hidden]{display:none}#update span{flex:1}#update button{height:36px;padding:0 14px;border-radius:18px;background:var(--ink);color:var(--sheet);font-size:14px;font-weight:600}
+ #view{position:relative;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overflow:hidden;background:linear-gradient(#7d97ab,#b9c8d0 62%,#6d7a80 62%,#5a666c);color:#fff}
+ #view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+diff --git a/aer/almanac.js b/aer/almanac.js
+index 5a4daff..5b41b2a 100644
+--- a/aer/almanac.js
++++ b/aer/almanac.js
+@@ -16,17 +16,24 @@ export const skylineAt = profile => az => { const n = profile.length, x = ((az %
+ // sunrise. `seen`: how long it is in view, s. The search goes past the
+ // midnights, as the Moon may be up, and behind a ridge, at either.
+ const BRIEF = 120, HALF_DAY = 43200;
+-export function skylineTimes(body, start, end, place, terrain) {
+-  const passes = [], hidden = [], inDay = t => t >= start && t < end;
+-  const stillUp = (a, b) => { for (let t = a; t < b; t += 300) if (horizontal(body, t, place).alt < -.8) return false; return horizontal(body, b, place).alt >= -.8; };
+-  let seen = 0;
+-  for (const [a, b] of visibilityIntervals(body, start - HALF_DAY, end + HALF_DAY, place, terrain).intervals) {
+-    seen += Math.max(0, Math.min(b, end) - Math.max(a, start));
++export function skylineTimes(body, start, end, place, terrain) { return inDay(viewOver(body, start - HALF_DAY, end + HALF_DAY, place, terrain), start, end); }
++// The same in two steps, for many days at once (sun-year.js): all from `start` to
++// `end`, { intervals in view, passes from coming out to going for good, gaps
++// behind ridges between them }, then what of it is in a day.
++export function viewOver(body, start, end, place, terrain, where = t => horizontal(body, t, place)) {
++  const passes = [], gaps = [], { intervals } = visibilityIntervals(body, start, end, place, terrain, where);
++  const stillUp = (a, b) => { for (let t = a; t < b; t += 300) if (where(t).alt < -.8) return false; return where(b).alt >= -.8; };
++  for (const [a, b] of intervals) {
+     const last = passes.at(-1);
+-    if (last && stillUp(last[1], a)) { if (a - last[1] >= BRIEF && a > start && last[1] < end) hidden.push([Math.max(start, last[1]), Math.min(end, a)]); last[1] = b; }
++    if (last && stillUp(last[1], a)) { if (a - last[1] >= BRIEF) gaps.push([last[1], a]); last[1] = b; }
+     else passes.push([a, b]);
+   }
+-  return { rise: passes.map(p => p[0]).filter(inDay), set: passes.map(p => p[1]).filter(inDay), hidden, seen };
++  return { intervals, passes, gaps };
++}
++export function inDay({ intervals, passes, gaps }, start, end) {
++  const inside = t => t >= start && t < end;
++  return { rise: passes.map(p => p[0]).filter(inside), set: passes.map(p => p[1]).filter(inside), hidden: gaps.filter(([a, b]) => b > start && a < end).map(([a, b]) => [Math.max(start, a), Math.min(end, b)]),
++    seen: intervals.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, end) - Math.max(a, start)), 0) };
+ }
+ 
+ let picture = null;
+diff --git a/aer/app.js b/aer/app.js
+index 99d7f22..17f8e42 100644
+--- a/aer/app.js
++++ b/aer/app.js
+@@ -1,7 +1,7 @@
+ // Aer: a place's own skyline under the sky to come, and the weather on a
+ // quiet map. One time for everything: the panorama, the numbers and the map
+ // all show the hour under the needle of the strip.
+-import { addMessages, initLanguage, getLanguage, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
++import { addMessages, initLanguage, getLanguage, getLocale, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
+ import { messages as terraMessages, translatedParts } from '../terra/translations.js';
+ import { messages } from './translations.js';
+ import { loadForecast, loadModels, loadModelForecast, loadEnsemble, loadEnsembleDays, withMedian, withModel, totalOf, ensembleTotal, DAY_WET, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
+@@ -33,6 +33,7 @@ import { radarFrames } from '../js/radar.js';
+ import { legendGradient, LEGEND_RATES, legendPosition, PAST as RADAR_NOW } from '../js/radar-core.js';
+ import { compassMarks, createPanorama, openView } from './panorama.js';
+ import { almanacCards } from './almanac.js';
++import { createSunYear } from './sun-year.js';
+ import { landscapeKey, restoreLandscape, saveLandscape, trimLandscapes, forgetLandscape } from './landscapes.js';
+ import { offerUpdates } from '../js/updateoffer.js';
+ 
+@@ -176,6 +177,7 @@ function keepSkyline() {
+   keptSkyline = { profile: Array.from(profile, v => Math.round(v * 100) / 100), ground: Math.round(ground) };
+   remember('skylines', Object.fromEntries([...Object.entries(all).slice(1 - KEEP_SKYLINES), [keyOf(place), keptSkyline]]));
+ }
++const sunYear = createSunYear({ section: $('sun-year'), say, months: () => Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2000, i, 1)).toLocaleDateString(getLocale() ?? 'en-GB', { timeZone: 'UTC', month: 'short' }).replace('.', '')) });
+ const almanacShown = () => document.body.dataset.view === 'almanac';
+ function showAlmanac() {
+   if (!almanacShown()) return;
+@@ -186,6 +188,7 @@ function showAlmanac() {
+   $('almanac-date').textContent = clock.fullDay(clock.at(day, 12));
+   if (field.value !== value) field.value = value;
+   $('almanac-cards').replaceChildren(...almanacCards({ day, clock, place: [place.lat, place.lon, skyline?.ground ?? 0], profile: skyline?.profile ?? null, say }));
++  sunYear.show({ day, clock, place: [place.lat, place.lon, skyline?.ground ?? 0], profile: skyline?.profile ?? null, from });
+   $('almanac-note').textContent = t(skyline ? 'Rise and set are over the place’s own skyline, without trees and buildings.' : skylineFailed ? 'The skyline of this place could not be prepared: no rise and set times.' : 'Preparing the skyline, for the rise and set times…');
+ }
+ const showDay = day => { almanacDay = day; showAlmanac(); };
+diff --git a/aer/index.html b/aer/index.html
+index a7c0b92..08b3f5c 100644
+--- a/aer/index.html
++++ b/aer/index.html
+@@ -54,6 +54,7 @@
+     <section id="almanac" aria-label="Almanac">
+       <div class="dates"><button id="day-before" type="button" aria-label="Previous day" title="Previous day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" stroke-linejoin="round"/></svg></button><div class="date"><b id="almanac-date" translate="no"></b><input id="almanac-day" type="date" min="1900-01-01" max="2100-12-31" aria-label="Almanac date"></div><button id="day-after" type="button" aria-label="Next day" title="Next day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke-linejoin="round"/></svg></button><button id="to-today" type="button">Today</button></div>
+       <div id="almanac-cards" translate="no"></div>
++      <div id="sun-year" class="card" translate="no" hidden></div>
+       <p id="almanac-note" role="status" translate="no"></p>
+     </section>
+     <section id="climate" aria-label="Climate">
+diff --git a/aer/sun-year.js b/aer/sun-year.js
+new file mode 100644
+index 0000000..4b66da8
+--- /dev/null
++++ b/aer/sun-year.js
+@@ -0,0 +1,130 @@
++// The Sun through a year at a place: for every day, when it is in view over the
++// place's own skyline, and when it would be over a level horizon. The chart has the
++// days across and the hours of the place's clock upwards; a tap marks a day with a
++// bar and tells its times, the same as the almanac's.
++import { t } from '../js/i18n.js';
++import { topocentric, siderealTime } from '../js/astro.js';
++import { visibilityIntervals } from '../js/dayalmanac.js';
++import { viewOver, inDay, skylineAt, toMinute, duration } from './almanac.js';
++import { DAY } from './place-time.js';
++
++const RAD = Math.PI / 180, STEP = 3 * 3600, HALF_DAY = 43200;
++// Where the Sun is at any moment from `start` to `end` (s), as `horizontal` of
++// js/astro.js has it, but a hundred times sooner: worked out every three hours, and
++// in between on the cubic through the four nearest. Within 0.0002°, a twentieth of a second.
++export function sunPath(start, end, place) {
++  const from = start - STEP, n = Math.ceil((end - from) / STEP) + 3, turn = new Float64Array(n), dec = new Float64Array(n), sinLat = Math.sin(place[0] * RAD), cosLat = Math.cos(place[0] * RAD);
++  for (let i = 0; i < n; i++) {
++    const at = from + i * STEP, sun = topocentric('sun', at, place);
++    // The hour angle without its even turn of once a day, and without jumps of 360°.
++    const own = siderealTime(at, place[1]) - sun.ra - 360 * ((i * STEP) % 86400) / 86400, last = i ? turn[i - 1] : own;
++    turn[i] = own - 360 * Math.round((own - last) / 360); dec[i] = sun.dec;
++  }
++  return t => {
++    const x = (t - from) / STEP, i = Math.max(1, Math.min(n - 3, Math.floor(x))), f = x - i;
++    const a = -f * (f - 1) * (f - 2) / 6, b = (f + 1) * (f - 1) * (f - 2) / 2, c = -(f + 1) * f * (f - 2) / 2, d = (f + 1) * f * (f - 1) / 6, over = list => a * list[i - 1] + b * list[i] + c * list[i + 1] + d * list[i + 2];
++    const H = (over(turn) + 360 * ((t - from) % 86400) / 86400) * RAD, δ = over(dec) * RAD, sinDec = Math.sin(δ), cosDec = Math.cos(δ), cosH = Math.cos(H);
++    return { alt: Math.asin(sinLat * sinDec + cosLat * cosDec * cosH) / RAD, az: (Math.atan2(-cosDec * Math.sin(H), sinDec * cosLat - cosDec * sinLat * cosH) / RAD + 360) % 360 };
++  };
++}
++// The days of a year: [{ day, start, end, rise, set, hidden, seen (as skylineTimes),
++// view, level: [[from, to]] of the Sun over the skyline and over a level horizon }]. Times in s.
++export function sunYear({ year, clock, place, profile }) {
++  const first = Date.UTC(year, 0, 1) / DAY, count = Date.UTC(year + 1, 0, 1) / DAY - first, starts = Array.from({ length: count + 1 }, (_, i) => clock.at(first + i) / 1000);
++  const from = starts[0] - HALF_DAY, to = starts[count] + HALF_DAY, path = sunPath(from, to, place), over = viewOver('sun', from, to, place, skylineAt(profile), path), level = visibilityIntervals('sun', from, to, place, null, path).intervals;
++  const within = (list, a, b) => list.filter(([x, y]) => y > a && x < b).map(([x, y]) => [Math.max(a, x), Math.min(b, y)]);
++  return Array.from({ length: count }, (_, i) => { const a = starts[i], b = starts[i + 1]; return { day: first + i, start: a, end: b, ...inDay(over, a, b), view: within(over.intervals, a, b), level: within(level, a, b) }; });
++}
++
++const LEFT = 38, RIGHT = 8, TOP = 10, TALL = 230, FOOT = 20;
++const n1 = v => Math.round(v * 10) / 10, n2 = v => Math.round(v * 100) / 100, safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
++// Where the days lie, `width` px wide.
++export const yearColumns = (count, width) => { const w = (width - LEFT - RIGHT) / count; return { w, x: i => LEFT + (i + .5) * w, at: x => Math.max(0, Math.min(count - 1, Math.floor((x - LEFT) / w))) }; };
++// The hour on the place's clock: on the two days it is changed, not the hours gone by.
++const hourIn = (d, clock) => s => s >= d.end ? 24 : d.end - d.start === 86400 ? (s - d.start) / 3600 : clock.hourOf(s * 1000);
++// The hours the chart has: whole threes around all there is of the Sun.
++export function hoursOf(days, clock) {
++  let low = 24, high = 0;
++  for (const d of days) { const hour = hourIn(d, clock); for (const [a, b] of [...d.level, ...d.view]) { low = Math.min(low, hour(a)); high = Math.max(high, hour(b)); } }
++  return low < high ? [Math.floor(low / 3) * 3, Math.ceil(high / 3) * 3] : [0, 24];
++}
++const scale = ([low, high]) => hour => TOP + TALL - (hour - low) / (high - low) * TALL;
++// `months`: their twelve names, short.
++export function yearChart({ days, clock, width, months }) {
++  const { w } = yearColumns(days.length, width), hours = hoursOf(days, clock), y = scale(hours), base = TOP + TALL;
++  // One path for all days: neighbours join without a seam.
++  const area = (name, what) => `<path class="${name}" d="${days.map((d, i) => { const hour = hourIn(d, clock), x = n2(LEFT + i * w), to = n2(LEFT + (i + 1) * w); return d[what].map(([a, b]) => `M${x} ${n1(y(hour(a)))}H${to}V${n1(y(hour(b)))}H${x}Z`).join(''); }).join('')}"/>`;
++  const marks = []; for (let h = hours[0]; h <= hours[1]; h += 3) marks.push(h);
++  const firsts = days.map((d, i) => [new Date(d.day * DAY).getUTCDate(), i]).filter(([date]) => date === 1).map(([, i]) => i);
++  return `<svg viewBox="0 0 ${width} ${base + FOOT}" aria-hidden="true">${area('level', 'level')}${area('view', 'view')}`
++    + marks.map(h => `<path class="grid" d="M${LEFT} ${n1(y(h))}H${width - RIGHT}"/><text x="${LEFT - 6}" y="${n1(y(h) + 3.5)}" text-anchor="end">${String(h).padStart(2, '0')}:00</text>`).join('')
++    + firsts.map((i, m) => `${m ? `<path class="grid" d="M${n1(LEFT + i * w)} ${TOP}V${base}"/>` : ''}<text x="${n1(LEFT + (i + ((firsts[m + 1] ?? days.length) - i) / 2) * w)}" y="${base + 15}" text-anchor="middle">${safe(months[m])}</text>`).join('')
++    + `<g class="chosen" visibility="hidden"></g></svg>`;
++}
++
++const node = (tag, text = '', name = '') => { const e = document.createElement(tag); e.textContent = text; if (name) e.className = name; return e; };
++// The card in the almanac. `months()`: their names in the interface's language.
++export function createSunYear({ section, say, months }) {
++  const title = node('h2'), legend = node('p', '', 'keys'), told = node('div', '', 'told'), chart = node('div', '', 'year-chart');
++  chart.tabIndex = 0; chart.setAttribute('role', 'slider'); section.append(title, legend, told, chart);
++  // `chosen`: the day with the bar (clock.dayOf), or null; `about`: what is shown.
++  let about = null, days = null, key = '', chosen = null, drawn = 0, waiting = 0, grip = null, names = null;
++  const widthNow = () => Math.max(260, section.clientWidth - 32);
++  const indexAt = clientX => { const box = chart.firstElementChild.getBoundingClientRect(); return yearColumns(days.length, drawn).at((clientX - box.left) * drawn / box.width); };
++
++  function tell() {
++    const d = days?.find(d => d.day === chosen), bar = chart.querySelector('.chosen');
++    if (!d) { bar?.setAttribute('visibility', 'hidden'); told.replaceChildren(node('p', t('Tap a day for its times.'))); chart.setAttribute('aria-valuetext', t('Tap a day for its times.')); return; }
++    const { clock } = about, at = s => clock.clock(toMinute(s, d.end)), times = list => list.length ? list.map(at).join(' / ') : '–', date = clock.fullDay(clock.at(d.day, 12));
++    // As on the day's own card.
++    const allDay = !d.seen ? t(d.level.length ? 'Sun behind the mountains all day.' : 'Sun below the horizon all day.') : d.seen > d.end - d.start - 1 ? t('Sun above the horizon all day.') : '';
++    const rows = [[t('Sunrise'), times(d.rise)], [t('Sunset'), times(d.set)], [t('Sun in view'), duration(d.seen)]], dl = node('dl'), behind = d.hidden.length ? `${t('Behind the mountains')} ${d.hidden.map(([a, b]) => `${at(a)}–${at(b)}`).join(' / ')}` : '';
++    for (const [name, value] of rows) { const row = node('div'); row.append(node('dt', name), node('dd', value)); dl.append(row); }
++    told.replaceChildren(node('b', date), allDay ? node('p', allDay) : dl, ...behind ? [node('p', behind)] : []);
++    chart.setAttribute('aria-valuenow', String(d.day - days[0].day + 1)); chart.setAttribute('aria-valuetext', [date, ...allDay ? [allDay] : rows.map(r => r.join(' ')), behind].filter(Boolean).join(', '));
++    const x = n1(yearColumns(days.length, drawn).x(d.day - days[0].day)), y = scale(hoursOf(days, clock)), hour = hourIn(d, clock);
++    bar.innerHTML = `<path class="cursor" d="M${x} ${TOP - 4}V${TOP + TALL}"/>${[...d.rise, ...d.set].map(s => `<circle cx="${x}" cy="${n1(y(hour(s)))}" r="4"/>`).join('')}`;
++    bar.setAttribute('visibility', 'visible');
++  }
++  function draw() {
++    if (!days) return;
++    drawn = widthNow(); names = months();
++    chart.innerHTML = yearChart({ days, clock: about.clock, width: drawn, months: drawn < 420 ? names.map(m => [...m][0].toUpperCase()) : names });
++    chart.setAttribute('aria-valuemin', '1'); chart.setAttribute('aria-valuemax', String(days.length)); tell();
++  }
++  function choose(i) { const day = days[Math.max(0, Math.min(days.length - 1, i))].day; if (day !== chosen) { chosen = day; tell(); } }
++
++  chart.onclick = event => { if (days) choose(indexAt(event.clientX)); };
++  // Dragged sideways the bar follows; a finger that scrolls the page leaves it where it is.
++  chart.onpointerdown = event => { if (event.button === 0) grip = { x: event.clientX, on: false }; };
++  chart.onpointermove = event => {
++    if (!grip || !days) return;
++    if (!grip.on && Math.abs(event.clientX - grip.x) > 6) { grip.on = true; chart.setPointerCapture(event.pointerId); }
++    if (grip.on) choose(indexAt(event.clientX));
++  };
++  chart.onpointerup = chart.onpointercancel = () => { grip = null; };
++  chart.onkeydown = event => {
++    const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -30, PageUp: 30 }[event.key], to = { Home: 0, End: Infinity }[event.key];
++    if (!days || by === undefined && to === undefined || event.metaKey || event.ctrlKey || event.altKey) return;
++    event.preventDefault();
++    const now = chosen === null ? about.day - days[0].day : chosen - days[0].day;
++    choose(to ?? (chosen === null ? now : now + by));
++  };
++  new ResizeObserver(() => { if (days && section.clientWidth && Math.abs(widthNow() - drawn) > 4) draw(); }).observe(section);
++
++  return {
++    // `day`: the almanac's, for its year; `profile`: the skyline, or null while there is none; `from`: which one it is.
++    show({ day, clock, place, profile, from }) {
++      const year = new Date(day * DAY).getUTCFullYear(), next = JSON.stringify([year, place, from]), fresh = next !== key, moved = about && String(about.place.slice(0, 2)) !== String(place.slice(0, 2));
++      about = { day, clock, place };
++      if (moved || chosen !== null && new Date(chosen * DAY).getUTCFullYear() !== year) chosen = null;
++      section.hidden = !profile; if (!profile) { key = ''; days = null; clearTimeout(waiting); return; }
++      title.textContent = say('The Sun through {1}', year); chart.setAttribute('aria-label', title.textContent);
++      legend.replaceChildren(...[['view', 'Sun in view'], ['level', 'Behind the mountains']].map(([name, words]) => { const s = node('span'); s.append(node('i', '', name), t(words)); return s; }));
++      if (!fresh) { if (days) draw(); return; }
++      key = next; clearTimeout(waiting);
++      // After the day's own cards are on the screen.
++      waiting = setTimeout(() => { days = sunYear({ year, clock, place, profile }); draw(); }, 30);
++    },
++  };
++}
+diff --git a/aer/sw.js b/aer/sw.js
+index 6c91aea..551729f 100644
+--- a/aer/sw.js
++++ b/aer/sw.js
+@@ -3,7 +3,7 @@
+ // map tiles and terrain are not handled here: they come from the network, the
+ // browser's cache and the stores of the modules that use them.
+ const VERSION = 'aer-v147';
+-const FILES = ['./', 'index.html', 'aer.css', 'almanac.js', 'app.js', 'climate-charts.js', 'climate-page.js', 'climate.js', 'confidence.js', 'config.js', 'daychart.js', 'fields.js', 'landscapes.js', 'lightning.js', 'map.js', 'observed.js', 'outlook.js', 'pack-ahead.js', 'panorama.js', 'place-time.js', 'pressure.js', 'rain.js', 'satellite.js', 'station-heights.json', 'station-records.js', 'stations-map.js', 'stations-page.js', 'stations.js', 'symbols.js', 'translations.js', 'units.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md',
++const FILES = ['./', 'index.html', 'aer.css', 'almanac.js', 'app.js', 'climate-charts.js', 'climate-page.js', 'climate.js', 'confidence.js', 'config.js', 'daychart.js', 'fields.js', 'landscapes.js', 'lightning.js', 'map.js', 'observed.js', 'outlook.js', 'pack-ahead.js', 'panorama.js', 'place-time.js', 'pressure.js', 'rain.js', 'satellite.js', 'station-heights.json', 'station-records.js', 'stations-map.js', 'stations-page.js', 'stations.js', 'sun-year.js', 'symbols.js', 'translations.js', 'units.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'README.md',
+   // Shared with Terra: the map engine, the forecast pack, search and the panorama.
+   '../terra/vendor/maplibre-gl.js', '../terra/vendor/maplibre-gl.css', '../terra/vendor/maplibre-LICENSE.txt', '../terra/config.js', '../terra/coordinates.js', '../terra/geology-drape-worker.js', '../terra/geology-drape.js', '../terra/geology.js', '../terra/mountain-cover-worker.js', '../terra/mountain-names-worker.js', '../terra/mountain-ring-worker.js', '../terra/mountain-worker.js', '../terra/mountains.js', '../terra/pano-overlay.js', '../terra/pano-phone.js', '../terra/pano-photo.js', '../terra/photo-place.js', '../terra/search.js', '../terra/sky.js', '../terra/stars.js', '../terra/sun.js', '../terra/terrain-source.js', '../terra/translations.js', '../terra/walking.js', '../terra/weather-layers.js', '../terra/weather-pack.js', '../terra/weather-ui.js',
+   '../js/terraintemperature.js', '../js/terraintemperaturedata.js', '../js/startup.js', '../js/drawquality.js', '../js/updateoffer.js', '../js/errorbox.js', '../js/aerialperspective.js', '../js/astro.js', '../js/atmosphere.js', '../js/binarydata.js', '../js/cameradevices.js', '../js/cloudlayer.js', '../js/coelumtime.js', '../js/dayalmanac.js', '../js/deltatshift.js', '../js/geomag.js', '../js/i18n.js', '../js/lakeice.js', '../js/lenscalibration.js', '../js/longterm.js', '../js/moongeometry.js', '../js/moonposition.js', '../js/moons.js', '../js/moonseries.js', '../js/phonecamera.js', '../js/phoneorientation.js', '../js/photometa.js', '../js/precipitation.js', '../js/precision-cio-longterm.js', '../js/precision-cio.js', '../js/precision-nutation.js', '../js/precisionframes.js', '../js/radar-core.js', '../js/radar-worker.js', '../js/radar.js', '../js/refracteddisc.js', '../js/refraction.js', '../js/skyglow.js', '../js/resection.js', '../js/scattering.js', '../js/sgp4.js', '../js/starmotion.js', '../js/terrainfeatures.js', '../js/terrainheights.js', '../js/terrainlakes.js', '../js/terrainlandcover.js', '../js/terrainlandcoverworker.js', '../js/terrainlens.js', '../js/terrainlighting.js', '../js/terrainlod.js', '../js/terrainmesh.js', '../js/terrainmodel.js', '../js/terrainnames.js', '../js/terrainnamesworker.js', '../js/terrainosmwater.js', '../js/nightlights.js', '../js/lampfixtures.js', '../js/buildingheights.js', '../js/roofs.js', '../js/facades.js', '../js/terrainrender.js', '../js/terrainringworker.js', '../js/terraintiles.js', '../js/terrainwater.js', '../js/terrainworker.js', '../js/translations.js', '../js/twopoint.js', '../js/tzlookup.js', '../js/weather.js', '../js/weatherpast.js', '../img/moon.webp'];
+diff --git a/aer/translations.js b/aer/translations.js
+index 8b2a029..f44c0a8 100644
+--- a/aer/translations.js
++++ b/aer/translations.js
+@@ -10,6 +10,8 @@ export const messages = {
+   "Behind the mountains": ["Dietro le montagne", "Derrière les montagnes", "Hinter den Bergen", "Tras las montañas"],
+   "Sun behind the mountains all day.": ["Sole dietro le montagne tutto il giorno.", "Soleil derrière les montagnes toute la journée.", "Sonne den ganzen Tag hinter den Bergen.", "Sol tras las montañas todo el día."],
+   "Sun in view": ["Sole in vista", "Soleil visible", "Sonne sichtbar", "Sol a la vista"],
++  "The Sun through {1}": ["Il Sole nel {1}", "Le Soleil en {1}", "Die Sonne im Jahr {1}", "El Sol en {1}"],
++  "Tap a day for its times.": ["Tocca un giorno per i suoi orari.", "Toucher un jour pour voir ses heures.", "Für die Zeiten eines Tages auf ihn tippen.", "Toca un día para ver sus horas."],
+   "Next phases": ["Prossime fasi", "Prochaines phases", "Nächste Phasen", "Próximas fases"],
+   "Choose a place": ["Scegli un luogo", "Choisir un lieu", "Ort wählen", "Elegir un lugar"],
+   "Heights": ["Quote e altezze", "Altitudes et hauteurs", "Höhen", "Alturas"],
+diff --git a/js/dayalmanac.js b/js/dayalmanac.js
+index c6ff219..271c7fd 100644
+--- a/js/dayalmanac.js
++++ b/js/dayalmanac.js
+@@ -40,10 +40,11 @@ export function dailyAlmanac(time, place, zone) {
+ 
+ // Sample the entire interval, then refine every detected crossing to <0.1 s.
+ // Unlike a single rise/set pair this preserves occultations by separate ridges.
+-export function visibilityIntervals(body, start, end, place, terrain = null) {
++// `where(t)`: the body's { alt, az }, and dist of the Moon, as `horizontal` has them.
++export function visibilityIntervals(body, start, end, place, terrain = null, where = (t) => horizontal(body, t, place)) {
+   const r = horizonRefraction(place[2]);
+   const clearance = (t) => {
+-    const h = horizontal(body, t, place);
++    const h = where(t);
+     const limb = body === 'sun' ? 0.2666 : body === 'moon' ? Math.asin(1737.4 / h.dist) * 180 / Math.PI : 0;
+     return h.alt + (terrain ? refraction(h.alt, place[2]) : r) + limb - (terrain ? terrain(h.az) : 0);
+   };
+diff --git a/tests/aer-browser.mjs b/tests/aer-browser.mjs
+index 687259e..65545a7 100644
+--- a/tests/aer-browser.mjs
++++ b/tests/aer-browser.mjs
+@@ -361,11 +361,18 @@ try {
+   const day = () => page.inputValue('#almanac-day'), today = await page.evaluate(() => new Date(Date.now()).toLocaleDateString('sv', { timeZone: 'Europe/Rome' })); assert.equal(await day(), today);
+   await page.click('#day-after'); assert.equal(await day(), new Date(Date.parse(today) + 864e5).toISOString().slice(0, 10)); await page.click('#to-today'); assert.equal(await day(), today);
+   await page.fill('#almanac-day', '2026-11-12'); assert.match(await text('almanac-date'), /12 Nov 2026/);
+-  const table = () => page.$$eval('#almanac dl div', all => Object.fromEntries(all.map(e => [...e.children].map(c => c.textContent)))), expected = await page.evaluate(async () => {
++  const table = () => page.$$eval('#almanac-cards dl div', all => Object.fromEntries(all.map(e => [...e.children].map(c => c.textContent)))), expected = await page.evaluate(async () => {
+     const { dailyAlmanac } = await import('/js/dayalmanac.js'), { skylineTimes } = await import('/aer/almanac.js'), here = [45.8835, 10.8415, 70], d = dailyAlmanac(Date.UTC(2026, 10, 12, 11) / 1000, here, 'Europe/Rome'), [sun, moon] = ['sun', 'moon'].map(body => skylineTimes(body, d.start, d.end, here, az => Math.abs(az - 180) < 8 ? 50 : 10)), at = s => new Date(Math.round(s / 60) * 6e4).toLocaleTimeString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
+     return { 'Civil dawn': at(d.civil.rise[0]), Sunrise: at(sun.rise[0]), 'Solar noon': at(d.noon), Sunset: at(sun.set[0]), 'Civil dusk': at(d.civil.set[0]), Moonrise: at(moon.rise[0]), Moonset: at(moon.set[0]) };
+   });
+   const { 'Sun in view': inView, 'Behind the mountains': behind, ...rest } = await table(); assert.deepEqual(rest, { ...expected, 'First quarter': 'Tue 17 Nov', 'Full Moon': 'Tue 24 Nov', 'Last quarter': 'Tue 1 Dec', 'New Moon': 'Wed 9 Dec' }); assert.match(inView, /^\d h \d\d min$/); assert.match(behind, /^1\d:\d\d–1\d:\d\d$/); assert.match(await text('almanac-note'), /own skyline/); assert.match(await text('almanac-cards'), /Waxing crescent\d+% illuminated3\.\d days old/);
++  // The Sun through the year: no bar until a tap, then the times of that day, the same as on its card.
++  await settle(() => document.querySelector('.year-chart svg')); assert.equal(await page.getAttribute('.year-chart .chosen', 'visibility'), 'hidden'); assert.match(await text('sun-year'), /The Sun through 2026.*Tap a day/);
++  await page.locator('.year-chart').scrollIntoViewIfNeeded(); const plot = await page.locator('.year-chart svg').boundingBox(); await page.mouse.click(plot.x + plot.width * .5, plot.y + 100);
++  assert.equal(await page.getAttribute('.year-chart .chosen', 'visibility'), 'visible'); const told = () => page.$$eval('#sun-year dd', all => all.map(e => e.textContent)), tapped = await text('sun-year');
++  await page.keyboard.press('Home'); for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight'); assert.match(await text('sun-year'), /Sat,? 3 Jan 2026/); assert.notEqual(await text('sun-year'), tapped);
++  const marked = await told(); await page.fill('#almanac-day', '2026-01-03'); const card = await table(); assert.deepEqual(marked, [card.Sunrise, card.Sunset, card['Sun in view']]);
++  await page.fill('#almanac-day', '2026-11-12'); await page.evaluate(() => { document.querySelector('main').scrollTop = 0; });
+   // The Moon three days old: lit on the right, dark on the left.
+   await settle(() => { const c = document.querySelector('.phase canvas'), g = c.getContext('2d'), at = x => g.getImageData(x, 126, 1, 1).data[0]; return at(246) > at(60) + 40; });
+   if (process.env.SHOTS) for (const [scheme, width, height] of [['light', 390, 844], ['dark', 390, 844], ['light', 1280, 800]]) { await page.emulateMedia({ colorScheme: scheme }); await page.setViewportSize({ width, height }); await page.waitForTimeout(200); await page.screenshot({ path: `${process.env.SHOTS}/almanac-${scheme}-${width}.png` }); }
+diff --git a/tests/aer.mjs b/tests/aer.mjs
+index c266a2d..5a47947 100644
+--- a/tests/aer.mjs
++++ b/tests/aer.mjs
+@@ -8,6 +8,7 @@ import { placeTime, HOUR, DAY } from '../aer/place-time.js';
+ import { packAhead, filesFor } from '../aer/pack-ahead.js';
+ import { compassMarks, openView, lookUp, nightGain, createQuality, QUALITIES } from '../aer/panorama.js';
+ import { toMinute, duration, skylineTimes, skylineAt } from '../aer/almanac.js';
++import { sunYear, sunPath, yearColumns, hoursOf } from '../aer/sun-year.js';
+ import { dailyAlmanac } from '../js/dayalmanac.js';
+ import { horizontal } from '../js/astro.js';
+ import { messages } from '../aer/translations.js';
+@@ -93,6 +94,20 @@ assert.equal(duration(31499), '8 h 45 min'); assert.equal(duration(3599), '1 h 0
+   assert.ok(before.set.every(s => s < night - 7200) && after.rise.every(s => s > night + 7200)); assert.equal(before.hidden.at(-1)[1], night); assert.equal(after.hidden[0][0], night);
+ }
+ 
++// The Sun through a year: every day as on its own card, also where it does not rise or set and when the clock changes.
++for (const [lat, lon, metres] of [[45.8835, 10.8415, 70], [69.65, 18.96, 10]]) {
++  const clock = placeTime(lat, lon), here = [lat, lon, metres], profile = Float32Array.from({ length: 3600 }, (_, i) => Math.max(0, 10 + 9 * Math.sin(i / 190) + 5 * Math.sin(i / 37))), days = sunYear({ year: 2028, clock, place: here, profile });
++  assert.equal(days.length, 366); assert.ok(days.every((d, i) => d.start * 1000 === clock.at(d.day) && (!i || d.start === days[i - 1].end)));
++  const where = sunPath(days[0].start, days.at(-1).end, here);
++  for (let i = 0; i < 366; i += 15) {
++    const d = days[i], own = skylineTimes('sun', d.start, d.end, here, skylineAt(profile)), noon = d.start + 43200, a = where(noon), b = horizontal('sun', noon, here);
++    assert.ok(Math.abs(a.alt - b.alt) < 2e-4 && Math.abs(a.az - b.az) < 2e-4); assert.ok(Math.abs(d.seen - own.seen) < .5);
++    for (const what of ['rise', 'set', 'hidden']) { const x = d[what].flat(), y = own[what].flat(); assert.equal(x.length, y.length, `${lat} ${i} ${what}`); assert.ok(x.every((v, k) => Math.abs(v - y[k]) < .5)); }
++  }
++  if (lat > 66) { assert.deepEqual([days[0].level.length, days[0].seen], [0, 0]); assert.deepEqual(days[172].level, [[days[172].start, days[172].end]]); assert.deepEqual(hoursOf(days, clock), [0, 24]); }
++  const { x, at } = yearColumns(366, 358); assert.ok([0, 100, 365].every(i => at(x(i)) === i)); assert.deepEqual([at(-50), at(900)], [0, 365]);
++}
++
+ // The compass points over the panorama: the one looked at in the middle, its
+ // neighbours 45° on either side, east to the right of north, the others unseen.
+ {
+@@ -219,7 +234,7 @@ for (const [key, list] of Object.entries(messages)) {
+   assert.equal(list.length, 4, key); assert.ok(!(key in shared) && !(key in terra), `already there: ${key}`);
+   for (const text of list) { assert.ok(text.trim(), key); assert.deepEqual(holes(text), holes(key), key); }
+ }
+-const source = (await Promise.all(['app.js', 'almanac.js'].map(name => readFile(new URL(`../aer/${name}`, import.meta.url), 'utf8')))).join('\n'), known = key => key in messages || key in shared || key in terra;
++const source = (await Promise.all(['app.js', 'almanac.js', 'sun-year.js'].map(name => readFile(new URL(`../aer/${name}`, import.meta.url), 'utf8')))).join('\n'), known = key => key in messages || key in shared || key in terra;
+ for (const [, body] of source.matchAll(/(?:\bt|say)\(((?:[^()]|\([^()]*\))*)\)/g)) for (const [, key] of body.matchAll(/'([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);
+ // The stations' page puts units and marks in its calls too: only words are looked for.
+ for (const [, key] of (await readFile(new URL('../aer/stations-page.js', import.meta.url), 'utf8')).matchAll(/\b(?:t|say|add)\('([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);

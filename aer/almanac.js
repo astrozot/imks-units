@@ -16,17 +16,24 @@ export const skylineAt = profile => az => { const n = profile.length, x = ((az %
 // sunrise. `seen`: how long it is in view, s. The search goes past the
 // midnights, as the Moon may be up, and behind a ridge, at either.
 const BRIEF = 120, HALF_DAY = 43200;
-export function skylineTimes(body, start, end, place, terrain) {
-  const passes = [], hidden = [], inDay = t => t >= start && t < end;
-  const stillUp = (a, b) => { for (let t = a; t < b; t += 300) if (horizontal(body, t, place).alt < -.8) return false; return horizontal(body, b, place).alt >= -.8; };
-  let seen = 0;
-  for (const [a, b] of visibilityIntervals(body, start - HALF_DAY, end + HALF_DAY, place, terrain).intervals) {
-    seen += Math.max(0, Math.min(b, end) - Math.max(a, start));
+export function skylineTimes(body, start, end, place, terrain) { return inDay(viewOver(body, start - HALF_DAY, end + HALF_DAY, place, terrain), start, end); }
+// The same in two steps, for many days at once (sun-year.js): all from `start` to
+// `end`, { intervals in view, passes from coming out to going for good, gaps
+// behind ridges between them }, then what of it is in a day.
+export function viewOver(body, start, end, place, terrain, where = t => horizontal(body, t, place)) {
+  const passes = [], gaps = [], { intervals } = visibilityIntervals(body, start, end, place, terrain, where);
+  const stillUp = (a, b) => { for (let t = a; t < b; t += 300) if (where(t).alt < -.8) return false; return where(b).alt >= -.8; };
+  for (const [a, b] of intervals) {
     const last = passes.at(-1);
-    if (last && stillUp(last[1], a)) { if (a - last[1] >= BRIEF && a > start && last[1] < end) hidden.push([Math.max(start, last[1]), Math.min(end, a)]); last[1] = b; }
+    if (last && stillUp(last[1], a)) { if (a - last[1] >= BRIEF) gaps.push([last[1], a]); last[1] = b; }
     else passes.push([a, b]);
   }
-  return { rise: passes.map(p => p[0]).filter(inDay), set: passes.map(p => p[1]).filter(inDay), hidden, seen };
+  return { intervals, passes, gaps };
+}
+export function inDay({ intervals, passes, gaps }, start, end) {
+  const inside = t => t >= start && t < end;
+  return { rise: passes.map(p => p[0]).filter(inside), set: passes.map(p => p[1]).filter(inside), hidden: gaps.filter(([a, b]) => b > start && a < end).map(([a, b]) => [Math.max(start, a), Math.min(end, b)]),
+    seen: intervals.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, end) - Math.max(a, start)), 0) };
 }
 
 let picture = null;

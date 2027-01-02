@@ -15,7 +15,7 @@ const DAY = 864e5, RUN_AGE = 5 * 36e5;
 // in the Alps, the weight of the models' spread; `at`: the four ends, in widths.
 // Wind and gusts are in square roots: a strong wind is off by more.
 const FITS = {
-  temperature: { width: [-.3952, -2.456, .4926, .2777, .5737], at: [-2.5621, -1.1007, 1.2004, 2.4833] },
+  temperature: { width: [-.3355, -2.3786, .3999, .1744, .5742], at: [-2.5673, -1.1065, 1.1919, 2.4543] },
   wind: { root: true, width: [-.776, -2.741, .1358, .4938, .733], at: [-1.732, -.6035, 1.5762, 2.9627] },
   gusts: { root: true, width: [-.7376, -2.7374, .2553, .3688, .4234], at: [-1.9539, -.7239, 1.4865, 2.8788] },
 };

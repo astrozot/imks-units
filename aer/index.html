@@ -54,6 +54,7 @@
     <section id="almanac" aria-label="Almanac">
       <div class="dates"><button id="day-before" type="button" aria-label="Previous day" title="Previous day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" stroke-linejoin="round"/></svg></button><div class="date"><b id="almanac-date" translate="no"></b><input id="almanac-day" type="date" min="1900-01-01" max="2100-12-31" aria-label="Almanac date"></div><button id="day-after" type="button" aria-label="Next day" title="Next day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke-linejoin="round"/></svg></button><button id="to-today" type="button">Today</button></div>
       <div id="almanac-cards" translate="no"></div>
+      <div id="sun-year" class="card" translate="no" hidden></div>
       <p id="almanac-note" role="status" translate="no"></p>
     </section>
     <section id="climate" aria-label="Climate">
@@ -126,8 +127,8 @@
       <h3>Sea</h3>
       <p>The height of the waves is the mean of the highest third: single waves can be twice as high. The arrows show where they go. From Météo-France’s forecast on a 9 km grid, too coarse for bays and harbours; there are no lakes.</p>
       <h3>Temperature</h3>
-      <p>Temperature, rain, clouds and wind of a place are the medians of several forecast models; the small numbers under the temperature, and those in brackets, are a 95% confidence interval: what will be measured is within it about 95 times in 100. Under the hours you can choose a single model: where it has no values, the usual forecast is shown.</p>
-      <p>In the Alps the temperature is then adjusted for the terrain in the first days, from what the models got wrong at 147 Swiss stations in 2026; that of a single model is not.</p>
+      <p>Temperature, rain, clouds and wind of a place are the medians of several forecast models; the small numbers under the temperature, and those in brackets, are a 68% confidence interval: what will be measured is within it about 2 times in 3, and outside it 1 time in 3. Where rain is unlikely but possible, “perhaps up to” is the most in 95 cases out of 100. The chart of a day, opened by a tap, has both intervals. Under the hours you can choose a single model: where it has no values, the usual forecast is shown.</p>
+      <p>In the Alps the temperature is then adjusted for the terrain, for a week, from what the models got wrong at 147 Swiss stations in 2026; that of a single model is not.</p>
       <p>The intervals are from how wrong the forecasts of 2026 were at weather stations in Europe: wider the more the models differ and the further ahead. On exposed summits the wind is often stronger than they say.</p>
       <h3>Hours</h3>
       <p>Under each hour: the temperature and how warm it feels, the rain and its chance, the wind and its gusts, the UV index and the European air quality index, which reaches about five days. Other rows can be added in the options.</p>
@@ -142,7 +143,8 @@
       <div class="ribbon" translate="no"><div id="hours" tabindex="0" role="slider" aria-valuemin="0" aria-valuenow="0"></div><div id="observed-times" tabindex="0" role="slider" aria-label="Radar time" aria-valuemin="0" aria-valuenow="0"></div><i class="needle"></i><div id="rows" class="h" aria-hidden="true"></div></div>
       <label id="model-row" hidden><span>Model</span><select id="model" translate="no"></select></label>
     </section>
-    <section aria-label="Days"><div id="days" translate="no"></div></section>
+    <section aria-label="Days"><div id="days" translate="no"></div>
+    <section id="outlook" translate="no" hidden></section></section>
     <section id="stations" aria-label="Weather stations">
       <div class="stations-head"><h2>Weather stations nearby<small>What they measure now, and how much higher or lower they are</small></h2><button type="button" class="stations-on-map">On the map</button></div>
       <div class="station-list" translate="no"></div>

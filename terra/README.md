@@ -155,7 +155,7 @@ Open-Meteo, at the place's elevation: temperature, precipitation, clouds, wind,
 gusts and freezing level are the medians of the models that cover the place (up
 to 8 in the Alps, 2 outside Europe; `loadMedianForecast`), and a day's
 precipitation is the median of the models' totals. In and around the Alps the
-temperature is then corrected for the terrain, up to 4 days ahead
+temperature is then corrected for the terrain, for the whole week
 (`../js/terraintemperature.js`, [how good it is](../ACCURACY.md)); the note under
 the days says so. The rest (humidity, UV, chance
 of rain…), and everything where the models do not load, is of its best available

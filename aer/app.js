@@ -1,15 +1,16 @@
 // Aer: a place's own skyline under the sky to come, and the weather on a
 // quiet map. One time for everything: the panorama, the numbers and the map
 // all show the hour under the needle of the strip.
-import { addMessages, initLanguage, getLanguage, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
+import { addMessages, initLanguage, getLanguage, getLocale, onLanguageChange, languageOptions, t, setLanguage } from '../js/i18n.js';
 import { messages as terraMessages, translatedParts } from '../terra/translations.js';
 import { messages } from './translations.js';
-import { loadForecast, loadModels, loadModelForecast, loadEnsemble, withMedian, withModel, totalOf, ensembleTotal, DAY_WET, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
+import { loadForecast, loadModels, loadModelForecast, loadEnsemble, loadEnsembleDays, withMedian, withModel, totalOf, ensembleTotal, DAY_WET, forecastHours, PLACE_MODELS, weatherKind } from '../js/weather.js';
 import { loadPastForecast, PAST_SINCE } from '../js/weatherpast.js';
 import { terrainAdjuster } from '../js/terraintemperature.js';
 import { createPrecipitation } from '../js/precipitation.js';
 import { dayChart, columns } from './daychart.js';
 import { intervals, rainInterval, holding, daysAhead } from './confidence.js';
+import { outlookOf, outlookChart, dayColumns } from './outlook.js';
 import { uvCell, airCell } from '../terra/weather-ui.js';
 import { TEMPERATURES, WINDS, HEIGHTS as LENGTHS, setUnits, warmth, windy, windUnit, leastWind, heightUnit, roughly, inUnits, chartHours, marksOf } from './units.js';
 import { rainAt } from '../terra/weather-pack.js';
@@ -32,6 +33,7 @@ import { radarFrames } from '../js/radar.js';
 import { legendGradient, LEGEND_RATES, legendPosition, PAST as RADAR_NOW } from '../js/radar-core.js';
 import { compassMarks, createPanorama, openView } from './panorama.js';
 import { almanacCards } from './almanac.js';
+import { createSunYear } from './sun-year.js';
 import { landscapeKey, restoreLandscape, saveLandscape, trimLandscapes, forgetLandscape } from './landscapes.js';
 import { offerUpdates } from '../js/updateoffer.js';
 
@@ -175,6 +177,7 @@ function keepSkyline() {
   keptSkyline = { profile: Array.from(profile, v => Math.round(v * 100) / 100), ground: Math.round(ground) };
   remember('skylines', Object.fromEntries([...Object.entries(all).slice(1 - KEEP_SKYLINES), [keyOf(place), keptSkyline]]));
 }
+const sunYear = createSunYear({ section: $('sun-year'), say, months: () => Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2000, i, 1)).toLocaleDateString(getLocale() ?? 'en-GB', { timeZone: 'UTC', month: 'short' }).replace('.', '')) });
 const almanacShown = () => document.body.dataset.view === 'almanac';
 function showAlmanac() {
   if (!almanacShown()) return;
@@ -185,6 +188,7 @@ function showAlmanac() {
   $('almanac-date').textContent = clock.fullDay(clock.at(day, 12));
   if (field.value !== value) field.value = value;
   $('almanac-cards').replaceChildren(...almanacCards({ day, clock, place: [place.lat, place.lon, skyline?.ground ?? 0], profile: skyline?.profile ?? null, say }));
+  sunYear.show({ day, clock, place: [place.lat, place.lon, skyline?.ground ?? 0], profile: skyline?.profile ?? null, from });
   $('almanac-note').textContent = t(skyline ? 'Rise and set are over the place’s own skyline, without trees and buildings.' : skylineFailed ? 'The skyline of this place could not be prepared: no rise and set times.' : 'Preparing the skyline, for the rise and set times…');
 }
 const showDay = day => { almanacDay = day; showAlmanac(); };
@@ -708,23 +712,26 @@ function numbers() {
   strip.setAttribute('aria-label', t('Time')); strip.setAttribute('aria-valuemax', String(Math.max(0, hours.length - 1))); strip.setAttribute('aria-valuenow', String(Math.max(0, hours.indexOf(h))));
   const sure = h?.intervals ?? {}, range = $('now-range');
   range.textContent = sure.temperature ? rangeText(...ends(sure.temperature).map(v => Math.round(warmth(v)))) : '';
-  range.title = t('95% confidence interval'); range.setAttribute('aria-label', `${range.title}: ${range.textContent}`);
+  range.title = t('68% confidence interval'); range.setAttribute('aria-label', `${range.title}: ${range.textContent}`);
   showModels(h);
   if (!h) return;
   const chance = Math.round(h.chance ?? 0);
   $('now-number').textContent = h.maybe ? `${chance}%` : `${Math.round(warmth(h.temperature))}°`;
   $('now-sky').textContent = h.maybe ? t('Chance of rain') : skyWords(h.code);
   $('now-more').textContent = h.maybe ? say('{1} of 51 forecasts have rain', Math.round(h.chance * .51))
-    : [(h.precipitation >= .1 || sure.precipitation?.[3] >= POSSIBLE) && `${tenths(h.precipitation)} mm${among(sure.precipitation, tenths)}`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && inUnits(say('Wind {1} km/h {2}, gusts {3}', `${Math.round(windy(h.wind))}${among(sure.wind, windText)}`, compass(h.windDirection), `${Math.round(windy(h.gusts))}${among(sure.gusts, windText)}`))].filter(Boolean).join(' · ');
+    : [(h.precipitation >= .1 || sure.precipitation?.[3] >= POSSIBLE) && `${tenths(h.precipitation)} mm${among(sure.precipitation, tenths) || perhaps(sure.precipitation, text => ` (${text})`)}`, chance >= 10 && say('{1}% chance of rain', chance), h.wind != null && inUnits(say('Wind {1} km/h {2}, gusts {3}', `${Math.round(windy(h.wind))}${among(sure.wind, windText)}`, compass(h.windDirection), `${Math.round(windy(h.gusts))}${among(sure.gusts, windText)}`))].filter(Boolean).join(' · ');
   for (const d of $('days').querySelectorAll('.d')) d.setAttribute('aria-current', String(+d.dataset.day === clock.dayOf(time)));
 }
-// Rain of a dry hour is mentioned where this much (mm) is within the interval.
+// Rain of a dry hour is mentioned where this much (mm) is within the interval of 95 %: that
+// of 68 % has so little of it that it would warn of one wet hour in ten.
 const POSSIBLE = .5;
-// The ends of the interval of 95 % (confidence.js), after a value; nothing where they are alike.
-const ends = interval => [interval[0], interval[3]];
+// The ends of the interval of 68 % (confidence.js), after a value; nothing where they are alike.
+const ends = interval => [interval[1], interval[2]];
 const tenths = mm => mm < .05 ? '0' : mm < 10 ? mm.toFixed(1) : String(Math.round(mm));
 const windText = v => String(Math.round(windy(v)));
 const among = (interval, text) => { const [low, high] = ends(interval ?? [0, 0, 0, 0]).map(text); return low === high ? '' : ` (${low}–${high})`; };
+// Instead, where only the interval of 95 % has rain.
+const perhaps = (interval, put) => interval?.[3] >= POSSIBLE && interval[2] < .05 ? put(say('perhaps up to {1}', tenths(interval[3]))) : '';
 const rangeText = (low, high) => low === high ? '' : low < 0 ? `${low} – ${high}°`.replaceAll('-', '−') : `${low}–${high}°`;
 // The models that have the hour shown, each with its temperature. The one
 // chosen stays chosen where it has none; the median is shown there.
@@ -921,11 +928,50 @@ function render() {
     // they agree on rain but not on the hour, no hour may be wet: showers, then.
     const { total, many, interval } = totalsOf(own), mm = total?.median ?? own.reduce((sum, h) => sum + h.precipitation, 0), at = pictureTime(d), T = own.map(h => warmth(h.temperature)), over = past === null && d < today;
     const hour = mm >= .5 ? own.reduce((a, b) => b.precipitation > a.precipitation ? b : a) : own.reduce((a, b) => Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a);
-    const code = mm >= .5 && hour.precipitation < .1 ? (hour.temperature <= 1 ? 85 : 80) : hour.code, range = mm >= .1 || interval?.[3] >= POSSIBLE ? among(interval, tenths) : '';
-    return `<button type="button" class="d" data-day="${d}">${name}<span class="thumb"></span>${symbol(code, mm >= .5 || hour.day)}<small>${amountText(mm)}${range && `<i>${range.trim().slice(1, -1)} mm</i>`}${over ? '' : many ? many.chance >= 10 ? `<i>≥ ${DAY_WET} mm: ${Math.round(many.chance)}%</i>` : '' : most >= 10 ? `<i>${say('{1}% chance', most)}</i>` : ''}</small><span class="t"><b>${Math.round(Math.max(...T))}°</b><small>${Math.round(Math.min(...T))}°</small></span></button>`;
+    const code = mm >= .5 && hour.precipitation < .1 ? (hour.temperature <= 1 ? 85 : 80) : hour.code, range = (mm >= .1 || interval?.[3] >= POSSIBLE) && among(interval, tenths).trim().slice(1, -1) || perhaps(interval, text => text);
+    return `<button type="button" class="d" data-day="${d}">${name}<span class="thumb"></span>${symbol(code, mm >= .5 || hour.day)}<small>${amountText(mm)}${range && `<i>${range} mm</i>`}${over ? '' : many ? many.chance >= 10 ? `<i>≥ ${DAY_WET} mm: ${Math.round(many.chance)}%</i>` : '' : most >= 10 ? `<i>${say('{1}% chance', most)}</i>` : ''}</small><span class="t"><b>${Math.round(Math.max(...T))}°</b><small>${Math.round(Math.min(...T))}°</small></span></button>`;
   }).join('');
-  showPictures(); showChart();
+  showPictures(); showChart(); showOutlook();
 }
+// The next two weeks, under the days, from tomorrow: outlook.js. Always of the
+// median, also where a single model is shown. A tap, or a finger along it, tells a day's numbers.
+let ensembleDays = null, outlook = [], outlookDay = null;
+async function loadOutlook(mine, at) {
+  let got = null;
+  try { got = await loadEnsembleDays(at, { zone: clock.zone, timeout: 12000 }); } catch (error) { console.warn('Outlook:', error); }
+  if (mine !== visit || !got || got.fetched < Date.now() - DAY) return;
+  ensembleDays = got; showOutlook();
+}
+function showOutlook() {
+  const box = $('outlook'), today = clock.dayOf(Date.now()), whole = new Map(), by = new Map();
+  for (const h of hours) if (!h.maybe) { const d = clock.dayOf(h.t); if (!by.has(d)) by.set(d, []); by.get(d).push(h); }
+  for (const [d, own] of by) {
+    const [start, end] = dayEnds(d); if (own.length < (end - start) / HOUR) continue;
+    const { total, many, interval } = totalsOf(own), T = own.map(h => h.median ?? h.temperature), rain = total ?? totalOf(own.map(h => h.amounts)) ?? many;
+    whole.set(d, { highest: Math.max(...T), lowest: Math.min(...T), rain: rain && interval && { median: rain.median, interval: holding(interval, rain.median) } });
+  }
+  outlook = ensembleDays && past === null && hours.length ? outlookOf(ensembleDays, whole, today + 1) : [];
+  box.hidden = outlook.length < 7;
+  if (box.hidden) { box.replaceChildren(); return; }
+  if (!outlook.some(d => d.day === outlookDay)) outlookDay = null;
+  const noon = d => clock.at(d, 12), weekend = d => [0, 6].includes(new Date(d * DAY).getUTCDay());
+  box.innerHTML = `<h2>${t('The next two weeks')}</h2><div class="chart">${outlookChart({ days: outlook, width: Math.max(300, Math.min(720, ($('days').clientWidth || 390) - 32)), warmth, holiday: weekend,
+    text: { title: `${t('The next two weeks')}: ${t('Temperature')}, ${t('Rain')}`, temperature: inUnits('°C'), highest: t('highest'), lowest: t('lowest'), rain: t('Rain, mm'), weekday: d => clock.weekday(noon(d)).replace('.', '').slice(0, 3), date: d => String(new Date(d * DAY).getUTCDate()) } })}<p class="told" aria-live="polite"></p><p>${t('Dots and bars: the middle of the forecasts. What will be measured is within the thick strokes 68 times in 100, within the thin ones 95. After the dashed line only ECMWF’s 51 forecasts go on; from about the tenth day they say little more than what is usual for the season.')}</p></div>`;
+  tellOutlook();
+}
+function tellOutlook() {
+  const i = outlook.findIndex(d => d.day === outlookDay), d = outlook[i], svg = $('outlook').querySelector('svg'), pick = svg.querySelector('.pick');
+  pick.setAttribute('visibility', d ? 'visible' : 'hidden'); if (d) pick.setAttribute('transform', `translate(${(i * dayColumns(outlook.length, svg.viewBox.baseVal.width).w).toFixed(1)} 0)`);
+  const degrees = ({ value, interval }) => { const [low, high] = ends(interval).map(v => Math.round(warmth(v))); return `${Math.round(warmth(value))}° (${rangeText(low, high) || `${low}°`})`.replaceAll('-', '−'); };
+  $('outlook').querySelector('.told').textContent = !d ? t('Tap a day for its numbers.') : `${clock.day(clock.at(d.day, 12))}: ${t('highest')} ${degrees(d.highest)}, ${t('lowest')} ${degrees(d.lowest)} · ${t('Rain')} ${tenths(d.rain.value)} mm${among(d.rain.interval, tenths) || perhaps(d.rain.interval, text => ` (${text})`)}`;
+}
+function outlookAt(clientX) {
+  const svg = $('outlook').querySelector('svg'), box = svg?.getBoundingClientRect(); if (!box?.width) return;
+  const wide = svg.viewBox.baseVal.width, d = outlook[dayColumns(outlook.length, wide).at((clientX - box.left) * wide / box.width)].day;
+  if (d !== outlookDay) { outlookDay = d; tellOutlook(); }
+}
+$('outlook').onclick = event => { if (event.target.closest('svg')) outlookAt(event.clientX); };
+$('outlook').onpointermove = event => { if (event.buttons && event.target.closest('svg')) outlookAt(event.clientX); };
 // The chance of rain at the place, for the hours each step covers, and as
 // steps of its own past the last hour.
 async function addChance(list, mine) {
@@ -1023,7 +1069,7 @@ for (const field of [$('past-time'), $('back-time')]) {
 }
 async function load({ keepTime = false } = {}) {
   const mine = ++visit, at = [place.lat, place.lon];
-  hours = []; azimuth = null; note = ''; if (!keepTime) openDay = null;
+  hours = []; ensembleDays = null; outlookDay = null; azimuth = null; note = ''; if (!keepTime) openDay = null;
   for (const { url } of noonPictures.values()) URL.revokeObjectURL(url);
   noonPictures = new Map(); panorama.close(); pano.classList.remove('drawn'); falling.update(null);
   elevation = null; then = null; clock = placeTime(...at); stationsPage.update(); climatePage.update(); showPast(); watched()?.render(); keptSkyline = remembered('skylines', {})[keyOf(place)] ?? null; skylineFailed = false; showAlmanac(); render(); showFavourites(); numbers(); viewNote(); borrowed = false; panorama.prepare(at, painted(showLast(mine)));
@@ -1044,7 +1090,7 @@ async function load({ keepTime = false } = {}) {
   if (!hours.length) { $('now-sky').textContent = t('No forecast here'); panorama.open(at, null, past !== null); return; }
   if (!keepTime) live = true;
   render(); sameTime();
-  showKept(mine);
+  showKept(mine); if (past === null) loadOutlook(mine, at);
   panorama.open(at, forecast, past !== null);
   try { await addChance(hours, mine); } catch (error) { console.warn('Chance of rain:', error); }
   if (mine === visit) { render(); sameTime(); }
@@ -1075,7 +1121,7 @@ async function refresh() {
   try { await addChance(next, mine); } catch (error) { console.warn('Chance of rain:', error); }
   if (mine !== visit) return;
   loaded = start; tried = 0;
-  swap(next); panorama.refresh(at, forecast); settled();
+  swap(next); panorama.refresh(at, forecast); settled(); loadOutlook(mine, at);
 }
 // The present goes on: the sky, and the strip under its needle, every minute.
 function tick() {
