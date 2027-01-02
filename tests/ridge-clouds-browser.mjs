@@ -44,6 +44,8 @@ try {
     const dark = { backdrop: { canvas: black, version: 2 } };
     result.clear = night({ ...dark, clouds: null }); result.cloudy = night(dark); result.low = night({ ...dark, clouds: { ...overcast, layers: [{ ...overcast.layers[0], base: 60, top: 400 }] } });
     result.rain = night({ ...dark, precipitation: { ...falling, rain: 3 } }); result.snow = night({ ...dark, snow: { line: -500, width: 60, south: 0 } });
+    // The same clear night again, after one with clouds: the lamps' pass leaves the ground's classes, integers, where the clouds' texture was.
+    lit.c.getContext('webgl2').getError(); result.cleared = night({ ...dark, clouds: null }); result.clearedError = lit.c.getContext('webgl2').getError();
     // Fog: the mean light of the sky and of the mountain on either side of the ridge, and how much the picture varies there.
     const white = document.createElement('canvas'); white.width = white.height = 8; const gw = white.getContext('2d'); gw.fillStyle = '#4060ff'; gw.fillRect(0, 0, 8, 8);
     const fog = (visibility, more = {}, scene = plain, when = noon, alt = 60, across = .1) => { const s = look(scene, when, alt, { resolution: 1.5, clouds: null, backdrop: { canvas: white, version: 3 }, precipitation: { active: false, rain: 0, snow: 0, visibility }, ...more }), rows = []; for (let y = s.h * .45 | 0; y < s.h * .75; y++) { const o = (y * s.w + (s.w * across | 0)) * 4; rows.push([s.p[o], s.p[o + 1], s.p[o + 2]]); } let jump = 0; for (let k = 1; k < rows.length; k++) jump = Math.max(jump, ...rows[k].map((v, c) => Math.abs(v - rows[k - 1][c]))); return { jump, middle: rows[rows.length >> 1] }; };
@@ -62,6 +64,7 @@ try {
   const text = JSON.stringify(out);
   assert.equal(out.error, 0, text); assert(out.sky > 1000, `the sky shows without clouds (${text})`);
   for (const [scale, n] of Object.entries(out.bare)) assert.equal(n, 0, `no bare sky along the ridge at ${scale}× (${text})`);
+  assert.equal(out.clearedError, 0, `a clear night after a cloudy one is drawn (${text})`); assert.deepEqual(out.cleared, out.clear, `and as before it (${text})`);
   for (const k of ['cloudy', 'low']) for (const side of ['left', 'right']) assert(out[k][side] > out.clear[side] * .85, `the lamps before the clouds (${k}, ${side}: ${text})`);
   for (const side of ['left', 'right']) assert(out.rain[side] > out.clear[side] * .9, `and in rain, with a wider glow (${side}: ${text})`);
   assert(out.snow.ground > out.cloudy.ground * 1.15, `snow throws back more light (${text})`);

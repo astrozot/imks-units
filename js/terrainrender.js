@@ -3555,7 +3555,9 @@ export function createTerrainRenderer(canvas, { antialias = true, shadowStep = 0
       for(const [name,v] of Object.entries({right:rotation.slice(0,3),up:rotation.slice(3,6),forward:rotation.slice(6,9)}))gl.uniform3fv(u(post,name),v);
       gl.uniform2f(u(post,'size'),W,H);gl.uniform1f(u(post,'radius'),radius);gl.uniform1i(u(post,'gnomonic'),gnomonic);
       gl.uniform1i(u(post,'hasClouds'),hasClouds);gl.uniform1i(u(post,'cloudsLaid'),cloudsLaid);
-      if(hasClouds){gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);gl.uniform1i(u(post,'clouds'),3);}
+      // Also without clouds: what the lamps' pass left there, the ground's classes, are
+      // integers, and with such a texture in a sampler's place nothing at all is drawn.
+      gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,hasClouds?cloudTexture:null);gl.uniform1i(u(post,'clouds'),3);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,hasClouds?depth:null);gl.uniform1i(u(post,'cloudDepth'),4);
       for (const [i, tex] of [shown.image, shown.depth].entries()) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u(post, i ? 'depth' : 'image'), i); }
       gl.uniform1i(u(post, 'outlines'), outlines);gl.uniform1f(u(post,'lampGain'),lightsOn?brightened:0);gl.uniform1i(u(post,'edgeAA'),antialias===true);
