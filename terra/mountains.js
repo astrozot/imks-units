@@ -1,3 +1,4 @@
+import { atLeast } from '../js/textsize.js';
 import { createPrecipitation, precipitationState, shownThrough, streetWetness } from '../js/precipitation.js';
 import { createTerrainRenderer } from '../js/terrainrender.js';
 import { skyglowAt } from '../js/skyglow.js';
@@ -528,8 +529,8 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
   // A compass scale along the bottom, refined as the view grows or zooms in.
   const drawCompass = (g, W, bottom, radius, rotation, gnomonic) => {
     const y = bottom - 4;
-    g.save(); g.textAlign = 'center'; g.font = '600 11px system-ui, sans-serif';
-    const font = cardinal => `${cardinal ? '600 11' : '500 10'}px system-ui, sans-serif`;
+    g.save(); g.textAlign = 'center'; g.font = `600 ${atLeast(11)}px system-ui, sans-serif`;
+    const font = cardinal => `${cardinal ? `600 ${atLeast(11)}` : `500 ${atLeast(10, 12)}`}px system-ui, sans-serif`;
     const scale = compassScale(W, radius, rotation, (text, cardinal) => {
       g.font = font(cardinal); return g.measureText(text).width;
     }, gnomonic);
@@ -543,7 +544,7 @@ export function mountainViewer({ search = null, unlabelledNames = null, position
     }
     // The current bearing, centred over the scale.
     const text = `${compassName(az)} ${Math.round((az % 360 + 360) % 360)}°`;
-    g.font = '700 12px system-ui, sans-serif'; g.textAlign = 'center'; g.shadowBlur = 0;
+    g.font = `700 ${atLeast(12)}px system-ui, sans-serif`; g.textAlign = 'center'; g.shadowBlur = 0;
     const w = g.measureText(text).width + 16;
     g.fillStyle = 'rgba(15,25,22,.62)'; g.beginPath(); g.roundRect(W / 2 - w / 2, y - 50, w, 20, 10); g.fill();
     g.fillStyle = '#fff'; g.fillText(text, W / 2, y - 35.5);

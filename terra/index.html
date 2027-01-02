@@ -8,6 +8,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="Hiking and cycling maps that work offline, with mountain panoramas from anywhere.">
   <title>Terra</title>
+  <script>
+    // The size of the text before anything is drawn; then app.js (updateSettings).
+    (() => {
+      let text; try { text = JSON.parse(localStorage.getItem('terra:settings'))?.textSize; } catch { /* private mode */ }
+      document.documentElement.dataset.text = text === 'small' ? 'small' : 'normal';
+    })();
+  </script>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-180.png">
@@ -463,6 +470,7 @@
       <p class="hint">Draws the skyline and its names onto a photo you took, lined up from the photo’s place, direction and lens. To take one now, open the panorama’s camera and press the shutter.</p>
       <div class="group">
         <label class="row"><span>Language</span><select id="language" data-language aria-label="Language"></select></label>
+        <label class="row"><span>Text size</span><select id="text-size"><option value="small">Small</option><option value="normal">Normal</option></select></label>
       </div>
       <div class="actions"><button id="open-corrections" type="button"><svg aria-hidden="true"><use href="#i-edit"/></svg>My corrections</button><button id="reset-colors" type="button">Restore path colours</button><button id="open-credits" type="button">Credits &amp; details</button></div>
     </div>

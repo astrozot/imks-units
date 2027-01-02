@@ -306,7 +306,7 @@ function updateSettings() {
   remember('settings', settings);
   if (rockShown && !(settings.geology && settings.geologyStyle === 'rocks')) rockShown = null;
   const t = theme(settings.template), root = document.documentElement;
-  root.dataset.theme = t.ui;
+  root.dataset.theme = t.ui; root.dataset.text = $('text-size').value = settings.textSize;
   document.querySelector('meta[name="theme-color"]').content = t.ui === 'dark' ? '#1b1d1b' : '#1f4a3f';
   for (const button of $('templates').querySelectorAll('button')) button.setAttribute('aria-checked', String(button.dataset.template === settings.template));
   for (const key of ['hiking', 'track']) $(`${key}-key`).classList.toggle('solid', isSolid(t.dashes[key]));
@@ -374,6 +374,7 @@ $('interval').onchange = event => {
   settings.interval = Number(event.target.value); updateSettings();
   contourSpec = contourSource(); map?.getSource('contour')?.setTiles(contourSpec.tiles);
 };
+$('text-size').onchange = event => { settings.textSize = event.target.value; updateSettings(); viewer.redraw(); planner.refresh(); };
 $('walking').onchange = event => { settings.walking = event.target.value; updateSettings(); learner.settingsChanged(); planner.refresh(); };
 // Pace: a slider over PACES, ½ to 2 in roughly even ratios (a log scale).
 // The one on snow follows the other until it is moved; a learned one (pace-ui.js)

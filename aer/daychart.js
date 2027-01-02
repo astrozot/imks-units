@@ -3,7 +3,8 @@
 // are the forecast shown; around them, the darker shading and the thicker strokes
 // on the bars are the intervals of 68 %, the lighter and the thinner those of 95 %
 // (confidence.js). An SVG string, for app.js.
-const LEFT = 30, RIGHT = 8, TITLE = 20, GAP = 10, FOOT = 18;
+import { sized } from '../js/textsize.js';
+const left = () => sized(30, 34), head = () => sized(20, 23), RIGHT = 8, GAP = 10, FOOT = 18;
 const PANELS = { temperature: 92, rain: 58, wind: 66 };
 const n1 = v => Math.round(v * 10) / 10;
 
@@ -16,8 +17,8 @@ export function scaleOf(low, high, count = 3) {
 // Where the hours lie, `width` px wide: each in the middle of its own column
 // (23 or 25 of them when the clock changes).
 export function columns(start, end, width) {
-  const n = Math.round((end - start) / 36e5), w = (width - LEFT - RIGHT) / n;
-  return { n, w, x: t => LEFT + ((t - start) / 36e5 + .5) * w, timeAt: x => start + Math.max(0, Math.min(n - 1, Math.floor((x - LEFT) / w))) * 36e5 };
+  const n = Math.round((end - start) / 36e5), w = (width - left() - RIGHT) / n;
+  return { n, w, x: t => left() + ((t - start) / 36e5 + .5) * w, timeAt: x => start + Math.max(0, Math.min(n - 1, Math.floor((x - left()) / w))) * 36e5 };
 }
 // Runs of neighbouring hours for which `value` gives something: [[hour, value]].
 function runs(hours, value) {
@@ -40,8 +41,8 @@ export function dayChart({ hours, start, end, width, text, least = 10 }) {
   let top = 0, body = '';
   // One panel: its title, its marks, and what `draw(y)` puts on them.
   const panel = (name, title, scale, draw) => {
-    const tall = PANELS[name], base = top + TITLE + tall, y = v => base - (v - scale.low) / (scale.high - scale.low) * tall;
-    body += `<g class="${name}"><text class="title" x="0" y="${top + 12}">${title}</text>` + scale.marks.map(v => `<path class="grid${v === 0 ? ' zero' : ''}" d="M${LEFT} ${n1(y(v))}H${width - RIGHT}"/><text x="${LEFT - 6}" y="${n1(y(v) + 3.5)}" text-anchor="end">${String(v).replace('-', '−')}</text>`).join('') + draw(y) + '</g>';
+    const tall = PANELS[name], base = top + head() + tall, y = v => base - (v - scale.low) / (scale.high - scale.low) * tall;
+    body += `<g class="${name}"><text class="title" x="0" y="${top + 12}">${title}</text>` + scale.marks.map(v => `<path class="grid${v === 0 ? ' zero' : ''}" d="M${left()} ${n1(y(v))}H${width - RIGHT}"/><text x="${left() - 6}" y="${n1(y(v) + 3.5)}" text-anchor="end">${String(v).replace('-', '−')}</text>`).join('') + draw(y) + '</g>';
     top = base + GAP;
   };
   const line = (value, y, name) => runs(hours, h => finite(value(h))).map(run => run.length > 1 ? `<path class="line ${name}" d="M${run.map(([h, v]) => `${n1(x(h.t))} ${n1(y(v))}`).join('L')}"/>` : `<circle class="dot-one ${name}" cx="${n1(x(run[0][0].t))}" cy="${n1(y(run[0][1]))}" r="2"/>`).join('');
@@ -62,6 +63,6 @@ export function dayChart({ hours, start, end, width, text, least = 10 }) {
 
   const foot = top - GAP, tall = foot + FOOT;
   const every = Array.from({ length: n }, (_, i) => start + i * 36e5).filter(t => +text.hour(t) % 6 === 0);
-  const marks = every.map(t => `<path class="grid" d="M${n1(x(t))} ${TITLE}V${foot}"/><text x="${n1(x(t))}" y="${foot + 13}" text-anchor="middle">${safe(text.hour(t))}</text>`).join('');
-  return `<svg viewBox="0 0 ${width} ${tall}" role="img" aria-label="${safe(text.title)}">${marks}${body}<path class="cursor" d="M0 ${TITLE - 4}V${foot}" visibility="hidden"/></svg>`;
+  const marks = every.map(t => `<path class="grid" d="M${n1(x(t))} ${head()}V${foot}"/><text x="${n1(x(t))}" y="${foot + 13}" text-anchor="middle">${safe(text.hour(t))}</text>`).join('');
+  return `<svg viewBox="0 0 ${width} ${tall}" role="img" aria-label="${safe(text.title)}">${marks}${body}<path class="cursor" d="M0 ${head() - 4}V${foot}" visibility="hidden"/></svg>`;
 }

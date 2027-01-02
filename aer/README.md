@@ -300,7 +300,8 @@ another hour, until the new one is drawn. Outside Europe the maps are ECMWF's, 9
 **Options** (kept in this browser). Aer starts from the last place shown, from where
 one is (the last place shows until the position is known), or from a place: a favourite or
 the one shown. The colours are the device's, light or dark (`data-theme`, set in
-`index.html` before anything is drawn). Temperatures are in °C or °F, winds in km/h, m/s, mph,
+`index.html` before anything is drawn). **Text size**: normal, with hardly any text under 13 px, or small,
+as it was designed at first (`data-text`, `../js/textsize.js`, shared with Terra; the names on the maps stay as they are). Temperatures are in °C or °F, winds in km/h, m/s, mph,
 knots or Beaufort, heights in metres or feet (of the wind, the freezing level, the stations and the waves; `units.js`): all is reckoned in °C, km/h and metres, and only what is written is converted.
 **Yesterday too** starts the hours and the days from yesterday's first hour; those gone by are fainter,
 without a chance of rain, and as they were forecast shortly before, not as measured. Today's row

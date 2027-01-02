@@ -5,6 +5,7 @@
 // forecast in the first days: they are of a grid of 25 km, which has neither the
 // place's height nor its valley. The chart is an SVG string, for app.js.
 import { median, DAY_WET } from '../js/weather.js';
+import { sized } from '../js/textsize.js';
 import { scaleOf } from './daychart.js';
 
 // The width of an interval, from the standard deviation of the 51, and its four ends in
@@ -41,7 +42,7 @@ function rainOf(amounts) {
   return { value: median(sorted), interval: [.025, .16, .84, .975].map(at) };
 }
 
-const LEFT = 30, RIGHT = 6, TITLE = 20, GAP = 12, FOOT = 32, PANELS = { temperature: 130, rain: 70, chance: 46 };
+const left = () => sized(30, 34), head = () => sized(20, 24), under = () => sized(32, 36), RIGHT = 6, GAP = 12, PANELS = { temperature: 130, rain: 70, chance: 46 };
 const n1 = v => Math.round(v * 10) / 10;
 // From the lowest to the highest and little more, with the round marks that are between: marks
 // at both ends, as scaleOf has, would make room for 10 degrees that no day has.
@@ -50,15 +51,15 @@ export function closeScale(low, high, count = 5) {
   return { low: low - room, high: high + room, marks: marks.filter(v => v >= low - room && v <= high + room) };
 }
 // Where the days lie, `width` px wide.
-export const dayColumns = (n, width) => { const w = (width - LEFT - RIGHT) / n; return { w, x: i => LEFT + (i + .5) * w, at: x => Math.max(0, Math.min(n - 1, Math.floor((x - LEFT) / w))) }; };
+export const dayColumns = (n, width) => { const w = (width - left() - RIGHT) / n; return { w, x: i => left() + (i + .5) * w, at: x => Math.max(0, Math.min(n - 1, Math.floor((x - left()) / w))) }; };
 // `days`: of outlookOf; `text`: { title, temperature, highest, lowest, rain, chance, weekday(day), date(day) };
 // `warmth`: °C to the unit shown; `holiday(day)`: of a weekend. The hidden `.pick` is for the day chosen.
 export function outlookChart({ days, width, text, warmth = v => v, holiday = () => false }) {
   const { x, w } = dayColumns(days.length, width), safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), thick = Math.max(4, Math.min(9, w * .3)), apart = w * .2;
   let top = 0, body = '';
   const panel = (name, title, scale, draw) => {
-    const base = top + TITLE + PANELS[name], y = v => base - (Math.max(scale.low, Math.min(scale.high, v)) - scale.low) / (scale.high - scale.low) * PANELS[name];
-    body += `<g class="${name}"><text class="title" x="0" y="${top + 12}">${title}</text>` + scale.marks.map(v => `<path class="grid${v === 0 ? ' zero' : ''}" d="M${LEFT} ${n1(y(v))}H${width - RIGHT}"/><text x="${LEFT - 6}" y="${n1(y(v) + 3.5)}" text-anchor="end">${String(v).replace('-', '−')}</text>`).join('') + draw(y) + '</g>';
+    const base = top + head() + PANELS[name], y = v => base - (Math.max(scale.low, Math.min(scale.high, v)) - scale.low) / (scale.high - scale.low) * PANELS[name];
+    body += `<g class="${name}"><text class="title" x="0" y="${top + 12}">${title}</text>` + scale.marks.map(v => `<path class="grid${v === 0 ? ' zero' : ''}" d="M${left()} ${n1(y(v))}H${width - RIGHT}"/><text x="${left() - 6}" y="${n1(y(v) + 3.5)}" text-anchor="end">${String(v).replace('-', '−')}</text>`).join('') + draw(y) + '</g>';
     top = base + GAP;
   };
   const upright = (name, at, from, to, y) => `<path class="${name}" d="M${n1(at)} ${n1(y(from))}V${n1(y(to))}"/>`;
@@ -75,7 +76,7 @@ export function outlookChart({ days, width, text, warmth = v => v, holiday = () 
   panel('chance', safe(text.chance), { low: 0, high: 100, marks: [0, 50, 100] }, y => days.map((d, i) => { const wide = Math.min(16, w * .6); return d.chance >= .5 ? `<rect class="likelihood" x="${n1(x(i) - wide / 2)}" y="${n1(y(d.chance))}" width="${n1(wide)}" height="${n1(y(0) - y(d.chance))}"/>` : ''; }).join(''));
   const foot = top - GAP, split = days.findIndex(d => d.ahead);
   // Under every day its name and number; a line where the ensemble alone goes on.
-  const names = days.map((d, i) => `<g class="name${holiday(d.day) ? ' rest' : ''}"><text x="${n1(x(i))}" y="${foot + 13}" text-anchor="middle">${safe(text.weekday(d.day))}</text><text x="${n1(x(i))}" y="${foot + 26}" text-anchor="middle">${safe(text.date(d.day))}</text></g>`).join('');
-  const pick = `<rect class="pick" visibility="hidden" x="${n1(LEFT)}" y="${TITLE - 2}" width="${n1(w)}" height="${foot + FOOT - TITLE + 2}" rx="6"/>`;
-  return `<svg viewBox="0 0 ${width} ${foot + FOOT}" role="img" aria-label="${safe(text.title)}">${pick}${split > 0 ? `<path class="split" d="M${n1(x(split) - w / 2)} ${TITLE}V${foot}"/>` : ''}${body}${names}</svg>`;
+  const names = days.map((d, i) => `<g class="name${holiday(d.day) ? ' rest' : ''}"><text x="${n1(x(i))}" y="${foot + sized(13, 15)}" text-anchor="middle">${safe(text.weekday(d.day))}</text><text x="${n1(x(i))}" y="${foot + sized(26, 31)}" text-anchor="middle">${safe(text.date(d.day))}</text></g>`).join('');
+  const pick = `<rect class="pick" visibility="hidden" x="${n1(left())}" y="${head() - 2}" width="${n1(w)}" height="${foot + under() - head() + 2}" rx="6"/>`;
+  return `<svg viewBox="0 0 ${width} ${foot + under()}" role="img" aria-label="${safe(text.title)}">${pick}${split > 0 ? `<path class="split" d="M${n1(x(split) - w / 2)} ${head()}V${foot}"/>` : ''}${body}${names}</svg>`;
 }

@@ -4,6 +4,7 @@
 // lines, as on panorama boards. `unit` scales every size (1: CSS pixels);
 // `blur` the shadows alone, which ignore the canvas's transform (a preview
 // drawn scaled down passes its scale).
+import { atLeast } from '../js/textsize.js';
 import { terrainFeatureGroup } from '../js/terrainfeatures.js';
 
 const RAD = Math.PI / 180;
@@ -126,7 +127,7 @@ export function placeLabels(g, candidates, { box, unit = 1, blur = 1, selected =
     const name = c.f.name.split(/ - | \/ /)[0] || c.f.name, chosen = c.f.key === selected;
     const sub = c.group === 'peaks' && Number.isFinite(c.f.elevation) ? ` ${Math.round(c.f.elevation)}` : '';
     g.font = font(chosen ? 700 : 600, 13); const w1 = g.measureText(name).width;
-    g.font = font(500, 11); const w2 = sub ? g.measureText(sub).width : 0;
+    g.font = font(500, atLeast(11)); const w2 = sub ? g.measureText(sub).width : 0;
     const width = w1 + w2 + 4 * u, prior = placements.get(c.f.key);
     // Its text at a baseline, beginning at x; the leader goes up or down to it.
     const put = (baseline, from, level = null) => {
@@ -168,7 +169,7 @@ export function placeLabels(g, candidates, { box, unit = 1, blur = 1, selected =
     g.globalAlpha = c.alpha ?? 1;
     g.font = font(chosen ? 700 : 600, 13); g.fillStyle = chosen ? '#ffd76a' : LABEL_COLORS[c.group];
     g.fillText(name, spot.x, spot.baseline);
-    if (sub) { g.font = font(500, 11); g.fillStyle = 'rgba(255,255,255,.8)'; g.fillText(sub, spot.x + w1 + 2 * u, spot.baseline); }
+    if (sub) { g.font = font(500, atLeast(11)); g.fillStyle = 'rgba(255,255,255,.8)'; g.fillText(sub, spot.x + w1 + 2 * u, spot.baseline); }
   }
   g.restore();
   return { hits, placements: next, placed: drawn.length };

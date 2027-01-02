@@ -12,6 +12,7 @@ import { dayChart, columns } from './daychart.js';
 import { intervals, rainInterval, holding, daysAhead } from './confidence.js';
 import { outlookOf, outlookChart, dayColumns } from './outlook.js';
 import { sortRow } from './sort-row.js';
+import { larger } from '../js/textsize.js';
 import { uvCell, airCell } from '../terra/weather-ui.js';
 import { TEMPERATURES, WINDS, HEIGHTS as LENGTHS, setUnits, warmth, windy, windUnit, leastWind, heightUnit, roughly, inUnits, chartHours, marksOf } from './units.js';
 import { rainAt } from '../terra/weather-pack.js';
@@ -987,9 +988,9 @@ function showOutlook() {
   box.hidden = outlook.length < 7;
   if (box.hidden) { box.replaceChildren(); return; }
   if (!outlook.some(d => d.day === outlookDay)) outlookDay = null;
-  const noon = d => clock.at(d, 12), weekend = d => [0, 6].includes(new Date(d * DAY).getUTCDay());
-  box.innerHTML = `<h2>${t('The next two weeks')}</h2><div class="chart">${outlookChart({ days: outlook, width: Math.max(300, Math.min(720, ($('days').clientWidth || 390) - 32)), warmth, holiday: weekend,
-    text: { title: `${t('The next two weeks')}: ${t('Temperature')}, ${t('Rain')}`, temperature: inUnits('°C'), highest: t('highest'), lowest: t('lowest'), rain: t('Rain, mm'), chance: `${t('Chance of rain')}, % (≥ ${DAY_WET} mm)`, weekday: d => clock.weekday(noon(d)).replace('.', '').slice(0, 3), date: d => String(new Date(d * DAY).getUTCDate()) } })}<p class="told" aria-live="polite"></p><p class="sure">${t('Confidence intervals')}: <i></i>68% <i class="whole"></i>95%</p></div>`;
+  const wide = Math.max(300, Math.min(720, ($('days').clientWidth || 390) - 32)), noon = d => clock.at(d, 12), weekend = d => [0, 6].includes(new Date(d * DAY).getUTCDay());
+  box.innerHTML = `<h2>${t('The next two weeks')}</h2><div class="chart">${outlookChart({ days: outlook, width: wide, warmth, holiday: weekend,
+    text: { title: `${t('The next two weeks')}: ${t('Temperature')}, ${t('Rain')}`, temperature: inUnits('°C'), highest: t('highest'), lowest: t('lowest'), rain: t('Rain, mm'), chance: `${t('Chance of rain')}, % (≥ ${DAY_WET} mm)`, weekday: d => { const name = clock.weekday(noon(d)).replace('.', ''); return larger() && dayColumns(outlook.length, wide).w < 34 ? [...name][0].toUpperCase() : name.slice(0, 3); }, date: d => String(new Date(d * DAY).getUTCDate()) } })}<p class="told" aria-live="polite"></p><p class="sure">${t('Confidence intervals')}: <i></i>68% <i class="whole"></i>95%</p></div>`;
   tellOutlook();
 }
 function tellOutlook() {
@@ -1329,6 +1330,9 @@ for (const [what, list] of [['temperature', TEMPERATURES], ['wind', WINDS], ['he
   box.value = units[what]; if (!box.value) box.value = units[what] = Object.keys(list)[0];
   box.onchange = () => { units[what] = box.value; remember('units', units); showUnits(); };
 }
+// The size of the small text: js/textsize.js.
+$('text-size').value = document.documentElement.dataset.text;
+$('text-size').onchange = ({ target }) => { remember('text', target.value); document.documentElement.dataset.text = target.value; showAll(); };
 $('scheme').value = scheme;
 $('scheme').onchange = ({ target }) => { scheme = target.value; remember('scheme', scheme); showScheme(); legend(); };
 $('yesterday').checked = yesterday;
@@ -1357,7 +1361,8 @@ function startHere() {
 }
 
 
-onLanguageChange(() => { more.render(); showLayer(); if (second || layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); stationsPage.render(); showPast(); climatePage.render(); showStart(); });
+function showAll() { more.render(); showLayer(); if (second || layer === 'pressure') settled(); watched()?.render(); render(); showFavourites(); numbers(); viewNote(); legend(); showAlmanac(); stationsPage.render(); showPast(); climatePage.render(); showStart(); }
+onLanguageChange(showAll);
 load();
 if (startAt === 'here') startHere();
 

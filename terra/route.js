@@ -4,6 +4,7 @@
 // be reached, Terra routes on the device from the saved map tiles.
 // An imported track (GPX, KML, KMZ) takes the planned route's place: the same
 // figures and profile, but its line comes from the file.
+import { atLeast, sized } from '../js/textsize.js';
 import { routeWeather, routePoints } from './route-weather.js';
 import { naturePlaces } from './nature-saved.js';
 import { routeAvalanche, CLASS_COLOURS } from './avalanche.js';
@@ -726,7 +727,7 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, remem
   });
   const weather = routeWeather($('route-weather'), { onChange: () => drawProfile(), extra: start => avalanche.score(start), onStart: ms => { avalanche.setStart(ms); if (snowGrid) checkSnow(); }, onForecast: () => avalanche.weatherChanged() });
   function chartGeometry() {
-    const w = canvas.clientWidth, h = canvas.clientHeight, left = 40, right = 8, top = 10, bottom = 24;
+    const w = canvas.clientWidth, h = canvas.clientHeight, left = sized(40, 44), right = 8, top = 10, bottom = sized(24, 27);
     const values = profile.samples.map(s => s.ele).filter(Number.isFinite);
     if (!values.length) return null;
     let lo = Math.min(...values), hi = Math.max(...values);
@@ -747,12 +748,12 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, remem
     const { x, y, lo, hi, stepE, left, top, bottom } = chart, s = profile.samples;
     // Panel colours from the stylesheet, so the chart follows the map template.
     const css = getComputedStyle(canvas), ink = css.getPropertyValue('--ink').trim() || '#1d2b26', badge = css.getPropertyValue('--field').trim() || '#fff';
-    g.font = '600 10px system-ui, sans-serif'; g.fillStyle = css.getPropertyValue('--muted').trim() || '#5d6a63'; g.strokeStyle = css.getPropertyValue('--line').trim() || '#e1e5dc'; g.lineWidth = 1;
+    g.font = `600 ${atLeast(10)}px system-ui, sans-serif`; g.fillStyle = css.getPropertyValue('--muted').trim() || '#5d6a63'; g.strokeStyle = css.getPropertyValue('--line').trim() || '#e1e5dc'; g.lineWidth = 1;
     g.textAlign = 'right'; g.textBaseline = 'middle';
     for (let e = lo; e <= hi + 1e-6; e += stepE) { g.beginPath(); g.moveTo(left, Math.round(y(e)) + .5); g.lineTo(w - chart.right, Math.round(y(e)) + .5); g.stroke(); g.fillText(`${e}`, left - 5, y(e)); }
     const total = profile.length / 1000, stepD = [.5, 1, 2, 5, 10, 20, 50, 100, 200].find(v => total / v <= 5) || 500;
     g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    for (let d = 0; d <= total + 1e-6; d += stepD) g.fillText(d === 0 ? '0' : `${d} km`.replace('.0 ', ' '), Math.min(w - 16, Math.max(left + 6, x(d * 1000))), h - 4);
+    for (let d = 0; d <= total + 1e-6; d += stepD) g.fillText(d === 0 ? '0' : `${d} km`.replace('.0 ', ' '), Math.min(w - sized(16, 21), Math.max(left + 6, x(d * 1000))), h - 4);
     // Elevation area.
     const grad = g.createLinearGradient(0, top, 0, h - bottom); grad.addColorStop(0, '#ff6a0055'); grad.addColorStop(1, '#ff6a0010');
     g.beginPath(); let started = false, firstX = 0, lastX = 0;
@@ -794,12 +795,12 @@ export function routePlanner({ notice, elevationAt, demTile, tileTemplate, remem
     }
     // Numbered badges where the route passes each point (crowded ones unlabelled).
     let lastLabel = -Infinity;
-    g.font = '750 9px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `750 ${atLeast(9, 12)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const p of profile.stops) {
-      const px = x(p.at), py = Number.isFinite(p.ele) ? y(p.ele) : h - bottom, labelled = px - lastLabel >= 15 && (!track?.log || !!p.end);
+      const px = x(p.at), py = Number.isFinite(p.ele) ? y(p.ele) : h - bottom, labelled = px - lastLabel >= sized(15, 19) && (!track?.log || !!p.end);
       if (track?.log && !p.end) { g.beginPath(); g.arc(px, py, 2, 0, 7); g.fillStyle = COLOR; g.fill(); continue; }
       const fill = { start: '#2f8a4f', end: '#c3362d', loop: '#2f8a4f' }[p.end] || badge;
-      g.beginPath(); g.arc(px, py, labelled ? 7 : 3.5, 0, 7); g.fillStyle = fill; g.fill();
+      g.beginPath(); g.arc(px, py, labelled ? sized(7, 9) : 3.5, 0, 7); g.fillStyle = fill; g.fill();
       g.lineWidth = 1.5; g.strokeStyle = p.end ? '#fff' : COLOR; g.stroke();
       if (labelled) { g.fillStyle = p.end ? '#fff' : ink; g.fillText(String(p.label), px, py + .5); lastLabel = px; }
     }

@@ -32,7 +32,7 @@ position; tap again while following to add the direction (the button turns
 into a compass, and iOS asks for motion access then), a third time to stop.
 iOS forgets that permission whenever it reloads the app, so it asks again only
 when you want the direction. The bottom bar opens **Route**,
-**Track**, **Places**, **Panorama** and, on the right, **Options** (map style, layers and settings); panels slide up from the bottom on a phone and
+**Track**, **Places**, **Panorama** and, on the right, **Options** (map style, layers and settings, and the **text size**: normal, or small as it was designed at first); panels slide up from the bottom on a phone and
 appear on the left on wide screens. On a phone, drag a panel's header to make
 it lower or taller (a tap on the header brings it back to its size; dragged
 below its header, it closes); on wide screens, swipe the header down to close.

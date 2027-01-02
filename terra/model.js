@@ -1,7 +1,8 @@
 import { THEME_IDS, DEFAULT_THEME, theme } from './themes.js';
+import { TEXT_SIZES } from '../js/textsize.js';
 // Path colours: null follows the map template.
 // (snowPace null: as `pace`, until chosen.)
-export const DEFAULTS = Object.freeze({ learnPace: false, snowPace: null, template: DEFAULT_THEME, hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, slope: false, pois: true, services: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', panoLights: true, panoBuildings: 'night', panoStreets: 'always', trails: false, official: false, radar: false, rainView: 'radar', snow: false, snowView: 'forecast', storms: false, stormView: 'forecast', wind: false, windHeight: 2500, windAnimate: false, temperature: false, cloud: false, avalanche: false, avalancheView: 'regions', terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
+export const DEFAULTS = Object.freeze({ learnPace: false, snowPace: null, template: DEFAULT_THEME, textSize: 'normal', hiking: null, cycling: null, track: null, footway: null, contours: true, hillshade: true, relief: true, slope: false, pois: true, services: true, bike: false, aerial: false, geology: false, geologyStyle: 'rocks', panoGround: 'cover', panoLights: true, panoBuildings: 'night', panoStreets: 'always', trails: false, official: false, radar: false, rainView: 'radar', snow: false, snowView: 'forecast', storms: false, stormView: 'forecast', wind: false, windHeight: 2500, windAnimate: false, temperature: false, cloud: false, avalanche: false, avalancheView: 'regions', terrain3d: false, skyline: false, center: true, weather: true, interval: 20, walking: 'tobler-mod', pace: 1, labels: { peaks: true, settlements: true, water: true, cabins: true } });
 // The map's hotels and restaurants (OpenStreetMap types, the base map's poi subclasses).
 export const LODGING = ['hotel', 'motel', 'hostel', 'guest_house', 'bed_and_breakfast', 'chalet', 'dormitory'];
 export const SERVICE_KINDS = [...LODGING, 'restaurant'];
@@ -29,6 +30,7 @@ export const COLOR_KEYS = ['hiking', 'cycling', 'track', 'footway'];
 export function preferences(value = {}) {
   const result = { ...DEFAULTS };
   if (THEME_IDS.includes(value.template)) result.template = value.template;
+  if (TEXT_SIZES.includes(value.textSize)) result.textSize = value.textSize;
   // A colour equal to the template's is not a choice (older versions stored the defaults).
   const lines = theme(result.template).lines;
   for (const k of COLOR_KEYS) if (/^#[0-9a-f]{6}$/i.test(value[k]) && value[k].toLowerCase() !== lines[k]) result[k] = value[k];

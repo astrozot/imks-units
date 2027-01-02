@@ -20,6 +20,9 @@ await onTheGround(async ({ page, text, shot }) => {
     }
     await page.evaluate(async () => (await import('/js/i18n.js')).setLanguage('en'));
   };
+  // Small text is as it was; the normal one, shown at first, is larger.
+  const size = async v => { if (v) await page.evaluate(v => { const b = document.querySelector('#text-size'); b.value = v; b.dispatchEvent(new Event('change')); }, v); return page.evaluate(() => [document.documentElement.dataset.text, parseFloat(getComputedStyle(document.querySelector('.route-stats dt')).fontSize)]); };
+  assert.deepEqual([await size(), await size('small'), await size('normal')], [['normal', 13], ['small', 11.52], ['normal', 13]]);
   await check('empty', 'undo import clear');
   await page.evaluate(points => localStorage.setItem('terra:route', JSON.stringify({ mode: 'hike', points })), [at(600, 2000), at(1400, 2000)]);
   await page.reload(); await page.waitForFunction(() => !document.querySelector('#open-packs').disabled); await page.click('#open-route');

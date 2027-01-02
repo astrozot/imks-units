@@ -2,6 +2,7 @@
 // place's own skyline, and when it would be over a level horizon. The chart has the
 // days across and the hours of the place's clock upwards; a tap marks a day with a
 // bar and tells its times, the same as the almanac's.
+import { sized } from '../js/textsize.js';
 import { t } from '../js/i18n.js';
 import { topocentric, siderealTime } from '../js/astro.js';
 import { visibilityIntervals } from '../js/dayalmanac.js';
@@ -36,10 +37,10 @@ export function sunYear({ year, clock, place, profile }) {
   return Array.from({ length: count }, (_, i) => { const a = starts[i], b = starts[i + 1]; return { day: first + i, start: a, end: b, ...inDay(over, a, b), view: within(over.intervals, a, b), level: within(level, a, b) }; });
 }
 
-const LEFT = 38, RIGHT = 8, TOP = 10, TALL = 230, FOOT = 20;
+const left = () => sized(38, 43), RIGHT = 8, TOP = 10, TALL = 230, FOOT = 20;
 const n1 = v => Math.round(v * 10) / 10, n2 = v => Math.round(v * 100) / 100, safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 // Where the days lie, `width` px wide.
-export const yearColumns = (count, width) => { const w = (width - LEFT - RIGHT) / count; return { w, x: i => LEFT + (i + .5) * w, at: x => Math.max(0, Math.min(count - 1, Math.floor((x - LEFT) / w))) }; };
+export const yearColumns = (count, width) => { const w = (width - left() - RIGHT) / count; return { w, x: i => left() + (i + .5) * w, at: x => Math.max(0, Math.min(count - 1, Math.floor((x - left()) / w))) }; };
 // The hour on the place's clock: on the two days it is changed, not the hours gone by.
 const hourIn = (d, clock) => s => s >= d.end ? 24 : d.end - d.start === 86400 ? (s - d.start) / 3600 : clock.hourOf(s * 1000);
 // The hours the chart has: whole threes around all there is of the Sun.
@@ -53,12 +54,12 @@ const scale = ([low, high]) => hour => TOP + TALL - (hour - low) / (high - low) 
 export function yearChart({ days, clock, width, months }) {
   const { w } = yearColumns(days.length, width), hours = hoursOf(days, clock), y = scale(hours), base = TOP + TALL;
   // One path for all days: neighbours join without a seam.
-  const area = (name, what) => `<path class="${name}" d="${days.map((d, i) => { const hour = hourIn(d, clock), x = n2(LEFT + i * w), to = n2(LEFT + (i + 1) * w); return d[what].map(([a, b]) => `M${x} ${n1(y(hour(a)))}H${to}V${n1(y(hour(b)))}H${x}Z`).join(''); }).join('')}"/>`;
+  const area = (name, what) => `<path class="${name}" d="${days.map((d, i) => { const hour = hourIn(d, clock), x = n2(left() + i * w), to = n2(left() + (i + 1) * w); return d[what].map(([a, b]) => `M${x} ${n1(y(hour(a)))}H${to}V${n1(y(hour(b)))}H${x}Z`).join(''); }).join('')}"/>`;
   const marks = []; for (let h = hours[0]; h <= hours[1]; h += 3) marks.push(h);
   const firsts = days.map((d, i) => [new Date(d.day * DAY).getUTCDate(), i]).filter(([date]) => date === 1).map(([, i]) => i);
   return `<svg viewBox="0 0 ${width} ${base + FOOT}" aria-hidden="true">${area('level', 'level')}${area('view', 'view')}`
-    + marks.map(h => `<path class="grid" d="M${LEFT} ${n1(y(h))}H${width - RIGHT}"/><text x="${LEFT - 6}" y="${n1(y(h) + 3.5)}" text-anchor="end">${String(h).padStart(2, '0')}:00</text>`).join('')
-    + firsts.map((i, m) => `${m ? `<path class="grid" d="M${n1(LEFT + i * w)} ${TOP}V${base}"/>` : ''}<text x="${n1(LEFT + (i + ((firsts[m + 1] ?? days.length) - i) / 2) * w)}" y="${base + 15}" text-anchor="middle">${safe(months[m])}</text>`).join('')
+    + marks.map(h => `<path class="grid" d="M${left()} ${n1(y(h))}H${width - RIGHT}"/><text x="${left() - 6}" y="${n1(y(h) + 3.5)}" text-anchor="end">${String(h).padStart(2, '0')}:00</text>`).join('')
+    + firsts.map((i, m) => `${m ? `<path class="grid" d="M${n1(left() + i * w)} ${TOP}V${base}"/>` : ''}<text x="${n1(left() + (i + ((firsts[m + 1] ?? days.length) - i) / 2) * w)}" y="${base + 15}" text-anchor="middle">${safe(months[m])}</text>`).join('')
     + `<g class="chosen" visibility="hidden"></g></svg>`;
 }
 

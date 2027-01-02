@@ -3,6 +3,7 @@
 // and the Moon with its phase, the bright planets and the stars to V 6 from
 // Coelum's ephemerides. Drawn on a canvas that the terrain renderer uses as
 // its opaque backdrop, so everything here stays behind the mountains.
+import { atLeast } from '../js/textsize.js';
 import { physicalSky, skyRadiance, sourceTransmission, columnTransmission, EARTH_RADIUS } from '../js/scattering.js';
 import { createCloudRenderer, cloudShade } from '../js/cloudlayer.js';
 import { lightVector } from '../js/terrainmesh.js';
@@ -249,7 +250,7 @@ export function createSky() {
       const p = project(...b.vector); if (!p) continue;
       point(g, p, b.margin + 0.6, PLANET_RGB[body].join(','));
       if (planetNames && b.margin > 1) {
-        g.font = '600 11px system-ui, -apple-system, sans-serif'; g.fillStyle = `rgba(255,228,190,${Math.min(0.9, 0.3 + b.margin * 0.15)})`;
+        g.font = `600 ${atLeast(11)}px system-ui, -apple-system, sans-serif`; g.fillStyle = `rgba(255,228,190,${Math.min(0.9, 0.3 + b.margin * 0.15)})`;
         g.fillText(t(NAMES[body]), p.x + 6, p.y + 4);
       }
     }

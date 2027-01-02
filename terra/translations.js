@@ -432,6 +432,7 @@ export const messages = {
   "Import a track (GPX, KML or KMZ)": ["Importa una traccia (GPX, KML o KMZ)", "Importer une trace (GPX, KML ou KMZ)", "Track importieren (GPX, KML oder KMZ)", "Importar una traza (GPX, KML o KMZ)"],
   "Export as GPX": ["Esporta in GPX", "Exporter en GPX", "Als GPX exportieren", "Exportar como GPX"],
   "Show": ["Mostra", "Afficher", "Anzeigen", "Mostrar"],
+  "Small": ["Piccolo", "Petit", "Klein", "Pequeño"],
   "Favourites": ["Preferiti", "Favoris", "Favoriten", "Favoritos"],
   "Markers": ["Segnaposto", "Repères", "Markierungen", "Marcadores"],
   "Close my places": ["Chiudi i miei luoghi", "Fermer mes lieux", "Meine Orte schließen", "Cerrar mis lugares"],

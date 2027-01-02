@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#fbfaf7">
   <script>
-    // The colours before anything is drawn; the same in app.js (showScheme).
+    // The colours and the size of the text before anything is drawn; the colours also in app.js (showScheme).
     (() => {
-      let scheme; try { scheme = JSON.parse(localStorage.getItem('aer:scheme')); } catch { /* private mode */ }
+      let scheme, text; try { scheme = JSON.parse(localStorage.getItem('aer:scheme')); text = JSON.parse(localStorage.getItem('aer:text')); } catch { /* private mode */ }
       const dark = scheme === 'dark' || scheme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.dataset.text = text === 'small' ? 'small' : 'normal';
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       if (dark) document.querySelector('meta[name=theme-color]').content = '#141a20';
     })();
@@ -69,6 +70,7 @@
       <label>Starting place <select id="start" translate="no"></select></label>
       <h3>Appearance</h3>
       <label>Colours <select id="scheme"><option value="auto">As the device</option><option value="light">Light colours</option><option value="dark">Dark colours</option></select></label>
+      <label>Text size <select id="text-size"><option value="small">Small</option><option value="normal">Normal</option></select></label>
       <label id="upright-row" hidden><span>Always upright<small>In the installed app or full screen</small></span><input type="checkbox" id="upright"></label>
       <h3>Units</h3>
       <label>Temperature <select id="unit-temperature" translate="no"></select></label>
