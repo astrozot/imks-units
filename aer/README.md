@@ -108,7 +108,7 @@ is ECMWF's, 20 km coarse, the low cloud the finest forecast's.
 
 **Freezing level** (map): the highest 0 °C above the sea, from ICON-CH1 (every
 hour) and ICON-2I, then from ECMWF's temperatures at five pressure levels
-(`freezingLevel` in the packing tool).
+(`freezingLevel` in `../terra/live-fields.js`).
 
 **Sunshine in 24 hours** (map): ICON-CH1's own hours; for the others the share
 of each step is taken from the direct light on a surface facing the Sun, from
@@ -126,7 +126,7 @@ every 3 hours, four days), like the number under the hours but without SO₂.
 **Saharan dust**: CAMS's, near the ground, from 5 µg/m³. **Pollen**: the class
 of the 24-hour mean, the worst kind or one of alder, birch, grasses, olive,
 mugwort and ragweed, each only in its season; classes of MeteoSwiss (2024),
-for the olive of the Spanish network (`POLLEN` in the packing tool).
+for the olive of the Spanish network (`POLLEN` in `../terra/live-fields.js`).
 
 **Waves** (map): the significant height in colours and arrows towards where
 the waves go; **Sea temperature**: of the surface. Both from Météo-France
@@ -196,13 +196,16 @@ nights that stay at 20° or more, frost, the wettest day, the longest dry spell,
 exceptional *here*, beyond what one day in a hundred was in 1961–1990 (or the first thirty years there are). A
 change is bold where it is larger than years differ by chance (twice its standard error). A tap on a row shows each year with the
 mean of ten, the trend (Theil–Sen, told only where the test of Mann and Kendall finds one at 95 %) and the months of both periods.
-The days read for a place serve also for one within 2 km and 100 m of height: it is the same
-square of ERA5.
-The days are those of ERA5 since 1950, which has no gaps but smooths mountains and heavy rain, or of a
+The days read for a place serve also for one within 2 km, or in the same square of ERA5-Land (a tenth of
+a degree), brought to its height by 6.5° a km, as Open-Meteo does.
+The days are those of ERA5 since 1961, which has no gaps but smooths mountains and heavy rain, or of a
 station nearby with a long series (MeteoSwiss's homogenised where there is one; the others
 may have been moved). Years with more than 7 % of days missing are left out, and periods with fewer than 70 % of
-their years. The first look at a place counts as about 800 of the 10,000 requests a day Open-Meteo allows,
+their years. The first look at a place counts as about 520 of the 10,000 requests a day Open-Meteo allows (and of its 600 a minute),
 so it is made only when the view is opened, and kept on the device; each month only the last days are asked again.
+The days come ten years at a time, three parts at once: all years in one request may take minutes, and count even if
+no answer comes. Each part is kept as it comes, so that after a failure only the missing ones are asked, and none is
+asked any more for a place left meanwhile. ERA5's humidity, 170 requests more, is asked only when its row is tapped.
 
 **Model** (place): temperature, precipitation, clouds, wind and freezing level
 are each the median of the models that have the hour, of eight (ICON-CH1, AROME
@@ -229,8 +232,8 @@ that model and the amounts of the medians.
 Under the hours a single model can be chosen among those that have the hour
 shown. Its values then replace the others, in the panorama too, wherever it
 has them (AROME HD, for one, has no weather codes: they are derived from its
-amounts). The map shows it if the pack has
-it (ICON-CH1, ICON-2I, ECMWF) and it covers the view; its name is in the legend.
+amounts). The map shows it if it is one of
+its own (ICON-CH1, ICON-2I, ECMWF) and it covers the view; its name is in the legend.
 
 **Confidence intervals** (`confidence.js`): of 68 and 95 %, for the temperature,
 the wind, the gusts and the precipitation of an hour or of a day. The lowest and the
@@ -279,8 +282,7 @@ kept in this browser, apart from Terra's. The finished landscapes of the last 4
 favourites used, and of the last 2 other places seen, are kept too
 (`landscapes.js`, about 10 MB each): their panorama
 needs no download. Any place seen before shows its last picture at once, even of
-another hour, until the new one is drawn. Outside Europe there is no map forecast and no chance of
-rain, but the hours, the days and the panorama work.
+another hour, until the new one is drawn. Outside Europe the maps are ECMWF's, 9 km fine, and without pollen.
 
 **Options** (kept in this browser). Aer starts from the last place shown, from where
 one is (the last place shows until the position is known), or from a place: a favourite or
@@ -334,10 +336,9 @@ can be seen are placed first. In rain that hides the mountains theirs do the sam
   the style sheet hides what is not in it); `map.js` the map; `rain.js` colours, texture and picture
   of the rain; `fields.js` those of the other maps, `pressure.js` the isobars; `observed.js` the strip of
   the radar and the satellite, `satellite.js` the latter's pictures, `lightning.js` the crosses over
-  both; `pack-ahead.js` the forecast pack (`../terra/weather-pack.js`,
-  made by `../tools/weather-pack.mjs`) with files fetched ahead: the chance of
-  rain whole, then two days of rain, of the layer shown and of the last one
-  looked at;
+  both; the forecasts of the maps come from `../terra/live-pack.js`, straight from Open-Meteo's open data (see
+  "Forecasts on the map" in `../terra/README.md`), the next day of the layers shown fetched ahead (`pack-ahead.js` is
+  the same for a forecast pack, where `WEATHER_PACK` names one);
   `panorama.js` the skyline; `daychart.js` the chart of a day; `almanac.js` the almanac, with the times of Coelum's
   (`../js/dayalmanac.js`); `sun-year.js` the Sun through the year; `place-time.js` the place's clock; `units.js` the units; `symbols.js`.
 - `stations.js` the networks of stations: one reader each, all giving the same rows, and
@@ -361,8 +362,8 @@ can be seen are placed first. In rain that hides the mountains theirs do the sam
   drops the hours gone by and replaces the forecast without clearing the page
   (not while it plays or the panorama is being turned; again after five
   minutes if there is no new forecast).
-- `sw.js` keeps the app itself offline. The map and new forecasts need a
-  connection. New versions are looked for at the start, on coming back and
+- `sw.js` keeps the app itself offline. New forecasts need a
+  connection; the map's last ones are kept (`../terra/live-worker.js`). New versions are looked for at the start, on coming back and
   every hour; once one is installed the page offers **Update now**
   (`../js/updateoffer.js`, the same in the other apps).
 - Messages are in `translations.js` (Italian, French, German, Spanish).

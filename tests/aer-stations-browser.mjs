@@ -33,6 +33,8 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const site = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch({ executablePath: process.env.CHROME }), deadline = setTimeout(() => { console.error('Too slow'); process.exit(1); }, 60000);
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB', serviceWorkers: 'block' }), errors = []; let down = false, asked = 0;
+  // Forecasts for the maps from a pack of this test's (or none), not from the open data.
+  await context.addInitScript(() => { globalThis.WEATHER_PACK = '/terra/weather-data/'; });
   await context.addInitScript(place => { if (!localStorage.getItem('aer:place')) localStorage.setItem('aer:place', JSON.stringify(place)); }, { name: 'Trento', lat: LAT, lon: LON });
   await context.route(url => url.origin !== site, route => {
     const url = route.request().url(), headers = { 'Access-Control-Allow-Origin': '*' };

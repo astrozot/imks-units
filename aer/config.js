@@ -1,4 +1,4 @@
 // Keep in step with VERSION in sw.js.
-export const APP_SHELL_VERSION = 'aer-v150';
-// The forecast packs (tools/weather-pack.mjs), shared with Terra.
+export const APP_SHELL_VERSION = 'aer-v153';
+// Where the maps' forecasts come from, as in Terra.
 export { WEATHER_PACK } from '../terra/config.js';

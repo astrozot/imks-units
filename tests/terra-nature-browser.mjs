@@ -35,6 +35,8 @@ const sightings = (ids, lat, lon) => ids.flatMap((id, i) => Array.from({ length:
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block', locale: 'it-IT' });
+  // Forecasts for the maps from a pack of this test's (or none), not from the open data.
+  await context.addInitScript(() => { globalThis.WEATHER_PACK = '/terra/weather-data/'; });
   // (A blocked service worker is never "ready", and the app waits for it: without the API it starts at once.)
   await context.addInitScript(() => { delete Navigator.prototype.serviceWorker; globalThis.IMKS_NATURE_ONLINE = globalThis.IMKS_GEOLOGY_ONLINE = true; });
   const asked = []; let failing = false;

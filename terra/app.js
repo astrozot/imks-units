@@ -17,6 +17,7 @@ import { mountainViewer } from './mountains.js';
 import { APP_SHELL_VERSION, WEATHER_PACK, SHARE_RELAY } from './config.js';
 import { offerUpdates } from '../js/updateoffer.js';
 import { weatherPack } from './weather-pack.js';
+import { livePack } from './live-pack.js';
 import { downloadWalkingTerrain } from './terrain-region.js';
 import { containsPosition, TERRAIN_PACKAGE_VERSION, terrainCacheName } from './terrain-source.js';
 import { holdingStore, sweepSavedTiles, migrateSavedAreas } from './saved-tiles.js';
@@ -409,9 +410,9 @@ $('toggle-base').onclick = () => setBaseMap(BASE_MAPS[(BASE_MAPS.indexOf(baseMap
 // radar and snow. Kept as the radar and snow settings, never both on.
 const WEATHER_NAMES = { none: 'Off', radar: 'Rain radar', snow: 'Snow', storms: 'Thunderstorms', wind: 'Wind', temperature: 'Temperature', cloud: 'Fog', avalanche: 'Avalanches' };
 const WEATHER_ICONS = { none: '#i-weather', radar: '#i-rain', snow: '#i-snow', storms: '#i-storm', wind: '#i-wind', temperature: '#i-temperature', cloud: '#i-fog', avalanche: '#i-avalanche' };
-// Forecast packs (weather-pack.js), and whether the rain layer shows theirs.
-const pack = WEATHER_PACK ? weatherPack(WEATHER_PACK) : null;
-const rainForecastShown = () => settings.radar && settings.rainView !== 'radar' && !!pack?.ready;
+// Whole fields of forecasts (live-pack.js), and whether the rain layer shows theirs.
+const pack = WEATHER_PACK ? weatherPack(WEATHER_PACK) : livePack();
+const rainForecastShown = () => settings.radar && settings.rainView !== 'radar' && !!(pack?.ready || pack?.live);
 function setRainView(view) { settings.rainView = view; updateSettings(); }
 const weatherLayer = () => WEATHER_LAYERS.find(key => settings[key]) || 'none';
 function setWeatherLayer(kind) { for (const key of WEATHER_LAYERS) settings[key] = key === kind; showLayerBar(true); updateSettings(); }
@@ -2048,7 +2049,8 @@ function createMap() {
   // The rain forecast and its chance, the radar's other views, once a forecast pack is there.
   if (pack) {
     rainForecast = rainForecastOverlay(map, { pack, under: ['saved-areas'], onBusy: showWeatherBusy, view: settings.rainView === 'chance' ? 'chance' : 'forecast', onView: setRainView });
-    pack.open().then(ready => {
+    // The open data is asked only when a layer is shown.
+    (pack.live ? Promise.resolve(true) : pack.open()).then(ready => {
       if (!ready) return;
       const head = node('div', undefined, 'layer-head');
       head.innerHTML = '<div class="modes layer-mode" role="radiogroup" aria-label="Rain view"></div>';

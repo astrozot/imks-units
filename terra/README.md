@@ -1065,62 +1065,65 @@ screen (`windFeatures`), always drawn over names without hiding them; the
 grid's are shown from zoom 7. Offline, a saved area's forecast
 grid gives the ground wind.
 
-**Forecast packs** (`weather-pack.js`; their address is `WEATHER_PACK` in
-`config.js`, on localhost the pack made there) hold weather models' whole fields in small
-static files, so a layer needs no forecast request per place, has no request
-limit, and pans and zooms without loading again. `tools/weather-pack.mjs`
-makes them from Open-Meteo's open data (CC BY 4.0). Its models (`MODELS`),
-finest first:
+**Forecasts on the map** come straight from Open-Meteo's open data on AWS (CC BY 4.0),
+with no server of ours and no request limit, anywhere in the world. Four
+modules, each usable without the next:
 
-| Model | Where | Ahead | Runs a day | Layers |
-|---|---|---|---|---|
-| ICON-CH1 (MeteoSwiss, 1 km) | Alps, northern Italy | 33 h | 8 | rain, ground wind, temperature, clouds, snow, 24-hour rain |
-| ICON-2I (ItaliaMeteo–ARPAE, 2 km) | Italy and around | 3 days | 2 | rain, ground wind, wind aloft, temperature, clouds, snow, 24-hour rain and fresh snow, storms |
-| ECMWF (9 km; aloft and snow 0.25°) | Europe | 7 days | 4 | rain, ground wind, wind aloft, temperature, clouds, visibility, snow, 24-hour rain and fresh snow, storms |
-| ICON-CH1 ensemble (1 km, 11 forecasts) | Alps, northern Italy | 33 h | 8 | chance of rain |
-| ICON-CH2 ensemble (2 km, 21 forecasts) | Alps, northern Italy | 5 days | 4 | chance of rain |
-| ECMWF ensemble (0.25°, 51 forecasts) | Europe | 15 days | 4 | chance of rain |
+- `../js/omfile.js` reads `.om` files: only the bytes needed, in blocks of 8 KB,
+  from files of up to 200 MB. Written from a description of the format, not from
+  Open-Meteo's reader, which is GPL-2.0-only.
+- `../js/omgrid.js` knows where the places of a model's grid are, from what the files say of themselves.
+- `../js/omweather.js` gives any variable of any model and run over a view (`field`, `wind`,
+  `planes` of several models as one) or at a place over time (`series`). A new model needs no entry.
+- `live-fields.js` makes this app's and Aer's layers from them (`MODELS` has the models and their layers),
+  in a worker (`live-worker.js`) that keeps the last 240 fields on the device; `live-pack.js` chooses
+  the model and the time and holds what is in memory.
+
+| Model | Where | Ahead | Layers |
+|---|---|---|---|
+| ICON-CH1 (MeteoSwiss, 1 km) | Alps, northern Italy | 33 h | rain, ground wind, temperature, clouds, snow, freezing level, 24-hour rain and sunshine |
+| ICON-2I (ItaliaMeteo–ARPAE, 2 km) | Italy and around | 3 days | the same, wind aloft, 24-hour fresh snow, storms |
+| ECMWF (9 km; aloft, snow and pressure 0.25°) | world | 7 days | the same, visibility, pressure |
+| ICON-CH1 and CH2 ensembles (11 and 21 forecasts) | Alps, northern Italy | 33 h, 5 days | chance of rain |
+| ECMWF ensemble (0.25°, 51 forecasts) | world | 15 days | chance of rain |
+| CAMS (10 km Europe, 40 km world) | Europe, world | 4, 5 days | Aer: air quality, dust; pollen in Europe |
+| Météo-France (waves, sea temperature, 9 km) | world | 7 days | Aer |
 
 ECMWF's 06 and 18 UTC runs stop after six days, so the last 00 or 12 UTC run
-is kept beside them. The map never mixes models: at each time it shows the
+is used beside them. The map never mixes models: at each time it shows the
 finest one that fills (90 % of) the view, and names it with its run in the
-bar (`entriesFor`). With a pack, the **Rain radar** bar has two more views:
+bar (`entriesFor`). From afar the coarser files of ECMWF do (`most`). The **Rain radar** bar has two more views:
 **Forecast**, in the radar's colours, for a week, and **Chance**, the share of the
-ensemble with at least 0.1 mm/h as a mean over the step (an hour for MeteoSwiss;
-for ECMWF 3, 6 after six days), Open-Meteo's `precipitation_probability`.
+ensemble with at least 0.1 mm/h as a mean over the step, Open-Meteo's `precipitation_probability`.
 MeteoSwiss's few forecasts at 1 to 2 km would give a speckled chance, so it is
-averaged over about 10 km (`around`). To add a country's model,
-add it to `MODELS` with its grid. Aer (`../aer/`) reads the same pack; the 24-hour totals and the storms are only for it. A run packed before a layer was added
-to the tool is made again. To make a pack:
+averaged over about 10 km (`around`). A first map is 0.2 to 2 MB; the widest views and the
+24-hour totals up to about 3 MB. Files stay on AWS for about a week.
 
-```sh
-npm install --ignore-scripts --prefix /some/folder @openmeteo/file-reader
-node tools/weather-pack.mjs --reader /some/folder
-```
+Before, the same layers came from **forecast packs**, small files made every few hours by
+`tools/weather-pack.mjs` and published by `workers/weather-static`. The pages still read one where
+`WEATHER_PACK` (`config.js`) has its address: the way back, should the open data ever fail, and what
+the browser tests use. `../maps/` shows any variable of any model, in any combination.
 
-The files go to `terra/weather-data/` (not in git); only models with a new
-run are made again. Open-Meteo's reader is GPL-2.0-only, unlike this
-project, so the tool loads it from outside and the page never does.
-Publishing: `workers/weather-static/README.md`. `node
-tests/terra-weather-pack.mjs` checks the format, grids and choice of model,
-`tests/terra-weather-pack-browser.mjs` the layers with a made-up pack.
+Tests: `node tests/open-data.mjs` (numbers against the official reader's, grids, fields), `tests/terra-live-pack.mjs`
+(choice of model, what is given up and kept), `tests/open-data-browser.mjs` (the pages on a made-up bucket),
+`tests/terra-weather-pack.mjs` and `tests/terra-weather-pack-browser.mjs` (packs).
 
-**Animate** in the wind bar (remembered, off by default) replaces the arrows with particles
+**Animate** in the wind bar (remembered, off by default) replaces the arrows with trails
 drifting with the wind on a canvas of their own over the map, so the map is
-not redrawn (`windParticles`). The wind is interpolated bilinearly between
+not redrawn (`wind-flow.js`). The wind is interpolated bilinearly between
 the grid's places (`windField`, `fieldAt`) and turned into screen motion on
-a 24 px grid each time the map stops: its direction by projecting a short
+a 12 px grid each time the map stops: its direction by projecting a short
 step along it (so bearing and pitch are right), its speed exaggerated to
-0.9 px/s per km/h at any zoom; colours as the arrows'. Up to 1,500 particles,
-30 frames a second, trails fading each frame. For the battery it draws
-nothing while the map moves or the page is hidden, and stops after a minute
+1.1 px/s per km/h at any zoom; colours as the arrows'. Up to 5,000 trails of a second each,
+thinner and fainter towards their end, 30 frames a second, drawn with WebGL or, without a graphics
+processor, plainly. They go with the map while it moves. For the battery nothing is
+drawn while the page is hidden, and they stop after a minute
 without a touch, a move or a new hour (the bar says so; touching the map
-resumes it). The grid is 12 km apart at one height, so it shows the broad
-flow, not winds bending through valleys and passes.
+resumes them). It shows the broad flow, not winds bending through valleys and passes.
 
 **Temperature** (weather button or Options → **Weather layer**;
 `temperatureOverlay` in `weather-layers.js`) maps the air temperature 2 m above
-the ground from the forecast packs (above) only, at any zoom and for about a
+the ground from the forecasts on the map (above) only, at any zoom and for about a
 week: colours (`heatColor`) and numbers a constant distance apart
 (`numbersOf`), both shared with Aer. The bar says the temperature at the map
 centre and, where the model's elevations are in the pack (not ECMWF's, after

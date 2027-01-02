@@ -1,5 +1,5 @@
 // The weather of the past at a place, from Open-Meteo's archives: what was forecast
-// at a moment gone by, and the days since 1950 as ECMWF's reanalysis ERA5 has
+// at a moment gone by, and the days since 1961 as ECMWF's reanalysis ERA5 has
 // them. As weather.js, the only other place that knows the provider. For Aer.
 import { PLACE_MODELS, HOURLY, COMPARED, WEATHER_ATTRIBUTION, getJSON, series, placeKey, readCached, store, weatherOffline } from './weather.js';
 
@@ -100,36 +100,96 @@ export async function loadPastForecast([lat, lon], at) {
   return value;
 }
 
-// --- The climate: every day since 1950 ---
+// --- The climate: every day since 1961 ---
 // ERA5 (temperature and humidity of ERA5-Land, 9 km, brought to the place's height; rain 25 km).
-// { since (day), elevation, high, low (°C), rain (mm), humidity (%) }, one value a day of the place's own
-// time; days are counted from 1970. One request for all years counts as some 800 of
-// Open-Meteo's 10,000 a day: kept for good, and only the last months are asked again.
-const CLIMATE_CACHE = 'imks-data-climate', CLIMATE_KEEP = 12, SINCE = Date.UTC(1950, 0, 1) / DAY, LATE = 6, AGAIN = 30 * DAY;
-const DAILY = { high: 'temperature_2m_max', low: 'temperature_2m_min', rain: 'precipitation_sum', humidity: 'relative_humidity_2m_mean' };
-// `ground`: the height of the place, if known; that kept for a place within CLOSE km, and no more
-// than LEVEL m above or below, is its climate too: the same square of ERA5, and under 0.7° of height.
+// { at, since (day), elevation, high, low (°C), rain (mm), humidity? (%) }, one value a day of the place's own
+// time; days are counted from 1970. All years of the first three count as some 520 of Open-Meteo's
+// 10,000 requests a day (and 600 a minute), those of the humidity as 170 more, asked only when wanted
+// (`withHumidity`). Kept for good, and only the last months are asked again. In one request
+// they may take minutes, and count even when no answer comes: so ten years at a time, each part
+// kept as it comes, and what failed is taken up where it stopped.
+const CLIMATE_CACHE = 'imks-data-climate', CLIMATE_KEEP = 40, PARTS_CACHE = 'imks-data-climate-parts', PARTS_KEEP = 32, SINCE = Date.UTC(1960, 11, 1) / DAY /* the winter of 1961 is whole */, LATE = 6, AGAIN = 30 * DAY;
+const DAILY = { high: 'temperature_2m_max', low: 'temperature_2m_min', rain: 'precipitation_sum' }, HUMIDITY = { humidity: 'relative_humidity_2m_mean' };
+const dayText = day => new Date(day * DAY).toISOString().slice(0, 10);
+// [first, last day] of each ten years (from a year ending in 1, the first with up to a year more), the latest first.
+export function partsOf(from, until) {
+  const out = [], start = year => Date.UTC(year, 0, 1) / DAY;
+  for (let first = from; first <= until;) { let next = Math.ceil(new Date(first * DAY).getUTCFullYear() / 10) * 10 + 1; if (start(next) - first < 366) next += 10; const last = Math.min(until, start(next) - 1); out.push([first, last]); first = last + 1; }
+  return out.reverse();
+}
+// The series `names` from a day until another: { elevation, and each of them }. No further part is asked
+// once one has failed or `signal` is aborted; those on their way are still waited for, and kept.
+async function daysFrom(at, from, until, names, { signal, progress } = {}) {
+  const [lat, lon] = at.split(',').map(Number), parts = partsOf(from, until), got = []; let done = 0, failed = null;
+  const ask = async ([first, last]) => {
+    const k = `${at},${dayText(first)},${dayText(last)},${Object.keys(names).join('-')}`, kept = await readCached(k, PARTS_CACHE); if (kept) return kept;
+    const url = `https://archive-api.open-meteo.com/v1/archive?${new URLSearchParams({ latitude: round(lat).toFixed(4), longitude: round(lon).toFixed(4), start_date: dayText(first), end_date: dayText(last), daily: Object.values(names).join(','), models: 'era5_seamless', timezone: 'auto' })}`;
+    let body;
+    // Once more where no answer came; a refusal (429…) is one.
+    try { body = await getJSON(url, undefined, 30e3); } catch (error) { if (failed || signal?.aborted || error.status >= 400 && error.status < 500) throw error; body = await getJSON(url, undefined, 45e3); }
+    const time = body.daily?.time;
+    if (time?.length !== last - first + 1 || Date.parse(time[0]) / DAY !== first) throw new Error('Open-Meteo returned no climate');
+    const part = { format: FORMAT, elevation: body.elevation, ...Object.fromEntries(Object.entries(names).map(([ours, theirs]) => [ours, body.daily[theirs]])) };
+    await store(k, part, { cacheName: PARTS_CACHE, keep: PARTS_KEEP });
+    return part;
+  };
+  await inTurn(parts.map((part, i) => async () => {
+    if (failed || signal?.aborted) return;
+    try { got[i] = await ask(part); progress?.(++done, parts.length); } catch (error) { failed ??= error; }
+  }));
+  if (failed) throw failed;
+  signal?.throwIfAborted();
+  got.reverse();
+  return { elevation: got[0].elevation, ...Object.fromEntries(Object.keys(names).map(name => [name, got.flatMap(part => part[name])])) };
+}
+const keepClimate = ({ at, ...value }) => store(`climate-${at}`, value, { cacheName: CLIMATE_CACHE, keep: CLIMATE_KEEP });
+// The climate kept for a place within CLOSE km, or in the same square of ERA5-Land (a tenth of a degree),
+// is that of this one too, brought to its height as Open-Meteo does: 6.5° a km. LEVEL: the metres of
+// height under which that says little.
 export const CLOSE = 2, LEVEL = 100;
-async function keptNear([lat, lon], ground) {
+const SQUARE = 10, LAPSE = .0065, WAIT = 250, WAITS = 20, PAUSE = 600;
+const squareOf = ([lat, lon]) => `${Math.round(lat * SQUARE)},${Math.round(lon * SQUARE)}`;
+async function keptNear([lat, lon]) {
   const own = placeKey(lat, lon), places = [];
   try { for (const { url } of await (await caches.open(CLIMATE_CACHE)).keys()) { const at = decodeURIComponent(url).match(/climate-(-?[\d.]+,-?[\d.]+)$/)?.[1]; if (at) places.push(at); } } catch { /* nothing kept */ }
-  if (places.includes(own) || !Number.isFinite(ground)) return own;
-  const near = places.map(at => { const [a, b] = at.split(',').map(Number); return { at, km: 111.2 * Math.hypot(a - lat, (b - lon) * Math.cos(lat * Math.PI / 180)) }; }).filter(p => p.km <= CLOSE).sort((p, q) => p.km - q.km);
-  for (const { at } of near) { const kept = await readCached(`climate-${at}`, CLIMATE_CACHE); if (Math.abs(kept?.elevation - ground) <= LEVEL) return at; }
-  return own;
+  if (places.includes(own)) return own;
+  const near = places.map(at => { const [a, b] = at.split(',').map(Number); return { at, same: squareOf([a, b]) === squareOf([lat, lon]), km: 111.2 * Math.hypot(a - lat, (b - lon) * Math.cos(lat * Math.PI / 180)) }; }).filter(p => p.same || p.km <= CLOSE);
+  return near.sort((p, q) => p.km - q.km)[0]?.at ?? own;
 }
-export async function loadReanalysis(place, { ground = null } = {}) {
+const atHeight = (climate, height) => {
+  const by = (climate.elevation - height) * LAPSE; if (!Number.isFinite(by) || !by) return climate;
+  const moved = list => list.map(v => v === null ? null : v + by);
+  return { ...climate, elevation: height, high: moved(climate.high), low: moved(climate.low) };
+};
+// `ground()`: the height of the place, or null while it is not known. `progress(done, all)`: as the
+// parts come. `signal`: aborted when they are no longer wanted.
+export async function loadReanalysis(place, { ground = () => null, signal, progress } = {}) {
+  const own = placeKey(...place); let at = await keptNear(place);
+  // That of a place nearby serves only with the height of this one, which may still be on its way.
+  if (at !== own) { for (let i = 0; i < WAITS && !Number.isFinite(ground()) && !signal?.aborted; i++) await sleep(WAIT); if (!Number.isFinite(ground())) at = own; }
+  const here = climate => at === own ? climate : atHeight(climate, ground());
   // What is added later is of the place it was first asked for.
-  const at = await keptNear(place, ground), [lat, lon] = at.split(',').map(Number), k = `climate-${at}`, kept = await readCached(k, CLIMATE_CACHE), now = Date.now();
-  if (kept && (now - kept.fetched < AGAIN || weatherOffline())) return kept;
+  const kept = await readCached(`climate-${at}`, CLIMATE_CACHE), now = Date.now();
+  if (kept && (now - kept.fetched < AGAIN || weatherOffline())) return here({ ...kept, at });
   if (weatherOffline()) throw new Error('No climate saved for this place (offline)');
-  // The last three months are of a first version, replaced later.
-  const from = kept ? SINCE + kept.high.length - 100 : SINCE, date = day => new Date(day * DAY).toISOString().slice(0, 10), until = Math.floor(now / DAY) - LATE;
+  // Who goes through several places asks nothing for those in between.
+  if (!kept) { await sleep(PAUSE); signal?.throwIfAborted(); }
+  // The last three months are of a first version, replaced later. What was kept earlier may begin in 1950.
+  const since = kept?.since ?? SINCE, from = kept ? since + kept.high.length - 100 : since, until = Math.floor(now / DAY) - LATE, names = kept?.humidity ? { ...DAILY, ...HUMIDITY } : DAILY;
   try {
-    const body = await getJSON(`https://archive-api.open-meteo.com/v1/archive?${new URLSearchParams({ latitude: round(lat).toFixed(4), longitude: round(lon).toFixed(4), start_date: date(from), end_date: date(until), daily: Object.values(DAILY).join(','), models: 'era5_seamless', timezone: 'auto' })}`, undefined, 60e3);
-    if (Date.parse(body.daily?.time?.[0]) / DAY !== from) throw new Error('Open-Meteo returned no climate');
-    const value = { format: FORMAT, fetched: now, since: SINCE, elevation: body.elevation, ...Object.fromEntries(Object.entries(DAILY).map(([ours, theirs]) => [ours, [...kept?.[ours].slice(0, from - SINCE) ?? [], ...body.daily[theirs]]])) };
-    store(k, value, { cacheName: CLIMATE_CACHE, keep: CLIMATE_KEEP });
-    return value;
-  } catch (error) { if (kept) return kept; throw error; }
+    const { elevation, ...got } = await daysFrom(at, from, until, names, { signal, progress });
+    const value = { format: FORMAT, at, fetched: now, since, elevation, ...Object.fromEntries(Object.entries(got).map(([name, list]) => [name, [...kept?.[name].slice(0, from - since) ?? [], ...list]])) };
+    await keepClimate(value);
+    return here(value);
+  } catch (error) { if (kept) return here({ ...kept, at }); throw error; }
+}
+// The same climate (of loadReanalysis) with its humidity.
+export async function withHumidity(climate, options) {
+  if (climate.humidity) return climate;
+  if (weatherOffline()) throw new Error('No humidity saved for this place (offline)');
+  const { humidity } = await daysFrom(climate.at, climate.since, climate.since + climate.high.length - 1, HUMIDITY, options);
+  // Kept as it was asked for, not at the height of a place nearby.
+  const kept = await readCached(`climate-${climate.at}`, CLIMATE_CACHE);
+  if (kept?.since === climate.since && kept.high.length === humidity.length) await keepClimate({ ...kept, at: climate.at, humidity });
+  return { ...climate, humidity };
 }

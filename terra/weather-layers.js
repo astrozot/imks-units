@@ -10,8 +10,8 @@
 //   panorama's snow), every three hours through the forecast. One line for
 //   the view, drawn on the elevation model (a color-relief layer), so it
 //   works on saved areas offline; zoomed far out a single line would mislead:
-//   there the depth of the snow is drawn instead, from a forecast pack.
-//   Where a pack covers the map the line comes from it too, without requests:
+//   there the depth of the snow is drawn instead, from the forecast for the map.
+//   Where there is one the line comes from it too, without requests:
 //   the depths and the model's own elevations around the map centre.
 //   The grid is fetched again only when the map centre has moved well away
 //   from it (zooming in on a corner of the view keeps the line).
@@ -34,18 +34,18 @@
 //   service draws single flashes near white), widened by a pixel so they
 //   stay visible zoomed out; refreshed every five minutes.
 //
-// Rain forecast: the other views of the rain radar, from a forecast pack
-// (weather-pack.js), at any zoom: the forecast for a week in the radar's
+// Rain forecast: the other views of the rain radar, from the forecasts
+// for the map (live-pack.js), at any zoom: the forecast for a week in the radar's
 // colours, from the finest model that fills the screen, and the chance of
 // rain for two weeks, from an ensemble.
 //
 // Wind: arrows a constant distance apart on screen, or particles instead of
 // them, at a height chosen in the bar (the ground, or 1,500 to 4,000 m),
-// hour by hour, coloured by speed for walking on exposed ridges. From a
-// forecast pack where one covers the map centre, at any zoom; elsewhere
+// hour by hour, coloured by speed for walking on exposed ridges. From the
+// forecasts for the map, at any zoom; where there is none
 // from a 9×9 grid 96 km wide around it (windGrid in ../js/weather.js).
 //
-// Temperature: 2 m above the model's ground, from a forecast pack only, at any
+// Temperature: 2 m above the model's ground, from the forecasts for the map only, at any
 // zoom and for a week: colours, numbers on the map and, in the bar, the value
 // at the map centre with the elevation of the model's ground there.
 //
@@ -54,8 +54,8 @@
 // fog (visibility under 1 km), mist (under 5 km) and low overcast (low
 // cloud over 80 %, where hills and summits may be in cloud). The bar adds
 // the heights of the cloud layers at the map centre, from the panorama's
-// profile (loadCloudProfile and cloudLayersAt). Where a forecast pack covers
-// the map, the field comes from it, at any zoom and for a week: low cloud
+// profile (loadCloudProfile and cloudLayersAt). The field comes from the
+// forecasts for the map where there are any, at any zoom and for a week: low cloud
 // from the finest model, visibility from ECMWF.
 //
 // The forecast grids lie on fixed lattices (latticeGrid in ../js/weather.js)
@@ -66,6 +66,9 @@
 // button breathes).
 import { t as tr, getLocale, onLanguageChange } from '../js/i18n.js';
 import { snowForecasts, snowLineFrom, snowLineOf, stormGrid, windGrid, fogGrid, latticeGrid, RIDGE_WIND_LEVELS, loadCloudProfile, cloudLayersAt } from '../js/weather.js';
+import { stormLevel } from './live-fields.js';
+import { windFlow, fieldAt, flowAt } from './wind-flow.js';
+export { stormLevel, fieldAt, flowAt };
 import { dbzColor, rateDbz, legendGradient, LEGEND_RATES, legendPosition } from '../js/radar-core.js';
 import { mercatorRows, rainAt, rainOf, chanceOf, snowOf, groundOf, temperatureOf, visibilityCode, NONE } from './weather-pack.js';
 
@@ -230,7 +233,7 @@ function packPicture(map, id, { under = [] } = {}) {
       for (let y = 0, o = 0; y < h; y++) {
         const row = rows[y] * nx, edgeY = Math.min(y, h - 1 - y);
         for (let x = 0; x < nx; x++, o += 4) {
-          const c = codes[row + x] * 4;
+          const c = Math.round(codes[row + x]) * 4;
           if (!palette[c + 3]) continue;
           // The model's edge fades instead of cutting the field off.
           const rim = Math.min(1, Math.min(x, nx - 1 - x, edgeY) / RAIN_RIM);
@@ -455,22 +458,6 @@ const STORM_MIN_ZOOM = 7, STORM_SPAN = 72 * HOUR, NEARBY_KM = 25, LIVE_EVERY = 5
 export const STORM_WORDS = ['none', 'possible', 'likely', 'expected'];
 // Colours (RGBA) in the risk image: the levels yellow, orange, magenta; hail ice blue.
 const RISK_COLORS = [[0, 0, 0, 0], [250, 204, 21, 110], [245, 124, 0, 150], [200, 30, 120, 170]], HAIL_COLOR = [40, 170, 230, 200];
-// The risk of one place at one hour: 0 none, 1 possible, 2 likely, 3
-// expected. The weather code (95 thunderstorm, 96/99 with hail) is the
-// model's own storm, expected when its lightning potential index (DWD
-// ICON-D2, J/kg) or instability (CAPE, J/kg) backs it, else likely: in
-// heavy winter rain and snow models flag storms place by place and hour by
-// hour without either. A high index alone is expected too. Instability with
-// rain likely is the route warnings' rule (route-weather.js); stronger
-// instability counts more.
-export function stormLevel({ cape = null, lightning = null, code = null, precipitation = null, precipitationProbability = null } = {}) {
-  const storm = code === 95 || code === 96 || code === 99;
-  if (lightning >= 10 || (storm && (lightning >= 2 || cape >= 500))) return 3;
-  const wet = precipitationProbability >= 30 || precipitation >= .1;
-  if (storm || lightning >= 3 || (cape >= 1500 && wet)) return 2;
-  if (lightning >= 1.5 || (cape >= 800 && wet)) return 1;
-  return 0;
-}
 // The level of each place of a grid at a time (ms, on the hour): the
 // highest of that hour and the one either side.
 export function stormLevels(forecasts, t) {
@@ -854,7 +841,7 @@ export const chanceText = percent => percent == null ? 'No rain forecast here' :
 // The view of the map, for weatherPack: which model fills it.
 export function packView(map) {
   const c = map.getCenter(), b = map.getBounds();
-  return { centre: [c.lat, c.lng], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] };
+  return { centre: [c.lat, c.lng], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], zoom: map.getZoom() };
 }
 // Which model's run is shown, in words.
 const modelText = shown => tf('{1}, run of {2}', shown.name, when(shown.run));
@@ -1026,124 +1013,8 @@ export function windField(forecasts, t, height) {
   }
   return { shape, u, v };
 }
-// The field at a place, bilinear between the grid's places: [east, north]
-// km/h, or null outside the grid or next to a place without wind.
-export function fieldAt({ shape, u, v }, lon, lat) {
-  const x = (lon - shape.west) / shape.dLon, y = (lat - shape.south) / shape.dLat;
-  if (!(x >= 0 && y >= 0 && x <= shape.nx - 1 && y <= shape.ny - 1)) return null;
-  const i = Math.min(shape.nx - 2, Math.floor(x)), j = Math.min(shape.ny - 2, Math.floor(y)), fx = x - i, fy = y - j;
-  const at = (a, di, dj) => a[(j + dj) * shape.nx + i + di];
-  const mix = a => (at(a, 0, 0) * (1 - fx) + at(a, 1, 0) * fx) * (1 - fy) + (at(a, 0, 1) * (1 - fx) + at(a, 1, 1) * fx) * fy;
-  const e = shape.nx > 1 && shape.ny > 1 ? mix(u) : u[0], n = shape.nx > 1 && shape.ny > 1 ? mix(v) : v[0];
-  return Number.isFinite(e) && Number.isFinite(n) ? [e, n] : null;
-}
-
-// Particles drifting with the wind, on a canvas of their own over the map
-// (the map itself is not redrawn): their speed on screen grows with the
-// wind's (PX_PER_KMH, whatever the zoom), their colour is its class. The
-// motion is sampled on a screen grid when the map stops and is blended between
-// its points, so that the trails bend smoothly around a low; while the map
-// moves, and when the page is hidden, nothing is drawn; after IDLE_MS
-// without a touch, move or new time it stops too, to spare the battery.
-const PX_PER_KMH = .9, CELL = 12, FPS = 30, IDLE_MS = 60e3, FADE = .92;
-// The flow ([x, y, speed] at each point of a grid) at a place in cells,
-// blended between the four points around it; those without wind are left
-// out, and where the nearest has none there is none (null).
-export function flowAt(flow, cols, rows, x, y) {
-  if (!(x >= 0 && y >= 0 && x <= cols - 1 && y <= rows - 1)) return null;
-  if (!Number.isFinite(flow[(Math.round(y) * cols + Math.round(x)) * 3])) return null;
-  const c = Math.min(cols - 2, Math.floor(x)), r = Math.min(rows - 2, Math.floor(y)), fx = x - c, fy = y - r, out = [0, 0, 0];
-  let sum = 0;
-  for (let q = 0; q < 4; q++) {
-    const k = ((r + (q >> 1)) * cols + c + (q & 1)) * 3, w = (q & 1 ? fx : 1 - fx) * (q >> 1 ? fy : 1 - fy);
-    if (!w || !Number.isFinite(flow[k])) continue;
-    out[0] += flow[k] * w; out[1] += flow[k + 1] * w; out[2] += flow[k + 2] * w; sum += w;
-  }
-  return [out[0] / sum, out[1] / sum, out[2] / sum];
-}
-// `color()`: one colour for all, instead of the classes' (Aer's).
-export function windParticles(map, { onState = () => {}, color: ink = null, idle = IDLE_MS } = {}) {
-  const canvas = document.createElement('canvas');
-  canvas.className = 'wind-particles'; canvas.setAttribute('aria-hidden', 'true');
-  map.getCanvas().after(canvas);
-  const ctx = canvas.getContext('2d');
-  let field = null, flow = null, cols = 0, rows = 0, particles = [], running = false, wanted = false, frame = 0, last = 0, touched = 0, ratio = 1;
-  const colorOf = speed => { if (ink) return ink(); let c = WIND_CLASSES[0][1]; for (const [v, col] of WIND_CLASSES) if (speed >= v) c = col; return c; };
-  // Screen velocity (px/s) of each cell of a coarse grid, from the field.
-  function sample() {
-    const { clientWidth: w, clientHeight: h } = map.getCanvas(), next = Math.min(2, devicePixelRatio || 1);
-    const resized = canvas.width !== Math.round(w * next) || canvas.height !== Math.round(h * next);
-    ratio = next;
-    if (resized) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); canvas.style.width = `${w}px`; canvas.style.height = `${h}px`; }
-    cols = Math.ceil(w / CELL) + 1; rows = Math.ceil(h / CELL) + 1;
-    flow = new Float32Array(cols * rows * 3).fill(NaN);
-    if (!field) return;
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      const x = c * CELL, y = r * CELL, ll = map.unproject([x, y]), wind = ll && fieldAt(field, ll.lng, ll.lat);
-      if (!wind) continue;
-      const speed = Math.hypot(wind[0], wind[1]);
-      if (speed < .5) { flow.set([0, 0, speed], (r * cols + c) * 3); continue; }
-      // The wind's direction on screen: a short step along it, projected.
-      const k = 1e-3 / speed, p = map.project([ll.lng + wind[0] * k / Math.cos(ll.lat * RAD), ll.lat + wind[1] * k]);
-      const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) || 1;
-      flow.set([dx / d * speed * PX_PER_KMH, dy / d * speed * PX_PER_KMH, speed], (r * cols + c) * 3);
-    }
-    // New particles only for a new size: a new hour keeps the trails.
-    const count = Math.round(Math.min(1500, Math.max(300, w * h / 600)));
-    if (resized || particles.length !== count) { particles = Array.from({ length: count }, () => spawn({})); ctx.clearRect(0, 0, canvas.width, canvas.height); }
-  }
-  function spawn(p) { p.x = Math.random() * canvas.width / ratio; p.y = Math.random() * canvas.height / ratio; p.age = Math.floor(Math.random() * 80); p.life = 40 + Math.random() * 60; return p; }
-  const velocity = (x, y) => flowAt(flow, cols, rows, x / CELL, y / CELL);
-  function draw(now) {
-    if (!running) return;
-    frame = requestAnimationFrame(draw);
-    if (now - last < 1000 / FPS) return;
-    const dt = Math.min(.1, (now - last) / 1000); last = now;
-    if (now - touched > idle) { stop(); onState('idle'); return; }
-    // Older trails fade.
-    ctx.globalCompositeOperation = 'destination-in';
-    ctx.fillStyle = `rgba(0, 0, 0, ${FADE})`;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.lineWidth = 1.6 * ratio; ctx.lineCap = 'round';
-    const paths = new Map();
-    for (const p of particles) {
-      const vel = velocity(p.x, p.y);
-      if (!vel || ++p.age > p.life) { spawn(p); p.age = 0; continue; }
-      // With the wind half way: steps along the first one would spiral out of a vortex.
-      const mid = velocity(p.x + vel[0] * dt / 2, p.y + vel[1] * dt / 2) ?? vel, x = p.x + mid[0] * dt, y = p.y + mid[1] * dt, color = colorOf(vel[2]);
-      if (!paths.has(color)) paths.set(color, new Path2D());
-      const path = paths.get(color);
-      path.moveTo(p.x * ratio, p.y * ratio); path.lineTo(x * ratio, y * ratio);
-      p.x = x; p.y = y;
-    }
-    for (const [color, path] of paths) { ctx.strokeStyle = color; ctx.stroke(path); }
-  }
-  function start() {
-    if (running || !wanted || !field || document.hidden || map.isMoving()) return;
-    running = true; canvas.hidden = false; last = performance.now(); touched = last;
-    onState('running');
-    frame = requestAnimationFrame(draw);
-  }
-  function stop() { running = false; cancelAnimationFrame(frame); }
-  function clear() { stop(); ctx.clearRect(0, 0, canvas.width, canvas.height); }
-  // The overlay sets the field again when the map stops (set), so here
-  // only the clearing while it moves.
-  map.on('movestart', () => { if (wanted) clear(); });
-  map.on('resize', () => { if (wanted) sample(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else start(); });
-  map.getCanvasContainer().addEventListener('pointerdown', () => { touched = performance.now(); start(); });
-  return {
-    // The field to show (null: none), and whether to animate at all.
-    set(next, on) {
-      field = next; wanted = on && !!next;
-      canvas.hidden = !wanted;
-      if (!wanted) { clear(); return; }
-      sample(); touched = performance.now(); start();
-    },
-    get running() { return running; },
-  };
-}
+// The wind in motion (wind-flow.js), in the classes' colours or, with `color()`, in one (Aer's).
+export const windParticles = (map, options) => windFlow(map, { classes: WIND_CLASSES, ...options });
 
 // `pack`: a weatherPack, or null; `onSource()`: `credit` may have changed.
 export function windOverlay(map, { height = 2500, animate = false, pack = null, onHeight = () => {}, onAnimate = () => {}, onSource = () => {}, onBusy = () => {} } = {}) {

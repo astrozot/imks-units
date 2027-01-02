@@ -21,60 +21,14 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { PACK_FORMAT, NONE, rainCode, chanceCode, speedCode, temperatureCode, coverCode, snowCode, visibilityCode, groundCode, stormCode, sunCode, pressureCode, airCode, dustCode, pollenCode, waveCode, differences, entryFiles } from '../terra/weather-pack.js';
-import { stormLevel } from '../terra/weather-layers.js';
+import { windAtHeight, freezingLevel, sunOver, sunShare, toVector, around, highest, DAY_WINDOWS, FLUFF, airIndex, POLLEN, pollenLevel, stormLevel } from '../terra/live-fields.js';
+export { windAtHeight, freezingLevel, sunOver, sunShare, toVector, around, highest, DAY_WINDOWS, airIndex, POLLEN, pollenLevel };
 
 const BUCKET = 'https://openmeteo.s3.amazonaws.com', HOUR = 3600e3, RAD = Math.PI / 180;
 const FILES_AT_ONCE = 6, HEIGHTS = [1500, 2000, 2500, 3000, 3500, 4000];
 
 const option = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1]; };
 const say = (...text) => console.error(...text);
-
-// The wind at a height above one place as [east, north], or null: between
-// the ground wind (10 m up) and the levels above the ground, as a vector
-// (windAt in terra/weather-layers.js does the same for single forecasts).
-export function windAtHeight(ground, surface, levels, height) {
-  if (height < ground - 300) return null;
-  if (height <= ground + 10) return surface;
-  let z0 = ground + 10, a = surface;
-  for (const [z, wind] of levels) {
-    if (!(z > z0)) continue;
-    if (z >= height) { const q = (height - z0) / (z - z0); return [a[0] + (wind[0] - a[0]) * q, a[1] + (wind[1] - a[1]) * q]; }
-    z0 = z; a = wind;
-  }
-  return null;
-}
-// The freezing level, m above the sea, from the temperatures (°C) at some
-// heights [[m, °C], …] from below: the highest place where it freezes above
-// and not beneath. All below zero: down from the lowest by 6.5 °C a km.
-export function freezingLevel(levels) {
-  for (let i = levels.length - 1; i > 0; i--) {
-    const [z1, t1] = levels[i], [z0, t0] = levels[i - 1];
-    if (t1 <= 0 && t0 > 0) return z0 + (z1 - z0) * t0 / (t0 - t1);
-  }
-  const [z, t] = levels[levels[0][1] > 0 ? levels.length - 1 : 0];
-  return Math.max(0, z + t / .0065);
-}
-// The Sun over a grid in the `hours` before a time: for each place the mean
-// of the sine of its height (0 below the horizon) and how many of the hours
-// it stands 3° high, enough to count as sunshine.
-export function sunOver({ west, south, dLon, dLat, nx, ny }, time, hours) {
-  const n = Math.max(6, Math.round(hours * 4)), mean = new Float32Array(nx * ny), up = new Float32Array(nx * ny);
-  for (let i = 0; i < n; i++) {
-    const d = (time - (i + .5) / n * hours * HOUR) / 864e5 - 10957.5, g = (357.529 + .98560028 * d) * RAD, l = (280.459 + .98564736 * d + 1.915 * Math.sin(g) + .02 * Math.sin(2 * g)) * RAD;
-    const sin = Math.sin(.4091) * Math.sin(l), cos = Math.sqrt(1 - sin * sin), turn = (280.46062 + 360.98564737 * d) * RAD - Math.atan2(Math.cos(.4091) * Math.sin(l), Math.cos(l));
-    const around = Float64Array.from({ length: nx }, (_, x) => Math.cos(turn + (west + x * dLon) * RAD));
-    for (let y = 0, k = 0; y < ny; y++) {
-      const lat = (south + y * dLat) * RAD, a = Math.sin(lat) * sin, b = Math.cos(lat) * cos;
-      for (let x = 0; x < nx; x++, k++) { const h = a + b * around[x]; if (h > 0) mean[k] += h / n; if (h > .052) up[k] += hours / n; }
-    }
-  }
-  return { mean, up };
-}
-// The share of the time the Sun shines, from its direct light on a surface
-// that faces it (W/m²): fitted to ICON-CH1, which has both.
-export const sunShare = beam => { const q = Math.max(0, Math.min(1, (beam - 130) / 390)); return q * q * (3 - 2 * q); };
-// Speed (m/s) and the direction it comes from → [east, north] in km/h.
-export const toVector = (speed, direction) => [-3.6 * speed * Math.sin(direction * RAD), -3.6 * speed * Math.cos(direction * RAD)];
 
 // ---- Grids: where a place's value is in what is read of a field ----
 // { dims: the whole field's, ranges: the part read, at(lat, lon): the index
@@ -123,54 +77,6 @@ export function reducedGrid(n, [south, north]) {
     const places = count(k);
     return offsets[k] - offsets[first] + ((Math.round(lon / 360 * places) % places) + places) % places;
   } };
-}
-
-// The mean of a field (rows × places) over the squares of 2·radius + 1 cells
-// around each place, twice, which makes them nearly round. Few forecasts of
-// a fine model never put a shower in the same valley: what they say of a
-// place is what they have around it.
-export function around(field, [ny, nx], radius) {
-  for (const [lines, n, line, step] of [[ny, nx, nx, 1], [nx, ny, 1, nx], [ny, nx, nx, 1], [nx, ny, 1, nx]]) {
-    const out = new Float32Array(field.length), sum = new Float64Array(n + 1), count = new Int32Array(n + 1);
-    for (let l = 0; l < lines; l++) {
-      for (let i = 0; i < n; i++) { const v = field[l * line + i * step], ok = Number.isFinite(v); sum[i + 1] = sum[i] + (ok ? v : 0); count[i + 1] = count[i] + ok; }
-      for (let i = 0; i < n; i++) { const a = Math.max(0, i - radius), b = Math.min(n, i + radius + 1), k = count[b] - count[a]; out[l * line + i * step] = k ? (sum[b] - sum[a]) / k : NaN; }
-    }
-    field = out;
-  }
-  return field;
-}
-
-// The highest byte within `radius` cells (rows of nx): a storm is never
-// forecast to the place. Places without a forecast stay so.
-export function highest(codes, nx, radius) {
-  const ny = codes.length / nx;
-  return codes.map((code, k) => {
-    if (code === NONE) return NONE;
-    let top = code; const x = k % nx, y = (k - x) / nx;
-    for (let j = Math.max(0, y - radius); j <= Math.min(ny - 1, y + radius); j++) for (let i = Math.max(0, x - radius); i <= Math.min(nx - 1, x + radius); i++) { const c = codes[j * nx + i]; if (c !== NONE && c > top) top = c; }
-    return top;
-  });
-}
-// Totals of 24 hours: [[index of the first step, of the last], …] for a
-// window every 3 hours of a run, where the steps have both its ends.
-export const DAY_WINDOWS = (times, run) => times.flatMap((t, a) => { const b = times.indexOf(t + 24 * HOUR); return b < 0 || (t - run) % (3 * HOUR) ? [] : [[a, b]]; });
-// Fresh snow, in cm, of a mm of water.
-const FLUFF = .7;
-
-// The European air quality index of the hour (2025: 20 points a class), the
-// worst of its pollutants in µg/m³; as Open-Meteo's, but without sulphur dioxide.
-const AIR = [[0, 5, 15, 50, 90, 140], [0, 15, 45, 120, 195, 270], [0, 10, 25, 60, 100, 150], [0, 60, 100, 120, 160, 180]];
-export const airIndex = (...amounts) => Math.max(...amounts.map((v, i) => { const b = AIR[i], k = Math.min(4, Math.max(0, b.findLastIndex(x => v >= x))); return 20 * (k + (v - b[k]) / (b[k + 1] - b[k])); }));
-// Kinds of pollen and where their classes begin, grains/m³ in a day's mean:
-// low, moderate, high, very high. MeteoSwiss's (2024); the olive's are
-// Spain's network's (REA), which has no fourth.
-export const POLLEN = { alder: [1, 11, 70, 250], birch: [1, 11, 70, 300], grass: [1, 20, 50, 150], olive: [1, 51, 201], mugwort: [1, 6, 15, 50], ragweed: [1, 6, 11, 40] };
-// The class of an amount, with its place between the beginnings of two.
-export function pollenLevel(kind, v) {
-  const b = POLLEN[kind], k = b.findLastIndex(x => v >= x);
-  if (Number.isNaN(v)) return NaN;
-  return k < 0 ? Math.max(0, v) : k === b.length - 1 ? k + 1 + Math.min(.9, Math.log(v / b[k]) / Math.log(4)) : k + 1 + Math.log(v / b[k]) / Math.log(b[k + 1] / b[k]);
 }
 
 // ---- Models, finest first ----

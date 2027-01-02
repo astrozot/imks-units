@@ -398,14 +398,14 @@ const gridPending = new Map();
 // kind 'full' (every variable, with haze), 'snow', 'storm', 'wind',
 // 'cover' or 'fog'; `days`: [past, forecast] days to fetch. Returns { id,
 // kind, bounds, fetched, forecasts, stale }; offline or on failure the
-// saved one (stale) or throws.
-export async function loadForecastGrid(id, bounds, { kind = 'full', spacing = 8, max = 7, points = null, days, maxAge = 3 * HOUR, offline = false, signal } = {}) {
+// saved one (stale) or throws. `first()`: another way to get the forecasts, tried before.
+export async function loadForecastGrid(id, bounds, { kind = 'full', spacing = 8, max = 7, points = null, days, maxAge = 3 * HOUR, offline = false, signal, first = null } = {}) {
   const cached = await readCached(`grid/${id}`, WEATHER_GRID_CACHE);
   const age = cached ? Date.now() - cached.fetched : Infinity;
   if (cached && (age < maxAge || isOffline(offline))) return { ...cached, stale: age >= maxAge };
   if (isOffline(offline)) throw new Error('No forecast saved for this area (offline)');
   // Grids are big (up to 121 places): more time than a single forecast.
-  if (!gridPending.has(id)) gridPending.set(id, download(points || gridPoints(bounds, { spacing, max }), { hourly: GRID_HOURLY[kind] || HOURLY, air: kind === 'full', days, timeout: 2 * TIMEOUT, signal }).then(async forecasts => {
+  if (!gridPending.has(id)) gridPending.set(id, Promise.resolve(first?.()).catch(error => { console.info('Open data:', error.message); return null; }).then(got => got || download(points || gridPoints(bounds, { spacing, max }), { hourly: GRID_HOURLY[kind] || HOURLY, air: kind === 'full', days, timeout: 2 * TIMEOUT, signal })).then(async forecasts => {
     const value = { format: FORMAT, id, kind, bounds, fetched: Date.now(), forecasts };
     await store(`grid/${id}`, value, { cacheName: WEATHER_GRID_CACHE, keep: 12, prunable: k => !k.startsWith('area-') });
     return value;
@@ -585,12 +585,14 @@ export const fogGrid = (place, { offline = false, signal } = {}) =>
   layerGrid('fog', place, { spacing: 10, half: 4, kind: 'fog', days: [0, 4], maxAge: 2 * HOUR, has: f => Array.isArray(f.visibility) && Array.isArray(f.cloudLow), offline, signal });
 
 // Forecasts of snow depth around a place for snowLineFrom: a light grid
-// 42 km wide (7×7 places, 7 km apart, on a fixed lattice) fetched for it,
+// 42 km wide (7×7 places, 7 km apart, on a fixed lattice) fetched for it and
+// kept six hours (snow changes slowly), from the models' own files (omsnow.js)
+// or else from Open-Meteo's service, where each place counts as a request;
 // else, offline or on failure, the places of any saved grid within 25 km.
 // Null without any.
 export async function snowForecasts(place, { offline = false, signal } = {}) {
   const g = latticeGrid(place, { spacing: 7, half: 3 });
-  try { return (await loadForecastGrid(`pano-${g.key}`, g.bounds, { kind: 'snow', points: g.points, offline, signal })).forecasts; }
+  try { return (await loadForecastGrid(`pano-${g.key}`, g.bounds, { kind: 'snow', points: g.points, maxAge: 6 * HOUR, offline, signal, first: () => import('./omsnow.js').then(m => m.openSnow(g.points)) })).forecasts; }
   catch (error) {
     if (signal?.aborted) throw error;
     const near = (await savedGrids(place, 25)).flatMap(x => x.forecasts).filter(f => distanceKm(place, f.place) <= 25);

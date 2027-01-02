@@ -38,6 +38,8 @@ const browser = await chromium.launch(process.env.CHROME ? { executablePath: pro
 try {
   // No service worker, so the hut tiles can be mocked here.
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', locale: 'en-GB' });
+  // Forecasts for the maps from a pack of this test's (or none), not from the open data.
+  await context.addInitScript(() => { globalThis.WEATHER_PACK = '/terra/weather-data/'; });
   await context.route('**/*', route => route.request().url().startsWith(origin) || route.request().url().startsWith('blob:') ? route.continue() : route.abort());
   await context.route('**/weather-data/**', route => route.fulfill({ status: 404 }));
   await context.route('**/tiles/auto/huts/8/**', route => route.fulfill(json([{ kind: 1, ele: 1500, name: HUT.name, phone: '+39 0464 391450', x, y }])));

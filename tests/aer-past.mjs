@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { partOf, trentinoWeek, meteostatRows, forgetAnswers } from '../aer/stations.js';
 import { byDay, daysOf } from '../aer/station-records.js';
 import { SEASONS, prepare, yearly, baseOf, limitsOf, periodOf, change, trendOf, smooth, periodsOf, usualPeriods } from '../aer/climate.js';
-import { pastKind, runsAt, loadPastForecast, loadReanalysis } from '../js/weatherpast.js';
+import { pastKind, runsAt, loadPastForecast, loadReanalysis, withHumidity, partsOf } from '../js/weatherpast.js';
 
 const MINUTE = 6e4, HOUR = 36e5, DAY = 24 * HOUR, close = (a, b, e = .01) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
 const answer = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
@@ -36,18 +36,42 @@ assert.ok(!past.all.models.icon_d2 && past.all.models.icon_eu && past.all.models
 asked.length = 0; const one = await loadPastForecast([45.88, 10.84], Date.UTC(2025, 5, 1, 12)); assert.equal(one.kind, 'ecmwf'); assert.deepEqual(Object.keys(one.all.models), ['ecmwf_ifs']); assert.ok(asked.every(a => a.run <= Date.UTC(2025, 5, 1, 12)));
 asked.length = 0; const stitched = await loadPastForecast([45.88, 10.84], Date.UTC(2018, 5, 1, 12)); assert.equal(stitched.runs, null); assert.ok(asked.every(a => a.host === 'historical-forecast-api')); assert.equal(stitched.base.time[0], Date.UTC(2018, 5, 1, 12) / 1000);
 asked.length = 0; await assert.rejects(loadPastForecast([45.88, 10.84], Date.UTC(2005, 5, 1)), /so far back/); assert.equal(asked.length, 0);
-// The climate: one request; an answer that does not begin where asked is none.
-globalThis.fetch = async url => { const q = new URL(url).searchParams; assert.equal(q.get('start_date'), '1950-01-01'); return answer({ elevation: 70, daily: { time: ['1950-01-01', '1950-01-02'], temperature_2m_max: [5, 6], temperature_2m_min: [1, 2], precipitation_sum: [0, 3], relative_humidity_2m_mean: [70, 80] } }); };
-const old = await loadReanalysis([45.88, 10.84]); assert.deepEqual([old.since, old.high, old.rain], [Date.UTC(1950, 0, 1) / DAY, [5, 6], [0, 3]]);
+// The climate: ten years at a time, without gaps or overlaps; an answer that does not begin where asked is none.
+const daysAt = url => { const q = new URL(url).searchParams, first = Date.parse(q.get('start_date')) / DAY, n = Date.parse(q.get('end_date')) / DAY - first + 1, list = f => Array.from({ length: n }, (_, i) => f(first + i)); return answer({ elevation: 70, daily: { time: list(d => new Date(d * DAY).toISOString().slice(0, 10)), ...Object.fromEntries(q.get('daily').split(',').map(name => [name, list(d => d)])) } }); };
+for (const [from, until] of [[Date.UTC(1950, 0, 1) / DAY, Date.UTC(2026, 11, 27) / DAY], [Date.UTC(2020, 11, 20) / DAY, Date.UTC(2021, 0, 5) / DAY], [Date.UTC(2030, 5, 1) / DAY, Date.UTC(2031, 0, 1) / DAY]]) { const parts = partsOf(from, until).reverse(); assert.equal(parts[0][0], from); assert.equal(parts.at(-1)[1], until); assert.ok(parts.every(([a, b], i) => a <= b && b - a < 4020 && (!i || a === parts[i - 1][1] + 1))); }
+{
+  const SINCE = Date.UTC(1960, 11, 1) / DAY, names = []; globalThis.fetch = async url => { names.push(new URL(url).searchParams.get('daily')); return daysAt(url); };
+  const old = await loadReanalysis([45.88, 10.84]); assert.equal(old.since, SINCE); for (const name of ['high', 'low', 'rain']) assert.ok(old[name].length > 24000 && old[name].every((v, i) => v === SINCE + i), name);
+  assert.ok(!old.humidity && names.every(n => !/humidity/.test(n)), 'the humidity only when wanted'); names.length = 0;
+  const more = await withHumidity(old); assert.ok(more.humidity.length === old.high.length && more.humidity.every((v, i) => v === SINCE + i)); assert.ok(names.every(n => n === 'relative_humidity_2m_mean'));
+}
 globalThis.fetch = async () => answer({ daily: { time: ['1980-01-01'] } }); await assert.rejects(loadReanalysis([46, 10]), /no climate/);
-// What is kept for a place serves another a short way off, at about its height; not one above it, farther, or of unknown height.
+// What is kept for a place serves another a short way off or in the same square, brought to its height; not one farther, or of unknown height.
 {
   const kept = new Map(), before = globalThis.caches; let asks = [];
   globalThis.caches = { open: async () => ({ match: async url => kept.get(String(url.url ?? url))?.clone(), put: async (url, r) => { kept.set(String(url), r); }, keys: async () => [...kept.keys()].map(url => ({ url })), delete: async r => kept.delete(r.url) }) };
-  globalThis.fetch = async url => { const q = new URL(url).searchParams; asks.push(+q.get('latitude')); return answer({ elevation: 70, daily: { time: ['1950-01-01', '1950-01-02'], temperature_2m_max: [5, 6], temperature_2m_min: [1, 2], precipitation_sum: [0, 3], relative_humidity_2m_mean: [70, 80] } }); };
-  await loadReanalysis([45.88, 10.84], { ground: 75 }); await new Promise(r => setTimeout(r, 20)); assert.equal(asks.length, 1);
-  await loadReanalysis([45.888, 10.842], { ground: 120 }); assert.equal(asks.length, 1, 'near');
-  await loadReanalysis([45.888, 10.842], { ground: 400 }); await loadReanalysis([45.92, 10.84], { ground: 75 }); await loadReanalysis([45.87, 10.84]); assert.deepEqual(asks, [45.88, 45.89, 45.92, 45.87]);
+  let broken = '', part = 0; const SINCE = Date.UTC(1960, 11, 1) / DAY, all = partsOf(SINCE, Math.floor(Date.now() / DAY) - 6).length, places = () => [...new Set(asks)];
+  globalThis.fetch = async url => { const q = new URL(url).searchParams; part++; asks.push(+q.get('latitude')); return q.get('start_date') === broken ? answer({ error: true, reason: 'Minutely API request limit exceeded.' }, 429) : daysAt(url); };
+  const at = (lat, lon, height) => loadReanalysis([lat, lon], { ground: () => height });
+  await at(45.88, 10.84, 75); assert.equal(asks.length, all);
+  const above = await at(45.888, 10.842, 470); assert.equal(asks.length, all, 'near'); close(above.high[0], SINCE - 2.6); close(above.low[9], SINCE + 9 - 2.6); assert.equal(above.rain[0], SINCE); assert.equal(above.elevation, 470);
+  close((await at(45.94, 10.76, 170)).high[0], SINCE - .65); assert.equal(asks.length, all, 'the same square');
+  let height = null; setTimeout(() => { height = 270; }, 300); close((await loadReanalysis([45.9, 10.8], { ground: () => height })).high[0], SINCE - 1.3); assert.equal(asks.length, all, 'a height that comes later');
+  // Its humidity is kept with the days as they were asked for, not at the other height.
+  assert.ok((await withHumidity(above)).humidity.length); const own = await at(45.88, 10.84, 75); assert.ok(own.humidity && own.high[0] === SINCE);
+  await at(45.96, 10.84, 75); await loadReanalysis([45.87, 10.84]); assert.deepEqual(places(), [45.88, 45.96, 45.87]);
+  // Passed by quickly: nothing is asked.
+  { part = 0; const gone = new AbortController(), asking = loadReanalysis([30, 10], { signal: gone.signal }); setTimeout(() => gone.abort(), 50); await assert.rejects(asking); assert.equal(part, 0); }
+  // One kept since 1950 goes on from there.
+  { const url = [...kept.keys()].find(k => /climate-45.96/.test(decodeURIComponent(k))), was = await kept.get(url).clone().json(), more = SINCE - Date.UTC(1950, 0, 1) / DAY; for (const name of ['high', 'low', 'rain']) was[name] = [...Array.from({ length: more }, (_, i) => SINCE - more + i), ...was[name]]; was.since = SINCE - more; was.fetched -= 40 * DAY; kept.set(url, answer(was)); const got = await at(45.96, 10.84, 75); assert.ok(got.since === was.since && got.high.every((v, i) => v === got.since + i)); }
+  // A part refused: it alone is asked again. A place left: no more parts than those on their way.
+  broken = '1960-12-01'; part = 0; await assert.rejects(loadReanalysis([10, 10]), e => e.status === 429); assert.equal(part, all); broken = ''; part = 0;
+  const whole = await loadReanalysis([10, 10]); assert.equal(part, 1, 'only what was missing'); assert.ok(whole.high.every((v, i) => v === whole.since + i));
+  part = 0; const left = new AbortController(); await assert.rejects(loadReanalysis([20, 10], { signal: left.signal, progress: () => left.abort() })); assert.ok(part <= 3, `${part} parts of a place left`);
+  // A month later only the last days; the humidity stays, and is kept too.
+  await withHumidity(whole); const key = [...kept.keys()].find(k => /climate-10/.test(decodeURIComponent(k))), was = await kept.get(key).clone().json(); assert.ok(was.humidity && !was.at);
+  was.fetched -= 40 * DAY; for (const name of ['high', 'low', 'rain', 'humidity']) was[name].length -= 40; kept.set(key, answer(was)); part = 0;
+  const later = await loadReanalysis([10, 10]); assert.ok(part <= 2); for (const name of ['high', 'humidity']) assert.ok(later[name].length === whole.high.length && later[name].every((v, i) => v === whole.since + i), name);
   globalThis.caches = before;
 }
 

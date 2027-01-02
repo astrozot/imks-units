@@ -58,6 +58,8 @@ try {
   const grey = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.from('00000100000001000800000000', 'hex')), chunk('IDAT', deflateSync(Buffer.alloc(256 * 257, 128).map((v, i) => i % 257 ? v : 0))), chunk('IEND', Buffer.alloc(0))]);
   let asked = 0, meteoDown = false;
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'America/New_York', serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: 46.07, longitude: 11.12 } }), errors = [];
+  // Forecasts for the maps from a pack of this test's (or none), not from the open data.
+  await context.addInitScript(() => { globalThis.WEATHER_PACK = '/terra/weather-data/'; });
   // The page's clock starts ten minutes into the hour, whenever the test runs.
   await context.addInitScript(from => { globalThis.IMKS_WEATHER_ONLINE = true; Date.now = () => Math.round(from + performance.now()); }, start * 1000 + 6e5);
   await context.route(url => url.origin !== site, route => {
@@ -198,7 +200,7 @@ try {
   await pick('cloud'); await settle(() => A.state().shown?.layer === 'cloud'); assert.match(await text('legend'), /Low cloud.*Middle and high cloud/); assert.ok(await under('relief', 'picture'));
   await pick('snow'); await settle(() => A.state().shown?.layer === 'snow'); assert.match(await text('legend'), /Snow, cm/);
   // The wind in motion: its particles, over its speed; none in another view, and again on coming back.
-  const drifting = () => page.evaluate(() => { const c = document.querySelector('.wind-particles'); if (c.hidden) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 60) return true; return false; });
+  const drifting = () => page.evaluate(async limit => { const c = document.querySelector('.wind-particles'); if (!c || c.hidden || !c.width) return false; const copy = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }), g = copy.getContext('2d', { willReadFrequently: true }); for (let n = 0; n < 12; n++) { await new Promise(requestAnimationFrame); g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > limit) return true; } return false; }, 60);
   await pick('motion'); await settle(() => A.state().shown?.layer === 'motion'); assert.match(await text('legend'), /Wind, km\/h.*WIDE/); await page.waitForTimeout(500); assert.ok(await drifting());
   await view('forecast'); assert.ok(!await drifting()); await view('map'); await page.waitForTimeout(700); assert.ok(await drifting());
   // The wind at a height: its own arrows, every 3 hours, for both maps of the wind, and remembered; the other maps have no heights.

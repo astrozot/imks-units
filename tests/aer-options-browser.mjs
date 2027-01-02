@@ -55,6 +55,8 @@ try {
   const grey = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.from('00000100000001000800000000', 'hex')), chunk('IDAT', deflateSync(Buffer.alloc(256 * 257, 128).map((v, i) => i % 257 ? v : 0))), chunk('IEND', Buffer.alloc(0))]);
   let asked = 0, meteoDown = false;
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'America/New_York', serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: 46.07, longitude: 11.12 } }), errors = [];
+  // Forecasts for the maps from a pack of this test's (or none), not from the open data.
+  await context.addInitScript(() => { globalThis.WEATHER_PACK = '/terra/weather-data/'; });
   // The page's clock starts ten minutes into the hour, whenever the test runs.
   await context.addInitScript(from => { globalThis.IMKS_WEATHER_ONLINE = true; Date.now = () => Math.round(from + performance.now()); }, start * 1000 + 6e5);
   await context.route(url => url.origin !== site, route => {

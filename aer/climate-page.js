@@ -1,7 +1,7 @@
 // The climate's view: two periods of many years side by side for the place, its
 // extremes, and a chart by years and by months of the quantity chosen.
 import { t, getLocale } from '../js/i18n.js';
-import { loadReanalysis, CLOSE, LEVEL } from '../js/weatherpast.js';
+import { loadReanalysis, withHumidity, CLOSE, LEVEL } from '../js/weatherpast.js';
 import { seriesNear } from './station-records.js';
 import { distance } from './stations.js';
 import { QUANTITIES, SEASONS, prepare, yearly, baseOf, limitsOf, periodOf, change, trendOf, smooth, periodsOf, usualPeriods } from './climate.js';
@@ -23,7 +23,7 @@ const AGAIN = 65e3;
 export function createClimatePage({ section, say, place, remembered, remember }) {
   const $ = name => section.querySelector(`[data-climate="${name}"]`), sources = $('source'), season = $('season'), [early, late] = [$('early'), $('late')], body = $('body');
   // `from`: the place the days were read for, with its height.
-  let key = '', from = null, round = 0, stations = null, source = '', days = null, about = null, state = '', shown = QUANTITIES[remembered('climate', '')] ? remembered('climate', '') : 'temperature', periods = remembered('periods', null), retry = 0, drawn = null;
+  let key = '', from = null, round = 0, stations = null, source = '', days = null, about = null, state = '', shown = QUANTITIES[remembered('climate', '')] ? remembered('climate', '') : 'temperature', periods = remembered('periods', null), retry = 0, drawn = null, asking = null, progress = '', humid = '';
   const visible = () => document.body.dataset.view === 'climate';
   const span = ([a, b]) => `${a}–${b}`;
   const away = km => `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
@@ -35,27 +35,38 @@ export function createClimatePage({ section, say, place, remembered, remember })
   }
   async function read() {
     const mine = ++round, p = place(), station = source === '' ? null : stations[+source];
-    clearTimeout(retry); days = null; state = 'loading'; render();
+    clearTimeout(retry); retry = 0; asking?.abort(); asking = new AbortController(); days = null; state = 'loading'; progress = humid = ''; render();
     try {
-      const got = station ? await station.days() : await loadReanalysis([p.lat, p.lon], { ground: p.ground });
+      const got = station ? await station.days() : await loadReanalysis([p.lat, p.lon], { ground: () => { const g = place().ground; return Number.isFinite(g) ? g : null; }, signal: asking.signal, progress: (done, all) => { if (mine === round && all > 1) { progress = ` ${done}/${all}`; render(); } } });
       if (mine !== round) return;
       if (from && !station) from.ground ??= got.elevation;
-      days = prepare(got); about = { station, even: got.even, base: baseOf(days), name: place().name };
+      days = prepare(got); about = { station, climate: station ? null : got, even: got.even, base: baseOf(days), name: place().name };
       const years = yearly(days, 'temperature').map(y => y.year); about.first = years[0]; about.last = years.at(-1);
       state = years.length >= 20 ? 'shown' : 'short';
     } catch (error) {
       if (mine !== round) return;
       console.warn('Climate:', error.message); state = error.status === 429 ? 'busy' : 'failed';
-      // The request for a whole climate is allowed once a minute.
-      if (state === 'busy') retry = setTimeout(() => { if (mine === round && visible()) read(); }, AGAIN);
+      // So many requests are allowed in a minute; what has come already is not asked again.
+      if (state === 'busy') retry = setTimeout(() => { retry = 0; if (mine === round && visible()) read(); }, AGAIN);
     }
+    render();
+  }
+  // ERA5's humidity costs as many requests as a third of all the rest: only when its row is tapped.
+  async function addHumidity() {
+    if (humid === 'loading') return;
+    const mine = round; humid = 'loading'; render();
+    try {
+      const got = await withHumidity(about.climate, { signal: asking.signal });
+      if (mine !== round) return;
+      about.climate = got; days = prepare(got); humid = ''; shown = 'humidity'; remember('climate', shown);
+    } catch (error) { if (mine !== round) return; console.warn('Humidity:', error.message); humid = error.status === 429 ? 'busy' : 'failed'; }
     render();
   }
   // Asked only when the view is open.
   function update() {
     if (!visible()) return;
     const p = place(), next = `${p.lat},${p.lon}`;
-    if (next === key) { if (state === 'failed') read(); else if (!drawn) render(); return; }
+    if (next === key) { if (state === 'failed' || state === 'busy' && !retry) read(); else if (!drawn) render(); return; }
     // A short way off the climate is the same, and the source chosen stays: unless it is much higher
     // or lower, which is known only when the forecast or the terrain is there (update is then called again).
     if (from && distance(from, p) <= CLOSE && ['shown', 'loading', 'short'].includes(state)) {
@@ -77,7 +88,7 @@ export function createClimatePage({ section, say, place, remembered, remember })
   function render() {
     drawn = null;
     const ready = state === 'shown'; for (const box of [early, late, season]) box.disabled = !ready;
-    if (!ready) { body.replaceChildren(node('p', t({ loading: 'Loading the climate of many years…', busy: 'Too many requests for now: trying again in a minute…', short: 'This series has too few whole years.', failed: navigator.onLine === false ? 'No connection' : 'The climate is not available right now.' }[state] ?? ''), 'climate-state')); return; }
+    if (!ready) { body.replaceChildren(node('p', t({ loading: 'Loading the climate of many years…', busy: 'Too many requests for now: trying again in a minute…', short: 'This series has too few whole years.', failed: navigator.onLine === false ? 'No connection' : 'The climate is not available right now.' }[state] ?? '') + (state === 'loading' ? progress : ''), 'climate-state')); return; }
     if (!visible()) return;
     const { first, last, base, station } = about, all = periodsOf(first, last), usual = usualPeriods(first, last), has = p => p && all.some(q => span(q) === span(p)), [a, b] = [0, 1].map(i => has(periods?.[i]) ? periods[i] : usual[i]);
     [[early, a], [late, b]].forEach(([box, p]) => { box.replaceChildren(...all.map(q => Object.assign(node('option', span(q)), { value: q.join('-') }))); box.value = p.join('-'); });
@@ -97,6 +108,11 @@ export function createClimatePage({ section, say, place, remembered, remember })
       pick.onclick = () => { shown = name; remember('climate', name); render(); section.querySelector(`[data-quantity="${name}"]`)?.focus({ preventScroll: true }); section.querySelector('.climate-chart')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
       th.append(pick); tr.append(th, node('td', before ? valued(name, before.mean) : '–'), node('td', after ? valued(name, after.mean) : '–'));
       const td = node('td', by ? name === 'rain' && by.share !== null ? signed('humidity', 100 * by.share) : signed(name, by.by) : '–', by?.clear ? 'clear' : 'unclear'); tr.append(td); tr.classList.toggle('chosen', name === chosen); table.append(tr);
+    }
+    if (about.climate && !about.climate.humidity) {
+      const tr = node('tr'), th = node('th'), pick = node('button', named('humidity')); th.scope = 'row'; pick.type = 'button'; pick.dataset.quantity = 'humidity'; pick.setAttribute('aria-pressed', 'false'); pick.onclick = addHumidity;
+      pick.append(node('small', t({ loading: 'Loading…', busy: 'Too many requests for now: try again in a minute', failed: 'Not available right now: tap to try again' }[humid] ?? 'Tap to load it')));
+      th.append(pick); tr.append(th, ...['–', '–', '–'].map(text => node('td', text))); table.append(tr);
     }
     const parts = [table, node('p', t('In bold, changes larger than years differ by chance; the others, in grey, may be no change at all. Tap a row for its charts.'), 'table-note')];
 

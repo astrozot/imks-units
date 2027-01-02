@@ -32,7 +32,7 @@ export function mapStyle(theme) {
     names('countries', ['==', ['get', 'class'], 'country'], 13, 0, 5, 'Bold'),
   ] };
 }
-export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); return { centre: [c.lat, c.lng], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] }; };
+export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); return { centre: [c.lat, c.lng], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], zoom: map.getZoom() }; };
 
 // What a tap chooses: the place whose name is on the map under the finger, or
 // the point itself.
@@ -124,7 +124,7 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
   // Lines of equal pressure, twice as many from near, and the centres.
   let lines = '';
   function isobars(field, time, letters, bounds) {
-    const key = [time, field.name, field.run, letters, bounds].join(), there = map.getSource('isobars');
+    const key = [time, field.name, field.run, letters, bounds, field.grid.west, field.grid.south, field.grid.dLon, field.grid.nx, field.grid.ny].join(), there = map.getSource('isobars');
     if (there && key === lines) return;
     lines = key;
     const data = pressureFeatures(field, letters, bounds), C = COLORS[theme];

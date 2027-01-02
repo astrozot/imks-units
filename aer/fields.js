@@ -91,8 +91,8 @@ export const gradientOf = (layer, theme) => { const { value, color } = SCALES[la
 
 const palettes = {}, OF = { temperature: temperatureOf, snow: snowOf, gusts: code => code * 2, motion: code => code * 2, rain24: rainOf, fresh24: snowOf, zero: groundOf, sun24: sunOf, storm: stormOf, fog: stormOf, pressure: pressureOf, air: airOf, dust: dustOf, pollen: pollenOf, waves: waveOf, sea: temperatureOf }, COLOR = { storm: riskColor, fog: fogColor, pollen: pollenColor };
 const palette = (layer, theme) => palettes[layer + theme] ||= Array.from({ length: 255 }, (_, code) => (COLOR[layer] ?? SCALES[layer].color)(OF[layer](code), theme));
-// A speed (km/h) of the pack's wind as a field of bytes, 2 km/h a step: its gusts, or the mean.
-const speedField = ({ shape, name, run }, values) => ({ grid: shape, planes: [Uint8Array.from(values, v => Number.isNaN(v) ? NONE : Math.min(254, Math.round(v / 2)))], name, run });
+// A speed (km/h) of the pack's wind as a field like the others, 2 km/h a step: its gusts, or the mean.
+const speedField = ({ shape, name, run }, values) => ({ grid: shape, planes: [Float32Array.from(values, v => Number.isNaN(v) ? NONE : Math.min(254, v / 2))], name, run });
 export const gustField = wind => speedField(wind, wind.gusts), breezeField = wind => speedField(wind, Float32Array.from(wind.u, (u, i) => Math.hypot(u, wind.v[i])));
 // The level of fog, 0 to 3, in Terra's terms (fogLevel) but without steps:
 // fog under 1 km, poor visibility to 5, gone at 10; low overcast about 80 % of low cloud.

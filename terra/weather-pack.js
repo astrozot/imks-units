@@ -143,9 +143,7 @@ export function weatherPack(base, { fetch: get = (...a) => fetch(...a) } = {}) {
     const size = l.grid.nx * l.grid.ny, bytes = await read(l, Math.floor(i / l.perFile));
     return Array.from({ length: l.planes }, (_, p) => { const at = ((i % l.perFile) * l.planes + p) * size; return bytes.subarray(at, at + size); });
   }
-  // The finest entry with a layer at a time for a view.
-  const entryAt = (layer, t, view) => entriesFor(manifest?.entries, layer, view).find(e => has(e, layer, t / 1000));
-  const pack = {
+  return packOf({
     // The newest manifest, or null without a usable one (checked again after
     // half an hour, a failure after a minute; never throws).
     open(now = Date.now()) {
@@ -161,14 +159,27 @@ export function weatherPack(base, { fetch: get = (...a) => fetch(...a) } = {}) {
         return manifest;
       })();
     },
-    get ready() { return !!manifest; },
+    entries: () => manifest?.entries ?? null,
+    step: async (entry, layer, i) => ({ grid: entry.layers[layer].grid, planes: await planes(entry.layers[layer], i) }),
+    ahead: (entry, layer, i) => read(entry.layers[layer], Math.floor(i / entry.layers[layer].perFile)),
+  });
+}
+// What the maps ask of forecasts, whoever makes them (files as above, or live-pack.js), from
+// { open(now), entries() (as in a manifest, or null), step(entry, layer, index, view, as?) → { grid, planes } or null when it
+// is not wanted any more, ahead(entry, layer, index, view): have that step ready }.
+export function packOf({ open, entries, step, ahead, serving = entriesFor }) {
+  // The finest entry with a layer at a time for a view.
+  const entryAt = (layer, t, view) => serving(entries(), layer, view).find(e => has(e, layer, t / 1000));
+  return {
+    open,
+    get ready() { return !!entries(); },
     // No model has had a new run for long: the packing has stopped.
-    late: (now = Date.now()) => !!manifest && now - Math.max(...manifest.entries.map(e => Date.parse(e.run))) > LATE,
+    late: (now = Date.now()) => !!entries() && now - Math.max(...entries().map(e => Date.parse(e.run))) > LATE,
     // The times (ms) of a layer for a view, from `from` on: at each moment
     // the steps of the finest model that has it.
     times(layer, view, from = -Infinity) {
-      const entries = entriesFor(manifest?.entries, layer, view), out = new Set();
-      entries.forEach((e, i) => { for (const s of e.layers[layer].times) if (s * 1000 >= from && !entries.slice(0, i).some(finer => has(finer, layer, s))) out.add(s * 1000); });
+      const able = serving(entries(), layer, view), out = new Set();
+      able.forEach((e, i) => { for (const s of e.layers[layer].times) if (s * 1000 >= from && !able.slice(0, i).some(finer => has(finer, layer, s))) out.add(s * 1000); });
       return [...out].sort((a, b) => a - b);
     },
     // Rain or its chance at a time: { grid, codes, of, hours, name, run }
@@ -176,27 +187,27 @@ export function weatherPack(base, { fetch: get = (...a) => fetch(...a) } = {}) {
     async rain(t, view, layer = 'rain') {
       const entry = entryAt(layer, t, view), l = entry?.layers[layer], at = l && stepsAround(l.times, t);
       if (!at) return null;
-      const i = at[1], hours = i ? (l.times[i] - l.times[i - 1]) / 3600 : (l.times[1] - l.times[0]) / 3600 || 1;
-      return { grid: l.grid, codes: (await planes(l, i))[0], of: layer === 'chance' ? chanceOf : rainOf, hours, members: entry.members ?? 51, name: entry.name, run: Date.parse(entry.run) };
+      const i = at[1], hours = i ? (l.times[i] - l.times[i - 1]) / 3600 : (l.times[1] - l.times[0]) / 3600 || 1, got = await step(entry, layer, i, view);
+      return got && { grid: got.grid, codes: got.planes[0], of: layer === 'chance' ? chanceOf : rainOf, hours, members: entry.members ?? 51, name: entry.name, run: Date.parse(entry.run) };
     },
     // Any other layer at a time: { grid, planes, name, run }, one array of
-    // bytes a plane, in proportion between two steps (`between`: those, each
+    // bytes a plane (or of numbers between two bytes, where the forecasts are that fine), in proportion between two steps (`between`: those, each
     // { time, planes }, with the second's `share`); or null.
     async field(layer, t, view) {
       const entry = entryAt(layer, t, view), l = entry?.layers[layer], at = l && stepsAround(l.times, t);
       if (!at) return null;
-      const [a, b] = await Promise.all([planes(l, at[0]), planes(l, at[1])]), q = at[2];
-      const mix = q ? a.map((from, k) => {
-        const to = b[k], out = new Uint8Array(from.length);
-        for (let i = 0; i < out.length; i++) out[i] = from[i] === NONE || to[i] === NONE ? NONE : from[i] + (to[i] - from[i]) * q + .5;
+      const [a, b] = await Promise.all([step(entry, layer, at[0], view), step(entry, layer, at[1], view)]), q = at[2];
+      if (!a || !b) return null;
+      const mix = q ? a.planes.map((from, k) => {
+        const to = b.planes[k], out = new from.constructor(from.length), half = from instanceof Uint8Array ? .5 : 0;
+        for (let i = 0; i < out.length; i++) out[i] = from[i] === NONE || to[i] === NONE ? NONE : from[i] + (to[i] - from[i]) * q + half;
         return out;
-      }) : a;
-      return { grid: l.grid, planes: mix, between: [a, b].map((planes, k) => ({ time: l.times[at[k]], planes })), share: q, name: entry.name, run: Date.parse(entry.run), entry };
+      }) : a.planes;
+      return { grid: a.grid, planes: mix, between: [a, b].map(({ planes }, k) => ({ time: l.times[at[k]], planes })), share: q, name: entry.name, run: Date.parse(entry.run), entry, view };
     },
     // The elevations of a field's model, on the field's grid, or null.
-    async ground({ entry }) {
-      const l = entry.layers.ground;
-      return l ? (await planes(l, 0))[0] : null;
+    async ground({ entry, view, grid }) {
+      return entry.layers.ground ? (await step(entry, 'ground', 0, view, grid))?.planes[0] ?? null : null;
     },
     // Wind at a time and height (m, 0 the ground) as a field for fieldAt:
     // { shape, u, v, gusts, name, run } in km/h, interpolated between steps
@@ -204,17 +215,17 @@ export function weatherPack(base, { fetch: get = (...a) => fetch(...a) } = {}) {
     async wind(t, height, view) {
       const layer = `wind${height}`, entry = entryAt(layer, t, view), l = entry?.layers[layer], at = l && stepsAround(l.times, t);
       if (!at) return null;
-      const { grid } = l, [a, b] = await Promise.all([planes(l, at[0]), planes(l, at[1])]);
-      const mix = p => a[p] && Float32Array.from(a[p], (code, i) => { const x = speedOf(code); return at[2] ? x + (speedOf(b[p][i]) - x) * at[2] : x; });
+      const [from, to] = await Promise.all([step(entry, layer, at[0], view), step(entry, layer, at[1], view)]);
+      if (!from || !to) return null;
+      const { grid, planes: a } = from, b = to.planes, mix = p => a[p] && Float32Array.from(a[p], (code, i) => { const x = speedOf(code); return at[2] ? x + (speedOf(b[p][i]) - x) * at[2] : x; });
       return { shape: { ...grid, east: grid.west + (grid.nx - 1) * grid.dLon, north: grid.south + (grid.ny - 1) * grid.dLat }, u: mix(0), v: mix(1), gusts: mix(2) ?? null, name: entry.name, run: Date.parse(entry.run) };
     },
-    // Fetch ahead the file with a time, for playing.
+    // Fetch ahead what a time needs, for playing.
     prefetch(layer, t, view) {
-      const l = entryAt(layer, t, view)?.layers[layer], at = l && stepsAround(l.times, t);
-      if (at) read(l, Math.floor(at[1] / l.perFile)).catch(() => {});
+      const entry = entryAt(layer, t, view), at = entry && stepsAround(entry.layers[layer].times, t);
+      if (at) ahead(entry, layer, at[1], view)?.catch?.(() => {});
     },
   };
-  return pack;
 }
 
 // The value at a place, bilinear (mm/h or %); null outside the forecast.

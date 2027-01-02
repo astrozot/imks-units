@@ -19,6 +19,7 @@ import { parseCoordinates, formatCoordinates } from '../terra/coordinates.js';
 import { APP_SHELL_VERSION, WEATHER_PACK } from './config.js';
 import { placeTime, HOUR, DAY } from './place-time.js';
 import { packAhead } from './pack-ahead.js';
+import { livePack } from '../terra/live-pack.js';
 import { weatherMap, placePicker, viewOf, FINE } from './map.js';
 import { RATES, ratePlace, rainGradient, chanceAlone, cover, ranks, inkOf, SIDE } from './rain.js';
 import { SCALES, CLASSES, SKY, gradientOf, cloudColor, riskColor, fogColor, pollenColor } from './fields.js';
@@ -122,7 +123,7 @@ let model = modelOf(remembered('model', '')) ? remembered('model', '') : '';
 let hours = [], time = Date.now(), moment = time, live = true, loaded = 0, visit = 0, shown = null, past = null;
 // The time of the stations' measurements, to ten minutes, or null for the latest.
 const measuredAt = () => past === null || moment > Date.now() - 20 * 60e3 ? null : Math.floor(moment / 6e5) * 6e5;
-const { pack, ahead } = packAhead(WEATHER_PACK);
+const { pack, ahead } = WEATHER_PACK ? packAhead(WEATHER_PACK) : (pack => ({ pack, ahead: pack.ahead }))(livePack());
 const samePlace = (a, b) => Math.abs(a.lat - b.lat) < .001 && Math.abs(a.lon - b.lon) < .001;
 const keyOf = p => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
 const nameOf = p => p.name || formatCoordinates([p.lat, p.lon]);
@@ -982,7 +983,10 @@ async function addChance(list, mine) {
   const here = { centre: [place.lat, place.lon], bounds: null }, last = list.at(-1).t, from = Math.max(list[0].t, thisHour()), later = [];
   await pack.open();
   let before = 0;
-  for (const when of pack.times('chance', here)) {
+  if (pack.chances) {
+    const all = await pack.chances(here.centre, from - 1); if (mine !== visit) return;
+    for (const { time: when, hours, value: chance } of all) { for (const h of list) if (h.t >= from && h.t > when - hours * HOUR && h.t <= when) h.chance = chance; if (when > last) later.push({ t: when, chance, maybe: true }); }
+  } else for (const when of pack.times('chance', here)) {
     if (when >= from) {
       const got = await pack.rain(when, here, 'chance'), chance = got && rainAt(got, place.lon, place.lat);
       if (mine !== visit) return;

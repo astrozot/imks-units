@@ -26,7 +26,7 @@ const steps = new Map();
 export function pressureNow(field) {
   if (!field.between) return smoothPressure(field);
   const [a, b] = field.between.map(({ time, planes }) => {
-    const key = [field.name, field.run, time].join();
+    const { west, south, dLon, nx, ny } = field.grid, key = [field.name, field.run, time, west, south, dLon, nx, ny].join();
     if (!steps.has(key)) steps.set(key, smoothPressure({ grid: field.grid, planes }));
     return steps.get(key);
   });
@@ -114,7 +114,7 @@ export function pressureFeatures(field, [high, low], bounds = null) {
   return { type: 'FeatureCollection', features };
 }
 // The same field, smoothed, for the colours under the lines.
-export const smoothField = field => { const values = pressureNow(field); return { ...field, planes: [Uint8Array.from(values, v => Number.isNaN(v) ? NONE : Math.round((v - 930) * 2))] }; };
+export const smoothField = field => { const values = pressureNow(field); return { ...field, planes: [Float32Array.from(values, v => Number.isNaN(v) ? NONE : (v - 930) * 2)] }; };
 
 // ---- Lines of any other field ----
 // Forecasts are finer than the screen from afar and coarser from near, so the
@@ -132,8 +132,9 @@ export function contourFeatures({ grid, planes: [codes] }, { value, steps, level
   // The part of the field that is seen, smoothed where its own steps would show.
   const lats = [latitudeOf(j1 * size), latitudeOf(j0 * size)], within = (v, most) => Math.max(0, Math.min(most, v));
   const a0 = within(Math.floor((lonOf(i0) - grid.west) / grid.dLon) - 3, grid.nx - 1), a1 = within(Math.ceil((lonOf(i1) - grid.west) / grid.dLon) + 3, grid.nx - 1), b0 = within(Math.floor((lats[0] - grid.south) / grid.dLat) - 3, grid.ny - 1), b1 = within(Math.ceil((lats[1] - grid.south) / grid.dLat) + 3, grid.ny - 1), wide = a1 - a0 + 1, tall = b1 - b0 + 1;
-  const shown = Float32Array.from({ length: 256 }, (_, code) => value(code));
-  let own = Float32Array.from({ length: wide * tall }, (_, k) => shown[codes[(b0 + Math.floor(k / wide)) * grid.nx + a0 + k % wide]]);
+  // Without `value` the plane holds the values themselves, and not codes of them.
+  const shown = value && Float32Array.from({ length: 256 }, (_, code) => value(code)), one = value ? code => shown[code] : v => v;
+  let own = Float32Array.from({ length: wide * tall }, (_, k) => one(codes[(b0 + Math.floor(k / wide)) * grid.nx + a0 + k % wide]));
   const share = grid.dLon / 360 / size;
   if (share > .7) own = smooth(own, wide, tall, 3);
   const many = Math.max(1, Math.min(4, Math.round(1 / share))), at = (x, y) => {

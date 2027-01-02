@@ -5,8 +5,7 @@ export const TILE_RELAY = 'https://terra-tiles.marco-lombardi.workers.dev';
 export const SHARE_RELAY = 'https://terra-share.marco-lombardi.workers.dev';
 // Keep in step with VERSION in sw.js: verify the current shell, not merely
 // an older controlling service worker, before publishing an offline download.
-export const APP_SHELL_VERSION = 'terra-v340';
-// Forecast packs made by tools/weather-pack.mjs (weather-pack.js), published
-// by a GitHub Actions job (workers/weather-static/README.md); local previews
-// use the pack made on this computer. Without one the layers use Open-Meteo.
-export const WEATHER_PACK = /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname ?? '') ? new URL('weather-data/', import.meta.url).href : 'https://terra-weather.marco-lombardi.workers.dev/';
+export const APP_SHELL_VERSION = 'terra-v342';
+// The maps' forecasts come straight from Open-Meteo's open data (live-pack.js). An address here would
+// have them from packs made by tools/weather-pack.mjs instead (weather-pack.js): the tests use some of their own.
+export const WEATHER_PACK = globalThis.WEATHER_PACK ?? '';

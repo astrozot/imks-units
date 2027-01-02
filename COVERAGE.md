@@ -188,26 +188,25 @@ Outlines come from
 
 ### Weather layers
 
-Forecast packs, shared with Aer (`MODELS` in
-[weather-pack.mjs](tools/weather-pack.mjs)):
+From Open-Meteo's open data, shared with Aer (`MODELS` in
+[live-fields.js](terra/live-fields.js)):
 
-| Model | Box used (W, S, E, N) | Ahead | Layers |
+| Model | Where (W, S, E, N) | Ahead | Layers |
 |---|---|---|---|
 | ICON-CH1, 1 km | 1.4, 43, 16, 49.4 | 33 h | rain, ground wind, temperature, clouds, snow |
 | ICON-2I, 2 km | 3, 33.7, 22, 48.9 | 3 days | the same, and wind aloft |
-| ECMWF, 9 km (aloft and snow 25 km) | −11, 33.1, 37, 70.9 | 7 days | all, with visibility |
-| ECMWF ensemble, 25 km | −11, 33.1, 37, 70.9 | 15 days | chance of rain |
-| CAMS, 10 km | −11, 33.1, 37, 70.9 | 4 days | Aer only: air quality, dust, pollen |
-| Météo-France waves and sea temperature, 9 km | −11, 33.1, 37, 70.9 | 7 days | Aer only: seas, no lakes |
+| ECMWF, 9 km (aloft and snow 25 km) | world | 7 days | all, with visibility |
+| ECMWF ensemble, 25 km | world | 15 days | chance of rain |
+| CAMS, 10 km | −25, 30, 45, 72 | 4 days | Aer only: air quality, dust, pollen |
+| CAMS, 40 km | world | 5 days | Aer only: air quality, dust |
+| Météo-France waves and sea temperature, 9 km | world | 7 days | Aer only: seas, no lakes |
 
-The European box leaves out Iceland, the Azores, Madeira, the Canaries and
-Norway above 70.9° N. A fine model is used only when it
-fills 90 % of the screen.
+A fine model is used only when it fills 90 % of the screen.
 
-| Layer | With a pack | Without a pack |
+| Layer | From the open data | When it does not answer |
 |---|---|---|
-| Rain forecast, chance of rain | Europe | not available |
-| Temperature | Europe | not available |
+| Rain forecast, chance of rain | world | not available |
+| Temperature | world | not available |
 | Wind | any zoom, 7 days | grid 96 km wide, zoom 7 and closer, 4 days |
 | Fog and low cloud | any zoom, 7 days | grid 80 km wide, zoom 7 and closer, 3 days |
 | Snow forecast | any zoom | one line from a 42 km grid, zoom 8 and closer |

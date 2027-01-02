@@ -22,6 +22,8 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 try {
   const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, acceptDownloads: true });
+  // Forecasts for the maps from a pack of this test's (or none), not from the open data.
+  await context.addInitScript(() => { globalThis.WEATHER_PACK = '/terra/weather-data/'; });
   await context.route('**/*', route => (route.request().url().startsWith(origin) || route.request().url().startsWith('blob:')) ? route.continue() : route.abort());
   // No forecast pack (a local one may be lying about): the layers' own grids.
   await context.route('**/weather-data/**', route => route.fulfill({ status: 404 }));
@@ -523,7 +525,7 @@ try {
   // Animate: particles on their own canvas over the map, remembered; off again clears it.
   await page.click('.wind-animate');
   assert.equal(await page.getAttribute('.wind-animate', 'aria-pressed'), 'true');
-  await page.waitForFunction(() => { const c = document.querySelector('.wind-particles'); if (!c || c.hidden || !c.width) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; });
+  await page.waitForFunction(async limit => { const c = document.querySelector('.wind-particles'); if (!c || c.hidden || !c.width) return false; const copy = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }), g = copy.getContext('2d', { willReadFrequently: true }); for (let n = 0; n < 12; n++) { await new Promise(requestAnimationFrame); g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > limit) return true; } return false; }, 0);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('terra:settings')).windAnimate), true);
   assert.equal(await page.evaluate(async () => (await window.terraTestMap.getSource('wind-arrows').getData()).features.length), 0, 'particles instead of arrows');
   if (process.env.TERRA_WIND_SCREENSHOT) await page.screenshot({ path: process.env.TERRA_WIND_SCREENSHOT });
