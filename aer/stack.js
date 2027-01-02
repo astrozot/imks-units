@@ -10,7 +10,8 @@
 import { omWeather, latticeFor, latticeKey } from '../js/omweather.js';
 import { describe, autoScale, modelsOf } from '../js/omcatalog.js';
 import { workerFields, plainView } from '../terra/live-pack.js';
-import { windFlow, fieldAt } from '../terra/wind-flow.js';
+import { drawArrows } from './arrows.js';
+import { windFlow } from '../terra/wind-flow.js';
 import { contourFeatures } from './pressure.js';
 import { rasterLayer } from './raster.js';
 
@@ -20,16 +21,6 @@ export const viewOf = map => { const c = map.getCenter(), b = map.getBounds(); r
 export function nearestTime(times, time) {
   let i = times.findIndex(t => t >= time); if (i < 0) i = times.length - 1; if (i > 0 && time - times[i - 1] < times[i] - time) i--;
   const gap = Math.max(HOUR, (times[i + 1] ?? times[i]) - times[i], times[i] - (times[i - 1] ?? times[i])); return Math.abs(times[i] - time) <= gap / 2 + 1 ? times[i] : null;
-}
-// Arrows `cell` pixels apart, as points with their direction (from, degrees) and speed.
-function arrowsOf(map, field, cell = 44) {
-  const { clientWidth: w, clientHeight: h } = map.getCanvas(), step = 512 * 2 ** (Math.round(map.getZoom() * 2) / 2), d = cell / step, o = map.unproject([0, 0]), e = map.unproject([w, h]), features = [];
-  const y = lat => .5 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / 2 / Math.PI, lat = v => (Math.atan(Math.exp((.5 - v) * 2 * Math.PI)) - Math.PI / 4) * 360 / Math.PI;
-  for (let j = Math.ceil(y(o.lat) / d); j * d < y(e.lat); j++) for (let i = Math.ceil((o.lng / 360 + .5) / d); i * d < e.lng / 360 + .5; i++) {
-    const lon = ((i + (j & 1) / 2) * d - .5) * 360, wind = fieldAt(field, lon, lat(j * d)) ?? fieldAt(field, lon + 360, lat(j * d)) ?? fieldAt(field, lon - 360, lat(j * d));
-    if (wind && Math.hypot(...wind) > .5) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat(j * d)] }, properties: { turn: Math.atan2(wind[0], wind[1]) * 180 / Math.PI, speed: Math.hypot(...wind) } });
-  }
-  return { type: 'FeatureCollection', features };
 }
 // `onState(id, { state: 'loading' | 'shown' | 'empty' | 'failed', … })`: what there is of each map.
 export function weatherStack(map, { weather = omWeather(), make = workerFields(), under = null, over = null, inks = () => INKS, scaleOf = () => null, unitOf = () => ({ to: v => v }), onState = () => {}, onRest = () => {} } = {}) {
@@ -69,11 +60,7 @@ export function weatherStack(map, { weather = omWeather(), make = workerFields()
       }
     } else { drop(n.names, n.edge, n.lines); if (map.getSource(n.lines)) map.removeSource(n.lines); }
     if (as.includes('arrows') && got.wind) {
-      const data = arrowsOf(map, got.wind), there = map.getSource(n.arrows); if (there) there.setData(data); else {
-        if (!map.hasImage('weather-arrow')) { const c = Object.assign(document.createElement('canvas'), { width: 48, height: 48 }), g = c.getContext('2d'); g.lineCap = g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = ink.text; g.beginPath(); g.moveTo(24, 43); g.lineTo(24, 6); g.moveTo(14, 17); g.lineTo(24, 6); g.lineTo(34, 17); g.stroke(); map.addImage('weather-arrow', g.getImageData(0, 0, 48, 48), { pixelRatio: 2 }); }
-        map.addSource(n.arrows, { type: 'geojson', data });
-        map.addLayer({ id: n.arrows, type: 'symbol', source: n.arrows, layout: { 'icon-image': 'weather-arrow', 'icon-rotate': ['get', 'turn'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, .45, 20, .8, 60, 1.35] }, paint: { 'icon-opacity': ['interpolate', ['linear'], ['get', 'speed'], 2, .3, 25, 1] } }, above());
-      }
+      const view = viewOf(map); drawArrows(map, n.arrows, got.wind, { ...view, inks: ink, before: above() });
     } else drop(n.arrows);
     arrange();
   }

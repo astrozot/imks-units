@@ -1,5 +1,5 @@
 // Maps that say more together, each [title, [variable, how, more], …] from the lowest: `how` r colours, c lines, a moving wind.
-// The same sets as those of maps.open-meteo.com.
+// The same sets as those of maps.open-meteo.com, but for those of ECMWF's weeks and of the forecasts of an ensemble.
 const HOW = { r: 'colors', c: 'lines', a: 'motion' }, tint = (r, g, b) => ({ unit: '%', stops: [[0, r, g, b, 0], [15, r, g, b, 20], [100, r, g, b, 210]] });
 export const CHARTS = {
   mslp: ['Pressure at sea level', ['pressure_msl', 'rc']],
@@ -23,6 +23,9 @@ export const CHARTS = {
   wind850_mslp: ['Wind at 850 hPa and pressure', ['wind_speed_850hPa', 'ra'], ['pressure_msl', 'c']],
   rh700_z500: ['Humidity at 700 hPa, height of 500 hPa', ['relative_humidity_700hPa', 'r'], ['geopotential_height_500hPa', 'c']],
   vvel500_z500: ['Rising air and height of 500 hPa', ['vertical_velocity_500hPa', 'r'], ['geopotential_height_500hPa', 'c']],
+  weeks_t_mslp: ['Warmth and pressure compared with the usual', ['temperature_2m_anomaly', 'r'], ['pressure_msl_anomaly', 'c']],
+  weeks_rain_mslp: ['Precipitation and pressure compared with the usual', ['precipitation_anomaly', 'r'], ['pressure_msl_anomaly', 'c']],
+  members_mslp: ['Pressure and its uncertainty', ['pressure_msl_members_spread', 'r'], ['pressure_msl_members_median', 'c']],
   t850_z850: ['Temperature and height of 850 hPa', ['temperature_850hPa', 'r'], ['geopotential_height_850hPa', 'c']],
 };
 // Its maps, and whether all of them are among the variables there are (a Set).

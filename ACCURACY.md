@@ -509,6 +509,10 @@ forecasts and ERA5 on the same days of 2024 and 2025, which uses no measurement:
   0.95° off. Some of the Swiss stations were also among those the terrain correction was fitted to.
 - A parabola through 70 days of 20 years is 0.3° (at its other end 0.45°) from a smooth year of the same 20 years; 14 days alone, with
   a line, 0.55°. Means of 20 years are of a climate slightly colder than now.
+- ERA5's spread of the days around the parabola is 0.97 (highest) and 1.01 (lowest) of the stations' on average, from 0.73 to 1.37 at
+  single ones. The bands of 68% held 65 and 63% of the days measured in 2021–2025, those of 95% 92 and 91%; where the line is
+  off, far fewer (31% at worst). A day's percentile would be wrong by up to 14 (highest) and 22 points (lowest) 9 times in 10: so
+  Aer says it in words. Of the days beyond 95%, 91 and 77% were truly in the outer tenth at either end.
 
 ## Terra's avalanche check
 

@@ -7,7 +7,7 @@
 // touch, move or new time they stop too, to spare the battery.
 const RAD = Math.PI / 180, CELL = 12, STEP = .05, IDLE_MS = 60e3, LINKS = 26, ROWS = LINKS + 2, WIDTH = 1.3;
 // A particle for so many square pixels, and the most of them: with WebGL, and with plain drawing.
-const DENSITY = { gl: [85, 24000, 60], plain: [180, 4000, 30] };
+const DENSITY = { gl: [120, 17000, 60], plain: [180, 4000, 30] };
 // Pixels a second for a wind in km/h: less than in proportion, or a light wind would be dots that hardly move.
 export const pace = speed => 4 * speed ** .7;
 // The field at a place, bilinear between the grid's places: [east, north]
@@ -131,6 +131,8 @@ function painter(canvas) {
       if (gl.isContextLost()) return;
       const { nodes, count } = all, bytes = count * 16;
       gl.viewport(0, 0, canvas.width, canvas.height); this.clear(); gl.useProgram(program); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      // Of one colour, trails over each other are no darker than the darkest: a strong wind would be all black.
+      gl.blendEquation(classes.length > 1 ? gl.FUNC_ADD : gl.MAX);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       if (size !== nodes.byteLength || steps >= ROWS) { gl.bufferData(gl.ARRAY_BUFFER, nodes, gl.DYNAMIC_DRAW); size = nodes.byteLength; }
       else for (let k = 0; k < steps; k++) gl.bufferSubData(gl.ARRAY_BUFFER, all.row(k) * bytes, nodes, all.row(k) * count * 4, count * 4);

@@ -1,11 +1,11 @@
 # Makes and publishes the forecast packs of Terra's weather layers
-# (tools/weather-pack.mjs, workers/weather-static/README.md). Every hour it
-# asks whether a model has a new run; most of the time there is little or
-# nothing to do. Free in a public repository.
+# (tools/weather-pack.mjs, workers/weather-static/README.md). Stopped in January
+# 2027, as the pages read Open-Meteo's open data themselves: it runs only by hand.
+# To have packs again every hour, put back under `on`:
+#   schedule:
+#     - cron: '17 * * * *' # not on the hour, when GitHub is busiest
 name: Weather pack
 on:
-  schedule:
-    - cron: '17 * * * *' # not on the hour, when GitHub is busiest
   workflow_dispatch:
 permissions:
   contents: read

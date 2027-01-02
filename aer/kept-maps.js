@@ -1,6 +1,6 @@
 // What was seen last of any model's maps (more-maps.js), for when there is no connection: the fields in the browser's store, what the
 // models have and where they are among its small things.
-const STORE = 'imks-more-fields', MOST = 10, MODELS = 8, at = key => `https://aer.invalid/field?${encodeURIComponent(key)}`;
+const STORE = 'imks-more-fields', MOST = 16, MODELS = 8, at = key => `https://aer.invalid/field?${encodeURIComponent(key)}`;
 const memory = key => ({ get: () => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } }, set: value => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* full or refused */ } } });
 // The newest of `most` things by name; the one put last stays longest.
 const put = (store, name, value, most) => { const all = store.get(); delete all[name]; store.set(Object.fromEntries([...Object.entries(all).slice(1 - most), [name, value]])); };

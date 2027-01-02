@@ -10,7 +10,8 @@ import { terrainAdjuster } from '../js/terraintemperature.js';
 import { createPrecipitation } from '../js/precipitation.js';
 import { dayChart, columns } from './daychart.js';
 import { intervals, rainInterval, holding, daysAhead } from './confidence.js';
-import { outlookOf, outlookChart, dayColumns } from './outlook.js';
+import { outlookOf, outlookChart, dayColumns, against } from './outlook.js';
+import { arrowSwatches } from './arrows.js';
 import { sortRow } from './sort-row.js';
 import { larger } from '../js/textsize.js';
 import { uvCell, airCell } from '../terra/weather-ui.js';
@@ -114,7 +115,7 @@ if (Number.isFinite(startAt?.lat) && Number.isFinite(startAt?.lon)) { remember('
 let yesterday = remembered('yesterday', false);
 let place = remembered('place', START), clock = placeTime(place.lat, place.lon), layer = Object.hasOwn(MAPS, remembered('layer', 'rain')) ? remembered('layer', 'rain') : 'rain';
 // The map shown together with it, or ''.
-let second = Object.hasOwn(MAPS, remembered('second', '')) && remembered('second', '') !== layer ? remembered('second', '') : '';
+let second = Object.hasOwn(MAPS, remembered('second', '')) && remembered('second', '') !== layer && ![layer, remembered('second', '')].includes('more') ? remembered('second', '') : '';
 const mapsShown = () => second ? [layer, second] : [layer];
 // The model chosen for the place, or '' for the median of all; and those of
 // the map's pack that are the same.
@@ -228,13 +229,16 @@ let lightning = null;
 let stationsLayer = null;
 // Whose time is shown: that of an observation, or else of the stations, or else the strip's.
 const observations = () => Object.keys(OBSERVED).filter(name => mapsShown().includes(name)), fromPack = name => !Object.hasOwn(OBSERVED, name) && !['stations', 'more'].includes(name), onStrip = name => fromPack(name) || name === 'more';
+// ECMWF's weeks, which have buttons of their own instead of the strip.
+const weekly = () => mapShown() && layer === 'more' && more.weekly && past === null;
 const observed = {}, observing = () => mapShown() && observations().length > 0, watched = () => observing() ? observed[observations()[0]] : null;
 const withStations = () => mapShown() && mapsShown().includes('stations'), stationed = () => withStations() && !observing();
 function showObserved() {
   const on = observing(), names = on ? observations() : [], [lead, other] = names;
   document.body.toggleAttribute('data-observed', on);
   document.body.toggleAttribute('data-stations', stationed());
-  if ((on || stationed()) && playing) stop();
+  document.body.toggleAttribute('data-weeks', weekly());
+  if ((on || stationed() || weekly()) && playing) stop();
   if (withStations()) { stationsLayer ||= createStationsLayer({ map, when: measuredAt, before: 'villages', theme, onChange: () => { if (withStations()) legend(); } }); stationsLayer.show(measured); }
   stationsLayer?.setEnabled(withStations());
   for (const [name, it] of Object.entries(observed)) if (!names.includes(name)) it.setEnabled(false);
@@ -315,11 +319,11 @@ async function drawMap(quick = false) {
   const names = mapsShown(), packedOnes = names.filter(fromPack), strip = !observing() && !stationed(), fail = () => { [shown, also = null] = names.map(name => fromPack(name) ? 'failed' : { layer: name }); legend(); };
   try {
     if (packedOnes.length) await pack.open();
-    if (names.includes('more')) await more.load();
+    if (names.includes('more')) { await more.load(); document.body.toggleAttribute('data-weeks', weekly()); }
     if (names.some(onStrip)) findStops();
     const base = baseTime(), got = await weather.draw({ maps: names.map(name => ({ layer: name, time: !onStrip(name) || strip && name === timer() ? base : timeFor(name, base) })), height, kind, letters: t('HL'), words: t, prefer: IN_PACK[model], quick });
     if (got) {
-      const ours = got.find(m => m.layer === 'more'); if (ours) { more.show(map, ours.time, observing()); if (playing) more.ahead(stops.filter(t => t > mapTime).slice(0, 4)); } else more.hide();
+      const ours = got.find(m => m.layer === 'more'); if (ours) { more.show(map, weekly() ? more.week ?? base : ours.time); if (playing && !weekly()) more.ahead(stops.filter(t => t > mapTime).slice(0, 4)); } else more.hide();
       if (packedOnes.length && !pack.ready) fail();
       else {
         const like = (a, b) => a === b || ['layer', 'as', 'empty', 'step'].every(k => a?.[k] === b?.[k]) && a?.field?.name === b?.field?.name && !otherTime(a?.time) && !otherTime(b?.time);
@@ -402,10 +406,7 @@ function legendOf(box, shown, notes) {
     g.putImageData(image, 0, 0);
     const swatch = node('span'); swatch.append(c, `${percent}%`); swatches.append(swatch);
   }
-  if (wind) for (const [speed, size] of [[5, .5], [20, .8], [60, 1.35]]) {
-    const swatch = node('span'); swatch.innerHTML = `<svg viewBox="0 0 24 24" style="transform:rotate(90deg) scale(${size / 1.35});opacity:${speed < 20 ? .5 : 1}"><path d="M12 21V3M7 9l5-6 5 6"/></svg>`;
-    swatch.append(String(Math.round(windy(speed)))); swatches.append(swatch);
-  }
+  if (wind) swatches.append(...arrowSwatches(weather.inks(), height > 0, v => String(Math.round(windy(v)))));
   if (swatches.childElementCount) box.append(node('b', inUnits(t(chance ? 'Chance' : 'Wind, km/h'))), swatches);
   if (shown.empty && NOTHING[shown.layer]) box.append(node('small', t(NOTHING[shown.layer]), 'none'));
   // The 24 hours of a total.
@@ -431,11 +432,9 @@ function showScheme() {
 darkScheme.addEventListener('change', showScheme);
 // The maps of any model, and their page of the list.
 const more = createMoreMaps({ box: $('more'), remembered, remember, theme, signOf, say, make: fields, inks: () => weather.inks(), centre: () => { const c = map?.getCenter(); return c ? [c.lat, c.wrap().lng] : [place.lat, place.lon]; },
-  stamp: when => `${clock.weekday(when)} ${clock.clock(when)}`, day: when => `${clock.day(when)}, ${clock.clock(when)}`, onState: () => { if (mapShown() && mapsShown().includes('more')) legend(); }, onRest: resting, onLoad: () => { if (mapsShown().includes('more')) showLayer(); },
-  onChoose: () => { if (mapsShown().includes('more')) { showLayer(); settled(); } else showMaps('more', measuredMap(layer)); },
+  stamp: when => `${clock.weekday(when)} ${clock.clock(when)}`, day: when => `${clock.day(when)}, ${clock.clock(when)}`, onState: () => { if (mapShown() && mapsShown().includes('more')) legend(); }, onRest: resting, onLoad: () => { if (mapsShown().includes('more')) { showLayer(); showWhen(); } }, weeks: $('weeks'),
+  onChoose: () => { if (layer === 'more') { showLayer(); showObserved(); showWhen(); settled(); } else showMaps('more'); },
   onBack: () => { moreList(false); focusList(); }, onClose: () => $('maps').close() });
-// What is measured stays under a map of any model that takes the place of the one shown.
-const measuredMap = name => fromPack(name) ? '' : name;
 // One button names the map shown and opens the list of all.
 $('layers').innerHTML = Object.entries(MAPS).map(([name, [words]]) => `${GROUPS[name] ? `<h3>${GROUPS[name]}</h3>` : ''}<button type="button" role="radio" data-layer="${name}">${signOf(name)}<span>${words}</span></button>`).join('');
 const layerButtons = [...$('layers').querySelectorAll('button')];
@@ -485,13 +484,13 @@ $('layers').onkeydown = event => { const s = { ArrowUp: -1, ArrowLeft: -1, Arrow
 // The maps to show from now on: one, or two together.
 function showMaps(first, other = '') {
   if (first !== layer) remember('before', layer);
-  // A map of any model goes with what is measured, not with Aer's own of a forecast.
-  if ([first, other].includes('more') && [first, other].some(fromPack)) { first = other && other !== 'more' ? other : first; other = ''; }
+  // The maps of any model go with no other: they have their own way of being several.
+  if (first === 'more' || other === 'more') other = '';
   layer = first; second = other === first ? '' : other; remember('layer', layer); remember('second', second);
   showLayer(); showObserved(); if (hours.length) placeStrip(); showWhen(); settled();
 }
 // Held down, a map is added to the one shown; one of two that is held goes away.
-const together = name => name === 'more' && layer !== 'more' && second !== 'more' ? showMaps('more', measuredMap(layer)) : name === second ? showMaps(layer) : name === layer ? showMaps(second || layer) : showMaps(layer, name);
+const together = name => name === 'more' || layer === 'more' ? showMaps(name) : name === second ? showMaps(layer) : name === layer ? showMaps(second || layer) : showMaps(layer, name);
 $('second').onclick = () => { showMaps(layer); $('open-maps').focus({ preventScroll: true }); };
 const HOLD_MS = 450;
 let holdTimer = 0, holdAt = null, wasHeld = false;
@@ -511,7 +510,7 @@ $('layers').oncontextmenu = event => event.preventDefault();
 $('layers').onclick = event => {
   const b = event.target.closest('[data-layer]'); if (!b) return;
   if (wasHeld) { wasHeld = false; return; }
-  if (b.dataset.layer === 'more' && !event.shiftKey && !event.metaKey && !event.ctrlKey) { moreList(true); focusList(); $('maps').scrollTop = 0; if (layer !== 'more') showMaps('more', measuredMap(layer)); return; }
+  if (b.dataset.layer === 'more' && !event.shiftKey && !event.metaKey && !event.ctrlKey) { moreList(true); focusList(); $('maps').scrollTop = 0; if (layer !== 'more') showMaps('more'); return; }
   $('maps').close();
   // With a key held down instead: the same from a mouse or the keyboard.
   if (event.shiftKey || event.metaKey || event.ctrlKey) together(b.dataset.layer); else showMaps(b.dataset.layer);
@@ -698,7 +697,7 @@ let dragging = false, held = false, landing = 0, playing = 0, halt = null;
 const moving = () => dragging || playing > 0;
 const nearestStop = when => stops.length ? stops.reduce((a, b) => Math.abs(b - when) < Math.abs(a - when) ? b : a) : nearest(when)?.t ?? when;
 function timesOf(name) {
-  if (name === 'more') return more.times;
+  if (name === 'more') return more.weekly ? [] : more.times;
   const at = pack.times(packed(name)[0], mapView()), last = at.at(-1) ?? -Infinity;
   return name === 'rain' ? [...at, ...pack.times('chance', mapView()).filter(t => t > last)] : at;
 }
@@ -742,7 +741,7 @@ function setTime(when, { scroll = true, now = false, running = false, still = fa
 const toNow = options => setTime(Date.now(), { ...options, now: true });
 // The same time again, after the hours have changed.
 const sameTime = () => live ? toNow() : setTime(moment);
-function showWhen() { if (stationed()) { $('when').textContent = measuredAt() === null ? t('Latest measurements') : momentText(measuredAt()); return; } const at = observing() ? watched()?.frame?.time : mapShown() ? mapTime : moment; $('when').textContent = at && (observing() || nearest(time)) ? `${clock.day(at)}, ${clock.clock(at)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
+function showWhen() { if (weekly() && more.week !== null) { $('when').textContent = more.weekText(); return; } if (stationed()) { $('when').textContent = measuredAt() === null ? t('Latest measurements') : momentText(measuredAt()); return; } const at = observing() ? watched()?.frame?.time : mapShown() ? mapTime : moment; $('when').textContent = at && (observing() || nearest(time)) ? `${clock.day(at)}, ${clock.clock(at)}` : ''; strip.setAttribute('aria-valuetext', $('when').textContent); }
 function numbers() {
   const h = nearest(time);
   showWhen();
@@ -854,7 +853,7 @@ function chartTime(chart, clientX) {
   if (playing) stop();
   if (h.t !== moment) setTime(h.t);
 }
-$('to-now').onclick = () => { if (observing()) return watched().latest(); if (past !== null) return goBack(null); if (stationed()) return stationsLayer.refresh(); stop(); toNow(); };
+$('to-now').onclick = () => { if (observing()) return watched().latest(); if (past !== null) return goBack(null); if (stationed()) return stationsLayer.refresh(); if (weekly()) { more.firstWeek(); showWhen(); settled(); return; } stop(); toNow(); };
 // Played, a cell of the strip lasts this long.
 const CELL_MS = 700;
 function playButton(on) { $('play').classList.toggle('on', on); $('play').title = on ? 'Pause' : 'Play'; $('play').setAttribute('aria-label', $('play').title); }
@@ -970,7 +969,7 @@ function render() {
 // The next two weeks, under the days, from tomorrow: outlook.js. Always of the
 // median, also where a single model is shown. A tap, or a finger along it, tells a day's numbers.
 let ensembleDays = null, outlook = [], outlookDay = null;
-// The typical temperatures of these days, as two lines, where they are wanted: they cost up to 26 requests a place, once in seven weeks.
+// The typical temperatures of these days, as two lines and bands, where they are wanted: they cost up to 26 requests a place, once in seven weeks.
 let wantTypical = remembered('typical', false), typical = null, typicalOff = null;
 async function addTypical(at) {
   if (!wantTypical || past !== null || !Number.isFinite(elevation)) return;
@@ -997,7 +996,7 @@ function showOutlook() {
   if (!outlook.some(d => d.day === outlookDay)) outlookDay = null;
   const usual = typicalDays(), since = usual && `${typical.years[0]}–${typical.years[1]}`, wide = Math.max(300, Math.min(720, ($('days').clientWidth || 390) - 32)), noon = d => clock.at(d, 12), weekend = d => [0, 6].includes(new Date(d * DAY).getUTCDay());
   box.innerHTML = `<h2>${t('The next two weeks')}</h2><div class="chart">${outlookChart({ days: outlook, width: wide, warmth, holiday: weekend, typical: usual,
-    text: { title: `${t('The next two weeks')}: ${t('Temperature')}, ${t('Rain')}`, temperature: inUnits('°C'), highest: t('highest'), lowest: t('lowest'), rain: t('Rain, mm'), chance: `${t('Chance of rain')}, % (≥ ${DAY_WET} mm)`, weekday: d => { const name = clock.weekday(noon(d)).replace('.', ''); return larger() && dayColumns(outlook.length, wide).w < 34 ? [...name][0].toUpperCase() : name.slice(0, 3); }, date: d => String(new Date(d * DAY).getUTCDate()) } })}<p class="told" aria-live="polite"></p><p class="sure">${t('Confidence intervals')}: <i></i>68% <i class="whole"></i>95%</p>${usual ? `<p class="sure"><i class="line"></i>${say('typical for these days, {1}', since)}</p>` : ''}</div>`;
+    text: { title: `${t('The next two weeks')}: ${t('Temperature')}, ${t('Rain')}`, temperature: inUnits('°C'), highest: t('highest'), lowest: t('lowest'), rain: t('Rain, mm'), chance: `${t('Chance of rain')}, % (≥ ${DAY_WET} mm)`, weekday: d => { const name = clock.weekday(noon(d)).replace('.', ''); return larger() && dayColumns(outlook.length, wide).w < 34 ? [...name][0].toUpperCase() : name.slice(0, 3); }, date: d => String(new Date(d * DAY).getUTCDate()) } })}<p class="told" aria-live="polite"></p>${usual ? '<p class="told than" aria-live="polite"></p>' : ''}<p class="sure">${t('Confidence intervals')}: <i></i>68% <i class="whole"></i>95%</p>${usual ? `<p class="sure"><i class="line"></i>${say('typical for these days, {1}; the band holds 68% of them', since)}</p>` : ''}</div>`;
   tellOutlook();
 }
 // Of each of the days shown, or null.
@@ -1006,8 +1005,13 @@ function tellOutlook() {
   const i = outlook.findIndex(d => d.day === outlookDay), d = outlook[i], usual = typicalDays()?.[i], svg = $('outlook').querySelector('svg'), pick = svg.querySelector('.pick');
   pick.setAttribute('visibility', d ? 'visible' : 'hidden'); if (d) pick.setAttribute('transform', `translate(${(i * dayColumns(outlook.length, svg.viewBox.baseVal.width).w).toFixed(1)} 0)`);
   const degrees = ({ value, interval }) => { const [low, high] = ends(interval).map(v => Math.round(warmth(v))); return `${Math.round(warmth(value))}° (${rangeText(low, high) || `${low}°`})`.replaceAll('-', '−'); };
-  $('outlook').querySelector('.told').textContent = !d ? '' : `${clock.day(clock.at(d.day, 12))}: ${t('highest')} ${degrees(d.highest)}, ${t('lowest')} ${degrees(d.lowest)}${usual ? ` (${say('typical {1} and {2}', `${Math.round(warmth(usual.highest))}°`, `${Math.round(warmth(usual.lowest))}°`)})`.replaceAll('-', '−') : ''} · ${t('Rain')} ${tenths(d.rain.value)} mm${among(d.rain.interval, tenths) || perhaps(d.rain.interval, text => ` (${text})`)} · ≥ ${DAY_WET} mm: ${Math.round(d.chance)}%`;
+  $('outlook').querySelector('.told').textContent = !d ? '' : `${clock.day(clock.at(d.day, 12))}: ${t('highest')} ${degrees(d.highest)}, ${t('lowest')} ${degrees(d.lowest)} · ${t('Rain')} ${tenths(d.rain.value)} mm${among(d.rain.interval, tenths) || perhaps(d.rain.interval, text => ` (${text})`)} · ≥ ${DAY_WET} mm: ${Math.round(d.chance)}%`;
+  const box = $('outlook').querySelector('.than'); if (!box) return;
+  // Against the season: in words, and only while the forecast knows more than it.
+  const words = ['highest', 'lowest'].map(what => [what, d && usual && against(d[what], usual[what])]).filter(([, how]) => how).map(([what, how]) => `${t(what)} ${t(THAN[how])}`);
+  box.textContent = !d || !usual ? '' : `${say('Typical: highest {1}, lowest {2}', degrees(usual.highest), degrees(usual.lowest))}. ${words.length ? `${t('Forecast')}: ${words.join(', ')}.` : t('The forecast is too uncertain to compare.')}`;
 }
+const THAN = { usual: 'usual for these days', warmer: 'warmer than usual', colder: 'colder than usual', 'much warmer': 'much warmer than usual', 'much colder': 'much colder than usual' };
 function outlookAt(clientX) {
   const svg = $('outlook').querySelector('svg'), box = svg?.getBoundingClientRect(); if (!box?.width) return;
   const wide = svg.viewBox.baseVal.width, d = outlook[dayColumns(outlook.length, wide).at((clientX - box.left) * wide / box.width)].day;

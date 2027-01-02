@@ -970,15 +970,16 @@ export function windWords(w, height, underground = false) {
 // Arrows of a field over bounds [west, south, east, north] (GeoJSON
 // points): one in each cell of a lattice about `cell` screen pixels wide,
 // fixed to the map at each half zoom level, so panning keeps them in place;
-// wider for a tilted view that reaches far, at most `max` cells.
-export function windFeatures(field, [west, south, east, north], zoom, { cell = 76, max = 900 } = {}) {
+// wider for a tilted view that reaches far, at most `max` cells. `stagger`:
+// every other row half a cell aside.
+export function windFeatures(field, [west, south, east, north], zoom, { cell = 76, max = 900, stagger = false } = {}) {
   const { shape } = field, features = [], w = Math.max(west, shape.west), e = Math.min(east, shape.east), s = Math.max(south, shape.south), n = Math.min(north, shape.north);
   if (w >= e || s >= n) return { type: 'FeatureCollection', features };
   const my = lat => .5 - Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2)) / (2 * Math.PI), lat = y => (Math.atan(Math.exp((.5 - y) * 2 * Math.PI)) - Math.PI / 4) * 2 / RAD;
   let size = cell / (512 * 2 ** (Math.round(zoom * 2) / 2));
   while ((e - w) / 360 / size * (my(s) - my(n)) / size > max) size *= 2;
-  for (let j = Math.floor(my(n) / size); (j + .5) * size < my(s); j++) for (let i = Math.floor((w / 360 + .5) / size); (i + .5) * size < e / 360 + .5; i++) {
-    const at = [((i + .5) * size - .5) * 360, lat((j + .5) * size)], wind = fieldAt(field, ...at);
+  for (let j = Math.floor(my(n) / size); (j + .5) * size < my(s); j++) for (let side = stagger && j & 1 ? 1 : .5, i = Math.floor((w / 360 + .5) / size); (i + side) * size < e / 360 + .5; i++) {
+    const at = [((i + side) * size - .5) * 360, lat((j + .5) * size)], wind = fieldAt(field, ...at);
     if (!wind) continue;
     const { speed, direction } = fromVector(wind);
     features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at.map(v => +v.toFixed(5)) }, properties: { speed: Math.round(speed), direction: Math.round(direction) } });

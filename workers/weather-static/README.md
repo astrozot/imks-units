@@ -1,15 +1,14 @@
 # Forecast packs for Terra's weather layers
 
 **No longer used by the pages** (since January 2027): they read Open-Meteo's open data
-themselves ("Forecasts on the map" in `terra/README.md`). Once a version with that is published, and
-the devices have had some days to update, the workflow can be disabled (Actions → Weather pack →
-Disable workflow, or delete the variable `WEATHER_PACK_URL`) and the Worker deleted. To go back to packs, run it
-again and set `WEATHER_PACK` in `terra/config.js` to the Worker's address.
+themselves ("Forecasts on the map" in `terra/README.md`). The workflow has no schedule any more and
+runs only by hand; the Worker can be deleted once the devices have had some days to update. To go back to packs, put the
+schedule back (it is in a comment in the workflow), run it, and set `WEATHER_PACK` in `terra/config.js` to the Worker's address.
 
 Static files made by `tools/weather-pack.mjs` (see "Forecasts on the map" in
-`terra/README.md`), published every time a model has a new run by the
-GitHub Actions workflow `.github/workflows/weather-pack.yml`, which looks
-once an hour.
+`terra/README.md`), published by the GitHub Actions workflow
+`.github/workflows/weather-pack.yml`, which with its schedule looked once an hour
+whether a model had a new run.
 
 ## Setting it up
 

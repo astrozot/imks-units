@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { decodeChunk, byteSource, openOm } from '../js/omfile.js';
 import { gridOf, cells, reduced, gaussianLatitudes } from '../js/omgrid.js';
 import { omWeather, latticeFor, latticeKey, derivable, righted, Missing } from '../js/omweather.js';
-import { describe, choices, shades, autoScale, modelTitle, COMPOSITES, SHADES } from '../js/omcatalog.js';
+import { describe, choices, shades, autoScale, modelTitle, ofMembers, COMPOSITES, SHADES } from '../js/omcatalog.js';
 import { CHARTS, mapsOfChart, chartFits } from '../aer/charts.js';
 import { scaleFor, marksFor } from '../aer/more-maps.js';
 import { setUnits, shownIn } from '../aer/units.js';
@@ -99,6 +99,16 @@ assert.ok(lattice.west <= -8 && lattice.south <= 38 && lattice.west + (lattice.n
   const cells = await weather.cellsAt('world', [[46, 10], [46.1, 10.2], [-30, 20]]); assert.equal(cells.length, 2); assert.deepEqual((await weather.heightsAt('world', cells)).map(Math.round), [460, 0]); assert.deepEqual(await weather.series({ model: 'alps', variable: 'temperature_2m', place: [0, 0], from: run, until: run }).catch(e => e.status), 404);
 }
 
+// All forecasts of an ensemble together: the value of member m is m, and m mm every 6 hours.
+{
+  const six = [0, 6, 12, 18, 24, 30], many = Array.from({ length: 21 }, (_, m) => m), named = (name, of) => Object.fromEntries(many.map(m => [m ? `${name}_member${String(m).padStart(2, '0')}` : name, () => of(m)]));
+  const made = fakeBucket({ all: { box: [30, 0, 50, 20], ny: 41, nx: 41, runs: [run], steps: six, scales: Object.fromEntries(Object.keys(named('pressure_msl', m => m)).map(n => [n, .1])), variables: { ...named('temperature_2m', m => m - 5), ...named('pressure_msl', m => 1e5 + 100 * m), ...named('wind_gusts_10m', m => m), ...named('precipitation', m => m / 4), alone: () => 1 } } });
+  const weather = omWeather({ source: byteSource({ fetch: made.fetch }), fetch: made.fetch }), lattice = { west: 8, south: 40, dLon: .5, dLat: .5, nx: 4, ny: 3 }, of = async (variable, h = 0, l = lattice) => (await weather.field({ model: 'all', run, time: run + h * H, variable, lattice: l }))[5];
+  for (const [name, wanted] of [['temperature_2m_members_median', 5], ['temperature_2m_members_low', -3], ['temperature_2m_members_high', 13], ['temperature_2m_members_spread', Math.sqrt(38.5)], ['temperature_2m_members_below_0', 100 * 5 / 21], ['temperature_2m_members_above_10', 100 * 5 / 21], ['pressure_msl_members_median', 1010], ['pressure_msl_members_spread', Math.sqrt(38.5)], ['wind_gusts_10m_members_above_50', 100 * 7 / 21], ['precipitation_members_above_10_24h', 100 * 10 / 21]]) near(await of(name), wanted, .05, name);
+  near(await of('precipitation_members_above_10_24h', 6), 100 * 10 / 21, .01, 'from a later time'); await assert.rejects(of('precipitation_members_above_10_24h', 12), Missing, 'not 24 hours left'); await assert.rejects(of('alone_members_median'), Missing); assert.ok(Number.isNaN(await of('temperature_2m_members_median', 0, { ...lattice, west: 60 })));
+  const names = Object.keys({ ...named('temperature_2m', m => m), ...named('precipitation', m => m) }); assert.ok(ofMembers(names, 6 * H).includes('precipitation_members_above_10_24h') && !ofMembers(names, H).some(n => /precipitation/.test(n)) && ofMembers(names, H).includes('temperature_2m_members_spread')); assert.deepEqual(ofMembers(['temperature_2m'], 6 * H), []);
+}
+
 // ---- Names and colours ----
 assert.deepEqual([describe('wind_speed_10m').kind, describe('wind_u_component_850hPa').level, describe('temperature_2m_member07').member, describe('snow_depth').factor, describe('something_new_5m').title, describe('wind_speed_10m_spread').kind], ['wind', '850hPa', 7, 100, 'Something new', 'plain']);
 assert.deepEqual(['ecmwf_ifs025', 'ncep_gfs013', 'meteofrance_arome_france0025', 'italia_meteo_arpae_icon_2i', 'ecmwf_ifs'].map(modelTitle), ['ECMWF IFS 0.25°', 'NOAA GFS 0.13°', 'Météo-France AROME France 0.025°', 'ItaliaMeteo–ARPAE ICON 2I', 'ECMWF IFS HRES']);
@@ -113,6 +123,7 @@ assert.deepEqual(['ecmwf_ifs025', 'ncep_gfs013', 'meteofrance_arome_france0025',
   assert.deepEqual(list(righted('ecmwf_ifs', 'pressure_msl', f(NaN, 101300, 99200))), [null, 1013, 992]); assert.deepEqual(list(righted('ecmwf_ifs025', 'pressure_msl', f(1013, 992))), [1013, 992]);
   assert.deepEqual(list(righted('jma_gsm', 'geopotential_height_500hPa', f(560))), [5600]); assert.deepEqual(list(righted('ncep_gfs013', 'geopotential_height_500hPa', f(5600))), [5600]);
   assert.deepEqual(list(righted('x', 'freezing_level_height', f(-100000, 2500, 100000))), [null, 2500, null]); assert.deepEqual(list(righted('x', 'temperature_2m', f(1, 2))), [1, 2]);
+  assert.deepEqual(list(righted('x', 'sea_surface_temperature_mean', f(NaN, 283.15))).map(v => v && Math.round(v)), [null, 10]); assert.deepEqual(list(righted('x', 'sea_surface_temperature_anomaly', f(-2))), [-2]);
 }
 
 // ---- Aer's maps of any model: sets that go together, scales ----
@@ -128,5 +139,9 @@ assert.deepEqual(['ecmwf_ifs025', 'ncep_gfs013', 'meteofrance_arome_france0025',
   // In the units chosen: the same places of the scale, other numbers.
   setUnits({ temperature: 'F', wind: 'kmh' }); const { to, from, unit } = shownIn('°C'); assert.equal(unit, '°F'); near(to(10), 50, 1e-6, 'in °F'); near(from(50), 10, 1e-6, 'and back'); setUnits({ temperature: 'C' });
   for (const c of Object.values(COMPOSITES)) assert.ok(c.models.length > 1);
+  // ECMWF's weeks and what the members say together: a limit is a level, a difference of temperatures is no temperature.
+  assert.deepEqual(['temperature_2m_anomaly_gt1', 'temperature_2m_anomaly_ltm2', 'precipitation_anomaly_gt10', 'temperature_2m_members_low', 'wind_gusts_10m_members_above_75'].map(n => { const d = describe(n); return [d.title, d.level, d.special]; }), [['Chance of warmer than usual', '> 1 °C', 'weeks'], ['Chance of colder than usual', '> 2 °C', 'weeks'], ['Chance of wetter than usual', '> 10 mm', 'weeks'], ['Temperature of all forecasts', '1 in 10 is lower', 'members'], ['Chance of strong gusts', '> 75 km/h', 'members']]);
+  assert.equal(scaleFor(describe('temperature_2m_anomaly'), 'light'), null); assert.equal(scaleFor(describe('temperature_2m_mean'), 'light'), scaleFor(describe('temperature_2m'), 'light')); assert.equal(scaleFor(describe('wind_gusts_10m_members_above_50'), 'light'), null);
+  setUnits({ temperature: 'F' }); near(shownIn('°C', false, true).to(10), 18, 1e-9, 'a difference in °F'); assert.ok(marksFor(describe('temperature_2m_anomaly'), describe('temperature_2m_anomaly').scale).some(([text, q]) => text === '0' && Math.abs(q - .5) < .01)); setUnits({ temperature: 'C' });
 }
 console.log('open data: ok');

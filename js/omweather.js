@@ -125,7 +125,24 @@ export function righted(model, variable, values) {
   if (/^(pressure_msl|surface_pressure)/.test(variable)) return values.some(v => v > 2e3) ? values.map(v => v / 100) : values;
   if (/^jma_/.test(model) && /^geopotential_height_/.test(variable)) return values.map(v => v * 10);
   if (/^(freezing_level_height|snowfall_height)/.test(variable) && values.some(v => Math.abs(v) > 2e4)) return values.map(v => Math.abs(v) > 2e4 ? NaN : v);
+  if (/^sea_surface_temperature(_mean)?$/.test(variable) && values.some(v => v > 200)) return values.map(v => v - 273.15);
   return values;
+}
+// What all forecasts of an ensemble say together: 'temperature_2m_members_spread' → the variable, what of it, a limit (of winds in
+// km/h), and whether of the total of the 24 hours that follow.
+const membersOf = name => { const m = name?.match(/^(.+)_members_(median|low|high|spread|above|below)(?:_(\d+))?(_24h)?$/); return m && { of: m[1], what: m[2], limit: +m[3] / (/^wind_/.test(m[1]) ? 3.6 : 1), day: !!m[4] }; };
+// `all`: an array for each forecast; only the numbers `at` are needed.
+function together(all, { what, limit }, at) {
+  const size = all[0].length, out = new Float32Array(size).fill(NaN), many = all.length, one = new Float32Array(many), rank = { median: .5, low: .1, high: .9 }[what] * (many - 1), low = Math.floor(rank), share = rank - low, done = new Uint8Array(size);
+  for (const k of at) {
+    if (k < 0 || done[k]) continue; done[k] = 1;
+    let sum = 0, more = 0, less = 0; for (let m = 0; m < many; m++) { const v = one[m] = all[m][k]; sum += v; if (v > limit) more++; if (v < limit) less++; }
+    if (sum !== sum) continue;
+    if (what === 'above') out[k] = 100 * more / many; else if (what === 'below') out[k] = 100 * less / many;
+    else if (what === 'spread') { const mean = sum / many; let far = 0; for (let m = 0; m < many; m++) far += (one[m] - mean) ** 2; out[k] = Math.sqrt(far / (many - 1)); }
+    else { one.sort(); out[k] = one[low] + share * ((one[low + 1] ?? one[low]) - one[low]); }
+  }
+  return out;
 }
 
 export function omWeather({ source = byteSource(), fetch: get = (...a) => fetch(...a), base = BUCKET, now = () => Date.now() } = {}) {
@@ -221,6 +238,7 @@ export function omWeather({ source = byteSource(), fetch: get = (...a) => fetch(
     field: async job => righted(job.model, job.variable ?? '', await weather.filed(job)),
     // The same as in the file.
     async filed({ variable, ...what }) {
+      const members = membersOf(variable); if (members) return weather.members({ ...members, ...what });
       const part = await weather.part({ variable, ...what });
       // Directions are blended as arrows: between 350° and 10° is north.
       if (part && /(^|_)direction(_|$)/.test(variable ?? '')) { const [x, y] = [Math.sin, Math.cos].map(of => gather(part.plan, part.data.map(d => of(d * RAD)))); return x.map((v, k) => { const d = Math.atan2(v, y[k]) / RAD; return d < 0 ? d + 360 : d; }); }
@@ -237,6 +255,25 @@ export function omWeather({ source = byteSource(), fetch: get = (...a) => fetch(
         if (parts.every(Boolean)) { const all = parts.map(p => gather(p.plan, p.data)); return all[0].map((_, k) => of(...all.map(a => a[k]))); }
       }
       throw new Missing(`No ${variable} at this time`);
+    },
+    // All forecasts of an ensemble together, reckoned where the model has its values and only then over the lattice.
+    async members({ of, what, limit, day, model, run, time, ...rest }) {
+      const { times, variables } = await weather.run(model, run), names = variables.filter(n => n === of || n.startsWith(`${of}_member`) && /^\d+$/.test(n.slice(of.length + 7))), until = time + 864e5, at = day ? times.filter(t => t > time && t <= until) : [time];
+      if (names.length < 3) throw new Missing(`No ensemble of ${of}`); if (day && at.at(-1) !== until) throw new Missing(`No ${of} at this time`);
+      let plan = null;
+      // The forecasts of one variable are side by side in a file: read in few large pieces first, where little else is between them.
+      await Promise.all(at.map(async time => {
+        const first = await weather.part({ model, run, time, variable: names[0], ...rest }), file = await weather.file(model, run, time), arrays = []; if (!first) return;
+        for (const n of names) { const a = await file.get(n, rest); if (a?.read) arrays.push(a); }
+        const { chunks } = first.plan, options = { ...rest, gap: 16 }; await source.read(file.url, arrays.flatMap(a => a.tableOf(chunks)), options);
+        await source.read(file.url, (await Promise.all(arrays.map(a => a.where(chunks, rest)))).flat(), options);
+      }));
+      const all = await Promise.all(names.map(async variable => {
+        const parts = await Promise.all(at.map(time => weather.part({ model, run, time, variable, ...rest }))); if (!parts.every(Boolean)) throw new Missing(`No ${variable} at this time`);
+        plan = parts[0].plan; const sum = Float32Array.from(parts[0].data); for (const { data } of parts.slice(1)) for (let k = 0; k < sum.length; k++) sum[k] += data[k];
+        return righted(model, of, sum);
+      }));
+      return gather(plan, together(all, { what, limit }, plan.at));
     },
     // The wind at a level ('10m', '850hPa'): { u, v }, east and north in m/s, whichever way the file has it (`from`: the way to try first).
     async wind({ level, from = 'u', ...what }) {

@@ -133,8 +133,9 @@ the waves go; **Sea temperature**: of the surface. Both from Météo-France
 (Copernicus Marine), 9 km, a week ahead, every 3 and 12 hours.
 
 **Wind** (map): arrows at 10 m above the ground, or at 1,500 to 4,000 m above
-the sea (every 3 hours; empty where the ground is higher), longer and darker for
-stronger wind. **Wind in motion**: the same as particles drifting over its
+the sea (every 3 hours; empty where the ground is higher), longer for
+stronger wind up to about 150 km/h, on one scale for all heights (`arrows.js`, also for the waves and for the maps of any model;
+the legend has the same arrows). **Wind in motion**: the same as particles drifting over its
 speed in colours (Terra's `windParticles`); it rests after three minutes
 without a touch, to spare the battery.
 
@@ -162,13 +163,21 @@ An elevation with ≈ is that of a terrain model.
 sixty models, on a page of its own in the list of maps. One chooses the model (those that
 suit the place first; *Alps, Italy, world* takes the finest there is at each place) and
 what to see; only what the model has is listed, with the rare things under *All the others*.
-A tap shows one map; held, or with Shift, it is added to those shown, up to three, of
-which one is in colours at first and the others are lines or moving wind. Under *Together* are
+A tap shows one map; **Add a map** (+), at the foot of the page, has the next one chosen go over those shown, up to three, of
+which one is in colours at first and the others are lines or moving wind. (Held, or with Shift, one is added too.) Under *Together* are
 ready-made sets, such as the temperature at 850 hPa with the height of 500 hPa. Where a map has
-several heights, its level can be changed from the map too. They go along with the
-stations, the radar and the satellite, but not with Aer's other forecast maps, and there are none for days
-gone by. The last ten fields seen stay for when there is no connection. Left out: single members
+several heights, its level can be changed from the map too. They are shown by themselves, without Aer's
+other maps, the radar, the satellite or the stations: choosing either takes the place of the other. There are none for days
+gone by. The last 16 fields loaded stay for when there is no connection. Left out: single members
 of ensembles, older runs, the levels of the models' own grids and the steps of 15 minutes. A few rare names are in English only.
+
+Two models are special. **ECMWF, weeks 1 to 6** has one map for each week, Monday to Sunday (UTC), chosen with a
+button instead of the strip: how much warmer, wetter or sunnier than usual, how likely that is, how
+unusual (ECMWF's index from −1 to 1), and the means. The file gives the beginning of each week. **ECMWF IFS** and **AIFS, 51 forecasts** (Europe, 15 days)
+have maps of all forecasts together, reckoned in the browser (`members` in `../js/omweather.js`): the middle one and the
+1 in 10 lowest and highest, the uncertainty (standard deviation), and chances of frost, heat and strong gusts; of AIFS,
+which has steps of 6 hours, also of 1 to 50 mm in the 24 hours that follow. Each map reads 51 forecasts (the last
+204), 1 to 7 MB and some seconds, so none are fetched ahead. The chances are as the forecasts say, not corrected by what happened before.
 
 **Almanac**: for the place and any day, to the minute, sunrise and sunset, the
 beginning and the end of civil twilight (Sun 6° below the horizon), solar noon
@@ -270,8 +279,9 @@ difference between forecast and ensemble in the first days: the ensemble's 25 km
 knows neither the height of the place nor its valley. The width comes from how far the 51 are apart,
 fitted on archived ensembles ([how good it is](../ACCURACY.md)). A tap tells a day's numbers.
 Not for the past. From about the tenth day it is no better than what is usual for the season.
-**Typical temperatures** (an option, off at first) adds two lines: the mean highest and lowest of these days in
-the last 20 years (`loadTypical` in `../js/weatherpast.js`): a parabola over 70 days of each year of ERA5, corrected by what
+**Typical temperatures** (an option, off at first) adds two lines, the mean highest and lowest of these days in
+the last 20 years, each in a band that holds 68% of them; a tap also says in words how the day compares (`against` in `outlook.js`:
+beyond the band, or beyond 95%), unless the forecast is as uncertain as the season (`loadTypical` in `../js/weatherpast.js`): a parabola over 70 days of each year of ERA5, corrected by what
 the forecasts of the last two years differ from it ([how good it is](../ACCURACY.md)). It counts as up to 26 requests a place and
 serves seven weeks; where the climate's view has the years already, only the correction is asked (2 to 6).
 

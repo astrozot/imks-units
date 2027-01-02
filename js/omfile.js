@@ -204,6 +204,8 @@ export class OmArray {
     const at = c => this.known.get(c >> 6)[c & 63];
     return list.map(c => [at(c), at(c + 1)]);
   }
+  // The place of the table with the positions of some chunks.
+  tableOf(list) { const length = this.table[1] / this.blocks; return [...new Set(list.flatMap(c => [c >> 6, c + 1 >> 6]))].map(b => [this.table[0] + b * length, this.table[0] + (b + 1) * length]); }
   // The values of some chunks: `data`, each chunk from `size` × its place in the list on.
   async read(list, options) {
     const data = new Float32Array(list.length * this.size), bytes = await this.source.read(this.url, await this.where(list, options), options);
@@ -238,7 +240,7 @@ export async function openOm(url, source, { tail = TAIL, order = new Map(), ...o
   const root = recordOf(await part([at, long], 0, options)), found = new Map(), seen = new Set();
   const note = (r, k) => { seen.add(k); found.set(r.name, r.type >= 12 ? new OmArray(url, source, r) : r.value); order.set(r.name, { k, before: r.table && k >= 0 && root.children[k][0] > r.table[0] && root.children[k][0] - r.table[0] < 4 * r.table[1] ? root.children[k][0] - r.table[0] : 0 }); };
   if (root.type >= 12) note(root, -1);
-  const names = async options => { await Promise.all(root.children.map(async (child, k) => { if (!seen.has(k)) note(recordOf(await part(child, 0, options)), k); })); return [...found.keys()]; };
+  const names = async options => { const far = root.children.filter(([o], k) => !seen.has(k) && o < from); if (far.length > 1) await source.read(url, far.map(([o, n]) => [o, o + n]), options); await Promise.all(root.children.map(async (child, k) => { if (!seen.has(k)) note(recordOf(await part(child, 0, options)), k); })); return [...found.keys()]; };
   return { url, size, names, root: root.type >= 12 ? found.get(root.name) : null,
     async get(name, options) {
       if (found.has(name)) return found.get(name);
@@ -283,7 +285,8 @@ export function byteSource({ fetch: get = (...a) => fetch(...a), most = 6, room 
   async function request(url, range, signal) {
     for (let n = 1; ; n++) {
       try {
-        const response = await get(url, { headers: { Range: range }, signal });
+        // Chrome lets requests for parts of one file through its store only one after the other. What never changes may stay there.
+        const response = await get(url, { headers: { Range: range }, signal, cache: /\/static\//.test(url) ? 'default' : 'no-store' });
         if (response.status === 206) { const bytes = new Uint8Array(await response.arrayBuffer()); down += bytes.length; return { bytes, response }; }
         // A server without ranges would send hundreds of megabytes.
         response.body?.cancel?.().catch(() => {});
@@ -312,7 +315,7 @@ export function byteSource({ fetch: get = (...a) => fetch(...a), most = 6, room 
       }
       const bytes = await wait(job, options); return { bytes, size: bytes.fileSize };
     },
-    // The bytes of each of some ranges [[from, to]] of a file.
+    // The bytes of each of some ranges [[from, to]] of a file. `gap`: how many blocks not wanted may come between two in one request.
     async read(url, ranges, options) {
       const got = new Map(), missing = new Set();
       for (const [from, to] of ranges) for (let b = Math.floor(from / BLOCK); b * BLOCK < to; b++) if (!got.has(b)) { const key = `${url} ${b}`; if (kept.has(key)) { const bytes = kept.get(key); keep(key, bytes); got.set(b, bytes); } else { got.set(b, null); missing.add(b); } }
@@ -320,7 +323,7 @@ export function byteSource({ fetch: get = (...a) => fetch(...a), most = 6, room 
       for (const b of missing) { const job = running.get(`${url} ${b}`); if (job && !job.dropped) waits.push(wait(job, options).then(part => got.set(b, part.get(b)))); else alone.push(b); }
       alone.sort((a, b) => a - b);
       for (let k = 0; k < alone.length;) {
-        let e = k; while (e + 1 < alone.length && alone[e + 1] - alone[e] <= GAP + 1 && alone[e + 1] - alone[k] < LONGEST) e++;
+        let e = k; while (e + 1 < alone.length && alone[e + 1] - alone[e] <= (options?.gap ?? GAP) + 1 && alone[e + 1] - alone[k] < LONGEST) e++;
         const first = alone[k], last = alone[e], own = alone.slice(k, e + 1); k = e + 1;
         const job = start(async signal => {
           const { bytes } = await request(url, `bytes=${first * BLOCK}-${(last + 1) * BLOCK - 1}`, signal), part = new Map();

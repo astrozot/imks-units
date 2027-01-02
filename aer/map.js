@@ -1,7 +1,8 @@
 // The map: plain land, water, faint mountains, borders and names, so that the
 // weather is what one sees. Its colours lie under the relief, which shades
 // them (clouds hide it), the shores, borders and names; wind over them.
-import { windFeatures, windParticles } from '../terra/weather-layers.js';
+import { drawArrows } from './arrows.js';
+import { windParticles } from '../terra/weather-layers.js';
 import { paintRain } from './rain.js';
 import { paintField, gustField, breezeField, fogField, waveFields, arrange, linesOf, SKY } from './fields.js';
 import { pressureFeatures, smoothField, contourFeatures } from './pressure.js';
@@ -108,16 +109,7 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
     return empty;
   }
   function arrows(field) {
-    const data = windFeatures(field, viewOf(map).bounds, map.getZoom(), { cell: 46 });
-    if (map.getSource('wind')) { map.getSource('wind').setData(data); return; }
-    const c = Object.assign(document.createElement('canvas'), { width: 48, height: 48 }), g = c.getContext('2d');
-    g.lineCap = g.lineJoin = 'round'; g.strokeStyle = COLORS[theme].text; g.lineWidth = 4;
-    g.beginPath(); g.moveTo(24, 43); g.lineTo(24, 6); g.moveTo(14, 17); g.lineTo(24, 6); g.lineTo(34, 17); g.stroke();
-    if (!map.hasImage('arrow')) map.addImage('arrow', g.getImageData(0, 0, 48, 48), { pixelRatio: 2 });
-    map.addSource('wind', { type: 'geojson', data });
-    // One colour: longer and darker arrows for stronger wind.
-    map.addLayer({ id: 'wind', type: 'symbol', source: 'wind', layout: { 'icon-image': 'arrow', 'icon-rotate': ['+', ['get', 'direction'], 180], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
-      'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, .45, 20, .8, 60, 1.35] }, paint: { 'icon-opacity': ['interpolate', ['linear'], ['get', 'speed'], 2, .3, 25, 1] } }, 'villages');
+    drawArrows(map, 'wind', field, { bounds: viewOf(map).bounds, zoom: map.getZoom(), inks: COLORS[theme], before: 'villages' });
   }
   // The numbers along lines.
   const named = source => ({ type: 'symbol', source, layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': ['get', 'text'], 'text-font': ['Regular'], 'text-size': 11, 'text-padding': 6 }, paint: { 'text-color': COLORS[theme].text, 'text-halo-color': COLORS[theme].halo, 'text-halo-width': 1.8 } });
@@ -218,6 +210,6 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
       marker.setLngLat([lon, lat]).addTo(map);
       if (move) map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 6) });
     },
-    setTheme(next) { theme = next; map.removeImage?.('arrow'); map.setStyle(mapStyle(next), { diff: false }); },
+    setTheme(next) { theme = next; map.setStyle(mapStyle(next), { diff: false }); },
   };
 }

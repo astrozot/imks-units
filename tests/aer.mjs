@@ -192,7 +192,8 @@ assert.equal(nightGain(20), 1); assert.equal(nightGain(-3), 1); assert.ok(nightG
   assert.equal(outlookOf(ensemble, new Map(), 101)[0].highest.value, 10, 'nothing to move them to');
   const svg = outlookChart({ days: out, width: 358, warmth: v => v * 1.8 + 32, holiday: d => d % 7 < 2, text: { title: '<b>"', temperature: 'T', highest: 'h', lowest: 'l', rain: 'R', chance: 'C', weekday: () => 'Mon', date: String } });
   assert.ok(!/NaN|undefined|Infinity|<b>/.test(svg)); assert.deepEqual(['whole', 'likely', 'bar', 'likelihood', 'split', 'pick'].map(name => svg.match(new RegExp(`class="${name}"`, 'g')).length), [28, 28, 3, 14, 1, 1]); assert.equal(svg.match(/<circle/g).length, 28);
-  const usual = outlookChart({ days: out, width: 358, typical: out.map(() => ({ highest: 40, lowest: -20 })), text: { title: 'T', temperature: 'T', highest: 'h', lowest: 'l', rain: 'R', chance: 'C', weekday: () => 'M', date: String } }); assert.equal(usual.match(/ typical"/g).length, 2); assert.ok(!/NaN/.test(usual) && !/ typical"/.test(svg)); assert.match(usual, />40</, 'the scale has room for them');
+  const usual = outlookChart({ days: out, width: 358, typical: out.map(() => ({ highest: { value: 40, interval: [30, 35, 45, 50] }, lowest: { value: -20, interval: [-30, -25, -15, -10] } })), text: { title: 'T', temperature: 'T', highest: 'h', lowest: 'l', rain: 'R', chance: 'C', weekday: () => 'M', date: String } }); assert.equal(usual.match(/ typical"/g).length, 2); assert.ok(!/NaN/.test(usual) && !/ typical"/.test(svg)); assert.match(usual, />40</, 'the scale has room for them'); assert.equal(usual.match(/ season"/g).length, 2);
+  { const { against } = await import('../aer/outlook.js'), year = { value: 5, interval: [-5, 0, 10, 15] }, day = (value, by = 2) => against({ value, interval: [value - 2 * by, value - by, value + by, value + 2 * by] }, year); assert.deepEqual([-6, -3, 1, 9, 12, 16].map(v => day(v)), ['much colder', 'colder', 'usual', 'usual', 'warmer', 'much warmer']); assert.equal(day(12, 5), null, 'as uncertain as the season'); }
   const { x, at } = dayColumns(n, 358); assert.deepEqual([0, 5, 13].map(i => at(x(i))), [0, 5, 13]); assert.deepEqual([at(-9), at(999)], [0, 13]);
 }
 
@@ -243,6 +244,8 @@ for (const [, body] of source.matchAll(/(?:\bt|say)\(((?:[^()]|\([^()]*\))*)\)/g
 for (const [, key] of (await readFile(new URL('../aer/stations-page.js', import.meta.url), 'utf8')).matchAll(/\b(?:t|say|add)\('([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);
 for (const [words] of Object.values((await import('../aer/stations-map.js')).SHOWN)) assert.ok(known(words), `not translated: ${words}`);
 for (const [, key] of (await readFile(new URL('../aer/more-maps.js', import.meta.url), 'utf8')).matchAll(/\b(?:t|say)\('([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);
+for (const [, key] of (await readFile(new URL('../js/omcatalog.js', import.meta.url), 'utf8')).split('const SPECIAL')[1].split('\n];')[0].matchAll(/'([A-Z1][^'$]{6,})'/g)) assert.ok(known(key), `not translated: ${key}`);
+for (const [, key] of (await readFile(new URL('../aer/more-maps.js', import.meta.url), 'utf8')).split('WEEKS = {')[1].split('\n};')[0].matchAll(/^  '?([^':]+)'?: \[\[/gm)) assert.ok(known(key), `not translated: ${key}`);
 for (const [words] of Object.values((await import('../aer/charts.js')).CHARTS)) assert.ok(known(words), `not translated: ${words}`);
 const page = (await readFile(new URL('../aer/index.html', import.meta.url), 'utf8')).split(/<body[^>]*>/)[1].replace(/<(\w+)[^>]*translate="no"[^>]*>.*?<\/\1>/gs, '');
 for (const [, key] of [...page.matchAll(/(?:aria-label|title|placeholder)="([^"]+)"/g), ...page.matchAll(/>([^<>]*[A-Za-z][^<>]*)</g)]) assert.ok(known(key.trim()), `not translated: ${key}`);

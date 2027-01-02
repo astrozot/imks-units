@@ -213,11 +213,12 @@ export function parabola(rows) {
   return a.map((row, i) => row[3] / row[i]);
 }
 const mean = list => list.reduce((sum, v) => sum + v, 0) / list.length;
-// What loadTypical gives, on a day: { highest, lowest } in °C, or null outside its days.
+// What loadTypical gives, on a day: { highest, lowest }, each { value, interval } in °C as in aer/outlook.js (the
+// interval is what holds 95 and 68 in 100 of such days), or null outside its days.
 export function typicalOn(typical, day) {
   const k = day - typical.first; if (k < 0 || k >= SPAN) return null;
-  const x = (k - HALF) / HALF, of = ([a, b, c]) => a + b * x + c * x * x;
-  return { highest: of(typical.high), lowest: of(typical.low) };
+  const x = (k - HALF) / HALF, of = w => { const [a, b, c] = typical[w], value = a + b * x + c * x * x; return { value, interval: typical.spread[w].map(v => value + v) }; };
+  return { highest: of('high'), lowest: of('low') };
 }
 // The highest and the lowest of each whole day from hours of IFS and GFS, corrected: Map of day → { high, low }.
 function terrainDays({ hourly, utc_offset_seconds: offset = 0 }, adjust) {
@@ -230,11 +231,13 @@ function terrainDays({ hourly, utc_offset_seconds: offset = 0 }, adjust) {
   return new Map([...days].filter(([, d]) => d.n >= 23));
 }
 const typicalHere = new Map();
-// For [lat, lon] at `elevation` (of its forecast): { first (day), years: [first, last], high, low (parabolas) }; typicalOn
+// For [lat, lon] at `elevation` (of its forecast): { first (day), years: [first, last], high, low (parabolas),
+// spread: { high, low } (how far from them the days go: four ends, °C) }; typicalOn
 // reads it. `today`: as days from 1970. Kept for the seven weeks it serves; `adjuster`: terrainAdjuster, or that of a test.
 export async function loadTypical([lat, lon], { elevation, today, signal, adjuster = terrainAdjuster } = {}) {
   const k = `typical-${placeKey(lat, lon, elevation)}`, kept = typicalHere.get(k) ?? await readCached(k, TYPICAL_CACHE);
-  if (kept && kept.first <= today && kept.first + SPAN > today + AHEAD_DAYS) return kept;
+  // Those kept at first had no spread.
+  if (kept?.spread && kept.first <= today && kept.first + SPAN > today + AHEAD_DAYS) return kept;
   if (weatherOffline()) throw new Error('No typical temperatures saved for this place (offline)');
   // Who goes through several places asks nothing for those in between.
   await sleep(PAUSE); signal?.throwIfAborted();
@@ -258,8 +261,11 @@ export async function loadTypical([lat, lon], { elevation, today, signal, adjust
   }
   signal?.throwIfAborted();
   if (Math.min(gaps.high.length, gaps.low.length) < HALF) throw new Error('No forecasts to correct the typical temperatures by');
-  const curve = w => { const c = parabola([...got.values()].flatMap(year => year[w].map((v, i) => [(i - HALF) / HALF, v])).filter(([, v]) => Number.isFinite(v))); c[0] += mean(gaps[w]); return c; };
-  const value = { format: FORMAT, first, years: [last - YEARS + 1, last], high: curve('high'), low: curve('low') };
+  const rows = Object.fromEntries(['high', 'low'].map(w => [w, [...got.values()].flatMap(year => year[w].map((v, i) => [(i - HALF) / HALF, v])).filter(([, v]) => Number.isFinite(v))])), curves = Object.fromEntries(['high', 'low'].map(w => [w, parabola(rows[w])]));
+  // The spread is ERA5's own, which is about as wide as that of stations.
+  const spread = w => { const [a, b, c] = curves[w], off = rows[w].map(([x, v]) => v - (a + b * x + c * x * x)).sort((p, q) => p - q); return [.025, .16, .84, .975].map(share => off[Math.round(share * (off.length - 1))]); };
+  const moved = w => { const [a, ...rest] = curves[w]; return [a + mean(gaps[w]), ...rest]; };
+  const value = { format: FORMAT, first, years: [last - YEARS + 1, last], high: moved('high'), low: moved('low'), spread: { high: spread('high'), low: spread('low') } };
   typicalHere.set(k, value); await store(k, value, { cacheName: TYPICAL_CACHE, keep: TYPICAL_KEEP });
   return value;
 }

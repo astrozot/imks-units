@@ -24,6 +24,13 @@ const SCALES = {
   pollen: scale('/m³', '0.5#e6f2c400 1#dcecaa 10#f2dc66 50#f09a48 200#d8484a 500#8f2f6f', { by: 'log' }),
   direction: scale('°', '0#c8384f 90#f2c84f 180#4fa87a 270#4f7fd0 360#c8384f'),
   uv: scale('', '0#8fc46f 3#f2dc5c 6#f09a48 8#dc4a48 11#9a4fb0 14#5f2f8a'),
+  warmer: scale('°C', '-10#3f2f8f -6#3a6fc0 -3#7fb4e4 -1#c9e2f2 0#f7f7f7 1#f8dcc4 3#f0a06a 6#d8503f 10#8f1b45'),
+  wetter: scale('mm', '-60#8a5220 -30#c08a48 -10#e6cf9f 0#f7f7f7 10#b4dfd0 30#4fa8a8 60#1f5f8f'),
+  sunnier: scale('h', '-25#4f5f8f -12#8f9fc8 -4#d0d8e8 0#f7f7f7 4#fbecb4 12#f4c850 25#e0902a'),
+  higher: scale('hPa', '-15#5a4a9f -8#8f88cc -3#cfcfe8 0#f7f7f7 3#f6e0bc 8#e8b070 15#b0662f'),
+  sunHours: scale('h', '0#8f9fb8 15#c4ccd4 35#f2e6b0 60#f6cf5c 90#ee9a34'),
+  unsure: scale('', '0#eef3f200 1#dcecd8 2#f2e29a 4#f0a850 7#c8406a 12#6a2a86'),
+  rarer: scale('', '-1#8a5220 -0.5#dcb878 0#f7f7f7 0.5#7fc4c0 1#1f5f8f'),
   change: scale('', '-1#3a5fb0 -0.5#8fb4e0 0#f7f7f7 0.5#f0ae8a 1#b0323f'),
 };
 // From the smallest to the largest value there is, when nothing better is known.
@@ -46,12 +53,43 @@ const KINDS = [
   [/^(pm|nitrogen|ozone|sulphur|ammonia|carbon_monoxide|.*aerosol$|.*carbon$|.*matter$)/, null, null, { unit: 'µg/m³' }], [/^uv_index/, null, 'uv'],
   [/^sea_level_height|^sea_ice_thickness/, null, null, { unit: 'm' }], [/^lightning_potential/, null, null, { unit: 'J/kg' }], [/^ocean_[uv]_current/, null, null, { unit: 'm/s' }], [/^soil_moisture/, null, null, { unit: 'm³/m³' }], [/^vertical_velocity|^updraft/, null, null, { unit: 'm/s' }], [/water_vapour|column_water/, null, null, { unit: 'kg/m²' }],
 ];
+// Names that say more than a quantity: ECMWF's weeks, and what all forecasts of an ensemble say together (`…_members_…`, made in
+// omweather.js). [pattern, title, scale, { level, unit, factor, lines, like: the variable whose colours it has, difference: between two
+// temperatures, group: 'weeks' or 'members' }]; `$1` in a level is from the name.
+const WEEKS = { group: 'weeks' }, ALL = { group: 'members' };
+const SPECIAL = [
+  [/^temperature_2m_anomaly$/, 'Warmer or colder than usual', 'warmer', { ...WEEKS, difference: true }], [/^precipitation_anomaly$/, 'Wetter or drier than usual', 'wetter', WEEKS],
+  [/^sunshine_duration_anomaly$/, 'More or less sunshine than usual', 'sunnier', { ...WEEKS, factor: 1 / 3600 }], [/^pressure_msl_anomaly$/, 'Higher or lower pressure than usual', 'higher', { ...WEEKS, lines: 2 }],
+  [/^snow_depth_water_equivalent_anomaly$/, 'More or less snow on the ground than usual (as water)', 'wetter', WEEKS], [/^sea_surface_temperature_anomaly$/, 'Sea warmer or colder than usual', 'warmer', { ...WEEKS, difference: true }],
+  [/^temperature_2m_anomaly_gt(\d)$/, 'Chance of warmer than usual', 'chance', { ...WEEKS, level: '> $1 °C', difference: true }], [/^temperature_2m_anomaly_ltm(\d)$/, 'Chance of colder than usual', 'chance', { ...WEEKS, level: '> $1 °C', difference: true }],
+  [/^precipitation_anomaly_gt(\d+)$/, 'Chance of wetter than usual', 'chance', { ...WEEKS, level: '> $1 mm' }],
+  [/^temperature_2m_efi$/, 'How unusual the temperature is', 'change', WEEKS], [/^precipitation_efi$/, 'How unusual the precipitation is', 'rarer', WEEKS],
+  [/^temperature_2m_mean$/, 'Mean temperature', 'temperature', { ...WEEKS, like: 'temperature_2m' }], [/^precipitation_mean$/, 'Precipitation of the week', 'rain', { ...WEEKS, like: 'precipitation' }],
+  [/^snowfall_water_equivalent_mean$/, 'Snowfall of the week (as water)', 'rain', WEEKS], [/^sunshine_duration_mean$/, 'Sunshine of the week', 'sunHours', { ...WEEKS, factor: 1 / 3600 }],
+  [/^pressure_msl_mean$/, 'Mean pressure', 'pressure', { ...WEEKS, lines: 4, like: 'pressure_msl' }], [/^sea_surface_temperature_mean$/, 'Mean sea temperature', 'temperature', { ...WEEKS, like: 'sea_surface_temperature' }],
+  [/^wind_(?:speed|direction|u_component|v_component)_(10m|100m)_mean$/, 'Prevailing wind', 'wind', { ...WEEKS, kind: 'wind', level: '$1', like: 'wind_speed_10m' }],
+  ...[['temperature_2m', 'Temperature of all forecasts', 'temperature'], ['pressure_msl', 'Pressure of all forecasts', 'pressure', { lines: 4 }], ['wind_gusts_10m', 'Gusts of all forecasts', 'wind']].flatMap(([name, title, colours, more]) =>
+    [['median', 'Middle of the forecasts'], ['low', '1 in 10 is lower'], ['high', '1 in 10 is higher']].map(([of, level]) => [new RegExp(`^${name}_members_${of}$`), title, colours, { ...ALL, ...more, level, like: name }])),
+  [/^temperature_2m_members_spread$/, 'Uncertainty of the temperature', 'unsure', { ...ALL, unit: '°C', difference: true }], [/^pressure_msl_members_spread$/, 'Uncertainty of the pressure', 'unsure', { ...ALL, unit: 'hPa' }],
+  [/^temperature_2m_members_below_(\d+)$/, 'Chance of frost', 'chance', { ...ALL, level: '< $1 °C' }], [/^temperature_2m_members_above_(\d+)$/, 'Chance of heat', 'chance', { ...ALL, level: '> $1 °C' }],
+  [/^wind_gusts_10m_members_above_(\d+)$/, 'Chance of strong gusts', 'chance', { ...ALL, level: '> $1 km/h' }], [/^precipitation_members_above_(\d+)_24h$/, 'Chance of precipitation in 24 hours', 'chance', { ...ALL, level: '> $1 mm', day: true }],
+];
+// What can be made of the members among a model's variables; totals of 24 hours only of a model with steps of 6, as they take all of them.
+const OF_MEMBERS = { temperature_2m: ['median', 'low', 'high', 'spread', 'below_0', 'above_30', 'above_35'], pressure_msl: ['median', 'low', 'high', 'spread'], wind_gusts_10m: ['median', 'low', 'high', 'above_50', 'above_75', 'above_100'] };
+export function ofMembers(names, step = 0) {
+  const have = new Set(names), out = Object.entries(OF_MEMBERS).filter(([n]) => have.has(`${n}_member01`)).flatMap(([n, all]) => all.map(of => `${n}_members_${of}`));
+  return have.has('precipitation_member01') && step === 6 * 36e5 ? [...out, ...[1, 10, 30, 50].map(mm => `precipitation_members_above_${mm}_24h`)] : out;
+}
 const PM = { pm10: 'PM10', pm2_5: 'PM2.5', cape: 'CAPE', uv_index: 'UV index', pressure_msl: 'Pressure at sea level' };
 const words = name => PM[name] ?? name.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
 // The level at the end of a name: '10m', '850hPa', '0 to 7 cm'; and the forecast of an ensemble.
 const LEVEL = /_(\d+(?:_to_\d+)?(?:m|hPa|cm))(?=_|$)/, MEMBER = /_member(\d+)$/;
 // A variable as shown: { name, title, level, member, unit, factor, scale (null: autoScale), kind: 'wind' or 'plain', lines: the step between its lines, if it is often shown so }.
+// Of the SPECIAL ones also `special` (their group), `like`, `difference` and `day` (of the 24 hours that follow).
 export function describe(name) {
+  for (const [pattern, title, colours, { level = null, unit, factor = 1, lines = null, kind = 'plain', group, like = null, difference = false, day = false }] of SPECIAL) {
+    const m = name.match(pattern); if (m) return { name, kind, level: level?.replace('$1', m[1]) ?? null, member: null, title, unit: unit ?? SCALES[colours].unit, factor, scale: SCALES[colours], lines, special: group, like, difference, day };
+  }
   const level = name.match(LEVEL)?.[1] ?? null, member = name.match(MEMBER)?.[1] ?? null, bare = name.replace(MEMBER, '').replace(LEVEL, '');
   const [, title = null, colours = null, { kind = 'plain', unit, factor = 1, lines = null } = {}] = KINDS.find(([p]) => p.test(name)) ?? [];
   const found = colours ? SCALES[colours] : null;
@@ -59,7 +97,7 @@ export function describe(name) {
 }
 // The variables of a list for choosing: winds once for each level, sorted by title and level (from the ground up). [{ title, options: [{ name, level, member }] }].
 export function choices(names) {
-  const groups = new Map(), height = l => l === null ? 0 : /hPa/.test(l) ? 2000 - parseFloat(l) : /cm/.test(l) ? -parseFloat(l) : parseFloat(l);
+  const groups = new Map(), height = l => l === null ? 0 : /^[<>]/.test(l) ? parseFloat(l.slice(2)) : /hPa/.test(l) ? 2000 - parseFloat(l) : /cm/.test(l) ? -parseFloat(l) : parseFloat(l);
   for (const name of names) {
     const d = describe(name), wind = d.kind === 'wind' && name.replace(/^wind_(speed|direction|u_component|v_component)_/, 'wind_speed_'); if (!groups.has(d.title)) groups.set(d.title, new Map());
     groups.get(d.title).set(wind || name, { name: wind || name, level: d.level, member: d.member });
@@ -80,9 +118,10 @@ export function shades({ stops, by }) {
 
 // ---- Models ----
 const WHO = { cams: 'CAMS', chmi: 'ČHMÚ', cma: 'CMA', cmc: 'Environment Canada', dmi: 'DMI', dwd: 'DWD', ecmwf: 'ECMWF', geosphere: 'GeoSphere Austria', italia: 'ItaliaMeteo–ARPAE', jma: 'JMA', kma: 'KMA', knmi: 'KNMI', meteofrance: 'Météo-France', meteoswiss: 'MeteoSwiss', metno: 'MET Norway', ncep: 'NOAA', ukmo: 'Met Office', bom: 'BOM', google: 'Google', glofas: 'GloFAS' };
+const TITLES = { ecmwf_ifs: 'ECMWF IFS HRES', ecmwf_ec46_weekly: 'ECMWF, weeks 1 to 6', ecmwf_ifs_europe_ensemble: 'ECMWF IFS, 51 forecasts', ecmwf_aifs_europe_ensemble: 'ECMWF AIFS, 51 forecasts' };
 export const makerOf = model => WHO[model.split('_')[0]] ?? model.split('_')[0].toUpperCase();
 export function modelTitle(model) {
-  if (COMPOSITES[model]) return COMPOSITES[model].title; if (model === 'ecmwf_ifs') return 'ECMWF IFS HRES';
+  if (COMPOSITES[model]) return COMPOSITES[model].title; if (TITLES[model]) return TITLES[model];
   const rest = model.replace(/^(italia_meteo_arpae|[a-z]+)_/, '').replace(/(\D)0(\d{1,3})(?=_|$)/, '$1 0.$2°').replaceAll('_', ' ').replace(/\b(icon|ifs|aifs|wam|gfs|gefs|hrrr|nam|nbm|rrfs|arome|arpege|gem|gdps|rdps|hrdps|geps|msm|gsm|ch1|ch2|2i|eps|ruc|d2|eu|pp|uk|us|ec46|aigfs|aigefs|hgefs|claef|gfswave|aicon|hd|cz|ewam|gwam)\b/g, w => w.toUpperCase()).replace(/(^| )([a-z])/g, w => w.toUpperCase());
   return `${makerOf(model)} ${rest}`.replace(/ +/g, ' ');
 }
