@@ -241,6 +241,8 @@ for (const [, body] of source.matchAll(/(?:\bt|say)\(((?:[^()]|\([^()]*\))*)\)/g
 // The stations' page puts units and marks in its calls too: only words are looked for.
 for (const [, key] of (await readFile(new URL('../aer/stations-page.js', import.meta.url), 'utf8')).matchAll(/\b(?:t|say|add)\('([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);
 for (const [words] of Object.values((await import('../aer/stations-map.js')).SHOWN)) assert.ok(known(words), `not translated: ${words}`);
+for (const [, key] of (await readFile(new URL('../aer/more-maps.js', import.meta.url), 'utf8')).matchAll(/\b(?:t|say)\('([^']+)'/g)) assert.ok(known(key), `not translated: ${key}`);
+for (const [words] of Object.values((await import('../aer/charts.js')).CHARTS)) assert.ok(known(words), `not translated: ${words}`);
 const page = (await readFile(new URL('../aer/index.html', import.meta.url), 'utf8')).split(/<body[^>]*>/)[1].replace(/<(\w+)[^>]*translate="no"[^>]*>.*?<\/\1>/gs, '');
 for (const [, key] of [...page.matchAll(/(?:aria-label|title|placeholder)="([^"]+)"/g), ...page.matchAll(/>([^<>]*[A-Za-z][^<>]*)</g)]) assert.ok(known(key.trim()), `not translated: ${key}`);
 // The satellite: one picture a little larger than the view, no finer than what it sees, and only where it sees.

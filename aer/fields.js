@@ -139,13 +139,13 @@ const AT_SEA = ['waves', 'sea'];
 // How each is shown: 'alone', as by itself; 'lines', by lines of equal value;
 // 'bare', the moving wind without its colours. Arrows, trails and stations
 // leave room for the colours of any other map. Rain and what is in the sky
-// go over each other, as they do outside. Of two others the later in LINED,
+// go over each other, as they do outside. A map of any model ('more') sees to it by itself. Of two others the later in LINED,
 // the smoother or the more used to be read from lines, leaves the colours to the other.
 const LINED = ['satellite', 'radar', 'rain', 'cloud', 'fog', 'storm', 'snow', 'pollen', 'fresh24', 'rain24', 'dust', 'sun24', 'gusts', 'air', 'waves', 'sea', 'temperature', 'zero', 'pressure'];
 export const SKY = ['satellite', 'cloud', 'fog'], FALLING = ['radar', 'rain'];
 export function arrange([first, second]) {
   const alone = { [first]: 'alone', ...(second && { [second]: 'alone' }) }, both = [first, second], one = names => both.some(name => names.includes(name));
-  if (!second || one(['wind', 'stations']) || one(SKY) && one(FALLING)) return alone;
+  if (!second || one(['wind', 'stations', 'more']) || one(SKY) && one(FALLING)) return alone;
   if (one(['motion'])) return { ...alone, ...(one(['pressure']) ? { pressure: 'lines' } : { motion: 'bare' }) };
   return { ...alone, [LINED.indexOf(first) > LINED.indexOf(second) ? first : second]: 'lines' };
 }

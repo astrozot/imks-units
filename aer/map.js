@@ -77,7 +77,7 @@ export function placePicker({ maplibregl, container, place, onPick }) {
 const ISOBARS = ['isobars-fine-edge', 'isobars-edge', 'isobars-fine', 'isobars', 'isobar-fine-names', 'isobar-names', 'centres'], CONTOURS = ['contours-edge', 'contours', 'contour-names'];
 export const FINE = 5.5;
 // These have layers of their own, made elsewhere.
-const OTHERS = ['radar', 'satellite', 'stations'];
+const OTHERS = ['radar', 'satellite', 'stations', 'more'];
 // `pack`: a weatherPack; tapped(point): whether something else there takes the tap; onRest(on): the moving wind rests. draw({ maps, height, kind, letters, words, quick }) shows one map or two, each { layer, time } (the wind at a height, m; 0 the ground; one `kind`
 // of pollen; `letters` for highs and lows; words(text): in the user's language; `quick`: the time is moving, so coarser colours and no numbers on the lines) and
 // resolves with what it shows of each: { layer, as, time, amount, chance, wind, field, empty, step }, `as` of arrange (fields.js), then each
@@ -210,6 +210,8 @@ export function weatherMap({ maplibregl, container, theme, center, zoom, pack, o
       for (const id of CONTOURS) show(id, !!lined && !(quick && id.endsWith('names')));
       return got.map(({ layer, as, time, amount, chance, wind, field, empty, step }) => ({ layer, as, time, amount, chance, wind, field, empty, step }));
     },
+    // The colours of lines, their edge and the moving wind.
+    inks: () => { const { text, halo, drift } = COLORS[theme]; return { text, halo, drift }; },
     // Out of sight.
     rest: () => drift(null),
     place({ lat, lon }, move) {

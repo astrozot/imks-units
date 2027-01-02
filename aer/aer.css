@@ -39,15 +39,23 @@ header>*{pointer-events:auto}
 #extras select{max-width:100%;height:38px;padding:0 32px 0 14px;-webkit-appearance:none;appearance:none;border:0;border-radius:19px;background:linear-gradient(45deg,#0000 50%,currentColor 51%) right 17px center/5px 5px no-repeat,linear-gradient(-45deg,#0000 50%,currentColor 51%) right 12px center/5px 5px no-repeat,var(--glass);color:inherit;box-shadow:0 1px 4px #0003;font:600 16px system-ui,sans-serif}
 #open-maps svg{display:block;flex:none;width:20px;height:20px}#map-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #maps{margin-left:10px;width:min(440px,calc(100vw - 20px));padding:6px}
-#layers{display:grid;grid-template-columns:1fr 1fr;gap:0 2px}#layers h3{grid-column:1/-1;margin:8px 0 0 9px;font-size:15px;font-weight:600;color:var(--soft)}#layers h3:first-child{margin-top:4px}
-#layers button{display:flex;align-items:center;gap:9px;min-width:0;min-height:40px;padding:3px 6px 3px 9px;border-radius:11px;text-align:left;font-size:15px;line-height:1.15}#layers span{min-width:0;overflow-wrap:anywhere}#layers svg{flex:none;width:22px;height:22px;stroke-width:1.8;color:var(--soft)}
-#layers button{touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#maps-hint{margin:4px 9px 0;font-size:13px;color:var(--soft)}
+.kinds{display:grid;grid-template-columns:1fr 1fr;gap:0 2px}.kinds h3{grid-column:1/-1;margin:8px 0 0 9px;font-size:15px;font-weight:600;color:var(--soft)}.kinds h3:first-child{margin-top:4px}
+.kinds button{display:flex;align-items:center;gap:9px;min-width:0;min-height:40px;padding:3px 6px 3px 9px;border-radius:11px;text-align:left;font-size:15px;line-height:1.15}.kinds span{min-width:0;overflow-wrap:anywhere}.kinds svg{flex:none;width:22px;height:22px;stroke-width:1.8;color:var(--soft)}
+.kinds button{touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#maps-hint{margin:4px 9px 0;font-size:13px;color:var(--soft)}
 /* The one added to it: the same pill, only its outline. */
-#layers [data-second]{justify-self:start;max-width:100%;min-height:34px;margin:3px 0;padding-right:14px;border-radius:17px;box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent);font-weight:600}#layers [data-second] svg{color:inherit}
+.kinds [data-second]{justify-self:start;max-width:100%;min-height:34px;margin:3px 0;padding-right:14px;border-radius:17px;box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent);font-weight:600}.kinds [data-second] svg{color:inherit}
 /* Safari rings the focused map even when the list was opened by a tap. */
 #maps.tapped :focus-visible{outline:none}
 /* The map shown: a pill around its sign and name only, not the whole cell. */
-#layers [aria-checked=true]{justify-self:start;max-width:100%;min-height:34px;margin:3px 0;padding-right:14px;border-radius:17px;background:var(--pick);color:var(--accent);font-weight:600}#layers [aria-checked=true] svg{color:inherit;stroke-width:2.2}
+.kinds :is([aria-checked=true],[data-first]){justify-self:start;max-width:100%;min-height:34px;margin:3px 0;padding-right:14px;border-radius:17px;background:var(--pick);color:var(--accent);font-weight:600}.kinds :is([aria-checked=true],[data-first]) svg{color:inherit;stroke-width:2.2}
+/* The page of the list for the maps of any model: the map stays in view under it, or beside it. */
+#maps.more{max-height:min(66dvh,calc(100dvh - env(safe-area-inset-top) - 20px));padding:0 6px 8px}#maps.more::backdrop{background:#0000}
+.more-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:4px;margin:0 -6px;padding:6px;background:var(--sheet)}.more-head h2{flex:1;margin:0;font-size:17px}.more-head .icon{flex:none;width:36px;height:36px;box-shadow:none;background:none}
+#more select{min-width:0;max-width:100%;height:36px;padding:0 30px 0 12px;-webkit-appearance:none;appearance:none;border:1px solid var(--line);border-radius:10px;background:linear-gradient(45deg,#0000 50%,currentColor 51%) right 16px center/5px 5px no-repeat,linear-gradient(-45deg,#0000 50%,currentColor 51%) right 11px center/5px 5px no-repeat,var(--glass);color:inherit;font:16px system-ui,sans-serif;text-overflow:ellipsis}#more>select{display:block;width:calc(100% - 18px);margin:0 9px;font-weight:600}
+.more-about,.more-note{margin:4px 9px 0;font-size:13px;color:var(--soft)}.more-about{min-height:1.4em}
+.more-shown{margin:6px 9px 0;padding:0;list-style:none}.more-shown li{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:6px 8px;padding:8px 0;border-top:1px solid var(--line)}.more-shown b{min-width:0;font-size:15px;overflow-wrap:anywhere}.more-shown .away{grid-column:3;justify-self:end;width:32px;height:32px;border-radius:16px;color:var(--soft)}.more-shown .away svg{display:block;width:18px;height:18px;margin:auto}.more-shown .ways{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.ways button,.charts button{min-height:32px;padding:3px 12px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--line);font-size:14px}:is(.ways,.charts) [aria-pressed=true]{background:var(--pick);box-shadow:none;color:var(--accent);font-weight:600}
+#more h3{margin:8px 0 0 9px;font-size:15px;font-weight:600;color:var(--soft)}.charts{display:flex;gap:6px;padding:4px 9px;overflow-x:auto;scrollbar-width:none}.charts button{flex:none}#more summary{margin:10px 9px 4px;font-size:15px;font-weight:600;color:var(--soft);cursor:pointer}
 #legend-box{position:absolute;right:10px;bottom:calc(100% + 10px);max-width:calc(100vw - 20px);display:flex;align-items:start;border-radius:9px;background:var(--glass);pointer-events:none}
 #legend{padding:6px 0 6px 10px;min-width:0;font-size:12px;display:grid;grid-template-columns:auto 150px;gap:2px 8px;align-items:center}
 #legend-box:has(#legend:empty),.folded #legend{display:none}
@@ -56,6 +64,7 @@ header>*{pointer-events:auto}
 #legend .rates{grid-column:2;position:relative;height:16px}.rates span{position:absolute;transform:translateX(-50%)}.rates span:first-child{transform:none}.rates span:last-child{transform:translateX(-100%)}#legend .inner span{transform:translateX(-50%)}
 /* Of two maps, the one shown by lines; and where the second one's legend begins. */
 #legend .line{display:flex;align-items:center;gap:6px;grid-column:1/-1;font-weight:600}#legend .line::before{content:"";width:18px;height:0;border-top:2px solid var(--ink)}#legend .bare::before{border-top-style:dashed}#legend .line small{font-weight:400}#legend hr{grid-column:1/-1;width:100%;margin:3px 0;border:0;border-top:1px solid var(--line)}
+#legend .whole{grid-column:1/-1;display:grid;gap:2px}#legend .whole .rates{grid-column:1}
 #legend .swatches{display:flex;justify-content:space-between}.swatches span{display:grid;justify-items:center;gap:1px}
 .swatches canvas{width:30px;height:16px;border-radius:3px;box-shadow:0 0 0 1px var(--line)}.swatches svg{width:22px;height:22px}
 main{grid-area:2/1;position:relative;margin-top:-14px;overflow-y:auto;background:var(--sheet);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px #0003;scrollbar-width:thin;overscroll-behavior:contain}
@@ -99,6 +108,8 @@ body:is([data-view=almanac],[data-view=climate],[data-view=stations],[data-view=
 .star{flex:none;position:relative;color:var(--soft)}.star::after{content:"";position:absolute;inset:-11px -12px -11px -6px}.star svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor}#almanac-name svg{width:22px;height:22px}.star[aria-pressed=true]{color:#d99a00}.star[aria-pressed=true] svg{fill:currentColor}
 #favourites{display:flex;gap:8px;padding:6px 16px 5px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}#favourites::-webkit-scrollbar{display:none}
 #favourites button{flex:none;max-width:200px;height:34px;padding:0 13px;border-radius:17px;background:var(--line);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#favourites button:focus-visible{outline-offset:-2px}#favourites [aria-current=true]{background:var(--pick);color:var(--accent);font-weight:600}
+/* Dragged into another order (sort-row.js). */
+#favourites button{touch-action:pan-x;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#favourites.sorting button{transition:transform .15s}#favourites .lifted{position:relative;z-index:1;transition:none!important;cursor:grabbing;background:linear-gradient(var(--line),var(--line)),var(--sheet);box-shadow:0 2px 6px #0005}#favourites .lifted[aria-current=true]{background:linear-gradient(var(--pick),var(--pick)),var(--sheet)}
 #play .stop,#play.on .go{display:none}#play.on .stop{display:block}
 .ribbon{position:relative;isolation:isolate;margin-top:7px}
 #hours,#observed-times{display:flex;overflow-x:auto;scrollbar-width:none;padding:2px 50% 5px;min-height:153px;border-bottom:1px solid var(--line)}#hours::-webkit-scrollbar,#observed-times::-webkit-scrollbar{display:none}body:not([data-observed]) #observed-times,[data-observed] #hours,[data-stations] :is(.ribbon,#play){display:none}[data-stations] .moment{padding-bottom:10px}
@@ -148,6 +159,8 @@ body:is([data-view=almanac],[data-view=climate],[data-view=stations],[data-view=
 .station-note{margin:8px 16px;font-size:13px;color:var(--soft)}.station-note:empty{display:none}
 .stations-on-map,#station .wide{flex:none;height:38px;padding:0 15px;border-radius:19px;background:var(--line);font-size:14px}
 .sheet-head{position:sticky;top:-12px;z-index:1;display:flex;align-items:center;gap:8px;margin:-12px -16px 0;padding:10px 6px 6px 16px;background:var(--sheet)}.sheet-head h2{flex:1;min-width:0;margin:0;font-size:20px;line-height:1.2;overflow-wrap:anywhere}
+/* The title of a station takes the focus when its sheet opens, so that its closing button does not look chosen. */
+#station-name:focus{outline:none}
 #station dl{margin:0}#station dl div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line)}#station dt{color:var(--soft)}#station dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}#station dd small{display:block;font-weight:400;color:var(--soft);font-size:13px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:8px 0}.tiles div{padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--glass)}.tiles :is(small,b,span){display:block}.tiles small,.tiles span{color:var(--soft);font-size:12.500px}.tiles b{font-size:20px;line-height:1.3;font-weight:600;font-variant-numeric:tabular-nums}
 #station h3{font-size:15px;margin:18px 0 6px}#station p{margin:8px 0;font-size:14px}#station .chart{padding:0;border:0;cursor:default}#station .other{padding:8px 12px;border-radius:10px;background:var(--pick)}#station .raw{font:12px/1.4 ui-monospace,monospace;color:var(--soft);overflow-wrap:anywhere}#station .sources{font-size:12px}
@@ -203,7 +216,7 @@ body:not([data-view=forecast]) .field,.open .field{color:var(--ink);background:v
 @media(max-width:599px){.climate-choices{grid-template-columns:1fr 1fr}.climate-choices label:last-child{grid-column:1/-1}}
 /* There each name of the climate's table is over its numbers. */
 @media(max-width:479px){#climate .compared tr{display:grid;grid-template-columns:1fr 1fr 1fr}#climate .compared th:first-child{grid-column:1/-1}#climate .compared tr:first-child th:first-child{display:none}#climate .compared tr:not(:first-child)>:not(:first-child){border:0;padding-bottom:6px}#climate .compared th button{min-height:32px}}
-@media(max-width:359px){#station td small{display:block;line-height:1.1}#views button{font-size:10px;padding:0;letter-spacing:-.05em}#views [aria-current=true]{font-weight:400}#layers button{gap:6px;padding:3px 3px 3px 6px;font-size:14px}#layers svg{width:18px;height:18px}#legend{grid-template-columns:auto 110px}.swatches canvas{width:24px}#open-maps{grid-area:1/1/auto/-1}[data-view=map] .bar{grid-area:2/2;padding:0 0 48px}[data-view=map] #search:not(.open){top:96px}}
+@media(max-width:359px){#station td small{display:block;line-height:1.1}#views button{font-size:10px;padding:0;letter-spacing:-.05em}#views [aria-current=true]{font-weight:400}.kinds button{gap:6px;padding:3px 3px 3px 6px;font-size:14px}.kinds svg{width:18px;height:18px}#legend{grid-template-columns:auto 110px}.swatches canvas{width:24px}#open-maps{grid-area:1/1/auto/-1}[data-view=map] .bar{grid-area:2/2;padding:0 0 48px}[data-view=map] #search:not(.open){top:96px}}
 @media(min-width:800px){
   .moment,#favourites,#model-row,#days,#outlook,#stations,#update{width:100%;max-width:760px;margin-inline:auto}
 }

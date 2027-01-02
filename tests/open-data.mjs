@@ -1,13 +1,15 @@
 // Open-Meteo's open data read without a server of ours: the numbers of .om files (real chunks against the official reader's values),
-// grids, fields over a lattice, variables made from others, several models in one, series, failures; and the links of the maps' page.
+// grids, fields over a lattice, variables made from others, several models in one, series, failures; and the names, sets and scales of Aer's maps of any model.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { decodeChunk, byteSource, openOm } from '../js/omfile.js';
 import { gridOf, cells, reduced, gaussianLatitudes } from '../js/omgrid.js';
-import { omWeather, latticeFor, latticeKey, derivable, Missing } from '../js/omweather.js';
+import { omWeather, latticeFor, latticeKey, derivable, righted, Missing } from '../js/omweather.js';
 import { describe, choices, shades, autoScale, modelTitle, COMPOSITES, SHADES } from '../js/omcatalog.js';
-import { readLink, writeLink, CHARTS, chartOf, mapsOfChart } from '../maps/link.js';
+import { CHARTS, mapsOfChart, chartFits } from '../aer/charts.js';
+import { scaleFor, marksFor } from '../aer/more-maps.js';
+import { setUnits, shownIn } from '../aer/units.js';
 import { omFile, fakeBucket, plainWkt } from './om-fake.js';
 
 const near = (a, b, e, what) => assert.ok(Math.abs(a - b) <= e, `${what}: ${a}, not ${b}`), H = 36e5;
@@ -105,14 +107,26 @@ assert.deepEqual(['ecmwf_ifs025', 'ncep_gfs013', 'meteofrance_arome_france0025',
   for (const name of ['temperature_2m', 'precipitation', 'visibility', 'wave_direction']) { const s = shades(describe(name).scale); assert.equal(s.colors.length, 4 * SHADES); assert.ok(s.high > s.low); } const s = shades(autoScale(3, 3)); assert.ok(s.high > s.low);
 }
 
-// ---- Links as those of maps.open-meteo.com ----
+// ---- Units that differ from model to model ----
 {
-  const q = s => { const i = s.indexOf('#'); return readLink(i < 0 ? s : s.slice(0, i), i < 0 ? '' : s.slice(i)); };
-  assert.deepEqual(q('?variable=wind_u_component_10m#3.15/37.59/2.28'), { model: 'ecmwf_ifs', maps: [{ variable: 'wind_speed_10m', as: ['colors', 'motion'] }], time: null, run: null, view: [3.15, 37.59, 2.28] });
-  const own = q('?domain=ecmwf_ifs&time=2027-01-02T0300&model_run=2027-01-01T1800&sources=precipitation:rc,temperature_2m:c,wind_speed_10m:a@dwd_icon_eu_native#4/45/10'); assert.deepEqual(own.maps, [{ variable: 'precipitation', as: ['colors', 'lines'] }, { variable: 'temperature_2m', as: ['lines'] }, { variable: 'wind_speed_10m', as: ['motion'], model: 'dwd_icon_eu_native' }]); assert.equal(own.time, Date.parse('2027-01-02T03:00Z')); assert.equal(own.run, Date.parse('2027-01-01T18:00Z'));
-  assert.equal(writeLink(own), '?domain=ecmwf_ifs&time=2027-01-02T0300&model_run=2027-01-01T1800&sources=precipitation:rc,temperature_2m:c,wind_speed_10m:a@dwd_icon_eu_native#4/45/10');
-  for (const id of Object.keys(CHARTS)) { const link = `?domain=ecmwf_ifs025&time=2027-01-02T0300&chart=${id}#3.15/37.59/2.28`, read = q(link); assert.equal(chartOf(read.maps), id); assert.equal(writeLink(read), link); assert.ok(mapsOfChart(id).every(m => m.as.length)); }
-  for (const odd of ['', '?chart=toString', '?chart=none&time=yesterday#a/b/c', '?sources=,,:&domain=%3Cb%3E', '?variable=<script>']) { const r = q(odd); assert.ok(r.maps.length && r.maps.every(m => /^\w+$/.test(m.variable)) && r.view.every(Number.isFinite), odd); }
+  const list = a => Array.from(a, v => v === v ? v : null), f = (...v) => Float32Array.from(v);
+  assert.deepEqual(list(righted('ecmwf_ifs', 'pressure_msl', f(NaN, 101300, 99200))), [null, 1013, 992]); assert.deepEqual(list(righted('ecmwf_ifs025', 'pressure_msl', f(1013, 992))), [1013, 992]);
+  assert.deepEqual(list(righted('jma_gsm', 'geopotential_height_500hPa', f(560))), [5600]); assert.deepEqual(list(righted('ncep_gfs013', 'geopotential_height_500hPa', f(5600))), [5600]);
+  assert.deepEqual(list(righted('x', 'freezing_level_height', f(-100000, 2500, 100000))), [null, 2500, null]); assert.deepEqual(list(righted('x', 'temperature_2m', f(1, 2))), [1, 2]);
+}
+
+// ---- Aer's maps of any model: sets that go together, scales ----
+{
+  for (const id of Object.keys(CHARTS)) {
+    const maps = mapsOfChart(id), names = new Set(maps.map(m => m.variable)); assert.ok(maps.length <= 3 && maps.every(m => m.as.length && m.as.every(Boolean)), id);
+    assert.ok(chartFits(id, names)); names.delete(maps[0].variable); assert.ok(!chartFits(id, names));
+  }
+  for (const theme of ['light', 'dark']) for (const name of ['temperature_2m', 'temperature_500hPa', 'precipitation', 'wind_speed_10m', 'wind_gusts_10m', 'pressure_msl', 'cloud_cover', 'snow_depth', 'visibility', 'cape', 'wave_height']) {
+    const info = describe(name), scale = scaleFor(info, theme) ?? info.scale; assert.ok(scale, name); scale.stops.forEach((s, k) => assert.ok(!k || s[0] > scale.stops[k - 1][0], name));
+    const marks = marksFor(info, scale); assert.ok(marks.length > 1, `${name}: ${marks}`); marks.forEach(([text, q], k) => assert.ok(text && q >= 0 && q <= 1 && (!k || q > marks[k - 1][1]), name));
+  }
+  // In the units chosen: the same places of the scale, other numbers.
+  setUnits({ temperature: 'F', wind: 'kmh' }); const { to, from, unit } = shownIn('°C'); assert.equal(unit, '°F'); near(to(10), 50, 1e-6, 'in °F'); near(from(50), 10, 1e-6, 'and back'); setUnits({ temperature: 'C' });
   for (const c of Object.values(COMPOSITES)) assert.ok(c.models.length > 1);
 }
 console.log('open data: ok');

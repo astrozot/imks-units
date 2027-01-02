@@ -54,7 +54,7 @@ try {
   assert.match(rows[7], /^MeteoNetwork trn099/);
 
   // One station: where, what it measures, the day, the records; its own altitude instead of the terrain's.
-  await page.click('.station'); await page.waitForSelector('#station table'); await page.waitForSelector('#station svg'); await page.waitForFunction(() => /1000 m/.test(document.querySelector('#station dl').textContent));
+  await page.click('.station'); assert.equal(await page.evaluate(() => document.activeElement.id), 'station-name', 'not its closing button'); await page.waitForSelector('#station table'); await page.waitForSelector('#station svg'); await page.waitForFunction(() => /1000 m/.test(document.querySelector('#station dl').textContent));
   const sheet = await page.innerText('#station'); assert.equal(await page.textContent('#station-name'), 'Trento <b>'); assert.ok(!sheet.includes('≈') && !/undefined|NaN|null/.test(sheet), sheet);
   for (const wanted of [/N of Trento/, /19\.0°/, /64 %/, /18 km\/h W/, /48\.0 mm|47\.5 mm/, /1990–2025/, /38\.8°/, /9 July? 2003/, /Mean min \/ max: the average .* years 19\d\d–2025/, /38\.8° 2003/, /ItaliaMeteo MeteoHub/, /NOAA GHCN-Daily/]) assert.match(sheet, wanted);
   assert.equal(await page.locator('#station table tr').count(), 13); assert.ok(await page.evaluate(() => { const d = document.querySelector('#station'); return d.scrollWidth <= d.clientWidth; }), 'nothing wider than the phone');

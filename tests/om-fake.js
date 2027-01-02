@@ -27,14 +27,14 @@ export function omFile(arrays) {
   return join(parts);
 }
 export const plainWkt = ([south, west, north, east]) => `GEOGCRS["WGS 84", CS[ellipsoidal,2], USAGE[SCOPE["grid"], BBOX[${south},${west},${north},${east}]]]`;
-// A bucket of models { name: { box: [south, west, north, east], ny, nx, runs: [ms], steps (h), variables: { name: (lat, lon, time) → value } } }:
+// A bucket of models { name: { box: [south, west, north, east], ny, nx, runs: [ms], steps (h), variables: { name: (lat, lon, time) → value }, scales: { name: 20 } } }:
 // `answer(url, headers)` → { status, headers, body } or null when it is another address, `fetch` the same as a fetch. `asked`: the addresses so far.
 export function fakeBucket(models, base = 'https://openmeteo.s3.amazonaws.com') {
   const files = new Map(), asked = [], folder = run => { const t = new Date(run).toISOString(); return `${t.slice(0, 10).replaceAll('-', '/')}/${t.slice(11, 13)}${t.slice(14, 16)}Z`; }, json = v => new TextEncoder().encode(JSON.stringify(v)), xml = list => new TextEncoder().encode(`<ListBucketResult>${list.map(p => `<CommonPrefixes><Prefix>${p}</Prefix></CommonPrefixes>`).join('')}</ListBucketResult>`);
   for (const [id, m] of Object.entries(models)) {
     const wkt = plainWkt(m.box), [s, w, n, e] = m.box, place = (j, i) => [s + (n - s) * j / (m.ny - 1), w + (e - w) * i / (m.nx - 1)], chunks = [Math.min(20, m.ny), Math.min(20, m.nx)];
     const meta = run => json({ completed: true, reference_time: new Date(run).toISOString(), last_modified_time: new Date(run + 36e5).toISOString(), valid_times: m.steps.map(h => new Date(run + h * 36e5).toISOString()), variables: Object.keys(m.variables), crs_wkt: wkt });
-    for (const run of m.runs) { files.set(`/data_spatial/${id}/${folder(run)}/meta.json`, () => meta(run)); for (const h of m.steps) files.set(`/data_spatial/${id}/${folder(run)}/${new Date(run + h * 36e5).toISOString().slice(0, 16).replace(':', '')}.om`, () => omFile({ ...Object.fromEntries(Object.entries(m.variables).map(([v, of]) => [v, { dims: [m.ny, m.nx], chunks, values: (j, i) => of(...place(j, i), run + h * 36e5) }])), crs_wkt: wkt })); }
+    for (const run of m.runs) { files.set(`/data_spatial/${id}/${folder(run)}/meta.json`, () => meta(run)); for (const h of m.steps) files.set(`/data_spatial/${id}/${folder(run)}/${new Date(run + h * 36e5).toISOString().slice(0, 16).replace(':', '')}.om`, () => omFile({ ...Object.fromEntries(Object.entries(m.variables).map(([v, of]) => [v, { dims: [m.ny, m.nx], chunks, values: (j, i) => of(...place(j, i), run + h * 36e5), scale: m.scales?.[v] }])), crs_wkt: wkt })); }
     files.set(`/data_spatial/${id}/latest.json`, () => meta(Math.max(...m.runs)));
     if (m.long) { files.set(`/data/${id}/static/meta.json`, () => json({ chunk_time_length: m.long, temporal_resolution_seconds: 3600, crs_wkt: wkt, data_end_time: 4e9 })); files.set(`/data/${id}/static/HSURF.om`, () => omFile({ '': { dims: [m.ny, m.nx], chunks, values: (j, i) => m.height(...place(j, i)), scale: 1 } })); }
   }

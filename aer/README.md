@@ -158,6 +158,18 @@ alike one within 60 km (25 m of height count as 1 km), and its sheet says so.
 Measurements are as the networks send them: only what cannot be is left out.
 An elevation with ≈ is that of a terrain model.
 
+**More maps** (under *Other*, with the stations): any forecast of any of some
+sixty models, on a page of its own in the list of maps. One chooses the model (those that
+suit the place first; *Alps, Italy, world* takes the finest there is at each place) and
+what to see; only what the model has is listed, with the rare things under *All the others*.
+A tap shows one map; held, or with Shift, it is added to those shown, up to three, of
+which one is in colours at first and the others are lines or moving wind. Under *Together* are
+ready-made sets, such as the temperature at 850 hPa with the height of 500 hPa. Where a map has
+several heights, its level can be changed from the map too. They go along with the
+stations, the radar and the satellite, but not with Aer's other forecast maps, and there are none for days
+gone by. The last ten fields seen stay for when there is no connection. Left out: single members
+of ensembles, older runs, the levels of the models' own grids and the steps of 15 minutes. A few rare names are in English only.
+
 **Almanac**: for the place and any day, to the minute, sunrise and sunset, the
 beginning and the end of civil twilight (Sun 6° below the horizon), solar noon
 and how long the Sun is in view; moonrise and moonset, the Moon's phase, how
@@ -276,7 +288,8 @@ map, or OpenStreetMap's own, opened from the empty search (two taps zoom in),
 or use your position (◎ at the top, or in the search). The name of the place is under the time.
 The star beside it adds it to the **favourites**, or removes it; a place without a
 name asks for one. They are a row over the hours of the forecast, where a tap
-changes place and keeps the time; in the other views, which have no such row,
+changes place and keeps the time, and where they can be dragged into another order
+(with a finger, after holding one down; from the keyboard, Shift and an arrow; `sort-row.js`); in the other views, which have no such row,
 they come first in the empty search. They are
 kept in this browser, apart from Terra's. The finished landscapes of the last 4
 favourites used, and of the last 2 other places seen, are kept too
@@ -341,6 +354,11 @@ can be seen are placed first. In rain that hides the mountains theirs do the sam
   the same for a forecast pack, where `WEATHER_PACK` names one);
   `panorama.js` the skyline; `daychart.js` the chart of a day; `almanac.js` the almanac, with the times of Coelum's
   (`../js/dayalmanac.js`); `sun-year.js` the Sun through the year; `place-time.js` the place's clock; `units.js` the units; `symbols.js`.
+- `more-maps.js` the maps of any model: their page, legend and scales; `charts.js` the sets that go
+  together; `stack.js` several maps one above the other, `raster.js` one in colours (both know nothing of Aer's page);
+  `kept-maps.js` those kept. Names, groups and units come from `../js/omcatalog.js`, the fields from
+  `../js/omweather.js`, where `righted` puts right what single models give in other units (pressure in Pa,
+  heights in tens of metres). New variables of a model turn up by themselves, under *All the others*.
 - `stations.js` the networks of stations: one reader each, all giving the same rows, and
   `merge`, which makes one station of a site that several networks have. They are read
   by the page itself, so only those that need no key and allow other sites (CORS):
@@ -367,4 +385,4 @@ can be seen are placed first. In rain that hides the mountains theirs do the sam
   every hour; once one is installed the page offers **Update now**
   (`../js/updateoffer.js`, the same in the other apps).
 - Messages are in `translations.js` (Italian, French, German, Spanish).
-- Tests: `node tests/aer.mjs`, `node tests/aer-stations.mjs`, `node tests/aer-past.mjs`, and with Playwright `node tests/aer-browser.mjs`, `node tests/aer-two-maps-browser.mjs`, `node tests/aer-stations-browser.mjs` and `node tests/aer-past-browser.mjs`.
+- Tests: `node tests/aer.mjs`, `node tests/aer-stations.mjs`, `node tests/aer-past.mjs`, and with Playwright `node tests/aer-browser.mjs`, `node tests/aer-two-maps-browser.mjs`, `node tests/aer-stations-browser.mjs`, `node tests/aer-past-browser.mjs` and `node tests/open-data-browser.mjs` (the maps of any model).

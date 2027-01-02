@@ -119,6 +119,14 @@ export function derivable(names) {
 // Where the coordinates of DWD's cells are, by how many there are.
 const CELLS = { 542040: 'dwd_icon_d2_native', 768608: 'dwd_icon_eu_native', 2949120: 'dwd_icon_global_native', 1310720: 'dwd_icon_global_eps_native' };
 export class Missing extends Error {}
+// Not all models keep to the units of the others: some pressures are in Pa, JMA's heights in tens of metres, and where
+// there is no freezing level some have ±100,000 m.
+export function righted(model, variable, values) {
+  if (/^(pressure_msl|surface_pressure)/.test(variable)) return values.some(v => v > 2e3) ? values.map(v => v / 100) : values;
+  if (/^jma_/.test(model) && /^geopotential_height_/.test(variable)) return values.map(v => v * 10);
+  if (/^(freezing_level_height|snowfall_height)/.test(variable) && values.some(v => Math.abs(v) > 2e4)) return values.map(v => Math.abs(v) > 2e4 ? NaN : v);
+  return values;
+}
 
 export function omWeather({ source = byteSource(), fetch: get = (...a) => fetch(...a), base = BUCKET, now = () => Date.now() } = {}) {
   const metas = new Map(), files = recent(80), statics = recent(6), grids = new Map(), plans = recent(6), orders = new Map();
@@ -210,7 +218,9 @@ export function omWeather({ source = byteSource(), fetch: get = (...a) => fetch(
     },
     async has(model, run, time, variable) { return !!(await (await weather.file(model, run, time)).get(variable))?.read; },
     // A variable over a lattice, as the file has it or made from others. Fails with Missing when there is neither.
-    async field({ variable, ...what }) {
+    field: async job => righted(job.model, job.variable ?? '', await weather.filed(job)),
+    // The same as in the file.
+    async filed({ variable, ...what }) {
       const part = await weather.part({ variable, ...what });
       // Directions are blended as arrows: between 350° and 10° is north.
       if (part && /(^|_)direction(_|$)/.test(variable ?? '')) { const [x, y] = [Math.sin, Math.cos].map(of => gather(part.plan, part.data.map(d => of(d * RAD)))); return x.map((v, k) => { const d = Math.atan2(v, y[k]) / RAD; return d < 0 ? d + 360 : d; }); }

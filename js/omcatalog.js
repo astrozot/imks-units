@@ -44,7 +44,7 @@ const KINDS = [
   [/^(freezing_level|snowfall_height|cloud_(base|top|ceiling)|convective_cloud|boundary_layer)/, null, 'height'], [/^visibility/, 'Visibility', 'visibility'],
   [/wave_height/, null, 'waves'], [/wave.*period/, null, 'seconds'], [/direction/, null, 'direction'], [/^dust/, 'Dust', 'dust'], [/_pollen$/, null, 'pollen'],
   [/^(pm|nitrogen|ozone|sulphur|ammonia|carbon_monoxide|.*aerosol$|.*carbon$|.*matter$)/, null, null, { unit: 'µg/m³' }], [/^uv_index/, null, 'uv'],
-  [/^ocean_[uv]_current/, null, null, { unit: 'm/s' }], [/^soil_moisture/, null, null, { unit: 'm³/m³' }], [/^vertical_velocity|^updraft/, null, null, { unit: 'm/s' }], [/water_vapour|column_water/, null, null, { unit: 'kg/m²' }],
+  [/^sea_level_height|^sea_ice_thickness/, null, null, { unit: 'm' }], [/^lightning_potential/, null, null, { unit: 'J/kg' }], [/^ocean_[uv]_current/, null, null, { unit: 'm/s' }], [/^soil_moisture/, null, null, { unit: 'm³/m³' }], [/^vertical_velocity|^updraft/, null, null, { unit: 'm/s' }], [/water_vapour|column_water/, null, null, { unit: 'kg/m²' }],
 ];
 const PM = { pm10: 'PM10', pm2_5: 'PM2.5', cape: 'CAPE', uv_index: 'UV index', pressure_msl: 'Pressure at sea level' };
 const words = name => PM[name] ?? name.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());

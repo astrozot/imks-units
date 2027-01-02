@@ -1102,10 +1102,10 @@ averaged over about 10 km (`around`). A first map is 0.2 to 2 MB; the widest vie
 Before, the same layers came from **forecast packs**, small files made every few hours by
 `tools/weather-pack.mjs` and published by `workers/weather-static`. The pages still read one where
 `WEATHER_PACK` (`config.js`) has its address: the way back, should the open data ever fail, and what
-the browser tests use. `../maps/` shows any variable of any model, in any combination.
+the browser tests use. Aer's **More maps** (`../aer/more-maps.js`) show any variable of any model.
 
 Tests: `node tests/open-data.mjs` (numbers against the official reader's, grids, fields), `tests/terra-live-pack.mjs`
-(choice of model, what is given up and kept), `tests/open-data-browser.mjs` (the pages on a made-up bucket),
+(choice of model, what is given up and kept), `tests/open-data-browser.mjs` (Aer on a made-up bucket),
 `tests/terra-weather-pack.mjs` and `tests/terra-weather-pack-browser.mjs` (packs).
 
 **Animate** in the wind bar (remembered, off by default) replaces the arrows with trails

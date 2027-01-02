@@ -29,6 +29,12 @@ export const roughly = m => { const step = HEIGHTS[tall][2]; return Math.round(h
 export const heightText = m => `${Math.round(high(m))} ${heightUnit()}`;
 // A message that names the units, already translated, with those chosen (metres only at its end: "Waves, m").
 export const inUnits = text => text.replaceAll('°C', TEMPERATURES[degree]).replaceAll('km/h', windUnit()).replace(/, m$/, `, ${heightUnit()}`);
+// How a value of the open data's (°C, m/s of the wind, m) is shown: { unit, to: as shown, from: and back }.
+export function shownIn(unit, wind = false) {
+  if (unit === '°C') return { unit: TEMPERATURES[degree], to: warmth, from: degree === 'F' ? v => (v - 32) / 1.8 : same };
+  if (wind) return { unit: windUnit(), to: v => windy(v * 3.6), from: v => WINDS[speed][2](v) / 3.6 };
+  return unit === 'm' ? { unit: heightUnit(), to: high, from: v => v / HEIGHTS[tall][1] } : { unit, to: same, from: same };
+}
 // The hours of a chart (daychart.js).
 export const chartHours = hours => degree === 'C' && speed === 'kmh' ? hours : hours.map(h => {
   const out = { ...h }, sure = { ...h.intervals };
